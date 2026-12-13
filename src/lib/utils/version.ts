@@ -1,3 +1,5 @@
+export const ENGINE_BASE = import.meta.env.VITE_WASM_BASE_URL?.replace(/\/+$/, '') || 'https://indalok.github.io/rzwasi';
+
 let cachedVersion: string | null = null;
 let fetching: Promise<string> | null = null;
 
@@ -16,7 +18,7 @@ async function fetchVersion(): Promise<string> {
   }
   
   try {
-    const response = await fetch('/VERSION');
+    const response = await fetch(import.meta.env.BASE_URL + 'VERSION');
     if (response.ok) {
       const version = cleanVersionText(await response.text());
       if (version) {
@@ -24,14 +26,11 @@ async function fetchVersion(): Promise<string> {
       }
     }
   } catch {
-    // Local /VERSION missing, fall through to the remote source.
+    // asks the engine's host next.
   }
 
   try {
-    const base =
-      (import.meta as unknown as { env?: { VITE_WASM_BASE_URL?: string } }).env?.VITE_WASM_BASE_URL?.replace(/\/+$/, '') ||
-      'https://indalok.github.io/rzwasi';
-    const response = await fetch(`${base}/VERSION`);
+    const response = await fetch(`${ENGINE_BASE}/VERSION`);
     if (response.ok) {
       const version = cleanVersionText(await response.text());
       if (version) {
@@ -39,7 +38,7 @@ async function fetchVersion(): Promise<string> {
       }
     }
   } catch {
-    // Remote VERSION unreachable (offline build), report unknown rather than throw.
+    // offline builds have no engine host.
   }
 
   return 'unknown';
