@@ -1,6 +1,8 @@
+import type { Address } from '@/lib/rizin/analysisModel';
+
 export interface RzBinInfo {
   arch: string;
-  baddr: number;
+  baddr: Address;
   binsz: number;
   bintype: string;
   bits: number;
@@ -14,7 +16,7 @@ export interface RzBinInfo {
   havecode: boolean;
   guid: string;
   intrp: string;
-  laddr: number;
+  laddr: Address;
   lang: string;
   linenum: boolean;
   lsyms: boolean;
@@ -36,8 +38,10 @@ export interface RzBinInfo {
 }
 
 export interface RzFunction {
-  offset: number;
+  offset: Address;
   name: string;
+  // when rizin's name lost characters.
+  original?: string;
   size: number;
   is_pure: string;
   realsz: number;
@@ -52,39 +56,13 @@ export interface RzFunction {
   edges: number;
   ebbs: number;
   signature: string;
-  minbound: number;
-  maxbound: number;
-  callrefs: RzCallRef[];
-  datarefs: number[];
-  codexrefs: RzCodeXref[];
-  dataxrefs: number[];
-  indegree: number;
+  minbound: Address;
+  maxbound: Address;
+  calls: number;
   outdegree: number;
   nlocals: number;
   nargs: number;
-  bpvars: RzVariable[];
-  spvars: RzVariable[];
-  regvars: RzVariable[];
   difftype: string;
-}
-
-export interface RzCallRef {
-  addr: number;
-  type: string;
-  at: number;
-}
-
-export interface RzCodeXref {
-  addr: number;
-  type: string;
-  at: number;
-}
-
-export interface RzVariable {
-  name: string;
-  kind: string;
-  type: string;
-  ref: { base: string; offset: number };
 }
 
 export interface RzSection {
@@ -92,14 +70,17 @@ export interface RzSection {
   size: number;
   vsize: number;
   paddr: number;
-  vaddr: number;
+  vaddr: Address | null;
+  // set where another segment covers the address.
+  covered?: string;
   perm: string;
   type: string;
   flags: string[];
 }
 
 export interface RzString {
-  vaddr: number;
+  vaddr?: Address | null;
+  covered?: string;
   paddr: number;
   ordinal: number;
   size: number;
@@ -107,6 +88,8 @@ export interface RzString {
   section: string;
   type: string;
   string: string;
+  // probably code or a table read as text.
+  guess?: true;
 }
 
 export interface RzImport {
@@ -114,8 +97,9 @@ export interface RzImport {
   bind: string;
   type: string;
   name: string;
-  libname: string;
-  plt: number;
+  libname?: string;
+  lib?: string;
+  plt?: Address;
 }
 
 export interface RzExport {
@@ -126,8 +110,11 @@ export interface RzExport {
   bind: string;
   size: number;
   type: string;
-  vaddr: number;
-  paddr: number;
+  vaddr?: Address | null;
+  covered?: string;
+  paddr?: number;
+  // pe forwarder target.
+  forwarder?: string;
   is_imported: boolean;
 }
 
@@ -139,61 +126,52 @@ export interface RzSymbol {
   bind: string;
   size: number;
   type: string;
-  vaddr: number;
+  vaddr: Address;
   paddr: number;
   is_imported: boolean;
 }
 
 export interface RzXref {
-  from: number;
-  to: number;
+  from: Address;
+  to: Address;
   type: string;
   opcode?: string;
-  fcn_addr?: number;
+  fcn_addr?: Address;
   fcn_name?: string;
   refname?: string;
 }
 
 export interface RzReference {
-  addr: number;
+  addr: Address;
   type: string;
 }
 
 export interface RzDisasmLine {
-  offset: number;
+  offset: Address;
   size: number;
-  opcode: string;
   disasm: string;
   bytes: string;
-  family: string;
   type: string;
-  type_num: number;
-  type2_num: number;
-  jump?: number;
-  fail?: number;
-  refs?: { addr: number; type: string }[];
-  xrefs?: { addr: number; type: string }[];
+  jump?: Address;
+  fail?: Address;
+  refs: RzReference[];
+  xrefs: RzReference[];
+  flags: string[];
+  // null outside functions.
+  fn?: Address | null;
   comment?: string;
-  esil?: string;
-  sign?: boolean;
-  prefix?: number;
-  id?: number;
-  ptr?: number;
-  val?: number;
-  stackptr?: number;
-  refptr?: number;
 }
 
 export interface RzBasicBlock {
-  addr: number;
+  addr: Address;
   size: number;
-  jump: number;
-  fail: number;
-  opaddr: number;
+  jump: Address;
+  fail: Address;
+  opaddr: Address;
   inputs: number;
   outputs: number;
   ninstr: number;
-  instrs: number[];
+  instrs: Address[];
   traced: boolean;
   folded: boolean;
   colorize: number;
@@ -202,16 +180,16 @@ export interface RzBasicBlock {
 }
 
 export interface RzSwitchOp {
-  addr: number;
+  addr: Address;
   min_val: number;
   max_val: number;
   def_val: number;
-  cases: { addr: number; jump: number; value: number }[];
+  cases: { addr: Address; jump: Address; value: number }[];
 }
 
 export interface RzGraphNode {
   id: string;
-  offset: number;
+  offset: Address;
   title: string;
   body: string;
   out_nodes: string[];
@@ -220,13 +198,13 @@ export interface RzGraphNode {
 export interface RzFlag {
   name: string;
   realname: string;
-  offset: number;
+  offset: Address;
   size: number;
 }
 
 export interface RzMemoryMap {
-  addr: number;
-  addr_end: number;
+  addr: Address;
+  addr_end: Address;
   size: number;
   perm: string;
   name: string;
@@ -252,12 +230,12 @@ export interface RzSessionState {
     path: string;
     size: number;
   };
-  seek: number;
+  seek: Address;
   blocksize: number;
   config: Record<string, string | number | boolean>;
   flags: RzFlag[];
   functions: RzFunction[];
-  comments: Record<number, string>;
+  comments: Record<string, string>;
   analysis: RzAnalysis;
 }
 
