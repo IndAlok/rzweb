@@ -1,55 +1,139 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { ThemeId } from '@/lib/themes';
+import { codeSizes, densities, type Appearance, type Density } from '@/lib/appearance';
+import { columnChoices, type ColumnChoice } from '@/lib/hex/shape';
+import { isThemeId } from '@/lib/themes';
+import type { FirstView } from '@/lib/views';
+import { stages } from '../../mcp/src/stages';
+import type { SymbolServers } from '../../mcp/src/symbolServers';
+import { flag, isText, oneOf, recordOf, siteStorage, soundMerge, text, valuesOf, within } from './siteStorage';
 
-export type Theme = ThemeId | 'system';
+export type Theme = Appearance['theme'];
 
-interface SettingsState {
-  theme: Theme;
+const sortKeys = ['name', 'format', 'functions', 'size', 'opened'] as const;
+export type SortKey = (typeof sortKeys)[number];
+export interface LibrarySort { by: SortKey; descending: boolean }
+
+export interface Docks { functions: number; inspector: number; drawer: number; sheet?: number }
+
+interface SettingsState extends Appearance {
+  firstView: FirstView;
+  letterKeys: boolean;
   terminalFontSize: number;
   terminalScrollback: number;
-  terminalCursorBlink: boolean;
   terminalAutocompleteMinChars: number;
   terminalAutocompleteMaxResults: number;
+  terminalHistory: 'project' | 'shared';
+  terminalScreenReader: boolean;
   analysisDepth: number;
+  // as `rizin -w`.
+  openWritable: boolean;
+  startScript: string;
   ioCache: boolean;
   maxOutputSizeMb: number;
   showLineNumbers: boolean;
-  hexBytesPerRow: number;
+  showBytes: boolean;
+  showSourceLines: boolean;
+  hexColumns: ColumnChoice;
+  // null until toggled: small screens show text only where it fits.
+  hexText: boolean | null;
   cacheVersions: boolean;
   noAnalysis: boolean;
+  symbolServers: Partial<SymbolServers>;
+  sidebarOpen: boolean;
+  // unset until toggled, then room decides.
+  inspectorOpen?: boolean;
+  drawerOpen: boolean;
+  marksOpen: boolean;
+  docks: Docks;
+  columnWidths: Record<string, Record<string, number>>;
+  librarySort: LibrarySort;
 
   setTheme: (theme: Theme) => void;
+  setDensity: (density: Density) => void;
+  setCodeSize: (size: number) => void;
+  setCodeFont: (name: string) => void;
+  setFirstView: (view: FirstView) => void;
+  setLetterKeys: (enabled: boolean) => void;
   setTerminalFontSize: (size: number) => void;
   setTerminalScrollback: (lines: number) => void;
-  setTerminalCursorBlink: (blink: boolean) => void;
   setTerminalAutocompleteMinChars: (chars: number) => void;
   setTerminalAutocompleteMaxResults: (count: number) => void;
+  setTerminalHistory: (scope: 'project' | 'shared') => void;
+  setTerminalScreenReader: (enabled: boolean) => void;
   setAnalysisDepth: (depth: number) => void;
   setIoCache: (enabled: boolean) => void;
   setMaxOutputSizeMb: (size: number) => void;
   setShowLineNumbers: (show: boolean) => void;
-  setHexBytesPerRow: (bytes: number) => void;
+  setShowBytes: (show: boolean) => void;
+  setShowSourceLines: (show: boolean) => void;
+  setHexColumns: (columns: ColumnChoice) => void;
+  setHexText: (show: boolean) => void;
   setCacheVersions: (cache: boolean) => void;
   setNoAnalysis: (enabled: boolean) => void;
+  setOpenWritable: (enabled: boolean) => void;
+  setStartScript: (id: string) => void;
+  setSymbolServer: (kind: keyof SymbolServers, address?: string) => void;
+  toggleSidebar: () => void;
+  setInspectorOpen: (open: boolean) => void;
+  setDrawerOpen: (open: boolean) => void;
+  toggleMarks: () => void;
+  setDock: (dock: keyof Docks, size?: number) => void;
+  setColumnWidth: (table: string, column?: string, width?: number) => void;
+  setLibrarySort: (sort: LibrarySort) => void;
+  resetDocks: () => void;
   resetSettings: () => void;
 }
 
-const defaultSettings = {
-  theme: 'rizin-dark' as Theme,
+export const defaultSettings = {
+  theme: 'system' as Theme,
+  density: 'normal' as Density,
+  codeSize: 13,
+  codeFont: '',
+  firstView: 'file' as FirstView,
+  letterKeys: true,
   terminalFontSize: 14,
   terminalScrollback: 10000,
-  terminalCursorBlink: true,
   terminalAutocompleteMinChars: 2,
   terminalAutocompleteMaxResults: 12,
+  terminalHistory: 'project' as const,
+  terminalScreenReader: false,
   analysisDepth: 2,
+  openWritable: false,
+  startScript: '',
   ioCache: true,
   maxOutputSizeMb: 16,
   showLineNumbers: true,
-  hexBytesPerRow: 16,
+  showBytes: true,
+  showSourceLines: false,
+  hexColumns: 0 as ColumnChoice,
+  hexText: null as boolean | null,
   cacheVersions: true,
   noAnalysis: false,
+  symbolServers: {} as Partial<SymbolServers>,
 };
+
+export const defaultDocks: Docks = { functions: 272, inspector: 312, drawer: 200 };
+const defaultLayout = {
+  sidebarOpen: true, inspectorOpen: undefined, drawerOpen: false, marksOpen: false, docks: defaultDocks, columnWidths: {},
+  librarySort: { by: 'opened', descending: true } as LibrarySort,
+};
+
+const pixels = within(0, 10_000);
+const merge = soundMerge<SettingsState>({
+  theme: value => isText(value) && (value === 'system' || isThemeId(value)) ? value : undefined,
+  density: oneOf(densities), codeSize: oneOf(codeSizes), codeFont: text, firstView: value => text(value) as FirstView | undefined, letterKeys: flag, openWritable: flag,
+  terminalFontSize: within(6, 72), terminalScrollback: within(1, 1_000_000), terminalAutocompleteMinChars: within(1, 10), terminalAutocompleteMaxResults: within(1, 100),
+  terminalHistory: oneOf(['project', 'shared']), terminalScreenReader: flag, analysisDepth: within(1, stages.length), ioCache: flag, maxOutputSizeMb: within(1, 1024),
+  showLineNumbers: flag, showBytes: flag, showSourceLines: flag, hexColumns: oneOf<ColumnChoice>([0, ...columnChoices]), hexText: oneOf([true, false, null]),
+  cacheVersions: flag, noAnalysis: flag, startScript: text, symbolServers: valuesOf(text), sidebarOpen: flag, inspectorOpen: flag, drawerOpen: flag, marksOpen: flag,
+  docks: value => ({ ...defaultDocks, ...valuesOf(pixels)(value) }), columnWidths: valuesOf(valuesOf(within(1, 10_000))),
+  librarySort: value => {
+    const { by, descending } = recordOf(value);
+    const key = oneOf(sortKeys)(by);
+    return key && { by: key, descending: descending === true };
+  },
+});
 
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -60,29 +144,53 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       ...defaultSettings,
+      ...defaultLayout,
 
       setTheme: (theme) => set({ theme }),
+      setDensity: (density) => set({ density }),
+      setCodeSize: (codeSize) => set({ codeSize }),
+      setCodeFont: (codeFont) => set({ codeFont }),
+      setFirstView: (firstView) => set({ firstView }),
+      setLetterKeys: (letterKeys) => set({ letterKeys }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize }),
       setTerminalScrollback: (terminalScrollback) => set({ terminalScrollback }),
-      setTerminalCursorBlink: (terminalCursorBlink) => set({ terminalCursorBlink }),
       setTerminalAutocompleteMinChars: (terminalAutocompleteMinChars) => set({
         terminalAutocompleteMinChars: clampInt(terminalAutocompleteMinChars, 1, 10),
       }),
       setTerminalAutocompleteMaxResults: (terminalAutocompleteMaxResults) => set({
         terminalAutocompleteMaxResults: clampInt(terminalAutocompleteMaxResults, 1, 100),
       }),
+      setTerminalHistory: (terminalHistory) => set({ terminalHistory }),
+      setTerminalScreenReader: (terminalScreenReader) => set({ terminalScreenReader }),
       setAnalysisDepth: (analysisDepth) => set({ analysisDepth }),
       setIoCache: (ioCache) => set({ ioCache }),
       setMaxOutputSizeMb: (maxOutputSizeMb) => set({ maxOutputSizeMb }),
       setShowLineNumbers: (showLineNumbers) => set({ showLineNumbers }),
-      setHexBytesPerRow: (hexBytesPerRow) => set({ hexBytesPerRow }),
+      setShowBytes: (showBytes) => set({ showBytes }),
+      setShowSourceLines: (showSourceLines) => set({ showSourceLines }),
+      setHexColumns: (hexColumns) => set({ hexColumns }),
+      setHexText: (hexText) => set({ hexText }),
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),
       setNoAnalysis: (noAnalysis) => set({ noAnalysis }),
+      setOpenWritable: (openWritable) => set({ openWritable }),
+      setStartScript: (startScript) => set({ startScript }),
+      setSymbolServer: (kind, address) => set(({ symbolServers }) => ({ symbolServers: { ...symbolServers, [kind]: address } })),
+      toggleSidebar: () => set(({ sidebarOpen }) => ({ sidebarOpen: !sidebarOpen })),
+      setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+      setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
+      toggleMarks: () => set(({ marksOpen }) => ({ marksOpen: !marksOpen })),
+      setDock: (dock, size = defaultDocks[dock]) => set(({ docks }) => ({ docks: { ...docks, [dock]: size } })),
+      setColumnWidth: (table, column, width) => set(({ columnWidths: { [table]: before, ...others } }) => (
+        { columnWidths: column && width ? { ...others, [table]: { ...before, [column]: width } } : others })),
+      setLibrarySort: librarySort => set({ librarySort }),
+      resetDocks: () => set(defaultLayout),
       resetSettings: () => set(defaultSettings),
     }),
     {
       name: 'rzweb-settings',
       version: 1,
+      storage: siteStorage<SettingsState>(),
+      merge,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<SettingsState>;
         if (version < 1) {

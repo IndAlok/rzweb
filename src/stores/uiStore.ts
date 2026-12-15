@@ -1,3 +1,6 @@
+import type { Decoder } from '@/lib/hex/decoded';
+import type { Address } from '@/lib/rizin/analysisModel';
+import type { ListingTarget } from '@/lib/rizin/listing';
 import { create } from 'zustand';
 
 export type ActivePanel =
@@ -10,55 +13,62 @@ export type ActivePanel =
   | 'xrefs'
   | 'scripts'
   | 'flags'
+  | 'explorer'
   | 'callgraph'
   | 'imports'
   | 'exports'
   | 'sections'
-  | 'info';
+  | 'info'
+  | 'assistant';
 
 interface UIState {
-  sidebarOpen: boolean;
-  splitDirection: 'horizontal' | 'vertical';
   commandPaletteOpen: boolean;
+  paletteText: string;
   settingsDialogOpen: boolean;
+  settingsPage: string;
+  settingsRow?: string;
   shortcutsDialogOpen: boolean;
-  currentAddress: number;
-  selectedFunction: string | null;
+  currentAddress: Address;
+  listing: ListingTarget | null;
+  seeks: number;
   currentView: ActivePanel;
-  // Seek the (physical-offset) Hex view from other views.
-  hexTarget: { offset: number; nonce: number } | null;
+  viewFilter: string;
+  hexJumps: number;
+  bigEndian: boolean | null;
+  decoder: Decoder;
 
-  setSidebarOpen: (open: boolean) => void;
-  toggleSidebar: () => void;
-  setSplitDirection: (direction: 'horizontal' | 'vertical') => void;
-  setCurrentView: (view: ActivePanel) => void;
-  setCommandPaletteOpen: (open: boolean) => void;
-  setSettingsDialogOpen: (open: boolean) => void;
+  openPalette: (text?: string) => void;
+  closePalette: () => void;
+  setSettingsDialogOpen: (open: boolean, page?: string, row?: string) => void;
   setShortcutsDialogOpen: (open: boolean) => void;
-  setCurrentAddress: (address: number) => void;
-  setSelectedFunction: (name: string | null) => void;
-  setHexTarget: (offset: number) => void;
+  setBigEndian: (bigEndian: boolean | null) => void;
+  setDecoder: (decoder: Decoder) => void;
+  show: (place: { view: ActivePanel; filter: string; listing: ListingTarget; address?: Address }, hexJump: boolean) => void;
 }
 
 export const useUIStore = create<UIState>()((set) => ({
-  sidebarOpen: true,
-  splitDirection: 'horizontal',
   commandPaletteOpen: false,
+  paletteText: '',
   settingsDialogOpen: false,
+  settingsPage: 'general',
   shortcutsDialogOpen: false,
   currentAddress: 0,
-  selectedFunction: null,
-  currentView: 'terminal',
-  hexTarget: null,
+  listing: null,
+  seeks: 0,
+  currentView: 'disasm',
+  viewFilter: '',
+  hexJumps: 0,
+  bigEndian: null,
+  decoder: 'windows-1252',
 
-  setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
-  toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
-  setSplitDirection: (splitDirection) => set({ splitDirection }),
-  setCurrentView: (currentView) => set({ currentView }),
-  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
-  setSettingsDialogOpen: (settingsDialogOpen) => set({ settingsDialogOpen }),
+  openPalette: (paletteText = '') => set({ commandPaletteOpen: true, paletteText }),
+  closePalette: () => set({ commandPaletteOpen: false }),
+  setSettingsDialogOpen: (settingsDialogOpen, settingsPage = 'general', settingsRow) => set({ settingsDialogOpen, settingsPage, settingsRow }),
   setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),
-  setCurrentAddress: (currentAddress) => set({ currentAddress }),
-  setSelectedFunction: (selectedFunction) => set({ selectedFunction }),
-  setHexTarget: (offset) => set((state) => ({ hexTarget: { offset, nonce: (state.hexTarget?.nonce ?? 0) + 1 } })),
+  setBigEndian: (bigEndian) => set({ bigEndian }),
+  setDecoder: (decoder) => set({ decoder }),
+  show: ({ view, filter, listing, address }, hexJump) => set(state => ({
+    currentView: view, viewFilter: filter, listing, hexJumps: state.hexJumps + Number(hexJump),
+    ...(address !== undefined && { currentAddress: address, seeks: state.seeks + 1 }),
+  })),
 }));
