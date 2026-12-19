@@ -1,0 +1,39 @@
+import type { Address } from '@/lib/rizin/analysisModel';
+import { ARROWS, type Columns } from '@/lib/rizin/listingRows';
+import { lineText, type Hue, type Known, type Token } from '@/lib/rizin/operands';
+import { formatAddress } from '@/lib/utils/format';
+import type { RzDisasmLine } from '@/types/rizin';
+
+export const hues: Record<Hue, string> = {
+  func: 'text-func', lib: 'text-lib', text: 'text-text', data: 'text-data', ext: 'text-ext', flow: 'text-flow', 'ink-2': 'text-ink-2', 'ink-3': 'text-ink-3',
+};
+
+export function addressParts(address: Address, phone: boolean) {
+  const text = formatAddress(address, 32).slice(2);
+  const digits = text.replace(/^0+(?=.)/, '');
+  if (!phone) return [text.slice(0, text.length - digits.length), digits];
+  return ['', digits.length > 8 ? '\u2026' + digits.slice(-7) : digits];
+}
+
+export interface ListingLook {
+  id: string;
+  known: Known;
+  columns: Columns;
+  room: number;
+  rowHeight: number;
+  phone: boolean;
+  term: string;
+  // touch has no titles, so cut text must be scrollable.
+  touch: boolean;
+}
+
+export const EDGE = 1;
+
+export const codeStart = ({ address, arrows, bytes }: Columns) => EDGE + address + (arrows ? ARROWS : 0) + bytes;
+
+const lengthOf = (tokens: Token[]) => tokens.reduce((sum, { text }) => sum + text.length, 0);
+
+export function notesStart(line: RzDisasmLine, { known, columns }: Pick<ListingLook, 'known' | 'columns'>) {
+  const { mnemonic, operands } = lineText(line, known);
+  return codeStart(columns) + (mnemonic.text ? Math.max(columns.mnemonic, mnemonic.text.length + 1) : 0) + lengthOf(operands) + 2;
+}
