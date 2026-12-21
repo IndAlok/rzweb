@@ -1,0 +1,47 @@
+import { useRef } from 'react';
+import { Button } from '@/components/ui';
+import { useFocusBack, useStill } from '@/hooks';
+import { allow, decide, useLinks, type LinkCall } from '@/lib/link/links';
+import { decidedText, visibleText } from '@/lib/visibleText';
+
+function Question({ tab, client, call, others, file, inside }: { tab: string; client: string; call: LinkCall; others: number; file?: string; inside: boolean }) {
+  const ready = useStill(call.id);
+  const box = useRef<HTMLDivElement>(null);
+  useFocusBack(box, !inside);
+  const given = Object.entries(call.args);
+  return (
+    <div ref={box} data-asks={call.name} className="flex flex-wrap items-end gap-x-6 gap-y-2 px-3 py-2">
+      <div className="min-w-0 flex-[1_1_20rem]">
+        <p className="[overflow-wrap:anywhere]">{visibleText(client)} wants to {call.effect === 'raw' ? 'run commands with' : 'use'} <span translate="no" className="font-mono">{visibleText(call.name)}</span>
+          {file && <> in <span translate="no">{visibleText(file)}</span></>}{others > 0 && <span className="text-ink-2">, {others} more {others === 1 ? 'waits' : 'wait'}</span>}</p>
+        {given.length > 0 && <dl tabIndex={0} aria-label={'Asked of ' + call.name} className="mt-1 max-h-[24vh] overflow-y-auto font-mono text-xs">
+          {given.map(([name, value]) => <div key={name} className="flex gap-3">
+            <dt className="shrink-0 text-ink-2">{visibleText(name)}</dt>
+            <dd className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{decidedText(typeof value === 'string' ? value : JSON.stringify(value, null, 1))}</dd>
+          </div>)}
+        </dl>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" disabled={!ready} onClick={() => decide(tab, call.id, false)}>Refuse</Button>
+        <Button size="sm" variant="outline" disabled={!ready} onClick={() => allow(tab, call.effect === 'raw' ? 'raw' : 'changes', true)}>{call.effect === 'raw' ? 'Allow all commands' : 'Allow all changes'}</Button>
+        <Button size="sm" disabled={!ready} onClick={() => decide(tab, call.id, true)}>Allow</Button>
+      </div>
+    </div>
+  );
+}
+
+// the oldest call waiting for the person, of one tab or of all. it never takes focus and no message covers it.
+export function LinkQuestions({ tab, current, nameOf }: { tab?: string; current?: string | null; nameOf?: (tab: string) => string }) {
+  const links = useLinks();
+  const waiting = Object.entries(links).flatMap(([id, link]) => tab && tab !== id ? []
+    : link?.calls.flatMap(call => call.state === 'asks' ? [{ id, client: link.client?.name ?? 'The AI client', call }] : []) ?? []);
+  const first = waiting[0];
+  return (
+    <section aria-label={first && 'Question of the AI client'} aria-live="polite" data-pane={first && !tab ? '' : undefined} className="shrink-0">
+      {first && <div className={tab ? 'mb-4 border border-edge' : 'relative z-30 border-t border-edge bg-raised'}>
+        <Question key={`${first.id} ${first.call.id}`} tab={first.id} client={first.client} call={first.call} others={waiting.length - 1} inside={!!tab}
+          file={first.id === (tab ?? current) ? undefined : nameOf?.(first.id)} />
+      </div>}
+    </section>
+  );
+}
