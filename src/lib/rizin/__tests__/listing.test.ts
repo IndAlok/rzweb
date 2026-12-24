@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
 import { addressValue } from '../analysisModel';
-import { follow, functionChanges, listingFor, listingLine, needsOwner, readGraph, readListing } from '../listing';
+import { follow, functionChanges, listingFor, listingLine, needsOwner, readGraph, readListing, rowAt, rowsByAddress } from '../listing';
 import { fixture, startSession, withEngine } from './engine';
 
 const functions = [
@@ -17,6 +17,20 @@ it('opens a function at its start and leaves other addresses to the engine', () 
   // the range of a function can hold another one.
   expect(follow(0x101f, functions)).toEqual({ address: 0x101f });
   expect(follow(0x1020, functions)).toEqual({ address: 0x1020 });
+});
+
+it('finds the row that holds an address', () => {
+  const high = addressValue('0xffff800000001000')!;
+  const rows = [
+    { offset: 0x1000, size: 1 }, { offset: 0x1001, size: 3 }, { offset: 0x1001, size: 1 }, { offset: 0x2000, size: 8 }, { offset: high, size: 4 },
+  ] as RzDisasmLine[];
+  const at = (address: number | string) => rowAt(rows, address);
+  expect([0x1000, 0x1001, 0x1003, 0x1004, 0x2007, 0x2008, 0xfff].map(at)).toEqual([0, 1, 1, -1, 3, -1, -1]);
+  expect([high, addressValue('0xffff800000001003')!, addressValue('0xffff800000001004')!].map(at)).toEqual([4, 4, -1]);
+  // two rows with one address, and the first one stands for it.
+  expect(rowsByAddress(rows).get(0x1001)).toBe(1);
+  expect(rowsByAddress(rows)).toBe(rowsByAddress(rows));
+  expect(rowAt([], 0x1000)).toBe(-1);
 });
 
 it('stays on the code on screen when the address is part of it', () => {

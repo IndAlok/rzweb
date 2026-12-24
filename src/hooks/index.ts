@@ -1,4 +1,6 @@
 export { useKeyboardShortcuts } from './useKeyboardShortcuts';
+export { useCodeWindow } from './useCodeWindow';
+export { useLongPress } from './useLongPress';
 export { useMedia } from './useMedia';
 export { useOnline } from './useOnline';
 export { useOverflow } from './useOverflow';
@@ -15,4 +17,5 @@ export { useNavigation, type Navigation, type Screen } from './useNavigation';
 export { useBookmarks, type Bookmark } from './useBookmarks';
 export { useKept, ViewMemory } from './useKept';
 export { useListing, type CodeSource, type Listing } from './useListing';
+export { useWiderThan } from './useWiderThan';
 export { useExtension, type ExtensionQuestion } from './useExtension';

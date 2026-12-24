@@ -1,6 +1,6 @@
 // Two independent browser windows share IndexedDB. Only the first worker has
 // the optional one-shot quota fault provided by the disposable test server.
-import { answerQuestions, command } from '/suite/frame-kit.mjs';
+import { answerQuestions, command, rowChoice } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const errors = [];
@@ -42,12 +42,12 @@ async function selectMain(doc) {
     .find(item => /^(dbg\.)?main$/.test(item.dataset.functionName)), 'function list', doc);
   row.querySelector('[aria-label^="Open function "]').click();
   const selector = '[data-offset="' + BigInt(row.dataset.functionAddress) + '"]';
-  await wait(() => query(selector + ' [title="Comment"]', doc), 'main instructions', doc);
+  await wait(() => query(selector, doc), 'main instructions', doc);
   return () => query(selector, doc);
 }
 
 async function setComment(doc, line, text) {
-  line().querySelector('[title="Comment"]').click();
+  await rowChoice(line, 'Comment', doc);
   const field = await wait(() => query('[aria-label="Instruction comment"]', doc), 'comment', doc);
   Object.getOwnPropertyDescriptor(doc.defaultView.HTMLTextAreaElement.prototype, 'value').set.call(field, text);
   field.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));

@@ -5,7 +5,7 @@ import { getCacheStats, readRecoverySource } from '@/lib/rizin/analysisCache';
 import {
   storageReport, pruneAutomaticRevisions, planStorageCleanup, applyStorageCleanup, removeUnusedOriginal, listContexts,
 } from '@/lib/rizin/contextStore';
-import { exportLibrary, reasonOf, skippedText } from '@/lib/rizin/library';
+import { exportLibrary, skippedText } from '@/lib/rizin/library';
 import { recoverLegacyContext } from '@/lib/rizin/projectImport';
 import { downloadBytes } from '@/lib/utils/download';
 import { formatSize } from '@/lib/utils/format';
@@ -38,7 +38,7 @@ export function ProjectStorage({ onChange }: { onChange: () => void }) {
       if (!granted) toast.info('The browser did not grant persistent storage. Keep backups of important projects.');
       setReport(await measure());
     } catch (error) {
-      toast.error(reasonOf(error));
+      toast.error(String(error));
     } finally {
       setBusy(false);
     }
@@ -57,7 +57,7 @@ export function ProjectStorage({ onChange }: { onChange: () => void }) {
       setReport(await measure());
     } catch (error) {
       setReport(undefined);
-      toast.error(reasonOf(error));
+      toast.error(String(error));
     } finally {
       setBusy(false);
     }
@@ -72,7 +72,7 @@ export function ProjectStorage({ onChange }: { onChange: () => void }) {
       onChange();
       setReport(await measure());
     } catch (error) {
-      toast.error(reasonOf(error));
+      toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -89,20 +89,16 @@ export function ProjectStorage({ onChange }: { onChange: () => void }) {
     } catch (error) {
       toast.error(error instanceof DOMException && error.name === 'QuotaExceededError'
         ? 'Storage is full. Free space and retry. The cached copy is unchanged.'
-        : reasonOf(error));
+        : error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
   }
 
   async function saveDatabase({ hash, fileName }: CacheEntry) {
-    try {
-      const database = (await readRecoverySource(hash))?.projectData;
-      if (database?.length) downloadBytes(database, fileName + '.rzdb');
-      else toast.error('The cache no longer holds this analysis. Refresh storage first.');
-    } catch (error) {
-      toast.error(reasonOf(error));
-    }
+    const database = (await readRecoverySource(hash))?.projectData;
+    if (database?.length) downloadBytes(database, fileName + '.rzdb');
+    else toast.error('The cache no longer holds this analysis. Refresh storage first.');
   }
 
   async function exportForEarlier() {
@@ -112,7 +108,7 @@ export function ProjectStorage({ onChange }: { onChange: () => void }) {
       downloadBytes(data, 'rzweb-projects-v1.zip');
       if (skipped.length) toast.warning(`${skipped.length} not exported`, { description: skippedText(skipped), duration: Infinity });
     } catch (error) {
-      toast.error(reasonOf(error));
+      toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -132,7 +128,7 @@ export function ProjectStorage({ onChange }: { onChange: () => void }) {
       setReport(await measure());
     } catch (error) {
       setReport(undefined);
-      toast.error(reasonOf(error));
+      toast.error(String(error));
     } finally {
       setBusy(false);
     }

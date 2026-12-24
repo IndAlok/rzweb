@@ -158,7 +158,7 @@ try {
   await goTo('0x401000');
   await until(() => !sel('[aria-label="Previous address"]').disabled, 'navigation');
   (await until(() => btn('Linear from selection'), 'disassembly')).click();
-  await until(() => document.body.innerText.includes('Linear · 64'), 'linear page');
+  await until(() => /^Linear\s*64 instructions/.test(sel('[data-head]')?.innerText), 'linear page');
   btn('Next 64').click();
   await until(() => addr.placeholder !== '0x401000', 'next page');
   sel('[aria-label="Previous address"]').click();
@@ -352,19 +352,19 @@ try {
     row.querySelector('[aria-label^="Open function "]').click();
     set(filter, '');
     const selector = '[data-offset="' + Number(row.dataset.functionAddress) + '"]';
-    await until(() => sel(selector + ' [title="Comment"]'), 'main instructions');
+    await until(() => sel(selector), 'main instructions');
     return () => sel(selector);
   };
   const line = await chooseMain();
   const note = 'note π @ file; 🚲';
   const replaceComment = async (text, previous) => {
-    line().querySelector('[title="Comment"]').click();
+    await rowChoice(line, 'Comment');
     const editor = await until(() => sel('[aria-label="Instruction comment"]'), 'annotation editor');
     if (previous != null && editor.value !== previous) throw Error('unexpected previous comment');
     set(editor, text);
     (await until(() => btn(text ? 'Save comment' : 'Clear comment'), 'save comment')).click();
     await until(() => !sel('[aria-label="Instruction comment"]') &&
-      line()?.querySelector('[title="Comment"]') &&
+      line() &&
       (text ? line().querySelector('.text-code-comment')?.textContent.trim() === '; ' + text :
         !line().querySelector('.text-code-comment')), 'comment readback');
   };

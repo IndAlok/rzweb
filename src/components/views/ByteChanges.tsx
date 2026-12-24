@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { toast } from '@/lib/toast';
 import { DIFF_PAGE, type ImageDiff } from '@/lib/rizin/changes';
 import { listContexts, listRevisionMeta, type RizinInstance } from '@/lib/rizin';
-import { reasonOf } from '@/lib/rizin/library';
 import { useTabStore } from '@/stores';
 import { downloadBytes } from '@/lib/utils/download';
 import { jsonFile } from '../../../mcp/src/exportManifest';
@@ -37,7 +36,7 @@ export function ByteChanges({ rizin, seek, revision, editable, onReset, discard 
             setProjects(contexts.filter((ctx) => ctx.id !== id));
           }
         })
-        .catch((error) => toast.error(reasonOf(error)));
+        .catch((error) => toast.error(String(error)));
     return () => {
       active = false;
     };
@@ -54,7 +53,7 @@ export function ByteChanges({ rizin, seek, revision, editable, onReset, discard 
         else setDiff(result);
       })
       .catch((error) => {
-        if (active) setError(reasonOf(error));
+        if (active) setError(String(error));
       });
     return () => {
       active = false;
@@ -74,7 +73,7 @@ export function ByteChanges({ rizin, seek, revision, editable, onReset, discard 
       const part = whole ? {} : { page: page + 1, pageSize: DIFF_PAGE, previewBytes: 16 };
       downloadBytes(jsonFile({ baseline, current, ...part, ...changes }), 'byte-changes.json');
     } catch (error) {
-      toast.error(reasonOf(error));
+      toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setExporting(false);
     }
@@ -85,7 +84,7 @@ export function ByteChanges({ rizin, seek, revision, editable, onReset, discard 
     try {
       await task();
     } catch (error) {
-      toast.error(reasonOf(error));
+      toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -151,7 +150,7 @@ export function ByteChanges({ rizin, seek, revision, editable, onReset, discard 
           <button
             className="text-primary disabled:opacity-40"
             disabled={busy}
-            title={rizin.temporary ? 'Opens the original file again' : 'Goes back to the last snapshot, or to the analysis before the first change'}
+            title={rizin.temporary ? 'Opens the original file again' : 'Goes back to the last snapshot, with its names, comments and analysis'}
             onClick={() => void run(discard)}
           >
             Discard changes

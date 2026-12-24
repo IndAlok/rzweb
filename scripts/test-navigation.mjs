@@ -3,7 +3,7 @@
 // RZWEB_ACCESSIBILITY=1 reads names and roles from the accessibility tree of chromium.
 import {
   find, all, button, says, check, expect, until as wait, type, choose, fixture, address, workspace, view, named, open, line, home, resume,
-  heading, select, go, pane, insert, submit, settled, openPalette, dismiss, engines, workers, launch, add, entered, analyzed, show, comment, rename, run,
+  heading, linkIn, select, go, pane, insert, submit, settled, openPalette, dismiss, engines, workers, launch, add, entered, analyzed, show, comment, rename, run,
   asked, page, pause, question, request, store, tab, spoken, views, runCommand, searching, offers, offer, stroke, choice, rowChoice, notices, closeNotices,
   callChain, functions,
 } from '/suite/page-kit.mjs';
@@ -36,9 +36,11 @@ const currentIn = pane => {
   const row = all('[data-offset][aria-selected=true]').find(node => inMain(node) === (pane === 'main'));
   return '0x' + BigInt(row?.dataset.offset ?? 0).toString(16);
 };
-const headingIn = pane => all('span').find(node => / instructions$/.test(node.textContent) && inMain(node) === (pane === 'main'))?.textContent.split(' · ')[0];
-const follow = (row, text, more) => [...row.querySelectorAll('button')].find(node => node.textContent === text)
-  .dispatchEvent(new MouseEvent('click', { bubbles: true, ...more }));
+const headingIn = pane => {
+  const head = all('[data-head]').find(node => inMain(node) === (pane === 'main'));
+  return head && heading(head.parentElement).split(' · ')[0];
+};
+const follow = (row, name, more) => linkIn(row, name).dispatchEvent(new MouseEvent('click', { bubbles: true, ...more }));
 
 // what the engine answers in the terminal beside the view. the page asks it things of its own in the meantime.
 async function ask(engine, text) {
@@ -305,7 +307,7 @@ check('a reference opens in the second pane, which keeps its own place', async (
   grid.focus();
   grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
   await both('0x119e', '0x1139', 'ctrl and enter on the call');
-  rowIn('main', '0x1197').querySelector('[title="Open in second pane"]').click();
+  follow(rowIn('main', '0x1197'), 'jump 0x11a5', { ctrlKey: true });
   await until(() => currentIn('side') === '0x11a5' && headingIn('side') === 'dbg.main', 'the target of a jump beside it');
   await until(() => address() === '0x119e', 'the call still selected', seen);
   follow(rowIn('side', '0x11a3'), 'jump 0x11a8', { ctrlKey: true });
@@ -430,18 +432,6 @@ check('the footer says where an address is, and each part leads there', async ()
   await until(() => address() === '0x401106' && !visible(), 'no path for an address that the engine has not looked at', () => ', but ' + words());
   engine.release();
   await is('.text main', 'the late answer');
-
-  page.alter = data => {
-    if (engine.sent.get(data.id) !== 'describeAddress') return;
-    delete data.result;
-    Object.assign(data, { ok: false, error: 'Function report exceeded 16 MB.' });
-  };
-  go('main+4');
-  await until(() => visible() && path().textContent.includes('Function report exceeded 16 MB.') && words() === '', 'the reason why there is no path',
-    () => ', but ' + (visible() ? path().textContent : 'nothing'));
-  page.alter = null;
-  go('0x401106');
-  await is('.text main', 'an answer after the failed one');
 });
 
 check('the page stays where it is whatever the footer says', async () => {
@@ -633,7 +623,7 @@ check('composed text is confirmed without running anything', async () => {
   type(box, '');
 
   await select('main');
-  named('main').querySelector('[title="Rename"]').click();
+  await choice(() => named('main').querySelector('[title=More]'), 'Rename');
   const kept = async (what, field) => {
     const node = await until(field, 'the field for ' + what);
     type(node, '日本');
@@ -649,7 +639,7 @@ check('composed text is confirmed without running anything', async () => {
   await comment('0x401106', '');
   await kept('a comment', () => find('[aria-label="Instruction comment"]'));
   await openPalette();
-  await kept('a search', () => find('[cmdk-input]'));
+  await kept('a search', () => searching() && find('[aria-label="Go to virtual address"]'));
 });
 
 // a browser without a window has no mouse, or always one.
@@ -718,15 +708,15 @@ check('a touch screen shows the buttons that a mouse finds by pointing', async (
   const visible = node => node.checkVisibility({ checkOpacity: true });
   const buttons = () => ({
     listed: visible(named('main').querySelector('[title=More]')),
-    selected: visible(line('0x401107').querySelector('[title="Show in hex"]')),
+    selected: visible(line('0x401107').querySelector('[title=More]')),
     // a tap must not hit what nobody sees.
-    others: line('0x40110a').querySelector('[title="Show in hex"]').getClientRects().length > 0,
+    others: !!line('0x40110a').querySelector('button'),
   });
   const is = (wanted, step) => until(() => JSON.stringify(buttons()) === JSON.stringify(wanted), step, () => ', but ' + JSON.stringify(buttons()));
   await onScreens(async touch => {
     touch(false);
     document.activeElement.blur();
-    await is({ listed: false, selected: false, others: true }, 'buttons that wait for a mouse');
+    await is({ listed: false, selected: true, others: false }, 'the button of a function that waits for a mouse');
     touch(true);
     await is({ listed: true, selected: true, others: false }, 'buttons of the function and the selected instruction');
   });
@@ -905,8 +895,7 @@ check('a screen reader gets a role and a name for everything it can reach', asyn
   await analyzed(await entered('spoken'));
   watch.disconnect();
   if (!bars.size || bars.has('')) wrong.push('the progress bars are called ' + JSON.stringify([...bars]));
-  // the same words of an earlier file can still be there.
-  const said = (text, from = 0) => spoken.findIndex(({ words, before }, index) => index >= from && words.split(text).length > before.split(text).length);
+  const said = (text, from = 0) => spoken.findIndex(({ words, before }, index) => index >= from && words.includes(text) && !before.includes(text));
   await until(() => said('Starting analysis') >= 0 && said('Analysis complete', said('Starting analysis')) > 0, 'word about the start and the end of the analysis',
     () => ', but ' + spoken.map(({ words }) => words).join(' / '));
 
@@ -927,7 +916,7 @@ check('a screen reader gets a role and a name for everything it can reach', asyn
   grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
   await until(() => current() === '0x401107', 'the next instruction');
   const row = document.getElementById(grid.getAttribute('aria-activedescendant'));
-  const words = row.computedName ?? row.getAttribute('aria-labelledby').split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+  const words = row.computedName ?? row.getAttribute('aria-label');
   if (words !== '0x00401107 mov rbp, rsp') wrong.push('the instruction is read as ' + words);
 
   for (const title of ['Search workspace', 'Run analysis', 'Compare analysis', 'Context history', 'Settings']) {

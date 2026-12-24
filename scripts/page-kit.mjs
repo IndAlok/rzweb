@@ -1,6 +1,6 @@
 // drives the production ui like a user: files, tabs, views, terminal and projects.
 // a suite imports it from /suite/page-kit.mjs, adds checks and ends with run('its name').
-import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, stroke } from './frame-kit.mjs';
+import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, rowChoice, stroke } from './frame-kit.mjs';
 export { blocked, choice, menuItem, offers, places, rowChoice, stroke, views } from './frame-kit.mjs';
 export { runCommand, view };
 
@@ -286,7 +286,19 @@ export const named = name => functions().find(row => row.dataset.functionName.sp
 export const open = name => named(name).querySelector('[aria-label^="Open function "]').click();
 export const line = at => find('[data-offset="' + BigInt(at) + '"]');
 export const listing = () => all('[data-offset]').map(row => row.textContent).join('\n');
-export const heading = () => all('span').find(node => / instructions$/.test(node.textContent))?.textContent ?? '';
+// the head of a listing: the function and how many instructions of it are there.
+export const heading = (root = document) => {
+  const [name, count = ''] = [...root.querySelector('[data-head]')?.children ?? []].map(node => node.textContent);
+  return / instructions?\b/.test(count) ? name + ' · ' + count.replace(/(\d)[^\d ](?=\d{3})/g, '$1') : '';
+};
+// an action in the head of the listing. a narrow pane has them in a menu.
+export async function listed(name) {
+  const offered = await until(() => button(name) ?? find('[aria-label="More for the listing"]'), name + ' for the listing');
+  if (offered === button(name)) return offered.click();
+  await choice(() => offered, name);
+}
+// a link of a row by what it is: call 0x1139, DATA from 0x4010.
+export const linkIn = (row, name) => row && [...row.querySelectorAll('[role=link]')].find(node => node.title === name || node.textContent === name);
 export const graph = () => find('[aria-label="Graph connections"]')?.textContent ?? '';
 export const byteAtCursor = () => find('span.tabular-nums.bg-primary')?.textContent;
 
@@ -333,8 +345,9 @@ export async function rename(from, to) {
   find('[aria-label="New function name"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 }
 export async function comment(at, text) {
-  // rows have no button while an earlier comment is being saved.
-  (await until(() => line(at)?.querySelector('[title="Comment"]'), 'comment button')).click();
+  // an earlier comment that is being saved keeps its field.
+  await until(() => !find('[aria-label="Instruction comment"]'), 'end of the last comment');
+  await rowChoice(() => line(at), 'Comment');
   type(await until(() => find('[aria-label="Instruction comment"]'), 'comment box'), text);
 }
 export async function unlock() {

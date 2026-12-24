@@ -40,7 +40,7 @@ export interface SkippedProject {
 
 export const skippedText = (rows: SkippedProject[]) => rows.map(({ name, reason }) => name + ': ' + reason).join('\n');
 
-export const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // how a project reads its file, when that was chosen.
 export function placeText({ target, loadBase }: Pick<RzwebContext, 'target' | 'loadBase'>) {

@@ -3,7 +3,7 @@ import { OpenOptions } from '@/components/file/OpenOptions';
 import { useProjectFiles } from '@/components/file/ProjectFiles';
 import { ProjectStorage } from '@/components/file/ProjectStorage';
 import { downloadBytes } from '@/lib/utils/download';
-import { exportLibrary, filterProjects, originalOf, originText, parseTags, placeText, reasonOf, skippedText } from '@/lib/rizin/library';
+import { exportLibrary, filterProjects, originalOf, originText, parseTags, placeText, skippedText } from '@/lib/rizin/library';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { askText, confirmed } from '@/lib/ask';
@@ -20,6 +20,8 @@ import { deleteContext, forkContext, updateContext, listContexts, type RzwebCont
 import { hasArtifact } from '@/lib/rizin/contextStore';
 import { Github, Moon, Sun, Terminal, Cpu, Lock, Code2, FolderOpen, Settings, Trash2 } from 'lucide-react';
 import { useTheme } from '@/providers';
+
+const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export default function HomePage() {
   const navigate = useNavigate();
@@ -365,11 +367,6 @@ export default function HomePage() {
             </a>
           </span>
         </div>
-        <p className="mt-1.5 text-center text-[10px] font-mono text-muted-foreground">
-          <a href="https://www.simafri.com/en/" target="_blank" rel="noopener noreferrer" className="hover:text-primary">
-            Hosting sponsored by Simafri (managed VPS)
-          </a>
-        </p>
       </footer>
       <SettingsDialog project={null} />
     </div>

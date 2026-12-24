@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { highlightColors } from '../../../mcp/src/annotation';
+import { tinted } from '../rizin/listing';
 import { THEMES } from '../themes';
 
 const css = readFileSync(new URL('../../styles/themes.css', import.meta.url), 'utf8');
@@ -45,6 +47,16 @@ describe.each(THEMES)('$id', ({ id, appearance }) => {
     for (const ground of grounds) {
       expect(between('edge', ground), 'edge on ' + ground).toBeGreaterThanOrEqual(3);
       expect(between('ink', ground), 'ink on ' + ground).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  it('keeps a highlighted instruction readable, also below the cursor', () => {
+    const hex = (name: string) => '#' + colors.get(name)!.map(value => value.toString(16).padStart(2, '0')).join('');
+    const on = (ground: string, ink: string, color: string) =>
+      contrast([1, 3, 5].map(at => parseInt(tinted(hex(ground), color).slice(at, at + 2), 16)) as Color, colors.get(ink)!);
+    for (const color of [...highlightColors, 'as the terminal set it']) {
+      expect(on('sheet', 'ink', color), color).toBeGreaterThanOrEqual(4.5);
+      expect(on('ink', 'sheet', color), color + ' below the cursor').toBeGreaterThanOrEqual(4.5);
     }
   });
 

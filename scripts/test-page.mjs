@@ -5,7 +5,7 @@ import {
   project, type, choose, give, fixture, tab, active, address, ready, upload, saved, question, entered, launch, add,
   resume, show, home, settled, analyzed, workspace, view, listingName, functions, named, open, line, listing, heading,
   graph, byteAtCursor, select, go, pane, command, rename, comment, unlock, history, shortcut, openPalette, dismiss,
-  callChain, longFunction, run, runCommand, searching, choice, rowChoice,
+  callChain, longFunction, run, runCommand, searching, choice, rowChoice, listed,
 } from '/suite/page-kit.mjs';
 
 check('every open view follows a rename', async () => {
@@ -56,7 +56,7 @@ check('listing, graph and hex show each edit, undo, redo and restore', async () 
   engine.release();
   await see('comment typed in the terminal', () => line(main)?.textContent.includes('held_note'));
   await see('name given in the function list', () => listing().includes('held_name'));
-  button('Inspect selection').click();
+  await listed('Inspect selection');
   (await until(() => button('Decode overrides'), 'inspector')).click();
   const control = index => until(() => all('[role=dialog] form select')[index], 'override form');
   choose(await control(0), 'bits');
@@ -78,7 +78,7 @@ check('listing, graph and hex show each edit, undo, redo and restore', async () 
   (await until(() => button('redo'), 'redo')).click();
   await see('patch done again', () => line(main)?.textContent.includes('nop'));
   await pane('terminal');
-  line(main).querySelector('[title="Show in hex"]').click();
+  await rowChoice(() => line(main), 'Show in hex');
   await until(() => byteAtCursor() === '90', 'patched byte in hex');
   await command(engine, 'wx cc @ ' + main);
   await see('typed byte in the open hex view', () => byteAtCursor() === 'cc');
@@ -223,7 +223,7 @@ check('a jump opens the function that owns the address', async () => {
   go(rows[1]);
   await until(() => line(rows[1]) && heading(), 'listing at ' + rows[1]);
   expect(heading().includes('main'), 'an address in main opens ' + heading());
-  button('Linear from selection').click();
+  await listed('Linear from selection');
   await until(() => heading().startsWith('Linear'), 'linear page');
   await view('Graph');
   await until(() => /mov\s+edi/.test(graph()), 'graph of main');

@@ -2,7 +2,7 @@ import type { BarMenu, MenuEntry, MenuItem } from '@/components/ui/Menu';
 import { densities, type Appearance } from '@/lib/appearance';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
-import { ALT_KEY, KEYS, keyText } from '@/lib/shortcuts';
+import { ALT_KEY, KEYS, keyText, MOD_KEY } from '@/lib/shortcuts';
 import { THEMES } from '@/lib/themes';
 import { formatAddressShort } from '@/lib/utils/format';
 import type { View } from '@/lib/views';
@@ -44,12 +44,14 @@ export interface Page {
   entry: string | null;
   analysis: { running: boolean; cancelling: boolean; unfinished: boolean; stuck: boolean };
   appearance: Pick<Appearance, 'theme' | 'density'>;
+  // the columns of the listing.
+  columns: { addresses: boolean; bytes: boolean };
   act: {
     open: Act; openProject: Act; openAnotherWay: Act; saveProject: (format?: 'without-file' | 'legacy' | 'raw') => void; saveBinary: Act;
     snapshot: Act; history: Act; closeTab: Act; home: Act;
     replay: (direction: 'undo' | 'redo') => void; lock: Act; rename: Act; comment: Act; type: Act; copyAddress: Act; references: Act; bytes: Act;
     view: (id: ActivePanel) => void; splitWith: (pane: Companion) => void; toggle: (part: 'functions' | 'inspector' | 'drawer') => void;
-    appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; resetLayout: Act;
+    appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes') => void; resetLayout: Act;
     step: (by: -1 | 1) => void; search: (text?: string) => void; goTo: (address: Bookmark['address']) => void; revisit: (index: number) => void;
     entry: Act; start: Act; neighbour: (by: -1 | 1) => void; bookmark: Act; workspace: Act;
     analyze: Act; resume: Act; cancel: Act; restart: Act; compare: Act; inspect: Act; types: Act; strings: Act;
@@ -132,6 +134,10 @@ export function menusOf(page: Page): BarMenu[] {
         item(name, () => act.appearance({ theme: id }), undefined, { checked: page.appearance.theme === id, choice: true })) },
       { label: 'Rows and controls', items: () => densities.map(density =>
         item(densityNames[density], () => act.appearance({ density }), undefined, { checked: page.appearance.density === density, choice: true })) },
+      { label: 'Columns of the listing', items: () => [
+        item('Addresses', () => act.column('addresses'), undefined, { checked: page.columns.addresses }),
+        item('Bytes', () => act.column('bytes'), undefined, { checked: page.columns.bytes }),
+      ] },
       item('Reset layout', act.resetLayout),
     ] },
     { label: 'Go', entries: () => [
@@ -185,20 +191,52 @@ export function menusOf(page: Page): BarMenu[] {
 export const lastingMenus = (page: () => Page): BarMenu[] =>
   menusOf(page()).map(({ label }, i) => ({ label, entries: () => menusOf(page())[i].entries() }));
 
-// what can be done at the address on screen. leads is null when its instruction goes nowhere, undefined when that is not known.
-export function addressEntries({ act, address, marked, shown }: Page, leads?: Address | null): MenuEntry[] {
+// what can be done at one address, the one on screen or that of a row.
+export interface AddressActions extends Pick<Page, 'address' | 'marked' | 'shown'> {
+  act: Pick<Page['act'], 'goTo' | 'references' | 'comment' | 'rename' | 'type' | 'bytes' | 'copyAddress' | 'bookmark' | 'toggle'> & { decode?: Act };
+}
+
+// what the row of a listing knows and does itself.
+export interface LineActions {
+  // where the instruction leads, its jump first.
+  targets: { to: Address; name?: string }[];
+  follow: (to: Address) => void;
+  beside?: { label: string; open: (to: Address) => void };
+  // opens the field in the row. without it a dialog asks.
+  comment?: Act;
+  highlight: MenuItem[];
+  // the selected rows, which a copy takes together.
+  rows: number;
+  copies: () => MenuEntry[];
+  select?: MenuItem;
+}
+
+const nowhere = 'This instruction leads nowhere.';
+
+// leads is null when the instruction on screen goes nowhere, undefined when that is not known.
+export function addressEntries({ act, address, marked, shown }: AddressActions, leads?: Address | null, row?: LineActions): MenuEntry[] {
+  const targets = row?.targets ?? (leads == null ? [] : [{ to: leads }]);
+  const target = targets[0]?.to;
+  const goTo = row?.follow ?? act.goTo;
   return [
-    ...leads === undefined ? [] : [leads === null ? { label: 'Go to target', blocked: 'This instruction leads nowhere.' }
-      : { label: 'Go to ' + formatAddressShort(leads), run: () => act.goTo(leads) }],
-    { label: 'References', run: act.references },
-    { label: 'Comment', run: act.comment },
+    ...leads === undefined && !row ? [] : [target === undefined ? { label: 'Go to target', blocked: nowhere }
+      : { label: 'Go to ' + formatAddressShort(target), keys: row && 'Enter', run: () => goTo(target) }],
+    ...row?.beside ? [target === undefined ? { label: row.beside.label, blocked: nowhere } : { label: row.beside.label, keys: keyText([MOD_KEY, 'Enter']), run: () => row.beside!.open(target) }] : [],
+    ...targets.length > 1 ? [{ label: 'All targets', items: () => targets.map(({ to, name }) => ({ label: formatAddressShort(to), hint: name, run: () => goTo(to) })) }] : [],
+    { label: 'References', keys: row && keyText(KEYS.references), run: act.references },
+    { label: 'Comment', keys: row && keyText(KEYS.comment), run: row?.comment ?? act.comment },
     line,
-    { label: 'Rename', run: act.rename },
-    { label: 'Set type', run: act.type },
-    line,
-    { label: 'Show in hex', run: act.bytes },
-    { label: 'Copy address', run: act.copyAddress, hint: address },
+    { label: 'Rename', keys: row && keyText(KEYS.rename), run: act.rename },
+    { label: 'Set type', keys: row && keyText(KEYS.type), run: act.type },
+    ...row ? [{ label: 'Highlight', items: () => row.highlight }] : [],
     { label: marked ? 'Remove bookmark' : 'Bookmark address', run: act.bookmark },
+    line,
+    { label: 'Show in hex', keys: row && keyText(KEYS.hex), run: act.bytes },
+    ...act.decode ? [{ label: 'Decode overrides', run: act.decode }] : [],
+    line,
+    { label: 'Copy address', run: act.copyAddress, hint: address },
+    ...row ? [{ label: row.rows > 1 ? `Copy ${row.rows.toLocaleString()} instructions` : 'Copy instruction', items: row.copies }] : [],
+    ...row?.select ? [row.select] : [],
     line,
     { label: 'Inspector', run: () => act.toggle('inspector'), checked: shown.inspector },
   ];

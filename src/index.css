@@ -92,6 +92,12 @@
   }
 }
 
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+}
+
 @keyframes busy-line {
   from {
     background-position: 200% 0;
@@ -186,6 +192,14 @@
     color: inherit;
   }
 
+  /* on the colour of a highlight only ink can be read in every theme. */
+  .tinted:not(.block-cursor),
+  .tinted:not(.block-cursor) *,
+  .pane:not(:focus-within) .tinted,
+  .pane:not(:focus-within) .tinted * {
+    color: rgb(var(--ink));
+  }
+
   .tab {
     position: relative;
     display: inline-flex;
@@ -259,6 +273,11 @@
   .busy-line {
     background: linear-gradient(90deg, rgb(var(--ink-2)) 24px, transparent 0) 0 0 / 200% 100% no-repeat;
     animation: busy-line 1.6s linear infinite;
+  }
+
+  /* a sign of work that shows only when the work takes a moment. */
+  .late {
+    animation: late 0s 0.2s backwards;
   }
 
   .mono {

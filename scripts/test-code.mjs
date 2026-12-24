@@ -2,12 +2,11 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-code.mjs npm run test:offline
 import {
   find, all, button, says, check, expect, until, type, choose, fixture, address, workspace, view, named, open, line,
-  heading, select, go, unlock, dismiss, pane, listingName, callChain, longFunction, openPalette, offers, offer, run,
+  heading, linkIn, select, go, unlock, dismiss, pane, listingName, callChain, longFunction, openPalette, offers, offer, run,
 } from '/suite/page-kit.mjs';
 
-// a button with this text in the row of an address.
-const link = (at, text) => [...line(at)?.querySelectorAll('button') ?? []].find(node => node.textContent.trim() === text);
-const press = async (at, text) => (await until(() => link(at, text), text + ' at ' + at)).click();
+const link = (at, name) => linkIn(line(at), name);
+const press = async (at, name) => (await until(() => link(at, name), name + ' at ' + at)).click();
 // the first address of the listing.
 const first = () => Number(find('[aria-label="Instructions"] [aria-rowindex="1"]')?.dataset.offset);
 const back = async at => {
@@ -41,7 +40,7 @@ const graphOf = async (at, name = 'Graph') => {
 check('labels and references of the listing lead somewhere', async () => {
   await workspace('tables', await fixture('tables'));
   const main = await select('main');
-  expect(line(main).textContent.includes('CODE from') || line(main).textContent.includes('DATA from'), 'nothing refers to main');
+  expect(line(main).querySelector('[title^="CODE from"], [title^="DATA from"]'), 'nothing refers to main');
   await press('0x401127', 'DATA 0x404020');
   await until(() => address() === '0x404020' && line('0x404020'), 'the data');
   expect(link('0x404020', 'obj.names:'), 'the data has no label');
@@ -51,7 +50,8 @@ check('labels and references of the listing lead somewhere', async () => {
 
   // more references than fit in a row. each one shows the instruction behind it.
   go('0x404040');
-  await press('0x404040', '+5 more');
+  const shown = (await until(() => line('0x404040'), 'the variable')).querySelectorAll('[title*=" from 0x"]').length;
+  await press('0x404040', ` and ${8 - shown} more`);
   const sites = () => all('[aria-label="Cross-references records"] tbody tr').map(row => row.textContent);
   await until(() => sites().length === 8, 'eight references');
   expect(sites().every(text => /(mov|cmp|sub) /.test(text)), 'a reference without its instruction in ' + sites().join(' | '));
@@ -69,8 +69,8 @@ check('labels and references of the listing lead somewhere', async () => {
   await workspace('alpha');
   const caller = await select('main');
   const inc = named('inc').dataset.functionAddress;
-  const call = all('[data-offset]').find(row => row.textContent.includes('call ' + inc)).dataset.offset;
-  expect(!/fail 0x/.test(line(call).textContent), 'a call shows its return address as a target');
+  const call = all('[data-offset]').find(row => linkIn(row, 'call ' + inc)).dataset.offset;
+  expect(!line(call).querySelector('[title^=fail]'), 'a call shows its return address as a target');
   await press(call, 'call ' + inc);
   await until(() => address() === inc && line(inc), 'the called function');
   await back(caller);

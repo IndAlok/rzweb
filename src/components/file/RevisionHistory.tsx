@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import {
   deleteRevision, forkContext, getRevision, getStorageLimits, listContexts, listRevisionMeta, pinRevision, readLog, type RevisionMeta,
 } from '@/lib/rizin/contextStore';
-import { originText, reasonOf } from '@/lib/rizin/library';
+import { originText } from '@/lib/rizin/library';
 import type { RzwebContext } from '@/lib/rizin';
 import { formatSize, plainText } from '@/lib/utils/format';
 import { downloadBytes } from '@/lib/utils/download';
@@ -46,7 +46,7 @@ export function RevisionHistory({ contextId, disabled, restore, openFork }: Prop
       setLoadingError('');
       setPage((p) => Math.min(p, Math.max(0, Math.ceil(rows.length / 20) - 1)));
     }).catch((error) => {
-      if (!ignore) setLoadingError(reasonOf(error));
+      if (!ignore) setLoadingError(String(error));
     });
     return () => { ignore = true; };
   }, [contextId, version]);
@@ -56,7 +56,7 @@ export function RevisionHistory({ contextId, disabled, restore, openFork }: Prop
     try {
       await task();
     } catch (error) {
-      toast.error(reasonOf(error));
+      toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
       refresh();

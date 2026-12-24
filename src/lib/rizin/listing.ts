@@ -17,12 +17,27 @@ export interface ListingTarget {
 export const functionAtStart = (address: Address, functions: RzFunction[]) =>
   functions.find(fn => addressValue(fn.offset) === address);
 
+const indexes = new WeakMap<RzDisasmLine[], ReadonlyMap<Address, number>>();
+
+// the rows by the address where they start.
+export function rowsByAddress(lines: RzDisasmLine[]): ReadonlyMap<Address, number> {
+  let index = indexes.get(lines);
+  if (!index) {
+    // two lines can share an address, and the first one stands for it.
+    const rows = new Map<Address, number>();
+    for (let row = lines.length - 1; row >= 0; row--) rows.set(lines[row].offset, row);
+    indexes.set(lines, index = rows);
+  }
+  return index;
+}
+
 // the row of an address, which can lie inside an instruction or a string. -1 when no row holds it.
 export function rowAt(lines: RzDisasmLine[], address: Address) {
-  const exact = lines.findIndex(line => line.offset === address);
-  if (exact >= 0) return exact;
+  const exact = rowsByAddress(lines).get(address);
+  if (exact !== undefined) return exact;
   const at = BigInt(address);
-  return lines.findIndex(({ offset, size }) => at > BigInt(offset) && at < BigInt(offset) + BigInt(size));
+  return lines.findIndex(({ offset, size }) => typeof offset === 'number' && typeof address === 'number' ? address > offset && address - offset < size
+    : at > BigInt(offset) && at < BigInt(offset) + BigInt(size));
 }
 
 // where a jump leads. code that is already on screen stays.

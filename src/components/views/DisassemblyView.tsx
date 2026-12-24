@@ -1,115 +1,144 @@
-import type { Address } from '@/lib/rizin/analysisModel';
-import { highlightColors } from '../../../mcp/src/annotation';
-import { functionChanges, rowAt, tintOf } from '@/lib/rizin/listing';
-import { useCallback, useId, useRef, useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
-import { useSettingsStore } from '@/stores';
-import { composes, opensBeside } from '@/lib/shortcuts';
+import type { LineActions } from '@/components/shell/menus';
+import { ContextMenu, type ContextMenuState, type MenuEntry } from '@/components/ui';
+import { useCodeWindow, useLongPress, useMedia, useRowHeight } from '@/hooks';
+import { copyText } from '@/lib/copy';
+import { copyRange, rangeFormats } from '@/lib/copyRange';
+import { addressValue, type Address } from '@/lib/rizin/analysisModel';
+import { jumpLanes } from '@/lib/rizin/jumpLanes';
+import { rowAt, rowsByAddress, tintOf } from '@/lib/rizin/listing';
+import { ARROWS, columnsFor, lineAt, listingRows, widestText } from '@/lib/rizin/listingRows';
+import { listingText, type RowText } from '@/lib/rizin/listingText';
+import { useRowActions } from '@/lib/rowActions';
+import { SMALL } from '@/lib/screens';
+import { opensBeside } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
-import { formatAddress } from '@/lib/utils/format';
-import type { RzDisasmLine } from '@/types/rizin';
-import { ScrollArea } from '@/components/ui';
-import { ChevronRight, Columns2, Highlighter, MessageSquare, Binary } from 'lucide-react';
+import { formatAddressShort } from '@/lib/utils/format';
+import { useSettingsStore } from '@/stores';
+import type { RzDisasmLine, RzFunction } from '@/types/rizin';
+import { highlightColors } from '../../../mcp/src/annotation';
+import { CommentField } from './CommentField';
+import { JumpArrows, JumpEdges } from './JumpArrows';
+import { ListingLine } from './ListingLine';
+import { codeStart, EDGE, notesStart, type ListingLook } from './listingLook';
+import { useListingCursor } from './useListingCursor';
+import { useRowDrag } from './useRowDrag';
 
 export interface DisassemblyViewProps {
   lines: RzDisasmLine[];
   address: Address;
   // changes with every jump, also with one to the same address.
   jump: unknown;
-  // the functions by their start.
+  // by the address where they start.
+  functions: ReadonlyMap<Address, RzFunction>;
   names: ReadonlyMap<Address, string>;
+  strings: ReadonlyMap<Address, string>;
   highlights?: ReadonlyMap<Address, string>;
+  // what can be done at an address, together with what its row adds.
+  menu: (address: Address, line: LineActions) => MenuEntry[];
   // the listing stays, only the current address moves.
-  onSelect?: (address: Address, byKey: boolean) => void;
-  onNavigate?: (address: Address) => void;
+  onSelect: (address: Address, byKey: boolean) => void;
+  onNavigate: (address: Address) => void;
   // opens a target on the other side of the split.
-  onBeside?: (address: Address) => void;
+  onBeside: (address: Address) => void;
   besideTitle?: string;
-  onComment?: (address: Address, text: string) => Promise<boolean>;
+  onComment: (address: Address, text: string) => Promise<boolean>;
   // an empty colour removes the highlight.
-  onHighlight?: (address: Address, color: string) => void;
-  onShowInHex?: (address: Address) => void;
-  onXrefs?: (address: Address) => void;
-  onFlags?: (address: Address) => void;
-  className?: string;
+  onHighlight: (address: Address, color: string) => void;
+  onRead: (address: Address, length: number) => Promise<Uint8Array>;
+  onXrefs: (address: Address) => void;
+  onFlags: (address: Address) => void;
 }
 
 // a followed jump replaces the listing. the new one takes over the focus.
 let hadFocus = false;
+// a listing that comes back stands where it was left.
+const places = new WeakMap<RzDisasmLine[], { jump: unknown; top: number }>();
+// rows that stay visible around the target of a jump.
+const AROUND = 6;
+// the least width of the field for a comment, in characters.
+const FIELD = 44;
 
 // where an instruction leads: its jump, or the data that it uses.
-const targetOf = (line?: RzDisasmLine) => line?.jump ?? line?.refs[0]?.addr;
+const targetsOf = ({ jump, fail, refs }: RzDisasmLine) =>
+  [...new Set([jump, ...refs.map(({ addr }) => addr), fail])].filter((to): to is Address => to !== undefined);
 
-// a narrow listing leaves out the bytes, and only its current row has buttons. so it is without a mouse to point at rows.
-const narrow = '[@container(max-width:480px)]:hidden';
-
-export function DisassemblyView({
-  lines, address, jump, names, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onShowInHex, onXrefs, onFlags, className,
-}: DisassemblyViewProps) {
-  const showLineNumbers = useSettingsStore((s) => s.showLineNumbers);
-  const gridRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
+export function DisassemblyView(props: DisassemblyViewProps) {
+  const { lines, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags } = props;
+  const showAddress = useSettingsStore(state => state.showLineNumbers);
+  const showBytes = useSettingsStore(state => state.showBytes);
+  const rowHeight = useRowHeight();
+  const phone = useMedia(SMALL);
+  const touch = useMedia('(pointer: coarse)');
+  const id = useId();
   const [editing, setEditing] = useState<{ addr: Address; value: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
-  const current = useMemo(() => rowAt(lines, address), [lines, address]);
-  const edited = useMemo(() => lines.findIndex(line => line.offset === editing?.addr), [lines, editing?.addr]);
-  const changes = useMemo(() => functionChanges(lines), [lines]);
-  const rows = useVirtualizer({
-    count: lines.length,
-    getScrollElement: () => scrollRef.current?.closest<HTMLElement>('[data-scroll]') ?? null,
-    estimateSize: index => changes.has(index) || lines[index].flags.length ? 44 : 24,
-    // a new function here would measure every row again.
-    getItemKey: useCallback((index: number) => lines[index].offset, [lines]),
-    overscan: 20,
-    paddingStart: 8,
-    paddingEnd: 8,
-    // the current row is named by the grid, and a comment being typed keeps the keyboard focus.
-    rangeExtractor: range => {
-      const kept = [current, edited].filter(index => index >= 0);
-      return [...new Set([...defaultRangeExtractor(range), ...kept])].sort((a, b) => a - b);
-    },
-  });
+  const rows = useMemo(() => listingRows(lines, functions), [lines, functions]);
+  const jumps = useMemo(() => jumpLanes(lines), [lines]);
+  const known = useMemo(() => ({ names, strings }), [names, strings]);
+  const total = rows.starts[lines.length];
+  const { box, ruler, first, last, top, height, room, character, onScroll, scrollTo, reveal } = useCodeWindow(total, rowHeight);
+  const columns = useMemo(() => columnsFor(lines, room - EDGE, { address: showAddress, bytes: showBytes, phone, touch }), [lines, room, showAddress, showBytes, phone, touch]);
+  // long lines scroll sideways, all of them together.
+  const width = useMemo(() => Math.max(room, codeStart(columns) + columns.mnemonic + widestText(lines, touch ? strings : null) + 1), [lines, strings, columns, touch, room]);
+  const look = useMemo<ListingLook>(() => ({ id, known, columns, room: width, rowHeight, phone }), [id, known, columns, width, rowHeight, phone]);
 
-  // follow the current address, but not when the same listing is only refreshed.
-  const followed = useRef<unknown>(null);
-  useEffect(() => {
-    if (current < 0 || followed.current === jump) return;
-    followed.current = jump;
-    rows.scrollToIndex(current);
-  }, [current, jump, rows]);
-
-  useLayoutEffect(() => {
-    const grid = gridRef.current;
-    if (hadFocus && document.activeElement === document.body) grid?.focus({ preventScroll: true });
-    return () => { hadFocus = !!grid?.contains(document.activeElement); };
-  }, []);
-
-  const addressWidth = useMemo(() =>
-    lines.some(line => formatAddress(line.offset, 32).length > 10) ? 'w-44' : 'w-24', [lines]);
-  const listId = useId();
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!lines.length || event.target !== event.currentTarget || event.altKey || (opensBeside(event) && event.key !== 'Enter')) return;
-    const page = Math.max(1, Math.floor(event.currentTarget.clientHeight / 24) - 1);
-    const steps: Record<string, number> = {
-      ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -Infinity, End: Infinity,
-    };
-    const line = lines[current];
-    const target = opensBeside(event) ? targetOf(line) : line?.jump;
-    if (event.key in steps) onSelect?.(lines[Math.max(0, Math.min(current + steps[event.key], lines.length - 1))].offset, true);
-    else if (event.key === 'Enter' && target != null) (opensBeside(event) ? onBeside : onNavigate)?.(target);
-    else return;
-    event.preventDefault();
+  const { at, current, from, to, range, setRange, moveTo, tell } = useListingCursor(lines, address, onSelect);
+  const several = range !== null && from < to;
+  const edited = useMemo(() => editing ? rowAt(lines, editing.addr) : -1, [lines, editing]);
+  const go = (index: number, { extend = false, byKey = false } = {}) => {
+    const next = lines[index].offset;
+    if (extend) setRange({ from: range?.from ?? at, to: next });
+    else if (range) setRange(null);
+    moveTo(next, byKey);
+    if (byKey) reveal(rows.starts[index], rows.starts[index + 1]);
   };
 
+  // follows a jump, and keeps what is on screen in its place when the same listing is read again or its rest arrives.
+  const followed = useRef<unknown>(null);
+  const drawn = useRef({ lines, rows, rowHeight, current });
+  useLayoutEffect(() => {
+    const old = drawn.current;
+    drawn.current = { lines, rows, rowHeight, current };
+    if (followed.current === jump) {
+      if (old.rows === rows && old.rowHeight === rowHeight || !old.lines.length) return;
+      const y = (index: number) => (old.rows.starts[index] + old.rows.lead[index]) * old.rowHeight - top.current;
+      const kept = old.current >= 0 && y(old.current) >= 0 && y(old.current) < height ? old.current : lineAt(old.rows, Math.floor(top.current / old.rowHeight));
+      const now = rowAt(lines, old.lines[kept].offset);
+      if (now >= 0) scrollTo((rows.starts[now] + rows.lead[now]) * rowHeight - y(kept));
+    } else if (current >= 0) {
+      const place = followed.current === null ? places.get(lines) : undefined;
+      followed.current = jump;
+      if (place && place.jump === jump) scrollTo(place.top);
+      else reveal(rows.starts[current], rows.starts[current + 1], AROUND);
+    }
+  }, [lines, rows, rowHeight, current, jump, height, top, scrollTo, reveal]);
+  useLayoutEffect(() => () => { places.set(lines, { jump: followed.current, top: top.current }); }, [lines, top]);
+
+  useLayoutEffect(() => {
+    const grid = box.current;
+    if (hadFocus && document.activeElement === document.body) grid?.focus({ preventScroll: true });
+    return () => { hadFocus = !!grid?.contains(document.activeElement); };
+  }, [box]);
+
+  // a comment that is still open keeps its text and gets the focus instead.
+  const edit = (index: number) => {
+    const row = editing ? edited : index;
+    if (!editing) setEditing({ addr: lines[index].offset, value: lines[index].comment ?? '' });
+    else box.current!.querySelector('textarea')?.focus({ preventScroll: true });
+    box.current!.scrollLeft = 0;
+    if (row >= 0) reveal(rows.starts[row], rows.starts[row + 1]);
+  };
   // the field takes the focus along when it goes, unless something else has it by then.
   const closeEditor = () => {
     flushSync(() => setEditing(null));
-    if (document.activeElement === document.body) gridRef.current?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
   };
-  const [saving, setSaving] = useState(false);
   const submitComment = async () => {
-    if (!editing || !onComment || saving) return;
+    if (!editing || saving) return;
     setSaving(true);
     try {
       if (await onComment(editing.addr, editing.value)) closeEditor();
@@ -118,188 +147,215 @@ export function DisassemblyView({
     }
   };
 
+  const copy = (start: number, end: number, form: RowText) => {
+    const named = new Map(lines.slice(start, end + 1).map((line, i) => [line, rows.above.get(start + i)]));
+    void copyText(listingText([...named.keys()], form, line => {
+      const { head, labels = [] } = named.get(line) ?? {};
+      return [...head?.address != null && !head.continues ? [head.name] : [], ...labels];
+    }), start < end ? `${(end - start + 1).toLocaleString()} instructions` : undefined);
+  };
+  const copies = (start: number, end: number): MenuEntry[] => {
+    const chosen = lines.slice(start, end + 1);
+    const text = window.getSelection()?.toString();
+    const bytes = {
+      length: chosen.reduce((sum, { size }) => sum + size, 0),
+      name: 'memory-' + formatAddressShort(chosen[0].offset).slice(2),
+      // the listing cuts the bytes of long data.
+      read: async () => {
+        const parts = await Promise.all(chosen.map(({ offset, size, bytes: hex }) =>
+          hex.length === size * 2 ? (hex.match(/../g) ?? []).map(pair => parseInt(pair, 16)) : onRead(offset, size)));
+        return Uint8Array.from(parts.flatMap(part => [...part]));
+      },
+    };
+    return [
+      ...text ? [{ label: 'Selected text', run: () => void copyText(text) }] : [],
+      { label: 'With addresses', keys: 'Ctrl+C', run: () => copy(start, end, 'rows') },
+      { label: 'With addresses and bytes', run: () => copy(start, end, 'bytes') },
+      { label: start < end ? 'Instructions only' : 'Instruction only', run: () => copy(start, end, 'instructions') },
+      null,
+      ...rangeFormats.map(([format, label]) => ({ label, run: () => void copyRange(bytes, format) })),
+    ];
+  };
+
+  const entriesFor = (index: number, before?: Address): MenuEntry[] => {
+    const line = lines[index];
+    const color = highlights?.get(line.offset) ?? '';
+    const colors = [...highlightColors as readonly string[], ...color && !(highlightColors as readonly string[]).includes(color) ? [color] : []];
+    const [start, end] = several && index >= from && index <= to ? [from, to] : [index, index];
+    return props.menu(line.offset, {
+      targets: targetsOf(line).map(target => ({ to: target, name: names.get(target) })),
+      follow: onNavigate,
+      beside: phone ? undefined : { label: besideTitle, open: onBeside },
+      comment: phone ? undefined : () => edit(index),
+      highlight: [
+        { label: 'No highlight', choice: true, checked: !color, run: () => onHighlight(line.offset, '') },
+        ...colors.map(name => ({ label: name[0].toUpperCase() + name.slice(1), swatch: tintOf(name), choice: true, checked: name === color, run: () => onHighlight(line.offset, name) })),
+      ],
+      rows: end - start + 1,
+      copies: () => copies(start, end),
+      select: before === undefined ? undefined
+        : { label: `Select from ${formatAddressShort(before)} to here`, run: () => setRange({ from: before, to: line.offset }) },
+    });
+  };
+  // a menu acts on its own row, which becomes the current one.
+  const openMenu = (index: number, x: number, y: number) => {
+    const before = current >= 0 && current !== index ? at : undefined;
+    if (index !== current && (index < from || index > to)) go(index);
+    setMenu({ x, y, label: formatAddressShort(lines[index].offset), entries: entriesFor(index, before), back: box.current });
+  };
+  const openMenuBelow = (index: number) => {
+    const { left, top: edge } = box.current!.getBoundingClientRect();
+    openMenu(index, left + codeStart(columns) * character, edge + rows.starts[index + 1] * rowHeight - top.current);
+  };
+
+  const lineOf = (target: EventTarget) => {
+    const row = (target as Element).closest('[data-offset]');
+    return row && box.current!.contains(row) ? Number(row.getAttribute('aria-rowindex')) - 1 : -1;
+  };
+  const touched = useRef(false);
+  // the row was selected when the button went down, and the click that follows says nothing new.
+  const pressed = useRef(false);
+  const press = useLongPress((x, y, target) => {
+    const index = lineOf(target);
+    if (index >= 0) openMenu(index, x, y);
+  });
+  const drag = useRowDrag(box, {
+    rowAt: y => lineAt(rows, Math.max(0, Math.min(total - 1, Math.floor((y - box.current!.getBoundingClientRect().top + box.current!.scrollTop) / rowHeight)))),
+    select: (start, end) => {
+      setRange({ from: lines[start].offset, to: lines[end].offset });
+      moveTo(lines[end].offset, true);
+    },
+    done: tell,
+  });
+
+  const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    touched.current = event.pointerType === 'touch';
+    pressed.current = false;
+    press.handlers.onPointerDown(event);
+    const target = event.target as Element;
+    // on a mac, control and a click ask for the menu.
+    if (touched.current || event.button !== 0 || event.ctrlKey || target.closest('button, [data-comment]')) return;
+    const index = lineOf(target);
+    if (index < 0) return;
+    if (!event.shiftKey) drag.press(index, event.clientY);
+    if (target.closest('[role=link]') || (index === current && !several && !event.shiftKey)) return;
+    pressed.current = true;
+    go(index, { extend: event.shiftKey });
+  };
+  const act = (link: HTMLElement, index: number, beside: boolean) => {
+    const { to: target, more, references, flags } = link.dataset;
+    if (more !== undefined) openMenuBelow(index);
+    else if (references !== undefined) onXrefs(lines[index].offset);
+    else if (flags !== undefined) onFlags(lines[index].offset);
+    else (beside ? onBeside : onNavigate)(addressValue(target)!);
+  };
+  const onClick = (event: MouseEvent<HTMLElement>) => {
+    const target = event.target as Element;
+    const index = lineOf(target);
+    if (index < 0 || target.closest('[data-comment]')) return;
+    const link = target.closest<HTMLElement>('[role=link], [data-more]');
+    // a finger selects the row first.
+    if (!link || (touched.current && index !== current)) {
+      if (!pressed.current) go(index, { extend: event.shiftKey });
+      pressed.current = false;
+    }
+    // text that was selected with the mouse can end on a link.
+    else if (window.getSelection()?.isCollapsed !== false) act(link, index, opensBeside(event));
+  };
+  const onContextMenu = (event: MouseEvent<HTMLElement>) => {
+    if ((event.target as Element).closest('[data-comment]')) return;
+    event.preventDefault();
+    if (press.done()) return;
+    press.cancel();
+    const index = lineOf(event.target);
+    // the menu key gives no position.
+    if (index >= 0 && (event.clientX || event.clientY)) openMenu(index, event.clientX + 1, event.clientY + 1);
+    else if (current >= 0) openMenuBelow(current);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    if (!lines.length || event.altKey || target.closest('button, [data-comment]')) return;
+    const { key } = event;
+    const beside = opensBeside(event);
+    const link = target.closest<HTMLElement>('[role=link]');
+    const line: RzDisasmLine | undefined = lines[current];
+    const row = rows.starts[Math.max(0, current)];
+    const page = Math.max(1, Math.floor(height / rowHeight) - 1);
+    const steps: Record<string, () => number> = {
+      ArrowDown: () => current + 1, ArrowUp: () => current - 1, Home: () => 0, End: () => lines.length - 1,
+      PageDown: () => Math.max(current + 1, lineAt(rows, Math.min(total - 1, row + page))), PageUp: () => Math.min(current - 1, lineAt(rows, Math.max(0, row - page))),
+    };
+    if (!beside && Object.prototype.hasOwnProperty.call(steps, key)) {
+      box.current!.focus({ preventScroll: true });
+      go(Math.max(0, Math.min(lines.length - 1, steps[key]())), { extend: event.shiftKey, byKey: true });
+      return event.preventDefault();
+    }
+    // every other key acts on the row that the page knows.
+    if (!['Shift', 'Control', 'Meta'].includes(key)) flushSync(tell);
+    if (key === 'Enter' && link) act(link, lineOf(link), beside);
+    else if (key === 'Enter' && beside && line && targetsOf(line).length) onBeside(targetsOf(line)[0]);
+    else if (key === 'Enter' && !beside && line?.jump !== undefined) onNavigate(line.jump);
+    else if (beside && !event.shiftKey && key.toLowerCase() === 'a') setRange({ from: lines[0].offset, to: lines[lines.length - 1].offset });
+    else if (beside && !event.shiftKey && key.toLowerCase() === 'c' && line && !window.getSelection()?.toString()) copy(from, to, 'rows');
+    else if (key === 'Escape' && several) setRange(null);
+    else if (key === ';' && !beside && line && !phone) edit(current);
+    else return;
+    event.preventDefault();
+  };
+
+  // the bar below the listing of a phone.
+  const latest = useRef(entriesFor);
+  useLayoutEffect(() => { latest.current = entriesFor; });
+  useRowActions(useMemo(() => phone && current >= 0 ? { label: formatAddressShort(lines[current].offset), entries: () => latest.current(current) } : null, [phone, lines, current]));
+  useEffect(() => press.cancel, [press]);
+
+  const [firstLine, lastLine] = total && character ? [lineAt(rows, first), lineAt(rows, last - 1)] : [0, -1];
+  const shown = Array.from({ length: lastLine - firstLine + 1 }, (_, i) => firstLine + i);
+  // the current row is named by the grid, and a comment being typed keeps the keyboard focus.
+  if (character) for (const kept of new Set([current, edited])) if (kept >= 0 && (kept < firstLine || kept > lastLine)) shown.push(kept);
+  // the field for a comment stands behind its instruction, or in the next row when that one is too long.
+  const fieldFor = (index: number) => {
+    const start = notesStart(lines[index], look);
+    const left = Math.max(0, Math.min(start, room - FIELD));
+    const down = left === start ? 0 : index < lines.length - 1 ? 1 : -1;
+    return { left, top: (rows.lead[index] + down) * rowHeight };
+  };
+  const arrows = columns.arrows && lastLine >= firstLine && { jumps, rows, rowHeight, current, left: (EDGE + columns.address) * character, width: Math.floor(ARROWS * character) };
+
   return (
-    <div className={cn('flex flex-col h-full bg-background font-mono overflow-hidden [container-type:inline-size]', className)}>
-      <header className="flex h-8 items-center border-b border-border bg-muted/30 px-4 text-[10px] font-medium text-muted-foreground uppercase tracking-wider shrink-0">
-        {showLineNumbers && <div className={addressWidth}>Address</div>}
-        <div className={cn('w-20', narrow)}>Bytes</div>
-        <div className="flex-1 px-2">Instruction</div>
-      </header>
-
-      <ScrollArea
-        ref={gridRef}
-        role="grid"
-        tabIndex={0}
-        aria-label="Instructions"
-        aria-rowcount={lines.length}
-        aria-activedescendant={current < 0 ? undefined : listId + current}
-        className="flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-0"
-        onKeyDown={handleKeyDown}
-      >
-        <div className="relative" ref={scrollRef} style={{ height: rows.getTotalSize() }}>
-          {rows.getVirtualItems().map(({ index, key, start }) => {
-            const line = lines[index];
-            const data = line.type === 'data';
-            const owner = changes.get(index);
-            const name = owner == null ? undefined : names.get(owner) ?? formatAddress(owner, 0);
-            const labels = line.flags.filter(flag => flag !== name);
-            const color = highlights?.get(line.offset);
-            const tint = color && tintOf(color) + '4d';
-            const more = Math.max(0, line.refs.length - 16) + Math.max(0, line.xrefs.length - 3);
-            const target = targetOf(line);
-            const act = (run: (event: MouseEvent) => void) => ({
-              type: 'button' as const,
-              tabIndex: index === current ? 0 : -1,
-              onClick: (event: MouseEvent) => { event.stopPropagation(); run(event); },
-            });
-            const follow = (label: string, to: Address, look: string) =>
-              <button key={label + to} {...act(event => (opensBeside(event) && onBeside || onNavigate)?.(to))} disabled={!onNavigate} title={names.get(to)}
-                className={cn('ml-2 rounded border px-1 text-xs hover:underline', look)}>{label} {formatAddress(to, 0)}</button>;
-            return (
-              <div
-                key={key}
-                ref={rows.measureElement}
-                data-index={index}
-                id={listId + index}
-                role="row"
-                aria-labelledby={['labels', 'address', 'code'].map(part => listId + index + part).join(' ')}
-                aria-rowindex={index + 1}
-                aria-selected={index === current}
-                data-offset={line.offset}
-                style={{ transform: `translateY(${start}px)`, backgroundImage: tint && `linear-gradient(${tint}, ${tint})` }}
-                className={cn(
-                  'group absolute inset-x-0 top-0 flex min-h-[1.5rem] flex-wrap items-center px-4 py-0.5 text-sm hover:bg-accent/50 cursor-pointer transition-colors',
-                  index > 0 && owner !== undefined && 'border-t',
-                  index === current && 'bg-primary/10 hover:bg-primary/15 border-l-2 border-primary'
-                )}
-                onClick={() => onSelect?.(line.offset, false)}
-              >
-                {(owner !== undefined || labels.length > 0) && (
-                  <div role="gridcell" id={listId + index + 'labels'} className="flex basis-full flex-wrap gap-x-4 text-xs">
-                    {owner === null && <span className="text-muted-foreground">No function</span>}
-                    {owner != null && <button {...act(() => onNavigate?.(owner))} title="Open this function"
-                      className="break-all text-left font-semibold text-code-function hover:underline">
-                      {name}{owner !== line.offset && ' continues'}
-                    </button>}
-                    {labels.map(label => <button key={label} {...act(() => onFlags?.(line.offset))} title="Show in Flags"
-                      className="break-all text-left text-muted-foreground hover:underline">{label}:</button>)}
-                  </div>
-                )}
-                {showLineNumbers && (
-                  <div role="gridcell" id={listId + index + 'address'} className={cn(addressWidth, "shrink-0 text-code-address")}>
-                    {formatAddress(line.offset, 32)}
-                  </div>
-                )}
-
-                <div role="gridcell" title={line.bytes} className={cn('w-20 shrink-0 break-all text-muted-foreground text-[10px] pr-2', narrow)}>
-                  {data && line.bytes.length > 32 ? line.bytes.slice(0, 32) + '…' : line.bytes}
-                </div>
-
-                <div role="gridcell" id={listId + index + 'code'} className="flex-1 overflow-hidden px-2">
-                  <span className={cn('font-medium', data ? 'text-code-keyword' : 'text-code-instruction')}>
-                    {line.disasm.split(' ')[0]}
-                  </span>{' '}
-                  <span className={cn('text-foreground', data && 'whitespace-pre-wrap break-words')}>
-                    {line.disasm.split(' ').slice(1).join(' ')}
-                  </span>
-
-                  {line.jump != null && follow(/call/.test(line.type) ? 'call' : 'jump', line.jump, 'text-primary')}
-                  {line.fail != null && follow('fail', line.fail, 'text-primary')}
-                  {editing?.addr === line.offset ? (
-                    <div className="my-1 flex max-w-xl items-end gap-2" onClick={e => e.stopPropagation()}>
-                      <textarea
-                        aria-label="Instruction comment"
-                        className="min-w-0 flex-1 rounded border bg-background p-1 text-xs"
-                        autoFocus
-                        disabled={saving}
-                        rows={2}
-                        value={editing.value}
-                        onChange={e => setEditing({ addr: line.offset, value: e.target.value })}
-                        onKeyDown={e => {
-                          if (composes(e.nativeEvent)) return;
-                          e.stopPropagation();
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            void submitComment();
-                          } else if (e.key === 'Escape') closeEditor();
-                        }}
-                        placeholder="Shift+Enter for a new line. Leave empty to clear."
-                      />
-                      <button className="rounded border px-2 py-1 text-xs" disabled={saving} onClick={() => void submitComment()}>
-                        {saving ? 'Saving…' : editing.value ? 'Save comment' : 'Clear comment'}
-                      </button>
-                      <button className="rounded border px-2 py-1 text-xs" disabled={saving} onClick={closeEditor}>Cancel</button>
-                    </div>
-                  ) : (
-                    line.comment && (
-                      <span className="ml-4 whitespace-pre-wrap break-words text-code-comment italic">; {line.comment}</span>
-                    )
-                  )}
-
-                  {line.refs.slice(0, 16).map(({ type, addr }) => follow(type, addr, 'bg-secondary'))}
-                  {line.xrefs.slice(0, 3).map(({ type, addr }) => follow(type + ' from', addr, 'text-muted-foreground'))}
-                  {more > 0 && <button {...act(() => onXrefs?.(line.offset))} title="Show all in Xrefs"
-                    className="ml-2 text-xs text-muted-foreground underline">+{more} more</button>}
-                </div>
-
-                <div role="gridcell" className={cn('flex shrink-0 items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100',
-                  index === current ? '[@container(max-width:480px)]:basis-full [@container(max-width:480px)]:justify-end [@container(max-width:480px)]:opacity-100'
-                    : cn(narrow, '[@media(hover:none)]:hidden'))}>
-                  {onBeside && target != null && (
-                    <button {...act(() => onBeside(target))}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      title={besideTitle}
-                    >
-                      <Columns2 className="h-3 w-3" />
-                    </button>
-                  )}
-                  {onComment && !editing && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); setEditing({ addr: line.offset, value: line.comment ?? '' }); }}
-                      tabIndex={index === current ? 0 : -1}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      title="Comment"
-                    >
-                      <MessageSquare className="h-3 w-3" />
-                    </button>
-                  )}
-                  {onHighlight && (
-                    <label title="Highlight" className="relative rounded p-0.5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring hover:bg-accent hover:text-foreground">
-                      <Highlighter className="h-3 w-3" />
-                      <select
-                        aria-label="Highlight"
-                        value={color ?? ''}
-                        onClick={event => event.stopPropagation()}
-                        onChange={event => onHighlight(line.offset, event.target.value)}
-                        tabIndex={index === current ? 0 : -1}
-                        className="absolute inset-0 w-full cursor-pointer opacity-0"
-                      >
-                        <option value="">No highlight</option>
-                        {highlightColors.map(name => <option key={name} value={name}>{name[0].toUpperCase() + name.slice(1)}</option>)}
-                        {tint && !(highlightColors as string[]).includes(color) && <option value={color}>{color}</option>}
-                      </select>
-                    </label>
-                  )}
-                  {onShowInHex && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); onShowInHex(line.offset); }}
-                      tabIndex={index === current ? 0 : -1}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      title="Show in hex"
-                    >
-                      <Binary className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-
-                {line.jump !== undefined && (
-                  <ChevronRight className="h-3 w-3 text-muted-foreground opacity-40 self-center" />
-                )}
-              </div>
-            );
-          })}
+    <div className="pane relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <span ref={ruler} aria-hidden="true" className="code invisible absolute">{'0'.repeat(100)}</span>
+      <div ref={box} role="grid" tabIndex={0} aria-label="Instructions" aria-multiselectable="true" aria-rowcount={lines.length} aria-activedescendant={current < 0 ? undefined : id + current}
+        data-scroll="" dir="ltr" className={cn('code min-h-0 flex-1 cursor-default overflow-auto overscroll-contain outline-none pointer-coarse:select-none', drag.dragging && 'select-none')}
+        onScroll={() => { press.cancel(); onScroll(); }} onKeyDown={onKeyDown} onClick={onClick} onContextMenu={onContextMenu} onBlur={tell}
+        onPointerDown={onPointerDown} onPointerMove={event => { press.handlers.onPointerMove(event); drag.onPointerMove(event); }}
+        onPointerUp={() => {
+          press.cancel();
+          drag.release();
+          // a link that was pressed gives the focus back, because its row can leave the page.
+          if (document.activeElement?.matches('[role=link]')) box.current!.focus({ preventScroll: true });
+        }} onPointerCancel={() => { press.cancel(); drag.release(); }}
+        onMouseDown={event => {
+          // shift selects rows here, not text.
+          if (!event.shiftKey || (event.target as Element).closest('[data-comment]')) return;
+          event.preventDefault();
+          box.current!.focus({ preventScroll: true });
+        }}>
+        <div role="presentation" className="relative min-w-full" style={{ height: total * rowHeight, width: width > room ? width + 'ch' : undefined }}>
+          {arrows && <JumpEdges box={box} height={height} {...arrows} />}
+          {shown.map(index => (
+            <ListingLine key={rowsByAddress(lines).get(lines[index].offset) === index ? lines[index].offset : 'again ' + index} line={lines[index]} index={index} top={rows.starts[index]} height={rows.starts[index + 1] - rows.starts[index]}
+              lead={rows.lead[index]} above={rows.above.get(index)} look={look} current={index === current} picked={several && index >= from && index <= to}
+              color={highlights?.get(lines[index].offset)} editor={index === edited && editing ? (
+                <CommentField value={editing.value} saving={saving} {...fieldFor(index)} room={room} rowHeight={rowHeight}
+                  onChange={value => setEditing({ ...editing, value })} onSave={() => void submitComment()} onCancel={closeEditor} />
+              ) : undefined} />
+          ))}
+          {arrows && <JumpArrows {...arrows} firstLine={firstLine} lastLine={lastLine} />}
         </div>
-      </ScrollArea>
+      </div>
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );
 }

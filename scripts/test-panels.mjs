@@ -276,6 +276,7 @@ function faintText(root) {
 }
 
 // controls that take the focus but stay out of sight or under something else.
+// webkit does not scroll for a focus that a script sets.
 const webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
 // the focus and a script also move a box that a user cannot scroll.
 function moved(item) {
@@ -294,30 +295,18 @@ function hiddenControls(root) {
   const doc = root.ownerDocument;
   const hidden = [];
   for (const item of all('a[href], button, input, select, textarea, [role=grid]', root)) {
-    if (item.matches(':disabled') || !shown(item) || item.type === 'file' || item.closest('[data-function-address], [role=tablist], details:not([open])')) continue;
-    // the path in the footer goes away while the engine is busy.
-    if (doc.defaultView.getComputedStyle(item).visibility === 'hidden') continue;
+    if (item.disabled || !shown(item) || item.type === 'file' || item.closest('[data-function-address], [role=tablist], details:not([open])')) continue;
     item.focus();
-    const look = () => {
-      const box = item.getBoundingClientRect();
-      const points = webkit ? [box.height / 4, box.height / 2] : [Math.min(box.height / 2, 10)];
-      const hits = points.map(top => doc.elementFromPoint(box.left + box.width / 2, box.top + top));
-      return { box, hits, reached: hits.some(hit => hit && (item.contains(hit) || hit.closest('label')?.contains(item))) };
-    };
-    // webkit does not scroll for a focus that a script sets, and chromium leaves a control that shows in part where it is.
-    item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // chromium leaves a control that shows in part where it is.
+    item.scrollIntoView(webkit ? { block: 'center', inline: 'center' } : { block: 'nearest', inline: 'nearest' });
+    const box = item.getBoundingClientRect();
+    // floating scroll bars in webkit cover a part of the last row.
+    const points = webkit ? [box.height / 4, box.height / 2] : [Math.min(box.height / 2, 10)];
+    const hits = points.map(top => doc.elementFromPoint(box.left + box.width / 2, box.top + top));
     const inside = !moved(item);
-    let { box, hits, reached } = look();
-    if (webkit && !reached) {
-      // a floating scroll bar covers what stands at the edge.
-      item.scrollIntoView({ block: 'center', inline: 'center' });
-      moved(item);
-      ({ box, hits, reached } = look());
-    }
-    const focused = doc.activeElement === item;
-    if (inside && reached && focused) continue;
+    if (inside && doc.activeElement === item && hits.some(hit => hit && (item.contains(hit) || hit.closest('label')?.contains(item)))) continue;
     const name = node => node && (node.getAttribute('aria-label') || node.title || node.textContent.trim().slice(0, 40) || node.tagName);
-    hidden.push(`${name(item)} at ${[box.left, box.top, box.width, box.height].map(Math.round)} ${!inside ? 'in a box that does not scroll' : reached ? 'without the focus' : 'under ' + name(hits[0])}`);
+    hidden.push(`${name(item)} at ${[box.left, box.top, box.width, box.height].map(Math.round)} ${inside ? 'under ' + name(hits[0]) : 'in a box that does not scroll'}`);
   }
   return hidden;
 }
@@ -628,7 +617,7 @@ try {
     const grid = await until(() => one('[aria-label="Instructions"]'), 'listing that takes the focus');
     const lines = all('[role=row]', grid).map(row => row.dataset.offset);
     const last = lines.length - 1;
-    const call = all('[role=row]', grid).findIndex(row => row.textContent.includes('call 0x'));
+    const call = all('[role=row]', grid).findIndex(row => one('[title^="call 0x"]', row));
     const focused = () => document.getElementById(document.activeElement.getAttribute('aria-activedescendant'));
     const steps = [['ArrowDown', 1], ['End', last], ['ArrowDown', last], ['Home', 0], ['PageDown', last]];
     for (let line = last - 1; line >= call; line--) steps.push(['ArrowUp', line]);
@@ -637,18 +626,18 @@ try {
       key(document.activeElement, name);
       await until(() => focused()?.dataset.offset === lines[line], `line ${line} after ${name}`);
     }
-    assert(Number(address().placeholder) === Number(lines[call]), 'the address field shows ' + address().placeholder);
-    assert(all('button', grid).every(item => (item.tabIndex === 0) === focused().contains(item)), 'tab stops outside the selected row');
+    await until(() => Number(address().placeholder) === Number(lines[call]), 'the call in the address field');
+    assert(all('button, [role=link]', grid).every(item => (item.tabIndex === 0) === focused().contains(item)), 'tab stops outside the selected row');
     key(document.activeElement, 'Enter');
     const onInc = () => focused()?.dataset.offset === String(Number(functionAddress('inc')));
     await until(onInc, 'the called function with the focus on it');
-    one('button[title="Comment"]', focused()).click();
+    await choice(() => one('[title=More]', focused()), 'Comment');
     const box = await until(() => one('[aria-label="Instruction comment"]'), 'comment box');
     enter(box, 'adds one');
     await sleep(100);
     key(box, 'Enter');
     await until(() => says('; adds one') && onInc(), 'the comment with the focus on its row');
-    one('button[title="Comment"]', focused()).click();
+    await choice(() => one('[title=More]', focused()), 'Comment');
     key(await until(() => one('[aria-label="Instruction comment"]'), 'comment box'), 'Escape');
     await until(() => !one('[aria-label="Instruction comment"]') && onInc(), 'the row after a closed box');
   });

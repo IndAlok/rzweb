@@ -121,11 +121,14 @@ export async function choice(control, name, doc = document) {
   await take(doc, name);
 }
 
-// the same for the menu of a table row.
+// the same for the menu of a row, also for an entry in a group.
 export async function rowChoice(row, name, doc = document) {
-  const [cell] = (await soon(row, 'row for ' + name, 60000)).cells;
-  cell.dispatchEvent(new (doc.defaultView.MouseEvent)('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 100, clientY: 100 }));
-  await take(doc, name);
+  const node = await soon(row, 'row for ' + name, 60000);
+  const { left, bottom } = node.getBoundingClientRect();
+  (node.cells?.[0] ?? node).dispatchEvent(new (doc.defaultView.MouseEvent)('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: left + 8, clientY: bottom - 4 }));
+  const item = await itemIn(doc, await soon(() => doc.querySelector('[data-menu]'), 'menu of the row'), named(name));
+  if (!item) throw Error(name + ' is not in the menu of the row');
+  item.click();
 }
 
 // a view by its tab, or from the menu when the tab has no room.

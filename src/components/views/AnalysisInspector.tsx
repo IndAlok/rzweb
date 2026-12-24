@@ -56,6 +56,8 @@ interface Props {
   open: boolean;
   close: () => void;
   revision: number;
+  // the tab that is open first.
+  part?: 'instruction' | 'overrides';
 }
 
 // a declaration with links to its types.
@@ -65,8 +67,8 @@ function Declaration({ text, types, open }: { text: string; types: TypeRow[]; op
     : <button key={i} type="button" className="text-left text-primary hover:underline" title={'Open ' + part} onClick={() => open(part)}>{part}</button>);
 }
 
-export function AnalysisInspector({ instance, address, open, close, revision }: Props) {
-  const [tab, setTab] = useState<'instruction' | 'function' | 'overrides'>('instruction');
+export function AnalysisInspector({ instance, address, open, close, revision, part = 'instruction' }: Props) {
+  const [tab, setTab] = useState<'instruction' | 'function' | 'overrides'>(part);
   const [instruction, setInstruction] = useState<InstructionInfo>();
   const [fn, setFunction] = useState<FunctionInfo>();
   const [error, setError] = useState('');

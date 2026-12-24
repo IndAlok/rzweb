@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-metadata.mjs npm run test:offline
 import {
   find, all, button, says, log, page, asked, pause, check, expect, until, type, choose, give, fixture, address, byteAtCursor, settled, workspace, view, pane,
-  command, submit, select, dismiss, go, line, home, entered, store, request, run, runCommand,
+  command, submit, select, dismiss, go, line, home, entered, store, request, run, runCommand, rowChoice,
 } from '/suite/page-kit.mjs';
 
 // the samples of programs.py. a folder without them leaves their checks out.
@@ -358,9 +358,8 @@ check('text, tables of numbers and records can be marked, and a mark in the way 
 check('a highlight colours an instruction in the listing and its block in the graph', async () => {
   await workspace('tiny', page.tiny);
   const at = await select('main');
-  const tinted = () => getComputedStyle(line(at)).backgroundImage.includes('rgba(239, 68, 68, 0.3)');
-  const pick = async color => choose(await until(() => line(at)?.querySelector('[aria-label=Highlight]'), 'the choice of a colour'), color);
-  await pick('red');
+  const tinted = () => getComputedStyle(line(at).querySelector('.tinted') ?? line(at)).backgroundImage.includes('rgba(239, 68, 68, 0.3)');
+  await rowChoice(() => line(at), 'Red');
   await until(tinted, 'the colour of the row');
   await view('Graph');
   await press(document, 'JSON');
@@ -372,7 +371,7 @@ check('a highlight colours an instruction in the listing and its block in the gr
   expect(says('Set by you for single instructions · ecHj'), 'the table does not tell where highlights come from');
   await press(row('red').parentElement, 'Disassembly');
   await until(() => address() === at && line(at), 'the highlighted instruction');
-  await pick('');
+  await rowChoice(() => line(at), 'No highlight');
   await until(() => !tinted(), 'the row without a colour');
   await explorer('ecHj');
   await until(() => !rows().length, 'an empty table');

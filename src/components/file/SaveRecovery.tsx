@@ -5,7 +5,6 @@ import { Button } from '@/components/ui';
 import { FreeSpace } from '@/components/file/FreeSpace';
 import type { RizinInstance } from '@/lib/rizin';
 import { getContext, listRevisionMeta } from '@/lib/rizin/contextStore';
-import { reasonOf } from '@/lib/rizin/library';
 import type { SaveIssue } from '@/lib/rizin/rizinProtocol';
 
 interface RecoveryProps {
@@ -46,7 +45,7 @@ export function SaveRecovery({ instance, id, name, exportProject, fork, reload }
           setProblem({ kind: 'conflict', message: 'Another window has saved a newer revision of this project.' });
         }
       } catch (error) {
-        if (active) setProblem({ kind: 'storage', message: reasonOf(error) });
+        if (active) setProblem({ kind: 'storage', message: String(error) });
       }
     }
     void check();

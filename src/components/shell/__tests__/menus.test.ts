@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import type { MenuItem } from '@/components/ui/Menu';
 import { VIEWS } from '@/lib/views';
-import { addressEntries, commandsOf, menusOf, PANES, VIEW_GROUPS, type Page } from '../menus';
+import { addressEntries, commandsOf, menusOf, PANES, VIEW_GROUPS, type LineActions, type Page } from '../menus';
 import { PLACES, placeOf, viewIn } from '../smallPlaces';
 
 const act = new Proxy<Page['act']>({} as Page['act'], { get: (made, name) => Reflect.get(made, name) ?? (Reflect.set(made, name, vi.fn()), Reflect.get(made, name)) });
@@ -10,7 +10,7 @@ const page = (change: Partial<Page> = {}): Page => ({
   busy: { locking: false, saving: false, exporting: false, snapshot: false }, binary: 'as in the original file', edits: { undo: true, redo: false },
   views: VIEWS, view: 'disasm', pane: 'none', shown: { functions: true, inspector: false, drawer: false }, steps: { back: true, forward: false },
   address: '0x1000', marked: false, marks: [{ name: 'start', address: 0x1000 }], recent: [{ index: 3, name: 'main', where: '0x1000' }], entry: '0x1000',
-  analysis: { running: false, cancelling: false, unfinished: true, stuck: false }, appearance: { theme: 'system', density: 'normal' }, act, ...change,
+  analysis: { running: false, cancelling: false, unfinished: true, stuck: false }, appearance: { theme: 'system', density: 'normal' }, columns: { addresses: true, bytes: false }, act, ...change,
 });
 const all = (change?: Partial<Page>) => commandsOf(menusOf(page(change)));
 const find = (label: string, change?: Partial<Page>) => all(change).find(command => command.label === label) as MenuItem;
@@ -39,7 +39,7 @@ it('says why a command cannot be used', () => {
   const stillThere = all({ closed }).filter(({ blocked }) => blocked === undefined).map(({ label }) => label);
   expect(stillThere).toEqual(['Open another binary', 'Open project file', 'Close tab', 'Back to Home', ...VIEW_GROUPS.flat().map(id => VIEWS.find(view => view.id === id)!.title),
     'Function list', 'Inspector', 'Follow the system', 'Rizin Dark', 'Midnight', 'Nord', 'Dracula', 'Carbon', 'High Contrast Dark', 'Rizin Light', 'Solarized Light', 'High Contrast Light',
-    'Compact', 'Normal', 'Large', 'Reset layout', 'Settings', 'Keyboard shortcuts', 'Report a problem', 'Licenses']);
+    'Compact', 'Normal', 'Large', 'Addresses', 'Bytes', 'Reset layout', 'Settings', 'Keyboard shortcuts', 'Report a problem', 'Licenses']);
   expect(find('Save project', { closed }).blocked).toBe(closed);
   expect(find('Open another binary', { tabs: { open: 3, most: 3 } }).blocked).toBe('Up to 3 binaries can be open at once.');
   expect(find('Context history', { closed, failed: true }).blocked).toBeUndefined();
@@ -96,6 +96,31 @@ it('starts the actions of a row with the ones that fit below the view', () => {
   expect(first().map(([label]) => label)).toEqual(['References', 'Comment', 'Rename']);
   addressEntries(page(), 0x2040)[0]!.run!();
   expect(act.goTo).toHaveBeenCalledWith(0x2040);
+});
+
+it('adds what the row of a listing knows to the menu of its address', () => {
+  const row = (change: Partial<LineActions> = {}): LineActions => ({
+    targets: [{ to: 0x2040, name: 'sym.next' }], follow: vi.fn(), beside: { label: 'Open in second pane', open: vi.fn() }, comment: vi.fn(),
+    highlight: [{ label: 'No highlight' }], rows: 1, copies: () => [{ label: 'With addresses' }], ...change,
+  });
+  const labels = (change?: Partial<LineActions>) => addressEntries({ ...page(), act: { ...page().act, decode: vi.fn() } }, undefined, row(change)).map(entry => entry?.label ?? '');
+  expect(labels()).toEqual(['Go to 0x2040', 'Open in second pane', 'References', 'Comment', '', 'Rename', 'Set type', 'Highlight', 'Bookmark address', '',
+    'Show in hex', 'Decode overrides', '', 'Copy address', 'Copy instruction', '', 'Inspector']);
+  // a phone has no second pane, and its bar shows the first three.
+  expect(labels({ beside: undefined }).slice(0, 3)).toEqual(['Go to 0x2040', 'References', 'Comment']);
+  expect(labels({ targets: [], rows: 12, select: { label: 'Select from 0x1000 to here' } })).toEqual(expect.arrayContaining(['Go to target', 'Copy 12 instructions', 'Select from 0x1000 to here']));
+  const several = row({ targets: [{ to: 0x2040 }, { to: 0x3000, name: 'obj.table' }] });
+  const all = addressEntries(page(), undefined, several).find(entry => entry?.label === 'All targets')!.items!();
+  expect(all.map(entry => [entry!.label, entry!.hint])).toEqual([['0x2040', undefined], ['0x3000', 'obj.table']]);
+  all[1]!.run!();
+  expect(several.follow).toHaveBeenCalledWith(0x3000);
+  const own = row();
+  const entries = addressEntries(page(), undefined, own);
+  entries.find(entry => entry?.label === 'Open in second pane')!.run!();
+  entries.find(entry => entry?.label === 'Comment')!.run!();
+  expect(own.beside!.open).toHaveBeenCalledWith(0x2040);
+  expect(own.comment).toHaveBeenCalled();
+  expect(act.comment).not.toHaveBeenCalled();
 });
 
 it('gives every view one place of a small screen, which opens what it showed last', () => {

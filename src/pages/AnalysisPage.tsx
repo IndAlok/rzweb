@@ -1,4 +1,4 @@
-import { beforeChanges, forkContext, getContext, getRevision, listRevisionMeta, recordAnalysisJob } from '@/lib/rizin/contextStore';
+import { forkContext, getContext, getRevision, isSnapshot, listRevisionMeta, recordAnalysisJob } from '@/lib/rizin/contextStore';
 import { originalOf } from '@/lib/rizin/library';
 import { SaveRecovery } from '@/components/file/SaveRecovery';
 import { LeaveDialog, type LeaveQuestion, type UnsavedTab } from '@/components/file/LeaveDialog';
@@ -21,7 +21,7 @@ import { EngineNotes } from '@/components/shell/EngineNotes';
 import { EngineState } from '@/components/shell/EngineState';
 import { FileTabs } from '@/components/shell/FileTabs';
 import { Inspector } from '@/components/shell/Inspector';
-import { addressEntries, commandsOf, lastingMenus, paneEntries, type Page } from '@/components/shell/menus';
+import { addressEntries, commandsOf, lastingMenus, paneEntries, type AddressActions, type LineActions, type Page } from '@/components/shell/menus';
 import { Omnibar } from '@/components/shell/Omnibar';
 import { FirstLoad, OpenFailed, OpeningNext } from '@/components/shell/Opening';
 import { PaneHead } from '@/components/shell/PaneHead';
@@ -50,6 +50,7 @@ import { ProjectNotes } from '@/components/file/ProjectNotes';
 import { RevisionHistory } from '@/components/file/RevisionHistory';
 import type { ProjectFormat } from '@/lib/rizin/projectBundle';
 import { address64 } from '@/lib/rizin/mappedPage';
+import { stringsByAddress } from '@/lib/rizin/operands';
 import { fileLinks } from '../../mcp/src/fileLinks';
 import type { LoadedFile } from '@/stores/fileStore';
 import { downloadBytes } from '@/lib/utils/download';
@@ -183,6 +184,8 @@ export default function AnalysisPage() {
   const [comparison, setComparison] = useState(false);
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [inspector, setInspector] = useState(false);
+  // the row and the part that the analysis dialog was opened for.
+  const [inspected, setInspected] = useState<{ address?: Address; part?: 'instruction' | 'overrides' }>({});
   const [declaring, setDeclaring] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   // for what is no state of the page: a byte without an address, the time of a save, a closed note.
@@ -278,7 +281,9 @@ export default function AnalysisPage() {
   const code = useListing(source, currentView, currentAddress, asked,
     currentView === 'disasm' || (companion === 'disasm' && !pinned), currentView === 'graph' || companion === 'graph');
   const { fn, target } = code;
+  const functionsByStart = useMemo(() => new Map(functions.map(fn => [addressValue(fn.offset)!, fn])), [functions]);
   const functionNames = useMemo(() => new Map(functions.map(({ offset, name }) => [addressValue(offset)!, name])), [functions]);
+  const stringTexts = useMemo(() => stringsByAddress(strings), [strings]);
   const highlights = useEngineData(activeInstance, 'highlights', analysisRevision,
     async rz => readHighlights(await rz.executeCommand('ecHj')), currentView === 'disasm' || companion === 'disasm').value;
 
@@ -852,18 +857,17 @@ export default function AnalysisPage() {
     if (activeTabId && owner && owner.instance === activeInstance) reopen(activeTabId, owner);
   };
 
-  // a private tab has no snapshot and starts again from its file.
+  // back to the last snapshot. a private tab has none and starts again from its file.
   const discardChanges = async () => {
     if (!activeInstance || !activeTabId) return;
     if (activeInstance.temporary) {
       if (await confirmed('Open the original file again?', { accept: 'Discard changes', danger: true, text: 'Your changes in this private tab will be lost.' })) reloadSaved();
       return;
     }
-    const last = beforeChanges(await listRevisionMeta(activeTabId));
+    const last = (await listRevisionMeta(activeTabId)).find(({ reason }) => isSnapshot(reason));
     const saved = last && await getRevision(last.id);
     if (!saved) throw new Error('This project has no snapshot to go back to.');
-    const state = saved.reason === 'open' ? 'initial project' : saved.reason === 'analysis' ? 'analysis' : 'snapshot';
-    if (!await confirmed(`Go back to the ${state} of ${new Date(saved.createdAt).toLocaleString()}?`, {
+    if (!await confirmed(`Go back to the ${saved.reason === 'open' ? 'initial project' : 'snapshot'} of ${new Date(saved.createdAt).toLocaleString()}?`, {
       accept: 'Go back', text: 'Bytes, names, comments and analysis return to that state. The current state stays in the context history.',
     })) return;
     if (!await activeInstance.flush()) throw new Error(activeInstance.saveIssue?.message ?? 'The current state could not be saved first.');
@@ -892,11 +896,15 @@ export default function AnalysisPage() {
     emptyHint: code.graph.error ?? code.problem, loading: code.loading || code.graph.loading,
   };
 
-  const rowActions = useMemo(() => ({
-    names: functionNames, highlights, onComment: handleSetComment, onHighlight: handleHighlight, onShowInHex: navigation.openHex,
+  const onRow = useSteady({
+    menu: (address: Address, row: LineActions) => addressEntries(actionsAt(address), undefined, row),
+    onComment: handleSetComment, onHighlight: handleHighlight,
+    onRead: (address: Address, length: number) => activeInstance!.readMemory(formatAddress(address), length),
+    onRetry: () => setAnalysisRevision(v => v + 1),
     onXrefs: (address: Address) => navigation.seek(address, 'xrefs'),
     onFlags: (address: Address) => navigation.seek(address, 'flags', formatAddress(address, 0)),
-  }), [functionNames, highlights, handleSetComment, handleHighlight, navigation]);
+  });
+  const rowActions = { functions: functionsByStart, names: functionNames, strings: stringTexts, highlights, ...onRow };
   const disassembly = <CodeView key={activeTabId} code={code} address={currentAddress} jump={seeks} {...rowActions}
     onSelect={navigation.select} onNavigate={navigation.openCode} onBeside={navigation.openBeside}
     onPage={navigation.openPage} onInspect={() => setInspector(true)} />;
@@ -920,27 +928,28 @@ export default function AnalysisPage() {
     const name = known ? null : (await askText('Bookmark name', { value: at }))?.trim();
     if (known || name) await setBookmark(address, name ?? null).catch(report);
   };
-  const renameHere = async () => {
+  const renameAt = async (at: Address) => {
     if (!activeInstance) return;
     const rizin = activeInstance;
-    const at = currentAddress;
-    if (inFunction && addressValue(inFunction.offset) === at) {
-      const name = (await askText('New function name', { accept: 'Rename', value: inFunction.name, code: true }))?.trim();
+    const known = functionsByStart.get(at);
+    if (known) {
+      const name = (await askText('New function name', { accept: 'Rename', value: known.name, code: true }))?.trim();
       if (name) await handleRenameFunction(at, name);
       return;
     }
+    const address = address64(at)!;
     const { flag } = await rizin.describeAddress(at);
     const old = flag && addressValue(flag.address) === at ? flag.name : '';
-    const name = (await askText('Name of ' + addressText, { accept: old ? 'Rename' : 'Save', value: old, code: true, hint: 'Letters, digits, dots, colons, dashes and underscores.' }))?.trim();
+    const name = (await askText('Name of ' + address, { accept: old ? 'Rename' : 'Save', value: old, code: true, hint: 'Letters, digits, dots, colons, dashes and underscores.' }))?.trim();
     if (!name || name === old) return;
-    await rizin.flags('*', old ? { kind: 'rename', name: old, next: name } : { kind: 'add', name, address: addressText, size: 1 });
-    succeeded(rizin, old ? 'Renamed' : 'Named ' + addressText);
+    await rizin.flags('*', old ? { kind: 'rename', name: old, next: name } : { kind: 'add', name, address, size: 1 });
+    succeeded(rizin, old ? 'Renamed' : 'Named ' + address);
   };
-  const commentHere = async () => {
+  const commentAt = async (at: Address) => {
     if (!activeInstance) return;
-    const at = currentAddress;
+    const address = address64(at)!;
     const value = await activeInstance.readComment(at);
-    const next = await askText('Comment at ' + addressText, { value, lines: true, hint: 'An empty text removes the comment.' });
+    const next = await askText('Comment at ' + address, { value, lines: true, hint: 'An empty text removes the comment.' });
     if (next !== null && next !== value) await handleSetComment(at, next);
   };
   const inCode = currentView === 'disasm' || currentView === 'graph' || currentView === 'decompiler';
@@ -998,10 +1007,15 @@ export default function AnalysisPage() {
       succeeded(activeInstance, direction === 'undo' ? 'Byte edit undone' : 'Byte edit restored');
       if (edit && shown.current.instance === activeInstance) goToByte(edit.offset);
     }).catch(report),
-    lock: () => void handleToggleWriteMode(), rename: () => void renameHere().catch(report), comment: () => void commentHere().catch(report),
+    lock: () => void handleToggleWriteMode(), rename: () => void renameAt(currentAddress).catch(report), comment: () => void commentAt(currentAddress).catch(report),
     type: () => setInspector(true), copyAddress: () => void copyText(addressText), references: () => openReferences(), bytes: () => navigation.openHex(currentAddress),
     view, splitWith: pane => { if (activeTabId) setCompanion(activeTabId, pane); }, toggle: togglePart,
     appearance: change => { if (change.theme) setTheme(change.theme); if (change.density) setDensity(change.density); }, resetLayout,
+    column: name => {
+      const { showLineNumbers, showBytes, setShowLineNumbers, setShowBytes } = useSettingsStore.getState();
+      if (name === 'bytes') setShowBytes(!showBytes);
+      else setShowLineNumbers(!showLineNumbers);
+    },
     step: navigation.step, search: openPalette, goTo: address => openPlace({ address: addressValue(address)! }), revisit: navigation.move,
     entry: () => { if (entry) navigation.openCode(entry); }, start: () => navigation.openFile(0), neighbour: openNeighbour,
     bookmark: () => void toggleBookmark(currentAddress), workspace: () => setSearchOpen(true),
@@ -1036,6 +1050,10 @@ export default function AnalysisPage() {
       };
     },
     appearance: { theme, density },
+    get columns() {
+      const { showLineNumbers, showBytes } = useSettingsStore.getState();
+      return { addresses: showLineNumbers, bytes: showBytes };
+    },
     act,
   };
   const latest = useRef(page);
@@ -1058,6 +1076,19 @@ export default function AnalysisPage() {
     // where the keyboard goes when nothing had it before.
     main: () => mainRef.current?.querySelector<HTMLElement>('[role=grid], [role=listbox], [tabindex="0"]') ?? mainRef.current,
   });
+  // the menu of a row is about the address of the row.
+  const actionsAt = (address: Address): AddressActions => {
+    const at = address64(address)!;
+    const inspectAt = (part: typeof inspected.part) => { setInspected({ address, part }); setInspector(true); };
+    return {
+      address: at, marked: marks.some(mark => address64(mark.address) === at), shown: parts,
+      act: {
+        ...act, rename: () => void renameAt(address).catch(report), comment: () => void commentAt(address).catch(report),
+        type: () => inspectAt('instruction'), decode: () => inspectAt('overrides'), copyAddress: () => void copyText(at),
+        references: () => openReferences(address), bytes: () => navigation.openHex(address), bookmark: () => void toggleBookmark(address),
+      },
+    };
+  };
 
   const codeKeys: Record<CodeCommand, () => void> = {
     goTo: () => openPalette(), references: () => openReferences(), rename: act.rename, comment: act.comment, type: act.type,
@@ -1187,7 +1218,7 @@ export default function AnalysisPage() {
     }} leaveList={leaveList} />;
   const engineState = (leaveList?: () => void) => <EngineState engines={instancesRef} missing={activeInstance ? undefined : loadError ? 'Not open' : 'Loading'} show={handleSwitchTab} report={reportFailure} leaveList={leaveList} />;
   const rowEntries = activeInstance && inCode && addressEntries(page, leads);
-  const row = small && !parts.functions ? rowEntries ? { label: addressText, entries: () => rowEntries } : shownRow : null;
+  const row = small && !parts.functions ? shownRow ?? (rowEntries ? { label: addressText, entries: () => rowEntries } : null) : null;
 
   const search = (
     <Omnibar rizin={activeInstance} revision={analysisRevision} address={currentAddress} views={views}
@@ -1326,7 +1357,7 @@ export default function AnalysisPage() {
 
       {inspector && activeInstance && <Suspense fallback={null}>
         <AnalysisInspector key={activeTabId} instance={activeInstance} open={inspector}
-          revision={analysisRevision} address={currentAddress} close={() => setInspector(false)} />
+          revision={analysisRevision} address={inspected.address ?? currentAddress} part={inspected.part} close={() => { setInspector(false); setInspected({}); }} />
       </Suspense>}
 
       {declaring && activeInstance && <Suspense fallback={null}>

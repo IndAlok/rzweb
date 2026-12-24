@@ -19,7 +19,7 @@ export function StorageLimits() {
       const found = { autosaves: String(autosaves), limit: bytes === null ? '' : String(bytes / MB) };
       setSaved(found);
       setDraft(found);
-    }, error => { if (active) setProblem(error instanceof Error ? error.message : String(error)); });
+    }, error => { if (active) setProblem(String(error)); });
     return () => { active = false; };
   }, []);
 
