@@ -6,6 +6,14 @@ export interface FileMember {
   length: number;
 }
 
+// what is needed of a blob. its bytes are read when they are asked for.
+export interface FileParts {
+  readonly size: number;
+  slice(start: number, end?: number): FileParts;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  text(): Promise<string>;
+}
+
 const decoder = new TextDecoder();
 const maxEntries = 4096;
 
@@ -26,7 +34,7 @@ const signature = '!<arch>\n';
 const ascii = (bytes: Uint8Array) => String.fromCharCode(...bytes);
 
 // Fetch archive headers without copying a potentially large archive to memory.
-async function archive(file: Blob, step: () => void) {
+async function archive(file: FileParts, step: () => void) {
   const members: FileMember[] = [];
   let names = new Uint8Array();
   let position = signature.length;
@@ -68,7 +76,7 @@ async function archive(file: Blob, step: () => void) {
   return members;
 }
 
-export async function fileMembers(file: Blob, signal?: AbortSignal): Promise<FileMember[]> {
+export async function fileMembers(file: FileParts, signal?: AbortSignal): Promise<FileMember[]> {
   const first = await file.slice(0, 8).arrayBuffer();
   if (first.byteLength < 8) return [];
   let entries = 0;

@@ -30,6 +30,7 @@ import { editFlags, readFlags } from './flags.js';
 import { numberBases } from './operandHints.js';
 import { longestMinimum, stringEncodings, withScan } from './stringScan.js';
 import { highlightColors, prepareAnnotation, type AnnotationEdit } from './annotation.js';
+import { errorResult, failure, jsonResult, lineSize, replyLimit } from './reply.js';
 import { codeOf, ToolError, type ErrorCode } from './toolError.js';
 import { randomUUID } from 'node:crypto';
 import { functionListing, type DecompilerChoice } from './decompiler.js';
@@ -53,8 +54,6 @@ import type { CallToolResult, ServerNotification, ServerRequest } from '@modelco
 import { EditHistory } from './editHistory.js';
 import { checkFileSize, FileBytes, wholeFileBytes } from './fileBytes.js';
 import { z } from 'zod';
-import { openAsBlob } from 'node:fs';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { validateTarget, type RawTarget } from './target.js';
 import { encodeProjectBundle, isProjectBundle, readProject, writeProject, type ProjectBundle } from './projectBundle.js';
@@ -63,11 +62,11 @@ import { decodeExtras, encodeExtras, notesLimit } from './projectExtras.js';
 import { fileMembers, type FileMember } from './fileMembers.js';
 import { checkProjectFile, fileLayout, savedHere } from './foreignProject.js';
 import {
-  atomicWrite, DiskContextStore, readWorking,
+  DiskContextStore, readWorking,
   type JobStatus, type RevisionReason, type StoredContext, type StoredRevision, type WorkingBytes,
 } from './store.js';
 import { WasmEngine, paginate } from './engine.js';
-import { permittedPath } from './fileScope.js';
+import type { ClientFiles } from './fileScope.js';
 import { cleanName } from './names.js';
 import { readFacts, type TargetFacts } from './targetFacts.js';
 import { ANALYZE_FUNCTION_PROMPT, FIND_VULNS_PROMPT, TRIAGE_PROMPT } from './prompts.js';
@@ -79,29 +78,6 @@ const codeAddress = z.string().regex(/^0x[0-9a-f]{1,16}$/i);
 const hex = (address: string) => /^0x/i.test(address) ? address : '0x' + address;
 // the binary, its original and the largest database a session can save.
 const projectLimit = 3 * wholeFileBytes;
-
-// stdio clients close the connection on a line of 10 mib.
-const replyLimit = 8 * 1024 * 1024;
-const lineSize = (text: string) => Buffer.byteLength(JSON.stringify(text));
-
-function jsonResult(value: unknown): CallToolResult {
-  const text = JSON.stringify(value, null, 2);
-  if (lineSize(text) > replyLimit) {
-    return errorResult('too-large', 'This reply is too large to send. Ask for fewer rows, or read it by page with search_records.');
-  }
-  return { content: [{ type: 'text', text }] };
-}
-
-function errorResult(code: ErrorCode, message: string, detail?: unknown): CallToolResult {
-  return { ...jsonResult({ code, message, detail }), isError: true };
-}
-
-function failure(error: unknown) {
-  if (error instanceof OutputTooLarge) {
-    return errorResult('too-large', 'Rizin\'s report is too large to read. Use describe_location for one address or search_file for text.', error.message);
-  }
-  return errorResult(codeOf(error), error instanceof Error ? error.message : String(error), error instanceof ToolError ? error.detail : undefined);
-}
 
 // a failed step keeps the code of its cause, such as a conflict or a full disk.
 function failedStep(step: ErrorCode, message: string, error: unknown) {
@@ -128,13 +104,38 @@ export interface StopSignal {
 
 const version = '1.0.0';
 
+// what a call may do. looked at again for every call.
+export interface Rights {
+  readonly write: boolean;
+  readonly raw: boolean;
+}
+
+// how the tools speak about files and rights.
+export interface Wording {
+  about: string;
+  source: string;
+  target: string;
+  // what a right is called, and how to get it.
+  right(name: keyof Rights): string;
+  grant(name: keyof Rights): string;
+}
+
+const localWording: Wording = {
+  about: 'This server opens no connection. What its tools return goes to the client, and with a hosted model on to its provider. '
+    + 'Hosted deployments should keep write and raw command tools off.',
+  source: 'a local file path',
+  target: 'a local path',
+  right: name => '--allow-' + name,
+  grant: name => 'Start with --allow-' + name + '.',
+};
+
 export interface ServerOptions {
   store: DiskContextStore;
   engine: WasmEngine;
-  allowWrite: boolean;
-  allowRaw: boolean;
-  // where clients may read and write. undefined for everywhere.
-  files?: string[];
+  rights: Rights;
+  files: ClientFiles;
+  transport?: 'local' | 'hosted';
+  wording?: Wording;
   stop?: StopSignal;
 }
 
@@ -149,14 +150,13 @@ interface Live {
 }
 
 export function createRzwebMcpServer(options: ServerOptions): McpServer {
-  const { store, engine, allowWrite, allowRaw, files, stop } = options;
+  const { store, engine, rights, files, stop, transport = 'local', wording = localWording } = options;
   const server = new McpServer(
     { name: 'rzweb', version },
     {
       instructions:
         'RzWeb Context MCP. Open or create a context, then call analysis_start and wait. Read tools take context_id. '
-        + 'This server opens no connection. What its tools return goes to the client, and with a hosted model on to its provider. '
-        + 'Hosted deployments should keep write and raw command tools off.',
+        + wording.about,
     }
   );
 
@@ -186,7 +186,6 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     };
   }
 
-  const permissions = { write: allowWrite, raw: allowRaw };
   type Handler<Input> = (args: Input, extra: Extra) => Promise<CallToolResult>;
   // unknown arguments are refused, so that a mistyped one cannot change its meaning.
   // the last failures for a problem report, without anything about the files.
@@ -199,18 +198,18 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   function tool<Shape extends z.ZodRawShape>(
     name: string,
     { description, needs, changes = needs && 'adds', inputSchema }: {
-      description: string; needs?: keyof typeof permissions; changes?: 'adds' | 'replaces' | 'nothing'; inputSchema?: Shape;
+      description: string; needs?: keyof Rights; changes?: 'adds' | 'replaces' | 'nothing'; inputSchema?: Shape;
     },
     handler: Handler<z.output<z.ZodObject<Shape>>>,
   ) {
-    const off = needs && !permissions[needs] ? 'This tool is off. Start with --allow-' + needs + '.' : '';
     const guarded: Handler<z.output<z.ZodObject<Shape>>> = async (args, extra) => {
-      const answer = off ? errorResult('not-permitted', off) : await handler(args, extra).catch(failure);
+      const answer = needs && !rights[needs] ? errorResult('not-permitted', 'This tool is off. ' + wording.grant(needs))
+        : await handler(args, extra).catch(failure);
       note(name, answer);
       return answer;
     };
     server.registerTool(name, {
-      description: off ? 'Disabled. Needs --allow-' + needs + '. ' + description : description,
+      description: needs && !rights[needs] ? 'Disabled. Needs ' + wording.right(needs) + '. ' + description : description,
       inputSchema: z.strictObject(inputSchema ?? {} as Shape),
       annotations: { readOnlyHint: !changes || changes === 'nothing', destructiveHint: changes === 'replaces', openWorldHint: false },
     }, guarded as never);
@@ -380,20 +379,11 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     return { ...project, savedBy: revision?.identity?.runtimeKey };
   };
 
-  // looks at every path before it writes the first file.
-  const saveFiles = async (contents: Record<string, Uint8Array | FileBytes>) => {
-    const taken = () => new ToolError('file-exists', 'That file exists. Choose another path or start with --allow-write.');
-    const places = await Promise.all(Object.entries(contents).map(async ([file, data]) => ({ target: await permittedPath(file, files), data })));
-    if (!allowWrite) for (const { target } of places) if (await fs.lstat(target).catch(() => null)) throw taken();
-    for (const { target, data } of places) {
-      await atomicWrite(target, data, allowWrite).catch(error => { throw error instanceof Error && 'code' in error && error.code === 'EEXIST' ? taken() : error; });
-    }
-  };
-
+  const replacing = 'Replacing a file needs ' + wording.right('write') + '.';
   // writes the files of an export into the folder of its path.
   const writeExport = async (outPath: string, found: Record<string, Uint8Array>) => {
     const contents = Object.fromEntries(Object.entries(found).map(([name, data]) => [path.join(path.dirname(outPath), name), data]));
-    await saveFiles(contents);
+    await files.save(contents, rights.write);
     return Object.keys(contents);
   };
 
@@ -441,8 +431,8 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     },
     async ({ diagnostics }) => jsonResult({
       ...engine.profile(),
-      permissions: { editAnnotations: allowWrite, rawCommands: allowRaw, files },
-      transport: 'local',
+      permissions: { editAnnotations: rights.write, rawCommands: rights.raw, files: files.folders },
+      transport,
       cancellation: stop ? 'within-commands' : 'between-stages',
       diagnostics: diagnostics ? {
         server: version, node: process.version, system: process.platform + ' ' + process.arch,
@@ -563,7 +553,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     'context_create',
     {
       changes: 'adds',
-      description: 'Create a context from a local file path. An archive or universal binary answers with its members first. '
+      description: 'Create a context from ' + wording.source + '. An archive or universal binary answers with its members first. '
         + 'Repeat the call with the index of one. existing lists saved projects of the same file. detected tells what Rizin makes of the file: '
         + 'its format, processor, base, entries, maps and the resources that exist for it. With a target or load_base, opened_as tells the same for the chosen way.',
       inputSchema: {
@@ -577,12 +567,10 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     },
     exclusive(async ({ path: chosen, name, analysis_depth, target, member, load_base }, extra) => {
       const file = path.basename(chosen) || 'binary';
-      const filePath = await permittedPath(chosen, files);
-      if (!(await fs.stat(filePath)).isFile()) return errorResult('invalid-path', 'Choose a file.');
-      const blob = await openAsBlob(filePath);
+      const { place, parts } = await files.open(chosen);
       let part: FileMember | undefined;
       if (!target || member !== undefined) {
-        const members = await fileMembers(blob);
+        const members = await fileMembers(parts);
         if (members.length && member === undefined) {
           return jsonResult({ members: members.map(({ name, length }, index) => ({ index, name, size: length })) });
         }
@@ -591,7 +579,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
           if (!part) return errorResult('not-found', members.length ? 'No member has this index.' : 'This file has no members.');
         }
       }
-      const { offset, length: size } = part ?? { offset: 0, length: blob.size };
+      const { offset, length: size } = part ?? { offset: 0, length: parts.size };
       checkFileSize(size);
       const loadBase = load_base && address64(hex(load_base))!;
       if (target && loadBase) return errorResult('invalid-base', 'A raw target has its own base.');
@@ -602,7 +590,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
         told = done;
         await report(extra, done, size, 'Reading the file');
       };
-      return store.importFile(filePath, { offset, size }, step, async (data, hash) => {
+      return store.importFile(place, { offset, size }, step, async (data, hash) => {
         const opened = { id: randomUUID(), target, loadBase, artifactHash: hash };
         type Facts = TargetFacts | { error: string };
         const describe = async (as: Opened): Promise<Facts> => {
@@ -682,11 +670,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       inputSchema: { path: z.string(), context_id: z.string().optional() },
     },
     exclusive(async ({ path: chosen, context_id }) => {
-      const filePath = await permittedPath(chosen, files);
-      const file = await fs.stat(filePath);
-      if (!file.isFile()) return errorResult('invalid-path', 'Choose a file.');
-      if (file.size > projectLimit) return errorResult('too-large', `A project file can have up to ${projectLimit / 2 ** 20} MiB.`);
-      const data = new Uint8Array(await fs.readFile(filePath));
+      const { parts } = await files.open(chosen);
+      if (parts.size > projectLimit) return errorResult('too-large', `A project file can have up to ${projectLimit / 2 ** 20} MiB.`);
+      const data = new Uint8Array(await parts.arrayBuffer());
       const ctx = context_id === undefined ? undefined : await ensureLive(context_id);
       try {
         if (isProjectBundle(data)) {
@@ -797,17 +783,17 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   tool(
     'context_export_bundle',
     {
-      changes: allowWrite ? 'replaces' : 'adds',
-      description: 'Write the project to a local path. bundle is a .rzwebprj file with the binary. without-file leaves the binary out, so that importing it '
-        + 'needs a context of the same file. legacy is a bundle for older RzWeb releases, without history of byte edits. raw is a .rzdb for Rizin. binary is the file itself with its changed bytes. Replacing a file needs --allow-write.',
+      changes: rights.write ? 'replaces' : 'adds',
+      description: 'Write the project to ' + wording.target + '. bundle is a .rzwebprj file with the binary. without-file leaves the binary out, so that importing it '
+        + 'needs a context of the same file. legacy is a bundle for older RzWeb releases, without history of byte edits. raw is a .rzdb for Rizin. binary is the file itself with its changed bytes. ' + replacing,
       inputSchema: { context_id: z.string(), path: z.string(), format: z.enum(['bundle', 'without-file', 'legacy', 'raw', 'binary']).optional() },
     },
     exclusive(async ({ context_id, path: outPath, format = 'bundle' }) => {
       const [ending, pattern] = formats[format];
       if (!pattern.test(path.basename(outPath))) return errorResult('invalid-path', `The ${format} format needs a path that ends in ${ending}.`);
-      await permittedPath(outPath, files);
+      await files.target(outPath);
       const write = async (data: Uint8Array | FileBytes) => {
-        await saveFiles({ [outPath]: data });
+        await files.save({ [outPath]: data }, rights.write);
         return jsonResult({ path: outPath });
       };
       if (format === 'binary') return write((await currentBytes(context_id)).image);
@@ -973,9 +959,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   tool(
     'export_table',
     {
-      changes: allowWrite ? 'replaces' : 'adds',
-      description: 'Write the rows of list_records to a local path that ends in .json, .csv or .md, together with the file, revision, analysis depth, settings and engine '
-        + 'they came from. For a CSV that is a second file, <path>.manifest.json. Replacing a file needs --allow-write.',
+      changes: rights.write ? 'replaces' : 'adds',
+      description: 'Write the rows of list_records to ' + wording.target + ' that ends in .json, .csv or .md, together with the file, revision, analysis depth, settings and engine '
+        + 'they came from. For a CSV that is a second file, <path>.manifest.json. ' + replacing,
       inputSchema: { context_id: z.string(), path: z.string(), table: tableId, query: pageFields.query, order: recordOrder },
     },
     exclusive(async ({ context_id, path: outPath, table, query, order }) => {
@@ -991,10 +977,10 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   tool(
     'export_report',
     {
-      changes: allowWrite ? 'replaces' : 'adds',
+      changes: rights.write ? 'replaces' : 'adds',
       description: 'The findings in a project: its notes and the comments, bookmarks and function names that people added, each with the function, section, file offset and '
         + 'instruction at its address, and the file, revision and engine they belong to. baseline_id adds the differences from that project. '
-        + 'A path that ends in .json, .csv or .md gets the report instead of the reply. Replacing a file needs --allow-write.',
+        + 'A path that ends in .json, .csv or .md gets the report instead of the reply. ' + replacing,
       inputSchema: { context_id: z.string(), path: z.string().optional(), baseline_id: z.string().optional(), baseline_revision: z.string().optional() },
     },
     exclusive(async ({ context_id, path: outPath, baseline_id, baseline_revision }, { signal }) => {
@@ -1351,14 +1337,13 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       },
     },
     exclusive(async ({ context_id, path: chosen, table = 'ixj', offset, limit }) => {
-      const debugPath = await permittedPath(chosen, files);
+      const { parts } = await files.open(chosen);
       const context = await requireContext(context_id);
       if (context.target) return errorResult('unsupported', 'Debug companions require an ELF binary opened with its detected target.');
       const artifact = await store.getArtifact(context.artifactHash);
       if (!artifact) return errorResult('not-found', 'Missing original binary.');
-      const stat = await fs.stat(debugPath);
-      if (!stat.isFile() || stat.size > companionByteLimit) return errorResult('invalid-debug-file', 'Choose an ELF debug file up to 32 MiB.');
-      const data = await fs.readFile(debugPath);
+      if (parts.size > companionByteLimit) return errorResult('invalid-debug-file', 'Choose an ELF debug file up to 32 MiB.');
+      const data = new Uint8Array(await parts.arrayBuffer());
       try {
         const identity = matchElfCompanion(artifact.data, data);
         const result = await readSavedAnalysis({ data: FileBytes.of(data), rzdb: null, debug: true });
@@ -1695,8 +1680,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   tool(
     'command',
     {
-      changes: allowWrite ? 'replaces' : 'nothing',
-      description: 'Raw Rizin command. ' + (allowWrite ? 'Its changes are saved, changed bytes too.' : 'What it changes is dropped. Keeping changes needs --allow-write.'),
+      changes: rights.write ? 'replaces' : 'nothing',
+      description: 'Raw Rizin command. ' + (rights.write ? 'Its changes are saved, changed bytes too.'
+        : 'What it changes is dropped. Keeping changes needs ' + wording.right('write') + '.'),
       needs: 'raw',
       inputSchema: { context_id: z.string(), command: z.string() },
     },
@@ -1704,9 +1690,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const ctx = await ensureLive(context_id);
       const effect = commandEffect(command);
       const projectNow = async () => projectKey(engine.saveRzdb() ?? new Uint8Array());
-      const before = allowWrite || effect === 'none' ? undefined : await projectNow();
+      const before = rights.write || effect === 'none' ? undefined : await projectNow();
       const removed = watchRemovals(run, command, engine.record.removed);
-      const { report, image } = effect === 'file' && allowWrite ? engine.editFile(command, live!.image)
+      const { report, image } = effect === 'file' && rights.write ? engine.editFile(command, live!.image)
         : { report: engine.commandResult(command), image: undefined };
       if (report.interrupted) throw new Error('Stopped.');
       engine.record.removed = removed();
@@ -1715,11 +1701,11 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       if (before && (engine.followBase() || await projectNow() !== before)) {
         // the next call opens the saved head again.
         engine.close();
-        failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs --allow-write.' };
-      } else if (!allowWrite && writesBytes(command)) {
-        failed = { code: 'not-permitted', message: 'Changing bytes needs --allow-write.' };
+        failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs ' + wording.right('write') + '.' };
+      } else if (!rights.write && writesBytes(command)) {
+        failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
       } else if (report.error) failed = { code: 'command-failed', message: report.error };
-      if (allowWrite && commandEffect(command, report) !== 'none') {
+      if (rights.write && commandEffect(command, report) !== 'none') {
         // another call may replace the live core, so save an edit right away.
         try {
           revision_id = await saveCommand(ctx, command, report, image);
