@@ -57,7 +57,10 @@ check('the form tells what a file is and how it opens with other choices', async
   type(field('Base address'), 'here');
   await until(() => says('Use a decimal or hexadecimal unsigned 64-bit address.') && !button('Analyze'), 'refused base');
   type(field('Base address'), '0xffffffffffffffff');
+  // before rizin has answered.
+  button('Analyze').click();
   await until(() => says('This file cannot be loaded at base') && !button('Analyze'), 'a base that does not fit');
+  expect(upload() && !await project('sample.exe'), 'a project that cannot be opened is in the library');
   type(field('Base address'), '');
   await until(() => button('Analyze') && fact('Format').length === 2, 'the detected facts alone');
   await rawTarget('arm · 32-bit', '0x8000');
@@ -264,6 +267,26 @@ check('the original bytes come back in one step and changes go back to the snaps
   await dismiss();
 });
 
+check('without a snapshot changes go back to the finished analysis', async () => {
+  await workspace('never saved by hand');
+  const count = functions().length;
+  const main = await select('main');
+  await comment(main, 'to be given up');
+  await pressed('Save comment');
+  await until(() => line(main).textContent.includes('to be given up'), 'the comment');
+  await unlock();
+  await written('wx 90 @ ' + main);
+  await view('Hex');
+  await pressed('Changes');
+  const question = await answered(true, async () => {
+    await pressed('Discard changes');
+    await until(() => find('[aria-label="File differences"] [role=status]').textContent === '0 changed bytes in 0 ranges', 'the original bytes');
+  });
+  expect(question.startsWith('Go back to the analysis of '), 'asked ' + question);
+  await select('main');
+  expect(functions().length === count && !line(main).textContent.includes('to be given up'), functions().length + ' of ' + count + ' functions');
+});
+
 // a project of a moved library and one of a raw image.
 async function placed(name) {
   await home();
@@ -463,6 +486,14 @@ check('an analysis of the old cache comes back from the file that was analyzed',
   expect(box.form.innerText.includes('The cache has lost the file itself'), 'the entry says ' + box.form.innerText);
   const database = await download('cached.bin.rzdb', () => button('Save .rzdb', box.form).click());
   expect(database.length === rzdb.length && database.every((byte, i) => byte === rzdb[i]), 'the saved database');
+  const { transaction } = IDBDatabase.prototype;
+  IDBDatabase.prototype.transaction = () => { throw new Error('The storage is closed.'); };
+  try {
+    button('Save .rzdb', box.form).click();
+    await until(() => told().includes('The storage is closed.'), 'why nothing was saved');
+  } finally {
+    IDBDatabase.prototype.transaction = transaction;
+  }
   const picker = box.form.querySelector('[type=file]');
   give(picker, new Blob(['another file']), 'cached.bin');
   await until(() => told().includes('This is not the file that was analyzed.'), 'the refusal');
@@ -615,10 +646,10 @@ check('a file that was cut short says so before and after it is opened', async (
 });
 
 // real rows until the browser refuses even a small one. an empty transaction after a refusal gives back what was removed before.
-async function fillStorage() {
+async function fillStorage(smallest = 2048) {
   const db = await request(indexedDB.open('rzweb-contexts'));
   const written = tx => new Promise(resolve => { tx.oncomplete = () => resolve(true); tx.onabort = () => resolve(false); });
-  for (let size = 2 ** 24, count = 0; size > 2000; size /= 2) {
+  for (let size = 2 ** 24, count = 0; size >= smallest; size /= 2) {
     for (let refused = 0; refused < 2; count++) {
       const data = new Uint8Array(size);
       for (let at = 0; at < size; at += 65536) crypto.getRandomValues(data.subarray(at, at + 65536));
@@ -631,7 +662,7 @@ async function fillStorage() {
   db.close();
 }
 
-if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage that is really full makes room and takes the refused save', async () => {
+if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage that is really full makes room and takes the refused save and a new file', async () => {
   const head = async () => (await project('states')).currentRevisionId;
   const refused = () => says('The browser has no space for this revision.');
   await workspace('states');
@@ -655,6 +686,23 @@ if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage t
     await pressed('Save comment');
     await until(() => !field('Instruction comment') && says('typed before ' + action), 'the comment after ' + action);
   }
+  // with a little room left the browser counts what was removed only after it has refused a write.
+  await autosaves(8);
+  await fillStorage(2 ** 23);
+  const { quota, usage } = await navigator.storage.estimate();
+  const rest = crypto.getRandomValues(new Uint8Array(65536));
+  await offered('one more', new Blob([await fixture('stripped'), ...Array(Math.ceil((quota - usage + 1e5) / rest.length)).fill(rest)]));
+  await pressed('Analyze');
+  await until(() => says('There is no room for one more in this browser.'), 'the refused file');
+  await pressed('Free space');
+  await until(dialog, 'the dialog');
+  await answered(true, async () => {
+    await pressed('Remove autosaves', dialog());
+    await until(() => {
+      expect(!says('There is still not enough room.'), 'the new file does not find the room of the autosaves');
+      return project('one more');
+    }, 'the project of the new file');
+  });
 });
 
 await run('library');

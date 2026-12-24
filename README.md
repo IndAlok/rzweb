@@ -16,6 +16,18 @@
   <a href="https://app.ona.com/#https://github.com/IndAlok/rzweb"><img src="https://ona.com/build-with-ona.svg" alt="Build with Ona"></a>
 </p>
 
+<p align="center">
+  <a href="https://leaflow.net/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://leaflow.net/badges/sponsored-en-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="https://leaflow.net/badges/sponsored-en-light.svg" />
+      <img alt="Sponsored by Leaflow" src="https://leaflow.net/badges/sponsored-en-light.svg" height="40" />
+    </picture>
+  </a>
+</p>
+
+<p align="center"><a href="https://www.simafri.com/en/">Hosting sponsored by Simafri (managed VPS)</a></p>
+
 RzWeb is a browser UI for [Rizin](https://rizin.re) compiled to WebAssembly. You drop a binary in. Analysis stays on this machine. Rizin runs in a Web Worker, so the page stays usable while it works. A long command such as `aaa` keeps the other views of its tab waiting until it ends or you stop it.
 
 Each open binary is a context. Artifact bytes, a current `.rzdb`, and a short revision history live in IndexedDB. Home can resume a hash or start a new context on the same file. One tab is one worker. Close the tab and that core dies.
@@ -368,7 +380,7 @@ npm run test:offline
 python3 scripts/package-offline.py ../rzwasi/rzweb-0.9.1-offline.zip
 ```
 
-Firefox is the default. Set `RZWEB_BROWSER=chromium` for headless Chromium or `RZWEB_BROWSER=webkit` for WebKitGTK MiniBrowser on a graphical desktop. Set `RZWEB_BROWSER_BIN` to the executable path if the command is outside PATH.
+Firefox is the default. Set `RZWEB_BROWSER=chromium` for headless Chromium or `RZWEB_BROWSER=webkit` for WebKitGTK MiniBrowser on a graphical desktop. Keep that window in front, because WebKit shows no focus in any other. Set `RZWEB_BROWSER_BIN` to the executable path if the command is outside PATH.
 
 The smoke test uses a temporary profile. Its server stops serving app resources once the worker takes control. The packager checks the archive against the worker's resource list and the runtime manifest.
 
@@ -391,7 +403,7 @@ Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_
 - **Inspect selection** describes the selected instruction and its function. The types in the signature and in the variable table open their records.
 - Enter a decimal or hexadecimal virtual address in the location bar. **Bytes** opens the mapped view. Addresses above JavaScript’s safe integer range open there automatically. Page through bytes, follow instruction targets and bookmark exact addresses. **Bytes from here** sets how many of them to copy or save, up to 1 MiB. For a file-backed mapping, choose its file offset to open Hex.
 - To change the file length, unlock editing and choose **Resize** in Hex. Enter the new length in bytes and a two-digit hex fill byte for growth. Shrinking removes bytes from the end. A resize cannot cut through a configured raw region.
-- In Hex, Shift-click a second byte to select a range. Copy it as hex or text, or save it. **Code at** leads to the address where the first byte is mapped. Search for patterns like `7? 45 4c 46`. Offsets, alignment and comparisons use physical bytes. Changes compares original bytes, revisions and other saved projects in pages of 1,000 ranges with 16-byte previews, and **Export all bytes** writes every range in full. Saved projects keep undo and redo through reopen and fork, up to 256 operations and 8 MiB. Project exports include both. An edit larger than the budget clears history.
+- In Hex, Shift-click a second byte to select a range. Copy it as hex or text, or save it. **Code at** leads to the address where the first byte is mapped. Search for patterns like `7? 45 4c 46`. Offsets, alignment and comparisons use physical bytes. Changes compares original bytes, revisions and other saved projects in pages of 1,000 ranges with 16-byte previews, and **Export all bytes** writes every range in full. Saved projects keep undo and redo through reopen and fork, up to 256 operations and 8 MiB. Project exports include both. An edit larger than the budget clears history. **Reset to original** puts the bytes of the file back in one step. **Discard changes** takes the whole project back to its last snapshot, or to the analysis before the first change, and leaves the current state in the history.
 - **Search workspace** finds names, strings, references and instructions, the bytes of the file, or memory as Rizin maps it. Mapped bytes also take a regular expression, such as `https?://\S+`. A result that covers only a part says so, and **Search the rest** goes on from there.
 - Choose a second pane to keep Hex, Terminal, Graph, Disassembly, the function listing or a comparison alongside the main view. The listing marks the line of the selected instruction, and a line address selects its instruction. `Ctrl`/`Cmd`+click on an address opens it in the second pane, which then has a place and a history of its own until **Follow address**. **Pin cursor** holds Hex the same way.
 - **Compare analysis** lists what differs from a saved revision or from another project. The lines above the table say how both sides were read. They warn about another processor, base address, analysis depth or engine build, and name what was not compared. **Compare with…** puts any two functions side by side, also when several share a name.

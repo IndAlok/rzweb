@@ -276,7 +276,6 @@ function faintText(root) {
 }
 
 // controls that take the focus but stay out of sight or under something else.
-// webkit does not scroll for a focus that a script sets.
 const webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
 // the focus and a script also move a box that a user cannot scroll.
 function moved(item) {
@@ -295,18 +294,30 @@ function hiddenControls(root) {
   const doc = root.ownerDocument;
   const hidden = [];
   for (const item of all('a[href], button, input, select, textarea, [role=grid]', root)) {
-    if (item.disabled || !shown(item) || item.type === 'file' || item.closest('[data-function-address], [role=tablist], details:not([open])')) continue;
+    if (item.matches(':disabled') || !shown(item) || item.type === 'file' || item.closest('[data-function-address], [role=tablist], details:not([open])')) continue;
+    // the path in the footer goes away while the engine is busy.
+    if (doc.defaultView.getComputedStyle(item).visibility === 'hidden') continue;
     item.focus();
-    // chromium leaves a control that shows in part where it is.
-    item.scrollIntoView(webkit ? { block: 'center', inline: 'center' } : { block: 'nearest', inline: 'nearest' });
-    const box = item.getBoundingClientRect();
-    // floating scroll bars in webkit cover a part of the last row.
-    const points = webkit ? [box.height / 4, box.height / 2] : [Math.min(box.height / 2, 10)];
-    const hits = points.map(top => doc.elementFromPoint(box.left + box.width / 2, box.top + top));
+    const look = () => {
+      const box = item.getBoundingClientRect();
+      const points = webkit ? [box.height / 4, box.height / 2] : [Math.min(box.height / 2, 10)];
+      const hits = points.map(top => doc.elementFromPoint(box.left + box.width / 2, box.top + top));
+      return { box, hits, reached: hits.some(hit => hit && (item.contains(hit) || hit.closest('label')?.contains(item))) };
+    };
+    // webkit does not scroll for a focus that a script sets, and chromium leaves a control that shows in part where it is.
+    item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     const inside = !moved(item);
-    if (inside && doc.activeElement === item && hits.some(hit => hit && (item.contains(hit) || hit.closest('label')?.contains(item)))) continue;
+    let { box, hits, reached } = look();
+    if (webkit && !reached) {
+      // a floating scroll bar covers what stands at the edge.
+      item.scrollIntoView({ block: 'center', inline: 'center' });
+      moved(item);
+      ({ box, hits, reached } = look());
+    }
+    const focused = doc.activeElement === item;
+    if (inside && reached && focused) continue;
     const name = node => node && (node.getAttribute('aria-label') || node.title || node.textContent.trim().slice(0, 40) || node.tagName);
-    hidden.push(`${name(item)} at ${[box.left, box.top, box.width, box.height].map(Math.round)} ${inside ? 'under ' + name(hits[0]) : 'in a box that does not scroll'}`);
+    hidden.push(`${name(item)} at ${[box.left, box.top, box.width, box.height].map(Math.round)} ${!inside ? 'in a box that does not scroll' : reached ? 'without the focus' : 'under ' + name(hits[0])}`);
   }
   return hidden;
 }

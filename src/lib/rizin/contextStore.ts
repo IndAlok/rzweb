@@ -520,6 +520,12 @@ function currentHistory(index: { history?: RevisionMeta[] } | undefined, head: s
 // a state that the user can name, not an automatic save.
 export const isSnapshot = (reason: RevisionReason) => ['open', 'manual', 'restore'].includes(reason);
 
+// where a project goes back to when its changes are given up: the last snapshot, or the analysis if nothing was changed before it.
+export function beforeChanges(history: RevisionMeta[]) {
+  const analysis = untouchedAnalysis(history);
+  return history.find(({ id, reason }) => isSnapshot(reason) || id === analysis);
+}
+
 // an index of an earlier release has no sizes, and a removal on a full disk leaves none. then the revisions are read one by one.
 async function scanHistory<Stores extends string[], Mode extends IDBTransactionMode>(
   revisions: IDBPObjectStore<unknown, Stores, 'revisions', Mode>, contextId: string,

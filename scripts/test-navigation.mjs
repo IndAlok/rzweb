@@ -432,6 +432,18 @@ check('the footer says where an address is, and each part leads there', async ()
   await until(() => address() === '0x401106' && !visible(), 'no path for an address that the engine has not looked at', () => ', but ' + words());
   engine.release();
   await is('.text main', 'the late answer');
+
+  page.alter = data => {
+    if (engine.sent.get(data.id) !== 'describeAddress') return;
+    delete data.result;
+    Object.assign(data, { ok: false, error: 'Function report exceeded 16 MB.' });
+  };
+  go('main+4');
+  await until(() => visible() && path().textContent.includes('Function report exceeded 16 MB.') && words() === '', 'the reason why there is no path',
+    () => ', but ' + (visible() ? path().textContent : 'nothing'));
+  page.alter = null;
+  go('0x401106');
+  await is('.text main', 'an answer after the failed one');
 });
 
 check('the page stays where it is whatever the footer says', async () => {
@@ -895,7 +907,8 @@ check('a screen reader gets a role and a name for everything it can reach', asyn
   await analyzed(await entered('spoken'));
   watch.disconnect();
   if (!bars.size || bars.has('')) wrong.push('the progress bars are called ' + JSON.stringify([...bars]));
-  const said = (text, from = 0) => spoken.findIndex(({ words, before }, index) => index >= from && words.includes(text) && !before.includes(text));
+  // the same words of an earlier file can still be there.
+  const said = (text, from = 0) => spoken.findIndex(({ words, before }, index) => index >= from && words.split(text).length > before.split(text).length);
   await until(() => said('Starting analysis') >= 0 && said('Analysis complete', said('Starting analysis')) > 0, 'word about the start and the end of the analysis',
     () => ', but ' + spoken.map(({ words }) => words).join(' / '));
 

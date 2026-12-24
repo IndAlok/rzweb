@@ -9,7 +9,7 @@ import type { StoredFile } from '@/lib/rizin/contextStore';
 import { fileHeader } from '@/lib/rizin/fileHeader';
 import { importFile } from '@/lib/rizin/fileImport';
 import { fileMembers, type FileMember } from '@/lib/rizin/fileMembers';
-import { placeText } from '@/lib/rizin/library';
+import { placeText, reasonOf } from '@/lib/rizin/library';
 import { emptyDraft, readDraft, type OpeningDraft } from '@/lib/rizin/rawMapping';
 import { freeSpace } from '@/lib/rizin/storageSpace';
 import { TargetPreview } from '@/lib/rizin/targetPreview';
@@ -86,7 +86,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
     const report = (show: () => void) => { if (!controller.signal.aborted) show(); };
     fileMembers(container, controller.signal).then(rows => report(() => setMembers(rows)), error => report(() => {
       setMembers([]);
-      setMembersProblem(String(error));
+      setMembersProblem(reasonOf(error));
     }));
     return () => controller.abort();
   }, [container]);
@@ -140,6 +140,8 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
     setBusy(true);
     try {
       checkFileSize(size);
+      // whether the file opens that way can still be open.
+      if (differs && !opened?.value) await preview?.describe(choice.target, choice.loadBase);
       if (inMemory) {
         const data = large ? file : new Uint8Array(await file.arrayBuffer());
         onOpen({
@@ -165,7 +167,8 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
       };
       const [known] = matches ?? (source ? [source] : []);
       if (known) return await add({ hash: known.artifactHash, size });
-      const missing = size - await freeSpace();
+      // a small one is just tried. firefox counts the room of removed rows only after it has refused a write.
+      const missing = large ? size - await freeSpace() : 0;
       if (missing > 0) {
         setFull(missing);
         return false;

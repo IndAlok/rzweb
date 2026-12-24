@@ -5,6 +5,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogT
 import { cacheQuestion } from '@/components/ui/cacheQuestion';
 import { clearAnalysisCache } from '@/lib/rizin/analysisCache';
 import { applyStorageCleanup, removeUnusedOriginal } from '@/lib/rizin/contextStore';
+import { reasonOf } from '@/lib/rizin/library';
 import { removableSpace } from '@/lib/rizin/storageSpace';
 import { formatSize } from '@/lib/utils/format';
 
@@ -27,7 +28,7 @@ export function FreeSpace({ needed, retry, onClose, exportCopy }: Props) {
 
   useEffect(() => {
     let active = true;
-    removableSpace(needed).then(found => { if (active) setSpace(found); }, error => { if (active) setMessage(String(error)); });
+    removableSpace(needed).then(found => { if (active) setSpace(found); }, error => { if (active) setMessage(reasonOf(error)); });
     return () => { active = false; };
   }, [needed]);
 
@@ -40,7 +41,7 @@ export function FreeSpace({ needed, retry, onClose, exportCopy }: Props) {
       setSpace(await removableSpace(needed));
       setMessage(`Removed ${formatSize(bytes)}. There is still not enough room.`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(reasonOf(error));
     } finally {
       setBusy(false);
     }

@@ -1,4 +1,4 @@
-import { forkContext, getContext, getRevision, isSnapshot, listRevisionMeta, recordAnalysisJob } from '@/lib/rizin/contextStore';
+import { beforeChanges, forkContext, getContext, getRevision, listRevisionMeta, recordAnalysisJob } from '@/lib/rizin/contextStore';
 import { originalOf } from '@/lib/rizin/library';
 import { SaveRecovery } from '@/components/file/SaveRecovery';
 import { LeaveDialog, type LeaveQuestion, type UnsavedTab } from '@/components/file/LeaveDialog';
@@ -857,17 +857,18 @@ export default function AnalysisPage() {
     if (activeTabId && owner && owner.instance === activeInstance) reopen(activeTabId, owner);
   };
 
-  // back to the last snapshot. a private tab has none and starts again from its file.
+  // a private tab has no snapshot and starts again from its file.
   const discardChanges = async () => {
     if (!activeInstance || !activeTabId) return;
     if (activeInstance.temporary) {
       if (await confirmed('Open the original file again?', { accept: 'Discard changes', danger: true, text: 'Your changes in this private tab will be lost.' })) reloadSaved();
       return;
     }
-    const last = (await listRevisionMeta(activeTabId)).find(({ reason }) => isSnapshot(reason));
+    const last = beforeChanges(await listRevisionMeta(activeTabId));
     const saved = last && await getRevision(last.id);
     if (!saved) throw new Error('This project has no snapshot to go back to.');
-    if (!await confirmed(`Go back to the ${saved.reason === 'open' ? 'initial project' : 'snapshot'} of ${new Date(saved.createdAt).toLocaleString()}?`, {
+    const state = saved.reason === 'open' ? 'initial project' : saved.reason === 'analysis' ? 'analysis' : 'snapshot';
+    if (!await confirmed(`Go back to the ${state} of ${new Date(saved.createdAt).toLocaleString()}?`, {
       accept: 'Go back', text: 'Bytes, names, comments and analysis return to that state. The current state stays in the context history.',
     })) return;
     if (!await activeInstance.flush()) throw new Error(activeInstance.saveIssue?.message ?? 'The current state could not be saved first.');

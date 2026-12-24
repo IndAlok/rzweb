@@ -4,6 +4,7 @@ import { EditHistory } from '../../../../mcp/src/editHistory';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  beforeChanges,
   commitRevision,
   createContext,
   deleteContext,
@@ -338,6 +339,20 @@ it('keeps the last analysis before the first change, which a cleanup may still r
   expect(await getRevision(stage.id)).toBeUndefined();
   await pruneAutomaticRevisions(ctx.id, kept[0].id);
   expect((await listRevisionMeta(ctx.id)).map(row => row.reason)).toEqual(['edits', 'open']);
+});
+
+it('changes go back to the last snapshot, or to the analysis before the first one', async () => {
+  const ctx = await createContext({ name: 'given up', data: bytes([73]), rzdb: bytes([0]) });
+  await commitRevision(ctx.id, bytes([1]), 'edits');
+  expect(beforeChanges(await listRevisionMeta(ctx.id))?.id).toBe(ctx.currentRevisionId);
+  const other = await createContext({ name: 'analyzed', data: bytes([74]), rzdb: bytes([0]) });
+  const analysis = (await commitRevision(other.id, bytes([1]), 'analysis'))!;
+  await commitRevision(other.id, bytes([2]), 'edits');
+  await commitRevision(other.id, bytes([3]), 'analysis');
+  expect(beforeChanges(await listRevisionMeta(other.id))?.id).toBe(analysis.id);
+  const snapshot = (await commitRevision(other.id, bytes([4]), 'manual'))!;
+  await commitRevision(other.id, bytes([5]), 'edits');
+  expect(beforeChanges(await listRevisionMeta(other.id))?.id).toBe(snapshot.id);
 });
 
 it('keeps the letters of a name and drops characters that hide or reorder text', async () => {

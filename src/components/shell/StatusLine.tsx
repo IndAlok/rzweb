@@ -31,15 +31,15 @@ export const Location = memo(function Location({ instance, address, revision, li
   open: (address: Address) => void;
   className?: string;
 }) {
-  const { value } = useEngineData(instance, address, revision,
+  const { value, error } = useEngineData(instance, address, revision,
     async rz => locationPath(address, await rz.describeAddress(address), links));
   // the last path stays for a moment, or it would flicker with every step.
   const last = useRef<PathPart[]>([]);
   if (value) last.current = value;
   const access = sections.find(({ name }) => name === last.current[0]?.name)?.perm;
   return (
-    <nav aria-label="Location" className={cn('flex h-full min-w-0 shrink items-center overflow-hidden border-r border-rule px-3', !value && 'invisible transition-[visibility] delay-200', className)}>
-      {last.current.map(({ name, address: at }, index) => (
+    <nav aria-label="Location" className={cn('flex h-full min-w-0 shrink items-center overflow-hidden border-r border-rule px-3', !value && !error && 'invisible transition-[visibility] delay-200', className)}>
+      {error ? <span role="status" title={error} className="truncate">Section and function not read: {error}</span> : last.current.map(({ name, address: at }, index) => (
         <button key={index} type="button" title={address64(at)!} onClick={() => open(at)}
           className={cn('truncate hover:text-ink hover:underline', index === 1 && 'text-ink', index && !/^[+-]0x/.test(name) && 'ml-3', name.length < 12 && 'shrink-0')}>
           {name}

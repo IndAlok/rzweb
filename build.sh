@@ -36,6 +36,9 @@ fi
 echo "Installing dependencies..."
 npm ci
 
+# a preview of a branch takes the engine that is published, whatever it is.
+if [ -n "$CF_PAGES_BRANCH" ] && [ "$CF_PAGES_BRANCH" != main ]; then export RZWEB_UNPINNED_ENGINE=1; fi
+
 echo "Building..."
 npm run build
 
