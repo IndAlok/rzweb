@@ -156,11 +156,11 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
                         <div>
                           <p className="text-sm font-medium">Preferences</p>
                           <p className="text-[10px] text-muted-foreground">
-                            Projects, scripts and command history are kept.
+                            Projects, scripts, allowed extensions and command history are kept.
                           </p>
                         </div>
                         <Button size="sm" variant="outline" onClick={() => {
-                          if (!window.confirm('Reset the theme and every setting under Terminal, Analysis and I/O & Storage to its default? Projects, scripts and command history are kept.')) return;
+                          if (!window.confirm('Reset the theme and every setting under Terminal, Analysis and I/O & Storage to its default? Projects, scripts, allowed extensions and command history are kept.')) return;
                           resetSettings();
                           toast.success('Preferences reset');
                         }}>Reset preferences</Button>

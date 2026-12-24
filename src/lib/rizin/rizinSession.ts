@@ -26,7 +26,7 @@ import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
 import { scanBytes, type SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
-import { ScriptRunner, typedCalls } from './scripts';
+import { reasonOf, ScriptRunner, typedCalls } from './scripts';
 import { matchElfCompanion } from '../../../mcp/src/elfCompanion';
 import { readElfNotes } from '../../../mcp/src/elfNotes';
 import { EditHistory, type EditDirection, type EditSnapshot } from '../../../mcp/src/editHistory';
@@ -534,7 +534,7 @@ export class RizinSession {
     const calls = (edits: 'made' | 'checked') => typedCalls(this, report, this.savedText, list => this.renewList(list), edits);
     this.checkedCalls = calls('checked');
     this.scripts = new ScriptRunner({
-      files: module.FS, folder: this.workDir, stop: () => this.stop, interrupted: () => this.interrupted,
+      files: module.FS, folder: this.workDir, stop: () => this.stop, interrupted: () => this.interrupted, most: () => this.runtimeConfig.maxOutputBytes,
       run: command => this.runNativeCommand(command, {
         context: 'command', commandLabel: 'Script', suppressNotice: true, returnFailure: true, direct: true,
       }),
@@ -740,7 +740,7 @@ export class RizinSession {
           severity: 'error',
           code: 'output-truncated',
           message: (options.commandLabel || 'Command output') + ' exceeded ' + formatBytes(limit) + '.',
-          detail: 'Increase Max Output Size in Settings and reopen the binary for larger reports.',
+          detail: 'Raise the limit for command output in Settings and reopen the binary for larger reports.',
         });
       }
       // Failed and partial metadata must never become a valid-looking row set.
@@ -1479,7 +1479,11 @@ export class RizinSession {
   scriptCall(name: ApiName, args: unknown[]): unknown {
     const issue = this.scriptIssue();
     if (issue) throw new Error(issue);
-    return (this.checkedCalls as Partial<Record<ApiName, (...args: unknown[]) => unknown>>)[name]!(...args);
+    try {
+      return (this.checkedCalls as Partial<Record<ApiName, (...args: unknown[]) => unknown>>)[name]!(...args);
+    } catch (error) {
+      throw new Error(reasonOf(error));
+    }
   }
 
   private beforeScriptStep(effect: CommandEffect): void {
@@ -1856,7 +1860,7 @@ export class RizinSession {
             severity: 'error',
             code: 'output-truncated',
             message: `${label} exceeded ${limitLabel} and was truncated.`,
-            detail: 'Increase Max Output Size in Settings and reopen the binary for larger reports.',
+            detail: 'Raise the limit for command output in Settings and reopen the binary for larger reports.',
           });
         }
       }
@@ -2019,7 +2023,7 @@ export class RizinSession {
         severity: 'error',
         code: 'metadata-unavailable',
         message: `${label} could not be fully loaded within the current output limit.`,
-        detail: 'Increase Max Output Size in Settings and reopen the binary to index this view completely.',
+        detail: 'Raise the limit for command output in Settings and reopen the binary to index this view completely.',
       });
     }
 
@@ -2173,7 +2177,7 @@ export class RizinSession {
           message: `This function's listing is ${formatBytes(listing.outputBytes)}, above the ${
             formatBytes(this.runtimeConfig.maxOutputBytes)} output limit. ` +
             (shown ? 'Showing its first 64 instructions. ' : '') +
-            'Increase Max Output Size in Settings and reopen the binary to see all of it.',
+            'Raise the limit for command output in Settings and reopen the binary to see all of it.',
         };
       }
       const listed = this.parseJSON(listing.output) ?? this.parseJSON(
@@ -3322,7 +3326,7 @@ export class RizinSession {
   listFunctions(query: { offset?: number; limit?: number; query?: string } = {}): Paginated<FunctionSummary> {
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
     const mapped = functions.filter(fn => addressValue(fn.offset) != null).map(fn => mapFunctionSummary(fn));
-    return paginate(selectFunctions(mapped, query.query), query.offset, query.limit);
+    return paginate(selectFunctions(mapped, query.query), query.offset, query.limit, Infinity);
   }
 
   listStrings(query: { offset?: number; limit?: number; contains?: string } = {}): Paginated<{ addr: Address | null; string: string; length?: number }> {
@@ -3333,7 +3337,7 @@ export class RizinSession {
       length: entry.length,
     }));
     const filtered = filterByQuery(mapped, query.contains, (item) => item.string);
-    return paginate(filtered, query.offset, query.limit);
+    return paginate(filtered, query.offset, query.limit, Infinity);
   }
 
   functionBriefing(address: Address): FunctionBriefing {

@@ -23,6 +23,7 @@ import type { ScriptResult } from '@/lib/rizin/scriptApi';
 import type { TableControls } from './NativeTable';
 import { ScriptApi } from './ScriptApi';
 import { ExtensionDialog, ExtensionOutput } from './ScriptExtension';
+import { ScriptOutput } from './ScriptOutput';
 
 interface ScriptsViewProps {
   rizin: RizinInstance;
@@ -388,8 +389,7 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
           {shown === 'output' && result && <ExtensionOutput result={result} controls={controls} />}
           {(!table || output) && (
             <ScrollArea className={table ? 'h-24 shrink-0 border-t border-border' : 'flex-1'}>
-              {shown === 'api' ? <ScriptApi />
-                : <pre tabIndex={0} role="region" aria-label="Script output" className="whitespace-pre-wrap break-words p-3 font-mono text-xs text-foreground">{output}</pre>}
+              {shown === 'api' ? <ScriptApi /> : <ScriptOutput text={output} />}
             </ScrollArea>
           )}
         </div>

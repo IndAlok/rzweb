@@ -1,9 +1,12 @@
 import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotation';
-import { commandEffect, requireComplete, statements, stripAnsi, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
+import {
+  commandEffect, OutputTooLarge, requireComplete, statements, stripAnsi, type CommandEffect, type TimedCommand,
+} from '../../../mcp/src/command';
 import type { DecompilerChoice } from '../../../mcp/src/decompiler';
 import { instructionPage, instructionRow } from '../../../mcp/src/mappedPage';
 import { readTable, recordRow, rowsOf, selectRecords, tables, type Table } from '../../../mcp/src/records';
 import { paginate } from '../context/pagination';
+import { formatSize } from '../utils/format';
 import { requireAddress } from './analysisModel';
 import { parseNativeJson } from './nativeJson';
 import type { RizinModule } from './RizinLoader';
@@ -22,6 +25,8 @@ export interface ScriptEngine {
   // whether the last command was ended by the user.
   interrupted(): boolean;
   run(command: string): TimedCommand;
+  // how many bytes a command or a script may print.
+  most(): number;
   // around everything that can change the project. a whole script of rizin commands is one step.
   before(effect: CommandEffect): void;
   after(source: string, result: TimedCommand): void;
@@ -33,11 +38,15 @@ export interface ScriptEngine {
 const waitSeconds = 60;
 const stopped = 'The script was stopped.';
 const progress = 'RZWEB_SCRIPT';
+const more = ' Raise the limit for command output in Settings and reopen the binary.';
 const failures: Record<string, string> = {
   staged: 'Rizin could not read this script, so none of its lines ran. Look for a quote or bracket that is not closed.',
   started: 'The script stopped before its end. Later lines did not run, changes made before were kept.',
   ended: 'A line of the script failed. The other lines ran.',
 };
+
+// why a call of a script failed.
+export const reasonOf = (error: unknown) => error instanceof Error ? error.message + (error instanceof OutputTooLarge ? more : '') : String(error);
 
 // reads and edits with exact results. an extension only checks its edits here.
 export function typedCalls(
@@ -72,7 +81,7 @@ export function typedCalls(
       if (!chosen) throw new Error(`Unknown table ${table}. Use one of ${known.join(', ')}.`);
       const target = session.currentFile?.target;
       const rows = rowsOf(name => readTable(name, report(name), target), chosen, session.imageSize, Boolean(target));
-      const page = paginate(selectRecords(rows, query), offset, limit);
+      const page = paginate(selectRecords(rows, query), offset, limit, Infinity);
       return { ...page, items: page.items.map(row => recordRow(row, chosen)) };
     },
     disassemble(place: Place, count = 64) {
@@ -137,7 +146,7 @@ export class ScriptRunner {
     if (!result.error && failed && !(reached === 'started' && quit)) result.error = failures[reached];
     engine.after(source, result);
     const error = [
-      result.interrupted ? stopped : result.error, result.truncated && 'Script output truncated.',
+      result.interrupted ? stopped : result.error, result.truncated && 'Script output truncated.' + more,
       result.invalidUtf8 && 'Script output contains invalid UTF-8.',
     ].filter(Boolean).join('\n');
     return { output: [stripAnsi(result.output).trimEnd(), log].filter(Boolean).join('\n'), error: error || undefined };
@@ -145,9 +154,15 @@ export class ScriptRunner {
 
   private async runJavaScript(source: string): Promise<ScriptResult> {
     const logs: string[] = [];
+    let printed = 0;
+    const print = (text: string) => {
+      printed += text.length + 1;
+      if (printed > this.engine.most()) throw new Error(`${stopped} It printed more than ${formatSize(this.engine.most())}.` + more);
+      logs.push(text);
+    };
     const script = { ended: false, ran: false };
-    const api = this.api(logs, script);
-    const print = { log: api.log, info: api.log, warn: api.log, error: api.log };
+    const api = this.api(print, script);
+    const console = { log: api.log, info: api.log, warn: api.log, error: api.log };
     const known = new Set(Reflect.ownKeys(globalThis));
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -160,12 +175,11 @@ export class ScriptRunner {
         this.halt = reject;
         timer = setTimeout(() => reject(new Error(`The script was still waiting after ${waitSeconds} seconds.`)), waitSeconds * 1000);
       });
-      const returned = await Promise.race([halted, fn(api, print)]);
+      const returned = await Promise.race([halted, fn(api, console)]);
       if (returned !== undefined) logs.push(show(returned, 2));
       return { output: logs.join('\n') };
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      return { output: logs.join('\n'), error: reason + (script.ran ? '\nChanges made before this error were kept.' : '') };
+      return { output: logs.join('\n'), error: reasonOf(error) + (script.ran ? '\nChanges made before this error were kept.' : '') };
     } finally {
       clearTimeout(timer);
       this.halt = null;
@@ -174,7 +188,7 @@ export class ScriptRunner {
     }
   }
 
-  private api(logs: string[], script: { ended: boolean; ran: boolean }) {
+  private api(print: (text: string) => void, script: { ended: boolean; ran: boolean }) {
     const { engine } = this;
     let interrupted = false;
     const guarded = <T>(call: () => T): T => {
@@ -200,10 +214,10 @@ export class ScriptRunner {
       const text = String(command ?? '');
       begin(commandEffect(text));
       const report = engine.run(text);
-      if (report.stderr.trim()) logs.push(report.stderr.trim());
       interrupted = !!report.interrupted;
+      if (!interrupted) engine.after(text, report);
+      if (report.stderr.trim()) print(report.stderr.trim());
       if (interrupted) throw new Error(stopped);
-      engine.after(text, report);
       return { ...report, output: stripAnsi(report.output) };
     });
     const cmd = (command: unknown) => requireComplete(result(command));
@@ -221,7 +235,7 @@ export class ScriptRunner {
     }
     return {
       apiVersion, cmd, cmdAt: (command: unknown, address: unknown) => cmd(`${command} @ ${address}`), cmdj, call: cmd, callj: cmdj, result,
-      log: (...values: unknown[]) => void logs.push(values.map(value => show(value)).join(' ')),
+      log: (...values: unknown[]) => print(values.map(value => show(value)).join(' ')),
       ...typed,
     } satisfies Record<ApiName, unknown>;
   }

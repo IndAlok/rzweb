@@ -133,7 +133,7 @@ The Scripts view runs a list of Rizin commands, or JavaScript when the name ends
 - A line that Rizin cannot read or does not know ends a list of commands, and later lines do not run. A line that only fails does not end it. The result says which of the two happened.
 - What a script did to the project is one line in its list of edits. **Undo script changes** takes all of it back in one step: names, comments, bytes, analysis, settings, the address and the edit lock. The offer stands until something else changes the project. Changes made before an error are kept, and the same step undoes them.
 - The project is saved shortly after the script. Edits made right before it keep a revision of their own.
-- JavaScript is trusted code with the same access as the page, unless it is an [extension](#extensions). It can wait for up to 60 seconds, for a timer or a request. Global names that it sets are gone afterwards.
+- JavaScript is trusted code with the same access as the page, unless it is an [extension](#extensions). It can wait for up to 60 seconds, for a timer or a request, and is stopped when it prints more than the limit for command output in Settings. Global names that it sets are gone afterwards.
 - `cmdj` and `callj` return integers above 2^53 as decimal text. A BigInt prints as hex.
 
 An analysis counts the same from a script, from the terminal and from **Run analysis**. This recipe ends with `aaa` done, `main` listed as `renamed` and the page at that function, and the project opens like that later:
@@ -161,8 +161,8 @@ In JavaScript, `rz` has these calls. `rz.apiVersion` goes up when one of them ch
 | `log(...values)` | Nothing. Prints text, and other values as JSON. console.log does the same. | any | `rz.log('sections', rz.records('iSj').total)` |
 | `help(command)` | name, summary, description and args of a command, or null. | any | `return rz.help('afl').summary` |
 | `capabilities()` | version, variant, decompilers, commandCount, achievedDepth, writeMode and maxOutputBytes among others. | any | `return rz.capabilities().decompilers` |
-| `listFunctions(offset?, limit?, query?)` | A page with total, offset, limit and items. Each has name, address, size and nbb, the number of blocks. 100 items unless limit asks for up to 1000. | records | `return rz.listFunctions(0, 5, 'main').items` |
-| `listStrings(offset?, limit?, contains?)` | A page like that. Its items have addr, string and length. | records | `return rz.listStrings(0, 5).items` |
+| `listFunctions(offset?, limit?, query?)` | A page with total, offset, limit and items. Each has name, address, size and nbb, the number of blocks. 100 items unless limit asks for more, or Infinity for all. | records | `return rz.listFunctions(0, 5, 'main').items` |
+| `listStrings(offset?, limit?, contains?)` | A page like that. Its items have addr, string and length. addr is null for text outside memory. | records | `return rz.listStrings(0, 5).items` |
 | `records(table, offset?, limit?, query?)` | A page of a table of the Explorer by its command, such as isj, irj or axlj. Its items have record, address, destination and file_offset. | records | `return rz.records('isj', 0, 5, 'main').items` |
 | `disassemble(address, count?)` | Rows with address, bytes, text, call, jump, references and flags. 64 rows unless count asks for up to 256. | listing | `return rz.disassemble('main', 3)` |
 | `functionBriefing(address)` | summary, prototype, vars, xrefs, strings and decompile of one function. | listing | `return rz.functionBriefing('main').summary` |
@@ -182,7 +182,7 @@ A script in JavaScript is an extension when its first comment has a line with `@
 // @kind panel
 // @access records
 
-const { items } = await rz.listFunctions(0, 1000);
+const { items } = await rz.listFunctions(0, Infinity);
 items.sort((a, b) => b.size - a.size);
 return {
   columns: ['name', { title: 'address', kind: 'address' }, { title: 'size', kind: 'number' }],
@@ -200,7 +200,7 @@ Give it a name that ends in `.js`. A new list of scripts already has two more, `
 | `@kind` | `panel` returns `{ columns, rows }` with up to 100 columns. A column is a title, or `{ title, kind }` where kind is address, file, number or text. `exporter` returns `{ name, content }` with text or a Uint8Array. |
 | `@access` | Any of records, listing, bytes and edits. Without the line it reads nothing of the project. |
 | `@seconds` | How long it may run, 1 to 60. The default is 10. |
-| `@megabytes` | How much it may return and print, 1 to 64. The default is 4. |
+| `@megabytes` | How much it may return and print, 1 to 64. The default is 4. It can print up to 10000 times. |
 
 An extension runs in a worker of its own and cannot reach the network, browser storage or the page. Browsers cannot limit its memory, so one that fills it can end the tab. It has the calls above that its access covers, never the ones marked commands. Each call returns a promise, so write `await` before it. Its renames and comments are made together once it has ended without an error, and **Undo script changes** takes them back.
 
@@ -409,7 +409,7 @@ Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_
 - **Compare analysis** lists what differs from a saved revision or from another project. The lines above the table say how both sides were read. They warn about another processor, base address, analysis depth or engine build, and name what was not compared. **Compare with…** puts any two functions side by side, also when several share a name.
 - A table exports the rows you see, filtered and sorted, as JSON, CSV or Markdown. The file says where they come from: SHA-256 and size of the binary, saved revision, analysis depth, changed settings, target and engine build. For a CSV that is a second file. Comparisons leave out the texts of comments, and the bytes of instructions unless you tick **Include bytes**.
 - **Findings report** in the Explorer lists your comments, bookmarks and the functions you named, with the instruction, function, section and file offset of each address. Its exports also hold the notes of the project and, if you tick it, the last comparison of the tab.
-- The function list keeps its width. **Reset layout**, in the palette and in Settings, shows it again beside a single pane, in the first sizes. **Reset preferences** in Settings returns the theme and the other choices there to their defaults. Projects stay as they are.
+- The function list keeps its width. **Reset layout**, in the palette and in Settings, shows it again beside a single pane, in the first sizes. **Reset preferences** in Settings returns the theme and the other choices there to their defaults. Projects and the switches of extensions stay as they are.
 - On a touch screen the terminal has buttons for `Tab`, the arrow keys and `Ctrl-C`. In a contrast theme of the system, selections use its highlight colors. A listing in a narrow window or pane leaves out the bytes.
 - Point at an instruction, or select it in a narrow pane or on a touch screen, for its comment, highlight and bytes. A highlight colors the row and its block in the graph. **Inspect selection** > **Decode overrides** marks bytes as data, text, a table of numbers or a record with a format such as `x4d2 id count`.
 - Strings lists text from four characters on, in the encodings that Rizin recognizes. Choose another length or encoding there and press **Read again**.

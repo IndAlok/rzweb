@@ -12,6 +12,12 @@ describe('paginate', () => {
     expect(paginate(items, -4, 5000).offset).toBe(0);
     expect(paginate(items, 0, 5000).limit).toBe(1000);
   });
+
+  it('takes another upper limit', () => {
+    const items = Array.from({ length: 3000 }, (_, i) => i);
+    expect(paginate(items, 1, Infinity, Infinity).items).toHaveLength(2999);
+    expect(paginate(items, 0, undefined, Infinity).items).toHaveLength(100);
+  });
 });
 
 describe('filterByQuery', () => {

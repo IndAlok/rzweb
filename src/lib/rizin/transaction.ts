@@ -47,17 +47,26 @@ export const isStorageFull = (error: unknown) => error instanceof Error && error
 // IndexedDB aborts failed requests, but a synchronous exception in a later
 // write can leave earlier writes eligible to commit. Always settle tx.done.
 async function settle<Stores extends string[], Result>(tx: Write<Stores>, write: (tx: Write<Stores>) => Promise<Result>): Promise<Result> {
+  let failed = false;
+  tx.addEventListener('error', () => { failed = true; }, true);
+  const ended = new Promise(resolve => {
+    for (const end of ['complete', 'abort'] as const) tx.addEventListener(end, resolve);
+  });
   try {
     const result = await write(tx);
     await tx.done;
     return result;
   } catch (error) {
-    try {
-      tx.abort();
-    } catch {
-      // A failed request may already have aborted the transaction.
+    // a failed request ends the transaction. firefox forgets that the storage was full if the page does it first.
+    if (!failed) {
+      try {
+        tx.abort();
+      } catch {
+        // the commit failed, so it has ended.
+      }
     }
     await tx.done.catch(() => undefined);
+    await ended;
     // webkit gives no reason when the disk has no room at all, not even for a removal.
     throw (error as Error)?.name === 'AbortError'
       ? new Error('The browser could not write to its storage. The disk may be full.') : error;
