@@ -145,7 +145,7 @@ try {
   const block = select('[data-offset]').dataset.offset;
   await selectFunction('entry0');
   const bar = select('[aria-label="Go to virtual address"]');
-  const listed = name => [...document.querySelectorAll('span')].some(node => node.textContent.startsWith(name + ' · '));
+  const listed = name => select('[data-head]')?.firstElementChild?.textContent === name;
   const jump = '0x' + BigInt(block).toString(16);
   let mixed = false;
   const watch = new MutationObserver(() => { mixed ||= bar.placeholder === jump && listed('entry0'); });

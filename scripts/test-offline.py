@@ -257,9 +257,10 @@ if __name__ == '__main__':
         raise SystemExit('Run npm run build:offline first')
     with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
         sample = Path(tmp) / 'tiny'
-        run(['cc', '-O0', '-g', '-no-pie', '-x', 'c', '-', '-o', sample], check=True,
+        # some systems start every function with an extra instruction.
+        run(['cc', '-O0', '-g', '-no-pie', '-fcf-protection=none', '-x', 'c', '-', '-o', sample], check=True,
             input=b'#line 1 "fixture.c"\nstatic int inc(int x){return x+1;} int main(void){return inc(2);}')
-        run(['cc', '-ffreestanding', '-fno-pie', '-O0', '-nostdlib', '-no-pie',
+        run(['cc', '-ffreestanding', '-fno-pie', '-O0', '-nostdlib', '-no-pie', '-fcf-protection=none',
              '-Wl,--build-id=none,-Ttext=0xffff800000001000,-e,main',
              '-x', 'c', '-', '-o', sample.parent / 'high.elf'],
             input=b'int main(void) { return 42; }', check=True)
