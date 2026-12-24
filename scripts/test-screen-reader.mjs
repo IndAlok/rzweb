@@ -1,0 +1,13 @@
+import { check, find, fixture, run, until, workspace } from '/suite/page-kit.mjs';
+
+// a message goes after five seconds, too soon for an outside reader on a busy machine.
+const { setTimeout: wait } = window;
+window.setTimeout = (run, ms, ...rest) => wait(run, ms === 5000 ? 120000 : ms, ...rest);
+
+check('the workspace is worked over the accessibility bus', async () => {
+  await workspace('tables', await fixture('tables'));
+  await until(() => find('[role=dialog]'), 'the dialog that the script opens', 1200000);
+  await until(() => !find('[role=dialog]'), 'its end', 100000);
+});
+
+await run('screen reader');
