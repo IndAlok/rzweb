@@ -4,13 +4,14 @@ import { Button, Progress } from '@/components/ui';
 import { FreeSpace } from '@/components/file/FreeSpace';
 import { FactTable, TargetChoice } from '@/components/file/TargetChoice';
 import { useAnswer } from '@/hooks';
-import { computeFileHash, createContext, listContextsForHash, type RzwebContext } from '@/lib/rizin';
+import { computeFileHash, createContext, listContexts, listContextsForHash, type RzwebContext } from '@/lib/rizin';
 import type { StoredFile } from '@/lib/rizin/contextStore';
 import { fileHeader } from '@/lib/rizin/fileHeader';
-import { importFile } from '@/lib/rizin/fileImport';
+import { importFile, storedAlike } from '@/lib/rizin/fileImport';
 import { fileMembers, type FileMember } from '@/lib/rizin/fileMembers';
 import { placeText, reasonOf } from '@/lib/rizin/library';
-import { emptyDraft, readDraft, type OpeningDraft } from '@/lib/rizin/rawMapping';
+import { draftOf, readDraft, type OpeningDraft } from '@/lib/rizin/rawMapping';
+import { type Beginning, startOf } from '@/lib/rizin/startAgain';
 import { freeSpace } from '@/lib/rizin/storageSpace';
 import { TargetPreview } from '@/lib/rizin/targetPreview';
 import { isStorageFull } from '@/lib/rizin/transaction';
@@ -30,21 +31,24 @@ interface Props {
   onTemporary: (temporary: boolean) => void;
   // the project whose file is opened in another way.
   source?: RzwebContext;
+  // what comes along from it.
+  beginning?: Beginning;
   onOpen: (file: LoadedFile) => void;
   openButton?: RefObject<HTMLButtonElement | null>;
   // more buttons beside the main one.
   children?: ReactNode;
 }
 
-export function OpenOptions({ file: container, temporary, onTemporary, source, onOpen, openButton, children }: Props) {
+export function OpenOptions({ file: container, temporary, onTemporary, source, beginning, onOpen, openButton, children }: Props) {
   const usualDepth = useSettingsStore(({ noAnalysis, analysisDepth }) => noAnalysis ? 0 : analysisDepth);
   const [chosenDepth, setDepth] = useState<number>();
   const depth = chosenDepth ?? source?.analysisDepth ?? usualDepth;
-  const [draft, setDraft] = useState(emptyDraft);
+  const [draft, setDraft] = useState(() => draftOf(source));
   const [members, setMembers] = useState<FileMember[]>();
   const [membersProblem, setMembersProblem] = useState('');
   const [memberIndex, setMemberIndex] = useState(-1);
   const [header, setHeader] = useState<string[]>();
+  const [mapped, setMapped] = useState<RzwebContext[]>([]);
   const [looking, setLooking] = useState<{ file: File; engine: TargetPreview } | null>(null);
   const [matches, setMatches] = useState<RzwebContext[]>();
   const [busy, setBusy] = useState(false);
@@ -81,6 +85,12 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
   }, [reconsider]);
 
   useEffect(() => {
+    let active = true;
+    listContexts().then(all => { if (active) setMapped(all.filter(({ id, target }) => target && id !== source?.id)); }, () => undefined);
+    return () => { active = false; };
+  }, [source?.id]);
+
+  useEffect(() => {
     if (!container) return;
     const controller = new AbortController();
     const report = (show: () => void) => { if (!controller.signal.aborted) show(); };
@@ -92,7 +102,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
   }, [container]);
 
   useEffect(() => {
-    change({ regions: [], loadBase: '' });
+    if (!source) change({ regions: [], loadBase: '' });
     setHeader(undefined);
     if (!file) return;
     let active = true;
@@ -104,7 +114,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
       active = false;
       engine?.close();
     };
-  }, [file, change]);
+  }, [file, source, change]);
 
   const detected = useAnswer(preview, 'file', engine => engine.describe());
   const ownBase = detected?.value?.base;
@@ -140,12 +150,14 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
     setBusy(true);
     try {
       checkFileSize(size);
+      const start = beginning && startOf(beginning, { base: choice.loadBase, target: choice.target });
       // whether the file opens that way can still be open.
       if (differs && !opened?.value) await preview?.describe(choice.target, choice.loadBase);
       if (inMemory) {
         const data = large ? file : new Uint8Array(await file.arrayBuffer());
         onOpen({
-          id: crypto.randomUUID(), name: projectName(file.name), data, tab: {}, size, loadedAt: Date.now(), temporary: true, analysisDepth: depth, ...choice,
+          id: crypto.randomUUID(), name: projectName(file.name), data, tab: {}, size, loadedAt: Date.now(), temporary: true,
+          artifactHash: data instanceof Uint8Array ? await computeFileHash(data) : undefined, analysisDepth: depth, start, ...choice,
         });
         return true;
       }
@@ -160,7 +172,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
           : member && container ? { kind: 'member' as const, name: container.name } : undefined;
         const context = await createContext({
           name: file.name, data, analysisDepth: depth, origin, ...choice,
-          notes: source?.notes, tags: source?.tags, searches: source?.searches, editedFrom: source?.editedFrom,
+          notes: source?.notes, tags: source?.tags, searches: source?.searches, editedFrom: source?.editedFrom, ...start,
         });
         onOpen(savedFile(context));
         return true;
@@ -168,7 +180,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
       const [known] = matches ?? (source ? [source] : []);
       if (known) return await add({ hash: known.artifactHash, size });
       // a small one is just tried. firefox counts the room of removed rows only after it has refused a write.
-      const missing = large ? size - await freeSpace() : 0;
+      const missing = large && !await storedAlike(file) ? size - await freeSpace() : 0;
       if (missing > 0) {
         setFull(missing);
         return false;
@@ -176,7 +188,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
       return await read(add);
     } catch (error) {
       if (isStorageFull(error)) setFull(size);
-      else if (!importing.current?.signal.aborted) toast.error(error instanceof Error ? error.message : 'Unable to open the selected binary.');
+      else if (!importing.current?.signal.aborted) toast.error(reasonOf(error));
       return false;
     } finally {
       setBusy(false);
@@ -212,7 +224,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
           : !!size && <p role="status" className="text-muted-foreground">
             {detected?.problem ? 'Rizin could not look at this file. ' + detected.problem : 'Rizin is looking at the file…'}
           </p>}
-        <TargetChoice draft={draft} onChange={change} preview={preview} ownBase={ownBase} length={size} disabled={busy} />
+        <TargetChoice draft={draft} onChange={change} preview={preview} ownBase={ownBase} mapped={mapped} length={size} disabled={busy} />
         {refusal && <p role="alert" className="text-destructive">{refusal}</p>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <label>Analysis depth{' '}

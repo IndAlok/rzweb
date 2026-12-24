@@ -8,6 +8,8 @@ export interface DiskSource extends ByteSource {
   close(): void;
 }
 
+export const fileDamaged = () => new ToolError('damaged-project', 'The original file of this project was changed on disk.');
+
 // a file of the library that stays open and is read in pieces.
 export function diskSource(path: string): DiskSource {
   const fd = openSync(path, 'r');
@@ -25,7 +27,7 @@ export function diskSource(path: string): DiskSource {
           } catch {
             // handled like a file that ends too early.
           }
-          if (!count) throw new ToolError('damaged-project', 'The original file of this project was changed on disk.');
+          if (!count) throw fileDamaged();
           done += count;
         }
       },

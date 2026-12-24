@@ -112,7 +112,11 @@ Create a context with `context_create` and a local binary path. Then `analysis_s
 
 For an archive or a universal binary, `context_create` answers with its `members`. Repeat the call with one of them as `member`. If the library has projects of the same file, their ids come back in `existing`. `load_base` loads a recognised file somewhere else, like `rizin -B`. `detected` tells the format, processor, base and entry points that Rizin sees in the file, and with a `target` or `load_base` `opened_as` tells the same for the chosen way.
 
-For raw input, pass an optional `target` to `context_create`. For example, `{"arch":"arm","bits":32,"bigEndian":false,"base":16384}` maps a little-endian ARM image at 0x4000. Any architecture that Rizin lists works, and `cpu` picks one of its variants. Omitting the target keeps automatic detection. For separate mappings, add `"regions":[{"offset":0,"address":16384,"size":64},{"offset":96,"address":32768,"size":128}]` inside the target. This example requires at least 224 file bytes. The first region starts at offset zero and its address must equal the base. Supply up to 32 regions ordered by file offset without overlapping address or file ranges.
+There is no limit for the size of a file. Above 100 MiB it is copied into the library in pieces, read from there and never held in memory. The disk needs room for the copy, unless its file system shares blocks, as btrfs and xfs do. Revisions then hold only the changed blocks, and their `workingHash` reads `changed-blocks:<sha-256>`. A call that reads such a file for long reports its position as progress and ends when it is cancelled.
+
+For raw input, pass an optional `target` to `context_create`. For example, `{"arch":"arm","bits":32,"bigEndian":false,"base":16384}` maps a little-endian ARM image at 0x4000. Any architecture that Rizin lists works, and `cpu` picks one of its variants. Omitting the target keeps automatic detection. For separate mappings, add `"regions":[{"offset":0,"address":16384,"size":64},{"offset":96,"address":32768,"size":128}]` inside the target. This example requires at least 224 file bytes. The first region starts at offset zero and its address must equal the base. Supply up to 32 regions ordered by file offset without overlapping address or file ranges. A region with `"overlay":true`, such as a memory bank, may lie over the others and use any part of the file. The last one is on top. `target_from` takes the target of another project.
+
+`edit_mapping` maps one more range of the file, shows another bank or removes a range, each as a revision. In the `omlj` table of `list_records` the last row is on top, and `covered` marks hidden ones.
 
 Forks and exported projects keep the target and the base.
 
@@ -132,7 +136,7 @@ a failed call has `isError` set and answers with a `code`, a `message` and somet
 
 the hints of each tool tell a client whether it changes something. a tool that needs an option you did not set is listed as disabled.
 
-Lifecycle: `context_create`, `context_import`, `context_list`, `context_get`, `context_update`, `context_checkpoint`, `context_pin_revision`, `context_restore_revision`, `context_fork`, `context_close`, `context_export_bundle`, `export_table`, `export_report`, `context_delete`, `storage_report`.
+Lifecycle: `context_create`, `context_import`, `context_list`, `context_get`, `context_update`, `context_checkpoint`, `context_pin_revision`, `context_restore_revision`, `context_fork`, `context_start_again`, `context_close`, `context_export_bundle`, `export_table`, `export_report`, `context_delete`, `storage_report`.
 
 Analysis: `analysis_start`, `analysis_status`, `analysis_cancel`.
 
@@ -142,13 +146,13 @@ A client that asks for progress gets a message for each stage. If a stage fails,
 
 The engine runs beside the connection, so `analysis_cancel` and a cancelled request also stop Rizin inside a stage, at its next check for Ctrl-C. The unfinished stage is undone. Every other tool, `analysis_status` too, waits its turn. When the process that ran an analysis is gone, the job reads `interrupted` and the last saved revision still opens.
 
-Read: `list_functions`, `list_strings`, `list_records`, `list_flags`, `function_briefing`, `function_graph`, `call_graph`, `describe_location`, `decompile`, `disasm`, `read_bytes`, `xrefs`, `inspect_type`, `decode_overrides`, `debug_companion_records`, `compare_contexts`, `binary_info`, `list_settings`.
+Read: `list_functions`, `list_strings`, `list_records`, `list_flags`, `function_briefing`, `function_graph`, `call_graph`, `describe_location`, `decompile`, `disasm`, `read_bytes`, `xrefs`, `inspect_type`, `decode_overrides`, `project_files`, `debug_companion_records`, `source_lines`, `compare_contexts`, `binary_info`, `list_settings`.
 
 Search: `search_records`, `search_file`.
 
 Help: `command_help` finds Rizin commands by name or by what they do, with their arguments and examples. It runs nothing and needs no option.
 
-Edit with `--allow-write`: `set_comment`, `rename_function`, `edit_flag`, `edit_type`, `edit_typed_address`, `edit_function_analysis`, `edit_decode_overrides`, `set_highlight`, `edit_setting`. `context_update`, `context_pin_revision` and `context_delete` need it too.
+Edit with `--allow-write`: `set_comment`, `rename_function`, `edit_flag`, `edit_type`, `edit_typed_address`, `edit_function_analysis`, `edit_decode_overrides`, `edit_mapping`, `set_highlight`, `edit_setting`, `attach_file`, `detach_file`, `link_library`. `context_update`, `context_pin_revision` and `context_delete` need it too.
 
 `list_settings` returns the settings of Rizin for a context, those that changed since the file was opened first. `edit_setting` checks a value before Rizin gets it and saves it with the context. Settings that the server needs itself or that hold commands can only be read there.
 
@@ -188,7 +192,13 @@ To import headers that include each other, give `edit_type` all of them as `file
 
 `set_highlight` colors an instruction in the listing and the graph. `list_records` lists the highlights under `ecHj`. Pass null as the `color` to remove one.
 
-`debug_companion_records` accepts a debug file with the same GNU build ID, or one that matches the checksum of the GNU debug link.
+`attach_file` keeps a debug file, library, source or other file with the project, and `project_files` lists them. bytes are stored once and exported with `attached: true`. a missing one is named with its SHA-256 and found again by `attach_file` with that file.
+
+a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. `debug_companion_records` reads its lines and symbols, also from a `path` without attaching it. rizin reads no lines from a PDB, and takes names and types only into a program that was not analyzed yet. `context_start_again` makes that new project and moves comments, highlights and the names and signatures that were set by hand along. with `load_base` or `target` they move to the other addresses.
+
+`describe_location` names the source line of an instruction, and `source_lines` reads its text from an attached file or below the folder in `root`.
+
+`link_library` says which project holds a needed library. imports (`iij`) then have the project and the address of the function in `found_in`.
 
 Prompts: `triage_binary`, `analyze_function`, `find_vulnerabilities`. They take `context_id`.
 

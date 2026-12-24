@@ -1,7 +1,10 @@
 import { engineFolder } from './engineFolder.js';
 import { ToolError } from './toolError.js';
 import { commandBridge, guardCalls, requireComplete, type CheckedCommand, type CommandReport } from './command.js';
-import { readRecord, writeRecord, type AnalysisRecord } from './analysisRecord.js';
+import { emptyRecord, hasWork, readRecord, writeRecord } from './analysisRecord.js';
+import { stageFile, type StagedFile } from './attachedFiles.js';
+import { pdbPath } from './debugMatch.js';
+import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } from './fileMaps.js';
 import { readBase, saveAtBase } from './loadBase.js';
 import { projectBase } from './revision.js';
 import { settingValues } from './settings.js';
@@ -12,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { parseInventory } from './runtimeInventory.js';
 import { checkAsset, checkSessionExports, parseManifest, runtimeFiles } from './runtimeManifest.js';
 import { EngineFile, type EngineFiles } from './engineFile.js';
+import type { Progress } from './fileSearch.js';
 import type { FileBytes } from './fileBytes.js';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type RawTarget, type OpenRaw } from './target.js';
 import { parseNativeJson } from './nativeJson.js';
@@ -74,6 +78,8 @@ export interface OpenOptions {
   loadBase?: string;
   // of the original file. it becomes part of the path that a project remembers.
   hash?: string;
+  // read by rizin together with the program.
+  debugFile?: StagedFile;
 }
 
 function distribution(dir: string, pin?: string) {
@@ -85,6 +91,8 @@ function distribution(dir: string, pin?: string) {
   const manifest = parseManifest(raw.toString('utf8'));
   return { build, manifest, pinned: Boolean(pin) };
 }
+
+export const programPath = (contextId: string, hash?: string) => `/work/${hash ? hash.slice(0, 16) + '-' : ''}${contextId}.bin`;
 
 export class WasmEngine {
   runtimeKey?: string;
@@ -117,14 +125,20 @@ export class WasmEngine {
   private file: EngineFile | null = null;
   private filePath = '';
   private projectPath = '';
+  private debugFile: StagedFile | undefined;
   private target?: RawTarget;
-  private ownBase?: string;
+  ownBase?: string;
   private openedSettings = new Map<string, string>();
   // the base when it is not the file's own one.
   loadBase?: string;
-  record: AnalysisRecord = { removed: [], runs: {} };
+  record = emptyRecord();
+  private openedMaps?: OpenMap[];
+  // where ranges of another file are mapped. no project keeps them.
+  lostMaps: string[] = [];
   // true while the client that asked for the running command no longer wants it.
   stopRequested: () => boolean = () => false;
+  // is told how far a command has read a large file.
+  reading: Progress = () => {};
   // much larger reports run the engine out of its 2 gib of memory.
   reportLimit = 128 * 1024 * 1024;
 
@@ -213,7 +227,7 @@ export class WasmEngine {
     } catch { /* exists */ }
   }
 
-  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash }: OpenOptions = {}): Promise<void> {
+  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash, debugFile }: OpenOptions = {}): Promise<void> {
     await this.ensureModule();
     this.close();
     const api = this.api!;
@@ -222,24 +236,44 @@ export class WasmEngine {
     if (!id) throw new Error(api.getLastError(0) || 'rzweb_create_session failed');
     this.sessionId = id;
     this.target = target;
-    this.filePath = `/work/${hash ? hash.slice(0, 16) + '-' : ''}${contextId}.bin`;
+    this.filePath = programPath(contextId, hash);
     this.projectPath = `/work/${contextId}.rzdb`;
     mod.breakRequested = () => this.stopRequested();
+    // opening the file resets the core, and a project brings the settings of its session.
+    const configure = () => this.cmd('e log.level=3;e scr.pager=;e scr.color=0');
     try {
       this.file = new EngineFile(mod.FS, this.filePath, bytes);
+      this.file.reading = (at, size) => this.reading(at, size);
+      if (debugFile) stageFile(mod.FS, this.debugFile = debugFile);
       if (target) this.openTarget(api, id, target, bytes.size);
       else this.openFile(api, id, rzdb?.byteLength ? projectBase(rzdb) : loadBase, Boolean(rzdb?.byteLength));
       this.openedSettings = settingValues(this.read);
-      if (rzdb?.byteLength) this.applyProject(rzdb);
-      // Opening the file resets the core, so configure the new session here.
-      this.cmd('e log.level=3;e scr.pager=;e scr.color=0');
-      // a saved project brings its own types.
-      if (!rzdb?.byteLength) checkTypeDatabases(command => this.cmd(command), this.loaded?.manifest.databases);
+      this.openedMaps = knownMaps(this.read);
+      configure();
+      if (rzdb?.byteLength && await hasWork(rzdb, this.saveRzdb())) {
+        this.applyProject(rzdb);
+        configure();
+      } else {
+        // a saved project brings its own types.
+        checkTypeDatabases(command => this.cmd(command), this.loaded?.manifest.databases);
+        if (rzdb?.byteLength) this.record = readRecord(rzdb);
+        restoreMaps(this.read, this.openedMaps, this.record.maps);
+      }
       this.liveContextId = contextId;
     } catch (error) {
       this.close();
       throw error;
     }
+  }
+
+  // for the analysis. the other formats are read while the program opens.
+  get pdb() {
+    return this.debugFile && pdbPath(this.debugFile.identity);
+  }
+
+  showMaps(maps?: MapChanges) {
+    restoreMaps(this.read, this.openedMaps, maps);
+    this.record.maps = maps;
   }
 
   applyProject(rzdb: Uint8Array) {
@@ -250,6 +284,7 @@ export class WasmEngine {
     const applied = api.applyProject ? api.applyProject(id, this.projectPath) : api.loadProject(id, this.projectPath, 1);
     if (!applied) throw new ToolError('damaged-project', api.getLastError(id) || 'Rizin could not load this project.');
     this.record = record;
+    restoreMaps(this.read, this.openedMaps, record.maps);
   }
 
   private openTarget(api: NativeApi, id: number, target: RawTarget, size: number) {
@@ -329,6 +364,7 @@ export class WasmEngine {
     const base = readBase(this.read);
     if (base === (this.loadBase ?? this.ownBase)) return false;
     this.loadBase = base === this.ownBase ? undefined : base;
+    this.openedMaps = knownMaps(this.read);
     return true;
   }
 
@@ -352,6 +388,8 @@ export class WasmEngine {
     const [api, id] = [this.api, this.sessionId];
     if (!saveAtBase(this.read, this.loadBase ?? this.ownBase, () => api.saveProject(id, this.projectPath, 0))) return null;
     const data = this.module.FS.readFile(this.projectPath, { encoding: 'binary' });
+    const maps = mapChanges(this.read, this.openedMaps);
+    if (maps) [this.record.maps, this.lostMaps] = [maps.changes, maps.lost];
     return data instanceof Uint8Array ? writeRecord(data, this.record) : null;
   }
 
@@ -361,16 +399,17 @@ export class WasmEngine {
         this.api.closeSession(this.sessionId);
       } catch { /* ignore */ }
     }
-    for (const path of [this.filePath, this.projectPath]) {
+    for (const path of [this.filePath, this.projectPath, this.debugFile?.path]) {
       if (!path) continue;
       try { this.module?.FS.unlink(path); } catch { /* File was never staged. */ }
     }
     this.filePath = this.projectPath = '';
     this.file = null;
+    this.debugFile = undefined;
     this.sessionId = null;
     this.liveContextId = null;
     this.target = this.loadBase = this.ownBase = undefined;
-    this.record = { removed: [], runs: {} };
+    this.record = emptyRecord();
   }
 }
 

@@ -9,7 +9,7 @@ const log = message => fetch('/log?' + encodeURIComponent(message));
 const find = selector => document.querySelector(selector);
 const button = label => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === label);
 const address = () => find('[aria-label="Go to virtual address"]');
-const tab = name => find('button[aria-pressed][title="' + name + '"]');
+const tab = name => [...document.querySelectorAll('button[aria-pressed][title]')].find(node => node.title.split('\n')[0] === name);
 const active = name => tab(name)?.getAttribute('aria-pressed') === 'true' && address();
 
 async function waitFor(check, step) {

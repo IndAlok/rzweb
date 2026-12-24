@@ -52,6 +52,8 @@ let runtimeManifest: RuntimeManifest | undefined;
 let session: RizinSession | null = null;
 const searches = new Set<number>();
 let running = 0;
+// when the running request last told how far it is.
+let told = 0;
 let stopFlag: Int32Array | null = null;
 let rpcChain: Promise<void> = Promise.resolve();
 
@@ -118,6 +120,12 @@ function createModuleConfig(): Record<string, unknown> {
         session.stop = {
           requested: () => stopFlag !== null && Atomics.load(stopFlag, running % stopFlag.length) === running,
           clear: () => { begin(running); },
+        };
+        session.reading = (done, total) => {
+          const now = performance.now();
+          if (now - told < 250) return;
+          told = now;
+          emit({ event: 'reading', done, total });
         };
       } catch (error) {
         notifyProgress('error', 0, String(error));
@@ -283,7 +291,15 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'getDecompilation':
       return active.getDecompilation(request.address, request.engine);
     case 'exportProject':
-      return { data: await active.exportProject(request.format) };
+      return { data: await active.exportProject(request.format, request.attached, request.fileHash) };
+    case 'projectFiles':
+      return { files: await active.projectFiles(request.change) };
+    case 'fileMaps':
+      return { maps: await active.fileMaps(request.change) };
+    case 'ownWork':
+      return active.ownWork(request.bookmarks);
+    case 'projectFile':
+      return { data: await active.projectFile(request.hash) };
     case 'importProject':
       await active.importProject(request.data, request.revisionId);
       return {
@@ -317,9 +333,11 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'patchFile':
       return active.patchFile(request.offset, request.hex);
     case 'exportBinary':
-      return await active.exportBinary();
+      return await active.exportBinary(request.part);
     case 'matchDebugFile':
       return active.matchDebugFile(request.data);
+    case 'debugNote':
+      return { note: active.debugNote() };
     case 'runScript':
       return active.runScriptAndRefresh(request.source, request.language);
     case 'scriptCall':
@@ -357,6 +375,7 @@ async function handleRequest(request: RizinRequest): Promise<void> {
 
   if (request.method !== 'cancelAnalysis') {
     running = request.id;
+    told = performance.now();
     if (begin(running)) {
       post({ id: running, ok: false, error: 'Stopped before it started.' });
       return;

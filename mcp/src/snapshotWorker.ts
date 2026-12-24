@@ -1,8 +1,11 @@
+import type { StagedFile } from './attachedFiles.js';
+import type { DebugIdentity } from './debugMatch.js';
 import { readDebugRecords, type CompanionRecords } from './elfCompanion.js';
 import { parentPort, Worker, workerData } from 'node:worker_threads';
 import type { Address } from './location.js';
 import { diskSource } from './diskSource.js';
 import { FileBytes } from './fileBytes.js';
+import { readExports, type LibraryExports } from './libraries.js';
 import { packImage, unpackImage, type StoredImage } from './revisionImage.js';
 import type { RawTarget } from './target.js';
 import { WasmEngine } from './engine.js';
@@ -23,7 +26,10 @@ interface SavedInput {
   current?: AnalysisSnapshot;
   // what the library knows about this side.
   facts?: Pick<ExportedProject, 'name' | 'revision' | 'depth'> & { hash: string; original: string };
-  debug?: boolean;
+  // reads the records of a debug file. one that is read beside its program comes as debugFile.
+  debug?: DebugIdentity;
+  debugFile?: StagedFile;
+  exports?: boolean;
 }
 
 interface SavedResult {
@@ -33,6 +39,7 @@ interface SavedResult {
   project?: ExportedProject;
   runtime?: string;
   debug?: CompanionRecords['reports'];
+  exports?: LibraryExports;
 }
 
 type Reply = { ok: true; value: SavedResult } | { ok: false; error: string };
@@ -71,7 +78,8 @@ if (parentPort && workerData?.data) {
     await engine.openContext('saved', image, input);
     const run = (command: string) => engine.cmd(command);
     const value: SavedResult = {};
-    if (input.debug) value.debug = readDebugRecords(run);
+    if (input.debug) value.debug = readDebugRecords(run, input.debug);
+    if (input.exports) value.exports = readExports(run);
     if (input.address != null) {
       value.functions = captureFunctions(run, [input.address]);
       value.target = readTarget(run, input.target);
