@@ -2763,7 +2763,7 @@ export class RizinSession {
     this.ensureWorkDir();
     this.stageImage(original);
     if (!this.startNativeFileSession()) throw new Error('This engine cannot describe a file before it is opened.');
-    return readFacts(this.readPlain, this.getCommandCatalog(), target);
+    return readFacts(this.readPlain, this.getCommandCatalog(), original, target);
   }
 
   // rizin answers these with any file open. the form can ask before it has sent its own.

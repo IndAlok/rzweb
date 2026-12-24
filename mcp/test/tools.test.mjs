@@ -38,6 +38,7 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     assert.deepEqual(permissions, { editAnnotations: !!flags.length, rawCommands: !!flags.length });
     const inventory = await call('runtime_inventory', { query: 'aflj' }, process.env.RZWEB_INVENTORY ? undefined : 'unavailable');
     if (process.env.RZWEB_INVENTORY) assert.ok(inventory.items.length);
+    assert.ok((await call('list_formats', { filter: 'mips' })).processors.length);
 
     const { context_id } = await call('context_create', { path: sample });
     const on = { context_id };
@@ -95,6 +96,7 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     const magic = await call('search_file', { ...on, kind: 'hex', query: '7f454c46' });
     assert.deepEqual(magic.matches, [0]);
     assert.equal((await call('read_bytes', { ...on, space: 'file', address: '0', length: 4 })).hex, '7f454c46');
+    assert.ok((await call('list_members', { path: join(RZWEB_CONTAINERS, 'samples.a') })).total);
     const debug = await call('context_create', { path: join(RZWEB_CONTAINERS, 'shapes-stripped') });
     assert.ok((await call('debug_companion_records', { context_id: debug.context_id,
       path: join(RZWEB_CONTAINERS, 'shapes.debug') })).total);

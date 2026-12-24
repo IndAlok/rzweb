@@ -235,6 +235,7 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
     notes: params.notes,
     tags: params.tags,
     bookmarks: params.bookmarks,
+    text: params.text,
     seek: params.seek,
     createdAt: now,
     updatedAt: now,
@@ -253,9 +254,9 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
     const source: StoredContext | undefined = params.source && await tx.objectStore('contexts').get(params.source);
     let { log } = params;
     if (source) {
-      const { notes, tags, searches, bookmarks, seek, editedFrom } = source;
+      const { notes, tags, searches, bookmarks, text, seek, editedFrom } = source;
       Object.assign(context, {
-        notes, tags, searches, bookmarks, editedFrom, seek: params.seek ?? seek, origin: { kind: 'fork', name: source.name },
+        notes, tags, searches, bookmarks, text, editedFrom, seek: params.seek ?? seek, origin: { kind: 'fork', name: source.name },
       });
       const index = tx.objectStore('analysisIndex');
       const debug = await index.get('debug:' + source.id);
@@ -876,8 +877,8 @@ export async function readDebugCompanion(id: string): Promise<CompanionRecords |
 }
 
 export async function readWorkspace(id: string): Promise<Workspace> {
-  const { notes, tags, searches, bookmarks } = (await getContext(id)) ?? {};
-  return { notes, tags, searches, bookmarks, debug: (await readDebugCompanion(id)) ?? undefined, log: await readLog(id) };
+  const { notes, tags, searches, bookmarks, text } = (await getContext(id)) ?? {};
+  return { notes, tags, searches, bookmarks, text, debug: (await readDebugCompanion(id)) ?? undefined, log: await readLog(id) };
 }
 
 export async function readLog(id: string): Promise<LogEntry[] | undefined> {
