@@ -158,3 +158,16 @@ This project is tested with BrowserStack.
 ## License
 
 License: LGPL-3.0
+
+
+## Sponsors
+
+<p align="center">
+  <a href="https://leaflow.net/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://leaflow.net/badges/sponsored-en-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="https://leaflow.net/badges/sponsored-en-light.svg" />
+      <img alt="Sponsored by Leaflow" src="https://leaflow.net/badges/sponsored-en-light.svg" height="40" />
+    </picture>
+  </a>
+</p>
