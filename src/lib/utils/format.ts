@@ -45,6 +45,9 @@ export function formatField(key: string, value: unknown, bits = 64): string {
   return String(value);
 }
 
+// a function of another library, reached through the import table.
+export const isLibrary = (name: string) => /(^|\.)imp\./.test(name);
+
 export { stripAnsi } from '../../../mcp/src/command';
 export { plainText } from '../../../mcp/src/names';
 

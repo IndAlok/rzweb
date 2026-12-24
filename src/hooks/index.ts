@@ -1,5 +1,6 @@
 export { useKeyboardShortcuts } from './useKeyboardShortcuts';
 export { useCodeWindow } from './useCodeWindow';
+export { useHandedFocus } from './useHandedFocus';
 export { useLongPress } from './useLongPress';
 export { useMedia } from './useMedia';
 export { useOnline } from './useOnline';

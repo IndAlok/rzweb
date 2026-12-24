@@ -88,7 +88,7 @@ const CODE_KEYS = {
   g: 'goTo', x: 'references', n: 'rename', ';': 'comment', y: 'type', ' ': 'graph', h: 'hex', d: 'decompiler', Escape: 'back',
 } as const;
 export type CodeCommand = (typeof CODE_KEYS)[keyof typeof CODE_KEYS];
-const codeViews: readonly ActivePanel[] = ['disasm', 'graph', 'decompiler'];
+const codeViews: readonly ActivePanel[] = ['disasm', 'graph', 'callgraph', 'decompiler'];
 
 // what a single letter does in a view of code. the hex view only takes the one that asks for an address.
 export function codeCommand(event: Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'isComposing'>, view: ActivePanel): CodeCommand | null {
@@ -142,6 +142,19 @@ export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyS
       { keys: KEYS.graph, description: 'Listing or graph' },
       { keys: KEYS.hex, description: 'Show in hex' },
       { keys: KEYS.decompiler, description: 'Decompiler' },
+    ],
+  },
+  {
+    view: 'graph',
+    items: [
+      { keys: ['Arrows'], description: 'Go through a block, along its edges and to the blocks beside it' },
+      { keys: ['Page Down'], description: 'Block that follows' },
+      { keys: ['Page Up'], description: 'Block before' },
+      { keys: ['Home'], description: 'Entry of the function' },
+      { keys: ['Enter'], description: 'Follow a jump or call, or open a function' },
+      { keys: ['+'], description: 'Zoom in' },
+      { keys: ['-'], description: 'Zoom out' },
+      { keys: ['0'], description: 'Fit the graph' },
     ],
   },
   {
