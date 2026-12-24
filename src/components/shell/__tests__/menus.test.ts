@@ -7,7 +7,7 @@ import { PLACES, placeOf, viewIn } from '../smallPlaces';
 const act = new Proxy<Page['act']>({} as Page['act'], { get: (made, name) => Reflect.get(made, name) ?? (Reflect.set(made, name, vi.fn()), Reflect.get(made, name)) });
 const page = (change: Partial<Page> = {}): Page => ({
   failed: false, temporary: false, small: false, tabs: { open: 1, most: 8 }, writable: false,
-  busy: { locking: false, saving: false, exporting: false, snapshot: false }, binary: 'as in the original file', edits: { undo: true, redo: false },
+  busy: { locking: false, saving: false, exporting: false, snapshot: false }, binary: 'as in the original file', hits: 0, finds: true, edits: { undo: true, redo: false },
   views: VIEWS, view: 'disasm', pane: 'none', shown: { functions: true, inspector: false, drawer: false }, steps: { back: true, forward: false },
   address: '0x1000', marked: false, marks: [{ name: 'start', address: 0x1000 }], recent: [{ index: 3, name: 'main', where: '0x1000' }], entry: '0x1000',
   analysis: { running: false, cancelling: false, unfinished: true, stuck: false }, appearance: { theme: 'system', density: 'normal' }, columns: { addresses: true, bytes: false }, act, ...change,
@@ -39,7 +39,7 @@ it('says why a command cannot be used', () => {
   const stillThere = all({ closed }).filter(({ blocked }) => blocked === undefined).map(({ label }) => label);
   expect(stillThere).toEqual(['Open another binary', 'Open project file', 'Close tab', 'Back to Home', ...VIEW_GROUPS.flat().map(id => VIEWS.find(view => view.id === id)!.title),
     'Function list', 'Inspector', 'Follow the system', 'Rizin Dark', 'Midnight', 'Nord', 'Dracula', 'Carbon', 'High Contrast Dark', 'Rizin Light', 'Solarized Light', 'High Contrast Light',
-    'Compact', 'Normal', 'Large', 'Addresses', 'Bytes', 'Reset layout', 'Settings', 'Keyboard shortcuts', 'Report a problem', 'Licenses']);
+    'Compact', 'Normal', 'Large', 'Addresses', 'Bytes', 'Reset layout', 'Settings', 'Keyboard shortcuts', 'Engine report', 'Report a problem', 'Licenses']);
   expect(find('Save project', { closed }).blocked).toBe(closed);
   expect(find('Open another binary', { tabs: { open: 3, most: 3 } }).blocked).toBe('Up to 3 binaries can be open at once.');
   expect(find('Context history', { closed, failed: true }).blocked).toBeUndefined();
@@ -50,6 +50,9 @@ it('says why a command cannot be used', () => {
   expect(find('Undo byte edit').blocked).toBe('Unlock editing first.');
   expect([find('Undo byte edit', { writable: true }).blocked, find('Redo byte edit', { writable: true }).blocked]).toEqual([undefined, 'There is no byte edit to redo.']);
   expect([find('Previous address').blocked, find('Next address').blocked]).toEqual([undefined, 'This is the last place.']);
+  expect([find('Find in this view').blocked, find('Find in this view', { finds: false }).blocked]).toEqual([undefined, 'This view has no search of its own.']);
+  expect([find('Hide search hits').blocked, find('Hide search hits', { hits: 3 }).blocked]).toEqual(['The band shows none.', undefined]);
+  expect([find('Attach debug file').blocked, find('Attach debug file', { bare: 'raw' }).blocked]).toEqual([undefined, 'raw']);
 });
 
 it('offers the step that fits the analysis', () => {

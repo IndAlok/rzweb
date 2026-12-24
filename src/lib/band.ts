@@ -1,5 +1,6 @@
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import type { RzFunction, RzSection, RzString } from '@/types/rizin';
+import type { Work } from './idle';
 
 // from nothing known to the most telling.
 export const KINDS = ['none', 'meta', 'data', 'code', 'text', 'library', 'function'] as const;
@@ -20,8 +21,10 @@ interface Contents {
 
 const [META, DATA, CODE, TEXT, LIBRARY, FUNCTION] = [1, 2, 3, 4, 5, 6];
 
+const BATCH = 1024;
+
 // later parts lie on top of earlier ones. a program can have some hundred thousand.
-export function bandParts({ sections, functions, strings, imageSize, offsetOf }: Contents): BandParts {
+export function* bandParts({ sections, functions, strings, imageSize, offsetOf }: Contents): Work<BandParts> {
   const most = 1 + sections.length + functions.length + strings.length;
   const [starts, ends, kinds] = [new Float64Array(most), new Float64Array(most), new Uint8Array(most)];
   let count = 0;
@@ -38,10 +41,14 @@ export function bandParts({ sections, functions, strings, imageSize, offsetOf }:
     if (mapped === null || (mapped !== 0 && offsetOf(vaddr) !== paddr)) continue;
     add(paddr, size, mapped === 0 && !/[rwx]/.test(perm) ? META : perm.includes('x') ? CODE : DATA);
   }
-  for (const { paddr, size } of strings) add(paddr, size, TEXT);
+  for (const { paddr, size } of strings) {
+    add(paddr, size, TEXT);
+    if (count % BATCH === 0) yield;
+  }
   // a function with parts elsewhere is as long as its bytes, not as the way between them.
   for (const { offset, name, size, realsz } of functions) {
     add(offsetOf(offset), Math.min(size, realsz || size), /(^|\.)imp\./.test(name) ? LIBRARY : FUNCTION);
+    if (count % BATCH === 0) yield;
   }
   return { from: starts.subarray(0, count), to: ends.subarray(0, count), kinds: kinds.subarray(0, count) };
 }
@@ -95,6 +102,9 @@ function fullness(bytes: Uint8Array, counts: Uint16Array): number {
   return Math.min(1, bits / Math.min(7.2, Math.log2(bytes.length) || 1));
 }
 
+// how long the page waits for the values at most, in milliseconds.
+const TURN = 4;
+
 // one value for each column. long files are sampled.
 export async function bandProfile(
   read: (at: number, length: number) => Promise<Uint8Array>, from: number, to: number, columns: number, signal?: AbortSignal,
@@ -102,6 +112,7 @@ export async function bandProfile(
   const values = new Float32Array(columns);
   const counts = new Uint16Array(256);
   const step = (to - from) / columns;
+  let started = performance.now();
   for (let done = 0; done < columns; done += AT_ONCE) {
     await Promise.all(Array.from({ length: Math.min(AT_ONCE, columns - done) }, async (_, i) => {
       const at = Math.floor(from + (done + i) * step);
@@ -109,9 +120,34 @@ export async function bandProfile(
       const length = Math.min(SAMPLE, Math.max(32, Math.ceil(step)), to - at);
       values[done + i] = fullness(await read(at, length), counts);
     }));
-    signal?.throwIfAborted();
+    if (performance.now() - started > TURN) {
+      await new Promise(resolve => setTimeout(resolve));
+      started = performance.now();
+    }
+    if (signal?.aborted) throw new DOMException('Nobody waits any more.', 'AbortError');
   }
   return values;
+}
+
+// the values of another view until its own are there. what was outside of it stays unknown.
+export function shifted(values: Float32Array, from: BandView, to: BandView): Float32Array {
+  const [columns, scale] = [values.length, (to.to - to.from) / (from.to - from.from)];
+  const start = ((to.from - from.from) / (from.to - from.from)) * columns;
+  return values.map((_, x) => values[Math.floor(start + (x + 0.5) * scale)] ?? 0.5);
+}
+
+// what is marked below the band, as columns. one for each pixel is enough.
+export function columnsOf(offsets: readonly number[], { from, to }: BandView, width: number): number[] {
+  const columns = new Set<number>();
+  for (const offset of offsets) if (offset >= from && offset < to) columns.add(Math.round(((offset - from) / (to - from)) * width));
+  return [...columns];
+}
+
+// the marked place next to the pointer. a pixel of a large file is some thousand bytes wide.
+export function nearest(offsets: readonly number[], at: number, reach: number): number | null {
+  let best: number | null = null;
+  for (const offset of offsets) if (Math.abs(offset - at) <= (best === null ? reach : Math.abs(best - at))) best = offset;
+  return best;
 }
 
 // a view of the file that is factor times as long, with the byte under the pointer where it was.

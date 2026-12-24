@@ -24,6 +24,8 @@ export interface Message {
 interface Messages {
   // what needs a decision or went wrong.
   notices: Notice[];
+  // the newest one that is not a warning. a reader says it once, also when it is the last one left.
+  offer?: Notice['id'];
   // the last thing that worked, shown in the status line.
   message: Message | null;
 }
@@ -31,6 +33,7 @@ interface Messages {
 export const useMessages = create<Messages>()(() => ({ notices: [], message: null }));
 
 let next = 0;
+let held = false;
 const timers = new Map<string | number, ReturnType<typeof setTimeout>>();
 
 function clearTimer(id: string | number) {
@@ -55,9 +58,16 @@ function expire(id: string | number, duration: number) {
 function notify(kind: Notice['kind'], title: ReactNode, options: NoticeOptions = {}, duration = Infinity) {
   const id = options.id ?? 'notice-' + ++next;
   dismiss(id);
-  useMessages.setState(({ notices }) => ({ notices: [...notices, { ...options, id, kind, title }] }));
-  expire(id, options.duration ?? duration);
+  useMessages.setState(({ notices, offer }) => ({ notices: [...notices, { duration, ...options, id, kind, title }], offer: kind === 'plain' ? id : offer }));
+  if (!held) expire(id, options.duration ?? duration);
   return id;
+}
+
+// no notice goes while someone points at one or has the keyboard there. after that each has its full time again.
+export function holdNotices(hold: boolean) {
+  if (hold === held) return;
+  held = hold;
+  for (const { id, duration = Infinity } of useMessages.getState().notices) if (hold) clearTimer(id); else expire(id, duration);
 }
 
 function say(text: ReactNode, options: NoticeOptions = {}, busy = false) {

@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { Button, ContextMenu, contextMenuAt, Input, MenuButton, type ContextMenuState, type MenuEntry } from '@/components/ui';
 import { useRowHeight } from '@/hooks';
 import { copyText } from '@/lib/copy';
-import { composes } from '@/lib/shortcuts';
+import { composes, latinKey } from '@/lib/shortcuts';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { cn } from '@/lib/utils';
 import { formatAddressShort, formatSize, plainText } from '@/lib/utils/format';
@@ -15,6 +15,8 @@ interface FunctionsViewProps {
   functions: RzFunction[];
   // of the file tab. filter, order and place in the list are kept for as long as it is open.
   tab?: object;
+  // the analysis runs, and its functions come at the end.
+  analyzing?: boolean;
   selected?: Address | null;
   onSelect?: (fcn: RzFunction) => void;
   onRename?: (offset: Address, name: string) => Promise<boolean | undefined>;
@@ -24,9 +26,12 @@ interface FunctionsViewProps {
 }
 
 const OVERSCAN = 8;
-const places = new WeakMap<object, { filter: string; top: number; order: FunctionOrder }>();
+// rows around the open function when the list moves to it.
+const AROUND = 3;
+const SCROLLING = 1000;
+const places = new WeakMap<object, { filter: string; top: number; order: FunctionOrder; shown?: Address | null }>();
 
-export const FunctionsView = memo(function FunctionsView({ functions, tab, selected, onSelect, onRename, onShowInHex, onReferences, className }: FunctionsViewProps) {
+export const FunctionsView = memo(function FunctionsView({ functions, tab, analyzing, selected, onSelect, onRename, onShowInHex, onReferences, className }: FunctionsViewProps) {
   const place = tab && places.get(tab);
   const rowHeight = useRowHeight();
   const [filter, setFilter] = useState(place?.filter ?? '');
@@ -40,6 +45,9 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, selec
   const [used, setUsed] = useState<{ at: Address; selected?: Address | null }>();
   const list = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  // the open function that the list has moved to, and when the person moved it last.
+  const reached = useRef(place?.shown);
+  const moved = useRef({ to: -1, at: -SCROLLING });
 
   const rows = useMemo(() => functionRows(functions, filter, order), [functions, filter, order]);
   const digits = useMemo(() => columnDigits(functions), [functions]);
@@ -60,9 +68,22 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, selec
     list.current.scrollTop = (tab && places.get(tab)?.top) ?? 0;
     setTop(list.current.scrollTop);
   }, [empty, tab]);
+  // another function opened. its row comes into view, unless the filter hides it or the list is being scrolled.
+  useLayoutEffect(() => {
+    if (current < 0 || reached.current === selected) return;
+    reached.current = selected;
+    const element = list.current!;
+    const [above, below] = [current * rowHeight - element.scrollTop, (current + 1) * rowHeight - element.scrollTop - element.clientHeight];
+    if ((above >= 0 && below <= 0) || performance.now() - moved.current.at < SCROLLING) return;
+    const near = Math.min(AROUND * rowHeight, element.clientHeight / 3);
+    if (above < -element.clientHeight || below > element.clientHeight) element.scrollTop += (above + below) / 2;
+    else element.scrollTop += above < 0 ? above - near : below + near;
+    moved.current.to = element.scrollTop;
+    setTop(element.scrollTop);
+  }, [current, selected, rowHeight]);
   useEffect(() => {
-    if (tab) places.set(tab, { filter, top, order });
-  }, [tab, filter, top, order]);
+    if (tab) places.set(tab, { filter, top, order, shown: reached.current });
+  }, [tab, filter, top, order, current]);
   useEffect(() => {
     const element = list.current!;
     const watch = new ResizeObserver(() => setHeight(element.clientHeight));
@@ -109,15 +130,16 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, selec
     const page = Math.max(1, Math.floor(height / rowHeight) - 1);
     const steps: Record<string, number> = { ArrowDown: index + 1, ArrowUp: index - 1, PageDown: index + page, PageUp: index - page, Home: 0, End: rows.length - 1 };
     const fn = rows[index];
+    const key = event.shiftKey ? '' : latinKey(event.nativeEvent);
     if (Object.prototype.hasOwnProperty.call(steps, event.key)) {
       const next = Math.max(0, Math.min(rows.length - 1, steps[event.key]));
       flushSync(() => setUsed({ at: rows[next].offset, selected }));
       show(next);
       flushSync(() => setTop(list.current!.scrollTop));
       rowOf(rows[next].offset)?.querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true });
-    } else if (event.key === 'n' && onRename) setRenaming({ offset: fn.offset, value: fn.name });
-    else if (event.key === 'x' && onReferences) onReferences(fn.offset);
-    else if (event.key === 'h' && onShowInHex) onShowInHex(fn.offset);
+    } else if (key === 'n' && onRename) setRenaming({ offset: fn.offset, value: fn.name });
+    else if (key === 'x' && onReferences) onReferences(fn.offset);
+    else if (key === 'h' && onShowInHex) onShowInHex(fn.offset);
     else return;
     event.preventDefault();
     event.stopPropagation();
@@ -127,16 +149,19 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, selec
     <aside aria-label="Functions" className={cn('flex h-full min-h-0 flex-col bg-sheet', className)}>
       <div className="flex h-8 shrink-0 items-center gap-2 pl-3 pr-1.5 pointer-coarse:h-11">
         <h2 className="font-semibold">Functions</h2>
-        <span role="status" className="min-w-0 flex-1 truncate tabular-nums text-ink-3">
-          {rows.length.toLocaleString()}{filter && ` of ${functions.length.toLocaleString()}`}
-        </span>
-        <MenuButton label="Order of the functions" entries={() => (Object.keys(functionOrders) as FunctionOrder[]).map(id =>
-          ({ label: functionOrders[id], run: () => setOrder(id), checked: order === id, choice: true }))}>
+        <span className="min-w-0 flex-1 truncate tabular-nums text-ink-3">{rows.length.toLocaleString()}{filter && ` of ${functions.length.toLocaleString()}`}</span>
+        <span role="status" className="sr-only">{filter && `${rows.length.toLocaleString()} of ${functions.length.toLocaleString()} functions`}</span>
+        <MenuButton label="Order of the functions" entries={() => [
+          ...(Object.keys(functionOrders) as FunctionOrder[]).map(id => ({ label: functionOrders[id], run: () => setOrder(id), checked: order === id, choice: true })),
+          null,
+          { label: 'Jump to start', keys: 'Home', run: () => show(0), blocked: empty ? 'The list is empty.' : undefined },
+          { label: 'Jump to end', keys: 'End', run: () => show(rows.length - 1), blocked: empty ? 'The list is empty.' : undefined },
+        ]}>
           {props => <Button variant="ghost" size="icon-sm" title="Order" {...props}><ArrowDownUp size={14} strokeWidth={1.5} aria-hidden="true" /></Button>}
         </MenuButton>
       </div>
       <div className="shrink-0 border-b border-rule px-2 pb-1.5">
-        <Input ref={field} aria-label="Search functions" placeholder="Filter by name or address" value={filter} className="h-control text-xs" autoComplete="off" spellCheck={false}
+        <Input ref={field} data-first="" aria-label="Search functions" placeholder="Filter by name or address" value={filter} className="h-control text-xs" autoComplete="off" spellCheck={false}
           onChange={event => {
             setFilter(event.target.value);
             if (list.current) list.current.scrollTop = 0;
@@ -151,9 +176,13 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, selec
             } else if (event.key === 'Enter' && rows.length && filter) onSelect?.(rows[0]);
           }} />
       </div>
-      <div ref={list} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" onScroll={event => setTop(event.currentTarget.scrollTop)}>
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" onScroll={({ currentTarget: { scrollTop } }) => {
+        if (scrollTop !== moved.current.to) moved.current.at = performance.now();
+        moved.current.to = -1;
+        setTop(scrollTop);
+      }}>
         {empty ? (
-          <p className="px-3 py-3 text-ink-2">{filter ? 'No function has this in its name or address.' : 'No functions yet. Run the analysis to find them.'}</p>
+          <p className="px-3 py-3 text-ink-2">{filter ? 'No function has this in its name or address.' : analyzing ? 'Functions show here when the analysis ends.' : 'No functions yet. Run the analysis to find them.'}</p>
         ) : (
           // safari takes a list without bullets for no list.
           <ul role="list" aria-label="Function list" className="relative font-mono text-[length:var(--list-size)]" style={{ height: rows.length * rowHeight }}>

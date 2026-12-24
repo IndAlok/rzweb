@@ -39,7 +39,7 @@ export const SaveState = memo(function SaveState({ text, pending, changes, steps
   };
   if (leaveList) return (
     <section aria-label="Project state" className="border-b border-rule">
-      {rows.map(([part, state]) => <StatusRow key={part} name={part}><span className="min-w-0 flex-1">{state}</span>{stepOf(part)}</StatusRow>)}
+      {rows.map(([part, state]) => <StatusRow key={part} name={part}><p className="min-w-0 flex-1">{state}</p>{stepOf(part)}</StatusRow>)}
       {history && <StatusRow name="Snapshots"><span className="flex-1" /><Button variant="outline" size="sm" onClick={leave(history)}>Context history</Button></StatusRow>}
     </section>
   );

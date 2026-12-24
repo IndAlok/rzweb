@@ -300,17 +300,23 @@ if __name__ == '__main__':
         if kind == 'webkit':
             # its option for this is newer than many systems.
             environ.update(XDG_DATA_HOME=tmp, XDG_CACHE_HOME=tmp)
-        if kind == 'firefox' and environ.get('RZWEB_SITE_LIMIT'):
-            # in kib for all sites. one of them gets a fifth.
-            limit = int(environ['RZWEB_SITE_LIMIT']) * 1024 * 5
-            Path(tmp, 'user.js').write_text(f'user_pref("dom.quotaManager.temporaryStorage.fixedLimit", {limit});\n')
         command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
+        settings = {}
+        if environ.get('RZWEB_SITE_LIMIT'):
+            # in kib for all sites. one of them gets a fifth.
+            settings['dom.quotaManager.temporaryStorage.fixedLimit'] = int(environ['RZWEB_SITE_LIMIT']) * 1024 * 5
         if environ.get('RZWEB_CONTRAST') == '1':
             # the browser replaces the colours of the page. webkit has no such mode here.
-            if kind == 'firefox':
-                Path(tmp, 'user.js').write_text('user_pref("browser.display.document_color_use", 2);\n')
-            else:
+            settings['browser.display.document_color_use'] = 2
+            if kind == 'chromium':
                 command.append('--force-high-contrast')
+        if environ.get('RZWEB_TOUCH') == '1':
+            # a finger and no mouse. webkit always has a mouse here.
+            settings.update({'ui.primaryPointerCapabilities': 1, 'ui.allPointerCapabilities': 1, 'dom.w3c_touch_events.enabled': 1})
+            if kind == 'chromium':
+                command += ['--touch-events=enabled', '--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1']
+        if kind == 'firefox' and settings:
+            Path(tmp, 'user.js').write_text(''.join(f'user_pref("{name}", {value});\n' for name, value in settings.items()))
         if environ.get('RZWEB_ACCESSIBILITY') == '1' and kind == 'chromium':
             # checks can read the role and name that assistive technology gets.
             command += ['--force-renderer-accessibility', '--enable-blink-features=ComputedAccessibilityInfo']

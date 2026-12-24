@@ -4,13 +4,44 @@ const reachable = 'button:not(:disabled), a[href], input:not(:disabled), select:
 const last = new WeakMap<Element, HTMLElement>();
 const visible = (element: HTMLElement) => element.getClientRects().length > 0;
 
-// what had the focus in a part of the page the last time, or else its first control.
+const takes = (element: HTMLElement) => element.tabIndex >= 0 && visible(element);
+const rowsOf = (view: HTMLElement) => [...view.querySelectorAll<HTMLElement>('[role=grid], [role=listbox]')].find(takes);
+
+// what had the focus in a part of the page the last time, or else its rows or its first control.
 export function focusPane(part: HTMLElement): boolean {
   const before = last.get(part);
   const wanted = before?.isConnected && part.contains(before) && visible(before) ? before
-    : part.querySelector<HTMLElement>('[data-first]') ?? [...part.querySelectorAll<HTMLElement>(reachable)].find(element => element.tabIndex >= 0 && visible(element));
+    : part.querySelector<HTMLElement>('[data-first]') ?? rowsOf(part) ?? [...part.querySelectorAll<HTMLElement>(reachable)].find(takes);
   (wanted ?? part).focus({ preventScroll: true });
   return part.contains(document.activeElement);
+}
+
+const main = (view: HTMLElement) => rowsOf(view) ?? [...view.querySelectorAll<HTMLElement>('[tabindex="0"]')].find(takes);
+
+// gives the keyboard to what a view shows, once that is there and unless the person went on.
+export function enter(view: HTMLElement): () => void {
+  const wait = new MutationObserver(() => {
+    const found = document.activeElement === view && main(view);
+    if (found || document.activeElement !== view) wait.disconnect();
+    if (found) found.focus({ preventScroll: true });
+  });
+  const there = main(view);
+  (there ?? view).focus({ preventScroll: true });
+  if (!there) wait.observe(view, { childList: true, subtree: true });
+  return () => wait.disconnect();
+}
+
+const searches = '[data-find], input[type=search], input[aria-label^="Filter "], input[aria-label^="Search "]';
+
+// what searches in a view: its field, or a button that opens one.
+export const finderOf = (view: ParentNode) => [...view.querySelectorAll<HTMLElement>(searches)].find(element => visible(element) && !element.matches(':disabled'));
+
+export function findIn(view: ParentNode): boolean {
+  const finder = finderOf(view);
+  if (finder instanceof HTMLInputElement) finder.select();
+  if (finder?.tagName === 'BUTTON') finder.click();
+  else finder?.focus();
+  return !!finder;
 }
 
 // moves the focus to the next part of the page. false after the last one, where the browser goes on.

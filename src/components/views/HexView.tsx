@@ -332,6 +332,7 @@ export function HexView({ rizin, baseAddress, totalSize, className, writeMode = 
       }, controller.signal);
       if (seq !== searchSeqRef.current) return;
       setSearchResults(matches);
+      rizin.markHits(matches);
       setSearchPage(page);
       setCount(count);
       setSearchHitLen(Math.max(1, built.needle.length));

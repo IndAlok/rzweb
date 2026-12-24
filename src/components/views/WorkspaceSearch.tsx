@@ -35,6 +35,7 @@ interface Props {
   initial?: WorkspaceQuery;
   close: () => void;
   addressesOf: (offset: number) => string[];
+  offsetOf: (address: Address) => number | null;
   seek: (address: Address) => void;
   showBytes: (offset: number) => void;
 }
@@ -45,7 +46,7 @@ type Result = SearchResult & { query: WorkspaceQuery };
 const asked = (query: WorkspaceQuery) => query.mode === 'records' ? { ...query.search }
   : { mode: query.mode, ...query.pattern, start: query.start, end: query.end, alignment: query.alignment, reverse: query.reverse };
 
-export function WorkspaceSearch({ instance, id, address, functionAddress, initial, addressesOf, seek, showBytes, close }: Props) {
+export function WorkspaceSearch({ instance, id, address, functionAddress, initial, addressesOf, offsetOf, seek, showBytes, close }: Props) {
   const [scope, setScope] = useState<RecordDomain | 'bytes' | 'mapped'>('strings');
   const [query, setQuery] = useState('');
   const [start, setStart] = useState('');
@@ -195,6 +196,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
         signal.throwIfAborted();
         found = found ? { ...part, total: found.total + part.total, hits: [...found.hits, ...part.hits] } : part;
         setResult(found);
+        instance.markHits(found.hits.flatMap(({ offset, address }) => offset ?? (address === null ? null : offsetOf(address)) ?? []));
       } while (found.functions && !found.functions.unread && found.next && found.total < pause);
     });
   }

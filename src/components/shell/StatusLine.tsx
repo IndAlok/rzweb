@@ -1,34 +1,37 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MenuButton } from '@/components/ui';
 import type { MenuEntry } from '@/components/ui/Menu';
-import { useEngineData } from '@/hooks';
+import { useEngineData, useEngineState } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
+import { formatAddressShort } from '@/lib/utils/format';
 import { cn } from '@/lib/utils';
 import type { ActivePanel } from '@/stores';
 import type { RzSection } from '@/types/rizin';
 import { locationPath, type PathPart } from '../../../mcp/src/locationPath';
 import { amount, commandOf, duration } from './chip';
+import { StatusRow } from './StatusRow';
 
 const part = 'flex h-full shrink-0 items-center border-r border-rule px-3';
 
 export function StatusLine({ children }: { children: ReactNode }) {
   return (
-    <footer aria-label="Status" className="safe-bottom box-content flex h-6 shrink-0 items-center overflow-hidden whitespace-nowrap border-t border-rule bg-chrome font-mono text-xs text-ink-2">
+    <footer aria-label="Status" className="safe-bottom relative box-content flex h-6 shrink-0 items-center whitespace-nowrap border-t border-rule bg-chrome font-mono text-xs text-ink-2">
       {children}
     </footer>
   );
 }
 
-// the section, the function and the distance of the address on screen.
-export const Location = memo(function Location({ instance, address, revision, links, sections, open, className }: {
+// the address on screen, with its section, its function and the distance from there.
+export const Location = memo(function Location({ instance, address, revision, links, sections, open, copy, className }: {
   instance: RizinInstance;
   address: Address;
   revision: number;
   links: Parameters<typeof locationPath>[2];
   sections: readonly RzSection[];
   open: (address: Address) => void;
+  copy: (text: string) => void;
   className?: string;
 }) {
   const { value, error } = useEngineData(instance, address, revision,
@@ -37,17 +40,29 @@ export const Location = memo(function Location({ instance, address, revision, li
   const last = useRef<PathPart[]>([]);
   if (value) last.current = value;
   const access = sections.find(({ name }) => name === last.current[0]?.name)?.perm;
-  return (
+  return <>
+    <button type="button" title="Copy address" onClick={() => copy(address64(address)!)} className="h-full shrink-0 pl-3 text-ink hover:underline focus-visible:-outline-offset-2 max-lg:hidden max-sm:block max-sm:h-11 max-sm:pl-0">{formatAddressShort(address)}</button>
     <nav aria-label="Location" className={cn('flex h-full min-w-0 shrink items-center overflow-hidden border-r border-rule px-3', !value && !error && 'invisible transition-[visibility] delay-200', className)}>
-      {error ? <span role="status" title={error} className="truncate">Section and function not read: {error}</span> : last.current.map(({ name, address: at }, index) => (
+      {error ? <p role="status" title={error} className="truncate">Section and function not read: {error}</p> : last.current.map(({ name, address: at }, index) => (
         <button key={index} type="button" title={address64(at)!} onClick={() => open(at)}
-          className={cn('truncate hover:text-ink hover:underline', index === 1 && 'text-ink', index && !/^[+-]0x/.test(name) && 'ml-3', name.length < 12 && 'shrink-0')}>
+          className={cn('truncate hover:text-ink hover:underline max-sm:h-full', index === 1 && 'text-ink', index && !/^[+-]0x/.test(name) && 'ml-3', name.length < 12 && 'shrink-0')}>
           {name}
         </button>
-      )).concat(access && last.current.length ? [<span key="access" className="ml-3 shrink-0 text-ink-3" title="What the section allows">{access.replace(/^-(?=...$)/, '')}</span>] : [])}
+      )).concat(access && last.current.length ? [<p key="access" className="ml-3 shrink-0 text-ink-3" title="What the section allows">{access.replace(/^-(?=...$)/, '')}</p>] : [])}
     </nav>
-  );
+  </>;
 });
+
+// the bytes that are selected in a view.
+export function Selected({ instance, row }: { instance: RizinInstance; row?: boolean }) {
+  const { from, to } = useEngineState(instance, rz => ({ from: rz?.selected?.from, to: rz?.selected?.to }));
+  if (from === undefined || to === undefined) return null;
+  const count = to - from;
+  const words = `${count.toLocaleString('en-US')} ${count === 1 ? 'byte' : 'bytes'}`;
+  const range = `file offset 0x${from.toString(16)} to 0x${(to - 1).toString(16)}`;
+  if (row) return <StatusRow name="Selection"><p className="font-mono text-xs">{words}, {range}</p></StatusRow>;
+  return <StatusPart className="border-l-0 border-r" title={'From ' + range}>{words} selected</StatusPart>;
+}
 
 // what rizin ran for the view on screen, with its time and the size of its answer.
 export const CommandChip = memo(function CommandChip({ instance, view, copy, run, showLog, className }: {

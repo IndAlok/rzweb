@@ -12,6 +12,8 @@ import { VIEW_GROUPS } from './menus';
 import { PLACES, type PlaceId } from './smallPlaces';
 import { Toggle, type Part } from './ViewTabs';
 
+const tall = 'my-0 h-full w-11 pointer-coarse:h-full pointer-coarse:w-11';
+
 const icons = { code: Code, functions: List, data: Table2, terminal: SquareTerminal, more: Ellipsis };
 
 // the bottom bar of a small screen, in reach of the thumb.
@@ -52,8 +54,8 @@ export function PlaceTabs({ views, current, onView, all, row: selected, shown: o
     row.current!.querySelector('[data-state=active]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [current, all]);
   return (
-    <div className="flex h-11 shrink-0 items-stretch border-b border-rule bg-chrome">
-      {all && <Toggle name="function list" keys={KEYS.functions} on={open.functions} icon={List} size={18} toggle={() => toggle('functions')} className="w-11" />}
+    <div className="box-content flex h-11 shrink-0 items-stretch border-b border-rule bg-chrome">
+      {all && <Toggle name="function list" keys={KEYS.functions} on={open.functions} icon={List} size={18} toggle={() => toggle('functions')} className={tall} />}
       <div ref={row} className="scrollbar-hidden flex min-w-0 flex-1 overflow-x-auto overscroll-x-contain">
         <Tabs value={current} onValueChange={view => onView(view as ActivePanel)} className="flex">
           <TabsList aria-label="Views" className="h-full">
@@ -62,7 +64,7 @@ export function PlaceTabs({ views, current, onView, all, row: selected, shown: o
         </Tabs>
       </div>
       {selected && <RowMenu row={selected} className="w-11" />}
-      <Toggle name="inspector" keys={KEYS.inspector} on={open.inspector} icon={PanelBottom} size={18} toggle={() => toggle('inspector')} className="w-11" />
+      <Toggle name="inspector" keys={KEYS.inspector} on={open.inspector} icon={PanelBottom} size={18} toggle={() => toggle('inspector')} className={tall} />
     </div>
   );
 }

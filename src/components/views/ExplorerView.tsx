@@ -7,7 +7,7 @@ import {
   recordContent, selectRecords, sortedBy, type RecordSort, tables, tableSources, type Table, describe, offsetsIn, readTable, sourceWindow,
 } from '@/lib/rizin/records';
 import { exportFormats, exportTable, type ExportFormat } from '../../../mcp/src/exportManifest';
-import { useEngineData, useKept } from '@/hooks';
+import { useEngineData, useKept, useSteady } from '@/hooks';
 import { downloadBytes } from '@/lib/utils/download';
 import { toast } from '@/lib/toast';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -20,6 +20,9 @@ import { TypedAddressForm } from './TypedAddressForm';
 const pageSize = 100;
 
 interface ExplorerProps {
+  // chosen in a menu: a table, or a file to attach.
+  wanted?: { table: Table } | { debug: File };
+  onWantedTaken: () => void;
   projectId: string;
   currentAddress: Address;
   rizin: RizinInstance;
@@ -42,7 +45,7 @@ const nothing: Partial<Record<Table, string>> = {
   Cflj: 'No record marks. To set one, inspect an address and open Decode overrides.',
 };
 
-export function ExplorerView({ rizin, revision, projectId, currentAddress, inspect, onSeek, onHex, onPhysical }: ExplorerProps) {
+export function ExplorerView({ wanted, onWantedTaken, rizin, revision, projectId, currentAddress, inspect, onSeek, onHex, onPhysical }: ExplorerProps) {
   const [companion, setCompanion] = useState<CompanionRecords | null>(() => privateCompanions.get(rizin) ?? null);
   const [useCompanion, setUseCompanion] = useState(true);
   const [attaching, setAttaching] = useState(false);
@@ -147,6 +150,15 @@ export function ExplorerView({ rizin, revision, projectId, currentAddress, inspe
       setCompanionError(String(error));
     }
   }
+
+  const { take } = useSteady({
+    take: (next: NonNullable<typeof wanted>) => {
+      if ('debug' in next) void attachDebug(next.debug);
+      else openTable(next.table);
+      onWantedTaken();
+    },
+  });
+  useEffect(() => { if (wanted) take(wanted); }, [wanted, take]);
 
   async function attach(path: string, file: File) {
     if (file.size > 4 * 1024 * 1024) return toast.error('Choose a source file up to 4 MiB.');

@@ -27,10 +27,11 @@ import { FirstLoad, OpenFailed, OpeningNext } from '@/components/shell/Opening';
 import { PaneHead } from '@/components/shell/PaneHead';
 import { Places, PlaceTabs } from '@/components/shell/Places';
 import { recentPlaces } from '@/components/shell/places';
+import { Marks } from '@/components/shell/Marks';
 import { SmallBar } from '@/components/shell/SmallBar';
 import { placeOf, viewIn, type PlaceId } from '@/components/shell/smallPlaces';
 import { StatusRow } from '@/components/shell/StatusRow';
-import { CommandChip, Location, StatusButton, StatusLine, StatusPart } from '@/components/shell/StatusLine';
+import { CommandChip, Location, Selected, StatusButton, StatusLine, StatusPart } from '@/components/shell/StatusLine';
 import { ViewTabs, type Part } from '@/components/shell/ViewTabs';
 import { Dock } from '@/components/shell/Dock';
 import { Drawer } from '@/components/shell/Drawer';
@@ -62,10 +63,12 @@ import { useBlocker, useNavigate } from 'react-router-dom';
 import { useShallow } from 'zustand/react/shallow';
 import { toast } from '@/lib/toast';
 import { listingEngines } from '../../mcp/src/decompiler';
+import { hexOf } from '../../mcp/src/elfNotes';
 import { useFileStore, useRizinStore, useUIStore, useSettingsStore, useTabStore, type ActivePanel } from '@/stores';
+import { tabName, type AnalysisTab, type Companion } from '@/stores/tabStore';
 import { createRizinWorker, destroyRizinWorker, getCachedVersions, RizinInstance, findFunctionAt, type RizinNotice, type RzwebContext } from '@/lib/rizin';
 import { useKeyboardRoom } from '@/hooks/useKeyboardRoom';
-import { useBookmarks, useEngineData, useEngineState, useFileBytes, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, ViewMemory, type Screen } from '@/hooks';
+import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, ViewMemory, type Bookmark, type Screen } from '@/hooks';
 import { RizinTerminal, type RizinTerminalRef } from '@/components/terminal';
 import { lazyView } from '@/components/ui/lazyView';
 import { HexView, FunctionsView, StringsView, GraphView, CodeView, PinnedCode, ImportsView, ExportsView, SectionsView, HeaderInfoPanel, XrefsView, DecompilerView, FlagsView, CallGraphView, MappedView } from '@/components/views';
@@ -83,6 +86,8 @@ const ScriptsView = lazyView(() => import('@/components/views/ScriptsView').then
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Sheet } from '@/components/ui';
 import { SettingsDialog } from '@/components/ui/SettingsDialog';
 import { ShortcutsDialog } from '@/components/ui/ShortcutsDialog';
+import { ProblemReport } from '@/components/ui/ProblemReport';
+import { enter, finderOf, findIn } from '@/lib/panes';
 import { cn } from '@/lib/utils';
 import type { RzFunction, RzString, RzImport, RzExport, RzSection } from '@/types/rizin';
 
@@ -102,6 +107,7 @@ type TabRuntime = {
 };
 
 const SAVE_LIMIT_MS = 5000;
+const MOST_COPIED = 1 << 20;
 const keptViews = tabState(() => new Map<string, unknown>());
 const NO_GRAPH = emptyGraph();
 const NOWHERE: readonly number[] = [];
@@ -119,6 +125,7 @@ const linksOf = (info: Record<string, unknown> | null | undefined, imageSize: nu
   fileLinks((info?.maps ?? []) as unknown[], (info?.files ?? []) as unknown[], imageSize, raw);
 
 const tabById = (id: string) => useTabStore.getState().tabs.find(tab => tab.id === id);
+const nameOf = (id: string) => { const tab = tabById(id); return tab ? tabName(tab) : ''; };
 
 function releaseRuntime(entry: TabRuntime) {
   void entry.instance.close().catch(error => console.error('Worker shutdown failed', error));
@@ -135,7 +142,7 @@ function describeTab(id: string, { instance, head, savedAt }: TabRuntime, failed
   const working = 'Rizin is still working on ' + describeRequest(instance.waiting[0]) + '.';
   const unsaved = (instance.saveIssue?.message ?? 'This project could not be saved.') + ' Keep it open to export a copy.';
   return {
-    id, name: tabById(id)?.file.name ?? '', reason: instance.failure ? 'Rizin stopped.' : failed ? unsaved : working,
+    id, name: nameOf(id), reason: instance.failure ? 'Rizin stopped.' : failed ? unsaved : working,
     project: { savedAt, saved: head != null, temporary: !!instance.temporary },
   };
 }
@@ -151,8 +158,8 @@ export default function AnalysisPage() {
   const { currentAddress, asked, seeks, currentView, viewFilter } = useUIStore(useShallow(state => ({
     currentAddress: state.currentAddress, asked: state.listing, seeks: state.seeks, currentView: state.currentView, viewFilter: state.viewFilter,
   })));
-  const { setSettingsDialogOpen, setShortcutsDialogOpen, openPalette } = useUIStore.getState();
-  const { ioCache, maxOutputSizeMb, theme, density, setTheme, setDensity, sidebarOpen, inspectorOpen, drawerOpen, docks, toggleSidebar, setInspectorOpen, setDrawerOpen, setDock } = useSettingsStore();
+  const { setSettingsDialogOpen, setShortcutsDialogOpen, openPalette, closePalette } = useUIStore.getState();
+  const { ioCache, maxOutputSizeMb, theme, density, setTheme, setDensity, sidebarOpen, inspectorOpen, drawerOpen, marksOpen, docks, toggleSidebar, setInspectorOpen, setDrawerOpen, toggleMarks, setDock } = useSettingsStore();
   const { resolvedThemeId } = useTheme();
   // a phone held sideways has no height to share.
   const stacked = useMedia('(max-width: 599px), (orientation: portrait)');
@@ -188,6 +195,7 @@ export default function AnalysisPage() {
   const [inspected, setInspected] = useState<{ address?: Address; part?: 'instruction' | 'overrides' }>({});
   const [declaring, setDeclaring] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [problemOpen, setProblemOpen] = useState(false);
   // for what is no state of the page: a byte without an address, the time of a save, a closed note.
   const [, renew] = useReducer((count: number) => count + 1, 0);
   const { runs, during } = useRunning<'saving' | 'exporting' | 'snapshot' | 'locking'>();
@@ -201,6 +209,7 @@ export default function AnalysisPage() {
   const [sessionReady, setSessionReady] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [questions, setQuestions] = useState<LeaveQuestion[]>([]);
+  const debugInput = useRef<HTMLInputElement>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
   const fileTabs = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -269,6 +278,15 @@ export default function AnalysisPage() {
   const rawTarget = Boolean(activeInstance?.currentFile?.target);
   const links = useMemo(() => linksOf(infoPayload, imageSize, rawTarget), [infoPayload, imageSize, rawTarget]);
   const linkedOffset = activeTab?.pinnedOffset ?? links.offsetOf(currentAddress);
+  // the byte in the second pane, until what it follows moves.
+  const [besideByte, setBesideByte] = useState({ by: '', offset: 0 });
+  const besideBy = activeTabId + ':' + linkedOffset;
+  const {
+    pane: secondRef, beside, address: here, setFront,
+  } = useFrontPane(currentAddress, companion === 'hex' && linkedOffset !== null ? links.addressesOf(besideByte.by === besideBy ? besideByte.offset : linkedOffset)[0] ?? null
+    : companion === 'disasm' || companion === 'decompiler' ? pinned?.address ?? null : null);
+  useKeptFocus(mainRef, currentView);
+  useKeptFocus(secondRef, showCompanion ? companion : '', mainRef);
   const reports = activeInstance?.analysis?.reports;
 
   // The hex view shows the raw file at physical offsets (like a hex editor).
@@ -292,7 +310,8 @@ export default function AnalysisPage() {
   shown.current = { instance: activeInstance, target, lines: code.lines, functions, links };
 
   const succeeded = useCallback((instance: RizinInstance, message: string) => {
-    toast.success(shown.current.instance === instance ? message : message + ' in ' + instance.currentFile?.name);
+    const [id = ''] = [...instancesRef.current].find(([, entry]) => entry.instance === instance) ?? [];
+    toast.success(shown.current.instance === instance ? message : message + ' in ' + nameOf(id));
   }, []);
 
   // an engine that was ended on purpose has nothing to report.
@@ -323,7 +342,7 @@ export default function AnalysisPage() {
     const owner = () => useTabStore.getState().tabs.find(({ id }) => instancesRef.current.get(id) === entry);
     instance.onJob(({ status, phase, message }) => {
       const tab = status === 'idle' && phase === 'idle' && owner();
-      if (tab) toast.success(tab.id === useTabStore.getState().activeTabId ? message : tab.file.name + ': ' + message);
+      if (tab) toast.success(tab.id === useTabStore.getState().activeTabId ? message : tabName(tab) + ': ' + message);
     });
     instance.onStateChanged(() => {
       if (entry.ready && instance.head !== entry.head) entry.savedAt = Date.now();
@@ -339,7 +358,7 @@ export default function AnalysisPage() {
       const trouble = !failed ? undefined : instance.failure ? 'Rizin stopped' : 'Analysis failed';
       if (trouble !== tab.trouble) {
         workspace.updateTab(tab.id, { trouble });
-        if (failed && tab.id !== workspace.activeTabId) toast.error(`${trouble} in ${tab.file.name}: ${failed.message}`, { id: 'trouble-' + tab.id });
+        if (failed && tab.id !== workspace.activeTabId) toast.error(`${trouble} in ${tabName(tab)}: ${failed.message}`, { id: 'trouble-' + tab.id });
       }
       if (instance.failure && instance.job?.status === 'analyzing') {
         workspace.updateTab(tab.id, { stopped: true });
@@ -547,7 +566,7 @@ export default function AnalysisPage() {
     }
     const scripts = open.flatMap(({ id, entry: { instance } }) => {
       const script = !instance.temporary && unsavedScript(instance);
-      return script ? [{ id, name: tabById(id)?.file.name ?? '', reason: `The script “${script}” has unsaved text. The project itself is saved first.` }] : [];
+      return script ? [{ id, name: nameOf(id), reason: `The script “${script}” has unsaved text. The project itself is saved first.` }] : [];
     });
     if (scripts.length) {
       const close = await new Promise<boolean>(answer => ask({ id: key, kind: 'close', tabs: scripts, waiting: false, answer }));
@@ -559,7 +578,7 @@ export default function AnalysisPage() {
     }
     const unsaved = open.filter(({ entry }) => !entry.instance.temporary && hasUnsavedWork(entry.instance));
     const notice = setTimeout(() => {
-      if (unsaved.length) toast.loading('Saving ' + unsaved.map(({ id }) => tabById(id)?.file.name).join(', ') + '…', { id: key });
+      if (unsaved.length) toast.loading('Saving ' + unsaved.map(({ id }) => nameOf(id)).join(', ') + '…', { id: key });
     }, 100);
     try {
       const lost = await saveTogether(unsaved.map(({ entry }) => entry.instance), SAVE_LIMIT_MS, (left, failed, answer) => {
@@ -677,10 +696,28 @@ export default function AnalysisPage() {
     if (activeTabId) updateTab(activeTabId, { command: undefined });
   }, [activeTabId, updateTab]);
 
+  const explore = (wanted: AnalysisTab['explore']) => {
+    if (activeTabId) updateTab(activeTabId, { explore: wanted });
+    navigation.openView('explorer');
+  };
+  // what is selected, or else the instruction at the cursor.
+  const copyBytes = async () => {
+    if (!activeInstance) return;
+    const { selected, hexCursor } = activeInstance;
+    const range = selected ?? (currentView === 'hex' && !beside ? { from: hexCursor, to: hexCursor + 1 } : null);
+    if (range && range.to - range.from > MOST_COPIED) throw new Error('Up to 1 MB can be copied at once.');
+    const bytes = range ? hexOf(await activeInstance.readFileSlice(range.from, range.to - range.from))
+      : String((await activeInstance.describeInstruction(here))?.record?.bytes ?? '');
+    if (bytes) await copyText(bytes.replace(/..(?!$)/g, '$& '));
+    else toast.info('There is no instruction at ' + addressText);
+  };
   const typeCommand = (draft: string) => {
     if (activeTabId) updateTab(activeTabId, { draft });
     if (!showDrawer) navigation.openView('terminal');
   };
+  const exploreTaken = useCallback(() => {
+    if (activeTabId) updateTab(activeTabId, { explore: undefined });
+  }, [activeTabId, updateTab]);
   const clearDraft = useCallback(() => {
     if (activeTabId) updateTab(activeTabId, { draft: undefined });
   }, [activeTabId, updateTab]);
@@ -915,19 +952,28 @@ export default function AnalysisPage() {
   const decompiled = activeInstance && <DecompilerView key={activeTabId} onSeek={navigation.openCode} rizin={activeInstance}
     revision={analysisRevision} address={currentAddress} jump={seeks} onBeside={navigation.openBeside} />;
 
-  const addressText = address64(currentAddress) ?? 'Invalid address';
-  const inFunction = (fn ?? findFunctionAt(currentAddress, functions)) as RzFunction | undefined;
-  const marked = marks.some(mark => address64(mark.address) === addressText);
+  const addressText = address64(here) ?? 'Invalid address';
+  const mainFunction = (fn ?? findFunctionAt(currentAddress, functions)) as RzFunction | undefined;
+  const inFunction = beside ? findFunctionAt(here, functions) as RzFunction | undefined : mainFunction;
+  const markHere = marks.find(mark => address64(mark.address) === addressText);
   const recent = () => recentPlaces(trail ?? activeTab?.trail ?? noTrail, functionNames, views);
   const entries = infoPayload?.entries as { vaddr?: Address }[] | undefined;
   const entry = Array.isArray(entries) && entries[0]?.vaddr !== undefined ? address64(entries[0].vaddr) : null;
   const report = (error: unknown) => { if (activeInstance) reportFailure(activeInstance, error); };
 
+  const removeBookmark = ({ name, address }: Bookmark) => setBookmark(address, null).then(() => toast('Bookmark removed', {
+    description: name, action: { label: 'Undo', onClick: () => void setBookmark(address, name).catch(report) },
+  }), report);
+  const renameBookmark = async ({ name, address }: Bookmark) => {
+    const next = (await askText('Bookmark name', { value: name, accept: 'Rename' }))?.trim();
+    if (next) await setBookmark(address, next).catch(report);
+  };
   const toggleBookmark = async (address: Address) => {
     const at = address64(address)!;
-    const known = marks.some(mark => address64(mark.address) === at);
-    const name = known ? null : (await askText('Bookmark name', { value: at }))?.trim();
-    if (known || name) await setBookmark(address, name ?? null).catch(report);
+    const known = marks.find(mark => address64(mark.address) === at);
+    if (known) return removeBookmark(known);
+    const name = (await askText('Bookmark name', { value: at }))?.trim();
+    if (name) await setBookmark(address, name).catch(report);
   };
   const renameAt = async (at: Address) => {
     if (!activeInstance) return;
@@ -959,11 +1005,11 @@ export default function AnalysisPage() {
     const at = small ? code.lines.find(({ offset }) => addressValue(offset) === currentAddress) : undefined;
     return at && (at.jump ?? at.refs[0]?.addr ?? null);
   }, [small, code.lines, currentAddress]);
-  const openReferences = (address: Address = currentAddress) => navigation.seek(address, 'xrefs');
+  const openReferences = (address: Address = here) => navigation.seek(address, 'xrefs');
   // the same key goes back to the listing.
   const turnTo = (view: ActivePanel) => navigation.openView(currentView === view ? 'disasm' : view);
   const openNeighbour = (by: -1 | 1) => {
-    const next = besideFunction(functions, inFunction?.offset ?? currentAddress, by);
+    const next = besideFunction(functions, mainFunction?.offset ?? currentAddress, by);
     if (next) handleFunctionSelect(next);
     else toast.info(by > 0 ? 'No function after this one' : 'No function before this one');
   };
@@ -978,8 +1024,9 @@ export default function AnalysisPage() {
   };
 
   useEffect(() => { lastViews.current[placeOf(currentView).id] = currentView; }, [currentView]);
+  const closeList = () => setOver(shown => shown === 'functions' ? null : shown);
   const view = (id: ActivePanel) => {
-    if (small && over === 'functions') setOver(null);
+    closeList();
     navigation.openView(id);
   };
   const inspectorWanted = inspectorOpen ?? (companion === 'none' ? roomy : roomySplit);
@@ -1008,8 +1055,9 @@ export default function AnalysisPage() {
       succeeded(activeInstance, direction === 'undo' ? 'Byte edit undone' : 'Byte edit restored');
       if (edit && shown.current.instance === activeInstance) goToByte(edit.offset);
     }).catch(report),
-    lock: () => void handleToggleWriteMode(), rename: () => void renameAt(currentAddress).catch(report), comment: () => void commentAt(currentAddress).catch(report),
-    type: () => setInspector(true), copyAddress: () => void copyText(addressText), references: () => openReferences(), bytes: () => navigation.openHex(currentAddress),
+    lock: () => void handleToggleWriteMode(), rename: () => void renameAt(here).catch(report), comment: () => void commentAt(here).catch(report),
+    type: () => setInspector(true), copyAddress: () => void copyText(addressText), references: () => openReferences(), bytes: () => navigation.openHex(here),
+    copyBytes: () => void copyBytes().catch(report), find: () => { if (mainRef.current) findIn(mainRef.current); }, hideHits: () => activeInstance?.markHits([]),
     view, splitWith: pane => { if (activeTabId) setCompanion(activeTabId, pane); }, toggle: togglePart,
     appearance: change => { if (change.theme) setTheme(change.theme); if (change.density) setDensity(change.density); }, resetLayout,
     column: name => {
@@ -1019,10 +1067,11 @@ export default function AnalysisPage() {
     },
     step: navigation.step, search: openPalette, goTo: address => openPlace({ address: addressValue(address)! }), revisit: navigation.move,
     entry: () => { if (entry) navigation.openCode(entry); }, start: () => navigation.openFile(0), neighbour: openNeighbour,
-    bookmark: () => void toggleBookmark(currentAddress), workspace: () => setSearchOpen(true),
+    bookmark: () => void toggleBookmark(here), workspace: () => setSearchOpen(true),
     analyze: () => setAnalysisOpen(true), resume: handleStartAnalysis, cancel: handleCancelJob, restart: restartEngine, compare,
     inspect: () => setInspector(true), types: () => setDeclaring(true),
     strings: () => void activeInstance?.reloadReport('strings').then(() => succeeded(activeInstance, 'Strings read')).catch(report),
+    debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), problem: () => setProblemOpen(true),
     log: () => setLogOpen(true), memory: () => setMappedAddress(addressText),
     settings: section => setSettingsDialogOpen(true, section), shortcuts: () => setShortcutsDialogOpen(true),
     licenses: () => window.open('licenses.txt', '_blank', 'noopener'),
@@ -1038,10 +1087,13 @@ export default function AnalysisPage() {
     placed,
     binary: activeInstance?.changes.download ? 'edited, not downloaded yet' : '',
     // read when the menu opens.
+    get hits() { return activeInstance?.hits.length ?? 0; },
+    get finds() { return !!mainRef.current && !!finderOf(mainRef.current); },
+    bare: currentFile?.target ? 'Only a file with its detected processor takes one.' : undefined,
     get edits() { return activeInstance?.edits ?? { undo: false, redo: false }; },
     views, view: currentView, pane: companion, shown: parts,
     steps: { back: !!trail && neighbour(trail, -1) !== null, forward: !!trail && neighbour(trail, 1) !== null },
-    address: addressText, marked, marks, entry,
+    address: addressText, marked: !!markHere, marks, entry,
     get recent() { return recent(); },
     get analysis() {
       return {
@@ -1063,11 +1115,15 @@ export default function AnalysisPage() {
   // what the parts around the views call.
   const on = useSteady({
     copy: (text: string) => void copyText(text),
-    openFunction: (chosen: RzFunction) => { setOver(null); handleFunctionSelect(chosen); },
-    openBytes: (address: Address) => { setOver(null); navigation.openHex(address); },
-    openReferences: (address: Address) => { setOver(null); openReferences(address); },
+    openFunction: (chosen: RzFunction) => { closeList(); handleFunctionSelect(chosen); },
+    openBytes: (address: Address) => { closeList(); navigation.openHex(address); },
+    openReferences: (address: Address) => { closeList(); openReferences(address); },
     closeOver: () => setOver(null),
     closeTab: (id: string) => void handleCloseTab(id),
+    bookmark: () => void toggleBookmark(currentAddress),
+    openMark: (address: Address) => { closeList(); openPlace({ address }); },
+    renameMark: (mark: Bookmark) => void renameBookmark(mark),
+    removeMark: (mark: Bookmark) => void removeBookmark(mark),
     openString: (address: Address) => { if (links.offsetOf(address) != null) navigation.openHex(address); else setMappedAddress(address64(address)); },
     searchStrings: (query: string) => setSearchOpen({ mode: 'records', search: { domain: 'strings', query } }),
     openScript, goToByte, typeCommand,
@@ -1075,7 +1131,7 @@ export default function AnalysisPage() {
     commands: () => commandsOf(menus),
     recent, panes: () => paneEntries(page),
     // where the keyboard goes when nothing had it before.
-    main: () => mainRef.current?.querySelector<HTMLElement>('[role=grid], [role=listbox], [tabindex="0"]') ?? mainRef.current,
+    main: () => { if (mainRef.current) enter(mainRef.current); },
   });
   // the menu of a row is about the address of the row.
   const actionsAt = (address: Address): AddressActions => {
@@ -1093,20 +1149,31 @@ export default function AnalysisPage() {
 
   const codeKeys: Record<CodeCommand, () => void> = {
     goTo: () => openPalette(), references: () => openReferences(), rename: act.rename, comment: act.comment, type: act.type,
-    graph: () => turnTo('graph'), hex: () => navigation.openHex(currentAddress), decompiler: () => turnTo('decompiler'), back: () => navigation.step(-1),
+    graph: () => turnTo('graph'), hex: act.bytes, decompiler: () => turnTo('decompiler'), back: () => navigation.step(-1),
+  };
+  // the same in the second pane, which turns itself. a graph can not stay at an address of its own.
+  const turnPane = (view: Companion) => { if (activeTabId) setCompanion(activeTabId, companion === view ? 'disasm' : view); };
+  const paneKeys: typeof codeKeys = {
+    ...codeKeys, graph: () => pinned ? navigation.seek(here, 'graph') : turnPane('graph'),
+    decompiler: () => turnPane('decompiler'), back: () => pane ? navigation.stepBeside(-1) : navigation.step(-1),
   };
   useKeyboardShortcuts({
-    navigation, open: act.open, save: () => { if (activeInstance && !savingProject) act.saveProject(); }, workspace: () => { if (activeInstance) act.workspace(); },
-    inspector: () => togglePart('inspector'), drawer: () => togglePart('drawer'), code: command => { if (activeInstance) codeKeys[command](); },
+    page: {
+      search: () => { if (useUIStore.getState().commandPaletteOpen) closePalette(); else if (activeInstance) openPalette(); },
+      open: act.open, save: () => { if (activeInstance && !savingProject) act.saveProject(); }, workspace: () => { if (activeInstance) act.workspace(); },
+      functions: () => togglePart('functions'), inspector: () => togglePart('inspector'), drawer: () => togglePart('drawer'),
+      settings: () => act.settings(), shortcuts: act.shortcuts,
+    },
+    view, step: navigation.step, find: () => !!activeInstance && !!mainRef.current && findIn(mainRef.current), code: (command, inPane) => { if (activeInstance) (inPane ? paneKeys : codeKeys)[command](); },
   });
 
   const fileName = currentFile?.name;
   const project = useMemo(() => activeInstance && fileName !== undefined ? { rizin: activeInstance, name: fileName } : null, [activeInstance, fileName]);
-  const markOffsets = useMemo(() => marks.flatMap(({ address }) => links.offsetOf(address) ?? []), [marks, links]);
+  const markOffsets = useMemo(() => marks.flatMap(({ address, name }) => { const offset = links.offsetOf(address); return offset === null ? [] : { offset, name }; }), [marks, links]);
   const edited = useEngineData(activeInstance, 'edited', analysisRevision,
     async rz => (await rz.compareRevision()).ranges.map(({ offset }) => offset), !!activeInstance?.changes.bytes).value;
   const editedOffsets = activeInstance?.changes.bytes && edited ? edited : NOWHERE;
-  const cursorOffset = currentView === 'hex' ? activeInstance?.hexCursor ?? null : links.offsetOf(currentAddress);
+  const cursorOffset = currentView === 'hex' && !beside ? activeInstance?.hexCursor ?? null : links.offsetOf(here);
   const addressOf = useCallback((offset: number) => links.addressesOf(offset)[0] ?? null, [links]);
   const online = useOnline();
   const read = activeInstance && readNotes.get(activeInstance);
@@ -1123,18 +1190,20 @@ export default function AnalysisPage() {
       cancel={() => { if (activeTabId) void handleCloseTab(activeTabId); }} />
   );
 
-  const functionList = (
-    <FunctionsView key={activeTabId} functions={functions} tab={currentFile?.tab} selected={fn ? target?.address : null}
+  const functionList = <div className="flex h-full min-h-0 flex-col">
+    <FunctionsView className="min-h-0 flex-1" key={activeTabId} functions={functions} analyzing={analyzing} tab={currentFile?.tab} selected={fn ? target?.address : null}
       onSelect={on.openFunction} onRename={handleRenameFunction} onShowInHex={on.openBytes} onReferences={on.openReferences} />
-  );
+    {activeTabId && activeInstance && <Marks id={activeTabId} marks={marks} current={markHere} temporary={activeInstance.temporary} open={marksOpen} onToggle={toggleMarks}
+      onOpen={on.openMark} onShowInHex={on.openBytes} onRename={on.renameMark} onRemove={on.removeMark} copy={on.copy} />}
+  </div>;
   const inspection = activeInstance && analysisReady && (
-    <Inspector key={activeTabId} instance={activeInstance} address={currentAddress} revision={analysisRevision} fn={inFunction?.offset ?? null} sections={sections}
-      bits={Number((infoPayload?.binaryInfo as { bits?: number } | undefined)?.bits) || 64} mark={marks.find(({ address }) => address64(address) === addressText)?.name}
+    <Inspector key={activeTabId} instance={activeInstance} address={here} revision={analysisRevision} fn={inFunction?.offset ?? null} sections={sections}
+      bits={Number((infoPayload?.binaryInfo as { bits?: number } | undefined)?.bits) || 64} mark={markHere?.name}
       open={navigation.openCode} copy={on.copy} edit={act.inspect} onComment={act.comment} onReferences={act.references} close={small ? on.closeOver : undefined} />
   );
 
   const mainView = (
-    <main ref={mainRef} aria-label={titleOf(currentView)} data-pane="" tabIndex={-1} className="relative h-full bg-sheet outline-none">
+    <main ref={mainRef} aria-label={titleOf(currentView)} data-pane="" tabIndex={-1} onFocus={() => setFront(false)} className="relative h-full bg-sheet outline-none">
       {loadError && !activeInstance && !isLoading ? (
         <OpenFailed name={currentFile?.name} problem={loadError} temporary={!!currentFile?.temporary} retry={() => setLoadAttempt(attempt => attempt + 1)}
           history={() => setHistoryOpen(true)} startAgain={() => void startAgain()} close={act.closeTab} />
@@ -1154,7 +1223,7 @@ export default function AnalysisPage() {
       {currentView === 'xrefs' && activeInstance && <XrefsView rizin={activeInstance} revision={analysisRevision} address={currentAddress} onSeek={navigation.openCode} onBeside={navigation.openBeside} />}
       {currentView === 'explorer' && activeInstance && <Suspense fallback={<Opening>Loading Explorer…</Opening>}>
         <ExplorerView projectId={activeTabId!} currentAddress={currentAddress} inspect={setMappedAddress} key={activeTabId} rizin={activeInstance} revision={analysisRevision}
-          onPhysical={navigation.openFile} onSeek={navigation.openCode} onHex={navigation.openHex} />
+          wanted={activeTab?.explore} onWantedTaken={exploreTaken} onPhysical={navigation.openFile} onSeek={navigation.openCode} onHex={navigation.openHex} />
       </Suspense>}
       {currentView === 'flags' && activeInstance && <FlagsView key={activeTabId + viewFilter} rizin={activeInstance} revision={analysisRevision} filter={viewFilter} onSeek={navigation.openCode} onBeside={navigation.openBeside} />}
       {currentView === 'callgraph' && activeInstance && <CallGraphView key={activeTabId} rizin={activeInstance} revision={analysisRevision} address={currentAddress} onSeek={navigation.openCode} />}
@@ -1176,7 +1245,7 @@ export default function AnalysisPage() {
       change: () => setCompanion(activeTabId!, 'hex', activeTab?.pinnedOffset == null ? activeInstance?.paneCursor : undefined),
     } : undefined;
   const secondPane = showCompanion && activeInstance && activeTabId && (
-    <section aria-label="Second pane" data-pane="" className="flex h-full flex-col bg-sheet" onKeyDown={event => {
+    <section ref={secondRef} aria-label="Second pane" data-pane="" data-beside={companion} tabIndex={-1} className="flex h-full flex-col bg-sheet outline-none" onFocus={() => setFront(true)} onKeyDown={event => {
       if (!pane || !event.altKey || !/^Arrow(Left|Right)$/.test(event.key) || historyKey(event.nativeEvent) !== 'go') return;
       event.preventDefault();
       event.stopPropagation();
@@ -1201,7 +1270,7 @@ export default function AnalysisPage() {
         {companion === 'hex' && (linkedOffset == null
           ? <p className="p-3 text-ink-2">The file does not hold this address. Inspect mapped bytes to read the memory there.</p>
           : <HexView key={activeTabId} rizin={activeInstance} baseAddress={0} totalSize={hexLayout.size} writeMode={writeMode} linkedOffset={linkedOffset}
-            addressesOf={links.addressesOf} onCode={navigation.openCode} discard={discardChanges} />)}
+            addressesOf={links.addressesOf} onCursor={offset => setBesideByte({ by: besideBy, offset })} onCode={navigation.openCode} discard={discardChanges} />)}
       </div>
     </section>
   );
@@ -1226,7 +1295,7 @@ export default function AnalysisPage() {
       here={fn && target ? (functionNames.get(target.address) ?? '') + distance(target.address, currentAddress) : undefined}
       functions={functions} strings={strings} imports={imports} exports={exports} sections={sections} marks={marks} recent={on.recent}
       commands={on.commands} help={help} locate={locateText} open={openPlace} revisit={navigation.move}
-      inspect={setMappedAddress} bookmark={act.bookmark} marked={marked} onString={on.openString}
+      inspect={setMappedAddress} bookmark={on.bookmark} marked={marks.some(({ address }) => address64(address) === address64(currentAddress))} onString={on.openString}
       onSelectFunction={handleFunctionSelect} onSelectView={act.view} onRunCommand={handleRunCommand} onTypeCommand={on.typeCommand}
       onSearch={on.searchStrings} main={on.main} />
   );
@@ -1234,6 +1303,11 @@ export default function AnalysisPage() {
   return (
     <div className="app-height flex flex-col overflow-hidden bg-chrome text-ink">
       <h1 className="sr-only">{currentFile?.name}</h1>
+      <input aria-label="Debug file" ref={debugInput} type="file" className="hidden" onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (file) explore({ debug: file });
+      }} />
       <input aria-label="Add binary" ref={addInputRef} type="file" className="hidden" onChange={handleAddFileSelected} />
       {small ? (
         <SmallBar menus={menus} tabs={tabs} active={activeTabId} onSelect={handleSwitchTab} onClose={on.closeTab} onAdd={handleAddBinary}
@@ -1243,7 +1317,7 @@ export default function AnalysisPage() {
         <Bar menus={menus} narrow={!functionsBeside} home={act.home} steps={page.steps} step={navigation.step} search={search}
           tabs={<FileTabs row={fileTabs} tabs={tabs} active={activeTabId} most={maxTabs} onSelect={handleSwitchTab} onClose={on.closeTab} onAdd={handleAddBinary} />} />
       )}
-      <Band tab={currentFile?.tab ?? null} bytes={activeInstance ? fileBytes : null} size={activeInstance ? imageSize : 0} sections={sections} functions={functions} strings={strings} offsetOf={links.offsetOf} addressOf={addressOf}
+      <Band tab={currentFile?.tab ?? null} instance={activeInstance} address={here} revision={analysisRevision} bytes={activeInstance ? fileBytes : null} size={activeInstance ? imageSize : 0} sections={sections} functions={functions} strings={strings} offsetOf={links.offsetOf} addressOf={addressOf}
         offset={activeInstance ? cursorOffset : null} marks={markOffsets} edited={editedOffsets} running={analyzing} theme={resolvedThemeId} onGo={on.goToByte} />
 
       {activeInstance && currentFile && !currentFile.temporary && activeInstance.currentFile === currentFile && (
@@ -1255,9 +1329,9 @@ export default function AnalysisPage() {
       <div className="relative flex min-h-0 flex-1">
         {parts.functions && !small && (
           <Dock id="functions" side="left" label="Resize function list" width={docks.functions} min={200} max={480} onWidth={width => setDock('functions', width)}
-            over={!functionsBeside} close={() => setOver(null)}>{functionList}</Dock>
+            over={!functionsBeside} close={on.closeOver}>{functionList}</Dock>
         )}
-        <div data-work="" className="flex min-w-0 flex-1 flex-col">
+        <div data-work="" className="flex min-w-0 flex-1 flex-col md:min-w-[360px]">
           {small ? (short || !parts.functions) && (
             <PlaceTabs views={views} current={currentView} onView={act.view} all={short} row={short ? row : null} shown={parts} toggle={act.toggle} />
           ) : (
@@ -1267,7 +1341,7 @@ export default function AnalysisPage() {
           <div className="relative flex min-h-0 flex-1 flex-col">
             {parts.functions && small && (
               <Dock id="functions" side="left" label="Resize function list" width={docks.functions} min={200} max={480} onWidth={width => setDock('functions', width)}
-                over full close={() => setOver(null)}>{functionList}</Dock>
+                over full close={on.closeOver}>{functionList}</Dock>
             )}
             <ViewMemory value={activeInstance && keptViews(activeInstance)}>
               <Split stacked={stacked} size={activeTab?.paneWidth ?? 42} onSize={size => { if (activeTabId) sizeCompanion(activeTabId, size); }} main={mainView} second={secondPane || null} />
@@ -1281,12 +1355,12 @@ export default function AnalysisPage() {
             </Drawer>
           )}
           {parts.inspector && small && (
-            <Drawer label="Inspector" resize="Resize inspector" height={docks.drawer} onHeight={height => setDock('drawer', height)}>{inspection}</Drawer>
+            <Drawer label="Inspector" resize="Resize inspector" height={docks.sheet} onHeight={height => setDock('sheet', height)}>{inspection}</Drawer>
           )}
         </div>
         {parts.inspector && !small && (
           <Dock id="inspector" side="right" label="Resize inspector" width={docks.inspector} min={240} max={560} onWidth={width => setDock('inspector', width)}
-            over={!inspectorBeside} close={() => setOver(null)}>{inspection}</Dock>
+            over={!inspectorBeside} close={on.closeOver}>{inspection}</Dock>
         )}
       </div>
 
@@ -1297,15 +1371,16 @@ export default function AnalysisPage() {
           onPlace={place => place === 'functions' ? setOver('functions') : view(viewIn(place, lastViews.current))} />}
         <Sheet title="Status" open={statusOpen} close={closeStatus}>
           {located && analysisReady && <StatusRow name="Address">
-            <Location key={'path:' + activeTabId} instance={activeInstance} address={currentAddress} revision={analysisRevision} links={links} sections={sections}
-              open={address => { closeStatus(); navigation.openCode(address); }} className="h-8 border-0 px-0 font-mono" />
+            <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections}
+              copy={on.copy} open={address => { closeStatus(); navigation.openCode(address); }} className="h-11 border-0 px-0 font-mono" />
           </StatusRow>}
+          {activeInstance && <Selected instance={activeInstance} row />}
           {activeInstance && <StatusRow name="Command">
             <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={command => { closeStatus(); handleRunCommand(command); }}
-              showLog={() => { closeStatus(); act.log(); }} className="h-8 w-full border-0 px-0 font-mono" />
+              showLog={() => { closeStatus(); act.log(); }} className="h-11 w-full border-0 px-0 font-mono" />
           </StatusRow>}
           <StatusRow name="Access">
-            <span className="flex-1">{writeMode ? 'editing' : 'read only'}</span>
+            <p className="flex-1">{writeMode ? 'editing' : 'read only'}</p>
             <Button variant="outline" size="sm" disabled={!activeInstance || locking} onClick={act.lock}>{writeMode ? 'Lock editing' : 'Unlock editing'}</Button>
           </StatusRow>
           {saveState(closeStatus)}
@@ -1315,7 +1390,8 @@ export default function AnalysisPage() {
         </Sheet>
       </> : (
         <StatusLine>
-          {located && analysisReady && <Location key={'path:' + activeTabId} instance={activeInstance} address={currentAddress} revision={analysisRevision} links={links} sections={sections} open={navigation.openCode} />}
+          {located && analysisReady && <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections} copy={on.copy} open={navigation.openCode} />}
+          {activeInstance && <Selected instance={activeInstance} />}
           {activeInstance && <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={handleRunCommand} showLog={act.log} />}
           {analysisState}
           {closedNotes && <StatusButton title="Show the closed notes" onClick={() => setReadNotes(new Set())}>{closedNotes}</StatusButton>}
@@ -1339,9 +1415,9 @@ export default function AnalysisPage() {
 
       {searchOpen && activeInstance && activeTabId && <Suspense fallback={null}>
         <WorkspaceSearch key={activeTabId} id={activeTabId} instance={activeInstance}
-          address={currentAddress} functionAddress={inFunction?.offset}
+          address={here} functionAddress={inFunction?.offset}
           initial={searchOpen === true ? undefined : searchOpen}
-          close={() => setSearchOpen(false)} addressesOf={links.addressesOf} seek={navigation.openCode} showBytes={navigation.openFile} />
+          close={() => setSearchOpen(false)} addressesOf={links.addressesOf} offsetOf={links.offsetOf} seek={navigation.openCode} showBytes={navigation.openFile} />
       </Suspense>}
 
       {comparison && activeInstance && activeTabId && <Suspense fallback={null}>
@@ -1358,11 +1434,11 @@ export default function AnalysisPage() {
 
       {inspector && activeInstance && <Suspense fallback={null}>
         <AnalysisInspector key={activeTabId} instance={activeInstance} open={inspector}
-          revision={analysisRevision} address={inspected.address ?? currentAddress} part={inspected.part} close={() => { setInspector(false); setInspected({}); }} />
+          revision={analysisRevision} address={inspected.address ?? here} part={inspected.part} close={() => { setInspector(false); setInspected({}); }} />
       </Suspense>}
 
       {declaring && activeInstance && <Suspense fallback={null}>
-        <TypeWorkspace key={activeTabId} rizin={activeInstance} selection="import" address={currentAddress} close={() => setDeclaring(false)}
+        <TypeWorkspace key={activeTabId} rizin={activeInstance} selection="import" address={here} close={() => setDeclaring(false)}
           onEdit={next => { if (!next) setDeclaring(false); }} />
       </Suspense>}
 
@@ -1373,6 +1449,12 @@ export default function AnalysisPage() {
 
       <Settings project={project} />
       <Shortcuts />
+      <Dialog open={problemOpen} onOpenChange={setProblemOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Report a problem</DialogTitle></DialogHeader>
+          <ProblemReport />
+        </DialogContent>
+      </Dialog>
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto">
           <DialogHeader>
@@ -1392,7 +1474,7 @@ export default function AnalysisPage() {
               onClick={() => void openAnotherWay()}>Open in another way</Button>
           </div>
           <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. Choose v1 for older RzWeb versions. A native .rzdb requires the matching binary.</p>
-          {activeTabId && <ProjectNotes key={'notes:' + activeTabId} contextId={activeTabId} />}
+          {activeTabId && <ProjectNotes key={'notes:' + activeTabId} contextId={activeTabId} temporary={currentFile?.temporary} />}
           {activeTabId && <RevisionHistory key={activeTabId} contextId={activeTabId}
             disabled={analyzing || savingProject}
             restore={activeInstance ? handleRestoreRevision : undefined} openFork={activeInstance ? undefined : openCopy} />}

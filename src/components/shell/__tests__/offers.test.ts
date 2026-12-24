@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { NamedCommand } from '../menus';
-import { findCommandsNamed, restOf, viewMatches, withoutRepeats } from '../offers';
+import type { RzFunction, RzString } from '@/types/rizin';
+import { findCommandsNamed, foundIn, restOf, viewMatches, wholeFirst, withoutRepeats, type Lists } from '../offers';
 
 const command = (menu: string, label: string): NamedCommand => ({ menu, label });
 const commands = [command('File', 'Save project'), command('File', 'Save binary'), command('Export', 'Export v1'), command('View', 'Reset layout'),
@@ -15,6 +16,7 @@ it('finds commands by their words, the start of a name first', () => {
   expect(named('theme')).toEqual(['Nord']);
   expect(named('  ')).toEqual([]);
   expect(named('sv')).toEqual([]);
+  expect(findCommandsNamed([command('File', 'Export v1'), command('File', 'Export')], 'export').map(({ label }) => label)).toEqual(['Export', 'Export v1']);
   expect(findCommandsNamed(Array.from({ length: 30 }, (_, i) => command('Theme', 'dark ' + i)), 'dark')).toHaveLength(8);
 });
 
@@ -33,6 +35,36 @@ it('leaves out flags of places that are listed already', () => {
     { title: 'Flags', rows: [{ name: 'loc.other', address: 0x1100 }, { name: 'str.hi', address: 0x2000 }] },
   ]);
   expect(withoutRepeats([{ title: 'Exports', rows: [{ name: 'a', address: 1 }, { name: 'b', address: 2 }] }], [], 1)[0].rows).toHaveLength(1);
+});
+
+const fn = (name: string, offset: number) => ({ name, offset }) as RzFunction;
+const lists: Lists = {
+  functions: [fn('sym.tm_clones_register', 0x10), fn('main', 0x20)],
+  strings: [{ string: 'tm_clones were here', vaddr: 0x30 } as RzString],
+  places: [{ title: 'Flags', rows: [{ name: 'sym.main', at: 0x20 }, { name: 'obj.a_tm_clones', at: 0x40 }, { name: 'tm_clones', at: 0x50 }], name: row => (row as { name: string }).name, at: row => (row as { at: number }).at }],
+};
+const find = (text: string) => {
+  const search = foundIn(lists, text);
+  for (;;) {
+    const step = search.next();
+    if (step.done) return step.value;
+  }
+};
+
+it('looks through every list, and strings only for more than two letters', () => {
+  const found = find('tm_clones');
+  expect(found.functions.map(({ name }) => name)).toEqual(['sym.tm_clones_register']);
+  expect(found.strings).toHaveLength(1);
+  expect(found.places).toEqual([{ title: 'Flags', rows: [{ name: 'tm_clones', address: 0x50 }, { name: 'obj.a_tm_clones', address: 0x40 }] }]);
+  expect(find('tm').strings).toEqual([]);
+  // the flag of a function that is listed already.
+  expect(find('main').places[0].rows).toEqual([]);
+});
+
+it('puts the group with the whole name first', () => {
+  const group = (title: string, whole?: boolean) => ({ title, offers: [], whole });
+  expect(wholeFirst([group('Functions'), group('Flags', true), group('Views'), group('Commands', true)]).map(({ title }) => title))
+    .toEqual(['Flags', 'Commands', 'Functions', 'Views']);
 });
 
 it('says how many results are not shown', () => {

@@ -1,5 +1,6 @@
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import type { BandView } from '@/lib/band';
+import type { Work } from '@/lib/idle';
 import type { RzFunction, RzSection } from '@/types/rizin';
 
 export interface Label { text: string; x: number; width: number }
@@ -30,25 +31,43 @@ export function sectionLabels(sections: readonly RzSection[], { from, to }: Band
   return { edges: [...new Set(edges)], labels };
 }
 
-// the function at an address and the section of a file offset, for the words beside the pointer.
-export function functionAt(sorted: readonly { start: number; end: number; name: string }[], address: Address | null) {
-  const value = address === null ? null : addressValue(address);
-  if (typeof value !== 'number') return null;
-  let [low, high] = [0, sorted.length];
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (sorted[middle].start <= value) low = middle + 1; else high = middle;
+type Start = number | bigint;
+// functions by their address, with their starts beside them.
+export interface FunctionOrder { starts: readonly Start[]; rows: readonly RzFunction[] }
+
+const startOf = (address: Address) => {
+  const value = addressValue(address);
+  return typeof value === 'string' ? BigInt(value) : value;
+};
+
+export function* functionOrder(functions: readonly RzFunction[]): Work<FunctionOrder> {
+  const [starts, rows]: [Start[], RzFunction[]] = [[], []];
+  let sorted = true;
+  for (let i = 0; i < functions.length; i++) {
+    if (i % 1024 === 1023) yield;
+    const start = startOf(functions[i].offset);
+    if (start === null) continue;
+    if (starts.length && starts[starts.length - 1] > start) sorted = false;
+    starts.push(start);
+    rows.push(functions[i]);
   }
-  const fn = sorted[low - 1];
-  return fn && value < fn.end ? fn : null;
+  if (sorted) return { starts, rows };
+  const order = starts.map((_, i) => i).sort((a, b) => starts[a] < starts[b] ? -1 : starts[a] > starts[b] ? 1 : 0);
+  return { starts: order.map(i => starts[i]), rows: order.map(i => rows[i]) };
 }
 
-export const sortedFunctions = (functions: readonly RzFunction[]) => functions
-  .flatMap(({ offset, size, name }) => {
-    const start = addressValue(offset);
-    return typeof start === 'number' ? [{ start, end: start + size, name }] : [];
-  })
-  .sort((a, b) => a.start - b.start);
+// the function at an address and the section of a file offset, for the words beside the pointer.
+export function functionAt({ starts, rows }: FunctionOrder, address: Address | null) {
+  const value = address === null ? null : startOf(address);
+  if (value === null) return null;
+  let [low, high] = [0, starts.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (starts[middle] <= value) low = middle + 1; else high = middle;
+  }
+  const fn = rows[low - 1];
+  return fn && BigInt(value) - BigInt(starts[low - 1]) < BigInt(fn.size) ? fn : null;
+}
 
 export const sectionAt = (sections: readonly RzSection[], offset: number) =>
   sections.find(({ paddr, size }) => offset >= paddr && offset < paddr + size);

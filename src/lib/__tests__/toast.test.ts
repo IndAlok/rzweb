@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { toast, useMessages } from '../toast';
+import { holdNotices, toast, useMessages } from '../toast';
 
 const state = () => useMessages.getState();
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
+  holdNotices(false);
   toast.dismiss();
   vi.useRealTimers();
 });
@@ -51,6 +52,34 @@ it('offers an undo for ten seconds', () => {
   expect(state().notices[0]).toMatchObject({ kind: 'plain', action: { label: 'Undo' } });
   vi.advanceTimersByTime(10_000);
   expect(state().notices).toEqual([]);
+});
+
+it('keeps an offer while someone is at it, and gives it its full time after that', () => {
+  const undo = { action: { label: 'Undo', onClick: () => {} } };
+  toast('Deleted a.rz', undo);
+  vi.advanceTimersByTime(9000);
+  holdNotices(true);
+  toast('Deleted b.rz', undo);
+  toast.success('Copied');
+  vi.advanceTimersByTime(60_000);
+  expect(state().notices).toHaveLength(2);
+  expect(state().message).toBeNull();
+  holdNotices(false);
+  vi.advanceTimersByTime(9999);
+  expect(state().notices).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+  expect(state().notices).toEqual([]);
+});
+
+it('says an offer once, not again when a later one is closed', () => {
+  const undo = { action: { label: 'Undo', onClick: () => {} } };
+  const first = toast('Deleted a.rz', undo);
+  expect(state().offer).toBe(first);
+  toast.error('Search failed');
+  expect(state().offer).toBe(first);
+  const second = toast('Deleted b.rz', undo);
+  toast.dismiss(second);
+  expect(state().offer).toBe(second);
 });
 
 it('joins a title and its description into one line', () => {

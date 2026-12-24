@@ -100,13 +100,16 @@ export function closeMenus(doc = document) {
   doc.body.dispatchEvent(new (doc.defaultView.PointerEvent)('pointerdown', { bubbles: true }));
 }
 
+// why an item cannot be used, or an empty text.
+const reasonOf = item => item.ownerDocument.getElementById(item.getAttribute('aria-describedby'))?.textContent ?? '';
+
 // waits until the command can be used, and runs it.
 export async function command(name, doc = document) {
   const end = performance.now() + 60000;
   for (;;) {
     const item = await menuItem(name, doc);
     if (!item.getAttribute('aria-disabled')) return item.click();
-    const reason = item.title;
+    const reason = reasonOf(item);
     closeMenus(doc);
     if (performance.now() > end) throw Error(`${name}: ${reason}`);
     await later(100);
@@ -151,9 +154,9 @@ export async function functionList(doc = document) {
 
 // why a command cannot be used now, or an empty text.
 export async function blocked(name, doc = document) {
-  const { title } = await menuItem(name, doc);
+  const reason = reasonOf(await menuItem(name, doc));
   closeMenus(doc);
-  return title;
+  return reason;
 }
 
 export const field = (doc = document) => doc.querySelector('[aria-label="Go to virtual address"]');
