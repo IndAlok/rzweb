@@ -1,8 +1,6 @@
 name: Suites
 
 on:
-  push:
-    branches: ['indalok/**']
   workflow_dispatch:
 
 concurrency:
@@ -12,51 +10,11 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  # the engine under test, a commit of IndAlok/rzwasi.
-  ENGINE: 85b1d7fb49ef2cf55192bd537730682f3b0c0c10
-  # the engine of the published site.
-  OLDER_ENGINE: 5dac77ae29eec163a7f8ce77718721d5ea9f839a
-
 jobs:
   engine:
-    name: Engine package
-    runs-on: ubuntu-latest
-    steps:
-      - name: Look for the package
-        id: cache
-        uses: actions/cache@v6
-        with:
-          path: engine
-          key: engine-${{ env.ENGINE }}
-      - name: Checkout rzwasi
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/checkout@v7
-        with:
-          repository: IndAlok/rzwasi
-          ref: ${{ env.ENGINE }}
-          path: rzwasi
-      - name: Setup Emscripten
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: mymindstorm/setup-emsdk@v16
-        with:
-          version: '3.1.50'
-          actions-cache-folder: emsdk-cache
-      - name: Build
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y python3-pip ninja-build
-          pip3 install meson==1.7.0
-          cd rzwasi
-          ./build.sh -o "$GITHUB_WORKSPACE/engine"
-      - name: Name it
-        run: echo "engine $(sha256sum engine/manifest.json | cut -d' ' -f1) from rzwasi $ENGINE" | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: engine
-          path: engine/
-          retention-days: 7
+    uses: ./.github/workflows/engine.yml
+    with:
+      commit: 85b1d7fb49ef2cf55192bd537730682f3b0c0c10
 
   page:
     name: Offline page
@@ -68,14 +26,13 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - uses: actions/download-artifact@v8
+      - uses: actions/cache/restore@v6
         with:
-          name: engine
-          path: engine
+          path: ~/kit
+          key: kit-85b1d7fb49ef2cf55192bd537730682f3b0c0c10
+          fail-on-cache-miss: true
       - run: npm ci
-      - run: npm run build:offline
-        env:
-          RZWEB_WASM_DIR: engine
+      - run: RZWEB_WASM_DIR=~/kit/engine npm run build:offline
       - uses: actions/upload-artifact@v7
         with:
           name: page
@@ -166,31 +123,22 @@ jobs:
         share: ['1/4', '2/4', '3/4', '4/4', mcp]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: IndAlok/rzwasi
-          ref: ${{ env.OLDER_ENGINE }}
-          path: older
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: '**/package-lock.json'
-      - uses: actions/download-artifact@v8
+      - uses: actions/cache/restore@v6
         with:
-          name: engine
-          path: engine
-      - name: Get the native release
-        run: |
-          curl --fail --location --retry 3 -o native.tar.xz https://github.com/rizinorg/rizin/releases/download/v0.9.1/rizin-v0.9.1-static-x86_64.tar.xz
-          echo '9102249a9f0b6319c5334a2e5cf8d9cc3f2035e1d3def027c41f6a90f647e8cf  native.tar.xz' | sha256sum -c -
-          mkdir native && tar -xf native.tar.xz -C native
-          mkdir samples && tar -xf .github/samples.tar.xz -C samples
+          path: ~/kit
+          key: kit-85b1d7fb49ef2cf55192bd537730682f3b0c0c10
+          fail-on-cache-miss: true
       - run: npm ci
       - run: npm ci && npm run build
         working-directory: mcp
       - name: Test
         run: |
-          export RZWEB_WASM_DIR=$PWD/engine RZWEB_OLDER_WASM_DIR=$PWD/older RZWEB_NATIVE=$PWD/native/bin/rizin
+          mkdir samples && tar -xf .github/samples.tar.xz -C samples
+          export RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older RZWEB_NATIVE=~/kit/native/bin/rizin
           export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers RZWEB_TEST_ELF=$PWD/samples/files/tiny
           if [ "${{ matrix.share }}" = mcp ]; then cd mcp && node --test test/*.test.mjs; else npx vitest run --shard=${{ matrix.share }}; fi 2>engine.log || { tail -40 engine.log; exit 1; }
