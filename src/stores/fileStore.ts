@@ -18,12 +18,13 @@ export interface LoadedFile {
   temporary?: boolean;
   path?: string;
   artifactHash?: string;
+  start?: import('@/lib/rizin/rizinProtocol').RizinFile['start'];
   // AnalysisPage hands this to RizinInstance.open().
   projectData?: Uint8Array;
 }
 
-export const savedFile = ({ id, name, artifactHash, target, fileSize }: RzwebContext): LoadedFile =>
-  ({ id, name, artifactHash, target, size: fileSize, tab: {}, loadedAt: Date.now() });
+export const savedFile = ({ id, name, artifactHash, target, loadBase, fileSize }: RzwebContext): LoadedFile =>
+  ({ id, name, artifactHash, target, loadBase, size: fileSize, tab: {}, loadedAt: Date.now() });
 
 export interface RecentFile {
   name: string;

@@ -60,6 +60,14 @@ it('refuses every call after the engine crashed inside one', () => {
   expect(faults).toHaveLength(1);
 });
 
+it('says how much memory the engine had when it ran out of it', () => {
+  const mod = { HEAPU8: { length: 2 ** 31 } as Uint8Array, cwrap: () => () => { throw new Error('out of memory'); } };
+  const told: string[] = [];
+  guardCalls(mod, error => told.push(error.message));
+  expect(mod.cwrap()).toThrow();
+  expect(told).toEqual(['Rizin used all of its 2.0 GiB of memory and stopped. Reopen the last saved revision and analyze or list less at once.']);
+});
+
 it('labels legacy output as unchecked and refuses to round raw bases', () => {
   const mod = {
     _rzweb_open_raw() {},
@@ -114,6 +122,8 @@ it('reads the choices of a form for opening a file', () => {
   // the base that the file has anyway, and a file without one.
   expect(read({ loadBase: '0x00400000' }, '0x400000')).toEqual({});
   expect(read({ loadBase: '0x500000' }, null)).toEqual({});
+  // the base of a saved project is known before rizin looked at the file.
+  expect(read({ loadBase: '0x500000' })).toEqual({ loadBase: '0x500000' });
   expect(() => read({ loadBase: 'main' }, '0x0')).toThrow('Use a decimal or hexadecimal unsigned 64-bit address.');
 
   expect(read({ loader: 2, base: '0x10000', loadBase: '0x500000' }, '0x0'))

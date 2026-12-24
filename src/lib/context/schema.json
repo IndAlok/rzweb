@@ -9,9 +9,9 @@
       "type": "object",
       "required": ["format", "originalHash", "workingHash", "databaseHash", "workingBytes", "databaseBytes"],
       "properties": {
-        "format": { "const": 2 },
+        "format": { "enum": [2, 3] },
         "originalHash": { "$ref": "#/$defs/hash" },
-        "workingHash": { "$ref": "#/$defs/hash" },
+        "workingHash": { "type": "string", "pattern": "^(changed-blocks:)?[0-9a-f]{64}$" },
         "databaseHash": { "$ref": "#/$defs/hash" },
         "workingBytes": { "type": "integer" },
         "databaseBytes": { "type": "integer" },
@@ -45,7 +45,8 @@
             "properties": {
               "offset": { "type": "integer" },
               "address": { "type": ["integer", "string"] },
-              "size": { "type": "integer" }
+              "size": { "type": "integer" },
+              "overlay": { "const": true }
             }
           }
         }

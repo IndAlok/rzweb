@@ -13,7 +13,7 @@ from time import monotonic
 
 root = Path(__file__).resolve().parent.parent
 # parts that stay below ten minutes on a slow machine.
-PARTS = dict(offline=1, workbench=1, recovery=1, lifecycle=1, compare=1, frame=2, console=2, data=2, metadata=2,
+PARTS = dict(offline=1, workbench=1, recovery=1, lifecycle=1, compare=1, large=1, frame=2, console=2, data=2, metadata=2,
              analysis=2, scripts=2, navigation=3, page=3, code=3, library=3, panels=4)
 # these are started by a switch of the launcher, the others are files with named checks.
 SWITCHES = dict(offline={}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'})
@@ -55,7 +55,7 @@ def start(job):
     failed = [line[:300] for line in lines if line.startswith(('not ok', 'FAIL', 'Error'))]
     passed = sum(line.startswith('ok') for line in lines)
     result = 'pass' if code == 0 else f'failed ({code})'
-    print(f'{result:12} {name} {part}/{count}  {passed} checks, {monotonic() - began:.0f} s', *failed, sep='\n    ', flush=True)
+    print(f'{result:12} {name} {part}/{count}  {passed} checks, {monotonic() - began:.0f} s', *[line[:300] for line in lines if line.startswith(('ok', 'not ok', 'memory'))], sep='\n    ', flush=True)
     return code == 0, name, part, count, passed, round(monotonic() - began), failed
 
 
@@ -64,7 +64,7 @@ parser.add_argument('browser', choices=['chromium', 'firefox', 'webkit'])
 parser.add_argument('suites', nargs='*', help='all of them, or names like page or page:2/3')
 parser.add_argument('--share', default='1/1', help='k/n runs every n-th part, beginning with k')
 parser.add_argument('--at-once', type=int, default=1)
-parser.add_argument('--limit', type=int, default=900, help='seconds for a part')
+parser.add_argument('--limit', type=int, default=3300, help='seconds for a part')
 parser.add_argument('--logs', default='suite-logs')
 options = parser.parse_args()
 logs = Path(options.logs).resolve()

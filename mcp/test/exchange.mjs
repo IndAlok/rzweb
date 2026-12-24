@@ -12,6 +12,7 @@ import { createRzwebMcpServer } from '../dist/server.js';
 import { readProject } from '../dist/projectBundle.js';
 import { FileBytes } from '../dist/fileBytes.js';
 import { decodeExtras } from '../dist/projectExtras.js';
+import { readRecord } from '../dist/analysisRecord.js';
 import { parseNativeJson } from '../dist/nativeJson.js';
 import { linkImports } from '../dist/records.js';
 
@@ -47,6 +48,7 @@ async function checkedProject(path) {
   return project;
 }
 
+const companions = async project => ({ files: readRecord(project.rzdb).files, debug: (await decodeExtras(project, FileBytes.of(project.binary))).debug });
 const manifest = JSON.parse(await readFile(join(process.env.RZWEB_WASM_DIR, 'manifest.json')));
 const runtimeKey = ['rizin.js', 'rizin.wasm'].map(name => manifest.assets[name].sha256).join(':');
 async function verify(project, expected) {
@@ -93,6 +95,12 @@ try {
   assert.deepEqual((await request('analysis_start', context)).phases, [], 'the analysis of the page is complete');
   const note = 'note π @ file; 🚲';
   const address = await verify(before, note);
+  // the debug file stayed in the browser, its records came along.
+  const { files, debug } = await companions(before);
+  assert.deepEqual(files.map(file => file.role).sort(), ['debug', 'source']);
+  const lines = await request('debug_companion_records', context);
+  assert.equal(lines.total, debug.reports.ixj.length);
+  assert.match(lines.items[0].file, /\/fixture\.c$/);
   const text = 'MCP · ' + note;
   const receipt = await request('set_comment', { ...context, address, text });
   assert.equal(receipt.previous, note);
@@ -108,6 +116,7 @@ try {
   assert.equal(after.name, name);
   assert.equal(after.metadata.achievedDepth, before.metadata.achievedDepth);
   assert.equal((await decodeExtras(after, FileBytes.of(after.binary))).notes, 'MCP · ' + notes);
+  assert.deepEqual(await companions(after), { files, debug });
   assert.equal(await verify(after, text), address);
 } finally {
   await client.close();

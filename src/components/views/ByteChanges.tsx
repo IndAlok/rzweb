@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { DIFF_PAGE, type ImageDiff } from '@/lib/rizin/changes';
 import { listContexts, listRevisionMeta, type RizinInstance } from '@/lib/rizin';
 import { reasonOf } from '@/lib/rizin/library';
+import { Reading } from '@/components/file/Reading';
 import { useTabStore } from '@/stores';
 import { downloadBytes } from '@/lib/utils/download';
 import { jsonFile } from '../../../mcp/src/exportManifest';
@@ -129,6 +130,7 @@ export function ByteChanges({ rizin, seek, revision, editable, onReset, discard 
         <span role="status">
           {error || (diff ? `${diff.changed} changed bytes in ${diff.count} ranges` : 'Comparing…')}
         </span>
+        {((!diff && !error) || exporting) && <Reading instance={rizin} />}
         {diff && (
           <>
             <button className="text-primary disabled:opacity-40" disabled={exporting} onClick={() => void save(false)}>

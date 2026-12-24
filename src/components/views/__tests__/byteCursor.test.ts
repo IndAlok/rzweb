@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { stepCursor } from '../byteCursor';
+import { bytesAround, stepCursor } from '../byteCursor';
 
 // 3 rows of 16 bytes and a last row of 5.
 const step = (key: string, at: number, file = false) => stepCursor(key, at, { size: 53, columns: 16, page: 2 }, file);
@@ -31,4 +31,16 @@ it('reaches both ends of the file with ctrl and leaves other keys alone', () => 
   expect(step('ArrowDown', 3, true)).toBeNull();
   expect(step('Tab', 3)).toBeNull();
   expect(step('a', 3)).toBeNull();
+});
+
+it('loads the rows in view, also a last one that is not full', () => {
+  for (const size of [1, 100, 8192, 8197, 105906253]) for (const columns of [8, 16, 32]) {
+    const rows = Math.ceil(size / columns);
+    for (const row of [0, 1, rows >> 1, rows - 40, rows - 1].filter(row => row >= 0 && row < rows)) {
+      const [from, to] = [row * columns, Math.min((row + 60) * columns, size)];
+      const { start, length } = bytesAround(from, to, size, columns);
+      expect([start % columns, start >= 0 && start <= from, start + length >= to && start + length <= size], [size, columns, row].join()).toEqual([0, true, true]);
+      expect(length).toBeLessThanOrEqual(65536 + columns);
+    }
+  }
 });
