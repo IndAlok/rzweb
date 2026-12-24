@@ -22,13 +22,15 @@ export function RawRegions({
     const size = parseLocation(last.size) ?? 0;
     const offset = parseLocation(last.offset) ?? 0;
     const address = address64((next.length === 1 ? base : last.address).trim());
-    const half = Math.floor(size / 2);
-    if (half) next[next.length - 1] = { ...last, size: hex(half) };
-    const consumed = half || size;
+    // the bytes behind the last region come first. without any, it is cut in half.
+    const rest = Math.max(length - offset - size, 0);
+    const kept = rest ? size : Math.floor(size / 2) || size;
+    if (kept !== size) next[next.length - 1] = { ...last, size: hex(kept) };
     next.push({
-      offset: hex(offset + consumed),
-      address: address ? address64((BigInt(address) + BigInt(consumed)).toString()) ?? '' : '',
-      size: hex(half ? size - half : 1),
+      offset: hex(offset + kept),
+      address: address ? address64((BigInt(address) + BigInt(kept)).toString()) ?? '' : '',
+      size: hex(rest || size - kept || 1),
+      overlay: last.overlay,
     });
     onChange(next);
   }
@@ -37,14 +39,15 @@ export function RawRegions({
       <p>
         Raw mode skips format detection.{' '}
         {rows.length
-          ? 'Use decimal or 0x values. Leave gaps for unmapped bytes. File ranges must be in order.'
+          ? 'Use decimal or 0x values. Leave gaps for unmapped bytes. File ranges must be in order. An overlay can lie over other regions and use any part of the file. The last one in this list is on top.'
           : 'The whole file starts at the selected address.'}
       </p>
       {rows.length > 0 && (
-        <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-1 items-center">
+        <div className="grid grid-cols-[1fr_1fr_1fr_auto_auto] gap-1 items-center">
           <span>File offset</span>
           <span>Virtual address</span>
           <span>Length</span>
+          <span>Overlay</span>
           <span />
           {rows.map((row, index) => (
             <div className="contents" key={index}>
@@ -60,6 +63,15 @@ export function RawRegions({
                   }
                 />
               ))}
+              <input
+                type="checkbox"
+                aria-label={`Region ${index + 1} is an overlay`}
+                checked={Boolean(row.overlay)}
+                disabled={!index}
+                onChange={(e) =>
+                  onChange(rows.map((r, i) => (index === i ? { ...r, overlay: e.target.checked } : r)))
+                }
+              />
               {index ? (
                 <button
                   type="button"

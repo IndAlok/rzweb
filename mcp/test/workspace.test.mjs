@@ -620,7 +620,7 @@ test('reads a matching local ELF companion and rejects the wrong build', {
   });
   assert.equal(result.identity.source, 'GNU debug link');
   assert.equal(result.identity.expectedName, 'shapes.debug');
-  assert.equal(result.items[0].file, 'shapes.c');
+  assert.equal(result.items[0].file, '/fixture/shapes.c');
   assert.equal(result.items.length, 3);
   assert.ok(result.total > 3);
   const mismatched = await call('debug_companion_records', {

@@ -1,5 +1,6 @@
 export {
-  tables, tableSources, describe, linkImports, membersOf, offsetsIn, parseRecords, readTable, recordContent, selectRecords, sortedBy, versionSummary, type Table, type RecordSort,
+  commandOf, tables, tableSources, describe, linkImports, membersOf, offsetsIn, parseRecords, readTable, recordContent, selectRecords, sortedBy, versionSummary,
+  type Table, type RecordSort,
 } from '../../../mcp/src/records';
 
 export function sourceWindow(text: string[], line: number, radius = 4) {

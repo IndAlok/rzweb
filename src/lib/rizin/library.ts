@@ -1,13 +1,15 @@
 import type { RzwebContext } from '../context/types';
-import { checkWorkspace, encodeExtras } from '../../../mcp/src/projectExtras';
+import { readRecord } from '../../../mcp/src/analysisRecord';
+import { checkWorkspace, decodeExtras, encodeExtras } from '../../../mcp/src/projectExtras';
 import { address64 } from '../../../mcp/src/location';
 import { projectName } from '../../../mcp/src/names';
 import { FileBytes } from '../../../mcp/src/fileBytes';
 import { targetLabel, validateTarget } from '../../../mcp/src/target';
 import { computeFileHash } from './analysisCache';
-import { createContext, getArtifact, getRevision, listContextsForHash, listRevisionMeta, openOriginal, readWorkspace } from './contextStore';
+import { createContext, getArtifact, getRevision, hasArtifact, listContextsForHash, listRevisionMeta, openOriginal, putArtifact, readWorkspace } from './contextStore';
 import { checkOrigin, encodeProjectBundle, isDepth, writeProject, type ProjectBundle } from './projectBundle';
 import { importProjectContext, openProject } from './projectImport';
+import { collectBytes } from './sessionFiles';
 
 export function filterProjects(contexts: RzwebContext[], query: string, archived: boolean) {
   const terms = query.trim().toLowerCase().split(/\s+/);
@@ -75,12 +77,14 @@ async function packProject(ctx: RzwebContext, legacy: boolean) {
   const image = rev?.image ?? original;
   if (!image) throw new Error('The original file is missing.');
   const binary = image.whole();
+  if (!rev && (ctx.files || ctx.work)) throw new Error('Its files and notes are only listed so far. Open it once, then export it.');
   if (!rev) return { file: binary, extension: '.bin', workspace };
   if (legacy) {
     if (ctx.target || ctx.loadBase) throw new Error('The older format cannot store the address mapping of this project.');
     return { file: encodeProjectBundle(ctx.name, binary, rev.rzdb), extension: '.rzwebprj', workspace };
   }
-  const extras = encodeExtras({ ...workspace, original, edits: rev.editHistory }, image);
+  const attached = await collectBytes(readRecord(rev.rzdb).files, async hash => (await getArtifact(hash))?.data);
+  const extras = encodeExtras({ ...workspace, original, edits: rev.editHistory, attached }, image);
   const file = await writeProject(ctx.name, binary, rev.rzdb, {
     runtime: 'saved revision', runtimeKey: rev.identity?.runtimeKey, originalHash: ctx.artifactHash, editedFrom: ctx.editedFrom,
     origin: ctx.origin, target: ctx.target, analysisKey: rev.analysisKey, achievedDepth: rev.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth,
@@ -90,7 +94,8 @@ async function packProject(ctx: RzwebContext, legacy: boolean) {
 
 async function savedBytes(ctx: RzwebContext) {
   const head = (await listRevisionMeta(ctx.id)).find((row) => row.id === ctx.currentRevisionId);
-  return ctx.fileSize + (head?.payloadBytes ?? 0);
+  const attached = new Map(head?.files?.map(({ hash, size }) => [hash, size]));
+  return ctx.fileSize + (head?.payloadBytes ?? 0) + [...attached.values()].reduce((sum, size) => sum + size, 0);
 }
 
 // projects.json lists every project, also the ones that could not be packed.
@@ -151,11 +156,22 @@ export async function savedCopy({ name, binary, rzdb, metadata }: ProjectBundle)
   return undefined;
 }
 
+// a project file can hold bytes that its saved copy only lists.
+export async function keepAttached(bundle: ProjectBundle) {
+  const paths = new Map(readRecord(bundle.rzdb).files.map(({ sha256, path }) => [sha256, path]));
+  for (const { hash, data } of (await decodeExtras(bundle, FileBytes.of(bundle.binary))).attached ?? []) {
+    if (!await hasArtifact(hash)) await putArtifact(paths.get(hash)!, data);
+  }
+}
+
 async function addProject(row: any, file: Uint8Array, analysisDepth: number, signal?: AbortSignal) {
   const place = { pinned: row.pinned === true, archived: row.archived === true, seek: typeof row.seek === 'string' ? row.seek : undefined };
   const bundle = await openProject(file);
   if (bundle) {
-    if (await savedCopy(bundle)) return false;
+    if (await savedCopy(bundle)) {
+      await keepAttached(bundle);
+      return false;
+    }
     await importProjectContext(bundle, analysisDepth, signal, place);
     return true;
   }

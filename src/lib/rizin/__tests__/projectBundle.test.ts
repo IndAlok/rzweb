@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { writeRecord } from '../../../../mcp/src/analysisRecord';
 import { decodeExtras, encodeExtras, type ProjectExtras } from '../../../../mcp/src/projectExtras';
 import { computeFileHash } from '../analysisCache';
 import { EditHistory } from '../../../../mcp/src/editHistory';
@@ -157,4 +158,27 @@ it('refuses workspace data that is cut off, inconsistent or of the wrong type', 
     { debug: { fileName: 'x', reports: {}, identity: {} } }, { log: [{ at: 'now', text: 'x' }] }, { log: [{ at: 1 }] },
   ];
   for (const extras of wrong) await expect(unpack(await pack(image, extras as Extras))).rejects.toThrow();
+});
+
+it('carries the bytes of attached files on request and checks each one', async () => {
+  const program = Uint8Array.of(1, 2, 3);
+  const image = FileBytes.of(program);
+  const [one, two] = await Promise.all([[5, 6], [7]].map(async bytes => {
+    const data = Uint8Array.from(bytes);
+    return { hash: await computeFileHash(data), data };
+  }));
+  const files = [one, two].map(({ hash, data }, i) => ({ path: 'f' + i, role: 'other' as const, sha256: hash, size: data.length, addedAt: 1 }));
+  const rzdb = writeRecord(new TextEncoder().encode('; rizin\n/core\n'), { removed: [], runs: {}, files });
+  const packed = async (attached: { hash: string; data: Uint8Array }[], database = rzdb) => {
+    const metadata = { runtime: 'test', achievedDepth: 0, originalHash: await computeFileHash(program) };
+    return decodeExtras((await readProject(await writeProject('a.bin', program, database, metadata, encodeExtras({ attached }, image))))!, image);
+  };
+  expect((await packed([one, two])).attached).toEqual([one, two]);
+  expect((await packed([two])).attached).toEqual([two]);
+  expect(await packed([])).toEqual({});
+  await expect(packed([{ hash: one.hash, data: two.data }])).rejects.toThrow('An attached file in the project does not match its hash.');
+  await expect(packed([one], new TextEncoder().encode('; rizin\n'))).rejects.toThrow('invalid workspace');
+  await expect(packed([one, one])).rejects.toThrow('invalid workspace');
+  const large = { hash: one.hash, data: new Uint8Array(60 * 1024 * 1024) };
+  expect(() => encodeExtras({ attached: [large, large] }, image)).toThrow('The attached files have 120 MiB together. A project file can hold 100 MiB of them.');
 });

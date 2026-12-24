@@ -45,7 +45,8 @@
             "properties": {
               "offset": { "type": "integer" },
               "address": { "type": ["integer", "string"] },
-              "size": { "type": "integer" }
+              "size": { "type": "integer" },
+              "overlay": { "const": true }
             }
           }
         }
