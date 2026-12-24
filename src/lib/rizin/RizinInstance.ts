@@ -1,12 +1,32 @@
+import { EngineLog } from './engineLog';
+import { checkFileSize } from '../../../mcp/src/fileBytes';
+import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
+import type { MappedSearch } from '../../../mcp/src/mappedSearch';
+import type { TypeCategory, TypeEdit } from '../../../mcp/src/typeWorkspace';
+import type { TypedAddressEdit } from '../../../mcp/src/typedAddress';
+import type { FunctionEdit, InstructionEdit } from '../../../mcp/src/analysisInspection';
+import type { AnalysisPlan } from '../../../mcp/src/passes';
+import { requireAddress, type Address } from './analysisModel';
+import type { FlagEdit } from '../../../mcp/src/flags';
+import type { AnnotationEdit } from '../../../mcp/src/annotation';
+import type { StringScan } from '../../../mcp/src/stringScan';
+import type { DecompilerChoice } from '../../../mcp/src/decompiler';
+import { requireComplete } from '../../../mcp/src/command';
 // sends typed RPC requests and caches the latest snapshot so synchronous getters never block on a round trip.
 
+import { noteFailure } from '../failures';
+import { reads } from './closing';
+import type { SearchOptions } from './fileSearch';
+import type { ApiName, ScriptLanguage } from './scriptApi';
 import type {
   AnalysisData,
   FunctionDetailCacheEntry,
+  ReportName,
   RizinAutocompleteResult,
   RizinCommandHelpEntry,
   RizinFile,
   RizinInstanceConfig,
+  RizinControl,
   RizinMethod,
   RizinNotice,
   RizinOutbound,
@@ -14,12 +34,15 @@ import type {
   RizinResult,
   RizinResultMap,
   RizinStateSnapshot,
+  SaveIssue,
   RizinWorkerEvent,
+  TargetQuestion,
   CallGraphMode,
   CallGraphResult,
+  XrefScope,
   XrefsResult,
 } from './rizinProtocol';
-import type { AnalysisJob, DecompilerEngine, FunctionBriefing, FunctionSummary, Paginated } from '../context/types';
+import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated } from '../context/types';
 
 export type {
   AnalysisData,
@@ -32,43 +55,136 @@ export type {
   CallGraphMode,
   CallGraphResult,
   XrefEntry,
+  XrefScope,
   XrefsResult,
 } from './rizinProtocol';
 
 interface PendingRequest {
+  method: RizinMethod;
   resolve: (value: RizinResult) => void;
   reject: (error: Error) => void;
+  // how often PATIENCE has passed since it was asked to end. timers count, because the clock of a page can be rounded.
+  waited?: number;
 }
+
+// its sender can stop the request with the id.
+export type Answer<T> = Promise<T> & { id: number };
+
+const STOP_SLOTS = 1024;
+// a request that goes on longer than this after a stop ends only with its engine.
+export const PATIENCE = 3000;
+// an edit, a restore or a save is never left half done.
+const stoppable = new Set<RizinMethod>([...reads, 'startAnalysis', 'executeCommand', 'runScript']);
 
 export class RizinInstance {
   private readonly worker: Worker;
   private readonly listener: (event: MessageEvent<RizinOutbound>) => void;
   private readonly pending = new Map<number, PendingRequest>();
+  // shared memory needs a cross-origin isolated page. some webkit builds have none even there.
+  private readonly stopFlag = globalThis.crossOriginIsolated && globalThis.SharedArrayBuffer
+    ? new Int32Array(new SharedArrayBuffer(4 * STOP_SLOTS)) : null;
+  readonly log = new EngineLog();
+  private answeredAt = 0;
   private nextId = 0;
   private disposed = false;
+  private closing?: Promise<void>;
 
   private file: RizinFile | null = null;
   private analysisData: AnalysisData | null = null;
   private commandCatalog: Record<string, RizinCommandHelpEntry> = {};
   private currentAddress = '0x00000000';
+  // where the page went. the engine follows once it is free.
+  private going: { id: number; address: string } | null = null;
   private _cacheHit = false;
+  analysisState: RizinStateSnapshot['analysisState'] = 'new';
+  analyzed: RizinStateSnapshot['analyzed'] = { depth: 0, wanted: 0, runs: {} };
   private notices: RizinNotice[] = [];
   private lastStderr = '';
   private _writeMode = false;
+  private readonly life = new AbortController();
+  // what works for this engine stops with it.
+  readonly ended = this.life.signal;
+  hexCursor = 0;
+  // of a hex view in the second pane.
+  paneCursor = 0;
+  edits = { undo: false, redo: false };
+  canUndoScript = false;
   private _isDirty = false;
+  private _changes = { bytes: false, analysis: false, download: false };
+  saveIssue: SaveIssue | null = null;
+  pendingSave = false;
+  head: string | null = null;
+  // of the file that was opened. empty for a large private one.
+  fileHash = '';
+  failure: Error | null = null;
+  temporary = false;
   private _job: AnalysisJob | null = null;
+  private cancelled = '';
   private _hasApplyProject = false;
+  hasHeaderImport = false;
 
   private noticeCallbacks: Array<(notice: RizinNotice) => void> = [];
   private analysisCallbacks: Array<() => void> = [];
   private stateCallbacks: Array<() => void> = [];
   private jobCallbacks: Array<(job: AnalysisJob) => void> = [];
+  private seekCallbacks: Array<(address: string) => void> = [];
 
   constructor(worker: Worker) {
     this.worker = worker;
     this.listener = event => this.handleMessage(event.data);
     this.worker.addEventListener('message', this.listener);
+    this.worker.addEventListener('error', this.fail);
+    this.worker.addEventListener('messageerror', this.fail);
+    if (this.stopFlag) this.control({ control: 'stopFlag', flag: this.stopFlag });
   }
+
+  private control(message: RizinControl) {
+    this.worker.postMessage(message);
+  }
+
+  // requests run in the order they were sent, only a cancel is answered out of turn.
+  private get running(): number | undefined {
+    return [...this.pending].find(([, request]) => request.method !== 'cancelAnalysis')?.[0];
+  }
+
+  // what the engine works on while this request waits.
+  ahead(id: number): RizinMethod | null {
+    const { running } = this;
+    return running === undefined || running === id ? null : this.pending.get(running)!.method;
+  }
+
+  // what a stop of this request does next: ask it to end, wait after that, or end its engine.
+  stopStep(id = this.running): 'ask' | 'wait' | 'restart' {
+    const request = id === undefined ? undefined : this.pending.get(id);
+    if (!this.stopFlag || !request || !stoppable.has(request.method)) return 'restart';
+    if (request.waited === undefined) return 'ask';
+    // the command has ended and the engine reads its lists again. a script can go on after that.
+    const ended = request.method !== 'runScript' && Atomics.load(this.stopFlag, id! % STOP_SLOTS) === -id!;
+    return request.waited < (ended ? 10 : 1) ? 'wait' : 'restart';
+  }
+
+  // a running request ends where its command looks for a stop, which may be never. one that still waits never starts.
+  stop(id = this.running): boolean {
+    const request = id === undefined ? undefined : this.pending.get(id);
+    if (!this.stopFlag || id === undefined || !request || !stoppable.has(request.method)) return false;
+    if (request.waited !== undefined) return true;
+    const begun = Atomics.exchange(this.stopFlag, id % STOP_SLOTS, id) === -id;
+    if (begun || id === this.running) {
+      request.waited = 0;
+      this.control({ control: 'stop', id });
+      for (const times of [1, 10]) setTimeout(() => {
+        request.waited = times;
+        this.changed();
+      }, times * PATIENCE);
+    } else {
+      this.pending.delete(id);
+      request.reject(new DOMException('Stopped before it started.', 'AbortError'));
+    }
+    this.changed();
+    return true;
+  }
+
+  private changed = () => this.stateCallbacks.forEach(cb => cb());
 
   get analysis(): AnalysisData | null {
     return this.analysisData;
@@ -76,6 +192,11 @@ export class RizinInstance {
 
   get currentFile(): RizinFile | null {
     return this.file;
+  }
+
+  // it answers no more requests.
+  get closed(): boolean {
+    return this.disposed || !!this.closing;
   }
 
   get cacheHit(): boolean {
@@ -90,12 +211,31 @@ export class RizinInstance {
     return this._isDirty;
   }
 
+  get changes() {
+    return this._changes;
+  }
+
   get job(): AnalysisJob | null {
     return this._job;
   }
 
+  // the user cancelled the analysis and it has not ended yet.
+  get cancelling(): boolean {
+    return this._job?.status === 'analyzing' && this._job.id === this.cancelled;
+  }
+
   get hasApplyProject(): boolean {
     return this._hasApplyProject;
+  }
+
+  // requests without an answer, oldest first.
+  get waiting(): RizinMethod[] {
+    return [...this.pending.values()].map(entry => entry.method);
+  }
+
+  // when the worker turned to the oldest one.
+  get busySince(): number | null {
+    return this.pending.size ? this.answeredAt : null;
   }
 
   get allNotices(): RizinNotice[] {
@@ -103,6 +243,8 @@ export class RizinInstance {
   }
 
   async open(file: RizinFile, config?: RizinInstanceConfig, restoreProjectData?: Uint8Array): Promise<void> {
+    if (file.data) checkFileSize(file.data instanceof Uint8Array ? file.data.length : file.data.size);
+    this.temporary = !config?.contextId && config?.enableCache === false;
     this.file = file;
     this.notices = [];
     this.lastStderr = '';
@@ -111,13 +253,125 @@ export class RizinInstance {
     this.commandCatalog = result.commandCatalog;
   }
 
-  async executeCommand(command: string): Promise<string> {
-    const result = await this.send<'executeCommand'>({ id: ++this.nextId, method: 'executeCommand', command });
-    return result.output;
+  describeTarget(question: TargetQuestion) {
+    return this.send<'describeTarget'>({ id: ++this.nextId, method: 'describeTarget', question });
   }
 
-  async getFunctionDetails(address: number): Promise<FunctionDetailCacheEntry> {
-    const result = await this.send<'getFunctionDetails'>({ id: ++this.nextId, method: 'getFunctionDetails', address });
+  async listProcessors() {
+    return (await this.send<'listProcessors'>({ id: ++this.nextId, method: 'listProcessors' })).processors;
+  }
+
+  describeProcessor(arch: string) {
+    return this.send<'describeProcessor'>({ id: ++this.nextId, method: 'describeProcessor', arch });
+  }
+
+  flags(space: string, change?: FlagEdit) {
+    return this.send<'flags'>({ id: ++this.nextId, method: 'flags', space, change });
+  }
+
+  settings() {
+    return this.send<'settings'>({ id: ++this.nextId, method: 'settings' });
+  }
+
+  editSetting(name: string, value: string) {
+    return this.send<'editSetting'>({ id: ++this.nextId, method: 'editSetting', name, value });
+  }
+
+  editAnnotation(edit: AnnotationEdit) {
+    return this.send<'editAnnotation'>({ id: ++this.nextId, method: 'editAnnotation', edit });
+  }
+
+  async executeCommand(command: string): Promise<string> {
+    return requireComplete(await this.executeCommandDetailed(command));
+  }
+
+  executeCommandDetailed(command: string) {
+    return this.send<'executeCommand'>({ id: ++this.nextId, method: 'executeCommand', command });
+  }
+
+  // the page went to another address, where the next command runs.
+  async seek(to: Address): Promise<void> {
+    const address = requireAddress(to);
+    if (address === this.getCurrentAddress()) return;
+    const id = ++this.nextId;
+    this.going = { id, address };
+    this.stateCallbacks.forEach(cb => cb());
+    try {
+      await this.send<'seek'>({ id, method: 'seek', address });
+    } finally {
+      if (this.going?.id === id) {
+        this.going = null;
+        this.stateCallbacks.forEach(cb => cb());
+      }
+    }
+  }
+
+  reloadReport(name: ReportName, scan?: StringScan) {
+    return this.send<'reloadReport'>({ id: ++this.nextId, method: 'reloadReport', name, scan });
+  }
+
+  searchRecords(search: RecordSearch, signal?: AbortSignal) {
+    return this.cancellable(signal, id => this.send<'searchRecords'>({ id, method: 'searchRecords', search }));
+  }
+
+  searchMapped(search: MappedSearch, signal?: AbortSignal) {
+    return this.cancellable(signal, id => this.send<'searchMapped'>({ id, method: 'searchMapped', search }));
+  }
+
+  analysisSnapshot(functions?: Address[]) {
+    return this.send<'analysisSnapshot'>({ id: ++this.nextId, method: 'analysisSnapshot', functions });
+  }
+
+  exportedProject() {
+    return this.send<'exportedProject'>({ id: ++this.nextId, method: 'exportedProject' });
+  }
+
+  async findings(bookmarks: { address: Address; name: string }[]) {
+    return (await this.send<'findings'>({ id: ++this.nextId, method: 'findings', bookmarks })).rows;
+  }
+
+  async describeInstruction(address: Address) {
+    return (await this.send<'describeInstruction'>({ id: ++this.nextId, method: 'describeInstruction', address })).info;
+  }
+
+  async describeFunction(address: Address) {
+    return (await this.send<'describeFunction'>({ id: ++this.nextId, method: 'describeFunction', address })).info;
+  }
+
+  async describeAddress(address: Address) {
+    return (await this.send<'describeAddress'>({ id: ++this.nextId, method: 'describeAddress', address })).info;
+  }
+
+  async readComment(address: Address) {
+    return (await this.send<'readComment'>({ id: ++this.nextId, method: 'readComment', address })).text;
+  }
+
+  async describeDecodeOverrides(address: Address) {
+    return (await this.send<'describeDecodeOverrides'>({ id: ++this.nextId, method: 'describeDecodeOverrides', address })).info;
+  }
+
+  async editInstruction(address: Address, edit: InstructionEdit) {
+    return (await this.send<'editInstruction'>({ id: ++this.nextId, method: 'editInstruction', address, edit })).result;
+  }
+
+  async editFunction(address: Address, edit: FunctionEdit) {
+    return (await this.send<'editFunction'>({ id: ++this.nextId, method: 'editFunction', address, edit })).result;
+  }
+
+  async inspectType(category: TypeCategory, name: string, address?: Address) {
+    return (await this.send<'inspectType'>({ id: ++this.nextId, method: 'inspectType', category, name, address })).info;
+  }
+
+  async editType(edit: TypeEdit) {
+    return (await this.send<'editType'>({ id: ++this.nextId, method: 'editType', edit })).result;
+  }
+
+  async editTypedAddress(address: Address, edit: TypedAddressEdit) {
+    return (await this.send<'editTypedAddress'>({ id: ++this.nextId, method: 'editTypedAddress', address, edit })).result;
+  }
+
+  async getFunctionDetails(address: Address, linear = false, graph = false): Promise<FunctionDetailCacheEntry> {
+    const result = await this.send<'getFunctionDetails'>({ id: ++this.nextId, method: 'getFunctionDetails', address, linear, graph });
     return result.detail;
   }
 
@@ -132,33 +386,32 @@ export class RizinInstance {
     return result.result;
   }
 
-  async readMemory(address: number, size: number): Promise<Uint8Array> {
+  async readMemory(address: Address, size: number): Promise<Uint8Array> {
     const result = await this.send<'readMemory'>({ id: ++this.nextId, method: 'readMemory', address, size });
     return result.bytes;
   }
 
-  async getXrefs(address: number): Promise<XrefsResult> {
-    const result = await this.send<'getXrefs'>({ id: ++this.nextId, method: 'getXrefs', address });
+  async getXrefs(address: Address, scope: XrefScope = 'auto'): Promise<XrefsResult> {
+    const result = await this.send<'getXrefs'>({ id: ++this.nextId, method: 'getXrefs', address, scope });
     return result.xrefs;
   }
 
-  async getCallGraph(address: number, mode: CallGraphMode = 'neighborhood'): Promise<CallGraphResult> {
-    const result = await this.send<'getCallGraph'>({ id: ++this.nextId, method: 'getCallGraph', address, mode });
+  async getCallGraph(address: Address, mode: CallGraphMode = 'neighborhood', expanded: Address[] = []): Promise<CallGraphResult> {
+    const result = await this.send<'getCallGraph'>({ id: ++this.nextId, method: 'getCallGraph', address, mode, expanded });
     return result.graph;
   }
 
-  async getDecompilation(address: number): Promise<{ code: string; pseudo: boolean; engine: DecompilerEngine }> {
-    const result = await this.send<'getDecompilation'>({ id: ++this.nextId, method: 'getDecompilation', address });
-    return { code: result.code, pseudo: result.pseudo, engine: result.engine };
+  getDecompilation(address: Address, engine?: DecompilerChoice) {
+    return this.send<'getDecompilation'>({ id: ++this.nextId, method: 'getDecompilation', address, engine });
   }
 
-  async exportProject(): Promise<Uint8Array> {
-    const result = await this.send<'exportProject'>({ id: ++this.nextId, method: 'exportProject' });
+  async exportProject(format: import('./projectBundle').ProjectFormat = 'bundle'): Promise<Uint8Array> {
+    const result = await this.send<'exportProject'>({ id: ++this.nextId, method: 'exportProject', format });
     return result.data;
   }
 
-  async importProject(data: Uint8Array): Promise<void> {
-    const result = await this.send<'importProject'>({ id: ++this.nextId, method: 'importProject', data });
+  async importProject(data: Uint8Array, revisionId?: string): Promise<void> {
+    const result = await this.send<'importProject'>({ id: ++this.nextId, method: 'importProject', data, revisionId });
     this.analysisData = result.analysis;
     this.commandCatalog = result.commandCatalog;
   }
@@ -168,36 +421,92 @@ export class RizinInstance {
     return result.writeMode;
   }
 
+  mappedPage(address: string) {
+    return this.send<'mappedPage'>({id: ++this.nextId, method: 'mappedPage', address});
+  }
+
   async readFileSlice(offset: number, length: number): Promise<Uint8Array> {
     const result = await this.send<'readFileSlice'>({ id: ++this.nextId, method: 'readFileSlice', offset, length });
     return result.bytes;
   }
 
   async searchFileBytes(needle: Uint8Array, caseInsensitive: boolean): Promise<number[]> {
-    const result = await this.send<'searchFileBytes'>({ id: ++this.nextId, method: 'searchFileBytes', needle, caseInsensitive });
-    return result.matches;
+    return (await this.searchPage(needle, caseInsensitive)).matches;
+  }
+
+  searchPage(needle: Uint8Array, caseInsensitive: boolean, options?: SearchOptions, signal?: AbortSignal) {
+    return this.cancellable(signal, id => this.send<'searchFileBytes'>({ id, method: 'searchFileBytes', needle, caseInsensitive, options }));
+  }
+
+  private async cancellable<R>(signal: AbortSignal | undefined, search: (id: number) => Promise<R>) {
+    signal?.throwIfAborted();
+    const id = ++this.nextId;
+    const cancel = () => {
+      this.control({ control: 'cancelSearch', id });
+      if (id === this.running) this.stop(id);
+    };
+    signal?.addEventListener('abort', cancel);
+    try {
+      return await search(id);
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+    }
+  }
+
+  compareRevision(comparison: import('./changes').Comparison = {}) {
+    return this.send<'compareRevision'>({ id: ++this.nextId, method: 'compareRevision', comparison });
+  }
+
+  imageSize = 0;
+  loadBase: string | null = null;
+
+  resizeFile(size: number, fill: number) {
+    return this.send<'resizeFile'>({ id: ++this.nextId, method: 'resizeFile', size, fill });
+  }
+
+  replayEdit(direction: 'undo' | 'redo') {
+    return this.send<'replayEdit'>({ id: ++this.nextId, method: 'replayEdit', direction });
+  }
+
+  async resetImage(): Promise<void> {
+    await this.send<'resetImage'>({ id: ++this.nextId, method: 'resetImage' });
   }
 
   async patchFile(offset: number, hex: string): Promise<{ ok: boolean; error?: string }> {
     return this.send<'patchFile'>({ id: ++this.nextId, method: 'patchFile', offset, hex });
   }
 
-  async exportBinary(): Promise<{ data: Uint8Array; name: string }> {
+  async exportBinary(): Promise<{ data: Blob; name: string }> {
     return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary' });
   }
 
-  async runScript(source: string, language: 'rz' | 'js'): Promise<{ output: string; error?: string }> {
+  matchDebugFile(data: Uint8Array) {
+    return this.send<'matchDebugFile'>({ id: ++this.nextId, method: 'matchDebugFile', data });
+  }
+
+  runScript(source: string, language: ScriptLanguage) {
     return this.send<'runScript'>({ id: ++this.nextId, method: 'runScript', source, language });
   }
 
-  async startAnalysis(): Promise<AnalysisJob | null> {
-    const result = await this.send<'startAnalysis'>({ id: ++this.nextId, method: 'startAnalysis' });
+  scriptCall(name: ApiName, args: unknown[]) {
+    return this.send<'scriptCall'>({ id: ++this.nextId, method: 'scriptCall', name, args });
+  }
+
+  async undoScript(): Promise<void> {
+    await this.send<'undoScript'>({ id: ++this.nextId, method: 'undoScript' });
+  }
+
+  async startAnalysis(plan?: AnalysisPlan): Promise<AnalysisJob | null> {
+    const result = await this.send<'startAnalysis'>({ id: ++this.nextId, method: 'startAnalysis', plan });
     this._job = result.job;
     return result.job;
   }
 
   async cancelAnalysis(): Promise<AnalysisJob | null> {
-    const result = await this.send<'cancelAnalysis'>({ id: ++this.nextId, method: 'cancelAnalysis' });
+    if (this._job?.status !== 'analyzing') return this._job;
+    this.cancelled = this._job.id;
+    if (!this.stop()) this.changed();
+    const result = await this.send<'cancelAnalysis'>({ id: ++this.nextId, method: 'cancelAnalysis', jobId: this._job.id });
     this._job = result.job;
     return result.job;
   }
@@ -206,13 +515,26 @@ export class RizinInstance {
     return this.send<'listFunctions'>({ id: ++this.nextId, method: 'listFunctions', offset, limit, query });
   }
 
-  async listStrings(offset = 0, limit = 100, contains?: string): Promise<Paginated<{ addr: number; string: string; length?: number }>> {
+  async listStrings(offset = 0, limit = 100, contains?: string): Promise<Paginated<{ addr: Address | null; string: string; length?: number }>> {
     return this.send<'listStrings'>({ id: ++this.nextId, method: 'listStrings', offset, limit, contains });
   }
 
-  async functionBriefing(address: number): Promise<FunctionBriefing> {
+  async functionBriefing(address: Address): Promise<FunctionBriefing> {
     const result = await this.send<'functionBriefing'>({ id: ++this.nextId, method: 'functionBriefing', address });
     return result.briefing;
+  }
+
+  async forkLive<T extends RizinFile>(file: T, name: string) {
+    if (this.file !== file) throw new Error('The selected project is no longer active.');
+    const { context } = await this.send<'forkLive'>({ id: ++this.nextId, method: 'forkLive', name });
+    const next = { ...file, id: context.id, name: context.name, artifactHash: context.artifactHash, projectData: undefined };
+    this.file = next;
+    return next;
+  }
+
+  async flush(): Promise<boolean> {
+    const result = await this.send<'flush'>({ id: ++this.nextId, method: 'flush' });
+    return result.ok;
   }
 
   async checkpoint(): Promise<boolean> {
@@ -229,7 +551,7 @@ export class RizinInstance {
   }
 
   getCurrentAddress(): string {
-    return this.currentAddress;
+    return this.going?.address ?? this.currentAddress;
   }
 
   onNotice(callback: (notice: RizinNotice) => void): () => void {
@@ -261,29 +583,56 @@ export class RizinInstance {
     };
   }
 
-  async close(): Promise<void> {
-    if (this.disposed) return;
-    try {
-      await this.send<'close'>({ id: ++this.nextId, method: 'close' });
-    } finally {
-      this.dispose();
-    }
+  // a command, a script or a loaded project moved the engine. a place the page chose since then wins.
+  onSeek(callback: (address: string) => void): () => void {
+    this.seekCallbacks.push(callback);
+    return () => {
+      this.seekCallbacks = this.seekCallbacks.filter(cb => cb !== callback);
+    };
   }
 
-  private send<M extends RizinMethod>(request: Extract<RizinRequest, { method: M }>): Promise<RizinResultMap[M]> {
-    if (this.disposed) {
-      return Promise.reject(new Error('Rizin instance has been disposed'));
-    }
-    return new Promise<RizinResultMap[M]>((resolve, reject) => {
+  // Only for disposable probes without durable state.
+  discard(reason?: Error) {
+    if (!this.temporary && this.file) throw new Error('Close saved contexts with close().');
+    this.dispose(reason);
+  }
+
+  close(): Promise<void> {
+    if (this.closing) return this.closing;
+    if (this.disposed) return Promise.resolve();
+    // The caller already flushed the revision or confirmed discard. A blocked
+    // worker cannot process a queued close, so bound the remaining teardown.
+    const timer = setTimeout(() => this.dispose(new Error('Rizin shutdown timed out')), 15000);
+    this.closing = this.send<'close'>({ id: ++this.nextId, method: 'close' })
+      .then(() => undefined)
+      .finally(() => {
+        clearTimeout(timer);
+        this.dispose();
+      });
+    return this.closing;
+  }
+
+  private send<M extends RizinMethod>(request: Extract<RizinRequest, { method: M }>): Answer<RizinResultMap[M]> {
+    const answer = new Promise<RizinResultMap[M]>((resolve, reject) => {
+      if (this.closed) throw new Error('Rizin instance has been disposed');
+      if (!this.pending.size) this.answeredAt = performance.now();
       this.pending.set(request.id, {
+        method: request.method,
         resolve: value => resolve(value as RizinResultMap[M]),
         reject,
       });
-      this.worker.postMessage(request);
+      try {
+        this.worker.postMessage(request);
+      } catch (error) {
+        this.pending.delete(request.id);
+        reject(error);
+      }
     });
+    return Object.assign(answer, { id: request.id });
   }
 
   private handleMessage(data: RizinOutbound): void {
+    if (data.trace) this.log.add('id' in data ? this.pending.get(data.id)?.method ?? null : null, data.trace);
     if ('event' in data) {
       this.handleEvent(data);
       return;
@@ -291,19 +640,37 @@ export class RizinInstance {
     const entry = this.pending.get(data.id);
     if (!entry) return;
     this.pending.delete(data.id);
+    // a cancel is answered out of turn.
+    if (entry.method !== 'cancelAnalysis') this.answeredAt = performance.now();
     if (data.ok) {
       // Refresh cached state before resolving so callers
-      this.applyState(data.state);
-      entry.resolve(data.result);
+      try {
+        this.applyState(data.state);
+        entry.resolve(data.result);
+      } catch (error) {
+        entry.reject(error instanceof Error ? error : new Error(String(error)));
+      }
     } else {
+      noteFailure(entry.method, data.error);
       entry.reject(new Error(data.error));
     }
   }
 
   private handleEvent(event: RizinWorkerEvent): void {
     switch (event.event) {
+      case 'progress':
+        if (event.phase === 'error') this.workerFailed(new Error(event.message));
+        break;
+      case 'persistence':
+        if (event.issue && event.issue.kind !== this.saveIssue?.kind) noteFailure('save-' + event.issue.kind, event.issue.message);
+        this.saveIssue = event.issue;
+        this.head = event.head;
+        this.pendingSave = event.pending;
+        this.changed();
+        break;
       case 'notice':
         this.notices = [...this.notices, event.notice];
+        if (event.notice.severity !== 'info') noteFailure(event.notice.code, event.notice.message);
         this.noticeCallbacks.forEach(cb => cb(event.notice));
         break;
       case 'analysisChanged':
@@ -314,7 +681,7 @@ export class RizinInstance {
       case 'job':
         this._job = event.job;
         this.jobCallbacks.forEach(cb => cb(event.job));
-        this.stateCallbacks.forEach(cb => cb());
+        this.changed();
         break;
       default:
         break;
@@ -322,26 +689,69 @@ export class RizinInstance {
   }
 
   private applyState(state: RizinStateSnapshot): void {
+    const moved = !this.going && state.currentAddress !== this.currentAddress;
+    this.head = state.head ?? null;
+    this.fileHash = state.fileHash;
+    this.saveIssue = state.saveIssue ?? null;
+    this.pendingSave = state.pendingSave ?? false;
     this.currentAddress = state.currentAddress;
+    this.imageSize = state.imageSize;
+    this.loadBase = state.loadBase;
     this._cacheHit = state.cacheHit;
+    this.analysisState = state.analysisState;
+    this.analyzed = state.analyzed;
     this.notices = state.notices;
     this.lastStderr = state.lastStderr;
     this._writeMode = state.writeMode;
+    this.edits = state.edits;
+    this.canUndoScript = state.canUndoScript;
     this._isDirty = state.isDirty;
+    this._changes = { bytes: state.changedBytes, analysis: state.changedAnalysis, download: state.pendingDownload };
     this._job = state.job;
     this._hasApplyProject = state.hasApplyProject;
-    this.stateCallbacks.forEach(cb => cb());
+    this.hasHeaderImport = state.hasHeaderImport ?? false;
+    this.changed();
+    if (moved) this.seekCallbacks.forEach(cb => cb(this.currentAddress));
   }
 
-  private dispose(): void {
+  private fail = (event: Event): void => {
+    const message = 'message' in event ? String(event.message) : 'Rizin worker ' + event.type;
+    this.workerFailed(new Error(message));
+  };
+
+  private workerFailed(error: Error) {
+    if (this.disposed) return;
+    noteFailure('worker', error);
+    this.failure = error;
+    const callbacks = [...this.stateCallbacks];
+    this.dispose(error);
+    callbacks.forEach(cb => cb());
+  }
+
+  // Only after an explicit discard decision. Do not run close(), which flushes.
+  abandon() {
+    this.dispose(new Error('Rizin session was discarded.'));
+  }
+
+  private dispose(reason = new Error('Rizin instance has been disposed')): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.life.abort();
+    this.worker.removeEventListener('error', this.fail);
+    this.worker.removeEventListener('messageerror', this.fail);
     this.worker.removeEventListener('message', this.listener);
-    this.pending.forEach(entry => entry.reject(new Error('Rizin instance has been disposed')));
+    this.worker.terminate();
+    this.pending.forEach(entry => entry.reject(reason));
+    this.file = null;
+    this.analysisData = null;
+    this.commandCatalog = {};
+    this.temporary = false;
     this.pending.clear();
     this.noticeCallbacks = [];
     this.analysisCallbacks = [];
     this.stateCallbacks = [];
     this.jobCallbacks = [];
+    this.seekCallbacks = [];
+    this.log.clear();
   }
 }

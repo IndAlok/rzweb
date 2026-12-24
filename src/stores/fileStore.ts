@@ -1,17 +1,29 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { RzwebContext } from '@/lib/context/types';
 
 export interface LoadedFile {
+  target?: import('../../mcp/src/target').RawTarget;
+  loadBase?: string;
+  // of a private file. a saved project knows its own.
+  analysisDepth?: number;
   id: string;
   name: string;
-  data: Uint8Array;
+  // the bytes of a private file, or the picked file itself when it is large. a saved project is read from the store.
+  data?: Uint8Array | File;
+  // what the panels remember for a tab belongs to this object. a restarted engine and a saved copy keep it.
+  tab: object;
   size: number;
   loadedAt: number;
+  temporary?: boolean;
   path?: string;
   artifactHash?: string;
   // AnalysisPage hands this to RizinInstance.open().
   projectData?: Uint8Array;
 }
+
+export const savedFile = ({ id, name, artifactHash, target, fileSize }: RzwebContext): LoadedFile =>
+  ({ id, name, artifactHash, target, size: fileSize, tab: {}, loadedAt: Date.now() });
 
 export interface RecentFile {
   name: string;
@@ -40,7 +52,7 @@ export const useFileStore = create<FileState>()(
 
       setCurrentFile: (file) => {
         set({ currentFile: file });
-        if (file) {
+        if (file && !file.temporary) {
           get().addRecentFile({ name: file.name, size: file.size });
         }
       },

@@ -1,92 +1,39 @@
-import { cn } from '@/lib/utils';
-import { formatAddress, formatSize } from '@/lib/utils/format';
-import { Layers } from 'lucide-react';
+import { useMemo } from 'react';
+import { DataTable, type DataColumn, type TableControls } from '@/components/ui/DataTable';
 import type { RzSection } from '@/types/rizin';
+import { fileOffset, lastByte } from '@/lib/rizin/tableData';
 
-interface SectionsViewProps {
-  sections: RzSection[];
-  onNavigate?: (address: number) => void;
-  className?: string;
+function fileStart(section: RzSection, fileSize: number) {
+  if (!section.size || section.type?.toLowerCase().includes('nobits')) return null;
+  return fileOffset(section.paddr, fileSize);
 }
 
-function permBadge(perm: string) {
-  const colors: Record<string, string> = {
-    r: 'text-green-400',
-    w: 'text-yellow-400',
-    x: 'text-red-400',
-  };
-  return (
-    <div className="flex gap-0.5">
-      {['r', 'w', 'x'].map(p => (
-        <span
-          key={p}
-          className={cn(
-            'text-[10px] font-mono font-bold w-4 text-center',
-            perm.includes(p) ? colors[p] : 'text-muted-foreground/30'
-          )}
-        >
-          {perm.includes(p) ? p : '-'}
-        </span>
-      ))}
-    </div>
-  );
-}
+const BAR = 48;
 
-export function SectionsView({ sections, onNavigate, className }: SectionsViewProps) {
-  const maxSize = Math.max(...sections.map(s => s.size), 1);
-
-  return (
-    <div className={cn('flex flex-col h-full', className)}>
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-muted/30">
-        <Layers className="h-3.5 w-3.5 text-muted-foreground" />
-        <span className="text-sm font-medium">Sections</span>
-        <span className="text-xs text-muted-foreground ml-auto">{sections.length}</span>
-      </div>
-
-      <div className="flex-1 overflow-auto">
-        <table className="w-full text-xs">
-          <thead className="sticky top-0 bg-muted/80 backdrop-blur-sm">
-            <tr className="border-b border-border">
-              <th className="text-left px-3 py-2 font-medium text-muted-foreground">Name</th>
-              <th className="text-left px-3 py-2 font-medium text-muted-foreground">VAddr</th>
-              <th className="text-left px-3 py-2 font-medium text-muted-foreground">Size</th>
-              <th className="text-left px-3 py-2 font-medium text-muted-foreground">Perm</th>
-              <th className="text-left px-3 py-2 font-medium text-muted-foreground w-32">Usage</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sections.map((sec, i) => (
-              <tr
-                key={i}
-                className={cn(
-                  'border-b border-border/30 cursor-pointer hover:bg-accent/50 transition-colors',
-                  i % 2 === 0 ? 'bg-background' : 'bg-muted/20'
-                )}
-                onClick={() => sec.vaddr && onNavigate?.(sec.vaddr)}
-              >
-                <td className="px-3 py-2 font-mono text-cyan-400 truncate max-w-[160px]">{sec.name}</td>
-                <td className="px-3 py-2 font-mono text-muted-foreground">{formatAddress(sec.vaddr, 32)}</td>
-                <td className="px-3 py-2 text-muted-foreground">{formatSize(sec.size)}</td>
-                <td className="px-3 py-2">{permBadge(sec.perm || '')}</td>
-                <td className="px-3 py-2">
-                  <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
-                    <div
-                      className="h-full bg-primary/60 rounded-full"
-                      style={{ width: `${(sec.size / maxSize) * 100}%` }}
-                    />
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {sections.length === 0 && (
-          <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
-            No sections found
-          </div>
-        )}
-      </div>
-    </div>
-  );
+export function SectionsView({ sections, imageSize, ...controls }: TableControls & { sections: RzSection[]; imageSize: number }) {
+  const columns = useMemo<DataColumn<RzSection>[]>(() => {
+    const largest = sections.reduce((max, row) => Math.max(max, Number(row.size) || 0), 1);
+    return [
+      { title: 'Virtual address', kind: 'address', value: row => row.vaddr },
+      { title: 'Name', main: true, value: row => row.name },
+      // rizin has a fourth sign in front, for memory that is shared.
+      { title: 'Permissions', value: row => row.perm, render: (_, text) => text.replace(/^-(?=...$)/, '') },
+      { title: 'Size', kind: 'number', value: row => row.size, extra: 8, render: (row, text) => (
+        <>
+          {text}
+          {/* a drawing keeps its colour in a selected row. */}
+          <svg aria-hidden="true" width={BAR} height="8" className="ml-2 inline-block text-ink-3">
+            <rect width={BAR} height="8" fill="currentColor" opacity="0.2" /><rect width={Math.max(1, BAR * row.size / largest)} height="8" fill="currentColor" />
+          </svg>
+        </>
+      ) },
+      { title: 'Virtual size', kind: 'number', value: row => row.vsize },
+      { title: 'File offset', kind: 'file', value: row => fileStart(row, imageSize) },
+      { title: 'Last file byte', kind: 'file', value: row => fileOffset(lastByte(fileStart(row, imageSize), row.size), imageSize) },
+      { title: 'Last virtual byte', kind: 'address', value: row => lastByte(row.vaddr, row.vsize ?? row.size) },
+      { title: 'Type', value: row => row.type },
+      { title: 'Flags', value: row => Array.isArray(row.flags) ? row.flags.join(', ') : row.flags },
+    ];
+  }, [sections, imageSize]);
+  return <DataTable title="Sections" noun={['section', 'sections']} rows={sections} columns={columns} empty="This file has no sections." {...controls} />;
 }

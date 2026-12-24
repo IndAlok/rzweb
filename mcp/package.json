@@ -9,8 +9,10 @@
   },
   "scripts": {
     "build": "tsc",
+    "engine": "npm run build && node dist/fetchEngine.js",
     "start": "node dist/index.js",
-    "start:http": "node dist/index.js --http 8788"
+    "start:http": "node dist/index.js --http 8788",
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -1,0 +1,133 @@
+import type { HighlightColor } from '../../../mcp/src/annotation';
+import { instructionRow } from '../../../mcp/src/mappedPage';
+import { stripAnsi } from '@/lib/utils';
+import type { ActivePanel } from '@/stores/uiStore';
+import type { RzDisasmLine, RzFunction } from '@/types/rizin';
+import { addAddress, addressValue, requireAddress, type Address } from './analysisModel';
+import { buildCfgElements } from './graphs';
+import type { FunctionDetailCacheEntry } from './rizinProtocol';
+
+// the code on screen: a whole function, or a page of instructions from an address.
+// linear is open until the engine has named the function around the address.
+export interface ListingTarget {
+  address: Address;
+  linear?: boolean;
+}
+
+export const functionAtStart = (address: Address, functions: RzFunction[]) =>
+  functions.find(fn => addressValue(fn.offset) === address);
+
+// the row of an address, which can lie inside an instruction or a string. -1 when no row holds it.
+export function rowAt(lines: RzDisasmLine[], address: Address) {
+  const exact = lines.findIndex(line => line.offset === address);
+  if (exact >= 0) return exact;
+  const at = BigInt(address);
+  return lines.findIndex(({ offset, size }) => at > BigInt(offset) && at < BigInt(offset) + BigInt(size));
+}
+
+// where a jump leads. code that is already on screen stays.
+export function follow(
+  address: Address, functions: RzFunction[], shown: ListingTarget | null = null, lines: RzDisasmLine[] = [],
+): ListingTarget {
+  if (functionAtStart(address, functions)) {
+    return shown?.address === address && shown.linear === false ? shown : { address, linear: false };
+  }
+  return shown && lines.some(line => line.offset === address) ? shown : { address };
+}
+
+// a function can own blocks far from its start and surround other functions, so its range decides nothing.
+export const needsOwner = (view: ActivePanel, shown: ListingTarget | null) =>
+  shown?.linear === undefined ? !!shown || view === 'graph' : shown.linear && view === 'graph';
+
+// what a view shows for the current address. a function can disappear with an edit, an undo or a restored revision.
+// known is false while the engine can't list its functions, owner is undefined until it has answered.
+export function listingFor(
+  view: ActivePanel, shown: ListingTarget | null, address: Address, functions: RzFunction[], known = true, owner?: Address | null,
+): ListingTarget | null {
+  if (known && shown?.linear === false && !functionAtStart(shown.address, functions)) return { address };
+  if (owner === undefined || !needsOwner(view, shown)) return shown ?? (view === 'disasm' ? { address, linear: true } : null);
+  if (owner !== null && functionAtStart(owner, functions)) return { address: owner, linear: false };
+  return shown?.linear === undefined ? shown && { address, linear: true } : shown;
+}
+
+const near = (refs: { address: string; type: string }[]) =>
+  refs.map(({ address, type }) => ({ addr: addressValue(address)!, type }));
+
+function disassemblyLines(disasm: unknown): RzDisasmLine[] {
+  type Op = Record<string, unknown> | null;
+  const parsed = disasm as { ops?: Op[]; instructions?: Op[] } | Op[] | null | undefined;
+  const ops = [parsed, !Array.isArray(parsed) && parsed?.ops, !Array.isArray(parsed) && parsed?.instructions]
+    .find((list): list is Op[] => Array.isArray(list)) ?? [];
+  return ops.flatMap(op => {
+    const offset = addressValue(op?.offset);
+    if (!op || offset == null) return [];
+    const row = instructionRow(op);
+    const jump = addressValue(row.call ?? row.jump) ?? undefined;
+    const fail = addressValue(row.fail) ?? undefined;
+    return [{
+      offset, jump, fail,
+      size: Number(op.size ?? 0),
+      bytes: row.bytes,
+      // strip ansi in case scr.color leaked escapes into the json.
+      disasm: stripAnsi(row.text),
+      type: String(op.type ?? ''),
+      comment: row.comment,
+      refs: near(row.references).filter(ref => ref.addr !== jump && ref.addr !== fail),
+      xrefs: near(row.referenced_by),
+      flags: row.flags,
+      fn: op.fcn_addr === undefined ? undefined : addressValue(row.function),
+    }];
+  });
+}
+
+const tints: Record<HighlightColor, string> = {
+  red: '#ef4444', green: '#22c55e', yellow: '#eab308', blue: '#3b82f6', magenta: '#d946ef', cyan: '#06b6d4',
+};
+// a colour from the terminal can be another one.
+export const tintOf = (color: string) => tints[color as HighlightColor] ?? '#808080';
+
+// a background with a part of the colour. both are written as #rrggbb.
+export function tinted(background: string, color: string) {
+  const part = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
+  return '#' + [1, 3, 5].map(at => Math.round(part(background, at) * 0.7 + part(tintOf(color), at) * 0.3).toString(16).padStart(2, '0')).join('');
+}
+
+// the rows where the code of another function starts, or of none.
+export function functionChanges(lines: RzDisasmLine[]) {
+  const changes = new Map<number, Address | null>();
+  let current: Address | null = null;
+  lines.forEach(({ fn }, index) => {
+    if (fn === undefined || fn === current) return;
+    changes.set(index, fn);
+    current = fn;
+  });
+  return changes;
+}
+
+// the line that an instruction belongs to: the first one with the closest address that is not behind it.
+export function listingLine(addresses: (string | null)[], address: Address) {
+  const at = BigInt(requireAddress(address));
+  let line = -1;
+  let closest = -1n;
+  addresses.forEach((value, index) => {
+    const start = value === null ? -1n : BigInt(value);
+    if (start <= closest || start > at) return;
+    closest = start;
+    line = index;
+  });
+  return line;
+}
+
+export function readListing(detail: FunctionDetailCacheEntry) {
+  const lines = disassemblyLines(detail.disasm);
+  const last = lines[lines.length - 1];
+  return {
+    lines,
+    message: detail.message, report: detail.report,
+    // the pages around it. a function ends where its last block does.
+    previous: addressValue(detail.previous),
+    next: detail.next === undefined && last ? addAddress(last.offset, last.size) : addressValue(detail.next),
+  };
+}
+
+export const readGraph = (detail: FunctionDetailCacheEntry) => buildCfgElements(detail.graph, Infinity, detail.blocks);

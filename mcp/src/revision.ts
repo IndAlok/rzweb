@@ -1,0 +1,104 @@
+import { address64 } from './location.js';
+
+export const noBase = '0xffffffffffffffff';
+
+// A revision depends on its immutable origin and its own payloads. Provenance
+// links may point to a pruned snapshot and are never required for decoding.
+export interface RevisionOrigin {
+  kind: 'fork' | 'restore';
+  contextId: string;
+  revisionId: string;
+}
+
+export interface RevisionIdentity {
+  // 3 is a project with a file above the bound for whole files. its working hash is the one of imageHash.
+  format: 2 | 3;
+  originalHash: string;
+  workingHash: string;
+  databaseHash: string;
+  workingBytes: number;
+  databaseBytes: number;
+  runtimeKey?: string;
+  derivedFrom?: RevisionOrigin;
+}
+
+// the last save of the analysis that ran before the first change. the newest row comes first.
+export function untouchedAnalysis(history: { id: string; reason: string }[]) {
+  let i = history.length;
+  while (i && ['open', 'manual'].includes(history[i - 1].reason)) i--;
+  const first = i;
+  while (i && history[i - 1].reason === 'analysis') i--;
+  return i < first ? history[i].id : undefined;
+}
+
+export function checkRevision(
+  identity: RevisionIdentity | undefined,
+  originalHash: string, workingHash: string, databaseHash: string,
+  workingBytes: number, databaseBytes: number,
+) {
+  // v1 revisions are still readable. Do not manufacture evidence about
+  // their original contents when opening an older project.
+  if (identity === undefined) return;
+  if (identity?.format !== 2 && identity?.format !== 3) throw new Error('Unknown revision format.');
+  if (identity.originalHash !== originalHash) throw new Error('Revision artifact mismatch.');
+  if (identity.workingHash !== workingHash || identity.workingBytes !== workingBytes)
+    throw new Error('Working image does not match the saved revision.');
+  if (identity.databaseHash !== databaseHash || identity.databaseBytes !== databaseBytes)
+    throw new Error('Project database does not match the saved revision.');
+}
+
+// the seek, the project path and the edit lock change without any analysis. leave
+// them out when deciding whether a project has something new to save.
+const passing: Record<string, RegExp> = {
+  '/core': /^offset=.*\n/m,
+  '/core/config': /^(?:prj\.file|io\.cache)=.*\n/gm,
+  '/core/seek': /[^]+/,
+};
+
+const sectionsOf = (rzdb: Uint8Array) => new TextDecoder('latin1').decode(rzdb).split(/^(?=\/)/m);
+
+function findSection(rzdb: Uint8Array, path: string) {
+  let start = 0;
+  for (const section of sectionsOf(rzdb)) {
+    const end = start + section.length;
+    if (section.startsWith(path + '\n')) {
+      return { start, end, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rzdb.subarray(start, end)) };
+    }
+    start = end;
+  }
+  return null;
+}
+
+export const readSection = (rzdb: Uint8Array, path: string) => findSection(rzdb, path)?.text;
+
+// a section of a project with another text. everything else keeps its bytes.
+export function editSection(rzdb: Uint8Array, path: string, change: (text: string) => string) {
+  const section = findSection(rzdb, path);
+  if (!section) return rzdb;
+  const { start, end, text } = section;
+  const edited = change(text);
+  if (edited === text) return rzdb;
+  const bytes = new TextEncoder().encode(edited);
+  const result = new Uint8Array(rzdb.length - (end - start) + bytes.length);
+  result.set(rzdb.subarray(0, start));
+  result.set(bytes, start);
+  result.set(rzdb.subarray(end), start + bytes.length);
+  return result;
+}
+
+// rizin saves the base of a binary with the project but opens the file at its own one.
+export function projectBase(rzdb: Uint8Array) {
+  const config = sectionsOf(rzdb).find((section) => section.startsWith('/core/config\n'));
+  const base = address64(config?.match(/^bin\.baddr=(.*)$/m)?.[1]);
+  return base && base !== noBase ? base : undefined;
+}
+
+export async function projectKey(rzdb: Uint8Array) {
+  const sections = sectionsOf(rzdb);
+  const settled = sections.map((section) => {
+    const moving = passing[section.slice(0, section.indexOf('\n'))];
+    return moving ? section.replace(moving, '') : section;
+  });
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settled.join('')));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}

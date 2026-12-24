@@ -1,0 +1,50 @@
+import { addressValue, type Address } from '@/lib/rizin/analysisModel';
+import { formatAddressShort } from '@/lib/utils/format';
+import type { RzFunction } from '@/types/rizin';
+
+export type FunctionOrder = 'address' | 'name' | 'size' | 'callers';
+export const functionOrders: Record<FunctionOrder, string> = { address: 'Address', name: 'Name', size: 'Largest first', callers: 'Most callers first' };
+
+export const isLibrary = (name: string) => /(^|\.)imp\./.test(name);
+
+// rizin puts the kind of a place in front of its name.
+const tones = [[/^(fcn|sym|dbg|method|main|entry\d*)(\.|$)/, 'text-func'], [/^str\./, 'text-text'], [/^(obj|data)\./, 'text-data']] as const;
+
+// the colour of a name, as in the listing.
+export const nameTone = (name = '') => isLibrary(name) ? 'text-lib' : tones.find(([kind]) => kind.test(name))?.[1];
+
+const byAddress = (a: Address, b: Address) => typeof a === 'number' && typeof b === 'number' ? a - b : BigInt(a) < BigInt(b) ? -1 : Number(BigInt(a) > BigInt(b));
+
+// the functions with the text in their name or address, in the wanted order.
+export function functionRows(functions: readonly RzFunction[], filter: string, order: FunctionOrder): RzFunction[] {
+  const term = filter.trim().toLowerCase();
+  const rows = functions.filter(fn => typeof fn?.name === 'string'
+    && (!term || fn.name.toLowerCase().includes(term) || formatAddressShort(fn.offset).includes(term)));
+  if (order === 'name') return rows.sort((a, b) => a.name.localeCompare(b.name));
+  if (order === 'size') return rows.sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
+  if (order === 'callers') return rows.sort((a, b) => (b.indegree ?? 0) - (a.indegree ?? 0));
+  return rows.sort((a, b) => byAddress(a.offset, b.offset));
+}
+
+// the digits of the longest address and of the largest size.
+export function columnDigits(functions: readonly RzFunction[]) {
+  let [address, size] = [0n, 0];
+  for (const fn of functions) {
+    const at = BigInt(fn.offset);
+    if (at > address) address = at;
+    if ((fn.size ?? 0) > size) size = fn.size!;
+  }
+  return { address: Math.max(4, address.toString(16).length), size: Math.max(3, String(size).length) };
+}
+
+// the function before or after an address, for the keys that go through them.
+export function besideFunction(functions: readonly RzFunction[], address: Address, by: -1 | 1): RzFunction | undefined {
+  const here = BigInt(addressValue(address) ?? 0);
+  let found: RzFunction | undefined;
+  for (const fn of functions) {
+    const at = BigInt(fn.offset);
+    if (by > 0 ? at <= here : at >= here) continue;
+    if (!found || (by > 0 ? at < BigInt(found.offset) : at > BigInt(found.offset))) found = fn;
+  }
+  return found;
+}

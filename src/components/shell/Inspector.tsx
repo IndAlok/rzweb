@@ -1,0 +1,196 @@
+import { Copy, X } from 'lucide-react';
+import { memo, type ReactNode } from 'react';
+import { Button } from '@/components/ui';
+import { useEngineData, useSettled } from '@/hooks';
+import type { RizinInstance } from '@/lib/rizin';
+import type { Address } from '@/lib/rizin/analysisModel';
+import { address64 } from '@/lib/rizin/mappedPage';
+import { formatAddressShort, plainText } from '@/lib/utils/format';
+import { cn } from '@/lib/utils';
+import type { RzSection } from '@/types/rizin';
+import { variablePlace } from '../../../mcp/src/annotationComparison';
+import { bitsOf, formsOf, operandValues, pointsInto, signedHex } from './facts';
+
+interface InspectorProps {
+  instance: RizinInstance;
+  address: Address;
+  revision: number;
+  // the start of the function around the address.
+  fn: Address | null;
+  sections: readonly RzSection[];
+  bits: number;
+  mark?: string;
+  open: (address: Address) => void;
+  copy: (text: string) => void;
+  edit: () => void;
+  onComment: () => void;
+  onReferences: () => void;
+  // only where nothing else closes it.
+  close?: () => void;
+}
+
+const MOST = 8;
+// the cursor rests before the engine is asked.
+const REST = 140;
+
+function Part({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section aria-label={title} className="border-b border-rule px-3.5 pb-3 pt-2.5 last:border-0">
+      <div className="mb-1 flex h-5 items-center justify-between gap-2"><h3 className="font-semibold">{title}</h3>{action}</div>
+      {children}
+    </section>
+  );
+}
+
+function Fact({ name, value, copy, wide, children }: { name: string; value: string; copy: (text: string) => void; wide?: boolean; children?: ReactNode }) {
+  return (
+    <div className={cn('group/fact flex min-h-5 items-start gap-x-2', wide && 'flex-wrap pb-1')}>
+      <dt className={cn('text-ink-2', wide ? 'flex-1' : 'w-[92px] shrink-0')}>{name}</dt>
+      <dd className={cn('min-w-0 select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]', wide ? 'order-last basis-full' : 'flex-1')}>{children ?? value}</dd>
+      <button type="button" aria-label={`Copy ${name.toLowerCase()}`} title="Copy" onClick={() => copy(value)}
+        className="grid h-5 w-5 shrink-0 place-items-center rounded-sm text-ink-3 opacity-0 hover:bg-line hover:text-ink focus-visible:opacity-100 group-hover/fact:opacity-100 pointer-coarse:opacity-100">
+        <Copy size={12} strokeWidth={1.5} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function Bits({ bytes, mask }: { bytes: string; mask: string }) {
+  const rows = bitsOf(bytes, mask);
+  if (!rows.length) return null;
+  const operand = rows.flat().filter(({ fixed }) => !fixed).length;
+  return (
+    <div className="mb-2 mt-1.5 flex flex-wrap gap-x-2 gap-y-1.5" role="img" aria-label={`${rows.length * 8} bits, ${operand} of them for the operands`}>
+      {rows.map((row, i) => (
+        <span key={i} className="grid gap-0.5">
+          <span className="flex gap-0.5">{row.map(({ on, fixed }, bit) => (
+            <i key={bit} className={cn('h-[11px] w-[11px] border', fixed ? 'border-ink-3' : 'border-fill-data', on && (fixed ? 'bg-ink-2' : 'bg-fill-data'))} />
+          ))}</span>
+          <span className="font-mono text-2xs text-ink-3">{bytes.slice(i * 2, i * 2 + 2)}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const text = (value: unknown) => value === undefined || value === null || value === '' ? '' : typeof value === 'number' ? value.toLocaleString('en-US').replace(/,/g, '\u202f') : String(value);
+
+const amount = (count: unknown, one: string) => `${text(count ?? 0)} ${one}${count === 1 ? '' : 's'}`;
+
+function Target({ instance, value, revision, open }: { instance: RizinInstance; value: Address; revision: number; open: (address: Address) => void }) {
+  const { value: place } = useEngineData(instance, value, revision, rz => rz.describeAddress(value));
+  const named = place?.fn ?? place?.flag ?? place?.section;
+  const gap = named ? BigInt(value) - BigInt(named.address) : 0n;
+  return (
+    <button type="button" className="text-left text-func hover:underline" title={'Open ' + formatAddressShort(value)} onClick={() => open(value)}>
+      {named ? plainText(named.name) + (gap ? '+0x' + gap.toString(16) : '') : formatAddressShort(value)}
+    </button>
+  );
+}
+
+function References({ title, rows, open, more }: {
+  title: string; rows: { addr: Address; name?: string; opcode?: string; type: string }[]; open: (address: Address) => void; more: () => void;
+}) {
+  return (
+    <Part title={rows.length ? `${title} (${rows.length.toLocaleString()})` : title} action={rows.length > MOST && <Button variant="link" size="sm" className="h-5 text-ink-2" onClick={more}>Show all</Button>}>
+      {rows.length ? (
+        <ul className="font-mono text-xs leading-5">
+          {rows.slice(0, MOST).map(({ addr, name, opcode, type }, i) => (
+            <li key={i} className="flex gap-3">
+              <button type="button" className="shrink-0 text-ink-3 hover:text-ink hover:underline" onClick={() => open(addr)}>{formatAddressShort(addr)}</button>
+              <span className="min-w-0 truncate" title={[type, name, opcode].filter(Boolean).join('  ')}>{name && <span className="text-func">{plainText(name)}</span>} <span className="text-ink-2">{opcode}</span></span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-ink-2">None known.</p>}
+    </Part>
+  );
+}
+
+// what rizin knows about the place under the cursor.
+export const Inspector = memo(function Inspector({ instance, address, revision, fn, sections, bits, mark, open, copy, edit, onComment, onReferences, close }: InspectorProps) {
+  const at = useSettled(address, REST);
+  const start = useSettled(fn, REST);
+  const instruction = useEngineData(instance, at, revision, rz => rz.describeInstruction(at));
+  const facts = useEngineData(instance, start, revision, rz => rz.describeFunction(start!), start !== null);
+  const references = useEngineData(instance, at, revision, rz => rz.getXrefs(at));
+  const { value: comment } = useEngineData(instance, at, revision, rz => rz.readComment(at));
+  const record = instruction.value?.record as Record<string, unknown> | undefined;
+  const about = facts.value?.record as Record<string, unknown> | undefined;
+  const waiting = at !== address || instruction.loading;
+
+  return (
+    <aside aria-label="Inspector" aria-busy={waiting} className="flex h-full min-h-0 flex-col bg-sheet">
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-rule pl-3.5 pr-2 max-sm:h-11 max-sm:pr-0.5">
+        <h2 className="font-semibold">Inspector</h2>
+        <span className="min-w-0 flex-1 truncate text-right font-mono text-xs text-ink-3">{address64(address)}</span>
+        <Button variant="ghost" size="sm" className="h-6 px-2" title="Edit the analysis at this address" onClick={edit}>Edit</Button>
+        {close && <Button variant="ghost" size="icon-sm" aria-label="Close inspector" onClick={close}><X size={16} strokeWidth={1.5} aria-hidden="true" /></Button>}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <Part title="Instruction">
+          {record ? <>
+            <p className="select-text font-mono text-[13px] leading-5">{String(record.disasm ?? record.opcode ?? '')}</p>
+            {!!record.description && <p className="text-ink-2">{String(record.description)}</p>}
+            <Bits bytes={String(record.bytes ?? '')} mask={String(record.mask ?? '')} />
+            <dl>
+              <Fact name="Bytes" value={String(record.bytes ?? '').replace(/../g, '$& ').trim()} copy={copy} />
+              {operandValues(record).map(({ value, displacement }) => {
+                if (displacement) return (
+                  <Fact key={'+' + value} name="Displacement" value={signedHex(value)} copy={copy}>{signedHex(value)} <span className="text-ink-2">{value.toString()}</span></Fact>
+                );
+                const { hex, decimal, signed, text: characters } = formsOf(value, bits);
+                const target = pointsInto(value, sections);
+                return (
+                  <Fact key={hex} name="Value" value={hex} copy={copy}>
+                    {hex} <span className="text-ink-2">{signed ?? decimal}</span>{characters && <span className="text-text"> '{characters}'</span>}
+                    {target !== null && <><br /><Target instance={instance} value={target} revision={revision} open={open} /></>}
+                  </Fact>
+                );
+              })}
+              {!!record.type && record.type !== 'null' && <Fact name="Kind" value={[record.type, record.family !== 'cpu' && record.family].filter(Boolean).join(', ')} copy={copy} />}
+              {!!record.esil && <Fact name="ESIL" value={String(record.esil)} copy={copy} />}
+            </dl>
+          </> : <p className="text-ink-2">{instruction.error ?? (waiting ? 'Reading…' : 'There is no instruction at this address.')}</p>}
+        </Part>
+        {about && start !== null && (
+          <Part title="Function">
+            <dl>
+              <Fact name="Name" value={String(about.name)} copy={copy}>
+                <button type="button" className="text-left text-func hover:underline" onClick={() => open(start)}>{plainText(String(about.name))}</button>
+              </Fact>
+              {!!facts.value?.signature && <Fact name="Signature" value={facts.value.signature} copy={copy} wide />}
+              <Fact name="Range" value={`${formatAddressShort(about.minbound as Address)} to ${formatAddressShort(about.maxbound as Address)}`} copy={copy} />
+              <Fact name="Size" value={amount(about.size, 'byte')} copy={copy} />
+              <Fact name="Graph" value={[amount(about.nbbs, 'block'), amount(about.edges, 'edge'), amount(about.loops, 'loop')].join(', ')} copy={copy} />
+              <Fact name="Complexity" value={text(about.cc)} copy={copy} />
+              <Fact name="Stack frame" value={amount(about.stackframe, 'byte')} copy={copy} />
+              {!!about.calltype && <Fact name="Convention" value={String(about.calltype)} copy={copy} />}
+              <Fact name="Returns" value={about.noreturn ? 'never' : 'yes'} copy={copy} />
+            </dl>
+          </Part>
+        )}
+        {!!facts.value?.variables.length && start !== null && (
+          <Part title="Arguments and variables">
+            <ul className="font-mono text-xs leading-5">
+              {facts.value.variables.map(({ name, type, arg, storage }) => (
+                <li key={name} className="flex gap-3" title={`${type} ${name}, ${arg ? 'argument' : 'variable'}`}>
+                  <span className="min-w-0 flex-1 select-text truncate"><span className="text-ink-2">{type}</span> <span className={cn(arg && 'font-semibold')}>{name}</span></span>
+                  <span className="shrink-0 text-ink-3">{variablePlace(storage as Parameters<typeof variablePlace>[0])}</span>
+                </li>
+              ))}
+            </ul>
+          </Part>
+        )}
+        {references.value && !references.value.error && <>
+          <References title="References to here" rows={references.value.to} open={open} more={onReferences} />
+          <References title="References from here" rows={references.value.from} open={open} more={onReferences} />
+        </>}
+        <Part title="Comment" action={<Button variant="link" size="sm" className="h-5 text-ink-2" onClick={onComment}>{comment ? 'Edit' : 'Add'}</Button>}>
+          {comment ? <p className="select-text whitespace-pre-wrap [overflow-wrap:anywhere]">{comment}</p> : <p className="text-ink-2">Nothing written here.</p>}
+          {mark && <p className="mt-1 text-ink-2">Bookmarked as <span className="text-ink">{mark}</span></p>}
+        </Part>
+      </div>
+    </aside>
+  );
+});

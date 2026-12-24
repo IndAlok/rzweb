@@ -1,58 +1,41 @@
-import { Dialog, DialogContent, DialogHeader, DialogTitle, ScrollArea, Button } from '@/components/ui';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, Kbd, ScrollArea } from '@/components/ui';
+import { GLOBAL_SHORTCUTS, PANEL_SHORTCUTS, TABLE_SHORTCUTS, ALT_KEY } from '@/lib/shortcuts';
+import { VIEWS } from '@/lib/views';
 import { useUIStore } from '@/stores';
-import { Keyboard } from 'lucide-react';
-import { GLOBAL_SHORTCUTS, VIEW_SHORTCUTS, ALT_KEY, type KeyShortcut } from '@/lib/shortcuts';
 
 export function ShortcutsDialog() {
-  const { shortcutsDialogOpen, setShortcutsDialogOpen } = useUIStore();
+  const shortcutsDialogOpen = useUIStore(state => state.shortcutsDialogOpen);
+  const { setShortcutsDialogOpen } = useUIStore.getState();
 
-  const viewShortcuts: KeyShortcut[] = VIEW_SHORTCUTS.map((entry, index) => ({
-    keys: [ALT_KEY, String(index + 1)],
-    description: `Go to ${entry.label}`,
-  }));
-
-  const groups: { title: string; items: KeyShortcut[] }[] = [
-    { title: 'General', items: [...GLOBAL_SHORTCUTS] },
+  const viewShortcuts = VIEWS.flatMap(({ title, digit }) => digit ? [{ keys: [ALT_KEY, String(digit)], description: `Go to ${title}` }] : []);
+  const groups = [
+    { title: 'General', items: GLOBAL_SHORTCUTS },
     { title: 'Views', items: viewShortcuts },
+    { title: 'Tables', items: TABLE_SHORTCUTS },
+    ...PANEL_SHORTCUTS.map(({ view, items }) => ({ title: VIEWS.find(({ id }) => id === view)!.title, items })),
   ];
 
   return (
     <Dialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Keyboard className="h-5 w-5 text-primary" />
-            Keyboard Shortcuts
-          </DialogTitle>
+      <DialogContent aria-describedby={undefined} className="max-w-3xl grid-rows-[auto_1fr] gap-0 p-0 max-sm:h-dvh sm:max-h-[min(92vh,680px)]">
+        <DialogHeader className="border-b border-rule px-5 py-3">
+          <DialogTitle>Keyboard Shortcuts</DialogTitle>
         </DialogHeader>
-
-        <ScrollArea className="max-h-[440px] mt-4">
-          <div className="space-y-5">
-            {groups.map((group) => (
-              <div key={group.title}>
-                <p className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{group.title}</p>
-                <div className="space-y-1">
-                  {group.items.map((s, i) => (
-                    <div key={i} className="flex items-center justify-between py-2 border-b border-border/40 last:border-0 px-2">
-                      <span className="text-sm font-medium">{s.description}</span>
-                      <div className="flex gap-1">
-                        {s.keys.map((k, j) => (
-                          <kbd key={j} className="h-6 min-w-[24px] flex items-center justify-center px-1.5 rounded border border-border bg-muted text-[10px] font-mono shadow-sm">
-                            {k}
-                          </kbd>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
+        <ScrollArea tabIndex={0} role="region" aria-label="All shortcuts" className="min-h-0 gap-8 p-5 focus-visible:-outline-offset-2 sm:columns-2">
+          {groups.map(group => (
+            <section key={group.title} className="mb-5 break-inside-avoid">
+              <h3 className="border-b border-rule pb-1 font-semibold">{group.title}</h3>
+              <dl>
+                {group.items.map((item, at) => (
+                  <div key={at} className="flex items-center justify-between gap-4 py-0.5">
+                    <dt>{item.description}</dt>
+                    <dd><Kbd keys={item.keys} /></dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
         </ScrollArea>
-
-        <div className="mt-6 flex justify-end">
-          <Button onClick={() => setShortcutsDialogOpen(false)}>Close</Button>
-        </div>
       </DialogContent>
     </Dialog>
   );

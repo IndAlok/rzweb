@@ -8,42 +8,154 @@ const isMac =
 export const MOD_KEY = isMac ? 'Cmd' : 'Ctrl';
 export const ALT_KEY = 'Alt';
 
-export interface ViewShortcut {
-  view: ActivePanel;
-  label: string;
+const field = (target: EventTarget | null) => /^(?:INPUT|TEXTAREA)$/.test((target as Element | null)?.tagName ?? '');
+
+// on a mac, option and a digit type [ ] { } | @ or # in some layouts.
+export function typesSymbol({ key, target }: Pick<KeyboardEvent, 'key' | 'target'>, mac = isMac) {
+  return mac && field(target) && /^[!-/:-~]$/.test(key);
 }
 
-// Order drives Alt+1..Alt+9 view switching. Capped at 9 single-digit combos.
-export const VIEW_SHORTCUTS: readonly ViewShortcut[] = [
-  { view: 'terminal', label: 'Terminal' },
-  { view: 'disasm', label: 'Disassembly' },
-  { view: 'hex', label: 'Hex' },
-  { view: 'strings', label: 'Strings' },
-  { view: 'graph', label: 'Graph' },
-  { view: 'imports', label: 'Imports' },
-  { view: 'exports', label: 'Exports' },
-  { view: 'sections', label: 'Sections' },
-  { view: 'info', label: 'Info' },
-];
+// what alt with an arrow does. on a mac it moves the cursor of a text field by a word, elsewhere the browser would leave the page.
+export function historyKey({ target }: Pick<KeyboardEvent, 'target'>, mac = isMac): 'go' | 'stay' | null {
+  const element = target as HTMLElement | null;
+  if (field(element) || element?.isContentEditable) return mac ? null : 'stay';
+  return element?.closest?.('[role=dialog], [role=alertdialog]') ? 'stay' : 'go';
+}
 
-// Palette-navigable views without an Alt shortcut.
-export const EXTRA_VIEWS: readonly ViewShortcut[] = [
-  { view: 'decompiler', label: 'Decompiler' },
-  { view: 'xrefs', label: 'Xrefs' },
-  { view: 'scripts', label: 'Scripts' },
-  { view: 'flags', label: 'Flags' },
-  { view: 'callgraph', label: 'Call Graph' },
-];
+// ctrl+c with a selection and ctrl+v, which the browser answers in the terminal. a mac has cmd for both, there ctrl+c only stops.
+export function copiesOrPastes(event: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'keyCode'>, selected: boolean, mac = isMac) {
+  if (mac || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
+  // the same in every keyboard layout.
+  return event.keyCode === 86 || (event.keyCode === 67 && selected);
+}
+
+// the key that confirms or drops composed text means nothing else. safari sends it after the composition, with this code.
+export const composes = ({ isComposing, keyCode }: Pick<KeyboardEvent, 'isComposing' | 'keyCode'>) => isComposing || keyCode === 229;
+
+// held while an address is opened, it goes to the other side of the split.
+export const opensBeside = ({ ctrlKey, metaKey }: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey'>) => ctrlKey || metaKey;
 
 export interface KeyShortcut {
-  keys: string[];
+  keys: readonly string[];
   description: string;
 }
 
+// the keys of a command, for the menus and the list of all keys.
+export const KEYS = {
+  search: [MOD_KEY, 'K'],
+  open: [MOD_KEY, 'O'],
+  save: [MOD_KEY, 'S'],
+  functions: [MOD_KEY, 'B'],
+  inspector: [MOD_KEY, 'I'],
+  // on a mac, cmd and this key switch windows.
+  drawer: ['Ctrl', '`'],
+  workspace: [MOD_KEY, 'Shift', 'F'],
+  back: [ALT_KEY, 'Left'],
+  forward: [ALT_KEY, 'Right'],
+  pane: ['F6'],
+  settings: [MOD_KEY, ','],
+  shortcuts: [MOD_KEY, '/'],
+  goTo: ['G'],
+  references: ['X'],
+  rename: ['N'],
+  comment: [';'],
+  type: ['Y'],
+  graph: ['Space'],
+  hex: ['H'],
+  decompiler: ['D'],
+} as const;
+
+export const keyText = (keys: readonly string[]) => keys.join('+');
+
 export const GLOBAL_SHORTCUTS: readonly KeyShortcut[] = [
-  { keys: [MOD_KEY, 'K'], description: 'Command palette' },
-  { keys: [MOD_KEY, 'B'], description: 'Toggle sidebar' },
-  { keys: [MOD_KEY, ','], description: 'Settings' },
-  { keys: [MOD_KEY, '/'], description: 'Keyboard shortcuts' },
+  { keys: KEYS.search, description: 'Go to an address or name, or run a command' },
+  { keys: KEYS.workspace, description: 'Search the workspace' },
+  { keys: KEYS.back, description: 'Back to the last place' },
+  { keys: KEYS.forward, description: 'Forward again' },
+  { keys: KEYS.open, description: 'Open a binary' },
+  { keys: KEYS.save, description: 'Save the project as a file' },
+  { keys: KEYS.functions, description: 'Function list' },
+  { keys: KEYS.inspector, description: 'Inspector' },
+  { keys: KEYS.drawer, description: 'Terminal drawer' },
+  { keys: KEYS.pane, description: 'Next pane' },
+  { keys: ['Arrows'], description: 'Move in the function list' },
+  { keys: KEYS.settings, description: 'Settings' },
+  { keys: KEYS.shortcuts, description: 'Keyboard shortcuts' },
   { keys: ['Esc'], description: 'Close dialogs' },
+];
+
+const CODE_KEYS = {
+  g: 'goTo', x: 'references', n: 'rename', ';': 'comment', y: 'type', ' ': 'graph', h: 'hex', d: 'decompiler', Escape: 'back',
+} as const;
+export type CodeCommand = (typeof CODE_KEYS)[keyof typeof CODE_KEYS];
+const codeViews: readonly ActivePanel[] = ['disasm', 'graph', 'decompiler'];
+
+// what a single letter does in a view of code. the hex view only takes the one that asks for an address.
+export function codeCommand(event: Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'isComposing'>, view: ActivePanel): CodeCommand | null {
+  if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return null;
+  const element = event.target as HTMLElement | null;
+  if (field(element) || element?.isContentEditable || element?.closest?.('select, [role=dialog], [role=alertdialog], [role=menu], .xterm')) return null;
+  // a button that has the focus is pressed with it.
+  if (event.key === ' ' && (event.shiftKey || element?.closest?.('button, a, summary'))) return null;
+  const command = Object.prototype.hasOwnProperty.call(CODE_KEYS, event.key) ? CODE_KEYS[event.key as keyof typeof CODE_KEYS] : null;
+  return codeViews.includes(view) || (view === 'hex' && command === 'goTo') ? command : null;
+}
+
+export const TABLE_SHORTCUTS: readonly KeyShortcut[] = [
+  { keys: ['Arrows'], description: 'Select a row' },
+  { keys: ['Enter'], description: 'Open its address' },
+  { keys: [MOD_KEY, 'Enter'], description: 'Open it in the second pane' },
+  { keys: ['Space'], description: 'Details of the row' },
+  { keys: [MOD_KEY, 'C'], description: 'Copy its value' },
+  { keys: ['Shift', 'F10'], description: 'Everything else for the row' },
+  { keys: [MOD_KEY, 'F'], description: 'Filter. Any letter starts one too' },
+  { keys: ['Shift', 'Left'], description: 'On a column, make it narrower. Right makes it wider' },
+];
+
+export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyShortcut[] }[] = [
+  {
+    view: 'terminal',
+    items: [
+      { keys: [MOD_KEY, 'F'], description: 'Find in the output' },
+      { keys: [MOD_KEY, 'C'], description: 'Copy the selection' },
+      { keys: ['Ctrl', 'C'], description: 'Without a selection, cancel the line, close the pager or stop a command' },
+      { keys: [MOD_KEY, 'V'], description: 'Paste. Several lines are shown first' },
+      { keys: ['Shift', 'Tab'], description: 'Leave the terminal' },
+    ],
+  },
+  {
+    view: 'disasm',
+    items: [
+      { keys: ['Arrows'], description: 'Select an instruction' },
+      { keys: ['Enter'], description: 'Follow its jump or call' },
+      { keys: [MOD_KEY, 'Enter'], description: 'Open what it refers to in the second pane' },
+      { keys: ['Esc'], description: 'Back to the last place' },
+      { keys: KEYS.goTo, description: 'Go to an address or name' },
+      { keys: KEYS.references, description: 'References' },
+      { keys: KEYS.rename, description: 'Rename' },
+      { keys: KEYS.comment, description: 'Comment' },
+      { keys: KEYS.type, description: 'Set the type' },
+      { keys: KEYS.graph, description: 'Listing or graph' },
+      { keys: KEYS.hex, description: 'Show in hex' },
+      { keys: KEYS.decompiler, description: 'Decompiler' },
+    ],
+  },
+  {
+    view: 'scripts',
+    items: [
+      { keys: [MOD_KEY, 'Enter'], description: 'Run the script' },
+      { keys: [MOD_KEY, 'S'], description: 'Save the script' },
+      { keys: ['Esc', 'Tab'], description: 'Leave the editor, one key after the other' },
+    ],
+  },
+  {
+    view: 'hex',
+    items: [
+      { keys: ['Arrows'], description: 'Move one byte or row' },
+      { keys: ['Shift', 'Arrows'], description: 'Select bytes' },
+      { keys: ['Home'], description: 'Start of the row, or of the file with Ctrl' },
+      { keys: ['End'], description: 'End of the row, or of the file with Ctrl' },
+      { keys: ['Enter'], description: 'Edit the byte while editing is on' },
+    ],
+  },
 ];

@@ -1,0 +1,351 @@
+import { expect } from 'vitest';
+import { createContext, getContext, getRevision, listRevisionMeta } from '../contextStore';
+import { stripAnsi } from '../../utils/format';
+import { findCommands, readCatalog } from '../../../../mcp/src/commandHelp';
+import type { RzFunction } from '@/types/rizin';
+import { fileLinks } from '../../../../mcp/src/fileLinks';
+import { addressValue } from '../analysisModel';
+import { locate } from '../navigation';
+import { downloaded, fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
+
+const main = '0x401115';
+const mainOffset = 0x1115;
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
+
+async function openTiny(contextId?: string) {
+  const session = await startSession();
+  await session.open({ name: 'tiny', data: fixture('tiny') }, { contextId, enableCache: false, deferAnalysis: true });
+  const engine = async (command: string) => stripAnsi(await session.executeCommand(command)).trim();
+  return { session, engine };
+}
+
+withEngine.for<[string, string[]]>([
+  ['wx', [`wx 90 @ ${main}`]],
+  ['assignment', [`*${main}=0x90`]],
+  ['macro', [`(patch; wx 90 @ ${main})`, '.(patch)']],
+  ['repeat count', [`1wx 90 @ ${main}`]],
+  ['iterator', [`wx 90 @@= ${main}`]],
+  ['one line unlock', [`oo+; wx 90 @ ${main}`]],
+])('saves bytes written from the terminal by %s', async ([, commands], { onTestFinished }) => {
+  const { session, engine } = await openTiny();
+  onTestFinished(() => session.close());
+  const before = hex(session.readFileSlice(mainOffset, 8));
+  session.setWriteMode(true);
+  for (const command of commands) await session.executeCommand(command);
+  const after = await engine(`p8 8 @ ${main}`);
+  expect(after).not.toBe(before);
+  expect(hex(session.readFileSlice(mainOffset, 8))).toBe(after);
+  expect(hex((await downloaded(session)).slice(mainOffset, mainOffset + 8))).toBe(after);
+  expect(session.snapshot()).toMatchObject({ isDirty: true, edits: { undo: true, redo: false } });
+  session.replayEdit('undo');
+  expect(await engine(`p8 8 @ ${main}`)).toBe(before);
+});
+
+withEngine.for<[string, string[]]>([
+  ['oo+', ['oo+']],
+  ['io.cache', ['e io.cache=true']],
+])('shows the file as unlocked after %s in the terminal', async ([, unlock], { onTestFinished }) => {
+  const { session, engine } = await openTiny();
+  onTestFinished(() => session.close());
+  await session.executeCommand(`wx 90 @ ${main}`).catch(() => undefined);
+  expect(session.snapshot()).toMatchObject({ writeMode: false, isDirty: false });
+  for (const command of unlock) await session.executeCommand(command);
+  expect(session.snapshot().writeMode).toBe(true);
+  await session.executeCommand(`wx 90 @ ${main}`);
+  expect(hex(session.readFileSlice(mainOffset, 8))).toBe(await engine(`p8 8 @ ${main}`));
+  expect(session.snapshot().isDirty).toBe(true);
+  session.setWriteMode(false);
+  await session.executeCommand(`wx cc @ ${main}`).catch(() => undefined);
+  expect(session.snapshot().writeMode).toBe(false);
+  expect(await engine(`p8 1 @ ${main}`)).toBe('90');
+});
+
+withEngine('keeps text from the binary intact', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  const data = new Uint8Array(256);
+  data.set(new TextEncoder().encode('\0────────\0'), 16);
+  await session.open({ name: 'box.bin', data }, { enableCache: false, deferAnalysis: true });
+  expect(session.listStrings().items.map(row => row.string)).toContain('────────');
+});
+
+withEngine('refreshes functions after any analysis command', async ({ onTestFinished }) => {
+  const { session, engine } = await openTiny();
+  onTestFinished(() => session.close());
+  for (const command of ['aac', 'aap', `af @ ${main}`, 'aaa', `af- @ ${main}`, '(more; af @ main)', '.(more)']) {
+    await session.executeCommand(command);
+    const listed = session.listFunctions({ limit: 500 }).items.map(fn => fn.name);
+    const names = JSON.parse(await engine('aflj') || '[]').map((fn: { name: string }) => fn.name);
+    expect(listed, command).toEqual(names);
+  }
+});
+
+withEngine('keeps queries out of project history', async ({ onTestFinished }) => {
+  const context = await createContext({ name: 'tiny', data: fixture('tiny') });
+  const { session } = await openTiny(context.id);
+  onTestFinished(() => session.close());
+  await session.startAnalysisJob();
+  const history = () => listRevisionMeta(context.id).then(rows => rows.map(row => row.id));
+  const saved = await history();
+  for (const command of ['pdf @ main', 'px 16', 'afl', 'iz', 'pd 4', 'axt @ main', 's main', 'agf @ main', 'e asm.arch', 'e asm.bits=64']) {
+    await session.executeCommand(command);
+    expect(await session.flush()).toBe(true);
+  }
+  expect(await history()).toEqual(saved);
+  await session.executeCommand('CCu reviewed @ main');
+  expect(await session.flush()).toBe(true);
+  expect(await history()).toHaveLength(saved.length + 1);
+});
+
+withEngine('reopens at the last terminal address', async ({ onTestFinished }) => {
+  const context = await createContext({ name: 'tiny', data: fixture('tiny') });
+  const first = await openTiny(context.id);
+  await first.session.startAnalysisJob();
+  const analyzed = (await getContext(context.id))!;
+  await first.session.executeCommand('s main');
+  await first.session.close();
+  const left = (await getContext(context.id))!;
+  expect(left).toMatchObject({ seek: main, currentRevisionId: analyzed.currentRevisionId, updatedAt: analyzed.updatedAt });
+  const again = await openTiny(context.id);
+  onTestFinished(() => again.session.close());
+  expect(again.session.getCurrentAddress()).toBe(main);
+  const count = async (command: string) => {
+    await again.session.executeCommand(command);
+    expect(await again.session.flush()).toBe(true);
+    return (await listRevisionMeta(context.id)).length;
+  };
+  expect(await count('pdf')).toBe(2);
+  // restoring adds derived return types, so the first real save may differ.
+  const settled = await count('e asm.bits=64');
+  expect(await count('e asm.bits=64')).toBe(settled);
+});
+
+parity('finds commands by what they do, with the help of the native release', async ({ onTestFinished }) => {
+  const { session } = await openTiny();
+  onTestFinished(() => session.close());
+  const catalog = session.getCommandCatalog();
+  const [help, lines] = reference(`${fixtures}/tiny`, ['?*j', '?*~rename']);
+  expect(catalog).toEqual(readCatalog(JSON.parse(help)));
+  const found = (query: string) => findCommands(catalog, query).map(({ name }) => name);
+  expect(catalog.afn).toMatchObject({ args: ' <new name>', summary: 'Rename function at current seek' });
+  expect(found('rename function')).toContain('afn');
+  // the terminal finds the same with a filter that knows no upper case.
+  for (const [, name] of lines.matchAll(/^\|? ?(\S+)/gm)) expect(found('rename')).toContain(name.replace(/[<[].*/, ''));
+  expect(found('pd').slice(0, 2)).toEqual(['pd', 'pdj']);
+  expect(found('pD')[0]).toBe('pD');
+  expect(found('  ')).toEqual([]);
+  expect(catalog.e.details![0]).toMatchObject({
+    title: 'Examples', lines: expect.arrayContaining([{ text: 'e asm.bytes=true', comment: 'Set config variable `asm.bytes` to `true`' }]),
+  });
+});
+
+parity('lists the settings of the engine as the native release does', async ({ onTestFinished }) => {
+  const { session } = await openTiny();
+  onTestFinished(() => session.close());
+  // the quiet mode of the reference switches the fortunes off.
+  const [rows, values] = reference(`${fixtures}/tiny`, ['elJ', 'elq'], ['-e', 'cfg.fortunes=true']);
+  const settings = session.settings();
+  expect(settings.map(({ name, type, options = [], description = '' }) => ({ name, type, options, description })))
+    .toEqual(JSON.parse(rows).map(({ name, flags, options, desc }: Record<string, string>) => ({ name, type: flags.split(',')[0], options, description: desc })));
+  const known = new Map(values.split('\n').map(line => [line.split('=', 1)[0], line.slice(line.indexOf('=') + 1)]));
+  const other = settings.filter(({ name, value, locked }) => !locked && value !== known.get(name)).map(({ name }) => name);
+  // raised, so that a whole file is searched for strings.
+  expect(other).toEqual(['search.str.max_region_size']);
+  expect(settings.filter(row => row.opened !== undefined)).toEqual([]);
+});
+
+parity('changes a setting for good and refuses what the engine does not take', async ({ onTestFinished }) => {
+  const context = await createContext({ name: 'tiny', data: fixture('tiny'), analysisDepth: 1 });
+  const { session, engine } = await openTiny(context.id);
+  onTestFinished(() => session.close());
+  const value = (name: string, from = session) => from.settings().find(row => row.name === name);
+  expect(await session.editSetting('asm.syntax', 'att')).toEqual({ name: 'asm.syntax', previous: 'intel', value: 'att', changed: true });
+  await session.editSetting('analysis.depth', '0x20');
+  // empty when the file was opened, so that is the way back.
+  await session.editSetting('analysis.syscc', 'cdecl');
+  expect(await session.editSetting('analysis.syscc', '')).toMatchObject({ previous: 'cdecl', value: '' });
+  await session.editSetting('cfg.prefixdump', `a 'b'; c | d # $(e) \\ f`);
+  const att = ['-e', 'asm.syntax=att'];
+  expect(await engine(`pd 3 @ ${main}`)).toBe(reference(`${fixtures}/tiny`, [`pd 3 @ ${main}`], att)[0]);
+
+  for (const [name, wrong, reason] of [
+    ['asm.syntax', 'zzz', 'asm.syntax takes one of these: att, intel, masm, jz, regnum.'],
+    ['analysis.timeout', 'abc', 'analysis.timeout takes a whole number.'],
+    ['asm.bytes', 'maybe', 'asm.bytes is either true or false.'],
+    ['asm.pcalign', '7', 'Rizin does not take "7" for asm.pcalign.'],
+    ['emu.skip', 'dx', /^emu.skip takes some of these: d, c, s/],
+    ['emu.skip', '', 'emu.skip cannot be empty, because a project does not keep an empty text.'],
+    ['analysis.fcnprefix', '', 'analysis.fcnprefix cannot be empty'],
+    ['nosuch.key', '1', 'Rizin has no setting named nosuch.key.'],
+    ['io.va', 'false', 'io.va cannot be changed here. The app sets it.'],
+    ['cmd.fcn.new', 'wx 90', /can run commands/],
+  ] as const) await expect(session.editSetting(name, wrong)).rejects.toThrow(reason);
+
+  const changed = [
+    { name: 'analysis.depth', opened: '64', value: '32' }, { name: 'asm.syntax', opened: 'intel', value: 'att' },
+    { name: 'cfg.prefixdump', opened: 'dump', value: `a 'b'; c | d # $(e) \\ f` },
+  ];
+  const pick = (from: typeof session) => from.settings().filter(row => row.opened !== undefined)
+    .map(({ name, opened, value }) => ({ name, opened, value }));
+  expect(pick(session)).toEqual(changed);
+  expect((await listRevisionMeta(context.id))[0].change).toMatch(/^Setting cfg.prefixdump changed from dump to a 'b'/);
+  await session.close();
+  const again = await openTiny(context.id);
+  onTestFinished(() => again.session.close());
+  expect(pick(again.session)).toEqual(changed);
+  expect(value('asm.pcalign', again.session)).toMatchObject({ value: '1' });
+});
+
+withEngine('the terminal follows the page and the page follows the terminal', async ({ onTestFinished }) => {
+  const context = await createContext({ name: 'tiny', data: fixture('tiny') });
+  const first = await openTiny(context.id);
+  const saved = async (seek: string) => {
+    expect(await first.session.flush()).toBe(true);
+    expect(await getContext(context.id)).toMatchObject({ seek });
+  };
+  for (const address of [main, '0x402004', 0x10, '18446744071562067968']) {
+    first.session.seek(address);
+    const at = '0x' + BigInt(address).toString(16);
+    expect(await first.engine('s')).toBe(at);
+    expect(first.session.snapshot().currentAddress).toBe(at);
+    await saved(at);
+  }
+  await first.engine('s entry0');
+  expect(first.session.snapshot().currentAddress).toBe(await first.engine('%v entry0'));
+  await saved(first.session.getCurrentAddress());
+  first.session.seek(main);
+  expect(() => first.session.seek('main')).toThrow('address');
+  expect(await first.engine('s')).toBe(main);
+  const history = await listRevisionMeta(context.id);
+  await first.session.close();
+  const again = await openTiny(context.id);
+  onTestFinished(() => again.session.close());
+  expect(again.session.getCurrentAddress()).toBe(main);
+  expect(await listRevisionMeta(context.id)).toEqual(history);
+});
+
+parity('runs a command where the page is', async ({ onTestFinished }) => {
+  const { session, engine } = await openTiny();
+  onTestFinished(() => session.close());
+  const reports = ['p8 16', 'pi 4', 'px 32', 'oml.', 'fd'];
+  for (const address of [main, '0x402004']) {
+    session.seek(address);
+    const answers = [];
+    for (const report of reports) answers.push(await engine(report));
+    expect(answers).toEqual(reference(process.env.RZWEB_FIXTURES + '/tiny', reports, ['-s', address]));
+  }
+});
+
+withEngine('stays at its place through edits and restores, a loaded project brings its own', async ({ onTestFinished }) => {
+  const context = await createContext({ name: 'tiny', data: fixture('tiny') });
+  const { session, engine } = await openTiny(context.id);
+  onTestFinished(() => session.close());
+  const place = '0x402004';
+  const [opened] = await listRevisionMeta(context.id);
+  const project = await session.exportProject('raw');
+  const theirs = session.getCurrentAddress();
+  session.seek(place);
+  const steps: Record<string, () => unknown> = {
+    analysis: () => session.startAnalysisJob(),
+    unlock: () => session.setWriteMode(true),
+    patch: () => session.patchFile(mainOffset, '90'),
+    undo: () => session.replayEdit('undo'),
+    resize: () => session.resizeFile(fixture('tiny').length + 16, 0),
+    rename: () => session.editAnnotation({ kind: 'function', address: main, value: 'renamed' }),
+    lock: () => session.setWriteMode(false),
+    restore: async () => session.importProject((await getRevision(opened.id))!.rzdb, opened.id),
+  };
+  for (const [name, step] of Object.entries(steps)) {
+    await step();
+    expect([name, await engine('s'), session.getCurrentAddress()]).toEqual([name, place, place]);
+  }
+  await session.importProject(project);
+  expect([await engine('s'), session.getCurrentAddress()]).toEqual([theirs, theirs]);
+  expect(await session.flush()).toBe(true);
+  expect(await getContext(context.id)).toMatchObject({ seek: theirs });
+});
+
+parity('finds the place of a typed number, name, sum or byte of the file, and refuses the rest', async ({ onTestFinished }) => {
+  const { session } = await openTiny();
+  onTestFinished(() => session.close());
+  await session.startAnalysisJob();
+  const { functions, info } = session.snapshotAnalysis()!;
+  const { maps, files } = info as Record<string, unknown[]>;
+  const size = fixture('tiny').length;
+  const sent: string[] = [];
+  const names = {
+    flags: (space: string) => session.flags(space),
+    searchRecords: session.searchRecords.bind(session),
+    executeCommand: (command: string) => { sent.push(command); return session.executeCommand(command); },
+  };
+  const find = (text: string) => locate(names, text, functions as RzFunction[], fileLinks(maps, files, size), size);
+
+  // rizin reads these the same way.
+  const typed = ['main', 'main+4', 'main - 0x15', 'entry0', 'section..text', 'section..text+0x20', '4198400', '0x401000', '0x401000+16', '0X401000-1', ' main '];
+  const [seeks] = reference(process.env.RZWEB_FIXTURES + '/tiny', ['aa;' + typed.map(text => `s ${text.replace(/ /g, '')};s`).join(';')]);
+  const found = [];
+  for (const text of typed) found.push(await find(text));
+  expect(found).toEqual(seeks.trim().split('\n').map(at => ({ address: addressValue(at) })));
+
+  expect(await find('0xffff800000001001')).toEqual({ address: '18446603336221200385' });
+  expect(await find('file:0x1115')).toEqual({ address: Number(main), offset: mainOffset });
+  expect(await find(`file:${mainOffset - 5}+5`)).toEqual({ address: Number(main), offset: mainOffset });
+  // the section table at the end of the file is not in memory.
+  expect(await find('file:' + (size - 1))).toEqual({ offset: size - 1 });
+
+  for (const [text, reason] of [
+    ['', 'Use a decimal or 0x'], ['0x', 'Use a decimal or 0x'], ['0x10000000000000000', 'Use a decimal or 0x'],
+    ['0xffffffffffffffff', 'Use a decimal or 0x'], ['file:' + size, 'Offset outside the file.'], ['file:0x10-0x11', 'Offset outside the file.'],
+    ['main-0x500000', 'Address outside supported range.'], ['0xfffffffffffffffe+1', 'Address outside supported range.'],
+    ...['main;echo hi', 'rip', '-', '+4', '0xg', '10h', '4k', '$(s main)', '`s main`', 'main+rax', 'main*2', 'main+', 'Main', '"main"', 'main @ 0', '%v main', 'file:main']
+      .map(text => [text, 'is named “']),
+  ]) await expect(find(text), text).rejects.toThrow(reason);
+  expect(sent).toEqual([]);
+});
+
+withEngine('clears a setting that was empty, also one that rizin only replaces', async ({ onTestFinished }) => {
+  const context = await createContext({ name: 'arm.o', data: fixture('arm.o') });
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  await session.open({ name: 'arm.o', data: fixture('arm.o') }, { contextId: context.id, analysisDepth: 1 });
+  const functions = session.listFunctions({ limit: 100 });
+  for (const [name, value] of [['asm.platform', 'bcm2835'], ['asm.features', 'v8']]) {
+    await session.editSetting(name, value);
+    expect(await session.editSetting(name, '')).toEqual({ name, previous: value, value: '', changed: true });
+  }
+  expect(session.settings().filter(row => row.opened !== undefined)).toEqual([]);
+  expect(session.listFunctions({ limit: 100 })).toEqual(functions);
+});
+
+withEngine('lists a function with the names of its registers as they are set', async ({ onTestFinished }) => {
+  const { session } = await openTiny();
+  onTestFinished(() => session.close());
+  await session.startAnalysisJob();
+  for (const [value, text] of [['true', 'push BP'], ['false', 'push rbp']]) {
+    await session.editSetting('asm.sub.reg', value);
+    const { disasm } = await session.getFunctionDetails(main);
+    expect((disasm as { ops: { disasm: string }[] }).ops[0].disasm).toBe(text);
+  }
+});
+
+withEngine('shows the bytes of an address while px compares two places', async ({ onTestFinished }) => {
+  const { session, engine } = await openTiny();
+  onTestFinished(() => session.close());
+  const page = session.mappedPage(main);
+  for (const name of ['diff.from', 'diff.to']) {
+    await session.editSetting(name, '0x402004');
+    expect(session.mappedPage(main)).toEqual(page);
+  }
+  expect(await engine('e diff.from; e diff.to')).toBe('0x00402004\n0x00402004');
+});
+
+withEngine('leaves the decoder of a raw file as it was chosen', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  await session.open({ name: 'raw.bin', data: new Uint8Array(64), target: { arch: 'mips', bits: 32, bigEndian: true, base: '0x1000' } },
+    { enableCache: false, deferAnalysis: true, noAnalysis: true });
+  for (const [name, value] of [['asm.arch', 'x86'], ['asm.bits', '64'], ['cfg.bigendian', 'false']]) {
+    await expect(session.editSetting(name, value)).rejects.toThrow(`${name} cannot be changed here. It was chosen when this raw file was opened.`);
+  }
+  expect(await session.editSetting('asm.syntax', 'att')).toMatchObject({ value: 'att', changed: true });
+});

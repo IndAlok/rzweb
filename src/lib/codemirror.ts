@@ -6,8 +6,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { cssVarHex } from '@/lib/utils';
 import type { RizinCommandHelpEntry } from '@/lib/rizin';
-
-export type ScriptLanguage = 'rz' | 'js';
+import { apiNames, scriptApi, type ScriptLanguage } from '@/lib/rizin/scriptApi';
 
 export function languageOf(name: string): ScriptLanguage {
   return name.trim().toLowerCase().endsWith('.js') ? 'js' : 'rz';
@@ -48,36 +47,36 @@ export function languageExtension(language: ScriptLanguage): Extension {
 // always matches app theme.
 export function editorTheme(dark: boolean): Extension {
   const highlight = HighlightStyle.define([
-    { tag: t.comment, color: cssVarHex('--code-comment'), fontStyle: 'italic' },
-    { tag: [t.keyword, t.operatorKeyword], color: cssVarHex('--code-keyword') },
-    { tag: [t.string, t.special(t.string)], color: cssVarHex('--code-string') },
-    { tag: [t.number, t.bool, t.null], color: cssVarHex('--code-number') },
-    { tag: [t.operator, t.punctuation], color: cssVarHex('--code-operator') },
-    { tag: [t.variableName, t.propertyName], color: cssVarHex('--code-function') },
-    { tag: [t.function(t.variableName), t.definition(t.variableName)], color: cssVarHex('--code-function') },
-    { tag: [t.atom, t.labelName], color: cssVarHex('--code-register') },
-    { tag: [t.typeName, t.className, t.tagName], color: cssVarHex('--code-register') },
+    { tag: t.comment, color: cssVarHex('--ink-3') },
+    { tag: [t.keyword, t.operatorKeyword], color: cssVarHex('--ink'), fontWeight: '600' },
+    { tag: [t.string, t.special(t.string)], color: cssVarHex('--text') },
+    { tag: [t.number, t.bool, t.null], color: cssVarHex('--data') },
+    { tag: [t.operator, t.punctuation], color: cssVarHex('--ink-2') },
+    { tag: [t.variableName, t.propertyName], color: cssVarHex('--func') },
+    { tag: [t.function(t.variableName), t.definition(t.variableName)], color: cssVarHex('--func') },
+    { tag: [t.atom, t.labelName], color: cssVarHex('--ink') },
+    { tag: [t.typeName, t.className, t.tagName], color: cssVarHex('--ink') },
   ]);
 
   const view = EditorView.theme(
     {
-      '&': { backgroundColor: cssVarHex('--background'), color: cssVarHex('--foreground'), height: '100%' },
-      '.cm-content': { fontFamily: 'JetBrains Mono, Fira Code, Consolas, monospace', caretColor: cssVarHex('--primary') },
-      '.cm-cursor, .cm-dropCursor': { borderLeftColor: cssVarHex('--primary') },
+      '&': { backgroundColor: cssVarHex('--sheet'), color: cssVarHex('--ink'), height: '100%' },
+      '.cm-content': { fontFamily: 'var(--code-font)', caretColor: cssVarHex('--ink') },
+      '.cm-cursor, .cm-dropCursor': { borderLeftColor: cssVarHex('--ink') },
       '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-        backgroundColor: cssVarHex('--accent'),
+        backgroundColor: cssVarHex('--rule'),
       },
-      '.cm-gutters': { backgroundColor: cssVarHex('--muted'), color: cssVarHex('--muted-foreground'), border: 'none' },
-      '.cm-activeLineGutter': { backgroundColor: cssVarHex('--accent') },
+      '.cm-gutters': { backgroundColor: cssVarHex('--sheet'), color: cssVarHex('--ink-3'), border: 'none' },
+      '.cm-activeLineGutter': { backgroundColor: 'transparent', color: cssVarHex('--ink') },
       '.cm-activeLine': { backgroundColor: 'transparent' },
       '.cm-tooltip': {
-        backgroundColor: cssVarHex('--popover'),
-        color: cssVarHex('--popover-foreground'),
-        border: `1px solid ${cssVarHex('--border')}`,
+        backgroundColor: cssVarHex('--raised'),
+        color: cssVarHex('--ink'),
+        border: `1px solid ${cssVarHex('--rule')}`,
       },
       '.cm-tooltip-autocomplete ul li[aria-selected]': {
-        backgroundColor: cssVarHex('--primary'),
-        color: cssVarHex('--primary-foreground'),
+        backgroundColor: cssVarHex('--ink'),
+        color: cssVarHex('--sheet'),
       },
     },
     { dark }
@@ -86,18 +85,9 @@ export function editorTheme(dark: boolean): Extension {
   return [view, syntaxHighlighting(highlight)];
 }
 
-const RZ_API: Completion[] = [
-  { label: 'rz.cmd', type: 'method', detail: '(cmd)', info: 'Run a rizin command, returns its string output' },
-  { label: 'rz.cmdj', type: 'method', detail: '(cmd)', info: 'Run a command and JSON.parse its output' },
-  { label: 'rz.call', type: 'method', detail: '(cmd)', info: 'Run a command without shell parsing' },
-  { label: 'rz.callj', type: 'method', detail: '(cmd)', info: 'Like cmdj, using call' },
-  { label: 'rz.cmdAt', type: 'method', detail: '(cmd, at)', info: 'Run a command at an address' },
-  { label: 'rz.log', type: 'method', detail: '(...args)', info: 'Print to the output console' },
-  { label: 'rz.listFunctions', type: 'method', detail: '(offset, limit, query)', info: 'Paginated function list' },
-  { label: 'rz.listStrings', type: 'method', detail: '(offset, limit, contains)', info: 'Paginated string list' },
-  { label: 'rz.functionBriefing', type: 'method', detail: '(address)', info: 'Compact function briefing' },
-  { label: 'rz.decompile', type: 'method', detail: '(address)', info: 'Decompile with engine tag' },
-];
+const RZ_API: Completion[] = apiNames.map(name => ({
+  label: 'rz.' + name, type: 'method', detail: scriptApi[name].call.slice(name.length), info: scriptApi[name].gives,
+}));
 
 function jsCompletion(context: CompletionContext): CompletionResult | null {
   const dotted = context.matchBefore(/rz\.\w*/);

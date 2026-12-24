@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { decodeProjectBundle, encodeProjectBundle, isProjectBundle } from '../projectBundle';
+import { decodeExtras, encodeExtras, type ProjectExtras } from '../../../../mcp/src/projectExtras';
+import { computeFileHash } from '../analysisCache';
+import { EditHistory } from '../../../../mcp/src/editHistory';
+import { FileBytes } from '../../../../mcp/src/fileBytes';
+import { decodeProjectBundle, encodeProjectBundle, isProjectBundle, readProject, writeProject } from '../projectBundle';
 
 describe('projectBundle', () => {
   it('round-trips name, binary, and rzdb', () => {
@@ -16,4 +20,141 @@ describe('projectBundle', () => {
   it('returns null for a raw rzdb', () => {
     expect(decodeProjectBundle(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8]))).toBeNull();
   });
+});
+
+it('rejects trailing data and every incomplete prefix', () => {
+  const bundle = encodeProjectBundle('文.bin', Uint8Array.of(2), Uint8Array.of(8));
+  for (let end = 0; end < bundle.length; end++) {
+    expect(decodeProjectBundle(bundle.slice(0, end))).toBeNull();
+  }
+  expect(decodeProjectBundle(Uint8Array.from([...bundle, 0]))).toBeNull();
+});
+
+it('reads a name without the characters that hide or reorder text', async () => {
+  const args = ['fdp\u202eexe.größe\n', Uint8Array.of(1), Uint8Array.of(2)] as const;
+  const origin = { kind: 'import' as const, name: 'a\u2066b' };
+  const project = await readProject(await writeProject(...args, { runtime: 'test', achievedDepth: 0, origin }));
+  expect([project!.name, project!.metadata!.origin!.name]).toEqual(['fdpexe.größe', 'ab']);
+  expect(decodeProjectBundle(encodeProjectBundle(...args))!.name).toBe('fdpexe.größe');
+});
+
+it('verifies the header, metadata and both payloads and still opens v1', async () => {
+  const metadata = { runtime: 'test', achievedDepth: 2 };
+  const args = ['тест.bin', Uint8Array.of(1, 2), Uint8Array.of(3, 4)] as const;
+  const encoded = await writeProject(...args, metadata);
+  const legacy = await readProject(encodeProjectBundle(...args));
+  const expected = await readProject(encoded);
+  expect(expected).toMatchObject({ ...legacy, metadata });
+  expect(expected!.metadata!.workingHash).toMatch(/^[0-9a-f]{64}$/);
+  expect(expected!.metadata!.databaseHash).toMatch(/^[0-9a-f]{64}$/);
+  const stale = encoded.slice();
+  stale[stale.length - 33] ^= 1;
+  const checksum = await crypto.subtle.digest('SHA-256', stale.subarray(0, -32));
+  stale.set(new Uint8Array(checksum), stale.length - 32);
+  await expect(readProject(stale)).rejects.toThrow('payload hashes');
+  for (const i of [8, 9, 15, encoded.length - 34, encoded.length - 40, encoded.length - 1]) {
+    const bad = encoded.slice();
+    bad[i] ^= 1;
+    await expect(readProject(bad)).rejects.toThrow();
+  }
+  await expect(readProject(encoded.subarray(0, -1))).rejects.toThrow();
+});
+
+const workspace = {
+  notes: 'first line\nвторая 😀', log: [{ at: 1, text: 'Comment at 0x1: тест' }],
+  tags: ['тег'], bookmarks: [{ address: '0xffff800000001000', name: 'high' }, { address: 0, name: 'start' }],
+  searches: [
+    { name: 'calls', query: { mode: 'records', search: { domain: 'functions', query: 'sym', start: 16 } } },
+    { name: 'header', query: { mode: 'bytes', pattern: { text: '7f 45', kind: 'hex' }, alignment: 4 } },
+  ],
+} satisfies ProjectExtras;
+
+type Extras = Omit<ProjectExtras, 'original'> & { original?: Uint8Array };
+
+async function pack(image: Uint8Array, { original = image, ...extras }: Extras, change?: (section: Uint8Array) => Uint8Array) {
+  const section = encodeExtras({ ...extras, original: FileBytes.of(original) }, FileBytes.of(image));
+  const metadata = { runtime: 'test', achievedDepth: 0, originalHash: await computeFileHash(original) };
+  return writeProject('a.bin', image, Uint8Array.of(1), metadata, section && change ? change(section) : section);
+}
+const unpack = async (file: Uint8Array): Promise<Extras> => {
+  const bundle = (await readProject(file))!;
+  const { original, ...extras } = await decodeExtras(bundle, FileBytes.of(bundle.binary));
+  return original ? { ...extras, original: original.whole() } : extras;
+};
+
+it('carries the original, the undo list and the workspace of an edited file', async () => {
+  const original = Uint8Array.from({ length: 5000 }, (_, i) => i);
+  const sparse = original.slice();
+  sparse.set([1, 2], 1023);
+  const dense = original.map((byte) => byte ^ 255);
+  for (const image of [sparse, dense, original.subarray(0, 4000).slice(), Uint8Array.from([...original, 9])]) {
+    const history = new EditHistory();
+    history.record(FileBytes.of(original), FileBytes.of(image));
+    const extras = { ...workspace, original, edits: history.snapshot() };
+    const file = await pack(image, extras);
+    expect(file[8]).toBe(3);
+    const read = await unpack(file);
+    expect(read).toMatchObject(extras);
+    new EditHistory().restore(read.edits, FileBytes.of(image));
+  }
+  expect((await pack(sparse, { original })).length).toBeLessThan(original.length + 3000);
+});
+
+it('stays on the second version while there is nothing else to carry', async () => {
+  const image = Uint8Array.of(5, 6);
+  const file = await pack(image, { original: image, notes: '', tags: [], edits: { edits: [], index: 0 } });
+  expect(file[8]).toBe(2);
+  expect(await unpack(file)).toEqual({});
+  const newer = file.slice();
+  newer[8] = 5;
+  await expect(readProject(newer)).rejects.toThrow('newer version');
+});
+
+it('leaves the file out when asked, and names the one that it needs', async () => {
+  const image = Uint8Array.from({ length: 1300 }, (_, i) => i * 7);
+  const file = FileBytes.of(image);
+  const hash = await computeFileHash(image);
+  const metadata = { runtime: 'test', achievedDepth: 2, originalHash: hash };
+  for (const extras of [encodeExtras(workspace, file), undefined]) {
+    const packed = await writeProject('demo.bin', image, Uint8Array.of(3, 4), metadata, extras, false);
+    expect(packed[8]).toBe(4);
+    expect(Buffer.from(packed).includes(image.subarray(8, 24))).toBe(false);
+    await expect(readProject(packed)).rejects.toThrow('This project was exported without its file. Open demo.bin first and import the project again. '
+      + 'The file has 1,300 bytes and the SHA-256 ' + hash + '.');
+    await expect(readProject(packed, async () => image.subarray(1))).rejects.toThrow('payload hashes');
+    const asked: string[] = [];
+    const read = (await readProject(packed, async wanted => {
+      asked.push(wanted);
+      return image;
+    }))!;
+    expect(asked).toEqual([hash]);
+    expect(read).toMatchObject({ name: 'demo.bin', binary: image, rzdb: Uint8Array.of(3, 4), metadata });
+    expect(await decodeExtras(read, file)).toEqual(extras ? workspace : {});
+    for (const i of [9, 15, packed.length - 40, packed.length - 1]) {
+      await expect(readProject(packed.map((byte, at) => byte ^ Number(at === i)), async () => image)).rejects.toThrow();
+    }
+  }
+});
+
+it('refuses workspace data that is cut off, inconsistent or of the wrong type', async () => {
+  const original = Uint8Array.from({ length: 3000 }, (_, i) => i % 7);
+  const image = original.slice();
+  image[2050] = 99;
+  const edits = { edits: [{ offset: 2050, before: original.slice(2050, 2051), after: Uint8Array.of(99) }], index: 1 };
+  const full = { ...workspace, original, edits };
+  const size = encodeExtras({ ...full, original: FileBytes.of(original) }, FileBytes.of(image))!.length;
+  for (const cut of [1, 2, 40, size - 5]) {
+    await expect(unpack(await pack(image, full, (section) => section.subarray(0, size - cut)))).rejects.toThrow('invalid workspace');
+  }
+  await expect(unpack(await pack(image, full, (section) => Uint8Array.from([...section, 0])))).rejects.toThrow('invalid workspace');
+  await expect(unpack(await pack(image, full, (section) => section.map((byte, i) => i === size - 3 ? byte ^ 1 : byte))))
+    .rejects.toThrow('does not match its hash');
+  const wrong: unknown[] = [
+    { notes: ['a'] }, { notes: 'a'.repeat(65537) }, { tags: 'a' }, { tags: [1] }, { bookmarks: [{ name: 'x', address: -1 }] }, { bookmarks: [null] },
+    { searches: [{ name: 'x', query: { mode: 'records', search: { domain: 'toString', query: '' } } }] },
+    { searches: [{ name: 'x', query: { mode: 'bytes', pattern: { kind: 'hex' } } }] },
+    { searches: [{ name: 'x', query: { mode: 'bytes', pattern: { kind: 'hex', text: '00' }, alignment: 0 } }] },
+    { debug: { fileName: 'x', reports: {}, identity: {} } }, { log: [{ at: 'now', text: 'x' }] }, { log: [{ at: 1 }] },
+  ];
+  for (const extras of wrong) await expect(unpack(await pack(image, extras as Extras))).rejects.toThrow();
 });

@@ -1,0 +1,172 @@
+// RzCmdStatus is an enum, not a Boolean. A silent command can succeed.
+const statuses = ['ok', 'wrong-arguments', 'error', 'invalid', 'unknown', 'exit'] as const;
+export type CommandStatus = (typeof statuses)[number] | 'unchecked';
+export interface CommandReport {
+  output: string;
+  status: CommandStatus;
+  error?: string;
+  outputBytes: number;
+  truncated: boolean;
+  invalidUtf8: boolean;
+}
+export interface TimedCommand extends CommandReport {
+  durationMs: number;
+  stderr: string;
+  // ended by the user. the output and effects so far were kept.
+  interrupted?: boolean;
+}
+export type CheckedCommand = (id: number, command: string, limit: number) => CommandReport;
+
+const encoder = new TextEncoder();
+
+const styling = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
+export function stripAnsi(text: string): string {
+  return text.replace(styling, '');
+}
+
+// text as one argument. inside double quotes rizin runs `...` and $(...), and names come from the file.
+// a line break would end the command, so a name that has one is not found.
+export const literal = (text: string) => "'" + text.replace(/[\0\n]/g, '?').replace(/[\\']/g, '\\$&') + "'";
+
+export function byteLimit(limit: number) {
+  if (!Number.isSafeInteger(limit) || limit < 0 || limit > 0x7fffffff) {
+    throw new RangeError('Invalid command output limit');
+  }
+  return limit;
+}
+
+// Stream mode leaves any incomplete trailing code point buffered. Discard
+// that suffix on a capped read, but report malformed UTF-8 anywhere else.
+export function decodeOutput(bytes: Uint8Array, outputBytes: number) {
+  const truncated = outputBytes > bytes.byteLength;
+  try {
+    const output = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes, { stream: truncated });
+    return { output, outputBytes, truncated, invalidUtf8: false };
+  } catch {
+    const output = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes, { stream: truncated });
+    return { output, outputBytes, truncated, invalidUtf8: true };
+  }
+}
+
+export function textWindow(text: string, limit: number) {
+  const bytes = encoder.encode(text);
+  return decodeOutput(bytes.subarray(0, byteLimit(limit)), bytes.byteLength);
+}
+
+export class OutputTooLarge extends Error {}
+
+export function requireComplete(report: CommandReport): string {
+  if (report.error) throw new Error(report.error);
+  if (report.truncated) throw new OutputTooLarge('Command output was truncated (' + report.outputBytes + ' bytes).');
+  if (report.invalidUtf8) throw new Error('Command returned invalid UTF-8.');
+  return report.output;
+}
+
+interface Module {
+  HEAPU8?: Uint8Array;
+  cwrap(name: string, result: string, args: string[]): (...args: unknown[]) => unknown;
+}
+
+// an exception that leaves a native call skips the engine's cleanup, so refuse every later call.
+export function guardCalls(mod: Pick<Module, 'cwrap'>, stopped: (error: Error) => void) {
+  const bind = mod.cwrap;
+  let fault: Error | undefined;
+  mod.cwrap = (name, result, args) => {
+    const call = bind(name, result, args);
+    return (...values) => {
+      if (fault) throw fault;
+      try {
+        return call(...values);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        fault = new Error('Rizin stopped unexpectedly (' + reason + '). Reopen the last saved revision.');
+        stopped(fault);
+        throw fault;
+      }
+    };
+  };
+}
+
+// arguments are copied to the engine's 8 mib stack.
+const maxCommand = 1024 * 1024;
+
+function checkCommand(command: string) {
+  if (command.includes('\0')) throw new Error('Commands cannot contain NUL.');
+  if (command.length > maxCommand) throw new Error('A command is limited to 1 MiB. Run longer input as a script.');
+}
+
+// rzweb_query puts back the decoder settings that a read can switch. older runtimes only have the plain call.
+export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_query' = 'rzweb_cmd_checked'): CheckedCommand {
+  const exported = mod as Module & Record<string, unknown>;
+  const error = mod.cwrap('rzweb_get_last_error', 'string', ['number']) as (id: number) => string;
+  if (typeof exported._rzweb_abi_version !== 'function') {
+    const legacy = mod.cwrap('rzweb_cmd', 'string', ['number', 'string']) as (id: number, cmd: string) => string;
+    return (id, command, limit) => {
+      checkCommand(command);
+      byteLimit(limit);
+      const result = textWindow(legacy(id, command) ?? '', limit);
+      const message = error(id);
+      return { ...result, status: message ? 'error' : 'unchecked', error: message || undefined };
+    };
+  }
+  const version = mod.cwrap('rzweb_abi_version', 'number', [])();
+  if (version !== 2) throw new Error('Unsupported Rizin session ABI ' + version);
+  const name = typeof exported['_' + call] === 'function' ? call : 'rzweb_cmd_checked';
+  const checked = mod.cwrap(name, 'number', ['number', 'string', 'number']);
+  const getStatus = mod.cwrap('rzweb_get_command_status', 'number', ['number']);
+  const getSize = mod.cwrap('rzweb_get_output_size', 'number', ['number']);
+  return (id, command, limit) => {
+    checkCommand(command);
+    const ptr = Number(checked(id, command, byteLimit(limit)));
+    const status = statuses[Number(getStatus(id))];
+    const size = Number(getSize(id));
+    const count = Math.min(limit, size);
+    // Emscripten replaces HEAPU8 on memory growth. Never cache this view.
+    const heap = mod.HEAPU8;
+    if (!heap || !Number.isSafeInteger(ptr) || ptr <= 0 || !status ||
+        !Number.isSafeInteger(size) || size < 0 || ptr + count > heap.length) {
+      throw new Error(error(id) || 'Invalid native command result');
+    }
+    const data = decodeOutput(heap.subarray(ptr, ptr + count), size);
+    return { ...data, status, error: status === 'ok' ? undefined : error(id) || status };
+  };
+}
+
+// what a command can leave stale: nothing, the analysis, or the file as well.
+// a missed change loses work and a missed read costs one refresh, so only
+// commands known to read are listed. nested, quoted and redirected ones never are.
+export type CommandEffect = 'none' | 'analysis' | 'file';
+
+const reads = [
+  /^\S+\?$/,
+  /^(?:p(?!f|de|rx)|x|i(?!z-)|afl|ax[tfglm]|ag(?!n|e|-)|\?[a-zA-Z* ])/,
+  // calculations. the others of this group ask for input or run a command.
+  /^%[a-hj-zA-Z=$ ]/,
+  /^(?:\?|e [\w.]+|(?:afij?|f|fs|C|CC|echo|clear|ls|pwd)(?: @ ?\S+)?)$/,
+  /^s(?:[a-z.+*-]? |[a-z.+*-]?$|h[jr]?$|\+\+|--|pad\b|f\.$)/,
+  /^(?:t[suetf]?|tcc|oml|fl|fsl|C[Cdfs]l|ahl|acl|avgl|ecH)j$/,
+];
+// emulation maps its own memory, and bin or string options change the reports.
+const analysis = /^(?:a(?!e|ae|afe)|[Cftmsbk]|e (?!bin\.|str\.))/;
+
+// what stands in quotes, a substitution or a macro does not run as a command of its own.
+const nested = /\\.|"(?:\\[^]|[^"\\\r\n])*"|'(?:\\[^]|[^'\\\r\n])*'|`[^`\r\n]*`|\((?:[^()\r\n]|\([^()\r\n]*\))*\)|#.*/g;
+
+export const statements = (source: string): string[] => source
+  .replace(nested, part => part.startsWith('#') ? '' : '""')
+  .split(/[;\r\n]/).map(part => part.trim()).filter(Boolean);
+
+// commands that change bytes of the open file. some report nothing when it is locked.
+export function writesBytes(source: string): boolean {
+  return statements(source).some(command => /^(?:w(?!hich|[cm]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b)/.test(command));
+}
+
+export function commandEffect(command: string, report?: Pick<CommandReport, 'status' | 'error'>): CommandEffect {
+  if (/[`"\\|>]|\$\(|@@/.test(command)) return 'file';
+  const parts = command.split(/[;\n]/).map(part => part.replace(/~.*/, '').trim()).filter(Boolean);
+  if (parts.every(part => reads.some(rule => rule.test(part)))) return 'none';
+  // nothing ran. the error of a script or macro names a command inside it.
+  if (report?.status === 'unknown' && parts.length === 1 && report.error?.includes(`'${parts[0].split(/\s/)[0]}' does not exist`)) return 'none';
+  return parts.every(part => analysis.test(part) || reads.some(rule => rule.test(part))) ? 'analysis' : 'file';
+}

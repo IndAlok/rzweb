@@ -1,0 +1,92 @@
+import { readDebugRecords, type CompanionRecords } from './elfCompanion.js';
+import { parentPort, Worker, workerData } from 'node:worker_threads';
+import type { Address } from './location.js';
+import { diskSource } from './diskSource.js';
+import { FileBytes } from './fileBytes.js';
+import { packImage, unpackImage, type StoredImage } from './revisionImage.js';
+import type { RawTarget } from './target.js';
+import { WasmEngine } from './engine.js';
+import { captureFunctions, type FunctionEvidence, type UnreadFunction } from './functionComparison.js';
+import type { ComparedTarget } from './comparedSide.js';
+import { exportedProject, type ExportedProject } from './exportManifest.js';
+import { captureAnalysis, compareAnalysis, readTarget, unreadCode, type AnalysisSnapshot } from './semanticComparison.js';
+import { readSettings } from './settings.js';
+
+interface SavedInput {
+  // a large file is not copied. the worker opens it and changes it the same way.
+  data: Uint8Array | { path: string; changes?: StoredImage };
+  target?: RawTarget;
+  loadBase?: string;
+  rzdb: Uint8Array | null;
+  address?: Address;
+  // the other side. its functions decide which code is read here.
+  current?: AnalysisSnapshot;
+  // what the library knows about this side.
+  facts?: Pick<ExportedProject, 'name' | 'revision' | 'depth'> & { hash: string; original: string };
+  debug?: boolean;
+}
+
+interface SavedResult {
+  analysis?: AnalysisSnapshot;
+  functions?: (FunctionEvidence | UnreadFunction)[];
+  target?: ComparedTarget;
+  project?: ExportedProject;
+  runtime?: string;
+  debug?: CompanionRecords['reports'];
+}
+
+type Reply = { ok: true; value: SavedResult } | { ok: false; error: string };
+
+export async function readSavedAnalysis({ data, ...input }: Omit<SavedInput, 'data'> & { data: FileBytes }, signal?: AbortSignal): Promise<SavedResult> {
+  // Emscripten's classic Node loader caches the module. A worker gives the
+  // comparison a separate module and MEMFS without unloading the live core.
+  const { source } = data;
+  const workerData: SavedInput = {
+    ...input, data: source.path ? { path: source.path, changes: packImage('', new FileBytes(source), data) } : data.whole(),
+  };
+  const worker = new Worker(new URL('./snapshotWorker.js', import.meta.url), { workerData });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<SavedResult>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Baseline analysis timed out.')), 90000);
+      signal?.addEventListener('abort', () => reject(new Error('Stopped.')), { once: true });
+      worker.once('message', (result: Reply) => result.ok ? resolve(result.value) : reject(new Error(result.error)));
+      worker.once('error', reject);
+      worker.once('exit', code => reject(new Error('Baseline worker exited before completing (' + code + ').')));
+    });
+  } finally {
+    clearTimeout(timer);
+    await worker.terminate();
+  }
+}
+
+if (parentPort && workerData?.data) {
+  const input: SavedInput = workerData;
+  const engine = new WasmEngine();
+  let result: Reply;
+  try {
+    const { data } = input;
+    let image = data instanceof Uint8Array ? FileBytes.of(data) : new FileBytes(diskSource(data.path));
+    if (!(data instanceof Uint8Array) && data.changes) image = unpackImage(data.changes, image);
+    await engine.openContext('saved', image, input);
+    const run = (command: string) => engine.cmd(command);
+    const value: SavedResult = {};
+    if (input.debug) value.debug = readDebugRecords(run);
+    if (input.address != null) {
+      value.functions = captureFunctions(run, [input.address]);
+      value.target = readTarget(run, input.target);
+    }
+    if (input.current) {
+      value.analysis = captureAnalysis(run, input.target);
+      value.functions = captureFunctions(run, unreadCode(compareAnalysis(value.analysis, input.current).rows).baseline);
+      if (input.facts) value.project = exportedProject(run, { ...input.facts, size: image.size, dirty: false, target: input.target,
+        settings: readSettings(run, engine.settingScope), engine: { version: engine.profile().version, build: engine.runtimeKey } });
+    }
+    result = { ok: true, value: { ...value, runtime: engine.runtimeKey } };
+  } catch (error) {
+    result = { ok: false, error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    engine.close();
+  }
+  parentPort.postMessage(result);
+}

@@ -1,4 +1,5 @@
-import { openDB, type IDBPDatabase } from 'idb';
+import { atomicRemoval, atomicWrite, sharedDatabase } from './transaction';
+import type { IDBPDatabase } from 'idb';
 
 const DB_NAME = 'rzweb-analysis-cache';
 const DB_VERSION = 2;
@@ -18,6 +19,7 @@ export interface CachedAnalysisSummary {
 }
 
 export interface CachedAnalysis {
+  analysisKey?: string;
   schemaVersion?: number;
   hash: string;
   fileName: string;
@@ -56,6 +58,7 @@ interface StoredBinary {
 }
 
 export interface CacheStats {
+  unavailable?: boolean;
   entryCount: number;
   totalBytes: number;
   entries: Array<{
@@ -64,10 +67,12 @@ export interface CacheStats {
     fileSize: number;
     timestamp: number;
     dataSize: number;
+    hasOriginal: boolean;
+    hasProject: boolean;
   }>;
 }
 
-function hasProjectData(entry: StoredAnalysis): boolean {
+function hasProjectData(entry: CachedAnalysis): boolean {
   return entry.projectData instanceof Uint8Array && entry.projectData.byteLength > 0;
 }
 
@@ -78,28 +83,36 @@ function hasUsableInfoPayload(value: unknown): boolean {
   return true;
 }
 
-async function getDB(): Promise<IDBPDatabase> {
-  return openDB(DB_NAME, DB_VERSION, {
-    upgrade(db) {
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        const store = db.createObjectStore(STORE_NAME, { keyPath: 'hash' });
-        store.createIndex('timestamp', 'timestamp');
-      }
-      if (!db.objectStoreNames.contains(BINARY_STORE_NAME)) {
-        db.createObjectStore(BINARY_STORE_NAME, { keyPath: 'hash' });
-      }
-    },
+const getDB = sharedDatabase(DB_NAME, DB_VERSION, (db) => {
+  if (!db.objectStoreNames.contains(STORE_NAME)) {
+    const store = db.createObjectStore(STORE_NAME, { keyPath: 'hash' });
+    store.createIndex('timestamp', 'timestamp');
+  }
+  if (!db.objectStoreNames.contains(BINARY_STORE_NAME)) {
+    db.createObjectStore(BINARY_STORE_NAME, { keyPath: 'hash' });
+  }
+});
+
+async function deleteEntry(db: IDBPDatabase, hash: string): Promise<void> {
+  await atomicRemoval(() => db.transaction([STORE_NAME, BINARY_STORE_NAME], 'readwrite'), async tx => {
+    await tx.objectStore(STORE_NAME).delete(hash);
+    await tx.objectStore(BINARY_STORE_NAME).delete(hash);
   });
 }
 
-async function deleteEntry(db: IDBPDatabase, hash: string): Promise<void> {
-  await db.delete(STORE_NAME, hash);
-  await db.delete(BINARY_STORE_NAME, hash);
-}
-
-async function attachBinary(db: IDBPDatabase, entry: StoredAnalysis): Promise<CachedAnalysis> {
-  const binary = await db.get(BINARY_STORE_NAME, entry.hash) as StoredBinary | undefined;
-  return { ...entry, binaryData: binary?.data };
+// Snapshot the project and its original together. A concurrent eviction or
+// replacement must not mix a project from one read with a later binary.
+export async function readRecoverySource(hash: string): Promise<CachedAnalysis | null> {
+  const db = await getDB();
+  const tx = db.transaction([STORE_NAME, BINARY_STORE_NAME]);
+  const [entry, binary] = await Promise.all([
+    tx.objectStore(STORE_NAME).get(hash) as Promise<StoredAnalysis | undefined>,
+    tx.objectStore(BINARY_STORE_NAME).get(hash) as Promise<StoredBinary | undefined>,
+    tx.done,
+  ]);
+  if (!entry) return null;
+  const inline = (entry as CachedAnalysis).binaryData;
+  return { ...entry, binaryData: binary?.data ?? inline };
 }
 
 export async function computeFileHash(data: Uint8Array): Promise<string> {
@@ -109,7 +122,7 @@ export async function computeFileHash(data: Uint8Array): Promise<string> {
   return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function isClearlyIncomplete(entry: StoredAnalysis): boolean {
+function isClearlyIncomplete(entry: CachedAnalysis): boolean {
   if ((entry.schemaVersion ?? 0) < CACHE_SCHEMA_VERSION) return true;
   if (entry.complete === false) return true;
   if (hasProjectData(entry)) return false;
@@ -131,17 +144,8 @@ export async function getCachedAnalysis(
   analysisDepth: number
 ): Promise<CachedAnalysis | null> {
   try {
-    const db = await getDB();
-    const entry = await db.get(STORE_NAME, hash) as StoredAnalysis | undefined;
-
-    if (!entry) return null;
-    if (entry.analysisDepth < analysisDepth) return null;
-    if (isClearlyIncomplete(entry)) {
-      await deleteEntry(db, hash);
-      return null;
-    }
-
-    return attachBinary(db, entry);
+    const entry = await getCachedAnalysisEntry(hash);
+    return entry && entry.analysisDepth >= analysisDepth ? entry : null;
   } catch {
     return null;
   }
@@ -152,21 +156,38 @@ export async function setCachedAnalysis(entry: CachedAnalysis): Promise<void> {
     const db = await getDB();
     const { binaryData, ...rest } = entry;
 
-    const binaryAlreadyStored = (await db.count(BINARY_STORE_NAME, entry.hash)) > 0;
-    const providedBinary =
-      binaryData instanceof Uint8Array && binaryData.byteLength > 0 ? binaryData : null;
-
-    if (!binaryAlreadyStored && providedBinary) {
-      await db.put(BINARY_STORE_NAME, { hash: entry.hash, data: providedBinary });
-    }
-
-    const stored: StoredAnalysis = {
-      ...rest,
-      schemaVersion: CACHE_SCHEMA_VERSION,
-      hasBinary: binaryAlreadyStored || providedBinary != null,
-    };
-    await db.put(STORE_NAME, stored);
-    await evictIfNeeded(db);
+    if (entry.dataSize > MAX_CACHE_BYTES) return;
+    await atomicWrite(() => db.transaction([STORE_NAME, BINARY_STORE_NAME], 'readwrite'), async tx => {
+      const analyses = tx.objectStore(STORE_NAME);
+      const binaries = tx.objectStore(BINARY_STORE_NAME);
+      const binaryAlreadyStored = (await binaries.count(entry.hash)) > 0;
+      const providedBinary = binaryData instanceof Uint8Array && binaryData.byteLength > 0;
+      if (!binaryAlreadyStored && providedBinary) {
+        await binaries.put({ hash: entry.hash, data: binaryData });
+      }
+      const stored: StoredAnalysis = {
+        ...rest,
+        schemaVersion: CACHE_SCHEMA_VERSION,
+        hasBinary: binaryAlreadyStored || providedBinary,
+      };
+      await analyses.put(stored);
+      let total = 0;
+      // Keep only sizes and keys in memory while walking large checkpoints.
+      const oldest: Array<Pick<StoredAnalysis, 'hash' | 'dataSize'>> = [];
+      let cursor = await analyses.index('timestamp').openCursor();
+      while (cursor) {
+        const { hash, dataSize } = cursor.value;
+        total += dataSize;
+        oldest.push({ hash, dataSize });
+        cursor = await cursor.continue();
+      }
+      for (const row of oldest) {
+        if (total <= MAX_CACHE_BYTES) break;
+        await analyses.delete(row.hash);
+        await binaries.delete(row.hash);
+        total -= row.dataSize;
+      }
+    });
   } catch {
     // IndexedDB writes are best-effort. Analysis still continues without a cache write.
   }
@@ -184,48 +205,39 @@ function toSummary(entry: StoredAnalysis): CachedAnalysisSummary {
   };
 }
 
-async function evictIfNeeded(db: IDBPDatabase): Promise<void> {
-  const all = await db.getAll(STORE_NAME) as StoredAnalysis[];
-  let totalBytes = all.reduce((sum, e) => sum + e.dataSize, 0);
-
-  if (totalBytes <= MAX_CACHE_BYTES) return;
-
-  const sorted = all.sort((a, b) => a.timestamp - b.timestamp);
-  for (const entry of sorted) {
-    if (totalBytes <= MAX_CACHE_BYTES) break;
-    await deleteEntry(db, entry.hash);
-    totalBytes -= entry.dataSize;
-  }
-}
-
 export async function getCacheStats(): Promise<CacheStats> {
   try {
     const db = await getDB();
-    const all = await db.getAll(STORE_NAME) as StoredAnalysis[];
-    return {
-      entryCount: all.length,
-      totalBytes: all.reduce((sum, e) => sum + e.dataSize, 0),
-      entries: all.map(e => ({
-        hash: e.hash,
-        fileName: e.fileName,
-        fileSize: e.fileSize,
-        timestamp: e.timestamp,
-        dataSize: e.dataSize,
-      })),
-    };
+    const entries: CacheStats['entries'] = [];
+    let totalBytes = 0;
+    const binaries = new Set(await db.getAllKeys(BINARY_STORE_NAME));
+    let cursor = await db.transaction(STORE_NAME).store.openCursor();
+    while (cursor) {
+      const { hash, fileName, fileSize, timestamp, dataSize, binaryData, projectData } = cursor.value;
+      entries.push({
+        hash, fileName, fileSize, timestamp, dataSize,
+        hasOriginal: binaries.has(hash) || !!binaryData, hasProject: !!projectData?.length,
+      });
+      totalBytes += dataSize;
+      cursor = await cursor.continue();
+    }
+    return {entryCount: entries.length, totalBytes, entries};
   } catch {
-    return { entryCount: 0, totalBytes: 0, entries: [] };
+    return { entryCount: 0, totalBytes: 0, entries: [], unavailable: true };
   }
 }
 
 export async function listCachedAnalyses(): Promise<CachedAnalysisSummary[]> {
   try {
     const db = await getDB();
-    const all = await db.getAll(STORE_NAME) as StoredAnalysis[];
-    return all
-      .filter(entry => !isClearlyIncomplete(entry))
-      .sort((a, b) => b.timestamp - a.timestamp)
-      .map(toSummary);
+    const summaries: CachedAnalysisSummary[] = [];
+    let cursor = await db.transaction(STORE_NAME).store.openCursor();
+    while (cursor) {
+      const entry = cursor.value as StoredAnalysis;
+      if (!isClearlyIncomplete(entry)) summaries.push(toSummary(entry));
+      cursor = await cursor.continue();
+    }
+    return summaries.sort((a, b) => b.timestamp - a.timestamp);
   } catch {
     return [];
   }
@@ -233,36 +245,22 @@ export async function listCachedAnalyses(): Promise<CachedAnalysisSummary[]> {
 
 export async function getCachedAnalysisEntry(hash: string): Promise<CachedAnalysis | null> {
   try {
-    const db = await getDB();
-    const entry = await db.get(STORE_NAME, hash) as StoredAnalysis | undefined;
-    if (!entry) {
-      return null;
-    }
-    if (isClearlyIncomplete(entry)) {
-      await deleteEntry(db, hash);
-      return null;
-    }
-    return attachBinary(db, entry);
+    const entry = await readRecoverySource(hash);
+    if (!entry || isClearlyIncomplete(entry)) return null;
+    return entry;
   } catch {
     return null;
   }
 }
 
 export async function clearAnalysisCache(): Promise<void> {
-  try {
-    const db = await getDB();
-    await db.clear(STORE_NAME);
-    await db.clear(BINARY_STORE_NAME);
-  } catch {
-    // Ignore cache-clear failures and leave the current session untouched.
-  }
+  const db = await getDB();
+  await atomicRemoval(() => db.transaction([STORE_NAME, BINARY_STORE_NAME], 'readwrite'), async tx => {
+    await tx.objectStore(STORE_NAME).clear();
+    await tx.objectStore(BINARY_STORE_NAME).clear();
+  });
 }
 
 export async function removeCachedAnalysis(hash: string): Promise<void> {
-  try {
-    const db = await getDB();
-    await deleteEntry(db, hash);
-  } catch {
-    // Ignore delete failures. Stale entries are skipped when detected later.
-  }
+  await deleteEntry(await getDB(), hash);
 }

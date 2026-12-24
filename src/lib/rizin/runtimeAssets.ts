@@ -1,0 +1,83 @@
+import { parseInventory } from '../../../mcp/src/runtimeInventory';
+import { checkAsset, parseManifest, type RuntimeFile } from '../../../mcp/src/runtimeManifest';
+
+export async function sha256(data: BufferSource) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// announces each chunk, so a slow download can be told from a stalled one.
+export async function download(url: string, request = fetch, received: (bytes: number) => void = () => {}, init?: RequestInit) {
+  const response = await request(url, init);
+  if (!response.ok) throw new Error('HTTP ' + response.status + ' fetching ' + url.slice(url.lastIndexOf('/') + 1));
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body?.getReader();
+  for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) {
+    chunks.push(part.value);
+    size += part.value.length;
+    received(part.value.length);
+  }
+  const bytes = new Uint8Array(size);
+  size = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, size);
+    size += chunk.length;
+  }
+  return bytes.buffer;
+}
+
+// a mismatch can come from a damaged cached copy. ask the server once before giving up.
+async function readAsset(
+  base: string, name: string, request: typeof fetch,
+  check: (size: number, digest: string) => void, received?: (bytes: number) => void,
+) {
+  async function read(cache?: RequestCache) {
+    const bytes = await download(base + '/' + name, request, received, { redirect: 'error', cache });
+    const digest = await sha256(bytes);
+    return { bytes, verify: () => check(bytes.byteLength, digest) };
+  }
+  const { bytes, verify } = await read();
+  try {
+    verify();
+    return bytes;
+  } catch (mismatch) {
+    try {
+      const fresh = await read('reload');
+      fresh.verify();
+      return fresh.bytes;
+    } catch {
+      throw mismatch;
+    }
+  }
+}
+
+export async function verifiedManifest(base: string, pin: string, request = fetch) {
+  if (!/^[0-9a-f]{64}$/.test(pin)) throw new Error('Invalid runtime manifest digest.');
+  const raw = await readAsset(base, 'manifest.json', request, (_, digest) => {
+    if (digest !== pin) throw new Error('Runtime manifest mismatch.');
+  });
+  return { manifest: parseManifest(new TextDecoder().decode(raw)), raw };
+}
+
+// Settings can inspect pinned metadata without loading a second copy of the engine.
+export async function runtimeReport(base: string, pin: string, evidence?: string, request = fetch) {
+  const { manifest, raw } = await verifiedManifest(base, pin, request);
+  if (!evidence) return { manifest, raw };
+  const report = await readAsset(base, 'inventory.json', request, (_, digest) => {
+    if (digest !== evidence) throw new Error('Native report digest mismatch.');
+  });
+  return { manifest, raw, inventory: parseInventory(new TextDecoder().decode(report), manifest, pin), report };
+}
+
+// Verify the exact bytes that the worker will execute on first use and offline.
+export async function verifiedRuntime(
+  base: string, pin: string, request = fetch, received?: (bytes: number, total: number) => void,
+) {
+  const { manifest } = await verifiedManifest(base, pin, request);
+  const total = manifest.assets['rizin.js'].bytes + manifest.assets['rizin.wasm'].bytes;
+  const asset = (name: RuntimeFile) => readAsset(base, name, request,
+    (size, digest) => checkAsset(manifest, name, size, digest), bytes => received?.(bytes, total));
+  const [glue, wasm] = await Promise.all([asset('rizin.js'), asset('rizin.wasm')]);
+  return { glue, wasm, manifest };
+}

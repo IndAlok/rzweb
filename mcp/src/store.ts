@@ -1,28 +1,62 @@
+import { ToolError } from './toolError.js';
+import { currentProcess, stopped, withLibraryLock, type ProcessOwner } from './libraryLock.js';
+import { projectName } from './names.js';
+import { checkRevision, projectBase, untouchedAnalysis, type RevisionIdentity, type RevisionOrigin } from './revision.js';
+import type { EditSnapshot } from './editHistory.js';
+import { diskSource, type DiskSource } from './diskSource.js';
+import { BLOCK, CHUNK, FileBytes, fileGone, wholeFileBytes, type ByteSource } from './fileBytes.js';
+import { imageHash, isLarge, packImage } from './revisionImage.js';
+import type { ProjectOrigin } from './projectBundle.js';
+import { decodeExtras, encodeExtras } from './projectExtras.js';
+import { extendLog, restoreChange, summarize, type LogEntry } from './changeLog.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { constants, createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-export type JobStatus = 'idle' | 'analyzing' | 'failed';
-export type RevisionReason = 'open' | 'analysis' | 'edits' | 'manual' | 'park';
+export type JobStatus = 'idle' | 'analyzing' | 'failed' | 'interrupted';
+export type RevisionReason = 'open' | 'analysis' | 'edits' | 'manual' | 'restore' | 'park';
 
 export interface StoredContext {
+  analysisKey?: string;
+  achievedDepth?: number;
+  target?: import('./target.js').RawTarget;
+  // where a recognised file is loaded instead of at its own base.
+  loadBase?: string;
   id: string;
   name: string;
   artifactHash: string;
+  // the original of a file that was already edited when it was imported without it.
+  editedFrom?: string;
+  origin?: ProjectOrigin;
+  notes?: string;
+  tags?: string[];
+  pinned?: boolean;
+  archived?: boolean;
   fileSize: number;
   currentRevisionId: string | null;
   job: JobStatus;
+  analysisJobId?: string;
+  // the process that runs the job and the stage it is in.
+  jobOwner?: ProcessOwner;
+  jobStage?: string;
   analysisDepth: number;
   createdAt: number;
   updatedAt: number;
 }
 
 export interface StoredRevisionMeta {
+  identity?: RevisionIdentity;
+  pinned?: boolean;
+  analysisKey?: string;
+  achievedDepth?: number;
   id: string;
   contextId: string;
   parentId: string | null;
   reason: RevisionReason;
+  // what was edited since the revision before.
+  change?: string;
   createdAt: number;
 }
 
@@ -30,16 +64,161 @@ export interface StoredArtifactMeta {
   hash: string;
   fileName: string;
   fileSize: number;
+  // when a large file was written. it is hashed again only after that has changed.
+  modified?: number;
 }
 
-const MAX_REVISIONS = 10;
+export interface FilePart {
+  offset: number;
+  size: number;
+}
+
+export interface StoreLimits {
+  // automatic revisions each project keeps.
+  autosaves?: number;
+  // bytes that all projects may use together.
+  budget?: number;
+}
+
+export interface WorkingBytes {
+  image: FileBytes;
+  edits?: EditSnapshot;
+}
+
+export interface StoredRevision {
+  meta: StoredRevisionMeta;
+  rzdb: Uint8Array;
+  // the working bytes as their difference from the original.
+  working?: Uint8Array;
+}
+
+type RevisionOptions = {
+  expectedHead?: string | null;
+  analysisJobId?: string;
+  runtimeKey?: string;
+  derivedFrom?: RevisionOrigin;
+  working?: WorkingBytes;
+  loadBase?: string;
+  // a line for each edit since the revision before.
+  changes?: string[];
+};
+
+interface HistoryRow {
+  meta: StoredRevisionMeta;
+  // the path of its files without their extension.
+  base: string;
+}
+
+const extensions = ['.json', '.rzdb', '.image'];
+const automatic = (meta: StoredRevisionMeta) => !meta.pinned && meta.reason !== 'manual' && meta.reason !== 'open';
+
+export async function readWorking({ working, meta }: StoredRevision, original: FileBytes): Promise<WorkingBytes> {
+  if (!working) return { image: original };
+  const { originalHash: workingHash, workingHash: originalHash } = meta.identity ?? {};
+  const { original: image = original, edits } = await decodeExtras({
+    extras: working, metadata: { runtime: '', achievedDepth: 0, originalHash, workingHash },
+  }, original);
+  return { image, edits };
+}
+
+function validId(id: string) {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+}
+
+// Queue local clients before acquiring the cross-process library lock.
+const writers = new Map<string, Promise<void>>();
+async function serialize<T>(root: string, task: () => Promise<T>) {
+  const key = path.resolve(root);
+  const promise = (writers.get(key) ?? Promise.resolve()).then(() => withLibraryLock(key, task));
+  const settled = promise.then(() => undefined, () => undefined);
+  writers.set(key, settled);
+  try {
+    return await promise;
+  } finally {
+    if (writers.get(key) === settled) writers.delete(key);
+  }
+}
+
+function missing(error: unknown) {
+  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
+}
+
+// a plain array. slice of a node buffer shares its memory instead of copying.
+async function readBytes(file: string) {
+  const { buffer, byteOffset, length } = await fs.readFile(file);
+  return new Uint8Array(buffer, byteOffset, length);
+}
+
+async function readIfPresent(file: string) {
+  try {
+    return await readBytes(file);
+  } catch (error) {
+    if (missing(error)) return undefined;
+    throw error;
+  }
+}
+
+const sizeOf = async (file: string) => (await fs.stat(file).catch(() => null))?.size ?? 0;
+
+const gib = (size: number) => (size / 2 ** 30).toFixed(1) + ' GiB';
+
+async function requireSpace(folder: string, size: number) {
+  const { bavail, bsize } = await fs.statfs(folder);
+  const free = bavail * bsize;
+  if (size > free) throw new ToolError('storage-full', `The file needs ${gib(size)}, and the disk of ${folder} has ${gib(free)} left.`);
+}
+
+// a copy that shares the blocks of the file. not every disk can do that.
+const clone = (from: string, to: string) =>
+  fs.copyFile(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE_FORCE).then(() => fs.chmod(to, 0o600)).then(() => true, () => false);
+
+export async function atomicWrite(destination: string, data: string | Uint8Array | FileBytes, replace = true) {
+  const temporary = destination + '.' + randomUUID() + '.tmp';
+  const stored = data instanceof FileBytes && data.source.path;
+  try {
+    const shared = stored && await clone(stored, temporary);
+    if (data instanceof FileBytes && !shared) await requireSpace(path.dirname(destination), data.size);
+    if (stored && !shared) await fs.copyFile(stored, temporary, constants.COPYFILE_EXCL);
+    const file = await fs.open(temporary, stored ? 'r+' : 'wx', 0o600);
+    try {
+      if (!(data instanceof FileBytes)) await file.writeFile(data);
+      else if (!stored) for (let at = 0; at < data.size; at += CHUNK) await file.write(data.slice(at, at + CHUNK));
+      else {
+        const { kept, blocks } = data.changes();
+        await file.truncate(kept);
+        await file.truncate(data.size);
+        for (const [index, block] of blocks) await file.write(block, 0, block.length, index * BLOCK);
+      }
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    if (replace) await fs.rename(temporary, destination);
+    else await fs.copyFile(temporary, destination, fs.constants.COPYFILE_EXCL);
+  } finally {
+    await fs.rm(temporary, { force: true });
+  }
+}
 
 export function defaultRoot(): string {
   return process.env.RZWEB_CONTEXT_DIR || path.join(os.homedir(), '.rzweb', 'contexts');
 }
 
 export class DiskContextStore {
-  constructor(private readonly root = defaultRoot()) {}
+  readonly autosaves: number;
+  readonly budget: number | undefined;
+  // owners of the revisions that earlier releases put into one shared folder.
+  private readonly shared = new Map<string, string>();
+  // large originals stay open.
+  private readonly opened = new Map<string, DiskSource>();
+  private readonly hashes = new WeakMap<ByteSource, string>();
+
+  constructor(private readonly root = defaultRoot(), { autosaves = 10, budget }: StoreLimits = {}) {
+    if (!Number.isInteger(autosaves) || autosaves < 1 || autosaves > 100) throw new Error('Keep 1 to 100 autosaves.');
+    if (budget !== undefined && !(Number.isSafeInteger(budget) && budget > 0)) throw new Error('Invalid storage limit.');
+    this.autosaves = autosaves;
+    this.budget = budget;
+  }
 
   private artifactsDir(): string {
     return path.join(this.root, 'artifacts');
@@ -63,226 +242,515 @@ export class DiskContextStore {
     return createHash('sha256').update(data).digest('hex');
   }
 
-  async putArtifact(fileName: string, data: Uint8Array): Promise<StoredArtifactMeta> {
+  private artifactPath(hash: string) {
+    return path.join(this.artifactsDir(), hash);
+  }
+
+  // gives a file of the disk and its hash to a task that may make a project of it. a large one is copied into the
+  // library first, and the copy goes away again when no project took it. step can throw to stop.
+  async importFile<T>(
+    file: string, { offset, size }: FilePart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>,
+  ): Promise<T> {
+    const read = async function* (from: string) {
+      let done = 0;
+      const chunks = createReadStream(from, { start: offset, end: offset + size - 1, highWaterMark: 1 << 20 });
+      for await (const chunk of chunks as AsyncIterable<Uint8Array>) {
+        yield chunk;
+        await step(done += chunk.length);
+      }
+      if (done !== size) throw fileGone(path.basename(file));
+    };
+    if (size <= wholeFileBytes) {
+      const data = new Uint8Array(size);
+      let at = 0;
+      for await (const chunk of read(file)) {
+        data.set(chunk, at);
+        at += chunk.length;
+      }
+      return use(FileBytes.of(data), await this.hashBytes(data));
+    }
     await this.init();
-    const hash = await this.hashBytes(data);
-    const meta: StoredArtifactMeta = { hash, fileName, fileSize: data.byteLength };
-    await fs.writeFile(path.join(this.artifactsDir(), hash), data);
-    await fs.writeFile(path.join(this.artifactsDir(), `${hash}.json`), JSON.stringify(meta));
+    await this.removeStrayCopies();
+    const { pid, started, host } = await currentProcess();
+    const copy = this.artifactPath([randomUUID(), pid, started, host].join('.') + '.import');
+    let source: DiskSource | undefined;
+    try {
+      const hash = createHash('sha256');
+      const whole = !offset && size === (await fs.stat(file)).size;
+      if (whole && await clone(file, copy)) {
+        for await (const chunk of read(copy)) hash.update(chunk);
+      } else {
+        await requireSpace(this.root, size);
+        const target = await fs.open(copy, 'wx', 0o600);
+        try {
+          for await (const chunk of read(file)) {
+            hash.update(chunk);
+            await target.write(chunk);
+          }
+          await target.sync();
+        } finally {
+          await target.close();
+        }
+      }
+      const digest = hash.digest('hex');
+      const known = await this.getArtifact(digest);
+      if (known) {
+        await fs.rm(copy, { force: true });
+        return await use(known.data, digest);
+      }
+      source = diskSource(copy);
+      this.hashes.set(source, digest);
+      return await use(new FileBytes(source), digest);
+    } finally {
+      if (source?.path === copy) source.close();
+      await fs.rm(copy, { force: true });
+    }
+  }
+
+  // what a crash in the middle of an import left behind.
+  private async removeStrayCopies() {
+    for (const name of await fs.readdir(this.artifactsDir())) {
+      const [, pid, started, host] = /^[0-9a-f-]{36}\.(\d+)\.(\d*)\.(.*)\.import$/.exec(name) ?? [];
+      if (pid && await stopped({ pid: Number(pid), host, started: started || undefined })) await fs.rm(this.artifactPath(name), { force: true });
+    }
+  }
+
+  async putArtifact(fileName: string, data: FileBytes): Promise<StoredArtifactMeta> {
+    await this.init();
+    const { source } = data;
+    const hash = this.hashes.get(source) ?? await this.hashBytes(data.whole());
+    const existing = await this.getArtifact(hash);
+    if (existing) return existing.meta;
+    const meta: StoredArtifactMeta = { hash, fileName, fileSize: data.size };
+    const file = this.artifactPath(hash);
+    if (source.path) {
+      await fs.rename(source.path, file);
+      meta.modified = (await fs.stat(file)).mtimeMs;
+      this.opened.set(hash, Object.assign(source, { path: file }) as DiskSource);
+    } else await atomicWrite(file, data);
+    await atomicWrite(file + '.json', JSON.stringify(meta));
     return meta;
   }
 
-  async getArtifact(hash: string): Promise<{ meta: StoredArtifactMeta; data: Uint8Array } | null> {
+  async getArtifact(hash: string): Promise<{ meta: StoredArtifactMeta; data: FileBytes } | null> {
+    if (!/^[a-f0-9]{64}$/.test(hash)) return null;
+    const file = this.artifactPath(hash);
     try {
-      const [data, raw] = await Promise.all([
-        fs.readFile(path.join(this.artifactsDir(), hash)),
-        fs.readFile(path.join(this.artifactsDir(), `${hash}.json`), 'utf8'),
-      ]);
-      return { meta: JSON.parse(raw) as StoredArtifactMeta, data };
-    } catch {
-      return null;
+      const meta = JSON.parse(await fs.readFile(file + '.json', 'utf8')) as StoredArtifactMeta;
+      const data = meta.fileSize > wholeFileBytes ? await this.openLarge(file, meta) : FileBytes.of(await readBytes(file));
+      if (meta.hash !== hash || meta.fileSize !== data.size || (data.source.data && await this.hashBytes(data.source.data) !== hash))
+        throw new ToolError('damaged-project', 'The original file of this project was changed on disk.');
+      return { meta, data };
+    } catch (error) {
+      if (missing(error)) return null;
+      throw error;
     }
+  }
+
+  private async openLarge(file: string, meta: StoredArtifactMeta) {
+    const { hash } = meta;
+    const { mtimeMs, size } = await fs.stat(file);
+    if (mtimeMs !== meta.modified && size === meta.fileSize) {
+      const digest = createHash('sha256');
+      for await (const chunk of createReadStream(file, { highWaterMark: 1 << 20 })) digest.update(chunk as Uint8Array);
+      if (digest.digest('hex') !== hash) throw new ToolError('damaged-project', 'The original file of this project was changed on disk.');
+      await atomicWrite(file + '.json', JSON.stringify({ ...meta, modified: mtimeMs }));
+    }
+    const source = this.opened.get(hash) ?? diskSource(file);
+    this.opened.set(hash, source);
+    this.hashes.set(source, hash);
+    return new FileBytes(source);
   }
 
   async createContext(params: {
+    target?: StoredContext['target'];
+    analysisKey?: string;
+    achievedDepth?: number;
     name: string;
-    data: Uint8Array;
+    data: Uint8Array | FileBytes;
     analysisDepth?: number;
     rzdb?: Uint8Array;
+    working?: WorkingBytes;
+    loadBase?: string;
     id?: string;
+    editedFrom?: string;
+    origin?: ProjectOrigin;
+    notes?: string;
+    // bookmarks and searches of the browser. they are handed back unchanged on export.
+    extras?: Uint8Array;
+    log?: LogEntry[];
+    derivedFrom?: RevisionOrigin;
+    runtimeKey?: string;
   }): Promise<StoredContext> {
-    const artifact = await this.putArtifact(params.name, params.data);
-    const now = Date.now();
-    const ctx: StoredContext = {
-      id: params.id ?? randomUUID(),
-      name: params.name,
-      artifactHash: artifact.hash,
-      fileSize: artifact.fileSize,
-      currentRevisionId: null,
-      job: 'idle',
-      analysisDepth: params.analysisDepth ?? 2,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await this.writeContext(ctx);
-    if (params.rzdb && params.rzdb.byteLength > 0) {
-      await this.commitRevision(ctx.id, params.rzdb, 'open');
-      return (await this.get(ctx.id)) ?? ctx;
-    }
-    return ctx;
+    return serialize(this.root, async () => {
+      if (params.id !== undefined && (!validId(params.id) || await this.get(params.id)))
+        throw new Error('Invalid or duplicate project identifier.');
+      const artifact = await this.putArtifact(params.name, params.data instanceof FileBytes ? params.data : FileBytes.of(params.data));
+      const now = Date.now();
+      const ctx: StoredContext = {
+        id: params.id ?? randomUUID(),
+        name: projectName(params.name),
+        target: params.target,
+        analysisKey: params.analysisKey,
+        achievedDepth: params.achievedDepth ?? 0,
+        artifactHash: artifact.hash,
+        loadBase: params.loadBase,
+        editedFrom: params.editedFrom,
+        origin: params.origin && { ...params.origin, name: projectName(params.origin.name) },
+        notes: params.notes,
+        fileSize: artifact.fileSize,
+        currentRevisionId: null,
+        job: 'idle',
+        analysisDepth: params.analysisDepth ?? 2,
+        createdAt: now,
+        updatedAt: now,
+      };
+      if (params.extras) await atomicWrite(this.extrasPath(ctx.id), params.extras);
+      if (params.log?.length) await this.writeLog(ctx.id, params.log);
+      if (!params.rzdb?.length) {
+        await this.writeContext(ctx);
+        return ctx;
+      }
+      // Publish an imported context only after writing its initial revision.
+      const head = await this.saveRevision(ctx, params.rzdb, 'open', undefined, undefined, params);
+      return { ...ctx, currentRevisionId: head.id, updatedAt: head.createdAt };
+    });
   }
 
-  async list(): Promise<StoredContext[]> {
+  private extrasPath(id: string) {
+    return path.join(this.contextsDir(), id + '.extras');
+  }
+
+  getExtras(id: string): Promise<Uint8Array | undefined> {
+    return readIfPresent(this.extrasPath(id));
+  }
+
+  private logPath(id: string) {
+    return path.join(this.contextsDir(), id + '.log');
+  }
+
+  // what each edit did, the oldest first.
+  async getLog(id: string): Promise<LogEntry[]> {
+    const saved = await readIfPresent(this.logPath(id));
+    return saved ? JSON.parse(new TextDecoder().decode(saved)) as LogEntry[] : [];
+  }
+
+  private writeLog(id: string, log: LogEntry[]) {
+    return atomicWrite(this.logPath(id), JSON.stringify(log));
+  }
+
+  async list() {
     await this.init();
-    const names = await fs.readdir(this.contextsDir());
-    const out: StoredContext[] = [];
-    for (const name of names) {
+    const contexts: StoredContext[] = [];
+    const unreadable: string[] = [];
+    for (const name of await fs.readdir(this.contextsDir())) {
       if (!name.endsWith('.json')) continue;
-      const ctx = await this.get(name.replace(/\.json$/, ''));
-      if (ctx) out.push(ctx);
+      try {
+        const ctx = await this.get(name.replace(/\.json$/, ''));
+        if (ctx) contexts.push(ctx);
+      } catch { unreadable.push(name); }
     }
-    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+    return { contexts: contexts.sort((a, b) => b.updatedAt - a.updatedAt), unreadable };
   }
 
   async get(id: string): Promise<StoredContext | null> {
+    if (!validId(id)) return null;
     try {
       const raw = await fs.readFile(path.join(this.contextsDir(), `${id}.json`), 'utf8');
-      return JSON.parse(raw) as StoredContext;
-    } catch {
-      return null;
+      const context = JSON.parse(raw) as StoredContext;
+      if (context.id !== id) throw new ToolError('damaged-project', 'Project identifier mismatch.');
+      if (context.job === 'analyzing' && (!context.jobOwner || await stopped(context.jobOwner))) context.job = 'interrupted';
+      return context;
+    } catch (error) {
+      if (missing(error)) return null;
+      throw error;
     }
   }
 
-  async update(id: string, patch: Partial<Pick<StoredContext, 'name' | 'job' | 'analysisDepth' | 'currentRevisionId'>>): Promise<void> {
-    const ctx = await this.get(id);
-    if (!ctx) return;
-    await this.writeContext({ ...ctx, ...patch, updatedAt: Date.now() });
+  async update(id: string, patch: Partial<Pick<StoredContext, 'name' | 'notes' | 'tags' | 'pinned' | 'archived'>>): Promise<StoredContext> {
+    return serialize(this.root, async () => {
+      const ctx = await this.get(id);
+      if (!ctx) throw new ToolError('not-found', 'Project no longer exists.');
+      const next = { ...ctx, ...patch, name: projectName(patch.name ?? ctx.name) };
+      await this.writeContext(next);
+      return next;
+    });
+  }
+
+  async recordAnalysisJob(id: string, jobId: string, status: JobStatus, analysisDepth?: number, jobStage?: string) {
+    return serialize(this.root, async () => {
+      const context = await this.get(id);
+      if (!context || (status !== 'analyzing' && context.analysisJobId !== jobId)) return false;
+      const running = status === 'analyzing';
+      await this.writeContext({
+        ...context, job: status, analysisJobId: running ? jobId : undefined,
+        jobOwner: running ? await currentProcess() : undefined, jobStage: status === 'idle' ? undefined : jobStage ?? context.jobStage,
+        analysisDepth: analysisDepth ?? context.analysisDepth, updatedAt: Math.max(context.updatedAt + 1, Date.now()),
+      });
+      return true;
+    });
   }
 
   async delete(id: string): Promise<void> {
-    const ctx = await this.get(id);
-    const revs = await this.listRevisions(id);
-    for (const rev of revs) {
-      await fs.rm(path.join(this.revisionsDir(), `${rev.id}.json`), { force: true });
-      await fs.rm(path.join(this.revisionsDir(), `${rev.id}.rzdb`), { force: true });
-    }
-    await fs.rm(path.join(this.contextsDir(), `${id}.json`), { force: true });
-    if (ctx) {
-      const remaining = (await this.list()).filter((item) => item.artifactHash === ctx.artifactHash);
-      if (remaining.length === 0) {
-        await fs.rm(path.join(this.artifactsDir(), ctx.artifactHash), { force: true });
-        await fs.rm(path.join(this.artifactsDir(), `${ctx.artifactHash}.json`), { force: true });
+    await serialize(this.root, async () => {
+      const ctx = await this.get(id);
+      if (!ctx) return;
+      if (ctx.job === 'analyzing') throw new ToolError('busy', 'This project is being analyzed.');
+      for (const { base } of await this.history(id)) await this.removeRevision(base);
+      await fs.rm(path.join(this.revisionsDir(), id), { recursive: true, force: true });
+      await fs.rm(path.join(this.contextsDir(), `${id}.json`), { force: true });
+      await fs.rm(this.extrasPath(id), { force: true });
+      await fs.rm(this.logPath(id), { force: true });
+      const { contexts, unreadable } = await this.list();
+      // an unreadable project may still need this file.
+      if (!unreadable.length && !contexts.some((item) => item.artifactHash === ctx.artifactHash)) {
+        this.opened.get(ctx.artifactHash)?.close();
+        this.opened.delete(ctx.artifactHash);
+        await fs.rm(this.artifactPath(ctx.artifactHash), { force: true });
+        await fs.rm(this.artifactPath(ctx.artifactHash + '.json'), { force: true });
       }
-    }
+    });
   }
 
-  async commitRevision(contextId: string, rzdb: Uint8Array, reason: RevisionReason): Promise<StoredRevisionMeta | null> {
-    const ctx = await this.get(contextId);
-    if (!ctx || rzdb.byteLength === 0) return null;
+  async commitRevision(
+    contextId: string, rzdb: Uint8Array, reason: RevisionReason, achievedDepth?: number,
+    analysisKey?: string, options: RevisionOptions = {},
+  ): Promise<StoredRevisionMeta | null> {
+    return serialize(this.root, async () => {
+      const ctx = await this.get(contextId);
+      if (!ctx || !rzdb.length) return null;
+      if (options.analysisJobId !== undefined && ctx.analysisJobId !== options.analysisJobId)
+        throw new ToolError('conflict', 'A newer analysis job replaced this job.');
+      if (options.expectedHead !== undefined && ctx.currentRevisionId !== options.expectedHead)
+        throw new ToolError('conflict', 'Project changed in another client. Reopen it before saving.');
+      return this.saveRevision(ctx, rzdb, reason, achievedDepth, analysisKey, options);
+    });
+  }
+
+  private async saveRevision(
+    ctx: StoredContext, rzdb: Uint8Array, reason: RevisionReason, achievedDepth: number | undefined,
+    analysisKey: string | undefined, options: RevisionOptions,
+  ): Promise<StoredRevisionMeta> {
+    const contextId = ctx.id;
+    const database = Uint8Array.from(rzdb);
+    const { working } = options;
+    const original = working && (await this.getArtifact(ctx.artifactHash))?.data;
+    if (working && !original) throw new ToolError('damaged-project', 'The original file of this project is missing.');
+    const image = working?.image;
+    const packed = image && packImage(ctx.artifactHash, original!, image);
+    const difference = working && encodeExtras({ original: packed, edits: working.edits }, original!);
     const meta: StoredRevisionMeta = {
       id: randomUUID(),
       contextId,
       parentId: ctx.currentRevisionId,
+      analysisKey: achievedDepth === undefined ? ctx.analysisKey : analysisKey,
+      achievedDepth: achievedDepth ?? ctx.achievedDepth ?? 0,
       reason,
-      createdAt: Date.now(),
+      change: summarize(options.changes),
+      createdAt: Math.max(Date.now(), ctx.updatedAt + 1),
+      identity: {
+        format: isLarge({ size: ctx.fileSize }, image ?? { size: 0 }) ? 3 : 2,
+        originalHash: ctx.artifactHash, workingHash: await imageHash(ctx.artifactHash, packed, image),
+        workingBytes: image?.size ?? ctx.fileSize,
+        databaseHash: await this.hashBytes(database), databaseBytes: database.length,
+        runtimeKey: options.runtimeKey, derivedFrom: options.derivedFrom,
+      },
     };
-    await fs.writeFile(path.join(this.revisionsDir(), `${meta.id}.json`), JSON.stringify(meta));
-    await fs.writeFile(path.join(this.revisionsDir(), `${meta.id}.rzdb`), rzdb);
-    await this.writeContext({ ...ctx, currentRevisionId: meta.id, updatedAt: Date.now() });
-    const all = await this.listRevisions(contextId);
-    for (const extra of all.slice(MAX_REVISIONS)) {
-      await fs.rm(path.join(this.revisionsDir(), `${extra.id}.json`), { force: true });
-      await fs.rm(path.join(this.revisionsDir(), `${extra.id}.rzdb`), { force: true });
+    const base = path.join(this.revisionsDir(), contextId, meta.id);
+    const log = options.changes?.length ? await this.getLog(contextId) : undefined;
+    try {
+      await fs.mkdir(path.dirname(base), { recursive: true });
+      await atomicWrite(base + '.rzdb', database);
+      if (difference) await atomicWrite(base + '.image', difference);
+      await atomicWrite(base + '.json', JSON.stringify(meta));
+      if (log) await this.writeLog(contextId, extendLog(log, options.changes, meta.createdAt));
+      const job = options.analysisJobId === undefined ? {} : {
+        job: 'idle' as const, analysisJobId: undefined, jobOwner: undefined, jobStage: undefined,
+      };
+      await this.writeContext({
+        ...ctx, ...job, currentRevisionId: meta.id, analysisKey: meta.analysisKey, loadBase: options.loadBase,
+        achievedDepth: meta.achievedDepth, updatedAt: meta.createdAt,
+      });
+    } catch (error) {
+      await this.removeRevision(base).catch(() => undefined);
+      if (log) await this.writeLog(contextId, log).catch(() => undefined);
+      throw error;
     }
+    // Retention failures cannot undo a committed head. Manual snapshots are pinned.
+    try {
+      const old = await this.autosavesOf(contextId, meta.id);
+      for (const row of old.slice(this.autosaves - Number(automatic(meta)))) await this.removeRevision(row.base);
+      if (this.budget !== undefined) await this.enforceBudget(this.budget);
+    } catch (error) { console.warn('Revision cleanup deferred', error); }
     return meta;
   }
 
-  async listRevisions(contextId: string): Promise<StoredRevisionMeta[]> {
-    await this.init();
-    const names = await fs.readdir(this.revisionsDir());
-    const out: StoredRevisionMeta[] = [];
-    for (const name of names) {
-      if (!name.endsWith('.json')) continue;
-      try {
-        const raw = await fs.readFile(path.join(this.revisionsDir(), name), 'utf8');
-        const meta = JSON.parse(raw) as StoredRevisionMeta;
-        if (meta.contextId === contextId) out.push(meta);
-      } catch { /* ignore */ }
-    }
-    return out.sort((a, b) => b.createdAt - a.createdAt);
+  // what can go without a question, the newest first.
+  private async autosavesOf(contextId: string, head: string | null) {
+    const history = await this.history(contextId);
+    const untouched = untouchedAnalysis(history.map(row => row.meta));
+    return history.filter(({ meta }) => meta.id !== head && meta.id !== untouched && automatic(meta));
   }
 
-  async getRevisionBytes(id: string): Promise<Uint8Array | null> {
-    try {
-      const buf = await fs.readFile(path.join(this.revisionsDir(), `${id}.rzdb`));
-      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-    } catch {
-      return null;
+  // the oldest automatic revisions of all projects go first. heads stay.
+  private async enforceBudget(budget: number) {
+    const { contexts, unreadable } = await this.list();
+    if (unreadable.length) return;
+    let { total } = await this.usage();
+    const old: Array<HistoryRow> = [];
+    for (const { id, currentRevisionId } of contexts) old.push(...await this.autosavesOf(id, currentRevisionId));
+    old.sort((a, b) => a.meta.createdAt - b.meta.createdAt);
+    for (const { base } of old) {
+      if (total <= budget) return;
+      total -= await this.revisionBytes(base);
+      await this.removeRevision(base);
     }
+  }
+
+  private async revisionBytes(base: string) {
+    return (await Promise.all(extensions.map(extension => sizeOf(base + extension)))).reduce((sum, size) => sum + size, 0);
+  }
+
+  private async removeRevision(base: string) {
+    // without its record a revision is gone. a crash in between leaves only unused files.
+    for (const extension of extensions) await fs.rm(base + extension, { force: true });
+  }
+
+  async usage() {
+    const { contexts } = await this.list();
+    let originals = 0;
+    for (const hash of new Set(contexts.map(ctx => ctx.artifactHash))) originals += await sizeOf(this.artifactPath(hash));
+    const projects = [];
+    for (const { id, name, fileSize, pinned, archived, updatedAt } of contexts) {
+      const rows = await this.history(id);
+      let bytes = await sizeOf(this.extrasPath(id)) + await sizeOf(this.logPath(id));
+      for (const { base } of rows) bytes += await this.revisionBytes(base);
+      projects.push({ context_id: id, name, original_bytes: fileSize, revision_bytes: bytes, revisions: rows.length, pinned, archived, updatedAt });
+    }
+    const revisions = projects.reduce((sum, row) => sum + row.revision_bytes, 0);
+    const total = originals + revisions;
+    return {
+      total, originals, revisions, limit: this.budget ?? null,
+      excess: this.budget === undefined ? 0 : Math.max(0, total - this.budget),
+      projects: projects.sort((a, b) => b.revision_bytes + b.original_bytes - a.revision_bytes - a.original_bytes),
+    };
+  }
+
+  // each project has its own folder. earlier releases kept all revisions in one.
+  private async history(contextId: string): Promise<HistoryRow[]> {
+    const rows: HistoryRow[] = [];
+    if (!validId(contextId)) return rows;
+    const all = this.revisionsDir();
+    const own = path.join(all, contextId);
+    for (const folder of [own, all]) {
+      const names = await fs.readdir(folder).catch(() => []);
+      for (const name of names) {
+        if (!name.endsWith('.json') || (folder === all && (this.shared.get(name) ?? contextId) !== contextId)) continue;
+        try {
+          const meta = JSON.parse(await fs.readFile(path.join(folder, name), 'utf8')) as StoredRevisionMeta;
+          if (folder === all) this.shared.set(name, meta.contextId);
+          if (meta.contextId === contextId && name === meta.id + '.json') rows.push({ meta, base: path.join(folder, meta.id) });
+        } catch { /* ignore */ }
+      }
+    }
+    return rows.sort((a, b) => b.meta.createdAt - a.meta.createdAt);
+  }
+
+  async listRevisions(contextId: string): Promise<StoredRevisionMeta[]> {
+    return (await this.history(contextId)).map(row => row.meta);
+  }
+
+  async getRevision(contextId: string, id: string): Promise<StoredRevision | null> {
+    const ctx = await this.get(contextId);
+    if (!ctx || !validId(id)) return null;
+    for (const folder of [path.join(this.revisionsDir(), contextId), this.revisionsDir()]) {
+      const base = path.join(folder, id);
+      const record = await fs.readFile(base + '.json', 'utf8').catch(() => null);
+      if (record === null) continue;
+      const meta = JSON.parse(record) as StoredRevisionMeta;
+      if (meta.id !== id || meta.contextId !== contextId) throw new ToolError('damaged-project', 'Revision owner mismatch.');
+      const rzdb = await readIfPresent(base + '.rzdb');
+      if (!rzdb?.length) return null;
+      const working = await readIfPresent(base + '.image');
+      const { workingHash = ctx.artifactHash, workingBytes = ctx.fileSize } = (working && meta.identity) ?? {};
+      checkRevision(meta.identity, ctx.artifactHash, workingHash, await this.hashBytes(rzdb), workingBytes, rzdb.length);
+      return { meta, rzdb, working };
+    }
+    return null;
+  }
+
+  async getHead(ctx: StoredContext): Promise<StoredRevision | null> {
+    if (!ctx.currentRevisionId) return null;
+    const head = await this.getRevision(ctx.id, ctx.currentRevisionId);
+    if (!head) throw new Error('Missing project revision.');
+    return head;
   }
 
   async getCurrentRzdb(contextId: string): Promise<Uint8Array | null> {
     const ctx = await this.get(contextId);
-    if (!ctx?.currentRevisionId) return null;
-    return this.getRevisionBytes(ctx.currentRevisionId);
+    return ctx && ((await this.getHead(ctx))?.rzdb ?? null);
+  }
+
+  async pinRevision(contextId: string, revisionId: string, pinned: boolean) {
+    return serialize(this.root, async () => {
+      const item = (await this.history(contextId)).find((row) => row.meta.id === revisionId);
+      if (!item) throw new ToolError('not-found', 'Unknown project revision.');
+      const updated = { ...item.meta, pinned };
+      await atomicWrite(item.base + '.json', JSON.stringify(updated));
+      return updated;
+    });
+  }
+
+  private async openRevision(ctx: StoredContext, revisionId: string) {
+    const [artifact, revision] = [await this.getArtifact(ctx.artifactHash), await this.getRevision(ctx.id, revisionId)];
+    return artifact && revision && { ...revision, working: revision.working && await readWorking(revision, artifact.data) };
   }
 
   async restoreRevision(contextId: string, revisionId: string): Promise<StoredRevisionMeta | null> {
-    const bytes = await this.getRevisionBytes(revisionId);
-    const metaRaw = await fs.readFile(path.join(this.revisionsDir(), `${revisionId}.json`), 'utf8').catch(() => null);
-    if (!bytes || !metaRaw) return null;
-    const meta = JSON.parse(metaRaw) as StoredRevisionMeta;
-    if (meta.contextId !== contextId) return null;
-    return this.commitRevision(contextId, bytes, 'manual');
+    const ctx = await this.get(contextId);
+    const revision = ctx && await this.openRevision(ctx, revisionId);
+    if (!revision) return null;
+    const { rzdb, meta, working } = revision;
+    return this.commitRevision(contextId, rzdb, 'restore', meta.achievedDepth ?? 0, meta.analysisKey, {
+      expectedHead: ctx.currentRevisionId, derivedFrom: { kind: 'restore', contextId, revisionId }, changes: [restoreChange(meta)],
+      runtimeKey: meta.identity?.runtimeKey, working, loadBase: ctx.target ? undefined : projectBase(rzdb),
+    });
   }
 
-  async fork(sourceId: string, name?: string): Promise<StoredContext | null> {
+  async fork(sourceId: string, name?: string, revisionId?: string): Promise<StoredContext | null> {
     const source = await this.get(sourceId);
     const artifact = source ? await this.getArtifact(source.artifactHash) : null;
-    const rzdb = await this.getCurrentRzdb(sourceId);
     if (!source || !artifact) return null;
+    const selected = revisionId ?? source.currentRevisionId;
+    if (selected && !(await this.history(sourceId)).some(row => row.meta.id === selected)) {
+      throw new ToolError('not-found', 'Missing or unrelated project revision.');
+    }
+    const revision = selected ? await this.openRevision(source, selected) : null;
+    if (selected && !revision) throw new Error('Missing project revision.');
     return this.createContext({
-      name: name ?? `${source.name} (fork)`,
+      name: name ?? source.name + ' (fork)',
       data: artifact.data,
+      editedFrom: source.editedFrom,
+      origin: { kind: 'fork', name: source.name },
+      notes: source.notes,
+      extras: await this.getExtras(sourceId),
+      log: revision ? (await this.getLog(sourceId)).filter(({ at }) => at <= revision.meta.createdAt) : undefined,
       analysisDepth: source.analysisDepth,
-      rzdb: rzdb ?? undefined,
+      target: source.target,
+      loadBase: !revision || selected === source.currentRevisionId || source.target ? source.loadBase : projectBase(revision.rzdb),
+      analysisKey: revision?.meta.analysisKey,
+      achievedDepth: revision?.meta.achievedDepth ?? 0,
+      rzdb: revision?.rzdb,
+      working: revision?.working,
+      derivedFrom: selected ? { kind: 'fork', contextId: source.id, revisionId: selected } : undefined,
+      runtimeKey: revision?.meta.identity?.runtimeKey,
     });
   }
 
   private async writeContext(ctx: StoredContext): Promise<void> {
     await this.init();
-    await fs.writeFile(path.join(this.contextsDir(), `${ctx.id}.json`), JSON.stringify(ctx, null, 2));
+    await atomicWrite(path.join(this.contextsDir(), `${ctx.id}.json`), JSON.stringify(ctx, null, 2));
   }
 }
 
-export const MAGIC = 'RZWEBPRJ';
-
-export function encodeBundle(name: string, binary: Uint8Array, rzdb: Uint8Array): Uint8Array {
-  const encoder = new TextEncoder();
-  const magic = encoder.encode(MAGIC);
-  const nameBytes = encoder.encode(name);
-  const total = 8 + 1 + 4 + nameBytes.length + 4 + binary.length + 4 + rzdb.length;
-  const out = new Uint8Array(total);
-  const view = new DataView(out.buffer);
-  let offset = 0;
-  out.set(magic, offset);
-  offset += 8;
-  view.setUint8(offset, 1);
-  offset += 1;
-  view.setUint32(offset, nameBytes.length, true);
-  offset += 4;
-  out.set(nameBytes, offset);
-  offset += nameBytes.length;
-  view.setUint32(offset, binary.length, true);
-  offset += 4;
-  out.set(binary, offset);
-  offset += binary.length;
-  view.setUint32(offset, rzdb.length, true);
-  offset += 4;
-  out.set(rzdb, offset);
-  return out;
-}
-
-export function decodeBundle(data: Uint8Array): { name: string; binary: Uint8Array; rzdb: Uint8Array } | null {
-  if (data.byteLength < 13) return null;
-  const decoder = new TextDecoder();
-  if (decoder.decode(data.subarray(0, 8)) !== MAGIC) return null;
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  let offset = 8;
-  if (view.getUint8(offset) !== 1) return null;
-  offset += 1;
-  const nameLen = view.getUint32(offset, true);
-  offset += 4;
-  if (offset + nameLen > data.byteLength) return null;
-  const name = decoder.decode(data.subarray(offset, offset + nameLen));
-  offset += nameLen;
-  const binLen = view.getUint32(offset, true);
-  offset += 4;
-  if (offset + binLen > data.byteLength) return null;
-  const binary = data.slice(offset, offset + binLen);
-  offset += binLen;
-  const rzdbLen = view.getUint32(offset, true);
-  offset += 4;
-  if (offset + rzdbLen > data.byteLength) return null;
-  return { name, binary, rzdb: data.slice(offset, offset + rzdbLen) };
-}
+export { MAGIC, encodeProjectBundle as encodeBundle, decodeProjectBundle as decodeBundle } from './projectBundle.js';

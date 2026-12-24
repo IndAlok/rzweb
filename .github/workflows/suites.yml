@@ -1,0 +1,196 @@
+name: Suites
+
+on:
+  push:
+    branches: ['indalok/**']
+  workflow_dispatch:
+
+concurrency:
+  group: suites-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # the engine under test, a commit of IndAlok/rzwasi.
+  ENGINE: 85b1d7fb49ef2cf55192bd537730682f3b0c0c10
+  # the engine of the published site.
+  OLDER_ENGINE: 5dac77ae29eec163a7f8ce77718721d5ea9f839a
+
+jobs:
+  engine:
+    name: Engine package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Look for the package
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: engine
+          key: engine-${{ env.ENGINE }}
+      - name: Checkout rzwasi
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: IndAlok/rzwasi
+          ref: ${{ env.ENGINE }}
+          path: rzwasi
+      - name: Setup Emscripten
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: '3.1.50'
+          actions-cache-folder: emsdk-cache
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip ninja-build
+          pip3 install meson==1.7.0
+          cd rzwasi
+          ./build.sh -o "$GITHUB_WORKSPACE/engine"
+      - name: Name it
+        run: echo "engine $(sha256sum engine/manifest.json | cut -d' ' -f1) from rzwasi $ENGINE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine
+          path: engine/
+          retention-days: 7
+
+  page:
+    name: Offline page
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine
+          path: engine
+      - run: npm ci
+      - run: npm run build:offline
+        env:
+          RZWEB_WASM_DIR: engine
+      - uses: actions/upload-artifact@v7
+        with:
+          name: page
+          path: dist/
+          retention-days: 7
+
+  suites:
+    name: ${{ matrix.browser }} ${{ matrix.share }}
+    needs: page
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+        share: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - name: Install WebKitGTK
+        if: matrix.browser == 'webkit'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb fonts-dejavu-core
+      - name: Run
+        run: |
+          mkdir samples && tar -xf .github/samples.tar.xz -C samples
+          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers
+          case ${{ matrix.browser }} in
+            chromium) export RZWEB_BROWSER_BIN=google-chrome; screen= ;;
+            firefox) export RZWEB_BROWSER_BIN=firefox; screen= ;;
+            webkit) export RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser); screen='xvfb-run -a -s "-screen 0 1600x1000x24"' ;;
+          esac
+          eval $screen python3 scripts/run-suites.py ${{ matrix.browser }} --share ${{ matrix.share }} --at-once 2
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs-${{ matrix.browser }}-${{ strategy.job-index }}
+          path: suite-logs/*.log
+          retention-days: 7
+
+  windows:
+    name: ${{ matrix.name }} on Windows ${{ matrix.share }}
+    needs: page
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [Edge, Firefox]
+        share: ['1/2', '2/2']
+        include:
+          - { name: Edge, browser: chromium, program: 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' }
+          - { name: Firefox, browser: firefox, program: 'C:\Program Files\Mozilla Firefox\firefox.exe' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - name: Run
+        shell: bash
+        run: |
+          mkdir samples && tar -xf .github/samples.tar.xz -C samples
+          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers
+          python scripts/run-suites.py ${{ matrix.browser }} frame page library workbench console --share ${{ matrix.share }} --at-once 2
+        env:
+          RZWEB_BROWSER_BIN: ${{ matrix.program }}
+          PYTHONUTF8: 1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs-windows-${{ strategy.job-index }}
+          path: suite-logs/*.log
+          retention-days: 7
+
+  tests:
+    name: Unit tests with the engine ${{ matrix.share }}
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ['1/4', '2/4', '3/4', '4/4', mcp]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: IndAlok/rzwasi
+          ref: ${{ env.OLDER_ENGINE }}
+          path: older
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine
+          path: engine
+      - name: Get the native release
+        run: |
+          curl --fail --location --retry 3 -o native.tar.xz https://github.com/rizinorg/rizin/releases/download/v0.9.1/rizin-v0.9.1-static-x86_64.tar.xz
+          echo '9102249a9f0b6319c5334a2e5cf8d9cc3f2035e1d3def027c41f6a90f647e8cf  native.tar.xz' | sha256sum -c -
+          mkdir native && tar -xf native.tar.xz -C native
+          mkdir samples && tar -xf .github/samples.tar.xz -C samples
+      - run: npm ci
+      - run: npm ci && npm run build
+        working-directory: mcp
+      - name: Test
+        run: |
+          export RZWEB_WASM_DIR=$PWD/engine RZWEB_OLDER_WASM_DIR=$PWD/older RZWEB_NATIVE=$PWD/native/bin/rizin
+          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers RZWEB_TEST_ELF=$PWD/samples/files/tiny
+          if [ "${{ matrix.share }}" = mcp ]; then cd mcp && node --test test/*.test.mjs; else npx vitest run --shard=${{ matrix.share }}; fi 2>engine.log || { tail -40 engine.log; exit 1; }

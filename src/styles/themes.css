@@ -1,0 +1,236 @@
+/* red green blue. sheet holds content, chrome the bars around it, raised menus and dialogs, line the row under the pointer.
+   the seven hues belong to the binary and mean the same in every view. fill-* is for areas that are drawn, not read. */
+:root,
+[data-theme='rizin-dark'] {
+  --sheet: 20 22 19;
+  --chrome: 28 30 27;
+  --raised: 38 41 37;
+  --line: 38 42 36;
+  --rule: 45 49 43;
+  --edge: 119 126 114;
+  --ink: 230 232 227;
+  --ink-2: 170 176 165;
+  --ink-3: 143 150 138;
+  --func: 134 179 232;
+  --lib: 98 198 193;
+  --text: 147 204 142;
+  --data: 220 185 104;
+  --ext: 231 157 196;
+  --flow: 242 163 115;
+  --danger: 255 132 114;
+  --fill-func: 134 179 232;
+  --fill-lib: 98 198 193;
+  --fill-text: 147 204 142;
+  --fill-data: 220 185 104;
+  --fill-ext: 231 157 196;
+  --fill-flow: 242 163 115;
+  color-scheme: dark;
+}
+
+[data-theme='midnight'] {
+  --sheet: 11 15 30;
+  --chrome: 18 23 41;
+  --raised: 27 33 56;
+  --line: 26 33 64;
+  --rule: 35 42 69;
+  --edge: 107 119 163;
+  --ink: 228 232 244;
+  --ink-2: 169 177 203;
+  --ink-3: 135 144 174;
+  --func: 127 180 245;
+  --lib: 92 201 214;
+  --text: 134 207 159;
+  --data: 224 191 110;
+  --ext: 221 159 224;
+  --flow: 245 160 111;
+  --danger: 255 130 144;
+  --fill-func: 127 180 245;
+  --fill-lib: 92 201 214;
+  --fill-text: 134 207 159;
+  --fill-data: 224 191 110;
+  --fill-ext: 221 159 224;
+  --fill-flow: 245 160 111;
+  color-scheme: dark;
+}
+
+[data-theme='nord'] {
+  --sheet: 46 52 64;
+  --chrome: 54 61 74;
+  --raised: 64 73 89;
+  --line: 63 72 89;
+  --rule: 70 80 100;
+  --edge: 143 155 180;
+  --ink: 236 239 244;
+  --ink-2: 205 212 224;
+  --ink-3: 180 189 204;
+  --func: 156 195 230;
+  --lib: 146 205 203;
+  --text: 176 204 152;
+  --data: 235 203 139;
+  --ext: 217 179 210;
+  --flow: 239 179 158;
+  --danger: 244 176 182;
+  --fill-func: 156 195 230;
+  --fill-lib: 146 205 203;
+  --fill-text: 176 204 152;
+  --fill-data: 235 203 139;
+  --fill-ext: 217 179 210;
+  --fill-flow: 239 179 158;
+  color-scheme: dark;
+}
+
+[data-theme='dracula'] {
+  --sheet: 40 42 54;
+  --chrome: 48 50 63;
+  --raised: 58 61 77;
+  --line: 58 61 79;
+  --rule: 68 71 90;
+  --edge: 136 141 176;
+  --ink: 248 248 242;
+  --ink-2: 207 208 220;
+  --ink-3: 171 175 203;
+  --func: 139 233 253;
+  --lib: 199 164 255;
+  --text: 80 250 123;
+  --data: 241 250 140;
+  --ext: 255 146 208;
+  --flow: 255 184 108;
+  --danger: 255 154 154;
+  --fill-func: 139 233 253;
+  --fill-lib: 199 164 255;
+  --fill-text: 80 250 123;
+  --fill-data: 241 250 140;
+  --fill-ext: 255 146 208;
+  --fill-flow: 255 184 108;
+  color-scheme: dark;
+}
+
+[data-theme='carbon'] {
+  --sheet: 10 10 10;
+  --chrome: 22 22 22;
+  --raised: 34 34 34;
+  --line: 31 31 31;
+  --rule: 43 43 43;
+  --edge: 119 119 119;
+  --ink: 242 242 242;
+  --ink-2: 180 180 180;
+  --ink-3: 148 148 148;
+  --func: 130 180 240;
+  --lib: 94 201 196;
+  --text: 143 206 138;
+  --data: 223 186 98;
+  --ext: 235 156 198;
+  --flow: 245 162 110;
+  --danger: 255 132 114;
+  --fill-func: 130 180 240;
+  --fill-lib: 94 201 196;
+  --fill-text: 143 206 138;
+  --fill-data: 223 186 98;
+  --fill-ext: 235 156 198;
+  --fill-flow: 245 162 110;
+  color-scheme: dark;
+}
+
+[data-theme='contrast-dark'] {
+  --sheet: 0 0 0;
+  --chrome: 0 0 0;
+  --raised: 13 13 13;
+  --line: 28 28 28;
+  --rule: 122 122 122;
+  --edge: 196 196 196;
+  --ink: 255 255 255;
+  --ink-2: 232 232 232;
+  --ink-3: 207 207 207;
+  --func: 158 203 255;
+  --lib: 122 232 226;
+  --text: 164 240 156;
+  --data: 255 217 102;
+  --ext: 255 179 220;
+  --flow: 255 185 138;
+  --danger: 255 167 154;
+  --fill-func: 158 203 255;
+  --fill-lib: 122 232 226;
+  --fill-text: 164 240 156;
+  --fill-data: 255 217 102;
+  --fill-ext: 255 179 220;
+  --fill-flow: 255 185 138;
+  color-scheme: dark;
+}
+
+[data-theme='rizin-light'] {
+  --sheet: 252 253 251;
+  --chrome: 236 238 234;
+  --raised: 255 255 255;
+  --line: 231 234 227;
+  --rule: 214 218 209;
+  --edge: 129 136 123;
+  --ink: 25 27 24;
+  --ink-2: 71 76 68;
+  --ink-3: 90 96 85;
+  --func: 29 95 169;
+  --lib: 8 102 106;
+  --text: 42 107 38;
+  --data: 120 83 0;
+  --ext: 157 47 109;
+  --flow: 160 59 4;
+  --danger: 179 37 19;
+  --fill-func: 90 147 216;
+  --fill-lib: 47 159 156;
+  --fill-text: 95 165 84;
+  --fill-data: 207 156 34;
+  --fill-ext: 207 109 163;
+  --fill-flow: 217 116 59;
+  color-scheme: light;
+}
+
+[data-theme='solarized-light'] {
+  --sheet: 253 246 227;
+  --chrome: 238 232 213;
+  --raised: 255 251 239;
+  --line: 240 233 212;
+  --rule: 221 214 193;
+  --edge: 124 127 112;
+  --ink: 7 48 59;
+  --ink-2: 63 86 93;
+  --ink-3: 81 100 106;
+  --func: 26 95 150;
+  --lib: 20 101 95;
+  --text: 79 97 0;
+  --data: 123 90 0;
+  --ext: 160 40 102;
+  --flow: 168 60 12;
+  --danger: 176 37 34;
+  --fill-func: 74 151 210;
+  --fill-lib: 47 157 149;
+  --fill-text: 138 155 18;
+  --fill-data: 199 154 26;
+  --fill-ext: 208 88 143;
+  --fill-flow: 217 106 53;
+  color-scheme: light;
+}
+
+[data-theme='contrast-light'] {
+  --sheet: 255 255 255;
+  --chrome: 255 255 255;
+  --raised: 255 255 255;
+  --line: 236 236 236;
+  --rule: 107 107 107;
+  --edge: 58 58 58;
+  --ink: 0 0 0;
+  --ink-2: 31 31 31;
+  --ink-3: 61 61 61;
+  --func: 0 63 134;
+  --lib: 0 73 75;
+  --text: 13 76 10;
+  --data: 85 58 0;
+  --ext: 116 16 74;
+  --flow: 122 41 0;
+  --danger: 138 16 2;
+  --fill-func: 31 111 196;
+  --fill-lib: 17 122 120;
+  --fill-text: 47 133 39;
+  --fill-data: 154 109 0;
+  --fill-ext: 177 58 128;
+  --fill-flow: 184 80 26;
+  color-scheme: light;
+}

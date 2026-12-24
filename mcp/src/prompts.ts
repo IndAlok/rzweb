@@ -3,7 +3,7 @@ Use binary_info, list_strings, and list_functions. Inspect the entry function an
 Summarize what the binary is, its likely purpose, notable imports or strings, and anything that warrants a deeper look.`;
 
 export const ANALYZE_FUNCTION_PROMPT = `Analyze the function at {address} in context_id={context_id}.
-Start with function_briefing for bounds, xrefs, in-range strings, and decompilation. Then disasm if you need the instruction listing.
+Start with function_briefing for bounds, variables, xrefs, the strings it refers to, and decompilation. Then disasm if you need the instruction listing.
 Explain what the function does, its inputs and outputs, and flag unsafe patterns.`;
 
 export const FIND_VULNS_PROMPT = `Look for common vulnerability patterns in context_id={context_id}.

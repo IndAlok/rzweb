@@ -1,0 +1,383 @@
+// scripts and extensions in the production ui.
+// run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-scripts.mjs npm run test:offline
+import {
+  find, all, button, says, check, expect, until, page, asked, tab, active, address, upload, question, functions, named, view, give, choose, unlock,
+  launch, entered, resume, settled, analyzed, workspace, home, dismiss, openSettings, run,
+} from '/suite/page-kit.mjs';
+
+const editor = () => find('[aria-label="Script"]');
+const text = () => all('.cm-line').map(line => line.textContent).join('\n');
+const output = () => find('[aria-label="Script output"]')?.textContent;
+const press = async (name, root) => (await until(() => button(name, root), name)).click();
+const editable = () => ['Editing locked', 'Editing unlocked'].find(says);
+
+async function load(name, source) {
+  await view('Scripts');
+  give(await until(() => find('input[type=file][accept*=".js"]'), 'script upload'), source, name);
+  await until(() => find('[aria-label="Script name"]').value === name && text() === source, name + ' in the editor');
+}
+async function play(engine, name, source) {
+  await load(name, source);
+  const before = engine.count('runScript');
+  await press('Run');
+  await until(() => engine.count('runScript') > before && button('Run'), 'the end of ' + name);
+  return output();
+}
+async function write(source) {
+  await until(editor, 'the editor');
+  editor().focus();
+  document.execCommand('selectAll');
+  document.execCommand('insertText', false, source);
+  await until(() => text() === source, 'the text');
+}
+// the file that the page saves next.
+async function saved(save) {
+  const { click } = HTMLAnchorElement.prototype;
+  const file = new Promise(done => {
+    HTMLAnchorElement.prototype.click = function () {
+      done(fetch(this.href).then(async answer => ({ name: this.download, text: await answer.text() })));
+    };
+  });
+  await save();
+  return file.finally(() => { HTMLAnchorElement.prototype.click = click; });
+}
+const depth = () => until(() => all('label').find(label => label.textContent.startsWith('Analysis depth'))?.querySelector('select'), 'the depth');
+
+check('a script that stops early says so, and one step takes back what it did', async () => {
+  const engine = await workspace('alpha');
+  const said = await play(engine, 'stops.rz', 'afn early @ main\nnosuchcommand\nafn late @ entry0');
+  expect(said.includes('Error: The script stopped before its end.'), 'it says ' + said);
+  expect(!said.includes('Cannot find script'), 'it blames the file');
+  await until(() => named('early') && !named('late'), 'the first name only');
+  await press('Undo script changes');
+  await until(() => named('main') && !named('early'), 'the old name');
+  await until(() => says('Script changes undone.') && !button('Undo script changes'), 'the word about the undo');
+  expect(await play(engine, 'reads.rz', '%v 0x5550+5') === '0x5555', 'the answer is ' + output());
+  expect(!button('Undo script changes') && !says('This script changed'), 'a reading script counts as a change');
+});
+
+check('a script that unlocks editing says so, and undo locks it again', async () => {
+  const engine = await workspace('alpha');
+  await view('Scripts');
+  await until(editor, 'the editor');
+  for (const [name, source] of [['unlock.rz', 'oo+'], ['unlock.js', 'rz.cmd("oo+")']]) {
+    expect(editable() === 'Editing locked', 'before ' + name + ' it is ' + editable());
+    await play(engine, name, source);
+    await until(() => says('This script unlocked editing.') && editable() === 'Editing unlocked' && find('[title="Lock editing"]'), 'the open lock after ' + name);
+    await press('Undo script changes');
+    await until(() => editable() === 'Editing locked' && find('[title="Unlock editing"]'), 'the closed lock after ' + name);
+  }
+});
+
+check('undo in a private tab keeps the edits made before the script', async () => {
+  await home();
+  find('input[type=checkbox]').click();
+  await until(() => says('stay in memory'), 'private mode');
+  const engine = await analyzed(await launch('secret'));
+  await unlock();
+  await play(engine, 'first.rz', 'afn by_hand @ main\nCCu my_note @ main');
+  await until(() => named('by_hand'), 'the first name');
+  const byte = () => play(engine, 'byte.rz', 'p8 1 @ main');
+  const old = await byte();
+  const said = await play(engine, 'throws.js', 'rz.rename("by_hand", "by_script"); rz.cmd("wx cc @ by_script"); throw Error("on purpose");');
+  expect(said.includes('Error: on purpose'), 'it says ' + said);
+  await until(() => named('by_script') && says('This script changed the project.'), 'the change');
+  await press('Undo script changes');
+  await until(() => named('by_hand') && !named('by_script'), 'the name given before');
+  expect(await byte() === old, 'the byte is ' + output());
+  page.answer = true;
+  await home();
+  if (find('input[type=checkbox]').checked) find('input[type=checkbox]').click();
+});
+
+check('the api part lists the calls that a script has, and completion knows them', async () => {
+  const engine = await workspace('alpha');
+  const names = (await play(engine, 'names.js', 'return Object.keys(rz).join()')).trim().split(',');
+  await press('API');
+  const rows = await until(() => all('[aria-label="Script API"] tbody tr').length && all('[aria-label="Script API"] tbody tr'), 'the table');
+  expect(rows.map(row => row.cells[0].textContent.split('(')[0]).join() === names.join(), 'it lists ' + rows.map(row => row.cells[0].textContent));
+  // on a phone the words wrap and the table can be moved sideways.
+  const app = find('main');
+  app.style.maxWidth = '390px';
+  const part = find('[aria-label="Script API"]').closest('[role=region]');
+  const edge = part?.getBoundingClientRect().right;
+  expect(edge <= app.getBoundingClientRect().right + 1 && [...part.querySelectorAll('p')].every(words => words.getBoundingClientRect().right <= edge), 'its text runs out of a narrow window');
+  part.scrollLeft = 1000;
+  expect(rows[0].cells[3].getBoundingClientRect().right <= edge && getComputedStyle(part).overflowX === 'auto', 'its examples cannot be reached in a narrow window');
+  app.style.maxWidth = '';
+  await write('rz.re');
+  const offered = await until(() => all('.cm-tooltip-autocomplete li').length && all('.cm-tooltip-autocomplete li'), 'completions');
+  const best = offered.map(row => row.textContent.split('(')[0]).slice(0, 3);
+  expect(best.sort().join() === 'rz.records,rz.rename,rz.result', 'offered ' + best);
+  page.answer = true;
+  expect(await play(engine, 'names.js', 'return 1') === '1', 'a run does not show its output');
+  page.answer = false;
+});
+
+check('unsaved script text is asked about on every way out', async () => {
+  await workspace('alpha');
+  await load('draft.rz', 'i');
+  const leaving = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  await until(() => !leaving(), 'an opened script that nobody changed');
+  await write('iS');
+  expect(leaving(), 'a reload drops the text');
+  for (const leave of [() => find('[aria-label="Close alpha"]').click(), () => find('[title="Back to Home"]').click(), () => window.history.back()]) {
+    leave();
+    await until(() => question()?.textContent.includes('The script “draft.rz” has unsaved text.'), 'the question');
+    button('Keep open', question()).click();
+    await until(() => !question(), 'the closed question');
+    expect(active('alpha') && text() === 'iS', 'the text is gone');
+  }
+  page.answer = true;
+  await press('Save');
+  await until(() => !leaving(), 'a saved script');
+  await write('iS;i');
+  find('[aria-label="Close alpha"]').click();
+  await until(question, 'the question');
+  button('Close without saving', question()).click();
+  await until(upload, 'home page');
+  await resume('alpha');
+  await view('Scripts');
+  await until(() => editor() && text() !== 'iS;i', 'a new editor');
+  expect(!asked.some(words => words.includes('script')), 'it asked twice');
+});
+
+const ran = name => find('section[aria-label="' + name + '"]');
+const said = () => output() ?? '';
+// runs the text in the editor and answers the question of an extension.
+async function start(allow) {
+  await press('Run');
+  if (allow === undefined) return;
+  const dialog = await until(question, 'the question about the extension');
+  const words = dialog.textContent;
+  await press(allow ? 'Allow and run' : 'Cancel', dialog);
+  await until(() => !question(), 'the closed question');
+  return words;
+}
+const ended = () => until(() => button('Run') && !question(), 'the end of the extension');
+const extension = (name, header, code) => ['@extension ' + name, '@version 1', '@api 1', ...header].map(line => '// ' + line).join('\n') + '\n' + code;
+
+check('an extension asks once for its text, then shows a table that leads into the file', async () => {
+  // a text that was allowed runs without a question.
+  const again = async () => {
+    await press('Clear');
+    expect(!ran('Largest functions'), 'the cleared table stays');
+    await start();
+    await until(() => ran('Largest functions') || question(), 'another table');
+    expect(!question(), 'the same text asks again: ' + question()?.textContent);
+  };
+  const engine = await workspace('alpha');
+  await view('Scripts');
+  await press('largest-functions.js');
+  await until(() => says('This extension runs apart from the page.') && !says('JavaScript is trusted code here'), 'the note about extensions');
+  const words = await start(false);
+  expect(words.includes('Run the extension “Largest functions”?') && words.includes('In this project it can') && words.includes('read functions, strings and other records')
+    && !words.includes('rename functions') && words.includes('stopped after 10 seconds'), 'it asks ' + words);
+  expect(!ran('Largest functions') && button('Run'), 'it ran without permission');
+  await start(true);
+  const table = await until(() => ran('Largest functions'), 'the table');
+  const file = await saved(() => table.querySelector('[aria-label$=" as JSON"]').click());
+  const { manifest, rows } = JSON.parse(file.text);
+  expect(file.name === 'largest-functions.json' && manifest.options?.Extension === 'Largest functions 1.0' && manifest.project.name === 'alpha'
+    && rows.length === manifest.rows, 'its export says ' + JSON.stringify(manifest));
+  const link = table.querySelector('[aria-label^="address 0x"]');
+  const place = link.textContent;
+  expect(functions().some(row => row.dataset.functionAddress === place), place + ' is no function');
+  link.click();
+  await until(() => address() === place, 'the function of the first row');
+  await view('Scripts');
+  await until(() => ran('Largest functions'), 'the table after a look at another view');
+  await again();
+  page.answer = true;
+  await write(text() + '\n// changed');
+  expect((await start(true)).includes('Its text is not the one that you allowed before.'), 'a changed text does not say so');
+  await ended();
+  await press('largest-functions.js');
+  await until(() => !text().includes('// changed'), 'the first text');
+  await again();
+  await press('Clear');
+  const before = engine.count('scriptCall');
+  button('Run').click();
+  button('Run')?.click();
+  await until(() => ran('Largest functions'), 'the table after a double click');
+  await ended();
+  expect(engine.count('scriptCall') === before + 2, 'a double click made ' + (engine.count('scriptCall') - before) + ' calls');
+});
+
+check('an extension gets the calls that it asked for and nothing else', async () => {
+  await workspace('alpha');
+  // a request that gets through ends this suite.
+  const leak = JSON.stringify(location.origin + '/log?FAIL%20an%20extension%20reached%20the%20network');
+  await load('curious.js', extension('Curious', ['@kind panel'], `
+const ways = {
+  bytes: () => rz.bytes('main', 4), cmd: () => rz.cmd('s 0'), rename: () => rz.rename('main', 'x'), list: () => rz.listFunctions(),
+  fetch: () => fetch(${leak}), module: () => import(${leak}), script: () => importScripts(${leak}),
+  request: () => new Promise((done, failed) => {
+    const request = new XMLHttpRequest();
+    Object.assign(request, { onload: done, onerror: () => failed(Error('blocked')) });
+    request.open('GET', ${leak});
+    request.send();
+  }),
+  socket: () => new Promise((done, failed) => { Object.assign(new WebSocket(${leak}.replace('http', 'ws')), { onopen: done, onerror: () => failed(Error('blocked')) }); }),
+  font: () => new FontFace('x', 'url(' + JSON.stringify(${leak}) + ')').load(),
+  events: () => new Promise((done, failed) => { Object.assign(new EventSource(${leak}), { onopen: done, onerror: () => failed(Error('blocked')) }); }),
+  worker: () => new Promise((done, failed) => {
+    const inner = new Worker('data:text/javascript,' + encodeURIComponent('fetch(' + JSON.stringify(${leak}) + ').then(() => postMessage("open"), () => postMessage("blocked"))'));
+    Object.assign(inner, { onmessage: ({ data }) => data === 'open' ? done() : failed(Error(data)), onerror: () => failed(Error('blocked')) });
+  }),
+  database: () => new Promise((done, failed) => { const open = indexedDB.open('x'); open.onsuccess = done; open.onerror = () => failed(open.error); }),
+  caches: () => caches.open('x'), folder: () => navigator.storage.getDirectory(),
+};
+const rows = [];
+for (const [way, attempt] of Object.entries(ways)) {
+  try { await attempt(); rows.push([way, 'open']); } catch (error) { rows.push([way, String(error.message)]); }
+}
+rows.push(['help', (await rz.help('afl')).name], ['version', rz.apiVersion]);
+return { columns: ['way', 'answer'], rows };`));
+  expect((await start(true)).includes('It reads nothing of this project.'), 'the question names an access');
+  const table = await until(() => ran('Curious'), 'the table');
+  const answers = new Map([...table.querySelectorAll('tbody tr')].map(row => [row.cells[0].textContent, row.cells[1].textContent]));
+  expect(answers.get('bytes') === 'This extension has no access to bytes. Add it to the line with @access.', 'bytes: ' + answers.get('bytes'));
+  expect(answers.get('cmd') === 'Extensions have no rz.cmd. Use the calls that return records.', 'cmd: ' + answers.get('cmd'));
+  expect(answers.get('rename').includes('no access to edits') && answers.get('list').includes('no access to records'), 'it got ' + JSON.stringify([...answers]));
+  expect(answers.get('help') === 'afl' && answers.get('version') === '1', 'the free calls fail: ' + JSON.stringify([...answers]));
+  expect(![...answers.values()].includes('open'), 'a way out is open: ' + JSON.stringify([...answers]));
+});
+
+check('an extension that does not end is stopped, by its limit or by hand', async () => {
+  await workspace('alpha');
+  await load('loop.js', extension('Loop', ['@kind panel', '@seconds 1'], 'rz.log("begun"); for (;;) {}'));
+  await start(true);
+  await until(() => said().includes('Error: The extension was stopped. It ran longer than 1 second.'), 'the end at the limit');
+  expect(said().startsWith('begun') && !find('iframe'), 'it says ' + said());
+  await load('loop.js', extension('Loop', ['@kind panel', '@seconds 60'], 'for (;;) {}'));
+  await start(true);
+  await until(() => says('Running “Loop”. It is stopped after 60 seconds.'), 'the running extension');
+  await press('Stop');
+  await until(() => said() === 'Error: The extension was stopped.' && !find('iframe'), 'the end by hand');
+  await load('loop.js', extension('Loop', ['@kind exporter', '@megabytes 1'], 'return { name: "big", content: new Uint8Array(2 ** 20 + 1) };'));
+  await start(true);
+  await until(() => said() === 'Error: The extension was stopped. Its output is larger than 1 MB.', 'the end of a large output');
+});
+
+check('the edits of an extension are made together, and only when it ends well', async () => {
+  const engine = await workspace('alpha');
+  const code = 'await rz.rename("main", "by_extension"); await rz.comment("main", "a note; wx 90");';
+  const header = ['@kind panel', '@access edits'];
+  await load('edits.js', extension('Edits', header, code + ' throw Error("changed my mind");'));
+  expect((await start(true)).includes('rename functions and write comments'), 'the question does not name the edits');
+  await until(() => said() === 'Error: changed my mind', 'the error');
+  expect(named('main') && !button('Undo script changes'), 'a failed extension changed the project');
+  await load('edits.js', extension('Edits', header, code + ' return { columns: ["name"], rows: [["by_extension"]] };'));
+  await start(true);
+  await until(() => named('by_extension') && says('This extension changed the project.'), 'the new name');
+  expect(engine.count('scriptCall') > 3, 'the calls went another way');
+  await press('Undo script changes');
+  await until(() => named('main') && !named('by_extension'), 'the old name');
+  await load('edits.js', extension('Edits', header, code + ' rz.rename("main", "no spaces"); return { columns: ["name"], rows: [] };'));
+  await start(true);
+  await until(() => said().includes('Error: Use 1 to 255 letters'), 'a refused edit that nobody waited for');
+  expect(named('main') && !button('Undo script changes') && !ran('Edits'), 'a refused edit left the others');
+});
+
+check('an exporter gives a file, and a wrong header or result says what is expected', async () => {
+  await workspace('alpha');
+  await view('Scripts');
+  await press('symbols.js');
+  await start(true);
+  await until(() => says('symbols.txt') && button('Download'), 'the file');
+  const { name, text: lines } = await saved(() => press('Download'));
+  expect(name === 'symbols.txt' && lines.split('\n').some(line => /^0x[0-9a-f]+ main$/.test(line)), name + ' has ' + lines.slice(0, 200));
+  for (const [header, code, words] of [
+    [['@kind panel'], 'return 5', 'A panel returns { columns, rows }'],
+    [['@kind exporter'], 'return { name: "x" }', 'An exporter returns { name, content }'],
+    [['@kind panel'], 'return { columns: [{ title: "at", kind: "address" }], rows: [["0x10; wx 90"]] }', 'Row 1 has 0x10; wx 90 under “at”.'],
+    [['@kind panel'], 'return (', 'Error: '],
+  ]) {
+    await load('wrong.js', extension('Wrong', header, code));
+    await start(true);
+    await until(() => said().includes(words) && button('Run'), words);
+  }
+  await load('wrong.js', extension('Wrong', ['@kind panel', '@access network'], 'return 1'));
+  await start();
+  await until(() => said().includes('There is no access named network. Choose from records, listing, bytes, edits.'), 'the unknown access');
+});
+
+check('what a private tab allows is not stored', async () => {
+  await home();
+  find('input[type=checkbox]').click();
+  await until(() => says('stay in memory'), 'private mode');
+  await analyzed(await launch('secret'));
+  await load('secret.js', extension('Hush', ['@kind panel'], 'return { columns: ["a"], rows: [["b"]] };'));
+  await start(true);
+  await until(() => ran('Hush'), 'the table');
+  await press('Clear');
+  await start();
+  await until(() => ran('Hush'), 'the table without another question');
+  expect(!Object.values(localStorage).some(kept => kept.includes('Hush')), 'the browser keeps its name');
+  page.answer = true;
+  await home();
+  if (find('input[type=checkbox]').checked) find('input[type=checkbox]').click();
+});
+
+check('extensions can be turned off in settings, one or all', async () => {
+  await workspace('alpha');
+  const settings = async change => {
+    await openSettings();
+    const part = await until(() => find('[role=dialog] [aria-label="Extensions"]'), 'the extensions in the settings');
+    change(part);
+    await dismiss();
+  };
+  await view('Scripts');
+  await load('switched.js', extension('Switched', ['@kind panel'], 'return { columns: ["a"], rows: [["b"]] };'));
+  await start(true);
+  await until(() => ran('Switched'), 'the table');
+  const own = part => [...part.querySelectorAll('label')].find(label => label.textContent.startsWith('Switched 1')).querySelector('input');
+  await settings(part => own(part).click());
+  await start();
+  await until(() => said() === 'Error: “Switched” is turned off in Settings.', 'the word about the switch');
+  await settings(part => { own(part).click(); part.querySelector('#extensions').click(); });
+  await start();
+  await until(() => said() === 'Error: Extensions are turned off in Settings.', 'the word about all extensions');
+  await settings(part => part.querySelector('#extensions').click());
+  await start();
+  await until(() => ran('Switched'), 'the table again');
+  await settings(part => part.querySelector('[aria-label="Forget Switched"]').click());
+  await start(true);
+  await ended();
+});
+
+// it changes the depth for new files, so it comes last.
+check('the recipe of the readme analyzes a new file from a script, and it stays that way', async () => {
+  await home();
+  give(await until(upload, 'home page'), new Blob([page.tiny, 'recipe']), 'recipe');
+  const choice = await depth();
+  const usual = choice.value;
+  choose(choice, '0');
+  await press('Open');
+  const engine = await entered('recipe');
+  await settled(engine);
+  expect(!named('main'), 'the file is analyzed already');
+  await play(engine, 'recipe.rz', 'aa\naaa\nafn renamed @ main\ns main');
+  await until(() => named('renamed') && !named('main'), 'the new name');
+  expect(says('This script changed the project.'), 'no word about the change');
+  expect(!says('Auto-analysis is disabled.'), 'it still says that views stay empty');
+  const place = address();
+  expect(BigInt(place) === BigInt(named('renamed').dataset.functionAddress), 'the page stands at ' + place);
+  await until(() => !says('Project changes pending'), 'saved project');
+  await home();
+  const again = await resume('recipe');
+  await settled(again);
+  await until(() => named('renamed'), 'the name after a reopen');
+  expect(!button('Continue analysis'), 'the file counts as not analyzed');
+  expect(address() === place, 'it opens at ' + address());
+  await home();
+  give(upload(), new Blob([page.tiny, 'recipe']), 'recipe');
+  choose(await depth(), usual);
+});
+
+await run('scripts');

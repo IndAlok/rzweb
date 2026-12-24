@@ -1,0 +1,67 @@
+import 'fake-indexeddb/auto';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import type { RizinModule } from '../RizinLoader';
+import { RizinSession } from '../rizinSession';
+import { runtimeKey } from '../../../../mcp/src/stages';
+import { parseManifest } from '../../../../mcp/src/runtimeManifest';
+import { headerStatusPatch } from '../../../../mcp/src/typeWorkspace';
+
+export const runtime = process.env.RZWEB_WASM_DIR;
+// a build from before the session abi.
+export const older = process.env.RZWEB_OLDER_WASM_DIR;
+export const native = process.env.RZWEB_NATIVE;
+export const fixtures = process.env.RZWEB_FIXTURES;
+export const containers = process.env.RZWEB_CONTAINERS;
+
+// the first load compiles a 50 mb module.
+vi.setConfig({ testTimeout: 300_000 });
+
+export const withEngine = it.skipIf(!runtime || !fixtures);
+export const fixture = (name: string) => Uint8Array.from(readFileSync(resolve(fixtures!, name)));
+
+export async function startSession(folder = runtime!) {
+  // the engine keeps the console of its load for errors. the page gives them to the session.
+  const { error } = console;
+  console.error = (text: string) => mod._printErrHandler?.(text);
+  const mod = createRequire(import.meta.url)(resolve(folder, 'rizin.js')) as RizinModule & { calledRun?: boolean };
+  console.error = error;
+  if (!mod.calledRun) await new Promise<void>(done => { mod.onRuntimeInitialized = done; });
+  const description = resolve(folder, 'manifest.json');
+  if (!existsSync(description)) return new RizinSession(mod, () => {});
+  const manifest = parseManifest(readFileSync(description, 'utf8'));
+  mod.runtimeKey = runtimeKey(manifest);
+  mod.hasHeaderImport = Boolean(manifest.provenance?.inputs[headerStatusPatch]);
+  mod.databases = manifest.databases;
+  return new RizinSession(mod, () => {});
+}
+
+// the bytes that save binary gives.
+export const downloaded = async (session: RizinSession) =>
+  new Uint8Array(await (await session.exportBinary()).data.arrayBuffer());
+
+export const parity = it.skipIf(!runtime || !native || !fixtures);
+
+// output of each report from the official release, which has to be the same revision.
+export function reference(file: string, reports: string[], extra: string[] = []) {
+  const manifest = parseManifest(readFileSync(resolve(runtime!, 'manifest.json'), 'utf8'));
+  const version = execFileSync(native!, ['-v'], { encoding: 'utf8' });
+  expect(version).toContain('commit: ' + manifest.source);
+  expect(version).toContain('rizin ' + manifest.version + ' ');
+  const marker = '__rzweb_reference__';
+  const args = reports.flatMap((report) => ['-c', 'echo ' + marker, '-c', report]);
+  const output = execFileSync(
+    native!,
+    ['-N', '-qq', '-e', 'io.cache=false', '-e', 'scr.color=0', ...extra, ...args, file],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 240_000, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  const lines = output
+    .split(marker)
+    .slice(1)
+    .map((line) => line.trim());
+  expect(lines).toHaveLength(reports.length);
+  return lines;
+}

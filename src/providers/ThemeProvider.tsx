@@ -1,56 +1,36 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { useSettingsStore, type Theme } from '@/stores';
-import {
-  DEFAULT_DARK_THEME,
-  DEFAULT_LIGHT_THEME,
-  getThemeMeta,
-  isThemeId,
-  type Appearance,
-  type ThemeId,
-} from '@/lib/themes';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
+import { useSettingsStore } from '@/stores';
+import { applyAppearance, resolveTheme } from '@/lib/appearance';
+import { getThemeMeta, type ThemeId } from '@/lib/themes';
+import { cssVarHex } from '@/lib/utils/colors';
 import { ThemeContext } from './theme-context';
 
-function resolveThemeId(theme: Theme): ThemeId {
-  if (theme === 'system') {
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    return prefersDark ? DEFAULT_DARK_THEME : DEFAULT_LIGHT_THEME;
-  }
-  if (isThemeId(theme)) return theme;
-  return theme === 'light' ? DEFAULT_LIGHT_THEME : DEFAULT_DARK_THEME;
-}
+const matches = (query: string) => window.matchMedia(query).matches;
 
-export function ThemeProvider({
-  children,
-  defaultTheme = 'rizin-dark',
-}: {
-  children: ReactNode;
-  defaultTheme?: Theme;
-}) {
-  const { theme, setTheme } = useSettingsStore();
-  const [resolvedThemeId, setResolvedThemeId] = useState<ThemeId>(DEFAULT_DARK_THEME);
-  const [resolvedTheme, setResolvedTheme] = useState<Appearance>('dark');
+export function ThemeProvider({ children }: { children: ReactNode }) {
+  const theme = useSettingsStore(state => state.theme);
+  const density = useSettingsStore(state => state.density);
+  const codeSize = useSettingsStore(state => state.codeSize);
+  const codeFont = useSettingsStore(state => state.codeFont);
+  const setTheme = useSettingsStore(state => state.setTheme);
+  const [resolvedThemeId, setResolvedThemeId] = useState<ThemeId>(() => resolveTheme(theme, matches));
+  const { appearance: resolvedTheme } = getThemeMeta(resolvedThemeId);
 
-  useEffect(() => {
-    const root = document.documentElement;
-
-    const apply = (t: Theme) => {
-      const id = resolveThemeId(t);
-      const meta = getThemeMeta(id);
-      root.dataset.theme = id;
-      root.classList.toggle('dark', meta.appearance === 'dark');
-      setResolvedThemeId(id);
-      setResolvedTheme(meta.appearance);
+  // before the first paint, so no view reads the colours of the theme before.
+  useLayoutEffect(() => {
+    const apply = () => {
+      setResolvedThemeId(applyAppearance(document.documentElement, { theme, density, codeSize, codeFont }, matches));
+      // the bar of the window around the page.
+      document.querySelectorAll('meta[name=theme-color]').forEach(meta => meta.setAttribute('content', cssVarHex('--chrome')));
     };
-
-    apply(theme || defaultTheme);
-
-    if (theme === 'system') {
-      const mq = window.matchMedia('(prefers-color-scheme: dark)');
-      const handler = () => apply('system');
-      mq.addEventListener('change', handler);
-      return () => mq.removeEventListener('change', handler);
-    }
-  }, [theme, defaultTheme]);
+    apply();
+    if (theme !== 'system') return;
+    const lists = ['(prefers-color-scheme: dark)', '(prefers-contrast: more)'].map(query => window.matchMedia(query));
+    for (const list of lists) list.addEventListener('change', apply);
+    return () => {
+      for (const list of lists) list.removeEventListener('change', apply);
+    };
+  }, [theme, density, codeSize, codeFont]);
 
   return (
     <ThemeContext.Provider value={{ theme, resolvedThemeId, resolvedTheme, setTheme }}>

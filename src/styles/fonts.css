@@ -1,0 +1,36 @@
+/* cut down to latin, arrows and box drawing with scripts/subset-font.mjs. */
+@font-face {
+  font-family: 'National Park';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/national-park-400.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'National Park';
+  font-weight: 600 700;
+  font-display: swap;
+  src: url('../assets/fonts/national-park-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-400.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 600 700;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-more-400.woff2') format('woff2');
+  unicode-range: U+370-3ff, U+400-52f, U+2500-25ff;
+}

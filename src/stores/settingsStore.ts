@@ -1,16 +1,22 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
-import type { ThemeId } from '@/lib/themes';
+import { createJSONStorage, persist } from 'zustand/middleware';
+import { toast } from '@/lib/toast';
+import type { Appearance, Density } from '@/lib/appearance';
+import type { FirstView } from '@/lib/views';
 
-export type Theme = ThemeId | 'system';
+export type Theme = Appearance['theme'];
 
-interface SettingsState {
-  theme: Theme;
+export interface Docks { functions: number; inspector: number; drawer: number }
+
+interface SettingsState extends Appearance {
+  firstView: FirstView;
   terminalFontSize: number;
   terminalScrollback: number;
   terminalCursorBlink: boolean;
   terminalAutocompleteMinChars: number;
   terminalAutocompleteMaxResults: number;
+  terminalHistory: 'project' | 'shared';
+  terminalScreenReader: boolean;
   analysisDepth: number;
   ioCache: boolean;
   maxOutputSizeMb: number;
@@ -18,13 +24,27 @@ interface SettingsState {
   hexBytesPerRow: number;
   cacheVersions: boolean;
   noAnalysis: boolean;
+  sidebarOpen: boolean;
+  // unset until someone opens or closes it. then it depends on the room.
+  inspectorOpen?: boolean;
+  drawerOpen: boolean;
+  // the width of the lists beside the view and the height of the terminal below it, in pixels.
+  docks: Docks;
+  // the columns that someone made wider or narrower, by table and title, in characters.
+  columnWidths: Record<string, Record<string, number>>;
 
   setTheme: (theme: Theme) => void;
+  setDensity: (density: Density) => void;
+  setCodeSize: (size: number) => void;
+  setCodeFont: (name: string) => void;
+  setFirstView: (view: FirstView) => void;
   setTerminalFontSize: (size: number) => void;
   setTerminalScrollback: (lines: number) => void;
   setTerminalCursorBlink: (blink: boolean) => void;
   setTerminalAutocompleteMinChars: (chars: number) => void;
   setTerminalAutocompleteMaxResults: (count: number) => void;
+  setTerminalHistory: (scope: 'project' | 'shared') => void;
+  setTerminalScreenReader: (enabled: boolean) => void;
   setAnalysisDepth: (depth: number) => void;
   setIoCache: (enabled: boolean) => void;
   setMaxOutputSizeMb: (size: number) => void;
@@ -32,16 +52,30 @@ interface SettingsState {
   setHexBytesPerRow: (bytes: number) => void;
   setCacheVersions: (cache: boolean) => void;
   setNoAnalysis: (enabled: boolean) => void;
+  toggleSidebar: () => void;
+  setInspectorOpen: (open: boolean) => void;
+  setDrawerOpen: (open: boolean) => void;
+  setDock: (dock: keyof Docks, size?: number) => void;
+  // without a width, all columns of the table are fitted again.
+  setColumnWidth: (table: string, column?: string, width?: number) => void;
+  resetDocks: () => void;
+  // all but the layout.
   resetSettings: () => void;
 }
 
 const defaultSettings = {
-  theme: 'rizin-dark' as Theme,
+  theme: 'system' as Theme,
+  density: 'normal' as Density,
+  codeSize: 13,
+  codeFont: '',
+  firstView: 'file' as FirstView,
   terminalFontSize: 14,
   terminalScrollback: 10000,
   terminalCursorBlink: true,
   terminalAutocompleteMinChars: 2,
   terminalAutocompleteMaxResults: 12,
+  terminalHistory: 'project' as const,
+  terminalScreenReader: false,
   analysisDepth: 2,
   ioCache: true,
   maxOutputSizeMb: 16,
@@ -50,6 +84,28 @@ const defaultSettings = {
   cacheVersions: true,
   noAnalysis: false,
 };
+
+export const defaultDocks: Docks = { functions: 272, inspector: 312, drawer: 200 };
+const defaultLayout = { sidebarOpen: true, inspectorOpen: undefined, drawerOpen: false, docks: defaultDocks, columnWidths: {} };
+
+// a setting that cannot be saved still applies in this window.
+const storage = createJSONStorage<SettingsState>(() => {
+  const saved = window.localStorage;
+  return {
+    getItem: (name) => saved.getItem(name),
+    removeItem: (name) => saved.removeItem(name),
+    setItem: (name, value) => {
+      try {
+        saved.setItem(name, value);
+      } catch {
+        toast.error('Settings not saved', {
+          id: 'settings-not-saved',
+          description: 'Browser storage is full. The change applies until you close this page.',
+        });
+      }
+    },
+  };
+});
 
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -60,8 +116,13 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       ...defaultSettings,
+      ...defaultLayout,
 
       setTheme: (theme) => set({ theme }),
+      setDensity: (density) => set({ density }),
+      setCodeSize: (codeSize) => set({ codeSize }),
+      setCodeFont: (codeFont) => set({ codeFont }),
+      setFirstView: (firstView) => set({ firstView }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize }),
       setTerminalScrollback: (terminalScrollback) => set({ terminalScrollback }),
       setTerminalCursorBlink: (terminalCursorBlink) => set({ terminalCursorBlink }),
@@ -71,6 +132,8 @@ export const useSettingsStore = create<SettingsState>()(
       setTerminalAutocompleteMaxResults: (terminalAutocompleteMaxResults) => set({
         terminalAutocompleteMaxResults: clampInt(terminalAutocompleteMaxResults, 1, 100),
       }),
+      setTerminalHistory: (terminalHistory) => set({ terminalHistory }),
+      setTerminalScreenReader: (terminalScreenReader) => set({ terminalScreenReader }),
       setAnalysisDepth: (analysisDepth) => set({ analysisDepth }),
       setIoCache: (ioCache) => set({ ioCache }),
       setMaxOutputSizeMb: (maxOutputSizeMb) => set({ maxOutputSizeMb }),
@@ -78,11 +141,19 @@ export const useSettingsStore = create<SettingsState>()(
       setHexBytesPerRow: (hexBytesPerRow) => set({ hexBytesPerRow }),
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),
       setNoAnalysis: (noAnalysis) => set({ noAnalysis }),
+      toggleSidebar: () => set(({ sidebarOpen }) => ({ sidebarOpen: !sidebarOpen })),
+      setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+      setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
+      setDock: (dock, size = defaultDocks[dock]) => set(({ docks }) => ({ docks: { ...docks, [dock]: size } })),
+      setColumnWidth: (table, column, width) => set(({ columnWidths: { [table]: before, ...others } }) => (
+        { columnWidths: column && width ? { ...others, [table]: { ...before, [column]: width } } : others })),
+      resetDocks: () => set(defaultLayout),
       resetSettings: () => set(defaultSettings),
     }),
     {
       name: 'rzweb-settings',
       version: 1,
+      storage,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<SettingsState>;
         if (version < 1) {

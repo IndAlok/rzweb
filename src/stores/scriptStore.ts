@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { create, createStore, type StateCreator } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export interface SavedScript {
@@ -10,8 +10,9 @@ export interface SavedScript {
 
 interface ScriptState {
   scripts: SavedScript[];
-  upsertScript: (name: string, content: string) => SavedScript;
-  deleteScript: (id: string) => void;
+  upsertScript: (name: string, content: string, opened?: SavedScript | null) => SavedScript;
+  // returns the undo.
+  deleteScript: (script: SavedScript) => () => void;
 }
 
 const STARTER_SCRIPTS: SavedScript[] = [
@@ -39,35 +40,130 @@ const STARTER_SCRIPTS: SavedScript[] = [
       '}',
     updatedAt: 0,
   },
+  {
+    id: 'starter-largest-functions',
+    name: 'largest-functions.js',
+    content: `// @extension Largest functions
+// @version 1.0
+// @api 1
+// @kind panel
+// @access records
+
+const all = [];
+let page;
+do {
+  page = await rz.listFunctions(all.length, 1000);
+  all.push(...page.items);
+} while (all.length < page.total);
+all.sort((a, b) => b.size - a.size);
+return {
+  columns: ['name', { title: 'address', kind: 'address' }, { title: 'size', kind: 'number' }, { title: 'blocks', kind: 'number' }],
+  rows: all.slice(0, 100).map(item => [item.name, item.address, item.size, item.nbb]),
+};`,
+    updatedAt: 0,
+  },
+  {
+    id: 'starter-symbols',
+    name: 'symbols.js',
+    content: `// @extension Symbols
+// @version 1.0
+// @api 1
+// @kind exporter
+// @access records
+
+const lines = [];
+let page;
+do {
+  page = await rz.records('isj', lines.length, 1000);
+  for (const { address, record } of page.items) lines.push((address ?? 'none') + ' ' + record.name);
+} while (lines.length < page.total);
+return { name: 'symbols.txt', content: lines.join('\\n') };`,
+    updatedAt: 0,
+  },
 ];
+
+function freeName(name: string, others: SavedScript[]) {
+  const taken = new Set(others.map((s) => s.name));
+  // the extension picks the language, so the number goes before it.
+  const dot = name.lastIndexOf('.');
+  const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+  let free = name;
+  for (let i = 2; taken.has(free); i++) free = `${stem} ${i}${extension}`;
+  return free;
+}
+
+const initialize: StateCreator<ScriptState> = (set, get) => ({
+  scripts: STARTER_SCRIPTS,
+
+  upsertScript: (name, content, opened) => {
+    const { scripts } = get();
+    const current = scripts.find((s) => s.id === opened?.id);
+    // saved elsewhere since it was opened: keep both texts.
+    const replaces = !current || current.content === opened?.content;
+    const script: SavedScript = {
+      id: opened && replaces ? opened.id : crypto.randomUUID(),
+      name: freeName(name.trim() || 'Untitled', replaces ? scripts.filter((s) => s !== current) : scripts),
+      content,
+      updatedAt: Date.now(),
+    };
+    set({
+      scripts: current && replaces ? scripts.map((s) => (s === current ? script : s)) : [script, ...scripts],
+    });
+    return script;
+  },
+
+  deleteScript: (script) => {
+    const { scripts } = get();
+    const index = scripts.findIndex((s) => s.id === script.id);
+    const deleted = scripts[index] ?? script;
+    set({ scripts: scripts.filter((s) => s !== deleted) });
+    return () => {
+      const { scripts: left } = get();
+      // new scripts go on top, so count from the end.
+      const at = Math.max(left.length - (scripts.length - 1 - index), 0);
+      // the editor may have saved it again since.
+      const id = left.some((s) => s.id === deleted.id) ? crypto.randomUUID() : deleted.id;
+      const restored = { ...deleted, id, name: freeName(deleted.name, left) };
+      set({ scripts: [...left.slice(0, at), restored, ...left.slice(at)] });
+    };
+  },
+});
+
+export const createTemporaryScript = () => createStore(initialize);
+
+const STORAGE_KEY = 'rzweb-scripts';
 
 export const useScriptStore = create<ScriptState>()(
   persist(
-    (set, get) => ({
-      scripts: STARTER_SCRIPTS,
-
-      upsertScript: (name, content) => {
-        const trimmed = name.trim() || 'Untitled';
-        const existing = get().scripts.find((s) => s.name === trimmed);
-        const script: SavedScript = {
-          id: existing?.id ?? crypto.randomUUID(),
-          name: trimmed,
-          content,
-          updatedAt: Date.now(),
-        };
-        set((state) => ({
-          scripts: existing
-            ? state.scripts.map((s) => (s.id === existing.id ? script : s))
-            : [script, ...state.scripts],
-        }));
-        return script;
-      },
-
-      deleteScript: (id) => set((state) => ({ scripts: state.scripts.filter((s) => s.id !== id) })),
-    }),
+    (set, get, api) => {
+      const { upsertScript, deleteScript, ...state } = initialize(set, get, api);
+      // another window may have saved since this one read the list. start from what is stored.
+      const shared = <A extends unknown[], R>(change: (...args: A) => R) => (...args: A): R => {
+        void useScriptStore.persist?.rehydrate();
+        const { scripts } = get();
+        try {
+          return change(...args);
+        } catch (error) {
+          // persist sets the state before it writes.
+          try { set({ scripts }); } catch { /* the stored list is still the old one. */ }
+          throw error;
+        }
+      };
+      return {
+        ...state,
+        upsertScript: shared(upsertScript),
+        deleteScript: shared((script: SavedScript) => shared(deleteScript(script))),
+      };
+    },
     {
-      name: 'rzweb-scripts',
+      name: STORAGE_KEY,
       partialize: (state) => ({ scripts: state.scripts }),
     }
   )
 );
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', ({ key }) => {
+    if (key === STORAGE_KEY) void useScriptStore.persist.rehydrate();
+  });
+}

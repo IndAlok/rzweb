@@ -1,3 +1,42 @@
+import { CommandTrace } from './engineLog';
+import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
+import { findRecords } from '../../../mcp/src/instructionSearch';
+import { searchMapped, type MappedSearch } from '../../../mcp/src/mappedSearch';
+import { selectFunctions } from '../../../mcp/src/records';
+import { captureFunctions } from '../../../mcp/src/functionComparison';
+import { captureAnalysis } from '../../../mcp/src/semanticComparison';
+import { exportedProject, type ExportedProject } from '../../../mcp/src/exportManifest';
+import { readFindings } from '../../../mcp/src/report';
+import { checkTypeDatabases, editTypes, inspectType, type TypeCategory, type TypeEdit } from '../../../mcp/src/typeWorkspace';
+import { alsoRemoved, requireRange, stillRemoved, takeStep, watchRemovals } from '../../../mcp/src/analysisRun';
+import { countAnalysis } from '../../../mcp/src/functionBlocks';
+import { readRecord, writeRecord, type AnalysisRecord } from '../../../mcp/src/analysisRecord';
+import { readCatalog } from '../../../mcp/src/commandHelp';
+import { prepareSetting, readSettings, settingValues } from '../../../mcp/src/settings';
+import { countText, planSteps, stepsText, type AnalysisPlan, type Step, type StepId } from '../../../mcp/src/passes';
+import { dropChangedVariables, editTypedAddress, type TypedAddressEdit } from '../../../mcp/src/typedAddress';
+import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, type FunctionEdit, type InstructionEdit } from '../../../mcp/src/analysisInspection';
+import { describeAddress } from '../../../mcp/src/locationPath';
+import { editFlags, readFlags, type FlagEdit } from '../../../mcp/src/flags';
+import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotation';
+import { functionListing, listingEngines, type DecompilerChoice } from '../../../mcp/src/decompiler';
+import { completionLine, scalarBoundary } from './terminalText';
+import { commandBridge, commandEffect, requireComplete, textWindow, writesBytes, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
+import { address64, instructionPage, mappedPage, readableMapping, withMarkedData } from './mappedPage';
+import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
+import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
+import { scanBytes, type SearchOptions } from './fileSearch';
+import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
+import { ScriptRunner, typedCalls } from './scripts';
+import { matchElfCompanion } from '../../../mcp/src/elfCompanion';
+import { readElfNotes } from '../../../mcp/src/elfNotes';
+import { EditHistory, type EditDirection, type EditSnapshot } from '../../../mcp/src/editHistory';
+import { EngineFile } from '../../../mcp/src/engineFile';
+import { checkFileSize, FileBytes, sameBytes } from '../../../mcp/src/fileBytes';
+import { hashFields, imageHash, isLarge, packImage } from '../../../mcp/src/revisionImage';
+import { openBytes, toBlob } from './blobSource';
+import { compareImages, DIFF_PAGE, everyChange } from './changes';
+import { parseNativeJson } from './nativeJson';
 import type { RizinModule } from './RizinLoader';
 import {
   computeFileHash,
@@ -7,6 +46,8 @@ import {
 } from './analysisCache';
 import type {
   AnalysisData,
+  ReportName,
+  ReportState,
   CallGraphMode,
   CallGraphResult,
   FunctionDetailCacheEntry,
@@ -16,28 +57,38 @@ import type {
   RizinInstanceConfig,
   RizinNotice,
   RizinStateSnapshot,
+  SaveIssue,
   RizinWorkerEvent,
-  XrefEntry,
+  TargetQuestion,
+  XrefScope,
   XrefsResult,
 } from './rizinProtocol';
-import { decodeProjectBundle, encodeProjectBundle } from './projectBundle';
-import { findFunctionAt, toNumber as parseNum, XREF_OPCODE_ENRICH_LIMIT, type FunctionLike } from './analysisModel';
-import { buildCallGraphFromAgc, buildCallGraphFromFunctions } from './graphs';
-import {
-  assembleFunctionXrefs,
-  assembleInstructionXrefs,
-  emptyXrefs,
-  enrichXrefNames,
-  xrefsFromFunctionRecord,
-} from './xrefs';
-import { assembleFunctionBriefing, mapFunctionSummary, stringsInFunctionBounds } from '../context/briefing';
+import { encodeExtras } from '../../../mcp/src/projectExtras';
+import { encodeProjectBundle, writeProject, type ProjectFormat } from './projectBundle';
+import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
+import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, withSwitchDefaults } from './graphs';
+import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
+import { assembleFunctionBriefing, mapFunctionSummary } from '../context/briefing';
 import { filterByQuery, paginate } from '../context/pagination';
-import type { AnalysisJob, DecompilerEngine, FunctionBriefing, FunctionSummary, Paginated } from '../context/types';
-import { commitRevision, getCurrentRzdb, updateContext } from './contextStore';
+import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RevisionReason } from '../context/types';
+import {
+  ProjectConflict, createContext, commitRevision, getContext, getProjectData, getRevision, listRevisionMeta, openOriginal, readWorkspace,
+  enforceStorageLimit, isSnapshot, jobLock, recordAnalysisJob, recordAnalysisStage, rememberBase, rememberDownload, rememberSeek, settleJobs,
+} from './contextStore';
+import { checkProjectFile, fileLayout, savedHere } from '../../../mcp/src/foreignProject';
+import { readBase, saveAtBase } from '../../../mcp/src/loadBase';
+import { placeStrings } from '../../../mcp/src/records';
+import { describeProcessor, listProcessors, readDamage, readFacts } from '../../../mcp/src/targetFacts';
+import { automaticScanBytes, readScan, scanCommand, setScan, type StringScan } from '../../../mcp/src/stringScan';
+import { projectBase, projectKey } from '../../../mcp/src/revision';
+import {
+  analysisChange, annotationChange, bytesChange, commandChange, flagChange, functionChange, instructionChange, restoreChange, scriptChange,
+  settingChange, typeChange, typedAddressChange,
+} from '../../../mcp/src/changeLog';
 
 interface CommandQueueItem {
   command: string;
-  resolve: (value: string) => void;
+  resolve: (value: TimedCommand) => void;
   reject: (error: Error) => void;
 }
 
@@ -54,13 +105,14 @@ interface RunCommandOptions {
   context?: ActiveOutputCapture['context'];
   commandLabel?: string;
   suppressNotice?: boolean;
+  returnFailure?: boolean;
+  // the command may change the session's own settings.
+  direct?: boolean;
+  // keep the control characters that are only removed for display.
+  raw?: boolean;
 }
 
-interface RunCommandResult {
-  output: string;
-  truncated: boolean;
-  durationMs: number;
-}
+type RunCommandResult = TimedCommand;
 
 interface DataLoadResult {
   loaded: boolean;
@@ -89,10 +141,13 @@ interface RuntimeConfig {
 }
 
 interface NativeSessionApi {
+  mapRaw?: MapRaw;
+  openRaw?: OpenRaw;
   createSession: () => number;
   closeSession: (sessionId: number) => number;
   openFile: (sessionId: number, filePath: string, writeMode: number, ioCache: number) => number;
-  command: (sessionId: number, command: string) => string;
+  command: CheckedCommand;
+  query: CheckedCommand;
   getSeek: (sessionId: number) => string;
   saveProject: (sessionId: number, projectPath: string, compress: number) => number;
   loadProject: (sessionId: number, projectPath: string, loadBinIo: number) => number;
@@ -102,7 +157,9 @@ interface NativeSessionApi {
   getCommandCatalog?: (sessionId: number) => string;
   setWriteMode?: (sessionId: number, enable: number) => number;
   commitChanges?: (sessionId: number) => number;
+  fileChanged?: (sessionId: number, offset: number, length: number) => number;
   getFileSize?: (sessionId: number) => number;
+  getFileSize64?: (sessionId: number) => string;
 }
 
 interface CommandTokenBounds {
@@ -113,7 +170,58 @@ interface CommandTokenBounds {
 
 const DEFAULT_MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 const LARGE_BINARY_ALERT_BYTES = 1024 * 1024;
+const reportCommands: Record<ReportName, [string[], string]> = {
+  functions: [['aflj'], 'Functions'], strings: [['izzj', 'izj'], 'Strings'], imports: [['iij'], 'Imports'],
+  exports: [['iEj'], 'Exports'], sections: [['iSj'], 'Sections'],
+};
 const PERSIST_THROTTLE_MS = 1500;
+
+interface Moment {
+  image: FileBytes;
+  imageChanged: boolean;
+  depth: number;
+  edits?: EditSnapshot;
+}
+
+interface SaveOptions {
+  restoredFrom?: string;
+  job?: StageJob;
+  // save this state instead of the current one, with the edits that led to it.
+  moment?: Moment & { project: Uint8Array | null };
+  changes?: string[];
+}
+
+// everything that a script can change.
+interface State extends Moment {
+  project: Uint8Array;
+  loadBase?: string;
+  completed: boolean;
+  neverAnalyzed: boolean;
+  writeMode: boolean;
+  dirty: boolean;
+  seek: string;
+}
+
+interface ScriptRun {
+  effect: CommandEffect;
+  before: State | null;
+  depth: number;
+  // a command of its own changed bytes, not a macro or a loop.
+  writes: boolean;
+  // lists from before its last change.
+  stale: Set<'functions' | 'strings'>;
+}
+
+export interface StopSignal {
+  requested(): boolean;
+  clear(): void;
+}
+const stopped = 'Stopped before it finished.';
+
+interface StageJob {
+  id: string;
+  continues: boolean;
+}
 const ESC = String.fromCharCode(27);
 // CSI sequences (colours, cursor moves, line clears). SGR colour codes end in
 // 'm' and are kept so terminal output retains Rizin's syntax highlighting.
@@ -121,20 +229,15 @@ const ESC = String.fromCharCode(27);
 const CSI_RE = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, 'g');
 // OSC sequences (e.g. window title) terminated by BEL or String Terminator.
 const OSC_RE = new RegExp(`${ESC}\\][^\\u0007]*(?:\\u0007|${ESC}\\\\)`, 'g');
-// A lone ESC that is not the start of a CSI sequence we kept above.
-const LONE_ESC_RE = new RegExp(`${ESC}(?!\\[)`, 'g');
+// Runs last: removing one sequence can join the text around it into another.
+const LONE_ESC_RE = new RegExp(`${ESC}(?!\\[[0-9;]*m)`, 'g');
 // Strip control/non-printable bytes but keep tab, newlines and ESC (for SGR).
-const NON_PRINTABLE_RE = new RegExp(`[^\\n\\r\\t${ESC} -~]`, 'g');
+const NON_PRINTABLE_RE = /[\p{Cc}]/gu;
 // Removes all ANSI styling, used where output must be plain (e.g. decompiler).
 const ANSI_STRIP_RE = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, 'g');
 
 // Matches Rizin's command-parser debug lines so we can drop them from stderr.
 const PARSER_DEBUG_RE = /^\s*DEBUG:\s/;
-
-const CACHE_BLOCKING_NOTICE_CODES = new Set([
-  'output-truncated',
-  'metadata-unavailable',
-]);
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -298,41 +401,75 @@ function readFsBytes(module: RizinModule, path: string): Uint8Array | null {
 export class RizinSession {
   private module: RizinModule;
   private emit: (event: RizinWorkerEvent) => void;
+  stop: StopSignal = { requested: () => false, clear: () => {} };
+  // a stop only reaches the command that runs, never a save or a report read at the end of a job.
+  private stoppable = false;
+  private finishing = false;
+  private interrupted = false;
   private file: RizinFile | null = null;
+  private engineFile: EngineFile | null = null;
   private stdoutBuffer: string[] = [];
   private stderrBuffer: string[] = [];
   private _isOpen = false;
   private workDir = '/work';
   private analysisData: AnalysisData | null = null;
+  private reportsRead: { image: FileBytes | null; source: string } | null = null;
   private filePath = '';
   private analysisCompleted = false;
   private _fileHash = '';
   private _cacheHit = false;
+  private neverAnalyzed = false;
+  private limitReported = false;
+  private head: string | null = null;
+  private saved: { project: string; image: FileBytes | null; depth: number } | null = null;
+  // where the file was moved to, and the base it asks for.
+  private loadBase?: string;
+  private ownBase?: string;
+  private openedSettings = new Map<string, string>();
+  private achievedDepth = 0;
+  private record: AnalysisRecord = { removed: [], runs: {} };
+  private imageChanged = false;
+  private saving: Promise<boolean> = Promise.resolve(false);
+  // an analysis that ended, but only in memory.
+  private unsavedJob: AnalysisJob | null = null;
   private notices: RizinNotice[] = [];
   private commandQueue: CommandQueueItem[] = [];
   private processing = false;
   private activeOutputCapture: ActiveOutputCapture | null = null;
-  private pendingFunctionDetailLoads = new Map<string, Promise<FunctionDetailCacheEntry>>();
   private currentAddress = '0x00000000';
   private projectPath = '';
+  // the commands since the worker sent its last message.
+  readonly trace = new CommandTrace();
   private nativeApi: NativeSessionApi | null = null;
   private nativeSessionId: number | null = null;
   private nativeApiChecked = false;
   private writeMode = false;
   private dirty = false;
-  // Mutable copy of the raw file backing the hex editor (physical offsets).
-  private fileImage: Uint8Array | null = null;
+  private readonly edits = new EditHistory();
+  // the image that was last handed out as a download.
+  private downloaded: FileBytes | null = null;
+  private compared: { image: FileBytes | null; downloaded: FileBytes | null; changed: boolean; pending: boolean } | null = null;
+  private snapshotKey: string | null = null;
+  // a line for each edit that no revision holds yet.
+  private changes: string[] = [];
+  // the bytes that were opened, and what the edits have made of them.
+  private original: FileBytes | null = null;
+  private fileImage: FileBytes | null = null;
   private commandCatalogCache: Record<string, RizinCommandHelpEntry> | null = null;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private slowStageMs = 2000;
   private persistDirty = false;
+  private pendingWrites = 0;
+  private saveIssue: SaveIssue | null = null;
   // Stderr from the most recent user (terminal) command only. Captured before the
   // background refresh runs so the terminal never shows other commands' errors.
   private lastCommandStderr = '';
-  // Decompiler command this build exposes, resolved once from the command
-  // catalog: null = not yet looked up, '' = none shipped, otherwise the command.
-  private decompilerCmd: string | null = null;
   private currentJob: AnalysisJob | null = null;
   private analysisCancelRequested = false;
+  private readonly scripts: ScriptRunner;
+  private readonly checkedCalls: ReturnType<typeof typedCalls>;
+  private script: ScriptRun | null = null;
+  private scriptUndo: { before: State; seek: string; writeMode: boolean } | null = null;
   private hasApplyProject = false;
   private runtimeConfig: RuntimeConfig = {
     ioCache: true,
@@ -353,6 +490,10 @@ export class RizinSession {
     this.emit = emit;
     this.nativeApi = this.resolveNativeApi();
     this.nativeApiChecked = true;
+    this.module.breakRequested = () => {
+      this.interrupted ||= this.stoppable && this.stop.requested();
+      return this.stoppable && this.interrupted;
+    };
 
     this.module._printHandler = (text: string) => {
       const cleaned = this.cleanText(text);
@@ -367,11 +508,10 @@ export class RizinSession {
           capture.truncated = true;
           return;
         }
-        if (accepted.length > remaining) {
-          accepted = accepted.slice(0, remaining);
-          capture.truncated = true;
-        }
-        capture.stdoutLength += accepted.length + 1;
+        const window = textWindow(accepted, remaining);
+        accepted = window.output;
+        capture.truncated ||= window.truncated;
+        capture.stdoutLength += window.outputBytes + 1;
       }
 
       if (!accepted) return;
@@ -390,6 +530,25 @@ export class RizinSession {
       if (!filtered.trim()) return;
       this.stderrBuffer.push(filtered);
     };
+
+    const report = (command: string) => this.runSessionCommand(command, {
+      context: 'command', commandLabel: 'Script', suppressNotice: true, returnFailure: true, raw: true,
+    });
+    const calls = (edits: 'made' | 'checked') => typedCalls(this, report, this.savedText, list => this.renewList(list), edits);
+    this.checkedCalls = calls('checked');
+    this.scripts = new ScriptRunner({
+      files: module.FS, folder: this.workDir, stop: () => this.stop, interrupted: () => this.interrupted,
+      run: command => this.runNativeCommand(command, {
+        context: 'command', commandLabel: 'Script', suppressNotice: true, returnFailure: true, direct: true,
+      }),
+      before: effect => this.beforeScriptStep(effect),
+      after: (source, result) => this.afterScriptStep(source, result),
+      calls: calls('made'),
+      late: error => this.emitNotice({
+        severity: 'warning', code: 'script-error', message: 'A script failed after it had ended.',
+        detail: error instanceof Error ? error.message : String(error),
+      }),
+    });
   }
 
   // Sanitizes Rizin output for display while keeping SGR colour codes intact so
@@ -398,9 +557,8 @@ export class RizinSession {
     return text
       .replace(OSC_RE, '')
       .replace(CSI_RE, seq => (seq.endsWith('m') ? seq : ''))
-      .replace(LONE_ESC_RE, '')
-      .replace(/[\u2500-\u257F]/g, '-')
-      .replace(NON_PRINTABLE_RE, '');
+      .replace(NON_PRINTABLE_RE, char => ['\n', '\r', '\t', ESC].includes(char) ? char : '')
+      .replace(LONE_ESC_RE, '');
   }
 
   // Fully removes ANSI styling for consumers that render their own highlighting
@@ -424,22 +582,22 @@ export class RizinSession {
       const hasCommandCatalog = typeof exported._rzweb_get_command_catalog === 'function';
       const hasSetWriteMode = typeof exported._rzweb_set_write_mode === 'function';
       const hasCommitChanges = typeof exported._rzweb_commit_changes === 'function';
+      const hasFileChanged = typeof exported._rzweb_file_changed === 'function';
       const hasGetFileSize = typeof exported._rzweb_get_file_size === 'function';
       const hasApplyProject = typeof exported._rzweb_apply_project === 'function';
       this.hasApplyProject = hasApplyProject;
       return {
         createSession: this.module.cwrap('rzweb_create_session', 'number', []) as () => number,
         closeSession: this.module.cwrap('rzweb_close_session', 'number', ['number']) as (sessionId: number) => number,
+        ...rawBridge(this.module),
         openFile: this.module.cwrap('rzweb_open_file', 'number', ['number', 'string', 'number', 'number']) as (
           sessionId: number,
           filePath: string,
           writeMode: number,
           ioCache: number
         ) => number,
-        command: this.module.cwrap('rzweb_cmd', 'string', ['number', 'string']) as (
-          sessionId: number,
-          command: string
-        ) => string,
+        command: commandBridge(this.module),
+        query: commandBridge(this.module, 'rzweb_query'),
         getSeek: this.module.cwrap('rzweb_get_seek', 'string', ['number']) as (sessionId: number) => string,
         saveProject: this.module.cwrap('rzweb_save_project', 'number', ['number', 'string', 'number']) as (
           sessionId: number,
@@ -482,13 +640,27 @@ export class RizinSession {
               sessionId: number
             ) => number
           : undefined,
+        fileChanged: hasFileChanged
+          ? this.module.cwrap('rzweb_file_changed', 'number', ['number', 'number', 'number']) as (
+              sessionId: number,
+              offset: number,
+              length: number
+            ) => number
+          : undefined,
         getFileSize: hasGetFileSize
           ? this.module.cwrap('rzweb_get_file_size', 'number', ['number']) as (
               sessionId: number
             ) => number
           : undefined,
+        // above 2 GiB the other one answers 0.
+        getFileSize64: typeof exported._rzweb_get_file_size64 === 'function'
+          ? this.module.cwrap('rzweb_get_file_size64', 'string', ['number']) as (
+              sessionId: number
+            ) => string
+          : undefined,
       };
-    } catch {
+    } catch (error) {
+      if (typeof exported._rzweb_abi_version === 'function') throw error;
       return null;
     }
   }
@@ -543,41 +715,9 @@ export class RizinSession {
     }
   }
 
-  private finalizeOutput(
-    rawOutput: string,
-    options: RunCommandOptions = {},
-    startedAt: number
-  ): RunCommandResult {
-    const maxOutputBytes = Math.max(options.maxOutputBytes ?? this.runtimeConfig.maxOutputBytes, 1024);
-    let output = rawOutput;
-    let truncated = false;
-
-    if (output.length > maxOutputBytes) {
-      output = `${output.slice(0, maxOutputBytes)}\n[output truncated at ${formatBytes(maxOutputBytes)}]`;
-      truncated = true;
-
-      if (!options.suppressNotice) {
-        const label = options.commandLabel || 'Command output';
-        const limitLabel = formatBytes(maxOutputBytes);
-        this.emitNotice({
-          severity: 'error',
-          code: 'output-truncated',
-          message: `${label} exceeded ${limitLabel} and was truncated.`,
-          detail: 'Increase Max Output Size in Settings for larger binaries or verbose commands.',
-        });
-      }
-    }
-
-    return {
-      output,
-      truncated,
-      durationMs: Date.now() - startedAt,
-    };
-  }
-
   private runNativeCommand(command: string, options: RunCommandOptions = {}): RunCommandResult {
     if (!this.nativeApi || this.nativeSessionId == null) {
-      return { output: '', truncated: false, durationMs: 0 };
+      throw new Error('No active Rizin session.');
     }
 
     // Reset per-command so getLastStderr()/snapshot reflect only this command and
@@ -586,13 +726,43 @@ export class RizinSession {
     this.stderrBuffer = [];
 
     const startedAt = Date.now();
+    const begun = performance.now();
+    let size = 0;
+    let failed = true;
+    this.interrupted = false;
+    this.stoppable = !this.finishing;
 
     try {
-      const output = this.nativeApi.command(this.nativeSessionId, command) ?? '';
-      return this.finalizeOutput(this.cleanText(output), options, startedAt);
+      const limit = Math.max(options.maxOutputBytes ?? this.runtimeConfig.maxOutputBytes, 1024);
+      const result = this.nativeApi[options.direct ? 'command' : 'query'](this.nativeSessionId, command, limit);
+      this.engineFile?.checkReads();
+      if (this.interrupted) {
+        this.stop.clear();
+        result.error = stopped;
+      }
+      size = result.output.length;
+      failed = !!result.error;
+      if (result.error && (this.interrupted || !options.suppressNotice) && !options.returnFailure) throw new Error(result.error);
+      if (result.truncated && !options.suppressNotice) {
+        this.emitNotice({
+          severity: 'error',
+          code: 'output-truncated',
+          message: (options.commandLabel || 'Command output') + ' exceeded ' + formatBytes(limit) + '.',
+          detail: 'Increase Max Output Size in Settings and reopen the binary for larger reports.',
+        });
+      }
+      // Failed and partial metadata must never become a valid-looking row set.
+      const discard = !options.returnFailure && (result.error || result.invalidUtf8 || result.truncated);
+      return {
+        ...result,
+        output: discard ? '' : options.raw ? result.output : this.cleanText(result.output),
+        stderr: this.stderrBuffer.join('\n'),
+        durationMs: Date.now() - startedAt,
+        interrupted: this.interrupted,
+      };
     } catch (error) {
       const detail = this.getNativeLastError();
-      if (!options.suppressNotice) {
+      if (!options.suppressNotice && !this.interrupted) {
         this.emitNotice({
           severity: 'error',
           code: 'native-command-failed',
@@ -600,7 +770,17 @@ export class RizinSession {
           detail: detail || (error instanceof Error ? error.message : String(error)),
         });
       }
-      return this.finalizeOutput('', options, startedAt);
+      throw error;
+    } finally {
+      this.stoppable = false;
+      this.trace.add({ command, ms: performance.now() - begun, size, failed });
+    }
+  }
+
+  private rollBack(project: Uint8Array | null): void {
+    if (!this.reopenProject(project)) {
+      this._isOpen = false;
+      throw new Error('Could not undo the unfinished stage. Reopen the last saved revision.');
     }
   }
 
@@ -610,7 +790,7 @@ export class RizinSession {
     }
 
     if (!this.filePath) {
-      return { output: '', truncated: false, durationMs: 0 };
+      throw new Error('No active Rizin session.');
     }
 
     return this.runCommand(command, this.filePath, options);
@@ -629,6 +809,41 @@ export class RizinSession {
     });
   }
 
+  private openDescriptor(api: NativeSessionApi, id: number, writeMode: boolean) {
+    const target = this.file?.target;
+    const cache = Number(this.runtimeConfig.ioCache);
+    this.ownBase = undefined;
+    if (!target) {
+      const wanted = this.loadBase;
+      this.loadBase = undefined;
+      if (!api.openFile(id, this.filePath, Number(writeMode), cache)) return 0;
+      this.ownBase = readBase(this.readView);
+      // a headerless file has no base to move.
+      if (!wanted || !this.ownBase || wanted === this.ownBase) return 1;
+      this.loadBase = wanted;
+      return api.openRaw?.(id, this.filePath, '', 0, 0, wanted, cache) && readBase(this.readView) === wanted
+        && (!writeMode || api.setWriteMode?.(id, 1));
+    }
+    if (!api.openRaw) throw new Error('The loaded runtime does not support raw target selection.');
+    const opened = api.openRaw(id, this.filePath, target.arch, target.bits, Number(target.bigEndian), target.base, cache);
+    if (opened) configureTarget(this.readView, id, target, api.mapRaw);
+    return opened && (!writeMode || api.setWriteMode?.(id, 1));
+  }
+
+  private analysisKey() {
+    return keyOf(this.module.runtimeKey, this.file?.target, this.loadBase);
+  }
+
+  // 'oob' in the terminal moves the file. nothing is analyzed at its new base.
+  private followBase(): void {
+    if (this.file?.target) return;
+    const base = readBase(this.readView);
+    if (base === (this.loadBase ?? this.ownBase)) return;
+    this.loadBase = base === this.ownBase ? undefined : base;
+    this.achievedDepth = 0;
+    this.analysisCompleted = false;
+  }
+
   private startNativeFileSession(writeMode = false): boolean {
     if (!this.filePath) {
       return false;
@@ -644,12 +859,9 @@ export class RizinSession {
       return false;
     }
 
-    const opened = this.nativeApi.openFile(
-      this.nativeSessionId,
-      this.filePath,
-      writeMode ? 1 : 0,
-      this.runtimeConfig.ioCache ? 1 : 0
-    );
+    const opened = this.openDescriptor(this.nativeApi, this.nativeSessionId, writeMode);
+    if (!opened && this.file?.target) throw new Error(this.getNativeLastError() || 'Could not map raw input.');
+    if (!opened && this.loadBase) throw new Error(`This file cannot be loaded at base ${this.loadBase}.`);
 
     if (!opened) {
       const detail = this.getNativeLastError();
@@ -659,11 +871,12 @@ export class RizinSession {
         message: 'Persistent native session could not open this binary. Falling back to command invocations.',
         detail: detail || 'The WebAssembly module does not expose the native session API yet.',
       });
-      this.nativeApi = null;
+      this.nativeApi.closeSession(this.nativeSessionId);
       this.nativeSessionId = null;
       return false;
     }
 
+    this.openedSettings = settingValues(this.settingCommand);
     this.applyDisplayDefaults();
     this.writeMode = writeMode;
 
@@ -676,12 +889,20 @@ export class RizinSession {
   // native syntax highlighting. scr.utf8 stays off to keep output ASCII-safe.
   private applyDisplayDefaults(): void {
     this.runNativeCommand(
-      'e scr.color=3;e scr.color.args=true;e scr.color.bytes=true;e scr.interactive=false;e scr.prompt=false;e scr.utf8=false;e scr.utf8.curvy=false;e log.level=0;e scr.pager=',
+      'e scr.color=3;e scr.color.args=true;e scr.color.bytes=true;e scr.prompt=false;e scr.utf8=false;e scr.utf8.curvy=false;e log.level=3;e scr.pager=',
       { context: 'metadata', commandLabel: 'Native bootstrap', suppressNotice: true }
     );
   }
 
-  private restoreNativeProject(projectData: Uint8Array | undefined): boolean {
+  // a project carries the i/o settings of the session that saved it. older runtimes keep them.
+  private keepIoSettings(writeMode: boolean): void {
+    const cache = writeMode && this.runtimeConfig.ioCache;
+    this.runNativeCommand('e cfg.debug=false;e io.va=true;e io.cache=' + cache, {
+      context: 'metadata', commandLabel: 'Session settings', suppressNotice: true, direct: true,
+    });
+  }
+
+  private restoreNativeProject(projectData: Uint8Array | undefined, writeMode = false): boolean {
     if (!projectData || projectData.byteLength === 0 || !this.ensureNativeSession() || !this.projectPath || !this.nativeApi || this.nativeSessionId == null) {
       return false;
     }
@@ -692,10 +913,14 @@ export class RizinSession {
       return false;
     }
 
+    const record = readRecord(projectData);
     if (this.nativeApi.applyProject) {
+      dropChangedVariables(this.annotationCommand, projectData);
       const applied = this.nativeApi.applyProject(this.nativeSessionId, this.projectPath);
       if (applied) {
+        this.record = record;
         this.applyDisplayDefaults();
+        this.keepIoSettings(writeMode);
         return true;
       }
       this.emitNotice({
@@ -715,49 +940,65 @@ export class RizinSession {
     });
     const loaded = this.nativeApi.loadProject(this.nativeSessionId, this.projectPath, 1);
     if (loaded) {
+      this.record = record;
       this.applyDisplayDefaults();
+      this.keepIoSettings(writeMode);
     }
     return !!loaded;
   }
 
-  private async persistNativeProject(): Promise<Uint8Array | null> {
+  private persistNativeProject(): Uint8Array | null {
     if (!this.hasNativeSession() || !this.nativeApi || this.nativeSessionId == null || !this.projectPath) {
       return null;
     }
 
-    const saved = this.nativeApi.saveProject(this.nativeSessionId, this.projectPath, 0);
-    if (!saved) {
+    this.followBase();
+    const { nativeApi: api, nativeSessionId: id, projectPath: path } = this;
+    if (!saveAtBase(this.readView, this.loadBase ?? this.ownBase, () => api.saveProject(id, path, 0))) {
       return null;
     }
 
-    return readFsBytes(this.module, this.projectPath);
+    const project = readFsBytes(this.module, this.projectPath);
+    return project && writeRecord(project, this.record);
   }
 
-  async exportProject(): Promise<Uint8Array> {
-    if (!this._isOpen || !this.file) {
+  async exportProject(format: ProjectFormat = 'bundle'): Promise<Uint8Array> {
+    const { file, original, fileImage: image } = this;
+    if (!this._isOpen || !file || !original || !image) {
       throw new Error('Open a binary before saving a Rizin project.');
     }
-
     const data = await this.persistNativeProject();
+    if (format === 'legacy' && (file.target || this.loadBase)) {
+      throw new Error('The older format cannot store the address mapping of this project.');
+    }
     if (!data || data.byteLength === 0) {
       throw new Error(this.getNativeLastError() || 'Rizin did not produce project data for this binary.');
     }
-    // Wrap the rzdb together with the binary so the saved file reopens cold. A
-    // bare rzdb only stores the binary's path, not its bytes.
-    return encodeProjectBundle(this.file.name, this.file.data, data);
+    if (format === 'raw') return data;
+    if (isLarge(original, image)) throw new Error('A project file can hold a binary of up to 100 MiB. Save the edited file, or keep the project in this browser.');
+    if (format === 'legacy') return encodeProjectBundle(file.name, image.whole(), data);
+    const contextId = this.runtimeConfig.contextId;
+    const context = contextId ? await getContext(contextId) : undefined;
+    const withFile = format !== 'without-file';
+    const extras = encodeExtras({
+      ...(contextId && await readWorkspace(contextId)), original, edits: withFile ? this.edits.snapshot() : undefined,
+    }, image);
+    return writeProject(file.name, image.whole(), data, {
+      target: file.target,
+      analysisKey: await this.analysisKey(),
+      runtime: import.meta.env.VITE_RIZIN_VERSION || 'unknown',
+      runtimeKey: this.module.runtimeKey,
+      originalHash: this._fileHash,
+      editedFrom: context?.editedFrom,
+      origin: context?.origin,
+      achievedDepth: this.achievedDepth,
+      analysisDepth: this.runtimeConfig.analysisDepth,
+    }, extras, withFile);
   }
 
-  async importProject(projectData: Uint8Array): Promise<void> {
+  async importProject(projectData: Uint8Array, revisionId?: string): Promise<void> {
     if (!projectData || projectData.byteLength === 0) {
       throw new Error('The selected project file is empty.');
-    }
-
-    // Self-contained RzWeb bundle: cold-open the embedded binary and restore the
-    // project in one step, regardless of what (if anything) is currently open.
-    const bundle = decodeProjectBundle(projectData);
-    if (bundle) {
-      await this.open({ name: bundle.name, data: bundle.binary }, undefined, bundle.rzdb);
-      return;
     }
 
     // Raw Rizin .rzdb: it references the binary by path, so the matching binary
@@ -766,27 +1007,69 @@ export class RizinSession {
       throw new Error('Open the matching binary first, then load this raw Rizin project, or load a project saved from RzWeb.');
     }
 
-    if (!this.restoreNativeProject(projectData)) {
-      throw new Error(this.getNativeLastError() || 'Rizin could not load this project into the current binary.');
+    const revision = revisionId ? await getRevision(revisionId, this.original) : undefined;
+    if (revisionId && (!revision || revision.contextId !== this.runtimeConfig.contextId)) {
+      throw new Error('Snapshot does not belong to this context.');
     }
-
-    this.analysisCompleted = true;
-    if (this.analysisData) {
-      this.analysisData.functionDetails = {};
+    const ownProject = !revision && savedHere(projectData, this._fileHash);
+    const image = revision ? revision.image ?? this.original : this.fileImage;
+    const api = this.nativeApi;
+    if (!image || !api?.applyProject || this.nativeSessionId == null || !this.runtimeConfig.contextId) {
+      throw new Error('Safe restore requires a saved context and a runtime with project apply support.');
     }
-    this.refreshCurrentAddress();
-    const refreshResult = await this.refreshAnalysisData({
-      markAnalysisComplete: true,
-      refreshFunctions: true,
-      refreshStrings: true,
-      refreshImports: true,
-      refreshExports: true,
-      refreshSections: true,
-      refreshInfo: true,
-    });
-
-    if (!refreshResult.truncated) {
-      await this.persistCurrentAnalysis('open');
+    // The stock WASM module shares plugin state across cores. Save a rollback
+    // project before resetting the single core and publish only after commit.
+    if (!await this.flush().catch(() => false)) {
+      if (this.persistDirty) this.schedulePersist();
+      throw new Error('Save or export your changes before restoring.');
+    }
+    const { analysisData, nativeSessionId } = this;
+    const previous = this.state();
+    if (!previous) {
+      if (this.persistDirty) this.schedulePersist();
+      throw new Error('Could not snapshot the current project before restore.');
+    }
+    try {
+      const project = revision?.rzdb ?? projectData;
+      this.stageImage(image);
+      this.loadBase = projectBase(project);
+      const opened = this.openDescriptor(api, nativeSessionId, false);
+      const layout = opened && !revision && !ownProject ? fileLayout(this.readView) : null;
+      if (!opened || !this.restoreNativeProject(project)) {
+        throw new Error(this.getNativeLastError() || 'Rizin could not load this project.');
+      }
+      if (layout) {
+        checkProjectFile(this.readView, layout);
+        this.emitNotice({
+          severity: 'warning', code: 'project-unverified', message: 'Cannot confirm that this project belongs to the open file.',
+          detail: 'It stores no file hash. Check a known function before you keep working.',
+        });
+      }
+      this.writeMode = false;
+      this.fileImage = image;
+      this.edits.restore(revision?.editHistory, image);
+      this.imageChanged = revision ? !!revision.image : previous.imageChanged;
+      this.achievedDepth = reusableDepth(await this.analysisKey(), revision);
+      this.analysisCompleted = this.achievedDepth >= this.runtimeConfig.analysisDepth;
+      this.analysisData = { functions: [], strings: [], imports: [], exports: [], sections: [], info: null, functionDetails: {} };
+      // an older revision is looked at from the same place. a project file brings its own.
+      if (revision) this.runNativeCommand('s ' + previous.seek);
+      this.refreshCurrentAddress();
+      await this.refreshAnalysisData({
+        markAnalysisComplete: this.analysisCompleted, refreshFunctions: true, refreshStrings: true,
+        refreshImports: true, refreshExports: true, refreshSections: true, refreshInfo: true,
+      }, false);
+      this.note(revision ? restoreChange(revision) : 'Rizin project loaded from a file');
+      if (!await this.persistCurrentAnalysis('restore', { restoredFrom: revision?.id })) throw new Error('Could not save the restored project.');
+      this.keepSeek();
+      this.dirty = false;
+      this.persistDirty = false;
+    } catch (error) {
+      this.changes = [];
+      this.analysisData = analysisData;
+      this.returnTo(previous);
+      if (this.persistDirty) this.schedulePersist();
+      throw error;
     }
     this.emitAnalysisChanged();
   }
@@ -800,14 +1083,20 @@ export class RizinSession {
       throw new Error('Write mode needs the native session API, which is unavailable in this build.');
     }
 
+    if (enable && !this.keepsBytes) {
+      throw new Error('This engine loses changed bytes when a project is opened again. Install a newer one to edit them.');
+    }
+
     if (this.nativeApi.setWriteMode) {
-      this.nativeApi.setWriteMode(this.nativeSessionId, enable ? 1 : 0);
+      if (!this.nativeApi.setWriteMode(this.nativeSessionId, enable ? 1 : 0)) {
+        throw new Error(this.getNativeLastError() || 'Cannot change write mode.');
+      }
     } else {
       // oo+ is read-write, oo is read-only.
       this.runNativeCommand(enable ? 'oo+' : 'oo', {
         context: 'metadata',
         commandLabel: 'Toggle write mode',
-        suppressNotice: true,
+        suppressNotice: true, direct: true,
       });
     }
 
@@ -822,160 +1111,444 @@ export class RizinSession {
   // The hex view works on the raw file image at physical offsets, so search and
   // edits are like HxD (hehe) (every byte, mapped or not).
 
-  readFileSlice(offset: number, length: number): Uint8Array {
-    if (!this.fileImage || offset < 0 || offset >= this.fileImage.length) {
-      return new Uint8Array(0);
-    }
-    return this.fileImage.slice(offset, Math.min(offset + length, this.fileImage.length));
+  private decoder(): string {
+    return ['asm.arch', 'asm.bits'].map(name => `e ${name}=${this.readView('e ' + name).trim()}`).join(';');
   }
 
-  // Exact byte search over the whole raw file. caseInsensitive folds ASCII A-Z.
-  searchFileBytes(needle: Uint8Array, caseInsensitive: boolean): number[] {
-    const hay = this.fileImage;
-    const n = needle.length;
-    if (!hay || n === 0 || n > hay.length) return [];
-    const fold = caseInsensitive
-      ? (b: number) => (b >= 65 && b <= 90 ? b + 32 : b)
-      : (b: number) => b;
-    const first = fold(needle[0]);
-    const matches: number[] = [];
-    const limit = hay.length - n;
-    for (let i = 0; i <= limit; i++) {
-      if (fold(hay[i]) !== first) continue;
-      let ok = true;
-      for (let j = 1; j < n; j++) {
-        if (fold(hay[i + j]) !== fold(needle[j])) {
-          ok = false;
-          break;
-        }
-      }
-      if (ok) {
-        matches.push(i);
-        if (matches.length >= 100000) break;
-      }
-    }
-    return matches;
+  private readView = (cmd: string) => {
+    const result = this.runSessionCommand(cmd, {
+      context: 'metadata', commandLabel: cmd, suppressNotice: true, returnFailure: true,
+    });
+    // A complete but empty pdj on a short map may be retried by byte count.
+    if (cmd.startsWith('pdj ') && !result.output && !result.truncated && !result.invalidUtf8) return '';
+    return requireComplete(result);
+  };
+
+  private readPlain = (cmd: string) => this.stripAnsi(this.readView(cmd));
+
+  mappedPage(address: string) {
+    if (!this.hasNativeSession()) throw new Error('A persistent session is required.');
+    return mappedPage(address, this.readPlain, Boolean(this.file?.target));
+  }
+
+  readFileSlice(offset: number, length: number): Uint8Array {
+    if (!this.fileImage || offset < 0) return new Uint8Array(0);
+    return this.fileImage.slice(offset, offset + length);
+  }
+
+  searchFileBytes(needle: Uint8Array, caseInsensitive: boolean, options?: SearchOptions, cancelled?: () => boolean) {
+    if (!this.fileImage) throw new Error('No file open.');
+    return scanBytes(this.fileImage, needle, caseInsensitive, options, cancelled);
   }
 
   patchFile(offset: number, hex: string): { ok: boolean; error?: string } {
-    const clean = hex.replace(/[^0-9a-fA-F]/g, '');
-    if (clean.length === 0 || clean.length % 2 !== 0) {
+    if (!this.writeMode) return { ok: false, error: 'Unlock editing first.' };
+    if (!Number.isSafeInteger(offset)) return { ok: false, error: 'Invalid offset.' };
+    const clean = hex.replace(/\s/g, '');
+    if (!/^[0-9a-f]+$/i.test(clean) || clean.length % 2 !== 0) {
       return { ok: false, error: 'Enter an even number of hex digits.' };
     }
-    if (!this.fileImage) return { ok: false, error: 'No binary is open.' };
+    const image = this.fileImage;
+    if (!image) return { ok: false, error: 'No binary is open.' };
     const bytes = new Uint8Array(clean.length / 2);
     for (let i = 0; i < bytes.length; i++) {
       bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
     }
-    if (offset < 0 || offset + bytes.length > this.fileImage.length) {
+    if (offset < 0 || offset + bytes.length > image.size) {
       return { ok: false, error: 'Patch is out of range.' };
     }
-    this.fileImage.set(bytes, offset);
-    this.dirty = true;
+    if (sameBytes(image.slice(offset, offset + bytes.length), bytes)) return { ok: true };
+    const before = this.moment();
+    this.recordEdit(before, this.showChange(image.copy().write(offset, bytes), offset, bytes.length));
+    this.markEdited();
     return { ok: true };
   }
 
-  // Returns the edited raw file. Merges in any terminal write-cache edits.
-  async exportBinary(): Promise<{ data: Uint8Array; name: string }> {
-    if (!this.file || !this.fileImage) {
-      throw new Error('Open a binary before exporting it.');
+  private moment(): Moment {
+    return {
+      image: this.fileImage!, imageChanged: this.imageChanged, depth: this.achievedDepth, edits: this.edits.snapshot(),
+    };
+  }
+
+  private state(): State | null {
+    const project = this.persistNativeProject();
+    return project?.length && this.fileImage ? {
+      ...this.moment(), project, loadBase: this.loadBase, completed: this.analysisCompleted, neverAnalyzed: this.neverAnalyzed,
+      writeMode: this.writeMode, dirty: this.dirty, seek: this.currentAddress,
+    } : null;
+  }
+
+  private returnTo({ project, image, depth, edits, completed, seek, ...rest }: State): void {
+    Object.assign(this, rest, { fileImage: image, achievedDepth: depth, analysisCompleted: completed });
+    this.edits.restore(edits, image);
+    this.stageImage(image);
+    if (!this.reopenProject(project, seek)) {
+      this._isOpen = false;
+      throw new Error('Could not go back to the project as it was. Reopen the last saved revision.');
     }
-    const merged = new Uint8Array(this.fileImage);
-    if (this.hasNativeSession() && this.nativeApi && this.nativeSessionId != null) {
-      if (this.nativeApi.commitChanges) this.nativeApi.commitChanges(this.nativeSessionId);
-      else this.runNativeCommand('wci', { context: 'metadata', commandLabel: 'Commit changes', suppressNotice: true });
-      const rizinBytes = this.filePath ? readFsBytes(this.module, this.filePath) : null;
-      const orig = this.file.data;
-      if (rizinBytes && rizinBytes.length === orig.length) {
-        // Apply terminal/rizin edits where the hex editor did not change a byte.
-        for (let i = 0; i < merged.length; i++) {
-          if (rizinBytes[i] !== orig[i] && merged[i] === orig[i]) merged[i] = rizinBytes[i];
-        }
+    this.followSeek();
+  }
+
+  private recordEdit(before: Moment, after: FileBytes): boolean {
+    const result = this.edits.record(before.image, after);
+    if (result === 'dropped') this.keepMoment(before);
+    return result !== 'same';
+  }
+
+  // undo cannot go back across this edit, so the history has to.
+  private keepMoment(before: Moment): void {
+    const note = (outcome: string, detail?: string) => this.emitNotice({
+      severity: 'warning', code: 'undo-limit', message: 'This change is too large to undo' + outcome, detail,
+    });
+    if (!this.runtimeConfig.contextId) return note('.');
+    void this.persistCurrentAnalysis('manual', {
+      moment: { ...before, project: this.persistNativeProject() }, changes: this.changes.splice(0),
+    })
+      .catch(() => false)
+      .then(saved => saved
+        ? note('. The state before it is in the project history.', 'Snapshot of ' + new Date().toLocaleTimeString())
+        : note(', and the state before it could not be saved.'));
+  }
+
+  async refreshResizedImage() {
+    await this.refreshAnalysisData({
+      markAnalysisComplete: false, refreshFunctions: true, refreshStrings: true,
+      refreshImports: true, refreshExports: true, refreshSections: true, refreshInfo: true,
+    });
+  }
+
+  resizeFile(size: number, fill = 0) {
+    const image = this.fileImage;
+    if (!image || !this.writeMode) throw new Error('Unlock editing first.');
+    if (!Number.isSafeInteger(size) || size < 1) throw new Error('Enter a size of at least one byte.');
+    if (!Number.isInteger(fill) || fill < 0 || fill > 255) throw new Error('Invalid fill byte.');
+    if (size === image.size) return;
+    const before = this.moment();
+    const next = image.copy().resize(size, fill);
+    this.replaceImage(next);
+    this.recordEdit(before, next);
+  }
+
+  resetImage() {
+    const { fileImage: image, original } = this;
+    if (!this.writeMode || !image || !original) throw new Error('Unlock editing first.');
+    const span = image.span(original);
+    if (!span) return;
+    const before = this.moment();
+    if (image.size === original.size) this.showChange(original, span[0], span[1] - span[0]);
+    else this.replaceImage(original);
+    if (this.recordEdit(before, original)) this.markEdited();
+  }
+
+  // Reopen the descriptor so the loader and raw map see the new extent.
+  // The original artifact stays immutable even on a failed reopen.
+  private replaceImage(next: FileBytes) {
+    const api = this.nativeApi;
+    const id = this.nativeSessionId;
+    const previous = this.fileImage;
+    const { getFileSize, getFileSize64 } = api ?? {};
+    if (!previous || !api?.applyProject || !getFileSize || id == null) {
+      throw new Error('This runtime cannot safely reopen a resized file.');
+    }
+    const opened = () => getFileSize64 ? Number(getFileSize64(id)) : getFileSize(id);
+    if (this.file?.target) validateTarget(this.file.target, next.size);
+    const backup = this.persistNativeProject();
+    if (!backup?.length) throw new Error('Could not save state before resize.');
+    const reopen = (bytes: FileBytes) => {
+      this.stageImage(bytes);
+      if (!this.openDescriptor(api, id, this.writeMode) || !this.restoreNativeProject(backup, this.writeMode)
+          || opened() !== bytes.size) throw new Error('Rizin could not reopen this file size.');
+      this.refreshCurrentAddress();
+    };
+    try {
+      reopen(next);
+    } catch (error) {
+      try {
+        reopen(previous);
+      } catch {
+        this._isOpen = false;
+        throw new Error('Resize rollback failed. Reopen the last saved revision.');
+      }
+      throw error;
+    }
+    this.fileImage = next;
+    this.markEdited();
+  }
+
+  replayEdit(direction: EditDirection) {
+    const image = this.fileImage;
+    if (!this.writeMode || !image) throw new Error('Unlock editing first.');
+    return this.edits.apply(direction, (offset, bytes, replaced) => {
+      if (replaced !== bytes.length) {
+        if (offset + replaced !== image.size) throw new Error('Edit no longer matches this file.');
+        this.replaceImage(image.copy().resize(offset + bytes.length).write(offset, bytes));
+        return;
+      }
+      this.showChange(image.copy().write(offset, bytes), offset, bytes.length);
+      this.markEdited();
+    });
+  }
+
+  // the open file with other bytes in one place.
+  private showChange(next: FileBytes, offset: number, length: number): FileBytes {
+    this.stageImage(next);
+    this.fileImage = next;
+    if (this.nativeSessionId != null) this.nativeApi?.fileChanged?.(this.nativeSessionId, offset, length);
+    return next;
+  }
+
+  async compareRevision({ revisionId, projectId, page = 0, whole, named }: import('./changes').Comparison = {}) {
+    if (named) await this.flush().catch(() => false);
+    if (!this.file || !this.original || !this.fileImage) throw new Error('No file open.');
+    const current = this.runtimeConfig.contextId;
+    if ((projectId || revisionId) && !current) throw new Error('Private workspace has no saved comparisons.');
+    const project = projectId ? await getContext(projectId) : undefined;
+    if (projectId && !project) throw new Error('The comparison project was removed.');
+    const revision = revisionId ? await getRevision(revisionId, projectId ? null : this.original) : null;
+    if (revisionId && (!revision || revision.contextId !== (projectId ?? current))) {
+      throw new Error('Comparison revision no longer available.');
+    }
+    const baseline = revision?.image ?? (project ? await openOriginal(project.artifactHash) : this.original);
+    if (!baseline) throw new Error('Comparison bytes unavailable.');
+    const { fileImage: image, file: { name }, head } = this;
+    const changes = { size: image.size, ...await (whole ? everyChange(baseline, image) : compareImages(baseline, image, { skip: page * DIFF_PAGE })) };
+    if (!named) return changes;
+    const before = await imageHash(project?.artifactHash ?? this._fileHash, revision?.stored, revision?.image);
+    return { ...changes, baseline: { name: project?.name ?? name, revision: revisionId ?? null, ...hashFields(before), size: baseline.size },
+      current: { name, revision: head, ...hashFields(await this.hashOf(image)), size: image.size } };
+  }
+
+  private stageImage(bytes: FileBytes): void {
+    if (this.engineFile) this.engineFile.set(bytes);
+    else this.engineFile = new EngineFile(this.module.FS, this.filePath, bytes);
+  }
+
+  // engines from before the session abi call a byte edit saved and lose it.
+  private get keepsBytes(): boolean {
+    return '_rzweb_abi_version' in this.module;
+  }
+
+  // `oo+` and `e io.cache=true` unlock the file as surely as the toolbar does.
+  private get lock() {
+    const files = parseNativeJson(this.readView('olj')) as { uri?: string; writable?: boolean }[];
+    const writable = files.some(file => file.uri === this.filePath && file.writable);
+    return { writable, unlocked: writable || this.readView('e io.cache').trim() === 'true' };
+  }
+
+  private followLock(): void {
+    const { writable, unlocked } = this.lock;
+    if (unlocked && !(this.writeMode && writable)) this.setWriteMode(true);
+    else this.writeMode = unlocked;
+  }
+
+  private markEdited(): void {
+    this.scriptUndo = null;
+    this.dirty = true;
+    this.imageChanged = true;
+    this.achievedDepth = 0;
+    this.analysisCompleted = false;
+    if (this.analysisData) {
+      this.analysisData.functionDetails = {};
+      for (const report of Object.values(this.analysisData.reports ?? {})) {
+        if (report.status !== 'ready' && report.status !== 'partial') continue;
+        report.status = 'stale';
+        report.message = 'The file changed after this report was read.';
       }
     }
-    this.dirty = false;
-    return { data: merged, name: this.file.name };
+    this.schedulePersist();
+    this.emitAnalysisChanged();
+  }
+
+  private syncWrites(): void {
+    const previous = this.fileImage;
+    if (!previous || this.nativeSessionId == null || !this.keepsBytes) return;
+    this.followLock();
+    const failure = this.writeMode && this.commitWrites();
+    // other writes of the same command can still have reached the file, even if it is locked again.
+    this.readBack(previous);
+    if (failure) throw new Error(failure);
+  }
+
+  private commitWrites(): string | undefined {
+    if (!this.nativeApi?.commitChanges) this.runNativeCommand('wci');
+    else if (!this.nativeApi.commitChanges(this.nativeSessionId!)) return this.getNativeLastError() || 'Write commit failed.';
+  }
+
+  private readBack(previous: FileBytes): void {
+    if (!this.engineFile?.written) return;
+    const next = this.engineFile.take();
+    if (next.size !== previous.size) {
+      // the engine already has the new size. put the old bytes back before
+      // validating the ranges and reopening through the same path as the page.
+      this.stageImage(previous);
+      if (!next.size) throw new Error('A file must keep at least one byte.');
+      const before = this.moment();
+      this.replaceImage(next);
+      this.recordEdit(before, next);
+      return;
+    }
+    if (!this.recordEdit(this.moment(), next)) return this.stageImage(previous);
+    this.fileImage = next;
+    this.markEdited();
+  }
+
+  // what a saved revision of these bytes would be known by.
+  private hashOf(image: FileBytes) {
+    return imageHash(this._fileHash, packImage(this._fileHash, this.original!, image), image);
+  }
+
+  async exportBinary(): Promise<{ data: Blob; name: string }> {
+    if (!this.file || !this.fileImage) throw new Error('No binary is open.');
+    const image = this.fileImage;
+    const contextId = this.runtimeConfig.contextId;
+    if (contextId) await rememberDownload(contextId, await this.hashOf(image)).catch(() => false);
+    this.downloaded = image;
+    return { data: toBlob(image), name: this.file.name };
+  }
+
+  matchDebugFile(data: Uint8Array) {
+    if (!this.original || this.file?.target) throw new Error('Open an ELF with its detected target before attaching debug information.');
+    return matchElfCompanion(this.original, data);
+  }
+
+  private get imageState() {
+    const { fileImage: image, downloaded } = this;
+    if (this.compared?.image !== image || this.compared.downloaded !== downloaded) {
+      const changed = !!image && !!this.original && !image.same(this.original);
+      this.compared = { image, downloaded, changed, pending: changed && !(downloaded && image.same(downloaded)) };
+    }
+    return this.compared;
   }
 
   // --- Scripting ------------------------------------------------------------
 
-  // Synchronous command API exposed to JavaScript scripts
-  private buildScriptApi(logs: string[]) {
-    const runCmd = (command: unknown): string => {
-      const result = this.runNativeCommand(String(command ?? ''), {
-        context: 'command',
-        commandLabel: 'Script',
-        suppressNotice: true,
-      });
-      return this.stripAnsi(result.output);
-    };
-    const runCmdJson = (command: unknown): unknown => {
-      const out = runCmd(command).trim();
-      return out ? JSON.parse(out) : null;
-    };
-    const push = (args: unknown[]) =>
-      logs.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+  capabilities() {
+    const exported = this.module as RizinModule & Record<string, unknown>;
+    const commands = this.getCommandCatalog();
     return {
-      cmd: runCmd,
-      call: runCmd,
-      cmdj: runCmdJson,
-      callj: runCmdJson,
-      cmdAt: (command: unknown, at: unknown) => runCmd(`${command} @ ${at}`),
-      log: (...args: unknown[]) => push(args),
-      listFunctions: (offset?: number, limit?: number, query?: string) => this.listFunctions({ offset, limit, query }),
-      listStrings: (offset?: number, limit?: number, contains?: string) => this.listStrings({ offset, limit, contains }),
-      functionBriefing: (address: unknown) => this.functionBriefing(Number(address)),
-      decompile: (address: unknown) => this.getDecompilation(Number(address)),
+      ...this.module.profile,
+      checkedCommands: typeof exported._rzweb_cmd_checked === 'function',
+      wideRawMaps: typeof exported._rzweb_map_raw64 === 'function',
+      decompilers: listingEngines(commands),
+      commandCount: Object.keys(commands).length,
+      achievedDepth: this.script?.depth ?? this.achievedDepth,
+      writeMode: this.lock.unlocked,
+      maxOutputBytes: this.runtimeConfig.maxOutputBytes,
     };
   }
 
-  runScript(source: string, language: 'rz' | 'js'): { output: string; error?: string } {
-    if (!this._isOpen || !this.file) {
-      return { output: '', error: 'Open a binary before running a script.' };
-    }
-    if (!this.hasNativeSession()) {
-      return { output: '', error: 'Scripting needs the native session API.' };
-    }
-
-    if (language === 'rz') {
-      const path = `${this.workDir}/.rzweb-script.rz`;
-      try {
-        this.module.FS.writeFile(path, source);
-      } catch {
-        return { output: '', error: 'Could not stage the script.' };
-      }
-      const result = this.runNativeCommand(`. ${path}`, {
-        context: 'command',
-        commandLabel: 'Run script',
-        suppressNotice: true,
-      });
-      try {
-        this.module.FS.unlink(path);
-      } catch {
-        // Already gone, ignore.
-      }
-      const stderr = this.stderrBuffer.join('\n').trim();
-      return { output: this.stripAnsi(result.output), error: stderr || undefined };
-    }
-
-    const logs: string[] = [];
-    const api = this.buildScriptApi(logs);
-    const consoleShim = { log: api.log, info: api.log, warn: api.log, error: api.log };
+  async runScriptAndRefresh(source: string, language: ScriptLanguage): Promise<ScriptResult> {
+    if (!this.hasNativeSession()) return this.runScript(source, language);
+    // edits made just before the script keep a revision of their own.
+    if (this.persistDirty && !await this.flush().catch(() => false)) this.schedulePersist();
+    const script = this.newScript();
+    const removed = watchRemovals(this.readView, source, this.record.removed);
+    const { fileImage: image, writeMode } = this;
+    const result = await this.runScript(source, language, script);
+    this.record.removed = removed();
+    this.followSeek();
     try {
-      // The Scripts panel is an opt-in sandbox: the user runs their own
-      // JavaScript against the rz API inside this worker, like a REPL. The
-      // source is authored locally by the same operator (typed in the editor or
-      // loaded from a file they pick), never supplied by a remote party, so this
-      // is not a code-injection vector despite the editor-to-Function dataflow.
-      const fn = new Function('rz', 'console', `"use strict";\n${source}`);
-      const returned = fn(api, consoleShim);
-      if (returned !== undefined) {
-        logs.push(typeof returned === 'string' ? returned : JSON.stringify(returned, null, 2));
-      }
-      return { output: logs.join('\n') };
+      this.syncWrites();
     } catch (error) {
-      return { output: logs.join('\n'), error: error instanceof Error ? error.message : String(error) };
+      const reason = error instanceof Error ? error.message : String(error);
+      result.error = [result.error, reason].filter(Boolean).join('\n');
     }
+    this.countStages(script.depth, this.fileImage !== image && !script.writes);
+    await this.refreshAnalysisData(this.refreshPlan(script.effect));
+    if (script.effect !== 'none' && await this.keepUndo(source, script.before)) result.changed = true;
+    if (!writeMode && this.writeMode) result.unlocked = true;
+    return result;
+  }
+
+  private newScript(): ScriptRun {
+    return { effect: 'none', before: null, depth: this.achievedDepth, writes: false, stale: new Set() };
+  }
+
+  async runScript(source: string, language: ScriptLanguage, script = this.newScript()): Promise<ScriptResult> {
+    const error = this.scriptIssue();
+    if (error) return { output: '', error };
+    this.script = script;
+    try {
+      return await this.scripts.run(source, language);
+    } finally {
+      this.script = null;
+    }
+  }
+
+  private scriptIssue() {
+    if (!this._isOpen || !this.file) return 'Open a binary before running a script.';
+    return this.hasNativeSession() ? null : 'Scripting needs the native session API.';
+  }
+
+  endWait() {
+    this.scripts.endWait();
+  }
+
+  // a call of an extension.
+  scriptCall(name: ApiName, args: unknown[]): unknown {
+    const issue = this.scriptIssue();
+    if (issue) throw new Error(issue);
+    return (this.checkedCalls as Partial<Record<ApiName, (...args: unknown[]) => unknown>>)[name]!(...args);
+  }
+
+  private beforeScriptStep(effect: CommandEffect): void {
+    const { script } = this;
+    if (!script || effect === 'none') return;
+    if (script.effect === 'none') script.before = this.state();
+    if (script.effect !== 'file') script.effect = effect;
+    script.stale.add('functions');
+    if (effect === 'file') script.stale.add('strings');
+  }
+
+  private afterScriptStep(source: string, result: TimedCommand): void {
+    const { script } = this;
+    const writes = writesBytes(source);
+    if (writes && this.lock.unlocked) result.error = [result.error, this.commitWrites()].filter(Boolean).join('\n') || undefined;
+    else if (writes && !this.engineFile?.written) result.error ??= 'Unlock editing first.';
+    if (!script) return;
+    script.writes ||= writes;
+    if (!result.error) script.depth = depthAfter(script.depth, source, result.stderr);
+  }
+
+  // a script sees what its own commands have changed.
+  private renewList(list: 'functions' | 'strings'): void {
+    if (!this.script?.stale.delete(list)) return;
+    if (list === 'strings') this.scanStrings();
+    else this.loadArrayIntoAnalysis('functions', ...reportCommands.functions);
+  }
+
+  // true when the script changed the project or its bytes.
+  private async keepUndo(source: string, before: State | null): Promise<boolean> {
+    const after = this.state();
+    const same = !!before && before.image === after?.image && await projectKey(before.project) === await projectKey(after.project);
+    if (same && before.writeMode === after!.writeMode) return false;
+    if (!same) {
+      this.note(scriptChange(source));
+      this.schedulePersist();
+    }
+    if (before && after) this.scriptUndo = { before, seek: after.seek, writeMode: after.writeMode };
+    return !same;
+  }
+
+  async undoScript(): Promise<void> {
+    if (!this.scriptUndo) throw new Error('No script changes to undo.');
+    // the history keeps what the script did.
+    await this.flush().catch(() => false);
+    const { before, ...after } = this.scriptUndo;
+    const current = this.state();
+    if (!current) throw new Error('Rizin could not save the project, so nothing was undone.');
+    // a place or a lock that the user chose after the script stays.
+    const seek = current.seek === after.seek ? before.seek : current.seek;
+    const writeMode = current.writeMode === after.writeMode ? before.writeMode : current.writeMode;
+    try {
+      this.returnTo({ ...before, seek, writeMode });
+    } catch (error) {
+      this.returnTo(current);
+      throw error;
+    }
+    this.note('Script changes undone');
+    await this.refreshAnalysisData(this.refreshPlan('file'));
+    this.schedulePersist();
   }
 
   get isOpen(): boolean {
@@ -1003,25 +1576,24 @@ export class RizinSession {
   }
 
   getAutocomplete(input: string, cursorPos: number, maxResults: number): RizinAutocompleteResult | null {
-    const safeInput = input.slice(0, 4095);
-    const safeCursorPos = Math.max(0, Math.min(cursorPos, safeInput.length));
+    const safeCursorPos = scalarBoundary(input, cursorPos);
+    const line = completionLine(input, safeCursorPos);
     const safeMaxResults = Math.max(1, Math.min(maxResults, 100));
-    if (this.hasNativeSession() && this.nativeApi?.autocomplete && this.nativeSessionId != null) {
+    if (line && this.hasNativeSession() && this.nativeApi?.autocomplete && this.nativeSessionId != null) {
       try {
-        const raw = this.nativeApi.autocomplete(this.nativeSessionId, safeInput, safeCursorPos, safeMaxResults);
+        const raw = this.nativeApi.autocomplete(this.nativeSessionId, input, line.cursorBytes, safeMaxResults);
         const parsed = this.parseJSON(raw);
         if (isRecord(parsed) && Array.isArray(parsed.options)) {
           const options = parsed.options
             .filter((option): option is string => typeof option === 'string' && option.length > 0)
             .slice(0, safeMaxResults);
 
-          if (options.length > 0) {
-            const start = typeof parsed.start === 'number' ? parsed.start : safeCursorPos;
-            const end = typeof parsed.end === 'number' ? parsed.end : safeCursorPos;
-
+          const start = line.toIndex(parsed.start);
+          const end = line.toIndex(parsed.end);
+          if (options.length && start != null && end != null && start <= safeCursorPos && end >= safeCursorPos) {
             return {
-              start: Math.max(0, Math.min(start, safeInput.length)),
-              end: Math.max(0, Math.min(Math.max(end, start), safeInput.length)),
+              start,
+              end,
               endString: typeof parsed.endString === 'string' ? parsed.endString : '',
               options,
             };
@@ -1032,7 +1604,7 @@ export class RizinSession {
       }
     }
 
-    return this.buildCommandAutocompleteFallback(safeInput, safeCursorPos, safeMaxResults);
+    return this.buildCommandAutocompleteFallback(input, safeCursorPos, safeMaxResults);
   }
 
   getCommandCatalog(): Record<string, RizinCommandHelpEntry> {
@@ -1058,20 +1630,34 @@ export class RizinSession {
     return {
       currentAddress: this.currentAddress,
       isOpen: this._isOpen,
+      saveIssue: this.saveIssue,
+      head: this.head,
       isAnalysisComplete: this.analysisCompleted,
+      analysisState: this.analysisCompleted && (this.runtimeConfig.analysisDepth || !this.neverAnalyzed) ? 'complete'
+        : this.neverAnalyzed ? 'new' : 'partial',
+      analyzed: { depth: this.achievedDepth, wanted: this.runtimeConfig.analysisDepth, runs: this.record.runs },
       fileHash: this._fileHash,
       cacheHit: this._cacheHit,
       notices: [...this.notices],
       lastStderr: this.lastCommandStderr,
       fileName: this.file?.name ?? null,
+      loadBase: this.loadBase ?? null,
+      imageSize: this.imageSize,
       writeMode: this.writeMode,
+      edits: this.edits.state,
+      canUndoScript: !!this.scriptUndo,
       isDirty: this.dirty,
+      changedBytes: this.imageState.changed,
+      changedAnalysis: !!this.saved && this.saved.project !== this.snapshotKey,
+      pendingSave: this.persistDirty || this.pendingWrites > 0,
+      pendingDownload: this.imageState.pending,
       job: this.currentJob,
       hasApplyProject: this.hasApplyProject,
+      hasHeaderImport: this.module.hasHeaderImport,
     };
   }
 
-  // The facade only renders the six lists + info, so heavy per-function detail
+  // The facade renders the lists, status and info, so heavy per-function detail
   // is omitted here and fetched on demand through getFunctionDetails.
   snapshotAnalysis(): AnalysisData | null {
     if (!this.analysisData) return null;
@@ -1079,6 +1665,7 @@ export class RizinSession {
       functions: this.analysisData.functions,
       strings: this.analysisData.strings,
       imports: this.analysisData.imports,
+      reports: this.analysisData.reports,
       exports: this.analysisData.exports,
       sections: this.analysisData.sections,
       info: this.analysisData.info,
@@ -1107,66 +1694,6 @@ export class RizinSession {
     this.emit({ event: 'analysisChanged', analysis: this.snapshotAnalysis(), state: this.snapshot() });
   }
 
-  private normalizeCommandCatalog(parsed: unknown): Record<string, RizinCommandHelpEntry> {
-    const catalog: Record<string, RizinCommandHelpEntry> = {};
-
-    if (Array.isArray(parsed)) {
-      for (const entry of parsed) {
-        if (!isRecord(entry)) continue;
-        const name =
-          typeof entry.name === 'string'
-            ? entry.name
-            : typeof entry.cmd === 'string'
-              ? entry.cmd
-              : '';
-        if (!name) continue;
-
-        catalog[name] = {
-          name,
-          summary: typeof entry.summary === 'string' ? entry.summary : undefined,
-          description: typeof entry.description === 'string' ? entry.description : undefined,
-          args:
-            typeof entry.args === 'string'
-              ? entry.args
-              : typeof entry.args_str === 'string'
-                ? entry.args_str
-                : undefined,
-        };
-      }
-
-      return catalog;
-    }
-
-    if (!isRecord(parsed)) {
-      return catalog;
-    }
-
-    for (const [key, value] of Object.entries(parsed)) {
-      if (!isRecord(value)) continue;
-      const name =
-        typeof value.name === 'string'
-          ? value.name
-          : typeof value.cmd === 'string'
-            ? value.cmd
-            : key;
-      if (!name) continue;
-
-      catalog[name] = {
-        name,
-        summary: typeof value.summary === 'string' ? value.summary : undefined,
-        description: typeof value.description === 'string' ? value.description : undefined,
-        args:
-          typeof value.args === 'string'
-            ? value.args
-            : typeof value.args_str === 'string'
-              ? value.args_str
-              : undefined,
-      };
-    }
-
-    return catalog;
-  }
-
   private loadCommandCatalogFromNative(): Record<string, RizinCommandHelpEntry> | null {
     if (!this.hasNativeSession() || !this.nativeApi?.getCommandCatalog || this.nativeSessionId == null) {
       return null;
@@ -1175,7 +1702,7 @@ export class RizinSession {
     try {
       const raw = this.nativeApi.getCommandCatalog(this.nativeSessionId);
       const parsed = this.parseJSON(raw);
-      const catalog = this.normalizeCommandCatalog(parsed);
+      const catalog = readCatalog(parsed);
       return Object.keys(catalog).length > 0 ? catalog : null;
     } catch {
       return null;
@@ -1198,7 +1725,7 @@ export class RizinSession {
     }
 
     const parsed = this.parseJSON(result.output);
-    const catalog = this.normalizeCommandCatalog(parsed);
+    const catalog = readCatalog(parsed);
     return Object.keys(catalog).length > 0 ? catalog : null;
   }
 
@@ -1291,7 +1818,6 @@ export class RizinSession {
       '-e', 'scr.prompt=false',
       '-e', 'scr.utf8=false',
       '-e', 'scr.utf8.curvy=false',
-      '-e', 'log.level=0',
       '-e', 'scr.pager=',
       '-e', `io.cache=${this.runtimeConfig.ioCache ? 'true' : 'false'}`,
       ...this.runtimeConfig.extraArgs,
@@ -1339,235 +1865,38 @@ export class RizinSession {
             severity: 'error',
             code: 'output-truncated',
             message: `${label} exceeded ${limitLabel} and was truncated.`,
-            detail: 'Increase Max Output Size in Settings for larger binaries or verbose commands.',
+            detail: 'Increase Max Output Size in Settings and reopen the binary for larger reports.',
           });
         }
       }
     }
 
+    const text = this.stdoutBuffer.join('\n');
     return {
-      output: this.stdoutBuffer.join('\n'),
+      output: text,
+      status: 'unchecked',
+      invalidUtf8: false,
+      outputBytes: new TextEncoder().encode(text).length,
+      stderr: this.stderrBuffer.join('\n'),
       truncated: this.stdoutBuffer.includes(`[output truncated at ${formatBytes(maxOutputBytes)}]`),
       durationMs: Date.now() - startedAt,
     };
   }
 
-  private sanitizeJSON(jsonStr: string): string {
-    let result = '';
-    let inString = false;
-    let i = 0;
-
-    while (i < jsonStr.length) {
-      const char = jsonStr[i];
-      const code = jsonStr.charCodeAt(i);
-
-      if (inString && char === '\\' && i + 1 < jsonStr.length) {
-        const nextChar = jsonStr[i + 1];
-
-        if ('"\\\\/bfnrt'.includes(nextChar)) {
-          result += char + nextChar;
-          i += 2;
-          continue;
-        }
-
-        if (nextChar === 'u' && i + 5 < jsonStr.length) {
-          const hex = jsonStr.substring(i + 2, i + 6);
-          if (/^[0-9a-fA-F]{4}$/.test(hex)) {
-            result += jsonStr.substring(i, i + 6);
-            i += 6;
-            continue;
-          }
-        }
-
-        if (nextChar === 'x' && i + 3 < jsonStr.length) {
-          const hex = jsonStr.substring(i + 2, i + 4);
-          if (/^[0-9a-fA-F]{2}$/.test(hex)) {
-            result += `\\u00${hex}`;
-            i += 4;
-            continue;
-          }
-        }
-
-        if (nextChar >= '0' && nextChar <= '7') {
-          let octal = '';
-          let j = i + 1;
-          while (j < jsonStr.length && j < i + 4 && jsonStr[j] >= '0' && jsonStr[j] <= '7') {
-            octal += jsonStr[j];
-            j++;
-          }
-          const val = parseInt(octal, 8);
-          result += `\\u${val.toString(16).padStart(4, '0')}`;
-          i = j;
-          continue;
-        }
-
-        result += '\\\\';
-        i++;
-        continue;
-      }
-
-      if (char === '"') {
-        inString = !inString;
-        result += char;
-        i++;
-        continue;
-      }
-
-      if (inString && code <= 0x1f) {
-        result += `\\u${code.toString(16).padStart(4, '0')}`;
-        i++;
-        continue;
-      }
-
-      if (inString && code > 0x7f && code < 0xa0) {
-        result += `\\u${code.toString(16).padStart(4, '0')}`;
-        i++;
-        continue;
-      }
-
-      if (!inString && (char === '\n' || char === '\r')) {
-        i++;
-        continue;
-      }
-
-      result += char;
-      i++;
-    }
-
-    return result;
-  }
-
-  private tryParseJSONValue(jsonStr: string): unknown[] | unknown | null {
+  private parseJSON(text: string): unknown {
     try {
-      return JSON.parse(jsonStr);
+      return parseNativeJson(this.stripAnsi(text).trim());
     } catch {
-      try {
-        return JSON.parse(this.sanitizeJSON(jsonStr));
-      } catch (e: unknown) {
-        const err = e as Error;
-        console.error('[RizinSession:parseJSON] Sanitization failed:', err.message);
-        return null;
-      }
+      // A nested record from a partial response must never stand in for the whole.
+      return null;
     }
-  }
-
-  private extractBalancedJSON(text: string, startIndex: number, opener: '{' | '['): string | null {
-    const closer = opener === '{' ? '}' : ']';
-    let depth = 0;
-    let inString = false;
-    let escape = false;
-
-    for (let i = startIndex; i < text.length; i++) {
-      const char = text[i];
-      if (escape) {
-        escape = false;
-        continue;
-      }
-      if (char === '\\') {
-        escape = true;
-        continue;
-      }
-      if (char === '"') {
-        inString = !inString;
-        continue;
-      }
-      if (inString) continue;
-
-      if (char === opener) depth++;
-      if (char === closer) depth--;
-
-      if (depth === 0) {
-        return text.substring(startIndex, i + 1);
-      }
-    }
-
-    return null;
-  }
-
-  private parseJSON(text: string): unknown[] | unknown | null {
-    const trimmed = text.trim();
-    if (!trimmed) return null;
-
-    if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
-      return Number(trimmed);
-    }
-
-    if (/^(true|false|null)$/i.test(trimmed)) {
-      return JSON.parse(trimmed.toLowerCase());
-    }
-
-    for (let i = 0; i < trimmed.length; i++) {
-      const char = trimmed[i];
-      if (char !== '[' && char !== '{') {
-        continue;
-      }
-
-      const jsonStr = this.extractBalancedJSON(trimmed, i, char);
-      if (!jsonStr) {
-        continue;
-      }
-
-      const parsed = this.tryParseJSONValue(jsonStr);
-      if (parsed !== null) {
-        return parsed;
-      }
-    }
-
-    const jsonMatch = trimmed.match(/(\[[\s\S]*\]|\{[\s\S]*\})/);
-    if (jsonMatch) {
-      const parsed = this.tryParseJSONValue(jsonMatch[1]);
-      if (parsed !== null) {
-        return parsed;
-      }
-
-      const lines = trimmed.split('\n');
-      for (const line of lines) {
-        const lineTrim = line.trim();
-        if (
-          (lineTrim.startsWith('[') && lineTrim.endsWith(']')) ||
-          (lineTrim.startsWith('{') && lineTrim.endsWith('}'))
-        ) {
-          const lineParsed = this.tryParseJSONValue(lineTrim);
-          if (lineParsed !== null) {
-            return lineParsed;
-          }
-        }
-      }
-    }
-
-    return null;
-  }
-
-  private parseAddressLiteral(expr: string): number | null {
-    const trimmed = expr.trim();
-    if (!trimmed) return null;
-    if (/^0x[0-9a-f]+$/i.test(trimmed)) {
-      return parseInt(trimmed, 16);
-    }
-    if (/^\d+$/.test(trimmed)) {
-      return parseInt(trimmed, 10);
-    }
-    return null;
   }
 
   private updateCurrentAddressFromCommand(command: string): void {
-    const parts = this.splitCommands(command);
-    for (const part of parts) {
-      const seekMatch = part.match(/^s\s+(.+)$/);
-      if (seekMatch) {
-        const parsed = this.parseAddressLiteral(seekMatch[1]);
-        if (parsed != null) {
-          this.currentAddress = `0x${parsed.toString(16)}`;
-        }
-      }
-
-      const atMatch = part.match(/@\s*(0x[0-9a-f]+|\d+)/i);
-      if (atMatch) {
-        const parsed = this.parseAddressLiteral(atMatch[1]);
-        if (parsed != null) {
-          this.currentAddress = `0x${parsed.toString(16)}`;
-        }
-      }
+    for (const part of this.splitCommands(command)) {
+      const match = part.match(/^s\s+(.+)$/);
+      const address = match && address64(match[1].trim());
+      if (address) this.currentAddress = address;
     }
   }
 
@@ -1578,8 +1907,8 @@ export class RizinSession {
       .filter(Boolean);
   }
 
-  private getFunctionDetailKey(address: number): string {
-    return `0x${address.toString(16)}`;
+  private getFunctionDetailKey(address: Address): string {
+    return requireAddress(address);
   }
 
   private needsSeekRestore(command: string): boolean {
@@ -1621,16 +1950,31 @@ export class RizinSession {
     return this.resolveAnalysisCommand(this.runtimeConfig.analysisDepth);
   }
 
+  // what the file reports depend on, apart from the bytes.
+  private reportSource(): string {
+    return ['oblj', 'obl', 'omlj', 'e bin.', 'e str.', 'e search.str.'].map(this.readView).join('\n');
+  }
+
+  private refreshPlan(effect: CommandEffect): RefreshPlan {
+    const read = this.reportsRead;
+    const reports = effect === 'file' && !(read?.image === this.fileImage && read?.source === this.reportSource());
+    return {
+      markAnalysisComplete: this.achievedDepth >= this.runtimeConfig.analysisDepth,
+      refreshFunctions: effect !== 'none', refreshStrings: reports, refreshImports: reports,
+      refreshExports: reports, refreshSections: reports, refreshInfo: reports,
+    };
+  }
+
+  // builds without a persistent session analyze again for every command.
   private buildRefreshPlan(command: string): RefreshPlan {
     const parts = this.splitCommands(command);
     const lowerParts = parts.map(part => part.toLowerCase());
 
-    const markAnalysisComplete = lowerParts.some(
-      part => part === 'aa' || part === 'aaa' || part === 'aaaa' || part === 'af' || part === 'af+'
-    );
+    const markAnalysisComplete = this.achievedDepth >= this.runtimeConfig.analysisDepth &&
+      lowerParts.some(part => /^a{2,4}$/.test(part));
 
     const refreshFunctions =
-      markAnalysisComplete || lowerParts.some(part => part.startsWith('afl') || part.startsWith('afj'));
+      lowerParts.some(part => /^a{2,4}$/.test(part)) || lowerParts.some(part => /^(af|cc|f[ +.-]|w)/.test(part));
     const refreshStrings = lowerParts.some(part => part.startsWith('iz'));
     const refreshImports = parts.some(part => part.startsWith('ii'));
     const refreshExports = parts.some(part => part.startsWith('iE'));
@@ -1661,7 +2005,7 @@ export class RizinSession {
     };
   }
 
-  private readJsonValue(commands: string[], label: string): { value: unknown[] | unknown | null; truncated: boolean } {
+  private readJsonValue(commands: string[], label: string): { value: unknown; truncated: boolean; command?: string } {
     let sawTruncation = false;
 
     for (const command of commands) {
@@ -1672,9 +2016,10 @@ export class RizinSession {
       });
       sawTruncation = sawTruncation || result.truncated;
 
+      if (result.truncated) continue;
       const parsed = this.parseJSON(result.output);
       if (parsed !== null) {
-        return { value: parsed, truncated: sawTruncation };
+        return { value: parsed, truncated: sawTruncation, command };
       }
     }
 
@@ -1691,18 +2036,53 @@ export class RizinSession {
   }
 
   private loadArrayIntoAnalysis(
-    key: 'functions' | 'strings' | 'imports' | 'exports' | 'sections',
+    key: ReportName,
     commands: string[],
     label: string
   ): DataLoadResult {
     if (!this.analysisData) return { loaded: false, truncated: false };
 
-    const { value, truncated } = this.readJsonValue(commands, label);
-    if (Array.isArray(value)) {
+    const { value, truncated, command } = this.readJsonValue(commands, label);
+    const valid = Array.isArray(value) && value.every(row => row && typeof row === 'object' && !Array.isArray(row));
+    let state: ReportState;
+    if (valid) {
       this.analysisData[key] = value;
-      return { loaded: true, truncated };
+      state = command === commands[0] ? { status: 'ready', command } : {
+        status: 'partial', command,
+        message: commands[0] + (truncated ? ` is above the ${formatBytes(this.runtimeConfig.maxOutputBytes)} output limit.`
+          : ' was unavailable.') + ' Showing ' + command + ' with narrower coverage.',
+      };
+    } else {
+      const stale = this.analysisData[key].length > 0;
+      const why = truncated ? 'The report exceeded the output limit.' : 'Rizin returned no usable ' + label.toLowerCase() + ' report.';
+      state = { status: stale ? 'stale' : 'unavailable', command: commands[0],
+        message: why + (stale ? ' Showing the last successful result.' : '') };
     }
-    return { loaded: false, truncated };
+    this.analysisData.reports = { ...this.analysisData.reports, [key]: state };
+    return { loaded: valid, truncated };
+  }
+
+  private loadStrings(commands: string[]): DataLoadResult {
+    const result = this.loadArrayIntoAnalysis('strings', commands, 'Strings');
+    if (!result.loaded || !this.analysisData) return result;
+    this.analysisData.strings = placeStrings(this.analysisData.strings as object[], this.file?.target);
+    if (!this.hasNativeSession()) return result;
+    const scan = readScan(this.readPlain);
+    const settings = scanCommand(scan);
+    const reports = this.analysisData.reports!;
+    if (settings) reports.strings = { ...reports.strings!, command: settings + ';' + reports.strings!.command, scan };
+    return result;
+  }
+
+  private scanStrings(): DataLoadResult {
+    const whole = this.imageSize <= automaticScanBytes;
+    const result = this.loadStrings(whole ? ['izzj', 'izj'] : ['izj']);
+    const reports = this.analysisData?.reports;
+    if (!whole && result.loaded && reports) reports.strings = {
+      ...reports.strings!, status: 'partial',
+      message: `Only strings in data sections are listed. Reload to scan all ${formatBytes(this.imageSize)}.`,
+    };
+    return result;
   }
 
   private loadInfoIntoAnalysis(): DataLoadResult {
@@ -1728,6 +2108,8 @@ export class RizinSession {
       { key: 'hashes', commands: ['iTj'], label: 'Hashes' },
       { key: 'versionInfo', commands: ['iVj'], label: 'Version info' },
       { key: 'relocations', commands: ['irj'], label: 'Relocations' },
+      { key: 'maps', commands: ['omlj'], label: 'Mapped ranges' },
+      { key: 'files', commands: ['olj'], label: 'Open files' },
     ];
 
     for (const section of sections) {
@@ -1739,6 +2121,7 @@ export class RizinSession {
         loaded = true;
       }
     }
+    infoRecord.notes = this.fileImage && !this.file?.target ? readElfNotes(this.fileImage) : null;
 
     if (loaded) {
       this.analysisData.info = infoRecord;
@@ -1748,7 +2131,7 @@ export class RizinSession {
     return { loaded: false, truncated };
   }
 
-  private getCachedFunctionDetail(address: number): FunctionDetailCacheEntry | null {
+  private getCachedFunctionDetail(address: Address): FunctionDetailCacheEntry | null {
     if (!this.analysisData) return null;
     const cached = this.analysisData.functionDetails[this.getFunctionDetailKey(address)] ?? null;
     if (!cached) return null;
@@ -1761,7 +2144,7 @@ export class RizinSession {
   }
 
   private async persistFunctionDetail(
-    address: number,
+    address: Address,
     detail: Partial<FunctionDetailCacheEntry>
   ): Promise<FunctionDetailCacheEntry | null> {
     if (!this.analysisData) return null;
@@ -1773,71 +2156,79 @@ export class RizinSession {
       updatedAt: Date.now(),
     };
     this.analysisData.functionDetails[key] = nextDetail;
-    this.schedulePersist();
     return nextDetail;
   }
 
-  async getFunctionDetails(address: number): Promise<FunctionDetailCacheEntry> {
+  async getFunctionDetails(address: Address, linear = false, withGraph = false): Promise<FunctionDetailCacheEntry> {
+    if (addressValue(address) == null) throw new Error('Invalid instruction address.');
+    if (linear) {
+      const page = instructionPage(address, 64, this.readPlain, this.savedText);
+      if (!page) return { disasm: [], updatedAt: Date.now(), message: 'No mapping contains this address.' };
+      const { instructions, ...around } = page;
+      return { disasm: instructions, updatedAt: Date.now(), ...around };
+    }
     const hexAddress = this.getFunctionDetailKey(address);
     const cached = this.getCachedFunctionDetail(address);
-    if (cached && hasUsableDisasmPayload(cached.disasm) && hasUsableGraphPayload(cached.graph)) {
-      return cached;
-    }
+    if (cached?.disasm && (!withGraph || cached.graph)) return cached;
 
-    const pending = this.pendingFunctionDetailLoads.get(hexAddress);
-    if (pending) {
-      return pending;
-    }
-
-    const loadPromise = (async () => {
-      this.currentAddress = hexAddress;
-
-      const disasmResult = this.runFunctionDetailCommand(`s ${hexAddress};pdfj`, 'Function disassembly');
-      const disasm = this.parseJSON(disasmResult.output);
-
-      let graph = this.parseJSON(
-        this.runFunctionDetailCommand(`s ${hexAddress};agf json`, 'Function graph').output
-      );
-
-      if (graph == null) {
-        graph = this.parseJSON(
-          this.runFunctionDetailCommand(`s ${hexAddress};agf json_disasm`, 'Function graph').output
-        );
+    let disasm = cached?.disasm;
+    if (!disasm) {
+      const listing = this.runFunctionDetailCommand(`pdfj @ ${hexAddress}`, 'Function disassembly');
+      if (listing.truncated) {
+        const listed = this.parseJSON(this.runFunctionDetailCommand(`pdj 64 @ ${hexAddress}`, 'Disassembly').output);
+        const shown = hasUsableDisasmPayload(listed);
+        return {
+          disasm: shown ? listed : undefined, updatedAt: Date.now(),
+          message: `This function's listing is ${formatBytes(listing.outputBytes)}, above the ${
+            formatBytes(this.runtimeConfig.maxOutputBytes)} output limit. ` +
+            (shown ? 'Showing its first 64 instructions. ' : '') +
+            'Increase Max Output Size in Settings and reopen the binary to see all of it.',
+        };
       }
-
-      const nextDisasm = hasUsableDisasmPayload(disasm)
-        ? disasm
-        : hasUsableDisasmPayload(cached?.disasm)
-          ? cached?.disasm
-          : undefined;
-      const nextGraph = hasUsableGraphPayload(graph)
-        ? graph
-        : hasUsableGraphPayload(cached?.graph)
-          ? cached?.graph
-          : undefined;
-
-      const detail =
-        nextDisasm || nextGraph
-          ? await this.persistFunctionDetail(address, {
-              disasm: nextDisasm,
-              graph: nextGraph,
-            })
-          : null;
-
-      return detail ?? {
-        disasm: nextDisasm,
-        graph: nextGraph,
-        updatedAt: Date.now(),
-      };
-    })();
-
-    this.pendingFunctionDetailLoads.set(hexAddress, loadPromise);
-
-    try {
-      return await loadPromise;
-    } finally {
-      this.pendingFunctionDetailLoads.delete(hexAddress);
+      const listed = this.parseJSON(listing.output) ?? this.parseJSON(
+        this.runFunctionDetailCommand(`pdj 64 @ ${hexAddress}`, 'Disassembly').output
+      );
+      if (hasUsableDisasmPayload(listed)) disasm = withMarkedData(listed, this.readPlain);
     }
+    const detail = { ...(disasm !== undefined && { disasm }), ...(withGraph && this.readFunctionGraph(hexAddress)) };
+    return (Object.keys(detail).length ? await this.persistFunctionDetail(address, detail) : null)
+      ?? { ...detail, updatedAt: Date.now() };
+  }
+
+  private readFunctionGraph(address: string) {
+    const read = (command: string, label: string) =>
+      this.parseJSON(this.runFunctionDetailCommand(`${command} @ ${address}`, label).output);
+    const graph = read('agf json', 'Function graph') ?? read('agf json_disasm', 'Function graph');
+    if (!hasUsableGraphPayload(graph)) return {};
+    const blocks = read('afbj', 'Basic blocks');
+    return { graph, blocks: Array.isArray(blocks) ? withSwitchDefaults(this.readPlain, blocks) : undefined };
+  }
+
+  // where the next command runs.
+  seek(address: Address): void {
+    const target = requireAddress(address);
+    if (!this.hasNativeSession()) {
+      this.currentAddress = target;
+      return;
+    }
+    this.runNativeCommand('s ' + target, { context: 'metadata', commandLabel: 'Seek', suppressNotice: true });
+    this.followSeek();
+  }
+
+  // view state. it belongs to the project but not to its analysis history.
+  private followSeek(): void {
+    const previous = this.currentAddress;
+    this.refreshCurrentAddress();
+    if (this.currentAddress !== previous) this.keepSeek();
+  }
+
+  private keepSeek(): void {
+    const seek = this.currentAddress;
+    const { contextId } = this.runtimeConfig;
+    if (!contextId) return;
+    this.saving = this.saving.catch(() => false).then(saved =>
+      // the write for a newer place is behind this one.
+      seek !== this.currentAddress ? saved : rememberSeek(contextId, seek).then(() => saved, () => saved));
   }
 
   private refreshCurrentAddress(): void {
@@ -1863,7 +2254,7 @@ export class RizinSession {
     }
   }
 
-  private async refreshAnalysisData(plan: RefreshPlan): Promise<{ changed: boolean; truncated: boolean }> {
+  private async refreshAnalysisData(plan: RefreshPlan, notify = true): Promise<{ changed: boolean; truncated: boolean }> {
     if (!this.analysisData || !this.filePath) {
       return { changed: false, truncated: false };
     }
@@ -1871,6 +2262,7 @@ export class RizinSession {
     let changed = false;
     let truncated = false;
 
+    if (plan.refreshFunctions) this.analysisData.functionDetails = {};
     if (plan.markAnalysisComplete && !this.analysisCompleted) {
       this.analysisCompleted = true;
       changed = true;
@@ -1878,7 +2270,7 @@ export class RizinSession {
 
     if (plan.refreshFunctions) {
       const functionCommands = this.hasNativeSession()
-        ? ['aflj']
+        ? reportCommands.functions[0]
         : [`${this.getConfiguredAnalysisCommand()};aflj`];
       const result = this.loadArrayIntoAnalysis(
         'functions',
@@ -1891,7 +2283,8 @@ export class RizinSession {
     }
 
     if (plan.refreshStrings) {
-      const result = this.loadArrayIntoAnalysis('strings', ['izzj', 'izj'], 'Strings');
+      if (this.hasNativeSession()) this.reportsRead = { image: this.fileImage, source: this.reportSource() };
+      const result = this.scanStrings();
       changed = changed || result.loaded;
       truncated = truncated || result.truncated;
       await this.yield();
@@ -1924,19 +2317,37 @@ export class RizinSession {
       truncated = truncated || result.truncated;
     }
 
-    if (changed) {
+    if (notify && (changed || plan.refreshFunctions || plan.refreshStrings || plan.refreshImports || plan.refreshExports || plan.refreshSections)) {
       this.emitAnalysisChanged();
     }
 
     return { changed, truncated };
   }
 
-  private shouldPersistCache(truncated: boolean): boolean {
-    if (truncated) return false;
-    if (!this.runtimeConfig.enableCache) return false;
-    if (!this.analysisCompleted) return false;
+  reloadReport(name: ReportName, scan?: StringScan): ReportState {
+    if (!this._isOpen || !this.analysisData) throw new Error('No file loaded');
+    if (scan) {
+      setScan(this.readPlain, scan);
+      // the other reports do not depend on these settings.
+      if (this.reportsRead) this.reportsRead.source = this.reportSource();
+    }
+    const [commands, label] = reportCommands[name];
+    if (name === 'strings') this.loadStrings(commands);
+    else this.loadArrayIntoAnalysis(name, commands, label);
+    this.emitAnalysisChanged();
+    return this.analysisData.reports![name]!;
+  }
+
+  get imageSize(): number {
+    return this.fileImage?.size ?? 0;
+  }
+
+  private shouldPersistCache(): boolean {
+    if (!this.runtimeConfig.enableCache || !this.analysisCompleted) return false;
     if (!this.file || !this._fileHash || !this.analysisData) return false;
-    return hasUsableAnalysisData(this.analysisData);
+    const reports = Object.values(this.analysisData.reports ?? {});
+    return reports.every(report => report.status === 'ready' || report.status === 'partial') &&
+      hasUsableAnalysisData(this.analysisData);
   }
 
   private cancelScheduledPersist(): void {
@@ -1946,10 +2357,25 @@ export class RizinSession {
     }
   }
 
+  private note(change: string): void {
+    this.scriptUndo = null;
+    if (this.runtimeConfig.contextId) this.changes.push(change);
+  }
+
+  private byteChanges(image: FileBytes): string[] {
+    const before = this.saved?.image ?? this.original!;
+    const change = image === before ? '' : bytesChange(before, image);
+    return change ? [change] : [];
+  }
+
   // Coalesce cache writes: a burst of commands triggers at most one persist per
   // throttle window instead of re-serializing the project after every command.
   private schedulePersist(): void {
-    this.persistDirty = true;
+    if (!this.runtimeConfig.contextId && !this.runtimeConfig.enableCache) return;
+    if (!this.persistDirty) {
+      this.persistDirty = true;
+      this.reportSave(this.saveIssue);
+    }
     if (this.persistTimer != null) {
       return;
     }
@@ -1957,47 +2383,164 @@ export class RizinSession {
       this.persistTimer = null;
       if (!this.persistDirty) return;
       this.persistDirty = false;
-      void this.persistCurrentAnalysis('edits');
+      void this.persistCurrentAnalysis('edits').then(saved => {
+        if (!saved && this.runtimeConfig.contextId) throw new Error('Could not save edits.');
+      }).catch(() => {
+        this.persistDirty = true;
+        this.reportSave(this.saveIssue);
+      });
     }, PERSIST_THROTTLE_MS);
   }
 
-  private async persistCurrentAnalysis(reason: 'open' | 'analysis' | 'edits' | 'park' | 'manual' = 'edits'): Promise<void> {
-    if (!this.file) return;
+  private persistCurrentAnalysis(reason: RevisionReason = 'edits', options: SaveOptions = {}): Promise<boolean> {
+    this.pendingWrites++;
+    this.reportSave(this.saveIssue);
+    this.saving = this.saving.catch(() => false).then(() => this.saveRevision(reason, options))
+      .finally(() => {
+        this.pendingWrites--;
+        this.reportSave(this.saveIssue);
+      });
+    return this.saving;
+  }
 
-    const cacheIsBlocked = this.notices.some(notice => CACHE_BLOCKING_NOTICE_CODES.has(notice.code));
-    if (cacheIsBlocked) return;
+  private reportSave(issue: SaveIssue | null) {
+    this.saveIssue = issue;
+    this.emit({
+      event: 'persistence', issue, head: this.head, pending: this.persistDirty || this.pendingWrites > 0,
+    });
+  }
 
-    const projectData = await this.persistNativeProject();
+  private failedSave(error: unknown) {
+    if (error instanceof ProjectConflict) this.reportSave({ kind: 'conflict', message: error.message });
+    else if (error instanceof Error && error.name === 'QuotaExceededError') {
+      this.reportSave({ kind: 'quota', message: 'The browser has no space for this revision.' });
+    } else {
+      this.reportSave({ kind: 'storage', message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private async saveRevision(reason: RevisionReason, options: SaveOptions): Promise<boolean> {
+    const changes = options.changes ?? this.changes.splice(0);
+    let saved = false;
+    try {
+      const late = this.unsavedJob;
+      saved = await this.writeRevision(reason, { ...late && { job: { id: late.id, continues: false } }, ...options, changes });
+      if (saved) {
+        this.reportSave(null);
+        this.unsavedJob = null;
+        if (late) this.emitJob(late);
+      } else if (this.runtimeConfig.contextId && !this.saveIssue) {
+        this.reportSave({ kind: 'storage', message: 'Rizin could not save the project.' });
+      }
+      return saved;
+    } catch (error) {
+      if (this.runtimeConfig.contextId) this.failedSave(error);
+      throw error;
+    } finally {
+      if (!saved) this.changes.unshift(...changes);
+    }
+  }
+
+  private async writeRevision(reason: RevisionReason, { restoredFrom, job, moment, changes = [] }: SaveOptions): Promise<boolean> {
+    if (!this.file || !this._isOpen || (!this.runtimeConfig.contextId && !this.runtimeConfig.enableCache)) return false;
+    // an edit can land during the awaits below. keep one moment together.
+    const { image, imageChanged, depth, edits, project: projectData } = moment
+      ?? { project: this.persistNativeProject(), ...this.moment() };
     const contextId = this.runtimeConfig.contextId;
-    if (contextId && projectData && projectData.byteLength > 0) {
-      await commitRevision(contextId, projectData, reason);
+    if (contextId) {
+      if (!projectData?.length) return false;
+      const project = await projectKey(projectData);
+      const unchanged = project === this.saved?.project && image === this.saved.image && depth === this.saved.depth;
+      if (unchanged && (reason === 'edits' || reason === 'park')) return true;
+      if (unchanged && job) {
+        if (!job.continues && !await recordAnalysisJob(contextId, job.id, 'idle')) throw new ProjectConflict();
+        return true;
+      }
+      const rev = await commitRevision(contextId, projectData, reason, {
+        expectedHead: this.head,
+        analysisJobId: job?.id,
+        jobContinues: job?.continues,
+        runtimeKey: this.module.runtimeKey,
+        derivedFrom: restoredFrom ? { kind: 'restore', contextId, revisionId: restoredFrom } : undefined,
+        analysisKey: await this.analysisKey(),
+        loadBase: this.loadBase,
+        editHistory: edits,
+        image: imageChanged ? image : undefined,
+        original: this.original!,
+        sameImage: image === this.saved?.image,
+        achievedDepth: depth,
+        changes: restoredFrom ? changes : [...changes, ...this.byteChanges(image)],
+      });
+      if (!rev) {
+        this.reportSave({ kind: 'missing', message: 'The saved project was removed in another window.' });
+        return false;
+      }
+      this.head = rev.id;
+      this.saved = { project, image, depth };
+      if (isSnapshot(reason)) this.snapshotKey = project;
+      await this.keepStorageLimit();
+      return true;
     }
 
-    if (!this.shouldPersistCache(false) || !this.analysisData) return;
+    if (!this.shouldPersistCache() || !this.analysisData) return false;
 
     const serialized = JSON.stringify(this.analysisData);
+    const binaryData = this.original!.whole();
     const cacheEntry: CachedAnalysis = {
       hash: this._fileHash,
       fileName: this.file.name,
-      fileSize: this.file.data.length,
+      fileSize: binaryData.length,
       timestamp: Date.now(),
       analysisDepth: this.runtimeConfig.analysisDepth,
-      dataSize: serialized.length + (projectData?.byteLength ?? 0) + this.file.data.byteLength,
+      analysisKey: await this.analysisKey(),
+      dataSize: serialized.length + (projectData?.byteLength ?? 0) + binaryData.length,
       complete: true,
-      binaryData: this.file.data,
+      binaryData,
       projectData: projectData ?? undefined,
       data: this.analysisData,
     };
     await setCachedAnalysis(cacheEntry);
+    return false;
+  }
+
+  // another window can change a project meanwhile. the next save tries again.
+  private async keepStorageLimit(): Promise<void> {
+    const result = await enforceStorageLimit().catch(() => null);
+    const excess = result?.excess ?? 0;
+    if (this.limitReported || !result || (!result.removed && !excess)) return;
+    this.limitReported = true;
+    this.emitNotice({
+      severity: excess ? 'warning' : 'info',
+      code: 'storage-limit',
+      message: excess ? `Your projects are ${formatBytes(excess)} above the storage limit.` : 'Old autosaves were removed to stay within the storage limit.',
+      detail: excess ? 'Nothing else can be removed automatically. Delete projects or raise the limit in Settings.' : undefined,
+    });
   }
 
   async open(file: RizinFile, config?: RizinInstanceConfig, restoreProjectData?: Uint8Array): Promise<void> {
     await this.close();
+    const contextId = config?.contextId;
+    const context = contextId ? await getContext(contextId) : undefined;
+    if (contextId && !context) throw new Error('This saved project no longer exists.');
+    const original = context ? await openOriginal(context.artifactHash) : await openBytes(file.data ?? new Uint8Array());
+    if (!original) throw new Error('The original file of this project is no longer stored.');
+    checkFileSize(original.size);
     this.file = file;
     this.stdoutBuffer = [];
     this.stderrBuffer = [];
     this.lastCommandStderr = '';
-    this._isOpen = true;
+    this._isOpen = false;
+    this.head = null;
+    this.saved = null;
+    this.snapshotKey = null;
+    this.changes = [];
+    this.downloaded = null;
+    this.saveIssue = null;
+    this.achievedDepth = 0;
+    this.record = { removed: [], runs: {} };
+    this.neverAnalyzed = true;
+    this.imageChanged = false;
+    this.currentJob = null;
     this.analysisCompleted = false;
     this._cacheHit = false;
     this.currentAddress = '0x00000000';
@@ -2005,7 +2548,8 @@ export class RizinSession {
     this.commandCatalogCache = null;
     this.writeMode = false;
     this.dirty = false;
-    this.fileImage = new Uint8Array(file.data);
+    this.edits.reset();
+    this.original = this.fileImage = original;
     this.runtimeConfig = {
       ioCache: config?.ioCache ?? true,
       analysisDepth: config?.analysisDepth ?? 2,
@@ -2013,7 +2557,7 @@ export class RizinSession {
       noAnalysis: config?.noAnalysis ?? false,
       maxOutputBytes: config?.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
       enableCache: config?.enableCache ?? true,
-      contextId: config?.contextId,
+      contextId,
       deferAnalysis: config?.deferAnalysis ?? false,
     };
 
@@ -2027,14 +2571,54 @@ export class RizinSession {
       functionDetails: {},
     };
 
-    this._fileHash = await computeFileHash(file.data);
-    this.buildStablePaths(file, this._fileHash);
+    // hashing a large file takes a minute, and a private one is known by nothing else.
+    this._fileHash = context?.artifactHash ?? (isLarge(original) ? '' : await computeFileHash(original.whole()));
+    this.buildStablePaths(file, this._fileHash || 'private');
     this.ensureWorkDir();
-    this.module.FS.writeFile(this.filePath, file.data);
+    // a project keeps the depth that was chosen for it. 0 is none.
+    this.runtimeConfig.analysisDepth = config?.analysisDepth ?? context?.analysisDepth ?? 2;
+    this.runtimeConfig.noAnalysis = config?.noAnalysis ?? !this.runtimeConfig.analysisDepth;
+    const [settled] = context ? await settleJobs([context]) : [];
+    const failed = settled?.job === 'failed';
+    if (settled && (failed || (settled.job === 'idle' && settled.jobDetail))) {
+      // what ended the engine once, or was stopped by the user, must not run again on every open.
+      this.neverAnalyzed = false;
+      this.currentJob = {
+        id: settled.analysisJobId ?? '', contextId: settled.id, phase: failed ? 'failed' : 'cancelled', progress: 0,
+        message: settled.jobDetail ?? 'The last analysis did not finish.', status: failed ? 'failed' : 'idle',
+      };
+    }
+    const target = context ? context.target : file.target;
+    if (target) {
+      validateTarget(target, original.size);
+      this.runtimeConfig.enableCache = false;
+    }
+    this.file = { ...file, target };
+    this.head = context?.currentRevisionId ?? null;
+    const revision = this.head ? await getRevision(this.head, original) : undefined;
+    if (this.head && (!revision || revision.contextId !== contextId)) throw new Error('Missing project revision.');
+    if (revision?.image) {
+      if (target) validateTarget(target, revision.image.size);
+      this.fileImage = revision.image;
+      this.imageChanged = true;
+    }
+    if (context?.downloadedHash && context.downloadedHash === revision?.identity?.workingHash) this.downloaded = this.fileImage;
+    const image = revision?.image ?? original;
+    this.stageImage(image);
 
-    const cached = this.runtimeConfig.enableCache
+    this.edits.restore(revision?.editHistory, image);
+    const loadBase = context ? context.loadBase : file.loadBase;
+    const entry = !contextId && !restoreProjectData && !loadBase && this.runtimeConfig.enableCache
       ? await getCachedAnalysis(this._fileHash, this.runtimeConfig.analysisDepth)
       : null;
+    const project = revision?.rzdb ?? restoreProjectData;
+    this.loadBase = project?.length ? projectBase(project) : loadBase;
+    const nativeSessionReady = this.startNativeFileSession(false);
+    if (target && !nativeSessionReady) throw new Error('Raw input requires persistent session support.');
+    // copies and imports name the base of their database, which can be the file's own.
+    if (context && nativeSessionReady && context.loadBase !== this.loadBase) await rememberBase(context.id, this.loadBase);
+    const key = await this.analysisKey();
+    const cached = key && entry?.analysisKey === key ? entry : null;
     if (cached) {
       this.analysisData = {
         ...cached.data,
@@ -2043,41 +2627,44 @@ export class RizinSession {
       this._cacheHit = true;
     }
 
-    const explicitRestore = !!restoreProjectData && restoreProjectData.byteLength > 0;
-    let projectToRestore = explicitRestore ? restoreProjectData : cached?.projectData;
-    if (!explicitRestore && this.runtimeConfig.contextId) {
-      const fromContext = await getCurrentRzdb(this.runtimeConfig.contextId);
-      if (fromContext && fromContext.byteLength > 0) {
-        projectToRestore = fromContext;
+    const restored = project ?? cached?.projectData;
+    try {
+      if (!restored?.length) {
+        if (nativeSessionReady) checkTypeDatabases(this.annotationCommand, this.module.databases);
+      } else if (!nativeSessionReady || !this.restoreNativeProject(restored)) {
+        throw new Error('Project restore failed. The saved revision was left unchanged.');
       }
+    } catch (error) {
+      await this.close();
+      throw error;
     }
+    this._isOpen = true;
+    const damage = nativeSessionReady && !target ? readDamage(this.readPlain) : null;
+    if (damage) this.emitNotice({ severity: 'warning', code: 'damaged-file', message: damage });
 
-    const nativeSessionReady = this.startNativeFileSession(true);
+    const seek = nativeSessionReady && context?.seek ? address64(context.seek) : null;
+    if (seek) this.runNativeCommand('s ' + seek);
     this.refreshCurrentAddress();
-
-    if (nativeSessionReady && projectToRestore && this.restoreNativeProject(projectToRestore)) {
-      this.analysisCompleted = true;
-      this._cacheHit = true;
-      this.refreshCurrentAddress();
-
-      if (explicitRestore || !hasUsableAnalysisData(this.analysisData)) {
-        const refreshResult = await this.refreshAnalysisData({
-          markAnalysisComplete: true,
-          refreshFunctions: true,
-          refreshStrings: true,
-          refreshImports: true,
-          refreshExports: true,
-          refreshSections: true,
-          refreshInfo: true,
-        });
-
-        if (!refreshResult.truncated) {
-          await this.persistCurrentAnalysis('open');
-        }
-      } else {
-        this.emitAnalysisChanged();
+    if (restored?.length) {
+      this.achievedDepth = reusableDepth(key, revision ?? (cached ? {
+        analysisKey: cached.analysisKey,
+        achievedDepth: cached.analysisDepth,
+      } : undefined));
+      this.analysisCompleted = this.achievedDepth >= this.runtimeConfig.analysisDepth;
+      this._cacheHit = this.analysisCompleted;
+      if (revision) {
+        this.saved = { project: await projectKey(revision.rzdb), image: this.fileImage, depth: this.achievedDepth };
+        const latest = (await listRevisionMeta(revision.contextId)).find(item => isSnapshot(item.reason));
+        const base = latest && (latest.id === revision.id ? revision.rzdb : await getProjectData(latest.id));
+        this.snapshotKey = base ? await projectKey(base) : null;
       }
-
+      await this.refreshAnalysisData({
+        markAnalysisComplete: this.analysisCompleted, refreshFunctions: true, refreshStrings: true,
+        refreshImports: true, refreshExports: true, refreshSections: true, refreshInfo: true,
+      });
+      // analysis starts by itself only once, never after an edit, a stop or a failure.
+      this.neverAnalyzed &&= !this.achievedDepth && (!revision || revision.reason === 'open') &&
+        !this.analysisData?.functions.length;
       return;
     }
 
@@ -2088,11 +2675,11 @@ export class RizinSession {
       return;
     }
 
-    if (file.data.length >= LARGE_BINARY_ALERT_BYTES) {
+    if (original.size >= LARGE_BINARY_ALERT_BYTES) {
       this.emitNotice({
         severity: 'warning',
         code: 'large-binary',
-        message: `Large binary (${formatBytes(file.data.length)}). Analysis will occupy this worker.`,
+        message: `Large binary (${formatBytes(original.size)}). Analysis will occupy this worker.`,
         detail: 'Analysis runs in this tab\'s WebAssembly worker. The page opens first. That worker stays busy until the job finishes.',
       });
     }
@@ -2114,23 +2701,20 @@ export class RizinSession {
         refreshSections: true,
         refreshInfo: true,
       });
-      if (!refreshResult.truncated) {
-        await this.persistCurrentAnalysis('open');
-      }
+      if (contextId || !refreshResult.truncated) await this.saveOpened('open');
       return;
     }
 
     let truncated = false;
 
     if (nativeSessionReady) {
-      const analysisResult = this.runNativeCommand(this.getConfiguredAnalysisCommand(), {
-        context: 'analysis',
-        commandLabel: 'Initial analysis',
-        suppressNotice: true,
-      });
-      truncated = truncated || analysisResult.truncated;
+      for (const stage of analysisStages(this.runtimeConfig.analysisDepth)) {
+        const result = this.runNativeCommand(stage, { context: 'analysis', commandLabel: stage });
+        truncated ||= result.truncated;
+        this.achievedDepth = stage.length - 1;
+        await this.yield();
+      }
       this.analysisCompleted = true;
-      await this.yield();
     } else {
       const functionsResult = this.loadArrayIntoAnalysis(
         'functions',
@@ -2162,19 +2746,56 @@ export class RizinSession {
 
     truncated = truncated || refreshResult.truncated;
 
-    if (!truncated) {
-      await this.persistCurrentAnalysis('analysis');
-    }
+    if (contextId || !truncated) await this.saveOpened('analysis');
+  }
+
+  // what the engine makes of a file that is no project yet. nothing is kept but its bytes, for the next question.
+  async describeTarget({ data, target, loadBase }: TargetQuestion) {
+    const original = data || !this.original ? await openBytes(data ?? new Uint8Array()) : this.original;
+    checkFileSize(original.size);
+    if (target) validateTarget(target, original.size);
+    await this.close();
+    this.file = { name: 'preview', target };
+    this.original = original;
+    this.loadBase = loadBase;
+    this.buildStablePaths(this.file, 'preview');
+    this.ensureWorkDir();
+    this.stageImage(original);
+    if (!this.startNativeFileSession()) throw new Error('This engine cannot describe a file before it is opened.');
+    return readFacts(this.readPlain, this.getCommandCatalog(), target);
+  }
+
+  // rizin answers these with any file open. the form can ask before it has sent its own.
+  private async anyFile() {
+    if (!this.hasNativeSession()) await this.describeTarget({ data: Uint8Array.of(0) });
+    return this.readPlain;
+  }
+
+  async listProcessors() {
+    return listProcessors(await this.anyFile());
+  }
+
+  async describeProcessor(arch: string) {
+    return describeProcessor(await this.anyFile(), arch);
+  }
+
+  // the workspace already shows why a save failed. the file itself is open.
+  private async saveOpened(reason: RevisionReason): Promise<void> {
+    await this.persistCurrentAnalysis(reason).catch(() => {
+      this.persistDirty = true;
+      this.reportSave(this.saveIssue);
+    });
   }
 
   async executeCommand(command: string): Promise<string> {
-    if (!this._isOpen || !this.file) {
-      return 'Error: No file loaded';
-    }
+    return requireComplete(await this.executeCommandDetailed(command));
+  }
 
-    return new Promise<string>((resolve, reject) => {
+  async executeCommandDetailed(command: string): Promise<TimedCommand> {
+    if (!this._isOpen || !this.file) throw new Error('No file loaded');
+    return new Promise<TimedCommand>((resolve, reject) => {
       this.commandQueue.push({ command, resolve, reject });
-      this.processQueue();
+      void this.processQueue();
     });
   }
 
@@ -2188,7 +2809,7 @@ export class RizinSession {
         const originalCmd = item.command.trim();
         let finalCmd = originalCmd;
 
-        if (this.needsSeekRestore(finalCmd)) {
+        if (!this.hasNativeSession() && this.needsSeekRestore(finalCmd)) {
           finalCmd = `s ${this.currentAddress};${finalCmd}`;
         }
 
@@ -2197,34 +2818,46 @@ export class RizinSession {
           finalCmd = `${this.getConfiguredAnalysisCommand()};${finalCmd}`;
         }
 
+        const known = commandEffect(originalCmd);
+        // listing code beside a bits hint leaves the hint's width selected.
+        const decoder = this.hasNativeSession() && known !== 'file' && !originalCmd.includes('asm.') ? this.decoder() : '';
+        const removed = this.hasNativeSession() ? watchRemovals(this.readView, originalCmd, this.record.removed) : null;
         const result = this.runSessionCommand(finalCmd, {
           context: 'command',
           commandLabel: 'Command output',
+          returnFailure: true, direct: true,
         });
+        if (decoder && decoder !== this.decoder()) {
+          this.runNativeCommand(decoder, { context: 'metadata', commandLabel: 'Decoder', suppressNotice: true, direct: true });
+        }
 
         // Capture stderr now, before the background refresh below runs more
         // commands, so the terminal surfaces only the user command's own errors.
-        this.lastCommandStderr = this.stderrBuffer.join('\n');
+        this.lastCommandStderr = result.stderr;
 
-        this.updateCurrentAddressFromCommand(finalCmd);
-        // Terminal write commands also dirty the binary.
-        if (this.writeMode && /(^|;)\s*w/i.test(originalCmd)) {
-          this.dirty = true;
-        }
-        item.resolve(result.output);
+        if (removed) this.record.removed = removed();
+        if (this.hasNativeSession()) this.followSeek();
+        else this.updateCurrentAddressFromCommand(finalCmd);
+        const { fileImage: before, achievedDepth: depth } = this;
+        this.syncWrites();
+        const written = this.fileImage !== before;
+        if (!result.error && !this.writeMode && !written && writesBytes(originalCmd)) result.error = 'Unlock editing first.';
+        const effect = written ? 'file' : commandEffect(originalCmd, result);
+        if (!result.error) this.countStages(depthAfter(depth, originalCmd, result.stderr), written && !writesBytes(originalCmd));
 
-        const refreshPlan = this.buildRefreshPlan(originalCmd);
-        if (prefixedAnalysis) {
+        const refreshPlan = this.hasNativeSession() ? this.refreshPlan(effect) : this.buildRefreshPlan(originalCmd);
+        if (result.error) {
+          refreshPlan.markAnalysisComplete = false;
+        } else if (prefixedAnalysis) {
           refreshPlan.markAnalysisComplete = true;
         }
-        const refreshResult = await this.refreshAnalysisData(refreshPlan);
-        const shouldPersist =
-          !refreshResult.truncated &&
-          (this.hasNativeSession() || refreshPlan.markAnalysisComplete);
-
-        if (shouldPersist) {
+        await this.refreshAnalysisData(refreshPlan);
+        const changed = this.hasNativeSession() ? effect !== 'none' : refreshPlan.markAnalysisComplete;
+        if (changed) {
+          this.note(commandChange(originalCmd));
           this.schedulePersist();
         }
+        item.resolve(result);
       } catch (e) {
         item.reject(e instanceof Error ? e : new Error(String(e)));
       }
@@ -2232,6 +2865,13 @@ export class RizinSession {
     }
 
     this.processing = false;
+  }
+
+  // bytes that a macro or a loop changed may have changed after the stages.
+  private countStages(depth: number, hiddenEdit: boolean): void {
+    if (hiddenEdit || depth <= this.achievedDepth) return;
+    this.achievedDepth = depth;
+    this.neverAnalyzed = false;
   }
 
   private needsAnalysisPrefix(cmd: string): boolean {
@@ -2260,119 +2900,48 @@ export class RizinSession {
 
   // Reads `size` bytes at `address` via a temporary `@` seek. Short reads at an
   // unmapped tail return fewer bytes, which callers pad with placeholders.
-  readMemory(address: number, size: number): Uint8Array {
+  readMemory(address: Address, size: number): Uint8Array {
     const safeSize = Math.max(0, Math.min(Math.floor(size), 1 << 20));
-    if (safeSize === 0 || !this._isOpen) {
+    if (!safeSize || !this._isOpen) {
       return new Uint8Array(0);
     }
 
-    const addrHex = `0x${Math.max(0, Math.floor(address)).toString(16)}`;
-    const result = this.runSessionCommand(`p8 ${safeSize} @ ${addrHex}`, {
-      context: 'metadata',
-      commandLabel: 'Read bytes',
-      suppressNotice: true,
-      maxOutputBytes: safeSize * 2 + 64,
+    const range = readableMapping(address, this.readView);
+    if (!range) return new Uint8Array(0);
+    const length = range.remaining < BigInt(safeSize) ? Number(range.remaining) : safeSize;
+    const result = this.runSessionCommand('p8 ' + length + ' @ ' + range.address, {
+      context: 'metadata', commandLabel: 'Read bytes', suppressNotice: true,
+      maxOutputBytes: length * 2 + 64, returnFailure: true,
     });
-
-    return parseHexBytes(result.output);
+    return parseHexBytes(requireComplete(result));
   }
 
-  private finishXrefs(result: XrefsResult, functions: FunctionLike[]): XrefsResult {
-    return this.enrichXrefOpcodes(enrichXrefNames(result, functions));
-  }
-
-  private enrichXrefOpcodes(result: XrefsResult): XrefsResult {
-    const missing = [...result.to, ...result.from].filter((entry) => !entry.opcode).slice(0, XREF_OPCODE_ENRICH_LIMIT);
-    if (missing.length === 0) return result;
-
-    const opcodes = new Map<number, string>();
-    for (const entry of missing) {
-      const site = entry.from ?? entry.addr;
-      const raw = this.runSessionCommand(`pdj 1 @ 0x${site.toString(16)}`, {
-        context: 'metadata',
-        commandLabel: 'Xref opcode',
-        suppressNotice: true,
-        maxOutputBytes: 4096,
-      });
-      const parsed = this.parseJSON(raw.output);
-      const op = Array.isArray(parsed) ? parsed[0] : parsed;
-      if (!op || typeof op !== 'object') continue;
-      const rec = op as Record<string, unknown>;
-      const text = typeof rec.opcode === 'string' ? rec.opcode : typeof rec.disasm === 'string' ? rec.disasm : undefined;
-      if (text) opcodes.set(entry.addr, text);
-    }
-
-    const apply = (list: XrefEntry[]) =>
-      list.map((entry) => (entry.opcode ? entry : { ...entry, opcode: opcodes.get(entry.addr) }));
-    return { ...result, to: apply(result.to), from: apply(result.from) };
-  }
-
-  // Function-level xrefs from aflj/afx when the seek is a function start;
-  // instruction-level axtj/axfj otherwise. Never dumps axl.
-  getXrefs(address: number): XrefsResult {
-    if (!this._isOpen) return emptyXrefs();
-    const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
-    const fn = findFunctionAt(address, functions);
-    const atFunctionStart = fn != null && parseNum(fn.offset) === address;
-
-    if (atFunctionStart && fn) {
-      const fromAflj = xrefsFromFunctionRecord(fn, address);
-      if (fromAflj && (fromAflj.to.length > 0 || fromAflj.from.length > 0)) {
-        return this.finishXrefs(fromAflj, functions);
-      }
-
-      const addr = `0x${Math.max(0, Math.floor(address)).toString(16)}`;
-      const afxRaw = this.runSessionCommand(`s ${addr}; afxj`, {
-        context: 'metadata',
-        commandLabel: 'Function xrefs',
-        suppressNotice: true,
-      });
-      const assembled = assembleFunctionXrefs(this.parseJSON(afxRaw.output), address, fn);
-      if (assembled.to.length > 0 || assembled.from.length > 0) {
-        return this.finishXrefs(assembled, functions);
-      }
-    }
-
-    const addr = `0x${Math.max(0, Math.floor(address)).toString(16)}`;
-    const toRaw = this.runSessionCommand(`axtj @ ${addr}`, {
-      context: 'metadata',
-      commandLabel: 'Xrefs to',
-      suppressNotice: true,
-    });
-    const fromRaw = this.runSessionCommand(`axfj @ ${addr}`, {
-      context: 'metadata',
-      commandLabel: 'Xrefs from',
-      suppressNotice: true,
-    });
-    const instruction = assembleInstructionXrefs(
-      this.parseJSON(toRaw.output),
-      this.parseJSON(fromRaw.output),
-      address
-    );
-    if (instruction.to.length === 0 && instruction.from.length === 0) {
-      return emptyXrefs(
-        'instruction',
-        'No cross-references at this address. Run aa or aaa if analysis is still shallow.'
-      );
-    }
-    return this.finishXrefs(instruction, functions);
+  getXrefs(address: Address, scope: XrefScope = 'auto'): XrefsResult {
+    if (!this._isOpen) return emptyXrefs('empty', 'No active Rizin session.');
+    const run = (command: string) => requireComplete(this.runSessionCommand(command, {
+      context: 'metadata', commandLabel: 'Cross-references', suppressNotice: true, returnFailure: true,
+    }));
+    const result = queryXrefs(command => this.parseJSON(run(command)), address, scope);
+    return readXrefSites(enrichXrefNames(result, run), this.readPlain);
   }
 
   // Neighborhood/global call graph from cached aflj refs. Falls back to
   // function-local `agc json` only. Never runs unbounded `agC json`.
-  getCallGraph(address: number, mode: CallGraphMode): CallGraphResult {
+  getCallGraph(address: Address, mode: CallGraphMode, expanded: Address[] = []): CallGraphResult {
     if (!this._isOpen) {
-      return { nodes: [], edges: [], truncated: false, source: 'empty' };
+      return emptyGraph();
     }
 
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
-    const fromAflj = buildCallGraphFromFunctions(functions, address, { mode });
-    if (fromAflj.edges.length > 0 || fromAflj.nodes.length > 1) {
+    address = functionAt(command => parseNativeJson(this.readView(command)), address)?.offset ?? address;
+    const fromAflj = buildCallGraphFromFunctions(functions, address, { mode, expanded });
+    // agc knows callees only.
+    if (fromAflj.nodes.length > 0 || mode === 'global' || mode === 'callers') {
       return fromAflj;
     }
 
-    const addr = `0x${Math.max(0, Math.floor(address)).toString(16)}`;
-    const raw = this.runSessionCommand(`s ${addr}; agc json`, {
+    const addr = requireAddress(address);
+    const raw = this.runSessionCommand(`agc json @ ${addr}`, {
       context: 'metadata',
       commandLabel: 'Function callgraph',
       suppressNotice: true,
@@ -2388,51 +2957,227 @@ export class RizinSession {
     return fromAflj;
   }
 
-  // Renders the function at `address`. Uses a real decompiler plugin (pdg from
-  // rz-ghidra, pdd from jsdec, or pdc) when the build ships one, else falls back
-  // to Rizin's pseudo-disassembly so the view is never empty. The `pseudo` flag
-  // lets the UI label fallback output.
-  getDecompilation(address: number): { code: string; pseudo: boolean; engine: DecompilerEngine } {
-    if (!this._isOpen) return { code: '', pseudo: false, engine: '' };
-    const addr = `0x${Math.max(0, Math.floor(address)).toString(16)}`;
+  private annotationCommand = (command: string) => requireComplete(this.runSessionCommand(command, {
+    context: 'command', commandLabel: 'Annotation', suppressNotice: true, returnFailure: true, raw: true,
+  }));
 
-    const cmd = this.resolveDecompilerCommand();
-    if (cmd) {
-      const result = this.runSessionCommand(`${cmd} @ ${addr}`, {
-        context: 'command',
-        commandLabel: 'Decompile',
-        suppressNotice: true,
-      });
-      const code = this.stripAnsi(result.output).trim();
-      if (code) return { code, pseudo: false, engine: cmd as DecompilerEngine };
-    }
+  // the stop flag also reaches a search between two commands.
+  private stopped = (cancelled: () => boolean) => () => {
+    const stop = this.stop.requested();
+    if (stop) this.stop.clear();
+    return stop || cancelled();
+  };
 
-    return { code: this.getPseudocode(addr), pseudo: true, engine: 'pseudo' };
-  }
-
-  // The command catalog is authoritative, so this resolves to a real decompiler
-  // the moment a build adds one. Cached: null = unresolved, '' = none shipped.
-  private resolveDecompilerCommand(): string | null {
-    if (this.decompilerCmd !== null) return this.decompilerCmd || null;
-    const catalog = this.getCommandCatalog();
-    this.decompilerCmd = ['pdg', 'pdd', 'pdc'].find(cmd => Boolean(catalog[cmd])) ?? '';
-    return this.decompilerCmd || null;
-  }
-
-  // Rizin's pseudo-disassembly rendered as clean C-like statements (e.g.
-  // `eax = 0`). The address, bytes, and jump-arrow columns are dropped so the
-  // output reads like code rather than a disassembly listing. Every toggle is
-  // set before and restored after the single command so nothing leaks into the
-  // disassembly or graph views, which read their own JSON.
-  private getPseudocode(addr: string): string {
-    const setup = 'e asm.pseudo=true;e asm.offset=false;e asm.bytes=false;e asm.lines=false;e asm.xrefs=false;e asm.sub.names=true;e asm.sub.var=true';
-    const restore = 'e asm.pseudo=false;e asm.offset=true;e asm.bytes=true;e asm.lines=true;e asm.xrefs=true';
-    const result = this.runSessionCommand(`${setup};pdf @ ${addr};${restore}`, {
-      context: 'command',
-      commandLabel: 'Decompile',
-      suppressNotice: true,
+  searchRecords(search: RecordSearch, cancelled = () => false) {
+    const { strings = [], reports } = this.analysisData ?? {};
+    const { command, status, message } = reports?.strings ?? {};
+    return findRecords(this.annotationCommand, search, {
+      target: this.file?.target, analyzed: this.achievedDepth > 0, imageSize: this.imageSize, milliseconds: 1000,
+      strings: command && status !== 'unavailable' ? { command, rows: strings, stale: status === 'stale' ? message : undefined } : undefined,
+      cancelled: this.stopped(cancelled),
     });
-    return this.stripAnsi(result.output).trim();
+  }
+
+  searchMapped(search: MappedSearch, cancelled = () => false) {
+    return searchMapped(command => {
+      // the engine's marks of a search are removed again, so nothing may end it half way.
+      this.finishing = true;
+      try {
+        const result = this.runSessionCommand(command, { commandLabel: 'Search', suppressNotice: true, returnFailure: true });
+        return { output: requireComplete(result), log: result.stderr };
+      } finally {
+        this.finishing = false;
+      }
+    }, search, Boolean(this.file?.target), this.stopped(cancelled));
+  }
+
+  // the whole analysis, or the instructions of the given functions.
+  async analysisSnapshot(functions?: Address[]) {
+    if (!this.fileImage) throw new Error('Open a file before requesting analysis evidence.');
+    const content = functions ? { functions: captureFunctions(this.annotationCommand, functions) }
+      : { analysis: captureAnalysis(this.annotationCommand, this.file?.target) };
+    return { ...content, runtime: this.module.runtimeKey, depth: this.achievedDepth, head: this.head,
+      imageHash: await this.hashOf(this.fileImage) };
+  }
+
+  // saves first, so that the named revision holds what is exported.
+  async exportedProject(): Promise<ExportedProject> {
+    const stored = !!this.runtimeConfig.contextId && await this.flush().catch(() => false);
+    const { file, fileImage: image, head, module: { profile, runtimeKey: build }, runtimeConfig: { contextId } } = this;
+    if (!file || !image) throw new Error('Open a file before exporting its records.');
+    const project = exportedProject(this.settingCommand, {
+      name: file.name, size: image.size, hash: await this.hashOf(image), original: this._fileHash, target: file.target, revision: head, dirty: !!contextId && !stored,
+      depth: this.achievedDepth, settings: this.settings(), engine: { version: profile?.version, build },
+    });
+    const revision = contextId && head ? (await listRevisionMeta(contextId)).find(row => row.id === head) : undefined;
+    return { ...project, savedBy: revision?.identity?.runtimeKey };
+  }
+
+  findings(bookmarks: { address: Address; name: string }[]) {
+    return readFindings(this.annotationCommand, this.persistNativeProject() ?? new Uint8Array(), bookmarks, Boolean(this.file?.target));
+  }
+
+  describeInstruction(address: Address) {
+    return describeInstruction(this.annotationCommand, address);
+  }
+
+  describeFunction(address: Address) {
+    return describeFunction(this.annotationCommand, address);
+  }
+
+  describeAddress(address: Address) {
+    return describeAddress(this.readView, address);
+  }
+
+  readComment(address: Address) {
+    return this.readView('CC. @ ' + requireAddress(address)).replace(/\n$/, '');
+  }
+
+  describeDecodeOverrides(address: Address) {
+    return describeDecodeOverrides(this.annotationCommand, address);
+  }
+
+  editInstruction(address: Address, edit: InstructionEdit) {
+    return this.commitAnnotation(() => editInstruction(this.annotationCommand, this.projectText, address, edit),
+      receipt => instructionChange(address, edit, receipt), true);
+  }
+
+  editFunction(address: Address, edit: FunctionEdit) {
+    return this.commitAnnotation(async () => {
+      const receipt = await editFunction(this.annotationCommand, this.projectText, address, edit);
+      if (edit.kind === 'remove') this.record.removed = alsoRemoved(this.record.removed, address);
+      return receipt;
+    }, receipt => functionChange(address, edit, receipt), true);
+  }
+
+  inspectType(category: TypeCategory, name: string, address?: Address) {
+    return inspectType(this.annotationCommand, category, name, address, this.savedText);
+  }
+
+  editTypedAddress(address: Address, edit: TypedAddressEdit) {
+    return this.commitAnnotation(() => editTypedAddress(this.annotationCommand, this.savedText, address, edit), typedAddressChange);
+  }
+
+  editType(edit: TypeEdit) {
+    if ('source' in edit && !this.module.hasHeaderImport) {
+      throw new Error('C header import requires a runtime that reports parser failures.');
+    }
+    return this.commitAnnotation(() => editTypes(this.annotationCommand, this.projectText, edit, bytes => {
+      const path = this.workDir + '/types-' + crypto.randomUUID() + '.h';
+      this.module.FS.writeFile(path, bytes);
+      try {
+        this.annotationCommand('to ' + path);
+      } finally {
+        this.module.FS.unlink(path);
+      }
+    }), receipt => typeChange(edit, receipt), true);
+  }
+
+  private savedText = () => new TextDecoder().decode(this.persistNativeProject() ?? new Uint8Array());
+
+  private projectText = {
+    save: () => {
+      const project = this.persistNativeProject();
+      if (!project?.length) throw new Error('Rizin could not save the project.');
+      return project;
+    },
+    load: (project: Uint8Array) => {
+      if (!this.reopenProject(project)) throw new Error('Could not open the changed project.');
+    },
+  };
+
+  private reopenProject(project: Uint8Array | null, seek = this.currentAddress) {
+    if (!project || !this.openDescriptor(this.nativeApi!, this.nativeSessionId!, this.writeMode) ||
+        !this.restoreNativeProject(project, this.writeMode)) return false;
+    this.runNativeCommand('s ' + seek);
+    return true;
+  }
+
+  async flags(space: string, change?: FlagEdit) {
+    if (!change) return readFlags(this.annotationCommand, space);
+    return this.commitAnnotation(() => editFlags(this.annotationCommand, space, change), () => flagChange(space, change));
+  }
+
+  private get settingScope() {
+    return { opened: this.openedSettings, raw: Boolean(this.file?.target) };
+  }
+
+  // these lists are always about the same size, so the output limit of the user is not for them.
+  private settingCommand = (command: string) => requireComplete(this.runSessionCommand(command, {
+    context: 'metadata', commandLabel: 'Settings', suppressNotice: true, returnFailure: true, raw: true, maxOutputBytes: DEFAULT_MAX_OUTPUT_BYTES,
+  }));
+
+  settings() {
+    return readSettings(this.settingCommand, this.settingScope);
+  }
+
+  async editSetting(name: string, value: string) {
+    const apply = prepareSetting(this.settingCommand, this.projectText, this.settingScope, name, value);
+    return this.commitAnnotation(() => apply(command => {
+      const result = this.runSessionCommand(command, { context: 'command', commandLabel: 'Setting', suppressNotice: true, returnFailure: true, direct: true });
+      requireComplete(result);
+      return result.stderr;
+    }), settingChange, 'file');
+  }
+
+  async editAnnotation(edit: AnnotationEdit) {
+    const prepared = prepareAnnotation(this.annotationCommand, edit);
+    if (!prepared.receipt.changed) return prepared.receipt;
+    return this.commitAnnotation(() => {
+      prepared.apply();
+      return prepared.receipt;
+    }, annotationChange, edit.kind === 'function');
+  }
+
+  private async commitAnnotation<T extends object>(
+    apply: () => T | Promise<T>, describe: (receipt: T) => string, refresh: boolean | 'file' = false,
+  ): Promise<T> {
+    const api = this.nativeApi;
+    const id = this.nativeSessionId;
+    if (!this._isOpen || !api?.applyProject || id == null || !this.analysisData)
+      throw new Error('Annotation editing requires a live session with project restore support.');
+    this.cancelScheduledPersist();
+    await this.saving.catch(() => false);
+    const backup = this.persistNativeProject();
+    if (!backup?.length) {
+      if (this.persistDirty) this.schedulePersist();
+      throw new Error('Could not save rollback data before editing.');
+    }
+    const previous = this.analysisData;
+    const seek = this.currentAddress;
+    const changes = [...this.changes];
+    let receipt: T;
+    try {
+      receipt = await apply();
+      if (!('changed' in receipt) || receipt.changed) this.note(describe(receipt));
+      this.analysisData = { ...previous, functionDetails: {} };
+      // a list above the output limit is reported on its own. the edit is still good.
+      if (refresh) await this.refreshAnalysisData(this.refreshPlan(refresh === true ? 'analysis' : refresh), false);
+      if (this.runtimeConfig.contextId) {
+        if (!await this.persistCurrentAnalysis('edits')) throw new Error('Could not save this edit.');
+        this.persistDirty = false;
+      } else if (this.runtimeConfig.enableCache) this.schedulePersist();
+    } catch (error) {
+      this.analysisData = previous;
+      this.changes = changes;
+      if (!this.reopenProject(backup, seek)) {
+        this._isOpen = false;
+        throw new Error('The edit and rollback failed. Reopen the last saved revision.');
+      }
+      if (this.persistDirty) this.schedulePersist();
+      throw error;
+    }
+    this.emitAnalysisChanged();
+    return receipt;
+  }
+
+  getDecompilation(address: number | string, engine: DecompilerChoice = 'auto') {
+    return functionListing((command) => {
+      const result = this.runSessionCommand(command, {
+        context: 'command', commandLabel: 'Function listing', suppressNotice: true, returnFailure: true,
+      });
+      return this.stripAnsi(requireComplete(result));
+    }, this.getCommandCatalog(), address, engine);
   }
 
   private emitJob(job: AnalysisJob): void {
@@ -2440,75 +3185,121 @@ export class RizinSession {
     this.emit({ event: 'job', job });
   }
 
-  async startAnalysisJob(): Promise<AnalysisJob | null> {
+  async startAnalysisJob(plan: AnalysisPlan = {}): Promise<AnalysisJob | null> {
     if (!this._isOpen || !this.file) return this.currentJob;
     if (this.currentJob?.status === 'analyzing') return this.currentJob;
-    const contextId = this.runtimeConfig.contextId ?? 'anonymous';
+    if (!plan.passes && !plan.range) plan = { ...plan, depth: plan.depth ?? (this.runtimeConfig.analysisDepth || 2) };
+    const steps = planSteps(plan, this.achievedDepth, this.record.runs, this.runtimeConfig.analysisDepth);
+    if (plan.range) requireRange(this.annotationCommand, plan.range);
+    this.runtimeConfig.analysisDepth = plan.depth ?? this.runtimeConfig.analysisDepth;
     this.analysisCancelRequested = false;
+    this.unsavedJob = null;
     const jobId = crypto.randomUUID();
-    const stages =
-      this.runtimeConfig.analysisDepth >= 3
-        ? ['aa', 'aaaa']
-        : this.runtimeConfig.analysisDepth >= 2
-          ? ['aa', 'aaa']
-          : ['aa'];
-
     this.emitJob({
       id: jobId,
-      contextId,
+      contextId: this.runtimeConfig.contextId ?? 'anonymous',
       phase: 'analysis',
       progress: 5,
       message: 'Starting analysis',
       status: 'analyzing',
     });
-    if (this.runtimeConfig.contextId) {
-      void updateContext(this.runtimeConfig.contextId, { job: 'analyzing' }).catch(() => undefined);
-    }
+    if (!this.runtimeConfig.contextId || !navigator.locks) return this.runAnalysisJob(jobId, steps, plan);
+    return navigator.locks.request(jobLock(jobId), () => this.runAnalysisJob(jobId, steps, plan));
+  }
 
+  private async runAnalysisJob(jobId: string, steps: StepId[], { passes, range }: AnalysisPlan): Promise<AnalysisJob> {
+    const savedContext = this.runtimeConfig.contextId;
+    const contextId = savedContext ?? 'anonymous';
     try {
-      for (let i = 0; i < stages.length; i++) {
+      if (savedContext && !await recordAnalysisJob(savedContext, jobId, 'analyzing', undefined, this.runtimeConfig.analysisDepth)) {
+        throw new Error('The saved project no longer exists.');
+      }
+      if (!this.hasNativeSession()) throw new Error('Analysis jobs require a persistent Rizin session.');
+      this.record.removed = stillRemoved(this.annotationCommand, this.record.removed);
+      const start = countAnalysis(this.annotationCommand);
+      const finished: Step[] = [];
+      let noted = 0;
+      let before = this.persistNativeProject();
+      let undone = '';
+      let failure: unknown;
+      for (const [i, id] of steps.entries()) {
         if (this.analysisCancelRequested) break;
-        const cmd = stages[i];
         this.emitJob({
           id: jobId,
           contextId,
-          phase: cmd,
-          progress: Math.round(((i + 0.2) / stages.length) * 100),
-          message: `Running ${cmd}. This worker stays busy until it finishes.`,
+          phase: id,
+          progress: Math.round(((i + 0.2) / steps.length) * 100),
+          message: `Running ${id}.` + (finished.length ? ` So far ${countText(finished[finished.length - 1].result)}.` : ''),
           status: 'analyzing',
         });
-        this.runNativeCommand(cmd, {
-          context: 'analysis',
-          commandLabel: cmd,
-          suppressNotice: true,
-        });
+        if (savedContext) await recordAnalysisStage(savedContext, jobId, id);
+        try {
+          const step = takeStep(this.annotationCommand, id, this.record.removed, range);
+          if (!range) this.record.runs[id] = step.result;
+          finished.push(step);
+        } catch (error) {
+          // half a stage cannot be continued. keep the ones that finished.
+          if (this.interrupted) undone = id;
+          else failure = error;
+          this.rollBack(before);
+          break;
+        }
+        this.achievedDepth = Math.max(this.achievedDepth, stages.findIndex(stage => stage === id) + 1);
+        this.neverAnalyzed = false;
+        if (i + 1 < steps.length) {
+          before = this.persistNativeProject();
+          // the next stage may never end, so keep one that took a while.
+          if (savedContext && finished[i].result.milliseconds >= this.slowStageMs) {
+            this.note(analysisChange(finished.slice(noted), range));
+            noted = finished.length;
+            await this.persistCurrentAnalysis('analysis', {
+              job: { id: jobId, continues: true }, moment: { ...this.moment(), project: before },
+            }).catch(() => false);
+          }
+        }
         await this.yield();
       }
+      this.finishing = true;
+      if (failure && !finished.length) throw failure;
 
-      const refreshResult = await this.refreshAnalysisData({
-        markAnalysisComplete: !this.analysisCancelRequested,
-        refreshFunctions: true,
-        refreshStrings: true,
-        refreshImports: true,
-        refreshExports: true,
-        refreshSections: true,
-        refreshInfo: true,
-      });
-      if (!refreshResult.truncated && !this.analysisCancelRequested) {
-        await this.persistCurrentAnalysis('analysis');
-      }
+      const complete = finished.length === steps.length;
+      const cancelled = undone ? `Analysis was stopped. The unfinished ${undone} was undone.` : 'Analysis cancelled between stages';
+      await this.refreshAnalysisData(this.refreshPlan('file'));
+      const list = this.analysisData?.reports?.functions;
       const done: AnalysisJob = {
         id: jobId,
         contextId,
-        phase: this.analysisCancelRequested ? 'cancelled' : 'idle',
+        phase: complete ? 'idle' : 'cancelled',
         progress: 100,
-        message: this.analysisCancelRequested ? 'Analysis cancelled between stages' : 'Analysis complete',
+        message: !complete ? cancelled : [
+          passes || range ? `Finished ${steps.join(', ')}.` : 'Analysis complete.',
+          list?.status !== 'ready' && (list?.message ?? 'The function list is unavailable.'),
+          finished.length && stepsText(finished, start),
+        ].filter(Boolean).join(' '),
         status: 'idle',
       };
-      this.emitJob(done);
-      if (this.runtimeConfig.contextId) {
-        void updateContext(this.runtimeConfig.contextId, { job: 'idle' }).catch(() => undefined);
+      // save first. the work is done even when its function list is too large to show.
+      if (complete || finished.length) {
+        if (noted < finished.length) this.note(analysisChange(finished.slice(noted), range));
+        const saved = await this.persistCurrentAnalysis('analysis',
+          savedContext && !failure ? { job: { id: jobId, continues: false } } : {}).catch(error => {
+          if (!savedContext) throw error;
+          return false;
+        });
+        if (savedContext && !saved) {
+          this.persistDirty = true;
+          if (!failure) this.unsavedJob = done;
+          this.reportSave(this.saveIssue);
+          throw new Error('Saving the analysis failed. ' + this.saveIssue?.message);
+        }
+      } else if (savedContext && !await recordAnalysisJob(savedContext, jobId, 'idle', cancelled)) {
+        throw new ProjectConflict();
       }
+      if (failure) {
+        const reason = failure instanceof Error ? failure.message : String(failure);
+        throw new Error(`${steps[finished.length]} failed: ${reason}. The results of ${steps[finished.length - 1]} were kept.`);
+      }
+      this.emitJob(done);
       this.emitAnalysisChanged();
       return done;
     } catch (error) {
@@ -2521,19 +3312,20 @@ export class RizinSession {
         status: 'failed',
       };
       this.emitJob(failed);
-      if (this.runtimeConfig.contextId) {
-        void updateContext(this.runtimeConfig.contextId, { job: 'failed' }).catch(() => undefined);
-      }
+      if (savedContext && !this.unsavedJob) await recordAnalysisJob(savedContext, jobId, 'failed', failed.message).catch(() => undefined);
       return failed;
+    } finally {
+      this.finishing = false;
     }
   }
 
-  cancelAnalysisJob(): AnalysisJob | null {
+  cancelAnalysisJob(jobId: string): AnalysisJob | null {
+    if (this.analysisCancelRequested || this.currentJob?.status !== 'analyzing' || this.currentJob.id !== jobId) return this.currentJob;
     this.analysisCancelRequested = true;
     if (this.currentJob) {
       this.currentJob = {
         ...this.currentJob,
-        message: 'Cancel requested. Takes effect after the current analysis command.',
+        message: 'Cancelling the analysis…',
       };
       this.emit({ event: 'job', job: this.currentJob });
     }
@@ -2542,15 +3334,14 @@ export class RizinSession {
 
   listFunctions(query: { offset?: number; limit?: number; query?: string } = {}): Paginated<FunctionSummary> {
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
-    const mapped = functions.map((fn) => mapFunctionSummary(fn));
-    const filtered = filterByQuery(mapped, query.query, (item) => `${item.name} ${item.addr.toString(16)}`);
-    return paginate(filtered, query.offset, query.limit);
+    const mapped = functions.filter(fn => addressValue(fn.offset) != null).map(fn => mapFunctionSummary(fn));
+    return paginate(selectFunctions(mapped, query.query), query.offset, query.limit);
   }
 
-  listStrings(query: { offset?: number; limit?: number; contains?: string } = {}): Paginated<{ addr: number; string: string; length?: number }> {
-    const raw = (this.analysisData?.strings ?? []) as Array<{ vaddr?: number; paddr?: number; string?: string; length?: number; offset?: number }>;
+  listStrings(query: { offset?: number; limit?: number; contains?: string } = {}): Paginated<{ addr: Address | null; string: string; length?: number }> {
+    const raw = (this.analysisData?.strings ?? []) as Array<{ vaddr?: Address; paddr?: number; string?: string; length?: number; offset?: Address }>;
     const mapped = raw.map((entry) => ({
-      addr: parseNum(entry.vaddr) ?? parseNum(entry.offset) ?? parseNum(entry.paddr) ?? 0,
+      addr: addressValue(entry.vaddr ?? entry.offset),
       string: entry.string ?? '',
       length: entry.length,
     }));
@@ -2558,61 +3349,97 @@ export class RizinSession {
     return paginate(filtered, query.offset, query.limit);
   }
 
-  async functionBriefing(address: number): Promise<FunctionBriefing> {
-    const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
-    const fn = findFunctionAt(address, functions) ?? { offset: address, name: `fcn.${address.toString(16)}`, size: 0 };
-    const xrefs = this.getXrefs(address);
-    const strings = stringsInFunctionBounds(
-      fn,
-      (this.analysisData?.strings ?? []) as Array<{ vaddr?: number; string?: string; offset?: number }>
-    );
-    const decompile = this.getDecompilation(address);
-    let prototype: string | undefined;
-    let vars: unknown;
-    const afi = this.parseJSON(
-      this.runSessionCommand(`afij @ 0x${address.toString(16)}`, {
-        context: 'metadata',
-        commandLabel: 'Function info',
-        suppressNotice: true,
-      }).output
-    );
-    if (Array.isArray(afi) && afi[0] && typeof afi[0] === 'object') {
-      const rec = afi[0] as Record<string, unknown>;
-      if (typeof rec.signature === 'string') prototype = rec.signature;
-      vars = rec.vars;
-    } else if (afi && typeof afi === 'object') {
-      const rec = afi as Record<string, unknown>;
-      if (typeof rec.signature === 'string') prototype = rec.signature;
-      vars = rec.vars;
-    }
+  functionBriefing(address: Address): FunctionBriefing {
+    const found = describeFunction(this.annotationCommand, address);
+    if (!found) throw new Error('No function at ' + requireAddress(address) + '.');
+    const start = addressValue(found.address)!;
+    const xrefs = this.getXrefs(start);
+    const strings = referencedStrings(this.annotationCommand, found.record, Boolean(this.file?.target));
+    const decompile = this.getDecompilation(start);
     return assembleFunctionBriefing({
-      fn,
+      fn: found.record,
       xrefs: {
         to: xrefs.to.map((e) => ({ addr: e.from ?? e.addr, type: e.type, name: e.name })),
         from: xrefs.from.map((e) => ({ addr: e.to ?? e.addr, type: e.type, name: e.name })),
       },
-      strings,
-      prototype,
-      vars,
+      strings: strings.map(({ vaddr, string }) => ({ addr: vaddr, string })),
+      prototype: found.signature,
+      vars: found.variables,
       decompile: { code: decompile.code, engine: decompile.engine },
     });
   }
 
-  async checkpoint(): Promise<boolean> {
+  // Save the live core, not the head published by a different window. Only
+  // move future writes to the new context after its first revision commits.
+  async forkLive(name: string) {
+    const contextId = this.runtimeConfig.contextId;
+    const file = this.file;
+    if (!contextId || !file || !this._isOpen) throw new Error('Open a saved project before making a copy.');
+    if (!name.trim()) throw new Error('Enter a project name.');
+    this.cancelScheduledPersist();
+    await this.saving.catch(() => false);
     try {
-      await this.persistCurrentAnalysis('manual');
-      return true;
+      const rzdb = this.persistNativeProject();
+      if (!rzdb?.length) throw new Error('Rizin could not create the project copy.');
+      const copy = await createContext({
+        name: name.trim(), data: { hash: this._fileHash, size: this.original!.size }, original: this.original!, target: file.target, rzdb,
+        source: contextId, seek: this.getCurrentAddress(),
+        analysisDepth: this.runtimeConfig.analysisDepth,
+        achievedDepth: this.achievedDepth, analysisKey: await this.analysisKey(),
+        image: this.imageChanged ? this.fileImage! : undefined, loadBase: this.loadBase,
+        editHistory: this.edits.snapshot(), runtimeKey: this.module.runtimeKey,
+        derivedFrom: this.head ? { kind: 'fork', contextId, revisionId: this.head } : undefined,
+        changes: [...this.changes, ...this.byteChanges(this.fileImage!)],
+      });
+      this.runtimeConfig.contextId = copy.id;
+      this.head = copy.currentRevisionId;
+      this.saved = { project: await projectKey(rzdb), image: this.fileImage, depth: this.achievedDepth };
+      this.snapshotKey = this.saved.project;
+      this.changes = [];
+      this.file = { ...file, name: copy.name };
+      if (this.currentJob) this.currentJob = { ...this.currentJob, contextId: copy.id };
+      this.persistDirty = false;
+      this.dirty = false;
+      this.reportSave(null);
+      if (this.unsavedJob) this.emitJob({ ...this.unsavedJob, contextId: copy.id });
+      this.unsavedJob = null;
+      return copy;
+    } catch (error) {
+      this.failedSave(error);
+      throw error;
+    }
+  }
+
+  async flush(): Promise<boolean> {
+    this.cancelScheduledPersist();
+    await this.saving.catch(() => false);
+    if (!this.persistDirty) return true;
+    const saved = await this.persistCurrentAnalysis('park');
+    if (saved) this.persistDirty = false;
+    return saved;
+  }
+
+  async checkpoint(): Promise<boolean> {
+    this.cancelScheduledPersist();
+    try {
+      const saved = await this.persistCurrentAnalysis('manual');
+      if (saved) {
+        this.dirty = false;
+        this.persistDirty = false;
+      }
+      return saved;
     } catch {
+      // saveRevision already sent the structured failure to the workspace.
       return false;
     }
   }
 
   async close(): Promise<void> {
     this.cancelScheduledPersist();
-    if (this._isOpen) {
-      this.persistDirty = false;
+    await this.saving.catch(() => false);
+    if (this.file) {
       try {
-        await this.persistCurrentAnalysis('park');
+        if (this._isOpen) await this.flush();
       } catch {
         // A failed final persist must not block teardown.
       }
@@ -2626,16 +3453,16 @@ export class RizinSession {
       }
 
       this._isOpen = false;
+      this.persistDirty = false;
       this.writeMode = false;
       this.dirty = false;
-      this.fileImage = null;
+      this.original = this.fileImage = this.engineFile = null;
       this.stdoutBuffer = [];
       this.stderrBuffer = [];
       this.lastCommandStderr = '';
-      this.commandQueue = [];
+      for (const item of this.commandQueue.splice(0)) item.reject(new Error('Session closed'));
       this.processing = false;
       this.activeOutputCapture = null;
-      this.pendingFunctionDetailLoads.clear();
 
       if (this.filePath && this.module?.FS) {
         try {
@@ -2664,7 +3491,6 @@ export class RizinSession {
       this.currentAddress = '0x00000000';
       this.nativeSessionId = null;
       this.commandCatalogCache = null;
-      this.decompilerCmd = null;
     }
   }
 }

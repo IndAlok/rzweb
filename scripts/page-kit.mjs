@@ -1,0 +1,424 @@
+// drives the production ui like a user: files, tabs, views, terminal and projects.
+// a suite imports it from /suite/page-kit.mjs, adds checks and ends with run('its name').
+import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, stroke } from './frame-kit.mjs';
+export { blocked, choice, menuItem, offers, places, rowChoice, stroke, views } from './frame-kit.mjs';
+export { runCommand, view };
+
+export const log = message => fetch('/log?' + encodeURIComponent(message));
+export const find = selector => document.querySelector(selector);
+export const all = selector => [...document.querySelectorAll(selector)];
+export const button = (name, root = document) => [...root.querySelectorAll('button')]
+  .find(node => (node.textContent.trim() || node.getAttribute('aria-label')) === name && node.getClientRects().length && !node.disabled);
+export const says = words => {
+  // firefox leaves out new text of a dialog that has no layout yet.
+  document.body.getBoundingClientRect();
+  return document.body.innerText.includes(words);
+};
+export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// the next frame, laid out, and the moment it is on the screen.
+export const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve(document.body.getBoundingClientRect())));
+export const painted = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+export const problems = [];
+export const workers = [];
+export const engines = new Map();
+export const asked = [];
+export const spoken = [];
+const checks = [];
+export const check = (name, run) => checks.push({ name, run });
+// the answer to questions, a look at each worker message, and the default file.
+export const page = { answer: false, alter: null, tiny: null };
+
+export function expect(ok, message) {
+  if (!ok) throw Error(message);
+}
+
+export async function until(probe, step, limit = 60000) {
+  const end = performance.now() + limit;
+  for (;;) {
+    const value = await probe();
+    if (value) return value;
+    if (performance.now() > end) throw Error('no ' + step);
+    await pause(25);
+  }
+}
+
+window.addEventListener('unhandledrejection', event => problems.push('unhandled ' + event.reason));
+// a resize observer that ran out of time reports no error object.
+window.addEventListener('error', event => event.error && problems.push('uncaught ' + event.error));
+window.confirm = message => {
+  asked.push(message);
+  return page.answer;
+};
+window.prompt = () => null;
+answerQuestions();
+
+// what a screen reader is told: each change of the text in a live region.
+const heard = new WeakMap();
+new MutationObserver(() => {
+  for (const region of all('[role=status], [role=alert], [aria-live]')) {
+    const words = region.textContent.trim();
+    const before = heard.get(region) ?? '';
+    if (words !== before) spoken.push({ words, before });
+    heard.set(region, words);
+  }
+}).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+export const announced = phrase => spoken.filter(({ words, before }) => words.includes(phrase) && !before.includes(phrase)).length;
+
+// a serial engine with a slow reply also holds back everything after that reply.
+window.Worker = class extends Worker {
+  constructor(url, options) {
+    super(url, options);
+    // the engine that only looks at a file belongs to no tab.
+    if (!String(url).includes('rizin.worker-') || options?.name === 'preview') return;
+    this.sent = new Map();
+    this.done = [];
+    this.commands = [];
+    workers.push(this);
+    this.addEventListener('message', event => {
+      const { data } = event;
+      if (!event.released) {
+        page.alter?.(data, this);
+        if (this.holdFrom === '*' || (this.holdFrom && this.holdFrom === (this.sent.get(data.id) ?? data.event))) {
+          this.held = [];
+          this.holdFrom = null;
+        }
+        if (this.held) {
+          this.held.push(data);
+          event.stopImmediatePropagation();
+          return;
+        }
+      }
+      if (data.id == null || data.id >= 1e9) return;
+      if (!this.sent.has(data.id)) problems.push('unexpected reply ' + data.id);
+      this.done.push(this.sent.get(data.id));
+      this.sent.delete(data.id);
+    });
+  }
+  postMessage(message, ...rest) {
+    if (this.sent && message.method) this.sent.set(message.id, message.method);
+    if (this.sent && message.command) this.commands.push(message.command);
+    return super.postMessage(message, ...rest);
+  }
+  terminate() {
+    this.ended = performance.now();
+    super.terminate();
+  }
+  hold(from = '*') {
+    this.holdFrom = from;
+  }
+  // each message is a task of its own, and later ones wait behind it.
+  release() {
+    this.holdFrom = null;
+    const next = () => {
+      if (!this.held?.length) {
+        this.held = null;
+        return;
+      }
+      this.dispatchEvent(Object.assign(new MessageEvent('message', { data: this.held.shift() }), { released: true }));
+      setTimeout(next);
+    };
+    next();
+  }
+  count(method) {
+    return this.done.filter(name => name === method).length;
+  }
+};
+
+export const request = operation => new Promise((resolve, reject) => {
+  operation.onsuccess = () => resolve(operation.result);
+  operation.onerror = () => reject(operation.error);
+});
+export async function store(name, mode, use, database = 'rzweb-contexts') {
+  const db = await request(indexedDB.open(database));
+  try {
+    return await use(db.transaction(name, mode).objectStore(name));
+  } finally {
+    db.close();
+  }
+}
+export const project = async name => (await store('contexts', 'readonly', rows => request(rows.getAll())))
+  .find(row => row.name === name);
+
+export function type(control, value) {
+  const { prototype } = control instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  Object.getOwnPropertyDescriptor(prototype, 'value').set.call(control, value);
+  control.dispatchEvent(new Event('input', { bubbles: true }));
+}
+export function choose(control, value) {
+  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(control, value);
+  control.dispatchEvent(new Event('change', { bubbles: true }));
+}
+export function give(input, data, name) {
+  const files = new DataTransfer();
+  files.items.add(new File([data], name));
+  input.files = files.files;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+export const fixture = async name => {
+  const response = await fetch('/workbench/' + name);
+  expect(response.ok, 'fixture ' + name);
+  return response.blob();
+};
+
+// a program of these instructions at 0x401000.
+export function program(code) {
+  const file = new Uint8Array(0x1000 + code.length);
+  const view = new DataView(file.buffer);
+  const base = 0x400000n;
+  file.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
+  view.setUint16(16, 2, true);
+  view.setUint16(18, 62, true);
+  view.setUint32(20, 1, true);
+  view.setBigUint64(24, base + 0x1000n, true);
+  view.setBigUint64(32, 64n, true);
+  view.setUint16(52, 64, true);
+  view.setUint16(54, 56, true);
+  view.setUint16(56, 1, true);
+  view.setUint16(58, 64, true);
+  view.setUint32(64, 1, true);
+  view.setUint32(68, 5, true);
+  view.setBigUint64(80, base, true);
+  view.setBigUint64(88, base, true);
+  view.setBigUint64(96, BigInt(file.length), true);
+  view.setBigUint64(104, BigInt(file.length), true);
+  view.setBigUint64(112, 0x1000n, true);
+  file.set(code, 0x1000);
+  return new Blob([file]);
+}
+// one function made of blocks of eight instructions.
+export function longFunction(blocks) {
+  const block = [];
+  for (let i = 0; i < 6; i++) block.push(0x83, 0xc0, i + 1);
+  block.push(0x85, 0xc0, 0x74, 0x03);
+  const code = new Uint8Array(blocks * block.length + 4);
+  for (let i = 0; i < blocks; i++) code.set(block, i * block.length);
+  code.set([0x83, 0xc0, 0x01, 0xc3], blocks * block.length);
+  return program(code);
+}
+// functions that call the next one.
+export function callChain(count) {
+  const code = new Uint8Array(count * 16).fill(0xcc);
+  for (let i = 0; i < count; i++) code.set(i < count - 1 ? [0xe8, 11, 0, 0, 0, 0xc3] : [0xc3], i * 16);
+  return program(code);
+}
+export const tab = name => find('button[aria-pressed][title="' + name + '"]');
+export const active = name => tab(name)?.getAttribute('aria-pressed') === 'true';
+// nothing while the file of the tab is still opening.
+export const address = () => field()?.disabled ? undefined : field()?.placeholder;
+export const ready = name => active(name) && address();
+// the cells of the rows that a table has on the screen, and of a few around them.
+export const records = title => all(`[aria-label="${title} records"] tbody tr`).map(row => [...row.querySelectorAll('[data-column]')].map(cell => cell.textContent.trim()));
+export const upload = () => find('[aria-label="File upload"]');
+export const saved = name => find('[aria-label="Organize ' + name + '"]')?.parentElement.querySelector('button');
+export const question = () => find('[role=alertdialog]:not([data-question])');
+
+export async function entered(name) {
+  await until(() => ready(name), 'workspace for ' + name, 60000);
+  engines.set(name, workers.at(-1));
+  return engines.get(name);
+}
+// the name at the end gives each project its own bytes.
+export async function launch(name, data = page.tiny) {
+  give(await until(upload, 'home page'), new Blob([data, name]), name);
+  await until(() => says('Header preview') && !says('Reading…'), 'header preview');
+  (await until(() => button('Analyze'), 'analyze button')).click();
+  return entered(name);
+}
+// the '+' asks how to open the file. this takes it as it is.
+export async function add(name, data = page.tiny) {
+  give(find('[aria-label="Add binary"]'), new Blob([data, name]), name);
+  const options = await until(() => find('[role=dialog]'), 'opening options');
+  (await until(() => button('Analyze', options), 'analyze button of ' + name)).click();
+  // a file that was saved before is offered first.
+  const again = await until(() => !options.isConnected || button('New context', options), 'a tab for ' + name);
+  if (again !== true) again.click();
+}
+export async function resume(name) {
+  type(await until(() => find('[aria-label="Search projects"]'), 'library'), name);
+  (await until(() => saved(name), name + ' in the library')).click();
+  return entered(name);
+}
+export async function show(name) {
+  tab(name).click();
+  await until(() => ready(name), name);
+  return engines.get(name);
+}
+export async function home() {
+  if (upload()) return;
+  page.answer = true;
+  find('[title="Back to Home"]').click();
+  await until(() => {
+    if (question()?.textContent.includes('has unsaved text')) button('Close without saving', question())?.click();
+    return upload();
+  }, 'home page');
+  page.answer = false;
+}
+export async function settled(engine) {
+  let quiet = 0;
+  await until(() => (quiet = engine.sent.size ? 0 : quiet + 1) > 3, 'quiet engine');
+}
+export async function analyzed(engine) {
+  await until(() => engine.count('startAnalysis'), 'finished analysis', 60000);
+  await settled(engine);
+  return engine;
+}
+// a project with finished analysis, alone in the workspace.
+export async function workspace(name, data) {
+  if (all('button[aria-pressed][title]').length === 1 && ready(name)) return engines.get(name);
+  await home();
+  await until(() => !says('CONTEXTS:') || saved(name) || find('[aria-label="Search projects"]'), 'library');
+  if (await project(name)) {
+    const engine = await resume(name);
+    await settled(engine);
+    return engine;
+  }
+  return analyzed(await launch(name, data));
+}
+
+export async function dialogTab(name) {
+  const control = await until(() => all('[role=dialog] [role=tab]').find(node => node.textContent.trim() === name), name + ' in the dialog');
+  control.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  control.click();
+}
+export const listingName = () => all('[role=tablist][aria-label=Views] [role=tab]').some(node => node.textContent.trim() === 'Decompiler') ? 'Decompiler' : 'Pseudo-disassembly';
+export const functions = () => all('[data-function-name]');
+export const named = name => functions().find(row => row.dataset.functionName.split('.').pop() === name);
+export const open = name => named(name).querySelector('[aria-label^="Open function "]').click();
+export const line = at => find('[data-offset="' + BigInt(at) + '"]');
+export const listing = () => all('[data-offset]').map(row => row.textContent).join('\n');
+export const heading = () => all('span').find(node => / instructions$/.test(node.textContent))?.textContent ?? '';
+export const graph = () => find('[aria-label="Graph connections"]')?.textContent ?? '';
+export const byteAtCursor = () => find('span.tabular-nums.bg-primary')?.textContent;
+
+export async function select(name) {
+  await until(() => named(name), name + ' in the function list');
+  const at = named(name).dataset.functionAddress;
+  open(name);
+  await view('Disasm');
+  await until(() => line(at) && address() === at, 'listing of ' + name);
+  return at;
+}
+export const go = at => goTo(at);
+const panes = {
+  none: 'Single pane', disasm: 'Disasm', decompiler: listingName, hex: 'Hex', graph: 'Graph', terminal: 'Terminal', comparison: 'Comparison',
+};
+export async function pane(kind) {
+  const name = panes[kind];
+  await choice(() => find('[aria-label="Second pane"]:enabled'), typeof name === 'string' ? name : name());
+  if (kind !== 'terminal') return;
+  await until(() => find('.xterm-helper-textarea'), 'terminal pane');
+  await pause(500);
+}
+export function insert(text) {
+  const input = find('.xterm-helper-textarea');
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', text);
+  // the last two are for firefox.
+  input.dispatchEvent(new ClipboardEvent('paste', {
+    clipboardData, bubbles: true, cancelable: true, dataType: 'text/plain', data: text,
+  }));
+  return input;
+}
+export const submit = text => insert(text)
+  .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+export async function command(engine, text) {
+  const before = engine.count('executeCommand');
+  submit(text);
+  await until(() => engine.count('executeCommand') > before, 'answer to ' + text);
+}
+export async function rename(from, to) {
+  await until(() => named(from), from + ' in the function list');
+  await choice(() => named(from).querySelector('[title=More]'), 'Rename');
+  type(await until(() => find('[aria-label="New function name"]'), 'rename box'), to);
+  find('[aria-label="New function name"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+}
+export async function comment(at, text) {
+  // rows have no button while an earlier comment is being saved.
+  (await until(() => line(at)?.querySelector('[title="Comment"]'), 'comment button')).click();
+  type(await until(() => find('[aria-label="Instruction comment"]'), 'comment box'), text);
+}
+export async function unlock() {
+  if (find('[title="Lock editing"]')) return;
+  (await until(() => find('[title="Unlock editing"]:not(:disabled)'), 'edit lock')).click();
+  await until(() => find('[title="Lock editing"]'), 'unlocked editing');
+}
+export async function history() {
+  await runCommand('Context history');
+  await until(() => find('[role=dialog] article'), 'revisions');
+}
+// the home page has a button for them, the workspace a menu.
+export async function openSettings(section) {
+  if (upload()) find('[title="Settings"]').click();
+  else await runCommand('Settings');
+  await until(() => find('[role=dialog] [role=tablist]'), 'settings');
+  if (section) await dialogTab(section);
+}
+export const shortcut = (key, code) =>
+  document.dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true }));
+// the address field finds everything else as well.
+export const searching = () => field()?.getAttribute('aria-expanded') === 'true';
+export async function openPalette() {
+  if (!searching()) shortcut('k', 'KeyK');
+  return until(() => searching() && field(), 'palette');
+}
+export const offer = name => offers().find(row => row.dataset.value === name || row.textContent.startsWith(name));
+export async function dismiss() {
+  if (find('[data-menu]')) closeMenus();
+  if (searching()) stroke(field(), 'Escape');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await until(() => !searching() && !find('[role=dialog], [role=alertdialog]'), 'closed dialog');
+}
+// the lines of the project state in the status line.
+export const projectState = () => find('[title^="Project state"]').title.split('\n').slice(1);
+// what stays on the screen until someone closes it.
+export const notices = () => all('[data-notice]');
+export async function closeNotices() {
+  for (const node of notices()) node.querySelector('[aria-label="Close message"]').click();
+  await until(() => !notices().length, 'closed messages');
+}
+
+// put the page back in order after a check failed halfway.
+async function recover() {
+  page.alter = null;
+  page.answer = true;
+  for (const worker of workers) if (!worker.ended) worker.release();
+  await pause(200);
+  button('Keep open')?.click();
+  button('Keep waiting')?.click();
+  await dismiss().catch(() => undefined);
+  await home().catch(() => undefined);
+  page.answer = false;
+}
+
+export async function prepare() {
+  await until(upload, 'home page');
+  await navigator.serviceWorker.ready;
+  await until(() => navigator.serviceWorker.controller, 'offline cache');
+  page.tiny = await (await fetch('/tiny')).blob();
+  await log('cached page fixtures');
+}
+
+export async function run(title) {
+  try {
+    await prepare();
+    const failed = [];
+    for (const { name, run } of checks) {
+      if (globalThis.only && !globalThis.only.some(part => name.includes(part))) continue;
+      const start = performance.now();
+      const seconds = () => ((performance.now() - start) / 1000).toFixed(1) + ' s';
+      try {
+        await run();
+        expect(!problems.length, problems.join(', '));
+        await log('ok ' + name + ' (' + seconds() + ')');
+      } catch (error) {
+        failed.push(name);
+        await log('not ok ' + name + ' (' + seconds() + '): ' + error.message + (problems.length ? ' [' + problems + ']' : ''));
+        await recover();
+      }
+      problems.length = 0;
+    }
+    await log(failed.length ? 'FAIL ' + failed.join('; ') : 'PASS ' + title);
+  } catch (error) {
+    await log('FAIL ' + error);
+  }
+}

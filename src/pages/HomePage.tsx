@@ -1,49 +1,62 @@
-import { useState, useCallback, useEffect, useRef, type ChangeEvent } from 'react';
+import { OpenDialog } from '@/components/file/OpenDialog';
+import { OpenOptions } from '@/components/file/OpenOptions';
+import { useProjectFiles } from '@/components/file/ProjectFiles';
+import { ProjectStorage } from '@/components/file/ProjectStorage';
+import { downloadBytes } from '@/lib/utils/download';
+import { exportLibrary, filterProjects, originalOf, originText, parseTags, placeText, reasonOf, skippedText } from '@/lib/rizin/library';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
-import { useFileStore, useSettingsStore } from '@/stores';
+import { askText, confirmed } from '@/lib/ask';
+import { toast } from '@/lib/toast';
+import { useFileStore, useTabStore, useUIStore } from '@/stores';
+import { savedFile, type LoadedFile } from '@/stores/fileStore';
+import { forgetProjectSession } from '@/stores/sessionStore';
 import { Button } from '@/components/ui';
+import { SettingsDialog } from '@/components/ui/SettingsDialog';
 import { FileDropZone } from '@/components/file';
-import { formatSize } from '@/lib/utils/format';
+import { formatSize, plainText } from '@/lib/utils/format';
 import { getRizinVersion } from '@/lib/utils/version';
-import {
-  computeFileHash,
-  createContext,
-  decodeProjectBundle,
-  deleteContext,
-  getArtifact,
-  getCurrentRzdb,
-  listContexts,
-  listContextsForHash,
-  type RzwebContext,
-} from '@/lib/rizin';
-import { Github, Moon, Sun, Terminal, Cpu, Lock, Code2, FolderOpen, Trash2 } from 'lucide-react';
+import { deleteContext, forkContext, updateContext, listContexts, type RzwebContext } from '@/lib/rizin';
+import { hasArtifact } from '@/lib/rizin/contextStore';
+import { Github, Moon, Sun, Terminal, Cpu, Lock, Code2, FolderOpen, Settings, Trash2 } from 'lucide-react';
 import { useTheme } from '@/providers';
-
-interface PendingLaunch {
-  name: string;
-  data: Uint8Array;
-  size: number;
-  hash: string;
-  existing: RzwebContext[];
-}
 
 export default function HomePage() {
   const navigate = useNavigate();
-  const { setCurrentFile, recentFiles } = useFileStore();
-  const { cacheVersions, setCacheVersions, analysisDepth } = useSettingsStore();
+  const { setCurrentFile, recentFiles, removeRecentFile, clearRecentFiles } = useFileStore();
   const { setTheme, resolvedTheme } = useTheme();
+  const setSettingsDialogOpen = useUIStore(state => state.setSettingsDialogOpen);
 
+  const [temporary, setTemporary] = useState(false);
   const [file, setFile] = useState<File | null>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [again, setAgain] = useState<{ file: File; source: RzwebContext } | null>(null);
   const [openingContextId, setOpeningContextId] = useState<string | null>(null);
   const [rizinVersion, setRizinVersion] = useState('...');
+  const [filter, setFilter] = useState('');
+  const [archived, setArchived] = useState(false);
+  const [page, setPage] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [contexts, setContexts] = useState<RzwebContext[]>([]);
-  const [pendingLaunch, setPendingLaunch] = useState<PendingLaunch | null>(null);
-  const projectInputRef = useRef<HTMLInputElement>(null);
+  const [libraryProblem, setLibraryProblem] = useState('');
+  const libraryRequests = useRef(0);
+  const [storage, setStorage] = useState<StorageEstimate | null>(null);
 
   const refreshLibrary = useCallback(() => {
-    void listContexts().then(setContexts);
+    // a browser can keep a storage request waiting without an answer.
+    const slow = setTimeout(() => {
+      setLibraryProblem('Saved projects are not loaded yet. The browser is waiting for their storage. Close other RzWeb windows if this goes on.');
+    }, 4000);
+    libraryRequests.current++;
+    void listContexts().then(rows => {
+      setContexts(rows);
+      setLibraryProblem('');
+    }, error => {
+      setLibraryProblem('Saved projects could not be loaded. ' + reasonOf(error));
+    }).finally(() => {
+      clearTimeout(slow);
+      libraryRequests.current--;
+    });
+    void navigator.storage?.estimate?.().then(setStorage).catch(() => setStorage(null));
   }, []);
 
   useEffect(() => {
@@ -51,157 +64,56 @@ export default function HomePage() {
     refreshLibrary();
   }, [refreshLibrary]);
 
-  const handleFileSelect = useCallback((nextFile: File) => {
-    setFile(nextFile);
-    setPendingLaunch(null);
-  }, []);
+  // the window that holds the storage can be closed at any time.
+  useEffect(() => {
+    if (!libraryProblem) return;
+    const timer = setInterval(() => {
+      if (!libraryRequests.current) refreshLibrary();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [libraryProblem, refreshLibrary]);
 
-  const launchContext = useCallback((params: {
-    id: string;
-    name: string;
-    data: Uint8Array;
-    size: number;
-    projectData?: Uint8Array;
-    artifactHash?: string;
-  }) => {
-    setCurrentFile({
-      id: params.id,
-      name: params.name,
-      data: params.data,
-      size: params.size,
-      loadedAt: Date.now(),
-      projectData: params.projectData,
-      artifactHash: params.artifactHash,
-    });
-    navigate(`/analyze?cache=${cacheVersions}`);
-  }, [navigate, setCurrentFile, cacheVersions]);
+  const launch = useCallback((next: LoadedFile) => {
+    setCurrentFile(next);
+    navigate('/analyze');
+  }, [navigate, setCurrentFile]);
+  const projects = useProjectFiles({ onOpen: launch, onAdded: refreshLibrary });
 
-  const resumeContext = useCallback(async (ctx: RzwebContext, data?: Uint8Array) => {
+  const resumeContext = useCallback(async (ctx: RzwebContext) => {
     setOpeningContextId(ctx.id);
     try {
-      const artifact = data ? { data, fileSize: data.byteLength } : await getArtifact(ctx.artifactHash);
-      if (!artifact) {
-        toast.error('The binary for this context is no longer stored.');
-        refreshLibrary();
-        return;
-      }
-      const rzdb = await getCurrentRzdb(ctx.id);
-      launchContext({
-        id: ctx.id,
-        name: ctx.name,
-        data: artifact.data,
-        size: artifact.fileSize,
-        projectData: rzdb,
-        artifactHash: ctx.artifactHash,
-      });
-    } catch {
-      toast.error('Unable to reopen that context.');
+      if (!await hasArtifact(ctx.artifactHash)) throw new Error('The original file of this project is no longer stored.');
+      launch(savedFile(ctx));
+    } catch (error) {
+      toast.error('Unable to reopen that context. ' + reasonOf(error));
+      refreshLibrary();
     } finally {
       setOpeningContextId(null);
     }
-  }, [launchContext, refreshLibrary]);
+  }, [launch, refreshLibrary]);
 
-  const handleOpenProjectClick = useCallback(() => {
-    projectInputRef.current?.click();
-  }, []);
-
-  const handleProjectFileSelected = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
-    const projectFile = event.target.files?.[0];
-    event.target.value = '';
-    if (!projectFile) return;
-
-    try {
-      const bytes = new Uint8Array(await projectFile.arrayBuffer());
-      const bundle = decodeProjectBundle(bytes);
-      if (!bundle) {
-        toast.error('A raw Rizin project needs its binary. Open the binary first, then load the project from the workspace.');
-        return;
-      }
-      const ctx = await createContext({
-        name: bundle.name,
-        data: bundle.binary,
-        analysisDepth,
-        rzdb: bundle.rzdb,
-      });
-      launchContext({
-        id: ctx.id,
-        name: ctx.name,
-        data: bundle.binary,
-        size: bundle.binary.byteLength,
-        projectData: bundle.rzdb,
-        artifactHash: ctx.artifactHash,
-      });
-    } catch {
-      toast.error('Unable to open the selected project file.');
-    }
-  }, [analysisDepth, launchContext]);
-
-  const handleOpenRizin = useCallback(async () => {
-    if (!file) return;
-
-    setIsProcessing(true);
-    try {
-      const data = new Uint8Array(await file.arrayBuffer());
-      const hash = await computeFileHash(data);
-      const existing = await listContextsForHash(hash);
-      if (existing.length > 0) {
-        setPendingLaunch({ name: file.name, data, size: file.size, hash, existing });
-        return;
-      }
-      const ctx = await createContext({ name: file.name, data, analysisDepth });
-      launchContext({
-        id: ctx.id,
-        name: ctx.name,
-        data,
-        size: file.size,
-        artifactHash: ctx.artifactHash,
-      });
-    } catch {
-      toast.error('Unable to open the selected binary.');
-    } finally {
-      setIsProcessing(false);
-    }
-  }, [analysisDepth, file, launchContext]);
-
-  const handleResumeLatest = useCallback(() => {
-    if (!pendingLaunch) return;
-    void resumeContext(pendingLaunch.existing[0], pendingLaunch.data);
-  }, [pendingLaunch, resumeContext]);
-
-  const handleCreateNewContext = useCallback(async () => {
-    if (!pendingLaunch) return;
-    setIsProcessing(true);
-    try {
-      const ctx = await createContext({
-        name: pendingLaunch.name,
-        data: pendingLaunch.data,
-        analysisDepth,
-      });
-      launchContext({
-        id: ctx.id,
-        name: ctx.name,
-        data: pendingLaunch.data,
-        size: pendingLaunch.size,
-        artifactHash: ctx.artifactHash,
-      });
-    } catch {
-      toast.error('Unable to create a new context.');
-    } finally {
-      setIsProcessing(false);
-    }
-  }, [analysisDepth, launchContext, pendingLaunch]);
-
-  const handleDeleteContext = useCallback(async (id: string) => {
-    if (!window.confirm('Delete this context and its snapshots? The binary stays if another context still uses it.')) {
-      return;
-    }
+  const handleDeleteContext = useCallback(async ({ id, name }: RzwebContext) => {
+    if (!await confirmed('Delete this context and its snapshots?', { accept: 'Delete', danger: true, text: 'The binary stays if another context still uses it.' })) return;
     try {
       await deleteContext(id);
+      forgetProjectSession(id);
+      useTabStore.getState().closeTab(id);
+      if (!contexts.some(ctx => ctx.id !== id && ctx.name === name)) removeRecentFile(name);
       refreshLibrary();
-    } catch {
-      toast.error('Unable to delete that context.');
+    } catch (error) {
+      toast.error('Unable to delete that context. ' + reasonOf(error));
     }
-  }, [refreshLibrary]);
+  }, [refreshLibrary, contexts, removeRecentFile]);
+
+  const filtered = filterProjects(contexts, filter, archived);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / 8));
+  const currentPage = Math.min(page, pageCount - 1);
+  const changeProject = async (id: string, patch: Parameters<typeof updateContext>[1]) => {
+    try {
+      await updateContext(id, patch);
+      refreshLibrary();
+    } catch (error) { toast.error(reasonOf(error)); }
+  };
 
   const formatHash = useCallback((hash: string) => `${hash.slice(0, 12)}...${hash.slice(-6)}`, []);
 
@@ -222,8 +134,11 @@ export default function HomePage() {
           >
             {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
+          <Button variant="ghost" size="icon" title="Settings" onClick={() => setSettingsDialogOpen(true)}>
+            <Settings className="h-4 w-4" />
+          </Button>
           <Button variant="ghost" size="icon" asChild>
-            <a href="https://github.com/IndAlok/rzweb" target="_blank" rel="noopener noreferrer">
+            <a href="https://github.com/IndAlok/rzweb" target="_blank" rel="noopener noreferrer" title="RzWeb on GitHub">
               <Github className="h-4 w-4" />
             </a>
           </Button>
@@ -255,61 +170,27 @@ export default function HomePage() {
 
           <div className="rounded-lg border border-border bg-card p-4 sm:p-6">
             <FileDropZone
-              onFileSelect={handleFileSelect}
+              onFileSelect={setFile}
               selectedFile={file}
-              onClear={() => { setFile(null); setPendingLaunch(null); }}
+              onClear={() => setFile(null)}
             />
 
-            {pendingLaunch && (
-              <div className="mt-4 rounded border border-amber-500/40 bg-amber-500/10 p-3">
-                <p className="text-xs font-medium text-foreground">
-                  This binary already has {pendingLaunch.existing.length === 1 ? 'a context' : `${pendingLaunch.existing.length} contexts`}.
-                </p>
-                <p className="mt-1 text-[10px] font-mono text-muted-foreground">
-                  Resume keeps names, comments, and analysis. New context starts a separate history.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button size="sm" onClick={handleResumeLatest} loading={openingContextId === pendingLaunch.existing[0]?.id}>
-                    Resume {pendingLaunch.existing[0]?.name}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleCreateNewContext()} loading={isProcessing}>
-                    New context
-                  </Button>
-                </div>
-              </div>
+            {!window.isSecureContext && (
+              <p role="alert" className="mt-2 text-sm text-destructive">
+                Files cannot be opened here because this address is not secure. Open the site over HTTPS or on localhost.
+              </p>
             )}
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-mono text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={cacheVersions}
-                  onChange={(event) => setCacheVersions(event.target.checked)}
-                  className="h-3 w-3 rounded border-border"
-                />
-                Cache offline
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  ref={projectInputRef}
-                  type="file"
-                  accept=".rzdb,.rzwebprj,application/octet-stream"
-                  className="hidden"
-                  onChange={handleProjectFileSelected}
-                />
-                <Button variant="outline" onClick={handleOpenProjectClick} title="Open a saved RzWeb project">
-                  <FolderOpen className="mr-1.5 h-4 w-4" />
-                  Open Project
-                </Button>
-                <Button
-                  onClick={handleOpenRizin}
-                  disabled={!file || isProcessing}
-                  loading={isProcessing && !pendingLaunch}
-                >
-                  Analyze
-                </Button>
-              </div>
-            </div>
+            {storage?.usage != null && storage.quota != null && (
+              <p className="mt-2 text-xs text-muted-foreground">Site storage estimate · {formatSize(storage.usage)} used of {formatSize(storage.quota)}</p>
+            )}
+            <OpenOptions file={file} temporary={temporary} onTemporary={setTemporary} onOpen={launch}>
+              <Button variant="outline" disabled={temporary || projects.busy} onClick={projects.choose} title="Open a saved RzWeb project">
+                <FolderOpen className="mr-1.5 h-4 w-4" />
+                Open Project
+              </Button>
+            </OpenOptions>
+            {projects.view}
+            {again && <OpenDialog {...again} onOpen={launch} onClose={() => setAgain(null)} />}
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-2 sm:mt-6 sm:grid-cols-3 sm:gap-4">
@@ -327,6 +208,13 @@ export default function HomePage() {
             </div>
           </div>
 
+          <ProjectStorage onChange={refreshLibrary} />
+          {libraryProblem && (
+            <div role="alert" className="mt-6 flex items-center justify-between gap-3 rounded border border-destructive/50 p-3 text-xs">
+              <span>{libraryProblem}</span>
+              <Button size="sm" variant="outline" onClick={refreshLibrary}>Retry</Button>
+            </div>
+          )}
           {contexts.length > 0 && (
             <div className="mt-6 rounded border border-border bg-card/50 p-3">
               <div className="mb-2 flex items-center justify-between gap-3">
@@ -335,31 +223,95 @@ export default function HomePage() {
                   Click a name to resume
                 </p>
               </div>
-              <div className="space-y-2">
-                {contexts.slice(0, 8).map((ctx) => {
+              <input
+                aria-label="Search projects"
+                placeholder="Filter by name, tag or file hash"
+                className="mb-2 w-full rounded border border-border bg-background px-3 py-2 text-xs"
+                value={filter}
+                onChange={event => { setFilter(event.target.value); setPage(0); }}
+              />
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                <Button size="sm" variant="outline" onClick={() => { setArchived(!archived); setPage(0); }}>
+                  {archived ? 'Show active' : 'Show archived'}
+                </Button>
+                <span>{filtered.length} {archived ? 'archived' : 'active'}</span>
+                <Button size="sm" variant="outline" disabled={exporting || !filtered.length}
+                  title="Export all matching project heads. Extract the ZIP to open individual files."
+                  onClick={async () => {
+                    setExporting(true);
+                    try {
+                      const { data, skipped } = await exportLibrary(filtered);
+                      downloadBytes(data, 'rzweb-projects.zip');
+                      if (skipped.length) toast.warning(`${skipped.length} not exported`,
+                        { description: skippedText(skipped), duration: Infinity });
+                    }
+                    catch (error) { toast.error(reasonOf(error)); }
+                    finally { setExporting(false); }
+                  }}>{exporting ? 'Packing…' : 'Export matches'}</Button>
+                <Button size="sm" variant="ghost" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+                {currentPage + 1}/{pageCount}
+                <Button size="sm" variant="ghost" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</Button>
+              </div>
+              <div className="max-h-96 space-y-2 overflow-auto">
+                {filtered.slice(currentPage * 8, currentPage * 8 + 8).map(ctx => {
                   const isOpening = openingContextId === ctx.id;
                   return (
                     <div
                       key={ctx.id}
-                      className="flex w-full items-center gap-2 rounded border border-border/60 bg-background/40 px-3 py-2"
+                      className="flex w-full flex-wrap items-center gap-2 rounded border border-border/60 bg-background/40 px-3 py-2"
                     >
                       <button
                         type="button"
                         onClick={() => void resumeContext(ctx)}
                         disabled={isOpening}
-                        className="min-w-0 flex-1 text-left transition hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
+                        className="min-w-36 flex-1 text-left transition hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
                       >
-                        <div className="truncate text-xs font-mono text-foreground">{ctx.name}</div>
+                        <div className="truncate text-xs font-mono text-foreground">{ctx.pinned && '★ '}{ctx.name}</div>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-mono text-muted-foreground">
                           <span>{formatSize(ctx.fileSize)}</span>
                           <span>{formatHash(ctx.artifactHash)}</span>
-                          <span>{ctx.job}</span>
+                          {originText(ctx) && <span className="[overflow-wrap:anywhere]">{plainText(originText(ctx)!)}</span>}
+                          {placeText(ctx) && <span>{placeText(ctx)}</span>}
+                          {ctx.tags?.map(tag => <span className="text-primary" key={tag}>#{tag}</span>)}
                           <span>{new Date(ctx.updatedAt).toLocaleDateString()}</span>
                         </div>
+                        {ctx.job === 'analyzing' && <p className="mt-1 text-[10px] text-warning">Analysis is running in another window.</p>}
+                        {ctx.job !== 'analyzing' && ctx.jobDetail && <p className="mt-1 text-[10px] text-destructive [overflow-wrap:anywhere]">{ctx.jobDetail}</p>}
                       </button>
+                      <select aria-label={`Organize ${ctx.name}`} className="max-w-24 rounded border bg-background p-1 text-xs" value=""
+                        onChange={async event => {
+                          const action = event.target.value;
+                          if (action === 'pin') void changeProject(ctx.id, { pinned: !ctx.pinned });
+                          if (action === 'archive') void changeProject(ctx.id, { archived: !ctx.archived });
+                          if (action === 'again') originalOf(ctx).then(file => setAgain({ file, source: ctx }), error => toast.error(reasonOf(error)));
+                          if (action === 'tags') {
+                            const tags = await askText('Tags separated by commas', { value: ctx.tags?.join(', ') ?? '' });
+                            if (tags !== null) void changeProject(ctx.id, { tags: parseTags(tags) });
+                          }
+                        }}>
+                        <option value="">Organize</option>
+                        <option value="pin">{ctx.pinned ? 'Unpin' : 'Pin'}</option>
+                        <option value="tags">Edit tags</option>
+                        <option value="archive">{ctx.archived ? 'Unarchive' : 'Archive'}</option>
+                        <option value="again">Open in another way</option>
+                      </select>
+                      <Button variant="ghost" size="sm" onClick={async () => {
+                        const name = (await askText('Project name', { accept: 'Rename', value: ctx.name }))?.trim();
+                        if (!name) return;
+                        try {
+                          await updateContext(ctx.id, { name });
+                          refreshLibrary();
+                        } catch (error) { toast.error('Unable to rename project. ' + reasonOf(error)); }
+                      }}>Rename</Button>
+                      <Button variant="ghost" size="sm" onClick={async () => {
+                        try {
+                          if (!(await forkContext(ctx.id))) throw new Error('The project or its original file is no longer stored.');
+                          refreshLibrary();
+                        } catch (error) { toast.error('Unable to fork project. ' + reasonOf(error)); }
+                      }}>Fork</Button>
                       <button
                         type="button"
-                        onClick={() => void handleDeleteContext(ctx.id)}
+                        onClick={() => void handleDeleteContext(ctx)}
                         className="shrink-0 rounded p-1 text-muted-foreground hover:text-destructive"
                         title="Delete context"
                       >
@@ -374,7 +326,10 @@ export default function HomePage() {
 
           {recentFiles.length > 0 && (
             <div className="mt-4 rounded border border-border bg-card/50 p-3">
-              <p className="mb-2 text-[10px] font-mono text-muted-foreground">RECENT:</p>
+              <div className="mb-2 flex items-center justify-between text-[10px] font-mono text-muted-foreground">
+                <p>RECENT:</p>
+                <button type="button" aria-label="Clear recent files" className="hover:text-foreground" onClick={clearRecentFiles}>Clear</button>
+              </div>
               <div className="space-y-1">
                 {recentFiles.slice(0, 3).map((recentFile) => (
                   <div key={`${recentFile.name}-${recentFile.loadedAt}`} className="flex justify-between text-xs font-mono">
@@ -416,6 +371,7 @@ export default function HomePage() {
           </a>
         </p>
       </footer>
+      <SettingsDialog project={null} />
     </div>
   );
 }

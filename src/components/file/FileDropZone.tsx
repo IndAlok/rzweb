@@ -8,7 +8,6 @@ interface FileDropZoneProps {
   selectedFile: File | null;
   onClear?: () => void;
   accept?: string;
-  maxSize?: number;
   className?: string;
 }
 
@@ -17,25 +16,9 @@ export function FileDropZone({
   selectedFile,
   onClear,
   accept = '*',
-  maxSize = 100 * 1024 * 1024,
   className,
 }: FileDropZoneProps) {
   const [isDragging, setIsDragging] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleFile = useCallback(
-    (file: File) => {
-      setError(null);
-
-      if (file.size > maxSize) {
-        setError(`File too large. Maximum size is ${formatSize(maxSize)}`);
-        return;
-      }
-
-      onFileSelect(file);
-    },
-    [maxSize, onFileSelect]
-  );
 
   const handleDrop = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
@@ -44,10 +27,10 @@ export function FileDropZone({
 
       const file = e.dataTransfer.files[0];
       if (file) {
-        handleFile(file);
+        onFileSelect(file);
       }
     },
-    [handleFile]
+    [onFileSelect]
   );
 
   const handleDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
@@ -65,11 +48,11 @@ export function FileDropZone({
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (file) {
-        handleFile(file);
+        onFileSelect(file);
       }
       e.target.value = '';
     },
-    [handleFile]
+    [onFileSelect]
   );
 
   return (
@@ -104,16 +87,10 @@ export function FileDropZone({
           <span className="font-medium text-foreground">Click to upload</span>
           {' '}or drag and drop
         </p>
-        <p className="text-sm text-muted-foreground/60">
-          Binary files up to {formatSize(maxSize)}
+        <p className="text-sm text-muted-foreground">
+          Programs, libraries, archives, firmware and raw images.
         </p>
       </div>
-
-      {error && (
-        <div className="rounded-md border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
 
       {selectedFile && (
         <div className="flex items-center justify-between rounded-md border border-primary/20 bg-primary/5 p-4">

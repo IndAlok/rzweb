@@ -5,8 +5,9 @@ import { ErrorBoundary } from 'react-error-boundary';
 
 import { ThemeProvider, ToastProvider } from '@/providers';
 import { TooltipProvider } from '@/components/ui';
-import { HomePage, AnalysisPage } from '@/pages';
-import { ErrorFallback } from '@/components/ErrorFallback';
+import HomePage from '@/pages/HomePage';
+import { ErrorFallback, RouteError } from '@/components/ErrorFallback';
+import { noteFailure } from '@/lib/failures';
 
 import './index.css';
 
@@ -20,24 +21,29 @@ const queryClient = new QueryClient({
   },
 });
 
+// the router shows its own page for a route without one, so nothing would reach the boundary below.
+const errorElement = <RouteError />;
+
 const router = createBrowserRouter([
   {
     path: '/',
     element: <HomePage />,
+    errorElement,
   },
   {
     path: '/analyze',
-    element: <AnalysisPage />,
+    errorElement,
+    lazy: async () => ({ Component: (await import('@/pages/AnalysisPage')).default }),
   },
-]);
+], { basename: import.meta.env.BASE_URL });
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Root element not found');
 
 createRoot(container).render(
-  <ErrorBoundary FallbackComponent={ErrorFallback}>
+  <ErrorBoundary FallbackComponent={ErrorFallback} onError={error => noteFailure('page', error)}>
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider defaultTheme="rizin-dark">
+      <ThemeProvider>
         <TooltipProvider>
           <ToastProvider>
             <RouterProvider router={router} />

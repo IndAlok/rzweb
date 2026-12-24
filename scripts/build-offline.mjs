@@ -1,0 +1,85 @@
+import { createHash } from 'node:crypto';
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { build, runnerImport } from 'vite';
+
+// importing through vite would otherwise leave it at development for the build below.
+process.env.NODE_ENV ??= 'production';
+const fromApp = async name => (await runnerImport(resolve('mcp/src', name))).module;
+const { parseManifest } = await fromApp('runtimeManifest.ts');
+const { parseInventory } = await fromApp('runtimeInventory.ts');
+
+const root = process.env.RZWEB_WASM_DIR;
+if (!root) throw new Error('Set RZWEB_WASM_DIR to a packaged rzwasi distribution.');
+const dist = resolve(process.env.RZWEB_DIST ?? 'dist');
+const manifestBytes = await readFile(resolve(root, 'manifest.json'));
+const manifest = parseManifest(manifestBytes.toString());
+if (!manifest.licenses) {
+  throw new Error('This engine package has no LICENSES.txt. Package it again with the current package_runtime.py.');
+}
+const buildId = createHash('sha256').update(manifestBytes).digest('hex');
+const assets = new Map();
+for (const file of ['rizin.js', 'rizin.wasm', 'LICENSES.txt']) {
+  const data = await readFile(resolve(root, file));
+  const expected = manifest.assets[file] ?? manifest.licenses;
+  if (data.length !== expected.bytes || createHash('sha256').update(data).digest('hex') !== expected.sha256) {
+    throw new Error(`Runtime does not match the manifest: ${file}`);
+  }
+  assets.set(file, data);
+}
+
+process.env.VITE_RIZIN_MANIFEST_SHA256 = buildId;
+process.env.VITE_RIZIN_INVENTORY_SHA256 = '';
+if (process.env.RZWEB_INVENTORY) {
+  const raw = await readFile(process.env.RZWEB_INVENTORY);
+  const report = parseInventory(raw.toString(), manifest, buildId);
+  if (Object.values(report.items).some(row => row.status === 'regression')) {
+    throw new Error('The native report contains unresolved regressions.');
+  }
+  assets.set('inventory.json', raw);
+  process.env.VITE_RIZIN_INVENTORY_SHA256 = createHash('sha256').update(raw).digest('hex');
+}
+// Include the manifest and report in the URL identity so two cached app
+// releases cannot disagree about a resource at the same URL.
+const id = createHash('sha256')
+  .update(buildId)
+  .update(process.env.VITE_RIZIN_INVENTORY_SHA256)
+  .digest('hex').slice(0, 16);
+const directory = `runtime/${id}`;
+process.env.VITE_WASM_BASE_URL = '/' + directory;
+process.env.VITE_RIZIN_VERSION = `${manifest.version} ${manifest.variant} (${id})`;
+process.env.VITE_RZWEB_OFFLINE = '1';
+// the package leaves source maps out.
+await build({ build: { outDir: dist, emptyOutDir: true, sourcemap: false } });
+await mkdir(resolve(dist, directory), { recursive: true });
+for (const [file, data] of assets) await writeFile(resolve(dist, directory, file), data);
+await writeFile(resolve(dist, directory, 'manifest.json'), manifestBytes);
+await writeFile(resolve(dist, 'VERSION'), process.env.VITE_RIZIN_VERSION);
+
+// A single worker owns the origin. The offline host supplies COOP and COEP.
+const html = await readFile(resolve(dist, 'index.html'), 'utf8');
+await writeFile(resolve(dist, 'index.html'), html.replace('<script src="/coi-serviceworker.min.js"></script>',
+  '<link rel="manifest" href="/manifest.webmanifest"><script defer src="/register-offline.js"></script>'));
+await writeFile(resolve(dist, 'manifest.webmanifest'), JSON.stringify({
+  name: 'RzWeb Offline', short_name: 'RzWeb', start_url: '/', display: 'standalone',
+  icons: ['192', '512'].flatMap(size => ['any', 'maskable'].map(purpose => (
+    { src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose }))),
+}));
+for (const name of ['register-offline.js', 'offline-recovery.html', 'offline-recovery.js']) {
+  await writeFile(resolve(dist, name), await readFile(resolve('scripts', name)));
+}
+const resources = {};
+let bytes = 0;
+for (const name of (await readdir(dist, { recursive: true })).sort()) {
+  const path = name.replaceAll('\\', '/');
+  if (!/^(assets\/|runtime\/|index\.html$|VERSION$|licenses\.txt$|manifest\.webmanifest$|register-offline\.js$|offline-recovery\.(html|js)$|rizin-logo\.svg$|mark\.svg$|icon-\d+\.png$|theme\.js$)/.test(path)
+      || path.endsWith('.map') || path === directory) continue;
+  const data = await readFile(resolve(dist, name));
+  resources['/' + path] = createHash('sha256').update(data).digest('hex');
+  bytes += data.length;
+}
+const worker = `const releaseBytes = ${bytes};\n${await readFile('scripts/offline-worker.js', 'utf8')}`;
+const release = createHash('sha256').update(JSON.stringify(resources)).update(worker).digest('hex');
+await writeFile(resolve(dist, 'offline.js'), `const release = "rzweb-offline-${release}";
+const resources = ${JSON.stringify(resources)};
+${worker}`);
