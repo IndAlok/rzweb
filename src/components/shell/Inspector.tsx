@@ -1,7 +1,7 @@
 import { Copy, X } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { Button } from '@/components/ui';
-import { useEngineData, useSettled } from '@/hooks';
+import { useEngineData, useReferences, useSettled } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
@@ -94,11 +94,11 @@ function References({ title, rows, open, more }: {
   return (
     <Part title={rows.length ? `${title} (${rows.length.toLocaleString()})` : title} action={rows.length > MOST && <Button variant="link" size="sm" className="h-5 text-ink-2" onClick={more}>Show all</Button>}>
       {rows.length ? (
-        <ul className="font-mono text-xs leading-5">
+        <ul className="font-mono text-xs leading-5 pointer-coarse:leading-[30px]">
           {rows.slice(0, MOST).map(({ addr, name, opcode, type }, i) => (
-            <li key={i} className="flex gap-3">
-              <button type="button" className="shrink-0 text-ink-3 hover:text-ink hover:underline" onClick={() => open(addr)}>{formatAddressShort(addr)}</button>
-              <span className="min-w-0 truncate" title={[type, name, opcode].filter(Boolean).join('  ')}>{name && <span className="text-func">{plainText(name)}</span>} <span className="text-ink-2">{opcode}</span></span>
+            <li key={i} className="relative flex gap-3" title={[type, name, opcode].filter(Boolean).join('  ')}>
+              <button type="button" className="shrink-0 text-ink-3 after:absolute after:inset-0 hover:text-ink hover:underline" onClick={() => open(addr)}>{formatAddressShort(addr)}</button>
+              <p className="min-w-0 truncate">{name && <span className="text-func">{plainText(name)}</span>} <span className="text-ink-2">{opcode}</span></p>
             </li>
           ))}
         </ul>
@@ -113,8 +113,8 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
   const start = useSettled(fn, REST);
   const instruction = useEngineData(instance, at, revision, rz => rz.describeInstruction(at));
   const facts = useEngineData(instance, start, revision, rz => rz.describeFunction(start!), start !== null);
-  const references = useEngineData(instance, at, revision, rz => rz.getXrefs(at));
-  const { value: comment } = useEngineData(instance, at, revision, rz => rz.readComment(at));
+  const references = useReferences(instance, at, revision);
+  const { value: comment, loading: reading } = useEngineData(instance, at, revision, rz => rz.readComment(at));
   const record = instruction.value?.record as Record<string, unknown> | undefined;
   const about = facts.value?.record as Record<string, unknown> | undefined;
   const waiting = at !== address || instruction.loading;
@@ -123,8 +123,8 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
     <aside aria-label="Inspector" aria-busy={waiting} className="flex h-full min-h-0 flex-col bg-sheet">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-rule pl-3.5 pr-2 max-sm:h-11 max-sm:pr-0.5">
         <h2 className="font-semibold">Inspector</h2>
-        <span className="min-w-0 flex-1 truncate text-right font-mono text-xs text-ink-3">{address64(address)}</span>
-        <Button variant="ghost" size="sm" className="h-6 px-2" title="Edit the analysis at this address" onClick={edit}>Edit</Button>
+        <p className="min-w-0 flex-1 truncate text-right font-mono text-xs text-ink-3">{address64(address)}</p>
+        <Button variant="ghost" size="sm" className="h-6 px-2 max-sm:min-w-11" title="Edit the analysis at this address" onClick={edit}>Edit</Button>
         {close && <Button variant="ghost" size="icon-sm" aria-label="Close inspector" onClick={close}><X size={16} strokeWidth={1.5} aria-hidden="true" /></Button>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -175,8 +175,8 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
             <ul className="font-mono text-xs leading-5">
               {facts.value.variables.map(({ name, type, arg, storage }) => (
                 <li key={name} className="flex gap-3" title={`${type} ${name}, ${arg ? 'argument' : 'variable'}`}>
-                  <span className="min-w-0 flex-1 select-text truncate"><span className="text-ink-2">{type}</span> <span className={cn(arg && 'font-semibold')}>{name}</span></span>
-                  <span className="shrink-0 text-ink-3">{variablePlace(storage as Parameters<typeof variablePlace>[0])}</span>
+                  <p className="min-w-0 flex-1 select-text truncate"><span className="text-ink-2">{type}</span> <span className={cn(arg && 'font-semibold')}>{name}</span></p>
+                  <p className="shrink-0 text-ink-3">{variablePlace(storage as Parameters<typeof variablePlace>[0])}</p>
                 </li>
               ))}
             </ul>
@@ -187,7 +187,7 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
           <References title="References from here" rows={references.value.from} open={open} more={onReferences} />
         </>}
         <Part title="Comment" action={<Button variant="link" size="sm" className="h-5 text-ink-2" onClick={onComment}>{comment ? 'Edit' : 'Add'}</Button>}>
-          {comment ? <p className="select-text whitespace-pre-wrap [overflow-wrap:anywhere]">{comment}</p> : <p className="text-ink-2">Nothing written here.</p>}
+          {comment ? <p className="select-text whitespace-pre-wrap [overflow-wrap:anywhere]">{comment}</p> : <p className="text-ink-2">{reading ? 'Reading…' : 'Nothing written here.'}</p>}
           {mark && <p className="mt-1 text-ink-2">Bookmarked as <span className="text-ink">{mark}</span></p>}
         </Part>
       </div>

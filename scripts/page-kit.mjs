@@ -425,7 +425,8 @@ export async function run(title) {
         await log('ok ' + name + ' (' + seconds() + ')');
       } catch (error) {
         failed.push(name);
-        await log('not ok ' + name + ' (' + seconds() + '): ' + error.message + (problems.length ? ' [' + problems + ']' : ''));
+        const line = /\/test-[^\s)]*:(\d+):\d+/.exec(error.stack)?.[1];
+        await log('not ok ' + name + ' (' + seconds() + '): ' + error.message + (line ? ', line ' + line : '') + (problems.length ? ' [' + problems + ']' : ''));
         await recover();
       }
       problems.length = 0;

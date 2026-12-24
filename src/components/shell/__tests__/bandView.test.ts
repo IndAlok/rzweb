@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
+import { runNow } from '@/lib/idle';
+import type { Address } from '@/lib/rizin/analysisModel';
 import type { RzFunction, RzSection } from '@/types/rizin';
-import { functionAt, sectionAt, sectionLabels, sliderStep, sortedFunctions } from '../bandView';
+import { functionAt, functionOrder, sectionAt, sectionLabels, sliderStep } from '../bandView';
 
 const section = (name: string, paddr: number, size: number) => ({ name, paddr, size, vaddr: paddr, vsize: size, perm: '-r-x' }) as unknown as RzSection;
 
@@ -16,10 +18,12 @@ it('names the sections that have room for it, the largest first', () => {
 });
 
 it('finds what lies at a place', () => {
-  const functions = sortedFunctions([{ offset: 0x2000, size: 16, name: 'b' }, { offset: 0x1000, size: 32, name: 'a' }, { offset: '18446744073709547520', size: 8, name: 'high' }] as unknown as RzFunction[]);
-  expect(functions.map(({ name }) => name)).toEqual(['a', 'b']);
-  expect(functionAt(functions, 0x1010)?.name).toBe('a');
-  expect([functionAt(functions, 0x1020), functionAt(functions, 0xfff), functionAt(functions, null), functionAt([], 5)]).toEqual([null, null, null, null]);
+  const rows = [{ offset: 0x2000, size: 16, name: 'b' }, { offset: 0x1000, size: 32, name: 'a' }, { offset: '18446744073709547520', size: 8, name: 'high' }] as unknown as RzFunction[];
+  const functions = runNow(functionOrder(rows));
+  expect(functions.rows.map(({ name }) => name)).toEqual(['a', 'b', 'high']);
+  const name = (address: Address | null, order = functions) => functionAt(order, address)?.name ?? null;
+  expect([name(0x1010), name(0x200f), name('18446744073709547527')]).toEqual(['a', 'b', 'high']);
+  expect([name(0x1020), name(0xfff), name(null), name('18446744073709547528'), name(5, runNow(functionOrder([])))]).toEqual([null, null, null, null, null]);
   const sections = [section('.text', 100, 50)];
   expect([sectionAt(sections, 100)?.name, sectionAt(sections, 149)?.name, sectionAt(sections, 150)]).toEqual(['.text', '.text', undefined]);
 });

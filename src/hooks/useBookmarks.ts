@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/lib/toast';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { getContext, toggleBookmark } from '@/lib/rizin/contextStore';
-import { address64 } from '@/lib/rizin/mappedPage';
+import { address64, compareAddresses } from '@/lib/rizin/mappedPage';
 
 export type Bookmark = { name: string; address: Address };
 const none: Bookmark[] = [];
@@ -19,7 +19,8 @@ export function useBookmarks(id: string | null, instance: RizinInstance | null) 
     read.then(marks => { if (active) setKnown({ instance, marks: marks ?? none }); }, error => toast.error(String(error)));
     return () => { active = false; };
   }, [id, instance]);
-  const marks = known?.instance === instance ? known.marks : none;
+  const read = known?.instance === instance ? known.marks : none;
+  const marks = useMemo(() => [...read].sort((a, b) => compareAddresses(address64(a.address), address64(b.address))), [read]);
 
   // no name takes the bookmark away.
   const setBookmark = useCallback(async (address: Address, name: string | null) => {
@@ -30,7 +31,8 @@ export function useBookmarks(id: string | null, instance: RizinInstance | null) 
       next = name ? [...others, { name, address }] : others;
       temporary.set(instance, next);
     } else next = await toggleBookmark(id, address, name);
-    setKnown({ instance, marks: next });
+    // another file can be on screen by now.
+    setKnown(last => last && last.instance !== instance ? last : { instance, marks: next });
   }, [id, instance]);
 
   return { marks, setBookmark };

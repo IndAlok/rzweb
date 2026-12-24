@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { codeCommand, composes, copiesOrPastes, historyKey, typesSymbol } from '../shortcuts';
+import { codeCommand, composes, copiesOrPastes, findKey, historyKey, pageCommand, typesSymbol, viewDigit } from '../shortcuts';
 
 const press = (key: string, tagName: string, mac = true) =>
   typesSymbol({ key, target: { tagName } as unknown as EventTarget }, mac);
@@ -42,7 +42,7 @@ it('leaves copy and paste in the terminal to the browser, and ctrl+c on a mac to
 
 it('gives single letters a meaning in views of code only, and never while text is typed', () => {
   const pressed = (key: string, view: Parameters<typeof codeCommand>[1], target: object | null = { tagName: 'DIV', closest: () => null }, more = {}) =>
-    codeCommand({ key, target: target as EventTarget | null, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, isComposing: false, ...more }, view);
+    codeCommand({ key, code: '', target: target as EventTarget | null, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, isComposing: false, ...more }, view);
   expect(pressed('x', 'disasm')).toBe('references');
   expect(pressed(' ', 'graph')).toBe('graph');
   expect(pressed('Escape', 'decompiler')).toBe('back');
@@ -59,4 +59,48 @@ it('gives single letters a meaning in views of code only, and never while text i
 it('leaves the key that ends a composition alone, which safari sends after it', () => {
   expect([[true, 13], [true, 229], [false, 229], [false, 13]].map(([isComposing, keyCode]) => composes({ isComposing, keyCode } as KeyboardEvent)))
     .toEqual([true, true, true, false]);
+});
+
+const none = { ctrlKey: false, altKey: false, metaKey: false, shiftKey: false };
+const [ctrl, shift, cmd] = [{ ctrlKey: true }, { shiftKey: true }, { metaKey: true }];
+
+it.each([
+  ['english', 'k', 'KeyK', ctrl, 'search'], ['english', '/', 'Slash', ctrl, 'shortcuts'], ['english', 'F', 'KeyF', { ...ctrl, ...shift }, 'workspace'],
+  ['english with caps lock', 'K', 'KeyK', ctrl, 'search'], ['english', '`', 'Backquote', ctrl, 'drawer'], ['english', '?', 'Slash', { ...ctrl, ...shift }, null],
+  ['english', 'k', 'KeyK', { ...ctrl, ...shift }, null], ['english', 'f', 'KeyF', ctrl, null], ['english', 'k', 'KeyK', { ...ctrl, altKey: true }, null],
+  ['dvorak', 'k', 'KeyV', ctrl, 'search'], ['dvorak', 't', 'KeyK', ctrl, null],
+  ['german', '-', 'Slash', ctrl, null], ['german', '/', 'Digit7', { ...ctrl, ...shift }, 'shortcuts'], ['german', '^', 'Backquote', ctrl, 'drawer'], ['german', 'Dead', 'Backquote', ctrl, 'drawer'],
+  ['french', ',', 'KeyM', ctrl, 'settings'], ['french', ';', 'Comma', ctrl, null], ['french', '/', 'Period', { ...ctrl, ...shift }, 'shortcuts'], ['french', '²', 'Backquote', ctrl, 'drawer'],
+  ['swedish', '-', 'Slash', ctrl, null], ['swedish', '§', 'Backquote', ctrl, 'drawer'],
+  ['russian', 'л', 'KeyK', ctrl, 'search'], ['russian', 'б', 'Comma', ctrl, 'settings'], ['greek', 'κ', 'KeyK', ctrl, 'search'],
+])('knows the command of a key on a keyboard: %s %s', (_, key, code, held, command) => {
+  expect(pageCommand({ ...none, key, code, ...held }, false)).toBe(command);
+});
+
+it('takes cmd on a mac, and ctrl only for the drawer', () => {
+  expect(pageCommand({ ...none, ...cmd, key: 'k', code: 'KeyK' }, true)).toBe('search');
+  expect(pageCommand({ ...none, ...ctrl, key: 'k', code: 'KeyK' }, true)).toBeNull();
+  expect(pageCommand({ ...none, ...cmd, key: 'k', code: 'KeyK' }, false)).toBeNull();
+  expect([pageCommand({ ...none, ...ctrl, key: '`', code: 'Backquote' }, true), pageCommand({ ...none, ...cmd, key: '`', code: 'Backquote' }, true)]).toEqual(['drawer', null]);
+});
+
+it('knows the key that searches in a view', () => {
+  const press = (more: object, mac = false) => findKey({ key: 'f', code: 'KeyF', ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, ...more }, mac);
+  expect([press({ ctrlKey: true }), press({ metaKey: true }, true), press({ ctrlKey: true, key: 'а' })]).toEqual([true, true, true]);
+  expect([press({}), press({ ctrlKey: true, shiftKey: true }), press({ metaKey: true }), press({ ctrlKey: true }, true), press({ ctrlKey: true, altKey: true })]).toEqual([false, false, false, false, false]);
+});
+
+it('finds the digit of a view by its place, and leaves the number pad to a field', () => {
+  const digit = (code: string, held = {}, tagName = 'DIV') => viewDigit({ ...none, altKey: true, code, target: { tagName } as unknown as EventTarget, ...held });
+  expect([digit('Digit3'), digit('Digit0'), digit('KeyA'), digit('Digit3', ctrl), digit('Digit3', shift)]).toEqual([3, null, null, null, null]);
+  expect([digit('Numpad3'), digit('Numpad3', {}, 'INPUT'), digit('Digit3', {}, 'INPUT')]).toEqual([3, null, 3]);
+  expect(viewDigit({ ...none, code: 'Digit3', target: null })).toBeNull();
+});
+
+it('finds the single letters on other keyboards', () => {
+  const letter = (key: string, code: string, held = {}) => codeCommand({ ...none, key, code, target: null, isComposing: false, ...held }, 'disasm');
+  expect([letter('G', 'KeyG'), letter('G', 'KeyG', shift), letter('п', 'KeyG'), letter('ž', 'KeyY')]).toEqual(['goTo', null, 'goTo', 'type']);
+  // shift and comma on a german keyboard, the key beside the l on a swedish one, and without shift on a french one.
+  expect([letter(';', 'Comma', shift), letter('ö', 'Semicolon'), letter(';', 'Comma')]).toEqual(['comment', 'comment', 'comment']);
+  expect([letter('Dead', 'BracketLeft'), letter('Process', 'KeyG'), letter('Unidentified', '')]).toEqual([null, null, null]);
 });

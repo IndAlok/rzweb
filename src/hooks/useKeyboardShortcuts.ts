@@ -1,112 +1,78 @@
 import { useEffect, useRef } from 'react';
-import { useHotkeys } from 'react-hotkeys-hook';
 import { nextPane } from '@/lib/panes';
-import { codeCommand, historyKey, typesSymbol, type CodeCommand } from '@/lib/shortcuts';
+import { codeCommand, findKey, historyKey, pageCommand, typesSymbol, viewDigit, type CodeCommand, type PageCommand } from '@/lib/shortcuts';
 import { VIEWS } from '@/lib/views';
-import { useSettingsStore, useUIStore } from '@/stores';
-import type { Navigation } from './useNavigation';
-
-const CAPTURE = {
-  enableOnFormTags: true,
-  enableOnContentEditable: true,
-  preventDefault: true,
-  eventListenerOptions: { capture: true },
-};
+import { useUIStore, type ActivePanel } from '@/stores';
 
 interface Commands {
-  navigation: Navigation;
-  open: () => void;
-  save: () => void;
-  inspector: () => void;
-  drawer: () => void;
-  workspace: () => void;
-  // single letters in a view of code.
-  code: (command: CodeCommand) => void;
+  page: Record<PageCommand, () => void>;
+  view: (id: ActivePanel) => void;
+  step: (by: -1 | 1) => void;
+  // false when the view has nothing to search in.
+  find: () => boolean;
+  // single letters in a view of code, which can be the one in the second pane.
+  code: (command: CodeCommand, beside: boolean) => void;
 }
 
-const inEditor = (event: KeyboardEvent) => !!(event.target as Element | null)?.closest?.('.cm-editor');
+// a dialog is about something else, so the page behind it stays as it is.
+const covered = () => document.querySelector('[role=dialog][data-state=open], [role=alertdialog]') !== null;
+const asked = () => document.querySelector('[data-question], [role=alertdialog]') !== null;
 
 export function useKeyboardShortcuts(commands: Commands) {
   const latest = useRef(commands);
   latest.current = commands;
-  const { navigation } = commands;
-
-  // a dialog is about something else, so the page behind it stays as it is.
-  const page = (keys: string, run: (act: Commands) => void, leave?: (event: KeyboardEvent) => boolean) => ({
-    keys,
-    run: (event: KeyboardEvent) => {
-      event.stopPropagation();
-      if (!document.querySelector('[role=dialog][data-state=open], [role=alertdialog]')) run(latest.current);
-    },
-    options: { ...CAPTURE, ignoreEventWhen: leave },
-  });
-  const open = page('mod+o', act => act.open());
-  // the script editor saves its script.
-  const save = page('mod+s', act => act.save(), inEditor);
-  const inspector = page('mod+i', act => act.inspector(), inEditor);
-  const drawer = page('ctrl+backquote', act => act.drawer());
-  const workspace = page('mod+shift+f', act => act.workspace());
-  const sidebar = page('mod+b', () => useSettingsStore.getState().toggleSidebar());
-  useHotkeys(open.keys, open.run, open.options);
-  useHotkeys(save.keys, save.run, save.options);
-  useHotkeys(inspector.keys, inspector.run, inspector.options);
-  useHotkeys(drawer.keys, drawer.run, drawer.options);
-  useHotkeys(workspace.keys, workspace.run, workspace.options);
-  useHotkeys(sidebar.keys, sidebar.run, sidebar.options);
-
-  const search = page('mod+k', () => {
-    const ui = useUIStore.getState();
-    if (ui.commandPaletteOpen) ui.closePalette();
-    else ui.openPalette();
-  });
-  useHotkeys(search.keys, search.run, search.options);
-  useHotkeys('mod+comma', event => {
-    event.stopPropagation();
-    useUIStore.getState().setSettingsDialogOpen(true);
-  }, CAPTURE);
-  useHotkeys('mod+slash', event => {
-    event.stopPropagation();
-    useUIStore.getState().setShortcutsDialogOpen(true);
-    // the script editor makes comments with it.
-  }, { ...CAPTURE, enableOnContentEditable: false });
-
-  useHotkeys(
-    'alt+1,alt+2,alt+3,alt+4,alt+5,alt+6,alt+7,alt+8,alt+9',
-    (event, handler) => {
-      event.stopPropagation();
-      const view = VIEWS.find(({ digit }) => String(digit) === handler.keys?.[0]);
-      if (view) navigation.openView(view.id);
-    },
-    { ...CAPTURE, enableOnContentEditable: false, ignoreEventWhen: event => typesSymbol(event) },
-    [navigation]
-  );
-
-  // the field with the cursor gets the key first.
-  useHotkeys(
-    'alt+left,alt+right',
-    event => {
-      if (historyKey(event) === 'go') navigation.step(event.key === 'ArrowLeft' ? -1 : 1);
-    },
-    { enableOnFormTags: true, enableOnContentEditable: true, preventDefault: event => historyKey(event) !== null },
-    [navigation]
-  );
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+    // before a terminal or an editor can take them.
+    const first = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const command = pageCommand(event);
+      const digit = viewDigit(event);
+      if (command) {
+        // the script editor has its own meaning for these.
+        const editor = target?.closest?.('.cm-editor');
+        if (editor && (command === 'save' || command === 'inspector' || command === 'shortcuts')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat && (command === 'settings' || command === 'shortcuts' ? !asked() : !covered())) latest.current.page[command]();
+      } else if (digit && !target?.isContentEditable && !typesSymbol(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const view = VIEWS.find(view => view.digit === digit);
+        if (view && !covered()) latest.current.view(view.id);
+      }
+    };
+    // after the part that has the focus.
+    const last = (event: KeyboardEvent) => {
+      const target = event.target as Element | null;
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && /^Arrow(Left|Right)$/.test(event.key)) {
+        const history = event.defaultPrevented ? null : historyKey(event);
+        if (history) event.preventDefault();
+        if (history === 'go') latest.current.step(event.key === 'ArrowLeft' ? -1 : 1);
+        return;
+      }
       if (event.defaultPrevented) return;
       if (event.key === 'F6' && !event.ctrlKey && !event.altKey && !event.metaKey) {
         if (nextPane(event.shiftKey ? -1 : 1)) event.preventDefault();
         return;
       }
-      const target = event.target as Element | null;
+      if (findKey(event)) {
+        if (!covered() && !target?.closest?.('.xterm, .cm-editor') && latest.current.find()) event.preventDefault();
+        return;
+      }
       // with nothing focused, the keys are for the view.
-      if (target !== document.body && !target?.closest?.('main')) return;
-      const command = codeCommand(event, useUIStore.getState().currentView);
+      const beside = target?.closest?.<HTMLElement>('[data-beside]')?.dataset.beside;
+      if (!beside && target !== document.body && !target?.closest?.('main')) return;
+      const command = codeCommand(event, (beside ?? useUIStore.getState().currentView) as ActivePanel);
       if (!command) return;
       event.preventDefault();
-      latest.current.code(command);
+      latest.current.code(command, !!beside);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', first, true);
+    window.addEventListener('keydown', last);
+    return () => {
+      document.removeEventListener('keydown', first, true);
+      window.removeEventListener('keydown', last);
+    };
   }, []);
 }

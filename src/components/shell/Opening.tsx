@@ -7,7 +7,7 @@ export function FirstLoad({ name, loading, message, progress, cancel }: {
   name?: string; loading: boolean; message: string; progress: number; cancel: () => void;
 }) {
   return (
-    <div className="grid h-screen place-items-center overflow-y-auto bg-sheet p-6 text-ink">
+    <div className="app-height grid place-items-center overflow-y-auto bg-sheet p-6 text-ink">
       <main className="grid w-full max-w-md gap-4">
         <Mark size={51} />
         <div className="grid gap-1">

@@ -8,6 +8,45 @@ const isMac =
 export const MOD_KEY = isMac ? 'Cmd' : 'Ctrl';
 export const ALT_KEY = 'Alt';
 
+type Stroke = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>;
+
+const PLACES: Record<string, string> = { Semicolon: ';', Comma: ',', Slash: '/' };
+
+// what the key types, in lower case. a letter of another script counts as the latin one at its place, or a greek or russian keyboard would have no shortcuts.
+export function latinKey({ key, code }: Pick<KeyboardEvent, 'key' | 'code'>) {
+  if (key.length !== 1 || /^[ -~]$/.test(key)) return key.length === 1 ? key.toLowerCase() : key;
+  return /^Key([A-Z])$/.exec(code)?.[1].toLowerCase() ?? PLACES[code] ?? key;
+}
+
+const PAGE_KEYS = { k: 'search', o: 'open', s: 'save', b: 'functions', i: 'inspector', ',': 'settings', '/': 'shortcuts' } as const;
+export type PageCommand = (typeof PAGE_KEYS)[keyof typeof PAGE_KEYS] | 'workspace' | 'drawer';
+
+// the command of the page that a key stands for, on every keyboard.
+export function pageCommand(event: Stroke, mac = isMac): PageCommand | null {
+  const { ctrlKey, metaKey, altKey, shiftKey } = event;
+  if (altKey) return null;
+  // the key below escape, which types something else on most keyboards.
+  if (ctrlKey && !metaKey && !shiftKey && (event.code === 'Backquote' || event.key === '`')) return 'drawer';
+  if (mac ? !metaKey || ctrlKey : !ctrlKey || metaKey) return null;
+  const key = latinKey(event);
+  if (key === 'f') return shiftKey ? 'workspace' : null;
+  // many keyboards have the slash only with shift.
+  if ((shiftKey && key !== '/') || !Object.prototype.hasOwnProperty.call(PAGE_KEYS, key)) return null;
+  return PAGE_KEYS[key as keyof typeof PAGE_KEYS];
+}
+
+// ctrl+f belongs to the view if that has a search of its own, else to the browser.
+export const findKey = (event: Stroke, mac = isMac) => (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+  && !event.altKey && !event.shiftKey && latinKey(event) === 'f';
+
+// the digit of a view. it goes by the place, since the digits need shift on a french keyboard and option types signs on a mac.
+export function viewDigit({ code, ctrlKey, altKey, metaKey, shiftKey, target }: Omit<Stroke, 'key'> & Pick<KeyboardEvent, 'target'>): number | null {
+  if (!altKey || ctrlKey || metaKey || shiftKey) return null;
+  const [, row, digit] = /^(Digit|Numpad)([1-9])$/.exec(code) ?? [];
+  // windows types any character with alt and the number pad.
+  return digit && !(row === 'Numpad' && field(target)) ? Number(digit) : null;
+}
+
 const field = (target: EventTarget | null) => /^(?:INPUT|TEXTAREA)$/.test((target as Element | null)?.tagName ?? '');
 
 // on a mac, option and a digit type [ ] { } | @ or # in some layouts.
@@ -49,6 +88,7 @@ export const KEYS = {
   inspector: [MOD_KEY, 'I'],
   // on a mac, cmd and this key switch windows.
   drawer: ['Ctrl', '`'],
+  find: [MOD_KEY, 'F'],
   workspace: [MOD_KEY, 'Shift', 'F'],
   back: [ALT_KEY, 'Left'],
   forward: [ALT_KEY, 'Right'],
@@ -69,6 +109,7 @@ export const keyText = (keys: readonly string[]) => keys.join('+');
 
 export const GLOBAL_SHORTCUTS: readonly KeyShortcut[] = [
   { keys: KEYS.search, description: 'Go to an address or name, or run a command' },
+  { keys: KEYS.find, description: 'Find in this view' },
   { keys: KEYS.workspace, description: 'Search the workspace' },
   { keys: KEYS.back, description: 'Back to the last place' },
   { keys: KEYS.forward, description: 'Forward again' },
@@ -91,13 +132,16 @@ export type CodeCommand = (typeof CODE_KEYS)[keyof typeof CODE_KEYS];
 const codeViews: readonly ActivePanel[] = ['disasm', 'graph', 'decompiler'];
 
 // what a single letter does in a view of code. the hex view only takes the one that asks for an address.
-export function codeCommand(event: Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'isComposing'>, view: ActivePanel): CodeCommand | null {
+export function codeCommand(event: Stroke & Pick<KeyboardEvent, 'target' | 'isComposing'>, view: ActivePanel): CodeCommand | null {
   if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return null;
   const element = event.target as HTMLElement | null;
   if (field(element) || element?.isContentEditable || element?.closest?.('select, [role=dialog], [role=alertdialog], [role=menu], .xterm')) return null;
   // a button that has the focus is pressed with it.
   if (event.key === ' ' && (event.shiftKey || element?.closest?.('button, a, summary'))) return null;
-  const command = Object.prototype.hasOwnProperty.call(CODE_KEYS, event.key) ? CODE_KEYS[event.key as keyof typeof CODE_KEYS] : null;
+  const key = latinKey(event);
+  // the semicolon needs shift on many keyboards.
+  if (event.shiftKey && /^[a-z]$/.test(key)) return null;
+  const command = Object.prototype.hasOwnProperty.call(CODE_KEYS, key) ? CODE_KEYS[key as keyof typeof CODE_KEYS] : null;
   return codeViews.includes(view) || (view === 'hex' && command === 'goTo') ? command : null;
 }
 

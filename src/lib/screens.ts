@@ -8,6 +8,8 @@ export const ROOMY = '(min-width: 1280px)';
 export const ROOMY_SPLIT = '(min-width: 1600px)';
 // a phone held sideways or with its keyboard on screen, or a page at 400 % zoom.
 export const SHORT = '(max-height: 479.98px)';
+// a finger, whose keyboard covers half of the screen.
+export const COARSE = '(pointer: coarse)';
 
 // what the on-screen keyboard covers. ios lays it over the page and changes only the visual viewport.
 export function coveredHeight(page: number, view: { height: number; scale: number }): number {

@@ -107,6 +107,10 @@ export class RizinInstance {
   hexCursor = 0;
   // of a hex view in the second pane.
   paneCursor = 0;
+  // the bytes that are selected in a view, up to the one before to.
+  selected: { from: number; to: number } | null = null;
+  // where the last search found something, as offsets in the file.
+  hits: readonly number[] = [];
   edits = { undo: false, redo: false };
   canUndoScript = false;
   private _isDirty = false;
@@ -185,6 +189,16 @@ export class RizinInstance {
   }
 
   private changed = () => this.stateCallbacks.forEach(cb => cb());
+
+  select(range: { from: number; to: number } | null) {
+    this.selected = range;
+    this.changed();
+  }
+
+  markHits(offsets: readonly number[]) {
+    this.hits = offsets;
+    this.changed();
+  }
 
   get analysis(): AnalysisData | null {
     return this.analysisData;

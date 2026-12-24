@@ -47,3 +47,10 @@
     --field: 48px;
   }
 }
+
+/* where a thumb does everything. */
+@media (pointer: coarse) and (max-width: 699.98px) {
+  :root {
+    --control: 44px;
+  }
+}

@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import type { RzFunction, RzSection, RzString } from '@/types/rizin';
 import { fileLinks } from '../../../mcp/src/fileLinks';
-import { bandParts, bandProfile, KINDS, paintBand, zoomed, type BandKind, type BandParts } from '../band';
+import { bandParts, bandProfile, columnsOf, KINDS, nearest, paintBand, shifted, zoomed, type BandKind, type BandParts } from '../band';
+import { runNow } from '../idle';
 
 interface Part { from: number; to: number; kind: BandKind }
 const packed = (parts: Part[]): BandParts => ({
@@ -22,11 +23,11 @@ const sections = [section('.text', 0x1000, 0x400, 0x401000, '-r-x'), section('.r
 const fn = (name: string, offset: number | string, size: number, realsz = size) => ({ name, offset, size, realsz }) as RzFunction;
 
 it('says what each part of the file holds', () => {
-  const parts = unpacked(bandParts({
+  const parts = unpacked(runNow(bandParts({
     sections, imageSize: 0x2000, offsetOf: links.offsetOf,
     functions: [fn('main', 0x401100, 0x80), fn('sym.imp.puts', '0x401200', 16), fn('split', 0x401300, 0x400, 0x20), fn('elsewhere', 0x500000, 16)],
     strings: [{ paddr: 0x1410, size: 32 }, { paddr: 0x9000, size: 4 }] as RzString[],
-  }));
+  })));
   expect(parts).toEqual([
     { from: 0, to: 0x2000, kind: 'meta' },
     { from: 0x1000, to: 0x1400, kind: 'code' },
@@ -95,4 +96,16 @@ it('zooms around the pointer and stays inside the file', () => {
   expect(zoomed({ from: 900, to: 1000 }, 950, 2, 1000, 10)).toEqual({ from: 800, to: 1000 });
   expect(zoomed({ from: 0, to: 12 }, 6, 0.1, 1000, 10)).toEqual({ from: 1, to: 11 });
   expect(zoomed({ from: 0, to: 4 }, 2, 0.5, 4, 10)).toEqual({ from: 0, to: 4 });
+});
+
+it('keeps the picture of the bytes while the ones of another view are read', () => {
+  const values = Float32Array.of(0, 0.25, 0.5, 0.75);
+  expect([...shifted(values, { from: 0, to: 400 }, { from: 100, to: 300 })]).toEqual([0.25, 0.25, 0.5, 0.5]);
+  // nothing is known beyond the ends.
+  expect([...shifted(values, { from: 100, to: 300 }, { from: 0, to: 400 })]).toEqual([0.5, 0.25, 0.75, 0.5]);
+});
+
+it('marks places once for each pixel, and finds the one next to a pointer', () => {
+  expect(columnsOf([10, 11, 500, 2000, 0], { from: 0, to: 1000 }, 100)).toEqual([1, 50, 0]);
+  expect([nearest([10, 40], 14, 5), nearest([10, 40], 26, 5), nearest([10, 16], 14, 5), nearest([], 1, 5)]).toEqual([10, null, 16, null]);
 });

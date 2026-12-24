@@ -142,7 +142,7 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
 
   return (
     <Dialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen}>
-      <DialogContent aria-describedby={undefined} className="max-w-3xl grid-rows-[auto_1fr] gap-0 p-0 max-sm:h-dvh sm:h-[min(92vh,680px)]">
+      <DialogContent aria-describedby={undefined} className="max-w-3xl grid-rows-[auto_1fr] gap-0 p-0 [--head:22px] max-sm:h-dvh sm:h-[min(92vh,680px)]">
         <DialogHeader className="border-b border-rule px-5 py-3">
           <DialogTitle>Settings</DialogTitle>
         </DialogHeader>
@@ -175,7 +175,7 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
               <SettingRow label="Preferences" hint="Projects, scripts and command history are kept.">
                 <Button size="sm" variant="outline" onClick={async () => {
                   if (!await confirmed('Reset the theme and every setting under General, Terminal, Analysis and I/O & Storage to its default?', {
-                    accept: 'Reset preferences', text: 'Projects, scripts and command history are kept.',
+                    accept: 'Reset preferences', danger: true, text: 'Projects, scripts and command history are kept.',
                   })) return;
                   settings.resetSettings();
                   toast.success('Preferences reset');

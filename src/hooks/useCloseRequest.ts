@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { COARSE } from '@/lib/screens';
 
 interface Watcher { onclose: (() => void) | null; destroy: () => void }
 
@@ -8,7 +9,7 @@ export function useCloseRequest(open: boolean, close: () => void) {
   useEffect(() => { latest.current = close; });
   useEffect(() => {
     const { CloseWatcher } = window as unknown as { CloseWatcher?: new () => Watcher };
-    if (!open || !CloseWatcher || !window.matchMedia('(pointer: coarse)').matches) return;
+    if (!open || !CloseWatcher || !window.matchMedia(COARSE).matches) return;
     const watcher = new CloseWatcher();
     watcher.onclose = () => latest.current();
     return () => {

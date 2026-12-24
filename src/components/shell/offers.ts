@@ -1,6 +1,8 @@
 import type { Address } from '@/lib/rizin/analysisModel';
 import { formatAddressShort } from '@/lib/utils/format';
-import { matches, MAX_RESULTS } from '../ui/paletteSearch';
+import type { RzFunction, RzString } from '@/types/rizin';
+import type { Work } from '@/lib/idle';
+import { finding, matches, MAX_RESULTS, type Names } from '../ui/paletteSearch';
 import type { NamedCommand } from './menus';
 
 export interface Offer {
@@ -19,6 +21,8 @@ export interface Offer {
 export interface OfferGroup {
   title: string;
   offers: Offer[];
+  // the text is the whole name of the first one.
+  whole?: boolean;
   // said below the offers when there are more.
   rest?: string;
 }
@@ -29,6 +33,9 @@ export interface Named {
 }
 
 const MOST_COMMANDS = 8;
+const MOST_PLACES = 20;
+// one or two letters match nearly every string.
+export const LEAST_TEXT = 3;
 
 // the commands of the menus that have all words of the query, those that start with it first.
 export function findCommandsNamed(commands: readonly NamedCommand[], query: string): NamedCommand[] {
@@ -36,11 +43,12 @@ export function findCommandsNamed(commands: readonly NamedCommand[], query: stri
   if (!words.length) return [];
   const rank = ({ menu, label }: NamedCommand) => {
     const name = label.toLowerCase();
-    if (name.startsWith(words.join(' '))) return 0;
-    if (words.every(word => name.includes(word))) return 1;
-    return words.every(word => `${menu} ${label}`.toLowerCase().includes(word)) ? 2 : 3;
+    if (name === words.join(' ')) return 0;
+    if (name.startsWith(words.join(' '))) return 1;
+    if (words.every(word => name.includes(word))) return 2;
+    return words.every(word => `${menu} ${label}`.toLowerCase().includes(word)) ? 3 : 4;
   };
-  return [0, 1, 2].flatMap(wanted => commands.filter(command => rank(command) === wanted)).slice(0, MOST_COMMANDS);
+  return [0, 1, 2, 3].flatMap(wanted => commands.filter(command => rank(command) === wanted)).slice(0, MOST_COMMANDS);
 }
 
 export const viewMatches = (query: string, { title, alias }: { title: string; alias?: string }) =>
@@ -62,5 +70,35 @@ export function withoutRepeats<T extends Named>(groups: { title: string; rows: T
     return { title, rows: shown };
   });
 }
+
+export interface Lists {
+  functions: RzFunction[];
+  strings: RzString[];
+  // what else has a name, in the order in which it is shown.
+  places: readonly (Names<unknown> & { title: string })[];
+}
+
+export interface Found {
+  text: string;
+  functions: RzFunction[];
+  strings: RzString[];
+  places: { title: string; rows: Named[] }[];
+}
+
+// what has the text in its name or address. a long list takes several turns.
+export function* foundIn({ functions, strings, places }: Lists, text: string): Work<Found> {
+  const code = yield* finding({ rows: functions, name: fn => fn.name, at: fn => fn.offset }, text);
+  const texts = text.length < LEAST_TEXT ? [] : yield* finding({ rows: strings, name: row => row.string, at: row => row.vaddr }, text);
+  const groups = [];
+  for (const list of places) {
+    const rows = yield* finding(list, text);
+    groups.push({ title: list.title, rows: rows.map(row => ({ name: list.name(row), address: list.at(row) as Address })) });
+  }
+  const above = [...code.map(fn => ({ name: fn.name, address: fn.offset })), ...texts.map(row => ({ name: '', address: row.vaddr! }))];
+  return { text, functions: code, strings: texts, places: withoutRepeats(groups, above, MOST_PLACES) };
+}
+
+// a whole name comes before parts of others.
+export const wholeFirst = (groups: readonly OfferGroup[]) => [...groups.filter(({ whole }) => whole), ...groups.filter(({ whole }) => !whole)];
 
 export const restOf = (count: number) => count > MAX_RESULTS ? `${count - MAX_RESULTS} more. Add a word to narrow them down.` : undefined;

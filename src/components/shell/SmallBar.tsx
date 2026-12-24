@@ -2,7 +2,7 @@ import { ArrowLeft, ChevronDown, EllipsisVertical, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { MenuButton, type BarMenu, type MenuEntry } from '@/components/ui';
-import type { AnalysisTab } from '@/stores/tabStore';
+import { tabName, type AnalysisTab } from '@/stores/tabStore';
 import { MainMenu } from './MainMenu';
 
 interface SmallBarProps {
@@ -31,22 +31,23 @@ const square = 'grid h-12 w-11 shrink-0 place-items-center text-ink-2 enabled:ac
 export function SmallBar({ menus, tabs, active, onSelect, onClose, full, onAdd, back, find, ready, showStatus, changed, children }: SmallBarProps) {
   const shown = tabs.find(({ id }) => id === active);
   const files = (): MenuEntry[] => [
-    ...tabs.map(({ id, file, phase, trouble }) => ({
-      label: file.name, run: () => onSelect(id), checked: id === active, choice: true,
-      hint: trouble ?? (phase ? 'analysis is running' : file.temporary ? 'private' : undefined),
+    ...tabs.map(tab => ({
+      label: tabName(tab), run: () => onSelect(tab.id), checked: tab.id === active, choice: true,
+      hint: tab.trouble ?? (tab.phase ? 'analysis is running' : tab.file.temporary ? 'private' : undefined),
     })),
     null,
     { label: 'Open another binary', run: onAdd, blocked: full },
-    ...tabs.map(({ id, file }) => ({ label: 'Close ' + file.name, run: () => onClose(id) })),
+    ...tabs.map(tab => ({ label: 'Close ' + tabName(tab), run: () => onClose(tab.id) })),
   ];
   return (
     <header data-pane="" className="flex h-12 shrink-0 items-center border-b border-rule bg-chrome">
       <MainMenu menus={menus} className={square} />
       <MenuButton label="Open binaries" entries={files}>
         {props => (
-          <button type="button" {...props} title={shown?.file.name} className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-1 text-left active:bg-line aria-expanded:bg-line focus-visible:-outline-offset-2">
+          <button type="button" {...props} title={shown && tabName(shown)} className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-1 text-left active:bg-line aria-expanded:bg-line focus-visible:-outline-offset-2">
             {shown?.unsaved && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 bg-ink-2" />}
             <span className="min-w-0 truncate font-mono">{shown?.file.name}</span>
+            {shown?.copy && <span className="shrink-0 font-mono text-ink-3">({shown.copy})</span>}
             {shown?.trouble && <span className="shrink-0 text-danger">{shown.trouble === 'Rizin stopped' ? 'stopped' : 'failed'}</span>}
             {tabs.length > 1 && <span className="shrink-0 text-ink-3" title={tabs.length + ' open files'}>{tabs.length}</span>}
             <ChevronDown size={14} strokeWidth={1.5} className="shrink-0 text-ink-3" aria-hidden="true" />

@@ -6,7 +6,8 @@ import type { FirstView } from '@/lib/views';
 
 export type Theme = Appearance['theme'];
 
-export interface Docks { functions: number; inspector: number; drawer: number }
+// the sheet is the inspector of a small screen.
+export interface Docks { functions: number; inspector: number; drawer: number; sheet?: number }
 
 interface SettingsState extends Appearance {
   firstView: FirstView;
@@ -29,6 +30,8 @@ interface SettingsState extends Appearance {
   // unset until someone opens or closes it. then it depends on the room.
   inspectorOpen?: boolean;
   drawerOpen: boolean;
+  // the bookmarks and notes below the function list.
+  marksOpen: boolean;
   // the width of the lists beside the view and the height of the terminal below it, in pixels.
   docks: Docks;
   // the columns that someone made wider or narrower, by table and title, in characters.
@@ -57,6 +60,7 @@ interface SettingsState extends Appearance {
   toggleSidebar: () => void;
   setInspectorOpen: (open: boolean) => void;
   setDrawerOpen: (open: boolean) => void;
+  toggleMarks: () => void;
   setDock: (dock: keyof Docks, size?: number) => void;
   // without a width, all columns of the table are fitted again.
   setColumnWidth: (table: string, column?: string, width?: number) => void;
@@ -89,7 +93,7 @@ const defaultSettings = {
 };
 
 export const defaultDocks: Docks = { functions: 272, inspector: 312, drawer: 200 };
-const defaultLayout = { sidebarOpen: true, inspectorOpen: undefined, drawerOpen: false, docks: defaultDocks, columnWidths: {} };
+const defaultLayout = { sidebarOpen: true, inspectorOpen: undefined, drawerOpen: false, marksOpen: false, docks: defaultDocks, columnWidths: {} };
 
 // a setting that cannot be saved still applies in this window.
 const storage = createJSONStorage<SettingsState>(() => {
@@ -148,6 +152,7 @@ export const useSettingsStore = create<SettingsState>()(
       toggleSidebar: () => set(({ sidebarOpen }) => ({ sidebarOpen: !sidebarOpen })),
       setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
       setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
+      toggleMarks: () => set(({ marksOpen }) => ({ marksOpen: !marksOpen })),
       setDock: (dock, size = defaultDocks[dock]) => set(({ docks }) => ({ docks: { ...docks, [dock]: size } })),
       setColumnWidth: (table, column, width) => set(({ columnWidths: { [table]: before, ...others } }) => (
         { columnWidths: column && width ? { ...others, [table]: { ...before, [column]: width } } : others })),

@@ -30,11 +30,12 @@ function useDialogFocus(first?: React.RefObject<HTMLElement | null>) {
   };
 }
 
+// --head is the middle of the title, from the top of the dialog.
 function CloseButton() {
   const button = React.useRef<HTMLButtonElement>(null);
   useCloseRequest(true, () => button.current?.click());
   return (
-    <DialogPrimitive.Close ref={button} aria-label="Close" className="absolute right-3 top-3 flex h-control w-control items-center justify-center rounded text-ink-2 hover:bg-line hover:text-ink">
+    <DialogPrimitive.Close ref={button} aria-label="Close" className="absolute right-3 top-[calc(var(--head,30px)-var(--control)/2)] flex h-control w-control items-center justify-center rounded text-ink-2 hover:bg-line hover:text-ink pointer-coarse:right-2">
       <X size={16} strokeWidth={1.5} aria-hidden="true" />
     </DialogPrimitive.Close>
   );
@@ -50,7 +51,7 @@ const DialogContent = React.forwardRef<
 >(({ className, overlayClassName, focusFirst, children, ...props }, ref) => (
   <DialogPortal>
     <DialogPrimitive.Overlay
-      className={cn('fixed inset-0 z-40 grid place-items-center overflow-y-auto bg-black/50 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in sm:p-6', overlayClassName)}>
+      className={cn('fixed inset-0 z-40 grid grid-cols-1 place-items-center overflow-y-auto bg-black/50 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in sm:p-6', overlayClassName)}>
       <DialogPrimitive.Content
         ref={ref}
         {...useDialogFocus(focusFirst)}

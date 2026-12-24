@@ -39,6 +39,12 @@ export interface Page {
   address: string;
   marked: boolean;
   marks: readonly Bookmark[];
+  // of the last search, which the band shows.
+  hits: number;
+  // the view on screen has a field of its own to search in.
+  finds: boolean;
+  // why the file takes no debug file.
+  bare?: string;
   recent: readonly NamedPlace[];
   // the entry point of the file, when it has one.
   entry: string | null;
@@ -49,13 +55,13 @@ export interface Page {
   act: {
     open: Act; openProject: Act; openAnotherWay: Act; saveProject: (format?: 'without-file' | 'legacy' | 'raw') => void; saveBinary: Act;
     snapshot: Act; history: Act; closeTab: Act; home: Act;
-    replay: (direction: 'undo' | 'redo') => void; lock: Act; rename: Act; comment: Act; type: Act; copyAddress: Act; references: Act; bytes: Act;
+    replay: (direction: 'undo' | 'redo') => void; lock: Act; rename: Act; comment: Act; type: Act; copyAddress: Act; copyBytes: Act; find: Act; references: Act; bytes: Act;
     view: (id: ActivePanel) => void; splitWith: (pane: Companion) => void; toggle: (part: 'functions' | 'inspector' | 'drawer') => void;
-    appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes') => void; resetLayout: Act;
+    appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes') => void; resetLayout: Act; hideHits: Act;
     step: (by: -1 | 1) => void; search: (text?: string) => void; goTo: (address: Bookmark['address']) => void; revisit: (index: number) => void;
     entry: Act; start: Act; neighbour: (by: -1 | 1) => void; bookmark: Act; workspace: Act;
-    analyze: Act; resume: Act; cancel: Act; restart: Act; compare: Act; inspect: Act; types: Act; strings: Act;
-    log: Act; memory: Act; settings: (section?: string) => void; shortcuts: Act; licenses: Act;
+    analyze: Act; resume: Act; cancel: Act; restart: Act; compare: Act; inspect: Act; types: Act; strings: Act; debug: Act; typeList: Act;
+    log: Act; memory: Act; settings: (section?: string) => void; shortcuts: Act; problem: Act; licenses: Act;
   };
 }
 
@@ -118,6 +124,9 @@ export function menusOf(page: Page): BarMenu[] {
       item('Set type', act.type, closed, { keys: keyText(KEYS.type) }),
       line,
       item('Copy address', act.copyAddress, closed, { hint: page.address }),
+      item('Copy bytes', act.copyBytes, closed),
+      line,
+      item('Find in this view', act.find, closed ?? (page.finds ? undefined : 'This view has no search of its own.'), { keys: keyText(KEYS.find) }),
     ] },
     { label: 'View', entries: () => [
       ...VIEW_GROUPS.flatMap((group, i) => [...i ? [line] : [], ...group.map(id => {
@@ -138,6 +147,7 @@ export function menusOf(page: Page): BarMenu[] {
         item('Addresses', () => act.column('addresses'), undefined, { checked: page.columns.addresses }),
         item('Bytes', () => act.column('bytes'), undefined, { checked: page.columns.bytes }),
       ] },
+      item('Hide search hits', act.hideHits, closed ?? (page.hits ? undefined : 'The band shows none.')),
       item('Reset layout', act.resetLayout),
     ] },
     { label: 'Go', entries: () => [
@@ -149,6 +159,9 @@ export function menusOf(page: Page): BarMenu[] {
       item('Start of the file', act.start, closed),
       item('Next function', () => act.neighbour(1), closed),
       item('Previous function', () => act.neighbour(-1), closed),
+      line,
+      item('References', act.references, closed, { keys: keyText(KEYS.references) }),
+      item('Show in hex', act.bytes, closed, { keys: keyText(KEYS.hex) }),
       line,
       item(page.marked ? 'Remove bookmark' : 'Bookmark address', act.bookmark, closed),
       { label: 'Bookmarks', blocked: closed ?? (page.marks.length ? undefined : 'No address has a bookmark yet.'), items: () =>
@@ -167,6 +180,7 @@ export function menusOf(page: Page): BarMenu[] {
       line,
       item('Analysis at this address', act.inspect, closed),
       item('Import C declarations', act.types, closed),
+      item('Attach debug file', act.debug, closed ?? page.bare),
       item('Read strings again', act.strings, closed),
       item('Compare analysis', act.compare, kept),
     ] },
@@ -174,6 +188,8 @@ export function menusOf(page: Page): BarMenu[] {
       item('Run a Rizin command', () => act.search('>'), closed),
       item('Engine log', act.log, closed),
       item('Inspect mapped bytes', act.memory, closed, { hint: page.address }),
+      item('Types', act.typeList, closed),
+      item('Write a script', () => act.view('scripts'), closed),
       line,
       item('Settings', () => act.settings(), undefined, { keys: keyText(KEYS.settings) }),
     ] },
@@ -181,7 +197,8 @@ export function menusOf(page: Page): BarMenu[] {
       item('Keyboard shortcuts', act.shortcuts, undefined, { keys: keyText(KEYS.shortcuts) }),
       item('Find a Rizin command', () => act.search('?'), closed),
       line,
-      item('Report a problem', () => act.settings('runtime')),
+      item('Engine report', () => act.settings('runtime')),
+      item('Report a problem', act.problem),
       item('Licenses', act.licenses),
     ] },
   ];

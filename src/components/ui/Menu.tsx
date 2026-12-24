@@ -1,5 +1,5 @@
 import { Check, ChevronRight } from 'lucide-react';
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useCloseRequest } from '@/hooks/useCloseRequest';
 import { useMedia } from '@/hooks/useMedia';
@@ -41,6 +41,14 @@ function position({ x, y, width, height, side }: Place, box: DOMRect) {
   return { left: Math.max(margin, left), top: Math.max(margin, top) };
 }
 
+const WHY = 260;
+// beside the row, on the side with room, or else below it.
+function besideRow(row: HTMLElement) {
+  const { left, right, top, bottom } = row.getBoundingClientRect();
+  if (right + WHY + margin <= window.innerWidth) return { left: right + 2, top };
+  return left - WHY - margin >= 0 ? { right: window.innerWidth - left + 2, top } : { left: left + 24, top: bottom };
+}
+
 const items = (menu: HTMLElement | null) => [...menu?.querySelectorAll<HTMLElement>(':scope > [role^=menuitem]') ?? []];
 
 function Popup({ id, label, entries, place, focus, close, step, press }: {
@@ -63,6 +71,8 @@ function Popup({ id, label, entries, place, focus, close, step, press }: {
   const inside = useRef(!press);
   const [spot, setSpot] = useState<{ left: number; top: number }>();
   const [open, setOpen] = useState<{ index: number; place: Place; focus: 'first' | 'menu' }>();
+  // the reason of the row with the focus. a tooltip needs a mouse.
+  const [why, setWhy] = useState<{ text: string; place: CSSProperties }>();
   const child = useId();
   // without room beside it, a menu comes up from the lower edge, and a group lies over the list it was in.
   const sheet = useMedia(SMALL);
@@ -157,14 +167,16 @@ function Popup({ id, label, entries, place, focus, close, step, press }: {
   const rows = (
     <div ref={menu} id={id} role="menu" aria-label={label} tabIndex={-1} data-menu=""
       onKeyDown={onKeyDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onContextMenu={event => event.preventDefault()}
+      onScroll={() => setWhy(shown => shown && { ...shown, place: besideRow(document.activeElement as HTMLElement) })}
       className={cn('select-none overflow-y-auto overscroll-contain bg-raised py-1 text-ink outline-none',
         sheet ? 'min-h-0 text-lg' : 'fixed z-50 max-h-[calc(100%-8px)] min-w-[200px] max-w-[min(440px,calc(100%-8px))] rounded-lg border border-edge text-sm shadow-md')}
       style={sheet ? undefined : spot ?? { left: 0, top: 0, visibility: 'hidden' }}>
       {entries.map((item, index) => item === null ? <div key={index} role="separator" className="my-1 h-px bg-rule" /> : (
         <div key={index} data-index={index} data-label={item.label.toLowerCase()} tabIndex={-1}
           role={item.checked === undefined ? 'menuitem' : item.choice ? 'menuitemradio' : 'menuitemcheckbox'}
-          aria-checked={item.checked} aria-disabled={item.blocked !== undefined || undefined} title={item.blocked}
+          aria-checked={item.checked} aria-disabled={item.blocked !== undefined || undefined} aria-describedby={item.blocked && `${id}-why-${index}`}
           aria-haspopup={item.items && 'menu'} aria-expanded={item.items && open?.index === index}
+          onFocus={event => setWhy(item.blocked && !sheet ? { text: item.blocked, place: besideRow(event.currentTarget) } : undefined)} onBlur={() => setWhy(undefined)}
           onClick={event => choose(item, index, event.currentTarget, event.detail ? 'menu' : 'first')}
           className={cn('group flex cursor-default items-center gap-2 pl-2 pr-3 outline-none focus:bg-ink focus:text-sheet', sheet ? 'min-h-11 py-1 pl-3 pr-4' : 'min-h-control',
             item.blocked !== undefined && 'text-ink-3', item.danger && item.blocked === undefined && 'text-danger', open?.index === index && 'bg-line')}>
@@ -174,9 +186,9 @@ function Popup({ id, label, entries, place, focus, close, step, press }: {
           {item.swatch && <span aria-hidden="true" className="h-3 w-3 shrink-0 border border-edge" style={{ background: item.swatch }} />}
           <span className={cn('min-w-0 flex-1', sheet ? '[overflow-wrap:anywhere]' : 'truncate')}>
             {item.label}
-            {/* a finger finds no tooltip */}
-            {sheet && item.blocked && <span className="block text-sm">{item.blocked}</span>}
+            {sheet && item.blocked && <span className="block text-sm" aria-hidden="true">{item.blocked}</span>}
           </span>
+          {item.blocked && <span hidden id={`${id}-why-${index}`}>{item.blocked}</span>}
           {(sheet ? item.hint : item.keys ?? item.hint) && <span className={cn('ml-4 max-w-[50%] shrink-0 truncate text-xs text-ink-3 group-focus:text-current', item.keys && !sheet && 'font-mono')}>{sheet ? item.hint : item.keys ?? item.hint}</span>}
           {item.items && <ChevronRight size={14} strokeWidth={1.5} className="-mr-1 ml-4 shrink-0" aria-hidden="true" />}
         </div>
@@ -185,13 +197,14 @@ function Popup({ id, label, entries, place, focus, close, step, press }: {
   );
   return (
     <>
+      {why && <p aria-hidden="true" className="pointer-events-none fixed z-50 max-w-[260px] rounded border border-edge bg-raised px-2 py-1 text-xs text-ink shadow-md" style={why.place}>{why.text}</p>}
       {!sheet ? rows : (
         <div data-sheet="" className="safe-bottom fixed inset-x-0 bottom-0 z-50 flex max-h-[85%] animate-sheet flex-col rounded-t-lg border-t border-edge bg-raised text-ink shadow-md">
           <SheetHead title={label} back={place.side === 'right' ? () => close('back') : undefined} close={() => close('all')} />
           {rows}
         </div>
       )}
-      {open && entry?.items && <Popup key={open.index} id={child} label={entry.label} entries={entry.items()} place={open.place} focus={open.focus} step={step}
+      {open && entry?.items && <Popup key={open.index} id={child} label={entry.label} entries={entry.items()} place={open.place} focus={open.focus} step={step} press={press}
         close={how => {
           if (how === 'all') return close('all');
           setOpen(undefined);

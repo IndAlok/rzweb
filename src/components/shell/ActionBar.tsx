@@ -16,7 +16,7 @@ export function RowMenu({ row, className }: { row: RowActions; className?: strin
 // what can be done with the selected row, below the view of a small screen. it is the start of the row's menu.
 export function ActionBar({ row }: { row: RowActions }) {
   return (
-    <div role="toolbar" aria-label={row.label} className="places flex h-11 shrink-0 items-stretch border-t border-rule bg-chrome">
+    <div role="toolbar" aria-label={row.label} className="places box-content flex h-11 shrink-0 items-stretch border-t border-rule bg-chrome">
       {row.entries().filter((entry): entry is MenuItem => entry !== null).slice(0, 3).map(({ label, run, blocked }) => (
         <button key={label} type="button" title={blocked} disabled={blocked !== undefined} onClick={run}
           className="min-w-0 flex-1 truncate border-r border-rule px-2 active:bg-line disabled:text-ink-3 focus-visible:-outline-offset-2">{label}</button>

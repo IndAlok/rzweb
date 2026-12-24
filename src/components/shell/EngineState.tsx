@@ -5,6 +5,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import { describeRequest } from '@/lib/rizin/closing';
 import { cn } from '@/lib/utils';
 import { useTabStore } from '@/stores';
+import { tabName } from '@/stores/tabStore';
 
 interface EngineStateProps {
   engines: RefObject<Map<string, { instance: RizinInstance; ready: boolean }>>;
@@ -37,12 +38,13 @@ export const EngineState = memo(function EngineState({ engines, missing, show, r
 
   const look = useCallback(() => {
     const now = performance.now();
-    const next = useTabStore.getState().tabs.flatMap(({ id, file }) => {
+    const next = useTabStore.getState().tabs.flatMap(tab => {
+      const { id } = tab;
       const { instance, ready } = engines.current.get(id) ?? {};
       const since = instance?.busySince;
       if (!instance || !ready || since == null || now - since < SHORT) return [];
       const stage = instance.job?.status === 'analyzing' ? ` (${instance.job.phase})` : '';
-      return [{ id, name: file.name, instance, text: describeRequest(instance.waiting[0]) + stage, seconds: Math.round((now - since) / 1000) }];
+      return [{ id, name: tabName(tab), instance, text: describeRequest(instance.waiting[0]) + stage, seconds: Math.round((now - since) / 1000) }];
     });
     setWork(last => last.length || next.length ? next : last);
   }, [engines]);
