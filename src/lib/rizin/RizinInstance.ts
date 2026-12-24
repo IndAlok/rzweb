@@ -332,6 +332,11 @@ export class RizinInstance {
     return (await this.send<'describeInstruction'>({ id: ++this.nextId, method: 'describeInstruction', address })).info;
   }
 
+  // changes registers and memory of the engine, so it belongs in a copy of the project.
+  async evaluate(start: import('../../../mcp/src/instructionState').StartState) {
+    return (await this.send<'evaluate'>({ id: ++this.nextId, method: 'evaluate', start })).result;
+  }
+
   async describeFunction(address: Address) {
     return (await this.send<'describeFunction'>({ id: ++this.nextId, method: 'describeFunction', address })).info;
   }
@@ -472,6 +477,11 @@ export class RizinInstance {
 
   async exportBinary(): Promise<{ data: Blob; name: string }> {
     return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary' });
+  }
+
+  // the file and the analysis as they are now, for an engine that is thrown away afterwards.
+  async copyProject() {
+    return this.send<'copyProject'>({ id: ++this.nextId, method: 'copyProject' });
   }
 
   matchDebugFile(data: Uint8Array) {

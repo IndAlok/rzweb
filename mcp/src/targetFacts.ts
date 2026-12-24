@@ -113,10 +113,12 @@ export interface Processor {
   bits: number[];
 }
 
+// Laj prints the members of an object between square brackets.
+export const processorPlugins = (run: Run) =>
+  parseNativeJson('{' + run('Laj').trim().slice(1, -1) + '}') as Record<string, { bits: string; description: string; features: string }>;
+
 export function listProcessors(run: Run): Processor[] {
-  // Laj prints the members of an object between square brackets.
-  const rows = parseNativeJson('{' + run('Laj').trim().slice(1, -1) + '}') as Record<string, { bits: string; description: string; features: string }>;
-  return Object.entries(rows).filter(([arch, { features }]) => arch !== 'null' && features.includes('d'))
+  return Object.entries(processorPlugins(run)).filter(([arch, { features }]) => arch !== 'null' && features.includes('d'))
     .map(([arch, { bits, description }]) => ({ arch, description, bits: bits.trim().split(' ').map(Number) }));
 }
 

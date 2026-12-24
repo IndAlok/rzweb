@@ -1317,8 +1317,10 @@ export default function AnalysisPage() {
       </Suspense>}
 
       {inspector && activeInstance && <Suspense fallback={null}>
-        <AnalysisInspector key={activeTabId} instance={activeInstance} open={inspector}
-          revision={analysisRevision} address={currentAddress} close={() => setInspector(false)} />
+        <ViewMemory value={keptViews(activeInstance)}>
+          <AnalysisInspector key={activeTabId} instance={activeInstance} open={inspector}
+            revision={analysisRevision} address={currentAddress} close={() => setInspector(false)} />
+        </ViewMemory>
       </Suspense>}
 
       <CommandPalette rizin={activeInstance} revision={analysisRevision} views={views}

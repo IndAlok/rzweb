@@ -174,6 +174,7 @@ export type RizinRequest =
   | { id: number; method: 'exportedProject' }
   | { id: number; method: 'findings'; bookmarks: { address: Address; name: string }[] }
   | { id: number; method: 'describeInstruction'; address: Address }
+  | { id: number; method: 'evaluate'; start: import('../../../mcp/src/instructionState').StartState }
   | { id: number; method: 'describeFunction'; address: Address }
   | { id: number; method: 'describeAddress'; address: Address }
   | { id: number; method: 'describeDecodeOverrides'; address: Address }
@@ -200,6 +201,7 @@ export type RizinRequest =
   | { id: number; method: 'resetImage' }
   | { id: number; method: 'patchFile'; offset: number; hex: string }
   | { id: number; method: 'exportBinary' }
+  | { id: number; method: 'copyProject' }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
   | { id: number; method: 'scriptCall'; name: ApiName; args: unknown[] }
@@ -240,6 +242,7 @@ export interface RizinResultMap {
   exportedProject: import('../../../mcp/src/exportManifest').ExportedProject;
   findings: { rows: import('../../../mcp/src/report').Finding[] };
   describeInstruction: { info: ReturnType<typeof describeInstruction> };
+  evaluate: { result: import('../../../mcp/src/instructionState').EvaluatedCode };
   describeFunction: { info: ReturnType<typeof describeFunction> };
   describeAddress: { info: ReturnType<typeof describeAddress> };
   editFunction: { result: Awaited<ReturnType<typeof editFunction>> };
@@ -269,6 +272,7 @@ export interface RizinResultMap {
   resetImage: Record<string, never>;
   patchFile: { ok: boolean; error?: string };
   exportBinary: { data: Blob; name: string };
+  copyProject: { file: RizinFile; project: Uint8Array };
   matchDebugFile: CompanionRecords['identity'];
   runScript: ScriptResult;
   scriptCall: { value: unknown };

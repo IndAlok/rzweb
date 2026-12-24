@@ -183,7 +183,7 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
         event.preventDefault();
         void compare();
       }}>
-        <label className="flex-1 text-xs">Baseline project
+        <label className="min-w-0 flex-1 text-xs">Baseline project
           <select className="block w-full rounded border bg-background p-1.5" value={project} disabled={busy}
             onChange={event => { setProject(event.target.value); setRevisions([]); setRevision(''); changeBaseline(); }}>
             {contexts.map(row => <option key={row.id} value={row.id}>
@@ -191,7 +191,7 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
             </option>)}
           </select>
         </label>
-        <label className="flex-1 text-xs">Baseline revision
+        <label className="min-w-0 flex-1 text-xs">Baseline revision
           <select className="block w-full rounded border bg-background p-1.5" value={revision} disabled={busy}
             onChange={event => { setRevision(event.target.value); changeBaseline(); }}>
             <option value="">Original file · No saved analysis</option>

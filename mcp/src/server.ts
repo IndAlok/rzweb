@@ -12,6 +12,7 @@ import {
 import { exportedProject, exportFormats, exportTable, type ExportFormat } from './exportManifest.js';
 import { comparisonPart, findingColumns, findingsTable, readFindings } from './report.js';
 import { tableContent } from './tableContent.js';
+import { evaluated, mostSteps } from './instructionState.js';
 import { readSavedAnalysis } from './snapshotWorker.js';
 import { editTypes, inspectType, listNames, type TypeReceipt } from './typeWorkspace.js';
 import { editTypedAddress } from './typedAddress.js';
@@ -1420,7 +1421,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   tool(
     'describe_location',
     {
-      description: 'Read native instruction operands and effects, or metadata and variables for an analyzed function. '
+      description: 'Read an instruction with its operands and what it does to registers, memory and the stack pointer, or metadata and variables for an analyzed function. '
         + 'place names the section of an address, its function or else the closest flag, and the distance from there.',
       inputSchema: { context_id: z.string(), address: hexAddress, kind: z.enum(['instruction', 'function', 'place']) },
     },
@@ -1434,6 +1435,31 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       }
       const info = kind === 'instruction' ? describeInstruction(run, at) : describeFunction(run, at);
       return info ? jsonResult(info) : errorResult('not-found', 'No ' + kind + ' record at ' + at);
+    }),
+  );
+
+  tool(
+    'evaluate_instructions',
+    {
+      description: 'Run the code at an address on the machine that Rizin emulates, for ' + evaluated.join(', ') + '. '
+        + 'Registers and memory start with the values you give, all others with zero. Returns what each step changed, where the run ended and why. '
+        + 'It runs in a copy, so the project stays as it is.',
+      inputSchema: {
+        context_id: z.string(), address: hexAddress,
+        registers: z.array(z.strictObject({ name: z.string(), value: hexAddress })).optional().describe('Hexadecimal values, such as {"name": "rdi", "value": "0x70000"}'),
+        memory: z.array(z.strictObject({ address: hexAddress, bytes: z.string().optional(), size: z.number().int().optional() })).optional()
+          .describe('Blocks with their bytes in hex or a size in bytes, which gives zeros'),
+        steps: z.number().int().min(1).max(mostSteps).optional(),
+      },
+    },
+    exclusive(async ({ context_id, address, registers = [], memory = [], steps }, { signal }) => {
+      const { target } = await ensureLive(context_id);
+      const start = {
+        address: hex(address), registers: registers.map(({ name, value }) => ({ name, value: hex(value) })),
+        memory: memory.map(block => ({ ...block, address: hex(block.address) })), steps,
+      };
+      const copy = { data: live!.image, rzdb: engine.saveRzdb(), target, loadBase: engine.loadBase, start };
+      return jsonResult((await readSavedAnalysis(copy, signal)).evaluated!);
     }),
   );
 

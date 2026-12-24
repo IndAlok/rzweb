@@ -15,6 +15,7 @@ import { prepareSetting, readSettings, settingValues } from '../../../mcp/src/se
 import { countText, planSteps, stepsText, type AnalysisPlan, type Step, type StepId } from '../../../mcp/src/passes';
 import { dropChangedVariables, editTypedAddress, type TypedAddressEdit } from '../../../mcp/src/typedAddress';
 import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, type FunctionEdit, type InstructionEdit } from '../../../mcp/src/analysisInspection';
+import { evaluateInstructions, type StartState } from '../../../mcp/src/instructionState';
 import { describeAddress } from '../../../mcp/src/locationPath';
 import { editFlags, readFlags, type FlagEdit } from '../../../mcp/src/flags';
 import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotation';
@@ -1395,6 +1396,11 @@ export class RizinSession {
     if (contextId) await rememberDownload(contextId, await this.hashOf(image)).catch(() => false);
     this.downloaded = image;
     return { data: toBlob(image), name: this.file.name };
+  }
+
+  async copyProject(): Promise<{ file: RizinFile; project: Uint8Array }> {
+    const project = await this.exportProject('raw');
+    return { file: { name: this.file!.name, target: this.file!.target, data: toBlob(this.fileImage!) }, project };
   }
 
   matchDebugFile(data: Uint8Array) {
@@ -3014,6 +3020,10 @@ export class RizinSession {
 
   describeInstruction(address: Address) {
     return describeInstruction(this.annotationCommand, address);
+  }
+
+  evaluate(start: StartState) {
+    return evaluateInstructions(this.annotationCommand, start);
   }
 
   describeFunction(address: Address) {

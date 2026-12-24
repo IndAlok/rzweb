@@ -86,6 +86,7 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     assert.ok((await call('call_graph', on)).edges.length);
     assert.ok((await call('decompile', { ...on, address: main })).engine);
     assert.equal((await call('describe_location', { ...on, address: main, kind: 'instruction' })).address, main);
+    assert.equal((await call('evaluate_instructions', { ...on, address: main, steps: 1 })).steps[0].address, main);
     await call('decode_overrides', { ...on, address: main });
     await call('list_flags', { ...on, query: 'main' });
     assert.ok((await call('export_table', { ...on, path: join(root, 'sections.csv'), table: 'iSj' })).rows);

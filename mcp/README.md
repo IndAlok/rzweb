@@ -142,7 +142,7 @@ A client that asks for progress gets a message for each stage. If a stage fails,
 
 The engine runs beside the connection, so `analysis_cancel` and a cancelled request also stop Rizin inside a stage, at its next check for Ctrl-C. The unfinished stage is undone. Every other tool, `analysis_status` too, waits its turn. When the process that ran an analysis is gone, the job reads `interrupted` and the last saved revision still opens.
 
-Read: `list_functions`, `list_strings`, `list_records`, `list_flags`, `function_briefing`, `function_graph`, `call_graph`, `describe_location`, `decompile`, `disasm`, `read_bytes`, `xrefs`, `inspect_type`, `decode_overrides`, `debug_companion_records`, `compare_contexts`, `binary_info`, `list_settings`.
+Read: `list_functions`, `list_strings`, `list_records`, `list_flags`, `function_briefing`, `function_graph`, `call_graph`, `describe_location`, `evaluate_instructions`, `decompile`, `disasm`, `read_bytes`, `xrefs`, `inspect_type`, `decode_overrides`, `debug_companion_records`, `compare_contexts`, `binary_info`, `list_settings`.
 
 Search: `search_records`, `search_file`.
 
@@ -167,6 +167,10 @@ An empty native list produces an empty page. So does a list that a raw file cann
 `function_briefing` returns the register and stack variables, the references, the strings that the function refers to and a listing.
 
 `disasm` prints the function at an address. With `count` it returns that many instructions as rows from any mapped address, before any analysis too. Each row has its targets, references, flags, comment and function. Strings, typed globals and ranges marked as data are one row each, with `data` set. A long one shows its first 256 bytes. `previous` and `next` are the addresses of the pages around it, or null at the ends. `read_bytes` reads by file offset or by mapped address and tells how one leads to the other. `describe_location` with the kind `place` names the section of an address, its function or else the closest flag, and the distance from there.
+
+With the kind `instruction`, `describe_location` returns the operands and the `effects`: the registers that the instruction reads and writes, those that it writes only under a condition, its use of memory and the bytes by which it moves the stack pointer. `missing` tells what Rizin does not describe.
+
+`evaluate_instructions` runs the code at an address on the machine that Rizin emulates, in a copy of the project that is thrown away. It takes `registers`, each with a `name` and a `value`, blocks of `memory` and up to 256 `steps`, or 32 without the number. What you leave out is zero, and `assumed` names the registers that the code read this way. Without a stack pointer the code gets 64 KiB of zeros as its stack, and `stack` says where. Each step lists the registers it changed and what it read and wrote in memory. `reason` says why the run ended at `next`, for example at memory that is not mapped or at an instruction without a model in Rizin. The code can be for x86 (32 and 64 bits), arm, mips, ppc, msp430 or 6502. Rizin's results for common x86 instructions were compared with those of a processor, and a run stops before an instruction where they differ. For the other processors they were not. The [main README](../README.md#projects-and-navigation) lists the instructions that stop a run.
 
 `function_graph` returns blocks and the jumps between them. Switch edges name their cases. a block marked `external` is a jump target outside the function. `call_graph` starts at one function and grows by the functions in `expand`, or covers the whole program without an address. `direction` leaves only the callers or the callees. `max_nodes` keeps what is nearest to the address, and `totals` counts everything. The `address` and `name` of an `xrefs` entry tell its other end, and `opcode` is the instruction that refers to it. Beyond 2,000 instructions an entry has `unread` instead.
 
