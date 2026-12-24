@@ -293,10 +293,13 @@ if __name__ == '__main__':
         environ.update(MOZ_HEADLESS_WIDTH=width, MOZ_HEADLESS_HEIGHT=height)
         profiles = {
             'firefox': ['firefox', '--headless', '--no-remote', '--profile', tmp],
-            'webkit': ['MiniBrowser', f'--geometry={width}x{height}', '--profile-dir=' + tmp],
+            'webkit': ['MiniBrowser', f'--geometry={width}x{height}'],
             'chromium': ['chromium', '--headless', '--no-first-run', f'--window-size={width},{height}', '--user-data-dir=' + tmp],
         }
         command = profiles[kind]
+        if kind == 'webkit':
+            # its option for this is newer than many systems.
+            environ.update(XDG_DATA_HOME=tmp, XDG_CACHE_HOME=tmp)
         if kind == 'firefox' and environ.get('RZWEB_SITE_LIMIT'):
             # in kib for all sites. one of them gets a fifth.
             limit = int(environ['RZWEB_SITE_LIMIT']) * 1024 * 5

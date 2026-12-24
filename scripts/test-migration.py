@@ -162,14 +162,14 @@ with TemporaryDirectory() as tmp, Server(('127.0.0.1', 0), Handler) as server:
     environ.update(MOZ_HEADLESS_WIDTH=width, MOZ_HEADLESS_HEIGHT=height)
     command = {
         'firefox': ['firefox', '--headless', '--no-remote', '--profile', tmp],
-        'webkit': ['MiniBrowser', f'--geometry={width}x{height}', '--profile-dir=' + tmp],
+        'webkit': ['MiniBrowser', f'--geometry={width}x{height}'],
         'chromium': ['chromium', '--headless', '--no-first-run', f'--window-size={width},{height}', '--user-data-dir=' + tmp],
     }[kind]
     command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
     # after a kill firefox would bring the old page back, and ask for its safe mode after a few.
     Path(tmp, 'user.js').write_text('user_pref("browser.sessionstore.resume_from_crash", false);\n')
     start = lambda: Popen([*command, f'http://127.0.0.1:{server.server_port}/'], start_new_session=True,
-                          env=environ | {'MOZ_DISABLE_AUTO_SAFE_MODE': '1'})
+                          env=environ | {'MOZ_DISABLE_AUTO_SAFE_MODE': '1', 'XDG_DATA_HOME': tmp, 'XDG_CACHE_HOME': tmp})
     browser = start()
     try:
         while (event := events.get(timeout=300)) != 'end':

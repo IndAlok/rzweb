@@ -123,14 +123,14 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
     kind = environ.get('RZWEB_BROWSER', 'firefox')
     command = {
         'firefox': ['firefox', '--headless', '--no-remote', '--profile', profile],
-        'webkit': ['MiniBrowser', '--profile-dir=' + profile],
+        'webkit': ['MiniBrowser'],
         'chromium': ['chromium', '--headless', '--no-first-run', '--user-data-dir=' + profile],
     }[kind]
     command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
     # the resumed update continues in the activate phase.
     for phase in ('install', 'resume', 'cold'):
         step.clear()
-        with Popen([*command, url + '?' + phase]) as browser:
+        with Popen([*command, url + '?' + phase], env=environ | {'XDG_DATA_HOME': profile, 'XDG_CACHE_HOME': profile}) as browser:
             try:
                 if not step.wait(300) or (result and not result.startswith('PASS ')):
                     raise SystemExit(f'offline upgrade failed in {phase}: {result}')
