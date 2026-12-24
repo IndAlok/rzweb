@@ -20,7 +20,18 @@ export type RawTarget = {
   cpu?: string;
   base: number | string;
   regions?: RawRegion[];
+  // where its code begins.
+  entry?: number | string;
 };
+export const mostRegions = 4096;
+
+// the addresses that a file brings along, for a target that names none.
+export function placedTarget(
+  { base, ...chosen }: Omit<RawTarget, 'base'> & { base?: RawTarget['base'] }, place?: Pick<RawTarget, 'base' | 'regions' | 'entry'>,
+): RawTarget {
+  return base === undefined ? { regions: place?.regions, entry: place?.entry, ...chosen, base: place?.base ?? 0 } : { ...chosen, base };
+}
+
 // Number inputs retain the ABI v1 range check. Strings carry exact uint64
 // bases, including when the exclusive end crosses the safe integer bound.
 function fits(address: unknown, length: number) {
@@ -29,6 +40,11 @@ function fits(address: unknown, length: number) {
   return typeof address === 'number'
     ? Number.isSafeInteger(address + length)
     : BigInt(base) + BigInt(length) <= 0xffffffffffffffffn;
+}
+
+function holds({ base, regions }: RawTarget, address: number | string, size: number) {
+  const at = BigInt(address64(address)!);
+  return (regions ?? [{ address: base, size }]).some((region) => at >= BigInt(region.address) && at < BigInt(region.address) + BigInt(region.size));
 }
 
 export function validateTarget(target: RawTarget, size?: number) {
@@ -45,17 +61,19 @@ export function validateTarget(target: RawTarget, size?: number) {
     !fits(target.base, length)
   )
     throw new Error('Invalid raw target or mapping.');
+  if (target.entry !== undefined && (address64(target.entry) === null || size !== undefined && !holds(target, target.entry, size)))
+    throw new Error('The entry is outside of the file.');
   const regions = target.regions;
   if (regions === undefined) return;
   if (
     !Array.isArray(regions) ||
     !regions.length ||
-    regions.length > 32 ||
+    regions.length > mostRegions ||
     regions[0]?.offset !== 0 ||
     address64(regions[0].address) !== address64(target.base)
   ) {
     throw new Error(
-      'Start the first region at file offset zero and the selected base. Use up to 32 regions.',
+      `Start the first region at file offset zero and the selected base. Use up to ${mostRegions.toLocaleString('en')} regions.`,
     );
   }
   let end = 0;
@@ -131,10 +149,15 @@ export function configureTarget(run: (command: string) => string, id: number, ta
     if (!run('e asm.cpu=?').split(/\s+/).includes(target.cpu)) throw new Error(`The ${target.arch} decoder has no cpu named ${target.cpu}.`);
     run('e asm.cpu=' + target.cpu);
   }
-  if (!target.regions) return;
-  if (!map) throw new Error('This runtime does not support multiple raw regions.');
-  for (const { offset, address, size } of target.regions) {
-    if (!map(id, offset, address, size))
+  if (target.regions && !map) throw new Error('This runtime does not support multiple raw regions.');
+  for (const { offset, address, size } of target.regions ?? []) {
+    if (!map!(id, offset, address, size))
       throw new Error('Cannot map raw region at ' + address64(address));
   }
+  if (target.entry === undefined) return;
+  // the lowest bit of a thumb address only says that it is one.
+  const entry = BigInt(target.entry) & ~(target.arch === 'arm' && target.bits === 16 ? 1n : 0n);
+  // the analysis of a file without a header begins at this flag, and else at the cursor.
+  run('f entry0 1 ' + entry);
+  run('s ' + entry);
 }
