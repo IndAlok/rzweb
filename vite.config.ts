@@ -146,7 +146,6 @@ export default defineConfig({
             '@xterm/addon-search',
             '@xterm/addon-web-links',
           ],
-          graph: ['cytoscape', 'cytoscape-dagre'],
           state: ['zustand', '@tanstack/react-query'],
         },
       },

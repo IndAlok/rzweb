@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-metadata.mjs npm run test:offline
 import {
   find, all, button, says, log, page, asked, pause, check, expect, until, type, choose, give, fixture, address, byteAtCursor, settled, workspace, view, pane,
-  command, submit, select, dismiss, go, line, home, entered, store, request, run, runCommand, rowChoice,
+  command, submit, select, dismiss, go, line, home, entered, store, request, run, runCommand, choice, rowChoice,
 } from '/suite/page-kit.mjs';
 
 // the samples of programs.py. a folder without them leaves their checks out.
@@ -362,10 +362,10 @@ check('a highlight colours an instruction in the listing and its block in the gr
   await rowChoice(() => line(at), 'Red');
   await until(tinted, 'the colour of the row');
   await view('Graph');
-  await press(document, 'JSON');
+  await choice(() => button('Export'), 'JSON');
   const { nodes } = JSON.parse(await until(() => files.get('cfg.json'), 'the graph'));
   expect(nodes.filter(node => node.highlight === 'red' && node.body.includes('▸ ')).length === 1, 'the graph has no highlighted block');
-  await press(document, 'SVG');
+  await choice(() => button('Export'), 'SVG');
   await until(() => files.get('cfg.svg')?.includes('fill="#f5c3c5"'), 'the colour of the block, not ' + files.get('cfg.svg')?.match(/fill="#[0-9a-f]+"/g));
   await record('ecHj', 'red');
   expect(says('Set by you for single instructions · ecHj'), 'the table does not tell where highlights come from');
