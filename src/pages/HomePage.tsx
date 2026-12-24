@@ -410,6 +410,11 @@ export default function HomePage() {
             </a>
           </span>
         </div>
+        <p className="mt-1.5 text-center text-[10px] font-mono text-muted-foreground">
+          <a href="https://www.simafri.com/en/" target="_blank" rel="noopener noreferrer" className="hover:text-primary">
+            Hosting sponsored by Simafri (managed VPS)
+          </a>
+        </p>
       </footer>
     </div>
   );
