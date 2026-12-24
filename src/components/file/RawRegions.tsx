@@ -2,6 +2,9 @@ import { address64 } from '@/lib/rizin/mappedPage';
 import { parseLocation } from '@/lib/rizin/navigation';
 import type { RegionDraft } from '@/lib/rizin/rawMapping';
 
+// how many of them can be changed by hand.
+const EDITABLE = 64;
+
 export function RawRegions({
   rows,
   base,
@@ -40,7 +43,8 @@ export function RawRegions({
           ? 'Use decimal or 0x values. Leave gaps for unmapped bytes. File ranges must be in order.'
           : 'The whole file starts at the selected address.'}
       </p>
-      {rows.length > 0 && (
+      {rows.length > EDITABLE && <p>{rows.length.toLocaleString()} regions between {base} and {rows[rows.length - 1].address}.</p>}
+      {rows.length > 0 && rows.length <= EDITABLE && (
         <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-1 items-center">
           <span>File offset</span>
           <span>Virtual address</span>
@@ -80,7 +84,7 @@ export function RawRegions({
           type="button"
           className="underline disabled:opacity-50"
           onClick={split}
-          disabled={rows.length >= 32 || length < 2}
+          disabled={rows.length >= EDITABLE || length < 2}
         >
           {rows.length ? 'Add region' : 'Split mapping'}
         </button>

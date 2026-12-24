@@ -65,7 +65,7 @@ import { listingEngines } from '../../mcp/src/decompiler';
 import { useFileStore, useRizinStore, useUIStore, useSettingsStore, useTabStore, type ActivePanel } from '@/stores';
 import { createRizinWorker, destroyRizinWorker, getCachedVersions, RizinInstance, findFunctionAt, type RizinNotice, type RzwebContext } from '@/lib/rizin';
 import { useKeyboardRoom } from '@/hooks/useKeyboardRoom';
-import { useBookmarks, useEngineData, useEngineState, useFileBytes, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, ViewMemory, type Screen } from '@/hooks';
+import { useBookmarks, useEngineData, useEngineState, useFileBytes, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, useTabLimit, ViewMemory, type Screen } from '@/hooks';
 import { RizinTerminal, type RizinTerminalRef } from '@/components/terminal';
 import { lazyView } from '@/components/ui/lazyView';
 import { HexView, FunctionsView, StringsView, GraphView, CodeView, PinnedCode, ImportsView, ExportsView, SectionsView, HeaderInfoPanel, XrefsView, DecompilerView, FlagsView, CallGraphView, MappedView } from '@/components/views';
@@ -74,6 +74,7 @@ import { HexView, FunctionsView, StringsView, GraphView, CodeView, PinnedCode, I
 const WorkspaceSearch = lazyView(() => import('@/components/views/WorkspaceSearch').then(m => m.WorkspaceSearch));
 const ProjectComparison = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ProjectComparison));
 const ComparisonDialog = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ComparisonDialog));
+const KnownFormats = lazyView(() => import('@/components/file/KnownFormats').then(m => m.KnownFormats));
 const AnalysisDialog = lazyView(() => import('@/components/views/AnalysisDialog').then(m => m.AnalysisDialog));
 const AnalysisInspector = lazyView(() => import('@/components/views/AnalysisInspector').then(m => m.AnalysisInspector));
 const EngineLogDialog = lazyView(() => import('@/components/shell/EngineLogDialog').then(m => m.EngineLogDialog));
@@ -170,7 +171,7 @@ export default function AnalysisPage() {
   const [statusOpen, setStatusOpen] = useState(false);
   const lastViews = useRef<Partial<Record<PlaceId, ActivePanel>>>({});
   // Each tab holds a full WASM worker, so cap the count (tighter on mobile).
-  const maxTabs = useMedia('(max-width: 767px), (orientation: portrait)') ? 3 : 8;
+  const maxTabs = useTabLimit();
   const atTabLimit = tabs.length >= maxTabs;
 
   const [mappedAddress, setMappedAddress] = useState<string | null>(null);
@@ -200,6 +201,7 @@ export default function AnalysisPage() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [sessionReady, setSessionReady] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [formatsOpen, setFormatsOpen] = useState(false);
   const [questions, setQuestions] = useState<LeaveQuestion[]>([]);
   const addInputRef = useRef<HTMLInputElement>(null);
   const fileTabs = useRef<HTMLDivElement>(null);
@@ -716,20 +718,21 @@ export default function AnalysisPage() {
     }
   }, [activeInstance, writeMode, succeeded, reportFailure, during]);
 
-  const handleExportBinary = useCallback(async () => {
+  const text = currentFile?.text;
+  const handleExportBinary = useCallback(async (asText = false) => {
     if (!activeInstance) return;
     try {
-      const { data, name } = await during(activeInstance, 'exporting', () => activeInstance.exportBinary());
-      const safeName = (name || 'binary').replace(/[\\/:*?"<>|]+/g, '_');
+      const { data, name } = await during(activeInstance, 'exporting', () => activeInstance.exportBinary(asText ? text : undefined));
+      const safeName = (text && !asText ? (name ?? 'binary').replace(/\.\w+$/, '') + '.bin' : name || 'binary').replace(/[\\/:*?"<>|]+/g, '_');
       // foo.exe becomes foo.patched.exe so the extension stays valid.
       const dot = safeName.lastIndexOf('.');
       const downloadName = dot > 0 ? `${safeName.slice(0, dot)}.patched${safeName.slice(dot)}` : `${safeName}.patched`;
       downloadBytes(data, downloadName);
-      toast.success('Binary download requested');
+      toast.success(asText ? 'Download requested' : 'Binary download requested');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save binary');
     }
-  }, [activeInstance, during]);
+  }, [activeInstance, during, text]);
 
   const openFile = useCallback((file: LoadedFile) => {
     setOpening(null);
@@ -1001,7 +1004,7 @@ export default function AnalysisPage() {
 
   const act: Page['act'] = useSteady({
     open: handleAddBinary, openProject: projectFiles.choose, openAnotherWay: () => void openAnotherWay(),
-    saveProject: format => void handleSaveProject(format), saveBinary: () => void handleExportBinary(),
+    saveProject: format => void handleSaveProject(format), saveBinary: () => void handleExportBinary(), saveText: () => void handleExportBinary(true),
     snapshot: () => void handleSnapshot(), history: () => setHistoryOpen(true),
     closeTab: () => { if (activeTabId) void handleCloseTab(activeTabId); }, home: () => void handleGoHome(),
     replay: direction => void activeInstance?.replayEdit(direction).then(edit => {
@@ -1025,7 +1028,7 @@ export default function AnalysisPage() {
     strings: () => void activeInstance?.reloadReport('strings').then(() => succeeded(activeInstance, 'Strings read')).catch(report),
     log: () => setLogOpen(true), memory: () => setMappedAddress(addressText),
     settings: section => setSettingsDialogOpen(true, section), shortcuts: () => setShortcutsDialogOpen(true),
-    licenses: () => window.open('licenses.txt', '_blank', 'noopener'),
+    formats: () => setFormatsOpen(true), licenses: () => window.open('licenses.txt', '_blank', 'noopener'),
   });
   const page: Page = {
     closed: activeInstance ? undefined : loadError ? 'This file is not open.' : 'The file is still opening.',
@@ -1036,7 +1039,7 @@ export default function AnalysisPage() {
     writable: writeMode,
     busy: { locking, saving: savingProject, exporting: exportingBinary, snapshot: snapshotting },
     placed,
-    binary: activeInstance?.changes.download ? 'edited, not downloaded yet' : '',
+    binary: activeInstance?.changes.download ? 'edited, not downloaded yet' : '', text: text?.form,
     // read when the menu opens.
     get edits() { return activeInstance?.edits ?? { undo: false, redo: false }; },
     views, view: currentView, pane: companion, shown: parts,
@@ -1398,6 +1401,7 @@ export default function AnalysisPage() {
             restore={activeInstance ? handleRestoreRevision : undefined} openFork={activeInstance ? undefined : openCopy} />}
         </DialogContent>
       </Dialog>
+      {formatsOpen && <KnownFormats onClose={() => setFormatsOpen(false)} />}
       {opening && <OpenDialog {...opening} privately={currentFile?.temporary} onOpen={openFile} onClose={() => setOpening(null)} />}
       {projectFiles.view}
       {questions[0] && <LeaveDialog key={questions[0].id} {...questions[0]} />}

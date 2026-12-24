@@ -8,6 +8,7 @@ import type { FunctionEdit, InstructionEdit } from '../../../mcp/src/analysisIns
 import type { AnalysisPlan } from '../../../mcp/src/passes';
 import { requireAddress, type Address } from './analysisModel';
 import type { FlagEdit } from '../../../mcp/src/flags';
+import type { TextLayout } from '../../../mcp/src/containers/hexText';
 import type { AnnotationEdit } from '../../../mcp/src/annotation';
 import type { StringScan } from '../../../mcp/src/stringScan';
 import type { DecompilerChoice } from '../../../mcp/src/decompiler';
@@ -257,6 +258,11 @@ export class RizinInstance {
     return this.send<'describeTarget'>({ id: ++this.nextId, method: 'describeTarget', question });
   }
 
+  // for the file of the last description.
+  async proposeTargets() {
+    return (await this.send<'proposeTargets'>({ id: ++this.nextId, method: 'proposeTargets' })).proposals;
+  }
+
   async listProcessors() {
     return (await this.send<'listProcessors'>({ id: ++this.nextId, method: 'listProcessors' })).processors;
   }
@@ -476,8 +482,9 @@ export class RizinInstance {
     return this.send<'patchFile'>({ id: ++this.nextId, method: 'patchFile', offset, hex });
   }
 
-  async exportBinary(): Promise<{ data: Blob; name: string }> {
-    return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary' });
+  // with a layout, the bytes are written as the text that they came from.
+  async exportBinary(text?: TextLayout): Promise<{ data: Blob; name: string }> {
+    return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary', text });
   }
 
   matchDebugFile(data: Uint8Array) {

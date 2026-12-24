@@ -40,7 +40,7 @@ interface Props {
 }
 
 export function TargetChoice({ draft, onChange, preview, ownBase, length, disabled }: Props) {
-  const { loader, arch, cpu, bits, bigEndian, base, regions, loadBase } = draft;
+  const { loader, arch, cpu, bits, bigEndian, base, regions, entry, loadBase } = draft;
   const other = loader === otherProcessor;
   const processors = useAnswer(preview, other ? 'all' : null, engine => engine.listProcessors());
   const options = useAnswer(preview, other && arch ? arch : null, engine => engine.describeProcessor(arch));
@@ -71,6 +71,10 @@ export function TargetChoice({ draft, onChange, preview, ownBase, length, disabl
         {loader !== automatic && <label>Map at{' '}
           <input aria-label="Raw base address" className={'w-32 font-mono ' + box} value={base}
             onChange={event => onChange({ base: event.target.value })} />
+        </label>}
+        {loader !== automatic && <label>Code starts at{' '}
+          <input aria-label="Entry point" className={'w-32 font-mono ' + box} value={entry} placeholder="Unknown"
+            onChange={event => onChange({ entry: event.target.value })} />
         </label>}
       </div>
       {other && <div className="flex flex-wrap items-center gap-2">

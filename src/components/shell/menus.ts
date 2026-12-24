@@ -1,3 +1,4 @@
+import type { TextLayout } from '../../../mcp/src/containers/hexText';
 import type { BarMenu, MenuEntry, MenuItem } from '@/components/ui/Menu';
 import { densities, type Appearance } from '@/lib/appearance';
 import type { Address } from '@/lib/rizin/analysisModel';
@@ -30,6 +31,8 @@ export interface Page {
   placed?: string;
   // whether the edited bytes were downloaded.
   binary: string;
+  // the kind of text that the bytes come from.
+  text?: TextLayout['form'];
   edits: { undo: boolean; redo: boolean };
   views: readonly View[];
   view: ActivePanel;
@@ -47,7 +50,7 @@ export interface Page {
   // the columns of the listing.
   columns: { addresses: boolean; bytes: boolean };
   act: {
-    open: Act; openProject: Act; openAnotherWay: Act; saveProject: (format?: 'without-file' | 'legacy' | 'raw') => void; saveBinary: Act;
+    open: Act; openProject: Act; openAnotherWay: Act; saveProject: (format?: 'without-file' | 'legacy' | 'raw') => void; saveBinary: Act; saveText: Act;
     snapshot: Act; history: Act; closeTab: Act; home: Act;
     replay: (direction: 'undo' | 'redo') => void; lock: Act; rename: Act; comment: Act; type: Act; copyAddress: Act; references: Act; bytes: Act;
     view: (id: ActivePanel) => void; splitWith: (pane: Companion) => void; toggle: (part: 'functions' | 'inspector' | 'drawer') => void;
@@ -55,11 +58,12 @@ export interface Page {
     step: (by: -1 | 1) => void; search: (text?: string) => void; goTo: (address: Bookmark['address']) => void; revisit: (index: number) => void;
     entry: Act; start: Act; neighbour: (by: -1 | 1) => void; bookmark: Act; workspace: Act;
     analyze: Act; resume: Act; cancel: Act; restart: Act; compare: Act; inspect: Act; types: Act; strings: Act;
-    log: Act; memory: Act; settings: (section?: string) => void; shortcuts: Act; licenses: Act;
+    log: Act; memory: Act; settings: (section?: string) => void; shortcuts: Act; formats: Act; licenses: Act;
   };
 }
 
 const line: MenuEntry = null;
+const textForms = { ihex: 'Intel hex', srec: 'S-record', titxt: 'TI-TXT' };
 // the listing and the hex view are used the most, so tables and tools come after them.
 export const VIEW_GROUPS: readonly (readonly ActivePanel[])[] = [
   ['disasm', 'graph', 'decompiler', 'hex'],
@@ -96,6 +100,7 @@ export function menusOf(page: Page): BarMenu[] {
       line,
       item('Save project', () => act.saveProject(), saving, { keys: keyText(KEYS.save) }),
       item('Save binary', act.saveBinary, closed ?? (busy.exporting ? 'The binary is being saved.' : undefined), { hint: page.binary }),
+      ...page.text ? [item(`Save as ${textForms[page.text]}`, act.saveText, closed ?? (busy.exporting ? 'The binary is being saved.' : undefined))] : [],
       { label: 'Export', items: () => [
         item('Export without file', () => act.saveProject('without-file'), saving, { hint: 'names and notes only' }),
         item('Export v1', () => act.saveProject('legacy'), saving ?? page.placed, { hint: 'for older RzWeb' }),
@@ -180,6 +185,7 @@ export function menusOf(page: Page): BarMenu[] {
     { label: 'Help', entries: () => [
       item('Keyboard shortcuts', act.shortcuts, undefined, { keys: keyText(KEYS.shortcuts) }),
       item('Find a Rizin command', () => act.search('?'), closed),
+      item('What can be opened', act.formats),
       line,
       item('Report a problem', () => act.settings('runtime')),
       item('Licenses', act.licenses),

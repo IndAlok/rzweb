@@ -78,7 +78,9 @@ import {
 import { checkProjectFile, fileLayout, savedHere } from '../../../mcp/src/foreignProject';
 import { readBase, saveAtBase } from '../../../mcp/src/loadBase';
 import { placeStrings } from '../../../mcp/src/records';
+import { writeText, type TextLayout } from '../../../mcp/src/containers/hexText';
 import { describeProcessor, listProcessors, readDamage, readFacts } from '../../../mcp/src/targetFacts';
+import { proposeTargets } from '../../../mcp/src/raw/propose';
 import { automaticScanBytes, readScan, scanCommand, setScan, type StringScan } from '../../../mcp/src/stringScan';
 import { projectBase, projectKey } from '../../../mcp/src/revision';
 import {
@@ -1397,13 +1399,14 @@ export class RizinSession {
     return imageHash(this._fileHash, packImage(this._fileHash, this.original!, image), image);
   }
 
-  async exportBinary(): Promise<{ data: Blob; name: string }> {
+  async exportBinary(text?: TextLayout): Promise<{ data: Blob; name: string }> {
     if (!this.file || !this.fileImage) throw new Error('No binary is open.');
     const image = this.fileImage;
     const contextId = this.runtimeConfig.contextId;
     if (contextId) await rememberDownload(contextId, await this.hashOf(image)).catch(() => false);
     this.downloaded = image;
-    return { data: toBlob(image), name: this.file.name };
+    const data = text ? new Blob([...writeText(text, this.original!, image)] as BlobPart[], { type: 'text/plain' }) : toBlob(image);
+    return { data, name: this.file.name };
   }
 
   matchDebugFile(data: Uint8Array) {
@@ -2762,7 +2765,16 @@ export class RizinSession {
     this.ensureWorkDir();
     this.stageImage(original);
     if (!this.startNativeFileSession()) throw new Error('This engine cannot describe a file before it is opened.');
-    return readFacts(this.readPlain, this.getCommandCatalog(), target);
+    return readFacts(this.readPlain, this.getCommandCatalog(), original, target);
+  }
+
+  // for the file of the last question, when it has no header.
+  proposeTargets() {
+    const work = proposeTargets(this.original!, this.readPlain);
+    for (;;) {
+      const step = work.next();
+      if (step.done) return step.value;
+    }
   }
 
   // rizin answers these with any file open. the form can ask before it has sent its own.

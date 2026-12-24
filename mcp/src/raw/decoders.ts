@@ -1,0 +1,86 @@
+export interface Decoder {
+  arch: string;
+  bits: number;
+  bigEndian: boolean;
+  // how many bits it needs for a byte that is no code of its processor (see cost.ts), and how far that varies.
+  mean: number;
+  spread: number;
+  // set where the engine reads nothing without it, or something else.
+  cpu?: string;
+}
+
+// the decoders of the engine that are tried on a file without a header, measured with programs for other processors.
+const table: [arch: string, bits: number, bigEndian: boolean, mean: number, spread: number, cpu?: string][] = [
+  ['6502', 8, false, 6.70, 0.30],
+  ['8051', 8, false, 7.81, 0.30],
+  ['amd29k', 32, false, 8.14, 0.81],
+  ['arc', 16, false, 10.06, 0.97],
+  ['arc', 16, true, 10.16, 1.00],
+  ['arc', 32, false, 7.16, 0.76],
+  ['arc', 32, true, 7.33, 0.68],
+  ['arm', 16, false, 7.10, 0.32],
+  ['arm', 16, true, 7.20, 0.39],
+  ['arm', 32, false, 8.00, 0.46],
+  ['arm', 32, true, 8.04, 0.62],
+  ['arm', 64, false, 9.07, 0.66],
+  ['arm', 64, true, 9.21, 0.64],
+  ['avr', 8, false, 7.64, 0.32],
+  ['avr', 8, true, 7.65, 0.37],
+  ['c166', 16, false, 8.05, 0.58],
+  ['chip8', 32, false, 7.74, 0.50],
+  ['cr16', 16, false, 7.87, 0.36],
+  ['cris', 32, false, 7.36, 0.37],
+  ['gb', 16, false, 7.36, 0.27],
+  ['h8300', 16, true, 7.70, 0.61],
+  ['hexagon', 32, false, 7.90, 0.46],
+  ['hppa', 32, false, 8.21, 0.44],
+  ['hppa', 32, true, 8.14, 0.52],
+  ['i8080', 8, false, 6.65, 0.19],
+  ['lm32', 32, true, 9.62, 0.75],
+  ['loongarch', 64, false, 8.52, 0.45],
+  ['m68k', 32, true, 7.98, 0.61],
+  ['mcore', 32, true, 7.24, 0.54],
+  ['mcs96', 16, false, 7.29, 0.38],
+  ['mips', 16, false, 8.94, 0.47],
+  ['mips', 16, true, 8.88, 0.40],
+  ['mips', 64, false, 8.04, 0.70],
+  ['mips', 64, true, 7.93, 0.80],
+  ['msp430', 16, false, 7.99, 0.56],
+  ['or1k', 32, true, 8.28, 1.37],
+  ['ppc', 64, false, 8.39, 0.58],
+  ['ppc', 64, true, 8.18, 0.51],
+  ['riscv', 64, false, 8.36, 0.32],
+  ['rl78', 32, false, 8.36, 0.50],
+  ['rx', 32, false, 7.69, 0.38],
+  ['sh', 32, false, 7.53, 0.47],
+  ['sh', 32, true, 7.51, 0.40],
+  ['snes', 8, false, 7.45, 0.37],
+  ['snes', 16, false, 7.43, 0.37],
+  ['sparc', 32, false, 8.60, 0.53],
+  ['sparc', 32, true, 12.13, 0.96],
+  ['sysz', 64, true, 10.45, 0.47],
+  ['tricore', 32, false, 7.45, 0.54],
+  ['v810', 32, false, 6.69, 0.34],
+  ['v850', 32, false, 8.58, 0.93],
+  ['x86', 16, false, 8.79, 0.28],
+  ['x86', 32, false, 9.22, 0.50],
+  ['x86', 64, false, 9.91, 0.56],
+  ['xcore', 32, false, 4.29, 0.50],
+  ['xtensa', 32, false, 10.69, 0.37],
+  ['z80', 8, false, 7.66, 0.25],
+  ['pic', 16, false, 8.37, 0.29, 'baseline'],
+  ['pic', 16, false, 6.62, 0.24, 'midrange'],
+  ['pic', 16, false, 7.93, 0.46, 'pic18'],
+  ['tms320', 32, false, 7.68, 0.36, 'c54x'],
+  ['tms320', 32, false, 8.53, 0.44, 'c55x'],
+  ['tms320', 32, false, 8.70, 0.47, 'c64x'],
+  ['m680x', 8, false, 6.17, 0.26, '6809'],
+  ['m680x', 8, false, 6.12, 0.26, '6811'],
+  ['m680x', 8, false, 7.41, 0.31, 'hcs08'],
+  ['m680x', 8, false, 6.06, 0.28, 'cpu12'],
+  ['mips', 32, false, 9.04, 0.43, 'micromips'],
+  ['mips', 32, true, 9.07, 0.39, 'micromips'],
+  ['ppc', 32, true, 7.41, 0.45, 'vle'],
+];
+
+export const decoders: Decoder[] = table.map(([arch, bits, bigEndian, mean, spread, cpu]) => ({ arch, bits, bigEndian, mean, spread, cpu }));
