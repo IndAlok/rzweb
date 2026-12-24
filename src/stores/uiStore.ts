@@ -1,3 +1,5 @@
+import type { Address } from '@/lib/rizin/analysisModel';
+import type { ListingTarget } from '@/lib/rizin/listing';
 import { create } from 'zustand';
 
 export type ActivePanel =
@@ -10,6 +12,7 @@ export type ActivePanel =
   | 'xrefs'
   | 'scripts'
   | 'flags'
+  | 'explorer'
   | 'callgraph'
   | 'imports'
   | 'exports'
@@ -17,48 +20,43 @@ export type ActivePanel =
   | 'info';
 
 interface UIState {
-  sidebarOpen: boolean;
-  splitDirection: 'horizontal' | 'vertical';
   commandPaletteOpen: boolean;
   settingsDialogOpen: boolean;
   shortcutsDialogOpen: boolean;
-  currentAddress: number;
-  selectedFunction: string | null;
+  currentAddress: Address;
+  // the code around it, as the last jump asked for it.
+  listing: ListingTarget | null;
+  // counts every seek, also one to the same address.
+  seeks: number;
   currentView: ActivePanel;
-  // Seek the (physical-offset) Hex view from other views.
-  hexTarget: { offset: number; nonce: number } | null;
+  // what the table of a view is filtered by when it opens.
+  viewFilter: string;
+  // counts the jumps that the hex view follows to the cursor of its engine.
+  hexJumps: number;
 
-  setSidebarOpen: (open: boolean) => void;
-  toggleSidebar: () => void;
-  setSplitDirection: (direction: 'horizontal' | 'vertical') => void;
-  setCurrentView: (view: ActivePanel) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setSettingsDialogOpen: (open: boolean) => void;
   setShortcutsDialogOpen: (open: boolean) => void;
-  setCurrentAddress: (address: number) => void;
-  setSelectedFunction: (name: string | null) => void;
-  setHexTarget: (offset: number) => void;
+  // a place that names no address is only another view of the current one.
+  show: (place: { view: ActivePanel; filter: string; listing: ListingTarget; address?: Address }, hexJump: boolean) => void;
 }
 
 export const useUIStore = create<UIState>()((set) => ({
-  sidebarOpen: true,
-  splitDirection: 'horizontal',
   commandPaletteOpen: false,
   settingsDialogOpen: false,
   shortcutsDialogOpen: false,
   currentAddress: 0,
-  selectedFunction: null,
+  listing: null,
+  seeks: 0,
   currentView: 'terminal',
-  hexTarget: null,
+  viewFilter: '',
+  hexJumps: 0,
 
-  setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
-  toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
-  setSplitDirection: (splitDirection) => set({ splitDirection }),
-  setCurrentView: (currentView) => set({ currentView }),
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   setSettingsDialogOpen: (settingsDialogOpen) => set({ settingsDialogOpen }),
   setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),
-  setCurrentAddress: (currentAddress) => set({ currentAddress }),
-  setSelectedFunction: (selectedFunction) => set({ selectedFunction }),
-  setHexTarget: (offset) => set((state) => ({ hexTarget: { offset, nonce: (state.hexTarget?.nonce ?? 0) + 1 } })),
+  show: ({ view, filter, listing, address }, hexJump) => set(state => ({
+    currentView: view, viewFilter: filter, listing, hexJumps: state.hexJumps + Number(hexJump),
+    ...(address !== undefined && { currentAddress: address, seeks: state.seeks + 1 }),
+  })),
 }));

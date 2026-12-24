@@ -4,12 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "dev": "wrangler dev"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261211.1",
+    "@cloudflare/workers-types": "^5.20261207.1",
     "typescript": "^5.9.2",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.171.1"
   }
 }

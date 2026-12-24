@@ -1,0 +1,10 @@
+// the page of test-screen-reader.py: opens a file and waits while the script reads and works it from outside.
+import { check, find, fixture, run, until, workspace } from '/suite/page-kit.mjs';
+
+check('the workspace is worked over the accessibility bus', async () => {
+  await workspace('tables', await fixture('tables'));
+  await until(() => find('[role=dialog]'), 'the dialog that the script opens', 400000);
+  await until(() => !find('[role=dialog]'), 'its end', 100000);
+});
+
+await run('screen reader');

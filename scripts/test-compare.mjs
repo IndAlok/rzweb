@@ -1,0 +1,246 @@
+// comparisons and reports in the production ui, with two builds whose differences are known.
+// run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compare.mjs npm run test:offline
+import {
+  page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, project, show, entered, launch, resume, add, analyzed, settled, home, history,
+  rename, named, dismiss, select, comment, line, address, view, run,
+} from '/suite/page-kit.mjs';
+import { after, before, elf, expected } from '/suite/known-builds.mjs';
+
+// a file with finished analysis in a tab of its own.
+async function opened(name, data) {
+  await dismiss();
+  if (tab(name)) return show(name);
+  const stored = await project(name);
+  if (!stored && find('[aria-label="Add binary"]')) {
+    add(name, data);
+    return analyzed(await entered(name));
+  }
+  await home();
+  if (!stored) return analyzed(await launch(name, data));
+  const engine = await resume(name);
+  await settled(engine);
+  return engine;
+}
+
+// what the page saves.
+const files = new Map();
+HTMLAnchorElement.prototype.click = async function () {
+  files.set(this.download, await (await fetch(this.href)).blob());
+};
+async function download(table, format, ...names) {
+  names.forEach(name => files.delete(name));
+  (await until(() => find('[aria-label="Export ' + table + ' as ' + format + '"]:not(:disabled)'), format + ' of ' + table)).click();
+  return Promise.all(names.map(name => until(() => files.get(name)?.text(), name)));
+}
+const digest = async data => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), byte => byte.toString(16).padStart(2, '0')).join('');
+// a new project ends in its name.
+const imported = (name, data) => new Blob([data, name]).arrayBuffer();
+
+const same = (found, wanted, step) => expect(JSON.stringify(found) === JSON.stringify(wanted), step + ': ' + JSON.stringify(found));
+const labeled = (name, tag) => all('label').find(node => node.textContent.trim().startsWith(name))?.querySelector(tag);
+const option = (list, name) => [...list?.options ?? []].find(node => node.textContent.trim().startsWith(name))?.value;
+const records = title => all('[aria-label="' + title + ' records"] tbody tr').map(row => [...row.cells].map(cell => cell.textContent.trim()));
+const plain = name => name.replace(/^(?:dbg|sym)\./, '');
+// status and names of each function that differs, the name once when both sides have it.
+const functions = () => records('Analysis differences').map(([, , status, a, b]) =>
+  [status, ...new Set([a, b].filter(name => name !== '\u2014').map(plain))].join(' ')).sort();
+const row = name => all('[aria-label="Analysis differences records"] tbody tr').find(node => node.textContent.includes(name));
+const warnings = () => all('[aria-label="Before you read this comparison"] li').map(node => node.textContent);
+
+// compares the open project with another one. without a revision, with the original file of it.
+async function compare(baseline, revision = 'analysis ·') {
+  if (!find('[role=dialog]')) find('[aria-label="Compare analysis"]').click();
+  const projects = await until(() => labeled('Baseline project', 'select'), 'comparison');
+  const id = await until(() => option(projects, baseline + ' ·'), 'project ' + baseline);
+  // the dialog keeps its baseline, and a list only reports a change when there is one.
+  if (projects.value !== id) choose(projects, id);
+  if (revision) choose(labeled('Baseline revision', 'select'), await until(() => option(labeled('Baseline revision', 'select'), revision), 'its analysis'));
+  else choose(labeled('Baseline revision', 'select'), '');
+  button('Compare').click();
+  choose(await until(() => labeled('Scope', 'select'), 'differences'), 'functions');
+}
+
+function fits(place) {
+  const { scrollWidth, clientWidth } = labeled('Baseline project', 'select').closest('form').parentElement;
+  expect(scrollWidth <= clientWidth, 'the comparison is ' + (scrollWidth - clientWidth) + ' px too wide for the ' + place);
+}
+
+// the two known builds, the newer one in front.
+async function known() {
+  if (!await project('known-before')) await opened('known-before', before());
+  await opened('known-after', after());
+}
+
+check('two known builds differ where their source does', async () => {
+  await known();
+  await compare('known-before');
+  await until(() => records('Analysis differences').length === expected.functions.length, 'the functions');
+  same(functions(), [...expected.functions].sort(), 'functions');
+  expect(says('Baseline · ELF64 · x86 · 64-bit · little endian · base 0x400000 · ') && says('This project · ELF64 · x86'), 'what the sides are');
+  same(warnings(), [], 'warnings');
+  fits('dialog');
+  button('Compare instructions', row('sym.pick')).click();
+  await until(() => records('Instruction differences').length, 'the instructions of pick');
+  same(records('Instruction differences').map(cells => cells.slice(1, 4)), [['changed', 'jz 0x40103e  function+14', 'jz 0x401042  function+18']], 'instructions');
+  same(records('Block differences').map(cells => [cells[1], cells.at(-1)]), [['changed', 'jump']], 'blocks');
+  button('Open in second pane').click();
+  await until(() => !find('[role=dialog]') && records('Instruction differences').length, 'the comparison beside the code');
+  fits('second pane');
+  button('Close pane').click();
+});
+
+check('an export holds the rows on the screen and says where they come from', async () => {
+  const table = 'Analysis differences';
+  await known();
+  await compare('known-before');
+  await until(() => records(table).length, 'the functions');
+  type(find('[aria-label="Filter ' + table + '"]'), 'sym.pick');
+  await until(() => records(table).length === 1, 'the filtered row');
+  const [json] = await download(table, 'JSON', 'analysis-differences.json');
+  const { manifest: { project: current, baseline, ...facts }, rows } = JSON.parse(json);
+  same(rows.map(row => [row.status, plain(row.current.name)]), [['changed', 'pick']], 'exported rows');
+  same([facts.filter, facts.options.Scope, facts.rows, facts.summary], ['sym.pick', 'functions', 1, find('[role=dialog] p[role=status]').textContent], 'the choice');
+  same([current.sha256, baseline.sha256], [await digest(await imported('known-after', after())), await digest(await imported('known-before', before()))], 'files');
+  expect(current.revision && baseline.revision && current.engine.build && baseline.depth === current.depth, 'revision, engine or depth is missing');
+  const [again] = await download(table, 'JSON', 'analysis-differences.json');
+  expect(again === json, 'the second export differs');
+  const [markdown] = await download(table, 'Markdown', 'analysis-differences.md');
+  expect(markdown.includes(baseline.sha256) && markdown.includes(facts.summary) && markdown.includes('- Filter: `sym.pick`'), 'the text lacks its source');
+  same(markdown.split('\n').filter(line => /^\| `/.test(line)).length, 1, 'rows of the text');
+  const [csv, beside] = await download(table, 'CSV', 'analysis-differences.csv', 'analysis-differences.csv.manifest.json');
+  same([csv.trim().split('\r\n').length, JSON.parse(beside).files['analysis-differences.csv'].sha256], [2, await digest(new TextEncoder().encode(csv))], 'csv');
+
+  // the bytes of both builds only when somebody asks for them.
+  const instructions = 'Instruction differences';
+  button('Compare instructions', row('sym.pick')).click();
+  await until(() => records(instructions).length, 'the instructions of pick');
+  const [plainRows] = await download(instructions, 'JSON', 'instruction-differences.json');
+  expect(!/"bytes"/.test(plainRows), 'bytes nobody asked for');
+  same(JSON.parse(plainRows).manifest.leftOut, ['instruction bytes'], 'left out');
+  labeled('Include bytes', 'input').click();
+  await until(() => records(instructions)[0]?.includes('740a'), 'the bytes on the screen');
+  const [withBytes] = await download(instructions, 'JSON', 'instruction-differences.json');
+  const [{ baseline: a, current: b }] = JSON.parse(withBytes).rows;
+  same([a.bytes, b.bytes, JSON.parse(withBytes).manifest.leftOut], ['740a', '740e', undefined], 'bytes');
+});
+
+check('any two functions can be compared by hand', async () => {
+  const build = (...values) => elf([['_start', 'b83c000000 0f05'], ...values.map(value => ['helper', 'b80' + value + '000000 c3'])]);
+  await opened('helpers-before', build(1, 2, 3));
+  await opened('helpers-after', build(4, 5, 6));
+  await compare('helpers-before');
+  await until(() => records('Analysis differences').length === 5, 'the helpers');
+  expect(all('[aria-label="Analysis differences records"] tbody tr').filter(node => node.textContent.includes('3 functions share this name')).length === 4, 'marked functions');
+  const removed = all('[aria-label="Analysis differences records"] tbody tr').find(node => node.textContent.includes('removed') && node.textContent.includes('0x401020'));
+  button('Compare with…', removed).click();
+  const other = await until(() => labeled('Compare sym.helper_0x401020 at 0x401020 with a function of this project', 'input'), 'the choice');
+  expect(other.value === '0x401020', 'first candidate, not ' + other.value);
+  type(other, 'sym.nothing');
+  button('Compare the two').click();
+  await until(() => says('No function is called sym.nothing there.'), 'unknown name');
+  type(other, 'sym.helper_0x401030');
+  button('Compare the two').click();
+  await until(() => records('Instruction differences').length === 1, 'the instructions of both');
+  same(records('Instruction differences')[0].slice(1, 6), ['changed', 'mov eax, 0x02', 'mov eax, 0x06', '0x401020', '0x401030'], 'chosen functions');
+});
+
+check('a comparison says how the two sides were read', async () => {
+  await known();
+  await compare('known-before', '');
+  const found = await until(() => warnings().length && warnings(), 'warnings');
+  expect(/^The analysis depths differ\. The baseline has no analysis and this project has /.test(found[0]), found[0]);
+  same(found.slice(1), ['The baseline has no analyzed functions. Select an analyzed revision to compare functions, variables and references.'], 'warnings');
+  expect(says('Not compared: functions, variables, references.'), 'what was left out');
+  const table = () => find('section[aria-label="Analysis differences"]').textContent;
+  expect(table().includes('Functions were not compared. Baseline: No analyzed functions.') && !table().includes('No records'), 'a table without rows says ' + table());
+  choose(labeled('Scope', 'select'), 'comments');
+  await until(() => table().includes('No differences of this kind.'), 'an empty scope');
+  await dismiss();
+});
+
+check('the findings report leads to every place, and its files hold the notes and a comparison', async () => {
+  const table = 'Findings', notes = 'Was noch fehlt: \u{1d6fc}\n```';
+  if (!await project('known-before')) await opened('known-before', before());
+  await opened('reported', after());
+  const report = async () => {
+    await view('Explorer');
+    (await until(() => button('Findings report'), 'the report button')).click();
+    return until(() => find('[role=dialog] section[aria-label="' + table + '"]'), 'the report');
+  };
+  expect((await report()).textContent.includes('Nothing here yet.'), 'a new project has findings already');
+  await dismiss();
+
+  await rename('pick', 'choose_one');
+  const start = await select('choose_one');
+  const inside = '0x' + (Number(start) + 4).toString(16);
+  await comment(inside, 'gr\u00f6\u00dfer | \u{1d6fc}');
+  find('[aria-label="Instruction comment"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await until(() => line(inside)?.textContent.includes('gr\u00f6\u00dfer'), 'the comment');
+  await select('total');
+  window.prompt = () => 'Summe';
+  (await until(() => find('[title="Bookmark address"]'), 'the bookmark button')).click();
+  await until(() => find('[title="Remove bookmark"]'), 'the bookmark');
+  window.prompt = () => null;
+  const marked = address();
+  await history();
+  type(labeled('Notes', 'textarea'), notes);
+  await until(async () => (await project('reported')).notes === notes, 'saved notes');
+  await dismiss();
+
+  await report();
+  const rows = () => records(table).map(cells => cells.slice(1));
+  await until(() => rows().length === 3, 'three findings');
+  same(rows().map(([kind, at, text, owner]) => [kind, at, text, owner]), [['Function name', start, 'choose_one', 'choose_one'],
+    ['Comment', inside, 'gr\u00f6\u00dfer | \u{1d6fc}', 'choose_one+0x4'], ['Bookmark', marked, 'Summe', 'sym.total']], 'findings');
+  for (const [, at, , , shown] of rows()) {
+    if (!find('[role=dialog]')) await report();
+    (await until(() => button(at, find('[role=dialog]')), 'the address ' + at)).click();
+    await until(() => !find('[role=dialog]') && address() === at && line(at), 'the code at ' + at);
+    const plainText = text => text.replace(/\s+/g, '');
+    expect(plainText(line(at).textContent).includes(plainText(shown)), at + ' shows ' + line(at).textContent + ' and not ' + shown);
+  }
+
+  await compare('known-before');
+  await dismiss();
+  await report();
+  const [alone] = await download(table, 'JSON', 'findings.json');
+  const { manifest, rows: found, comparison } = JSON.parse(alone);
+  same([manifest.notes, manifest.leftOut, found.length, comparison], [notes, ['comments that Rizin wrote itself'], 3, undefined], 'the exported report');
+  labeled('Add the comparison with known-before', 'input').click();
+  const [both] = await download(table, 'JSON', 'findings.json');
+  same([JSON.parse(both).rows, JSON.parse(both).comparison.manifest.baseline.name], [found, 'known-before'], 'the comparison in the report');
+  const [text] = await download(table, 'Markdown', 'findings.md');
+  expect(text.includes('\n````\n' + notes + '\n````\n') && text.includes('`gr\u00f6\u00dfer \\| \u{1d6fc}`') && text.includes('\n# Analysis differences\n'), text);
+  await download(table, 'CSV', 'findings.csv', 'findings.csv.manifest.json', 'findings-comparison.csv', 'findings-comparison.csv.manifest.json');
+  await dismiss();
+});
+
+check('a project exported without its file opens where that file is known', async () => {
+  const removed = async name => {
+    await home();
+    page.answer = true;
+    (await until(() => saved(name), name + ' in the library')).parentElement.querySelector('[title="Delete context"]').click();
+    await until(() => !saved(name), 'removed project');
+    page.answer = false;
+  };
+  await opened('shared', before());
+  await rename('pick', 'chosen');
+  await until(() => named('chosen'), 'new name');
+  await history();
+  button('Export without file').click();
+  const bare = await until(() => files.get('shared.without-file.rzwebprj'), 'the project');
+  const code = [...before().subarray(0x1000, 0x1010)].join();
+  expect(!Array.from(new Uint8Array(await bare.arrayBuffer())).join().includes(code), 'the project holds the code');
+  await dismiss();
+  await removed('shared');
+  const bring = async () => give(await until(() => find('input[accept*=".rzwebprj"]'), 'the input for projects'), bare, 'from-a-friend.rzwebprj');
+  await bring();
+  await until(() => says('This project was exported without its file. Open shared first and import the project again.'), 'what to do');
+  await analyzed(await launch('shared', before()));
+  expect(!named('chosen'), 'the new project has the name already');
+  await home();
+  await bring();
+  await until(() => named('chosen'), 'the name from the project');
+});
+
+await run('compare');

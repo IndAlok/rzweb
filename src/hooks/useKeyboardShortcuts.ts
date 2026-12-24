@@ -1,6 +1,8 @@
 import { useHotkeys } from 'react-hotkeys-hook';
-import { useUIStore } from '@/stores';
-import { VIEW_SHORTCUTS } from '@/lib/shortcuts';
+import { useSettingsStore, useUIStore } from '@/stores';
+import { historyKey, typesSymbol } from '@/lib/shortcuts';
+import { VIEWS } from '@/lib/views';
+import type { Navigation } from './useNavigation';
 
 const CAPTURE = {
   enableOnFormTags: true,
@@ -8,7 +10,7 @@ const CAPTURE = {
   eventListenerOptions: { capture: true },
 };
 
-export function useKeyboardShortcuts() {
+export function useKeyboardShortcuts(navigation: Navigation) {
   useHotkeys(
     'mod+k',
     (e) => {
@@ -23,7 +25,7 @@ export function useKeyboardShortcuts() {
     'mod+b',
     (e) => {
       e.stopPropagation();
-      useUIStore.getState().toggleSidebar();
+      useSettingsStore.getState().toggleSidebar();
     },
     CAPTURE
   );
@@ -50,23 +52,20 @@ export function useKeyboardShortcuts() {
     'alt+1,alt+2,alt+3,alt+4,alt+5,alt+6,alt+7,alt+8,alt+9',
     (e, handler) => {
       e.stopPropagation();
-      const digit = handler.keys?.[0];
-      const target = digit ? VIEW_SHORTCUTS[Number(digit) - 1] : undefined;
-      if (target) {
-        useUIStore.getState().setCurrentView(target.view);
-      }
+      const view = VIEWS.find(({ digit }) => String(digit) === handler.keys?.[0]);
+      if (view) navigation.openView(view.id);
     },
-    CAPTURE
+    { ...CAPTURE, ignoreEventWhen: (event) => typesSymbol(event) },
+    [navigation]
   );
 
+  // the field with the cursor gets the key first.
   useHotkeys(
-    'escape',
-    () => {
-      const ui = useUIStore.getState();
-      if (ui.commandPaletteOpen) ui.setCommandPaletteOpen(false);
-      if (ui.settingsDialogOpen) ui.setSettingsDialogOpen(false);
-      if (ui.shortcutsDialogOpen) ui.setShortcutsDialogOpen(false);
+    'alt+left,alt+right',
+    (e) => {
+      if (historyKey(e) === 'go') navigation.step(e.key === 'ArrowLeft' ? -1 : 1);
     },
-    { enableOnFormTags: true }
+    { enableOnFormTags: true, enableOnContentEditable: true, preventDefault: (e) => historyKey(e) !== null },
+    [navigation]
   );
 }

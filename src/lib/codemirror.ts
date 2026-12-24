@@ -6,8 +6,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { cssVarHex } from '@/lib/utils';
 import type { RizinCommandHelpEntry } from '@/lib/rizin';
-
-export type ScriptLanguage = 'rz' | 'js';
+import { apiNames, scriptApi, type ScriptLanguage } from '@/lib/rizin/scriptApi';
 
 export function languageOf(name: string): ScriptLanguage {
   return name.trim().toLowerCase().endsWith('.js') ? 'js' : 'rz';
@@ -86,18 +85,9 @@ export function editorTheme(dark: boolean): Extension {
   return [view, syntaxHighlighting(highlight)];
 }
 
-const RZ_API: Completion[] = [
-  { label: 'rz.cmd', type: 'method', detail: '(cmd)', info: 'Run a rizin command, returns its string output' },
-  { label: 'rz.cmdj', type: 'method', detail: '(cmd)', info: 'Run a command and JSON.parse its output' },
-  { label: 'rz.call', type: 'method', detail: '(cmd)', info: 'Run a command without shell parsing' },
-  { label: 'rz.callj', type: 'method', detail: '(cmd)', info: 'Like cmdj, using call' },
-  { label: 'rz.cmdAt', type: 'method', detail: '(cmd, at)', info: 'Run a command at an address' },
-  { label: 'rz.log', type: 'method', detail: '(...args)', info: 'Print to the output console' },
-  { label: 'rz.listFunctions', type: 'method', detail: '(offset, limit, query)', info: 'Paginated function list' },
-  { label: 'rz.listStrings', type: 'method', detail: '(offset, limit, contains)', info: 'Paginated string list' },
-  { label: 'rz.functionBriefing', type: 'method', detail: '(address)', info: 'Compact function briefing' },
-  { label: 'rz.decompile', type: 'method', detail: '(address)', info: 'Decompile with engine tag' },
-];
+const RZ_API: Completion[] = apiNames.map(name => ({
+  label: 'rz.' + name, type: 'method', detail: scriptApi[name].call.slice(name.length), info: scriptApi[name].gives,
+}));
 
 function jsCompletion(context: CompletionContext): CompletionResult | null {
   const dotted = context.matchBefore(/rz\.\w*/);

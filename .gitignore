@@ -6,3 +6,5 @@ dist/
 public/rizin.js
 public/coi-serviceworker.min.js
 .agents/mcp_config.json
+__pycache__/
+public/VERSION

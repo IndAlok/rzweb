@@ -1,43 +1,132 @@
+import { engineFolder } from './engineFolder.js';
+import { ToolError } from './toolError.js';
+import { commandBridge, guardCalls, requireComplete, type CheckedCommand, type CommandReport } from './command.js';
+import { readRecord, writeRecord, type AnalysisRecord } from './analysisRecord.js';
+import { readBase, saveAtBase } from './loadBase.js';
+import { projectBase } from './revision.js';
+import { settingValues } from './settings.js';
+import { runtimeKey } from './stages.js';
+import { checkTypeDatabases, headerStatusPatch } from './typeWorkspace.js';
+import { dropChangedVariables } from './typedAddress.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { parseInventory } from './runtimeInventory.js';
+import { checkAsset, checkSessionExports, parseManifest, runtimeFiles } from './runtimeManifest.js';
+import { EngineFile, type EngineFiles } from './engineFile.js';
+import type { FileBytes } from './fileBytes.js';
+import { configureTarget, rawBridge, type MapRaw, validateTarget, type RawTarget, type OpenRaw } from './target.js';
+import { parseNativeJson } from './nativeJson.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
 export interface NativeApi {
+  mapRaw?: MapRaw;
+  openRaw?: OpenRaw;
   createSession: () => number;
   closeSession: (id: number) => number;
   openFile: (id: number, filePath: string, writeMode: number, ioCache: number) => number;
-  command: (id: number, command: string) => string;
+  setWriteMode: (id: number, enable: number) => number;
+  commitChanges: (id: number) => number;
+  command: CheckedCommand;
+  query: CheckedCommand;
   saveProject: (id: number, projectPath: string, compress: number) => number;
   loadProject: (id: number, projectPath: string, loadBinIo: number) => number;
   applyProject?: (id: number, projectPath: string) => number;
   getLastError: (id: number) => string;
+  catalog?: (id: number) => string;
 }
 
 interface EmscriptenModule {
-  FS: {
+  FS: EngineFiles & {
     writeFile: (path: string, data: Uint8Array | string) => void;
     readFile: (path: string, opts?: { encoding?: string }) => Uint8Array | string;
     mkdir: (path: string) => void;
+    unlink: (path: string) => void;
   };
   cwrap: (name: string, returnType: string, argTypes: string[]) => (...args: unknown[]) => unknown;
   onRuntimeInitialized?: () => void;
   locateFile?: (path: string) => string;
   noInitialRun?: boolean;
   calledRun?: boolean;
+  // asked while a command runs. true ends it like ctrl-c.
+  breakRequested?: () => boolean;
+  messages?: string[];
 }
 
-function wasmDir(): string {
-  return process.env.RZWEB_WASM_DIR || '';
+// the glue binds the console when it loads. stdout belongs to the protocol.
+function loadGlue(load: () => EmscriptenModule) {
+  const { log, error } = console;
+  const messages: string[] = [];
+  console.log = console.error = (...parts: unknown[]) => { messages.push(parts.join(' ')); };
+  try {
+    const live = load();
+    live.messages ??= messages;
+    return live;
+  } finally {
+    Object.assign(console, { log, error });
+  }
+}
+
+export interface OpenOptions {
+  rzdb?: Uint8Array | null;
+  target?: RawTarget;
+  // for a file without a saved project. a project names its own base.
+  loadBase?: string;
+  // of the original file. it becomes part of the path that a project remembers.
+  hash?: string;
+}
+
+function distribution(dir: string, pin?: string) {
+  const manifestPath = path.resolve(dir, 'manifest.json');
+  if (!pin && !fs.existsSync(manifestPath)) return undefined;
+  const raw = fs.readFileSync(manifestPath);
+  const build = createHash('sha256').update(raw).digest('hex');
+  if (pin && build !== pin) throw new ToolError('runtime-mismatch', 'Runtime manifest mismatch.');
+  const manifest = parseManifest(raw.toString('utf8'));
+  return { build, manifest, pinned: Boolean(pin) };
 }
 
 export class WasmEngine {
+  runtimeKey?: string;
+  private loaded?: ReturnType<typeof distribution>;
+
+  profile(withInventory = false) {
+    const { dir, pin } = engineFolder();
+    const runtime = this.module ? this.loaded : dir ? distribution(dir, pin) : undefined;
+    if (!runtime) return { installed: Boolean(dir), loaded: Boolean(this.module), pinned: false };
+    const { manifest, build, pinned } = runtime;
+    const filename = process.env.RZWEB_INVENTORY;
+    const inventory = withInventory && filename
+      ? parseInventory(fs.readFileSync(filename, 'utf8'), manifest, build)
+      : undefined;
+    return {
+      installed: true, loaded: Boolean(this.module), pinned, build,
+      version: manifest.version, source: manifest.source, variant: manifest.variant,
+      sessionAbi: manifest.sessionAbi?.version, databases: manifest.databases?.length,
+      hasHeaderImport: Boolean(manifest.provenance?.inputs[headerStatusPatch]),
+      functions: manifest.sessionAbi?.functions, toolchain: manifest.provenance?.compiler,
+      inventoryConfigured: Boolean(filename), inventory,
+    };
+  }
   private module: EmscriptenModule | null = null;
   private api: NativeApi | null = null;
   private sessionId: number | null = null;
   private liveContextId: string | null = null;
   private hasApply = false;
+  private keepsBytes = false;
+  private file: EngineFile | null = null;
   private filePath = '';
   private projectPath = '';
+  private target?: RawTarget;
+  private ownBase?: string;
+  private openedSettings = new Map<string, string>();
+  // the base when it is not the file's own one.
+  loadBase?: string;
+  record: AnalysisRecord = { removed: [], runs: {} };
+  // true while the client that asked for the running command no longer wants it.
+  stopRequested: () => boolean = () => false;
+  // much larger reports run the engine out of its 2 gib of memory.
+  reportLimit = 128 * 1024 * 1024;
 
   get hasApplyProject(): boolean {
     return this.hasApply;
@@ -49,17 +138,29 @@ export class WasmEngine {
 
   async ensureModule(): Promise<void> {
     if (this.module && this.api) return;
-    const dir = wasmDir();
+    const { dir, pin } = engineFolder();
     if (!dir) {
-      throw new Error('Set RZWEB_WASM_DIR to a folder that contains rizin.js and rizin.wasm.');
+      throw new ToolError('no-runtime', 'Run npm run engine, or set RZWEB_WASM_DIR to a folder that contains rizin.js and rizin.wasm.');
     }
-    const jsPath = path.join(dir, 'rizin.js');
+    const jsPath = path.resolve(dir, 'rizin.js');
     if (!fs.existsSync(jsPath)) {
-      throw new Error(`rizin.js not found in ${dir}`);
+      throw new ToolError('no-runtime', `rizin.js not found in ${dir}`);
     }
 
+    const identity = distribution(dir, pin);
+    const manifest = identity?.manifest;
+    if (manifest) {
+      for (const file of runtimeFiles) {
+        const bytes = fs.readFileSync(path.join(dir, file));
+        try {
+          checkAsset(manifest, file, bytes.length, createHash('sha256').update(bytes).digest('hex'));
+        } catch {
+          throw new ToolError('runtime-mismatch', file + ' in ' + dir + ' is not the file that its manifest describes. Install the engine again.');
+        }
+      }
+    }
     const require = createRequire(jsPath);
-    const live = require(jsPath) as EmscriptenModule;
+    const live = loadGlue(() => require(jsPath) as EmscriptenModule);
     if (!live.calledRun) {
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('rizin.wasm init timed out')), 60_000);
@@ -77,12 +178,26 @@ export class WasmEngine {
     }
 
     const exported = live as unknown as Record<string, unknown>;
+    checkSessionExports(exported, manifest);
+    guardCalls(live, () => {
+      // the next open loads a new copy of the module.
+      delete require.cache[require.resolve(jsPath)];
+      this.module = this.api = this.sessionId = this.liveContextId = null;
+    });
     this.hasApply = typeof exported._rzweb_apply_project === 'function';
+    this.keepsBytes = typeof exported._rzweb_abi_version === 'function';
     this.api = {
       createSession: live.cwrap('rzweb_create_session', 'number', []) as NativeApi['createSession'],
       closeSession: live.cwrap('rzweb_close_session', 'number', ['number']) as NativeApi['closeSession'],
+      ...rawBridge(live),
       openFile: live.cwrap('rzweb_open_file', 'number', ['number', 'string', 'number', 'number']) as NativeApi['openFile'],
-      command: live.cwrap('rzweb_cmd', 'string', ['number', 'string']) as NativeApi['command'],
+      setWriteMode: live.cwrap('rzweb_set_write_mode', 'number', ['number', 'number']) as NativeApi['setWriteMode'],
+      commitChanges: live.cwrap('rzweb_commit_changes', 'number', ['number']) as NativeApi['commitChanges'],
+      command: commandBridge(live),
+      query: commandBridge(live, 'rzweb_query'),
+      catalog: typeof exported._rzweb_get_command_catalog === 'function'
+        ? live.cwrap('rzweb_get_command_catalog', 'string', ['number']) as NativeApi['catalog']
+        : undefined,
       saveProject: live.cwrap('rzweb_save_project', 'number', ['number', 'string', 'number']) as NativeApi['saveProject'],
       loadProject: live.cwrap('rzweb_load_project', 'number', ['number', 'string', 'number']) as NativeApi['loadProject'],
       applyProject: this.hasApply
@@ -91,12 +206,14 @@ export class WasmEngine {
       getLastError: live.cwrap('rzweb_get_last_error', 'string', ['number']) as NativeApi['getLastError'],
     };
     this.module = live;
+    this.loaded = identity;
+    this.runtimeKey = manifest && runtimeKey(manifest);
     try {
       live.FS.mkdir('/work');
     } catch { /* exists */ }
   }
 
-  async openContext(contextId: string, fileName: string, data: Uint8Array, rzdb?: Uint8Array | null): Promise<void> {
+  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash }: OpenOptions = {}): Promise<void> {
     await this.ensureModule();
     this.close();
     const api = this.api!;
@@ -104,45 +221,138 @@ export class WasmEngine {
     const id = api.createSession();
     if (!id) throw new Error(api.getLastError(0) || 'rzweb_create_session failed');
     this.sessionId = id;
-    this.liveContextId = contextId;
-    this.filePath = `/work/${contextId}.bin`;
+    this.target = target;
+    this.filePath = `/work/${hash ? hash.slice(0, 16) + '-' : ''}${contextId}.bin`;
     this.projectPath = `/work/${contextId}.rzdb`;
-    api.command(id, 'e log.level=0');
-    api.command(id, 'e scr.pager=');
-    mod.FS.writeFile(this.filePath, data);
-    const opened = api.openFile(id, this.filePath, 0, 1);
-    if (!opened) {
-      throw new Error(api.getLastError(id) || 'rzweb_open_file failed');
+    mod.breakRequested = () => this.stopRequested();
+    try {
+      this.file = new EngineFile(mod.FS, this.filePath, bytes);
+      if (target) this.openTarget(api, id, target, bytes.size);
+      else this.openFile(api, id, rzdb?.byteLength ? projectBase(rzdb) : loadBase, Boolean(rzdb?.byteLength));
+      this.openedSettings = settingValues(this.read);
+      if (rzdb?.byteLength) this.applyProject(rzdb);
+      // Opening the file resets the core, so configure the new session here.
+      this.cmd('e log.level=3;e scr.pager=;e scr.color=0');
+      // a saved project brings its own types.
+      if (!rzdb?.byteLength) checkTypeDatabases(command => this.cmd(command), this.loaded?.manifest.databases);
+      this.liveContextId = contextId;
+    } catch (error) {
+      this.close();
+      throw error;
     }
-    if (rzdb && rzdb.byteLength > 0) {
-      mod.FS.writeFile(this.projectPath, rzdb);
-      if (api.applyProject) {
-        const applied = api.applyProject(id, this.projectPath);
-        if (!applied) throw new Error(api.getLastError(id) || 'rzweb_apply_project failed');
-      } else {
-        const loaded = api.loadProject(id, this.projectPath, 1);
-        if (!loaded) throw new Error(api.getLastError(id) || 'rzweb_load_project failed');
-      }
+  }
+
+  applyProject(rzdb: Uint8Array) {
+    const [api, id] = [this.api!, this.sessionId!];
+    const record = readRecord(rzdb);
+    this.module!.FS.writeFile(this.projectPath, rzdb);
+    dropChangedVariables(command => this.cmd(command), rzdb);
+    const applied = api.applyProject ? api.applyProject(id, this.projectPath) : api.loadProject(id, this.projectPath, 1);
+    if (!applied) throw new ToolError('damaged-project', api.getLastError(id) || 'Rizin could not load this project.');
+    this.record = record;
+  }
+
+  private openTarget(api: NativeApi, id: number, target: RawTarget, size: number) {
+    validateTarget(target, size);
+    if (!api.openRaw) throw new ToolError('unsupported', 'This runtime does not support raw targets.');
+    if (!api.openRaw(id, this.filePath, target.arch, target.bits, +target.bigEndian, target.base, 1)) {
+      throw new ToolError('open-failed', api.getLastError(id) || 'Could not map raw input.');
+    }
+    configureTarget(this.read, id, target, api.mapRaw);
+  }
+
+  private openFile(api: NativeApi, id: number, wanted: string | undefined, saved: boolean) {
+    if (!api.openFile(id, this.filePath, 0, 1)) throw new ToolError('open-failed', api.getLastError(id) || 'rzweb_open_file failed');
+    this.ownBase = readBase(this.read);
+    // a project names a base even when its file has none.
+    if (!wanted || wanted === this.ownBase || (saved && !this.ownBase)) return;
+    if (!this.ownBase || !api.openRaw?.(id, this.filePath, '', 0, 0, wanted, 1) || readBase(this.read) !== wanted) {
+      throw new ToolError('open-failed', `This file cannot be loaded at base ${wanted}.`);
+    }
+    this.loadBase = wanted;
+  }
+
+  private read = (command: string) => this.cmd(command);
+
+  importTypes(data: Uint8Array) {
+    if (!this.module || !this.loaded?.manifest.provenance?.inputs[headerStatusPatch]) {
+      throw new ToolError('unsupported', 'C header import requires a runtime that reports parser failures.');
+    }
+    const path = '/work/types-' + randomUUID() + '.h';
+    this.module.FS.writeFile(path, data);
+    try {
+      this.cmd('to ' + path);
+    } finally {
+      this.module.FS.unlink(path);
     }
   }
 
   cmd(command: string): string {
+    return requireComplete(this.readReport(command));
+  }
+
+  readReport(command: string) {
+    const report = this.commandResult(command, 'query', this.reportLimit);
+    // a stopped command has read only a part.
+    if (report.interrupted) throw new Error('Stopped.');
+    if (report.error && report.log) report.error += ': ' + report.log.split('\n')[0];
+    return report;
+  }
+
+  commandResult(command: string, call: 'command' | 'query' = 'command', limit = 16 * 1024 * 1024) {
     if (this.sessionId == null || !this.api) throw new Error('No live context. Call context_create or open a context first.');
-    return this.api.command(this.sessionId, command) ?? '';
+    const messages = this.module?.messages ?? [];
+    messages.length = 0;
+    const report = this.api[call](this.sessionId, command, limit);
+    this.file?.checkReads();
+    return { ...report, log: messages.splice(0).join('\n').slice(0, 65536), interrupted: this.stopRequested() };
+  }
+
+  // the command may change the bytes of the open file. returns them if it did.
+  editFile(command: string, before: FileBytes) {
+    const [api, id] = [this.api!, this.sessionId!];
+    if (!this.keepsBytes) throw new ToolError('unsupported', 'This engine loses changed bytes when a project is opened again. Install a newer one to edit them.');
+    if (!api.setWriteMode(id, 1)) throw new Error(api.getLastError(id) || 'Could not unlock the file.');
+    try {
+      const report = this.commandResult(command);
+      const lost = api.commitChanges(id) ? undefined : api.getLastError(id) || 'Write commit failed.';
+      const after = this.file!.take();
+      return { report: { ...report, error: report.error ?? lost }, image: before.same(after) ? undefined : after };
+    } finally {
+      if (this.api && !api.setWriteMode(id, 0)) this.close();
+    }
+  }
+
+  // 'oob' in a raw command moves the file. true if it did.
+  followBase(): boolean {
+    if (this.target) return false;
+    const base = readBase(this.read);
+    if (base === (this.loadBase ?? this.ownBase)) return false;
+    this.loadBase = base === this.ownBase ? undefined : base;
+    return true;
+  }
+
+  get settingScope() {
+    return { opened: this.openedSettings, raw: Boolean(this.target) };
+  }
+
+  commandCatalog(): Record<string, unknown> {
+    if (!this.api?.catalog || this.sessionId === null) return {};
+    return JSON.parse(this.api.catalog(this.sessionId));
   }
 
   cmdj(command: string): unknown {
     const out = this.cmd(command).trim();
     if (!out) return null;
-    return JSON.parse(out);
+    return parseNativeJson(out);
   }
 
   saveRzdb(): Uint8Array | null {
     if (this.sessionId == null || !this.api || !this.module) return null;
-    const saved = this.api.saveProject(this.sessionId, this.projectPath, 0);
-    if (!saved) return null;
+    const [api, id] = [this.api, this.sessionId];
+    if (!saveAtBase(this.read, this.loadBase ?? this.ownBase, () => api.saveProject(id, this.projectPath, 0))) return null;
     const data = this.module.FS.readFile(this.projectPath, { encoding: 'binary' });
-    return data instanceof Uint8Array ? data : null;
+    return data instanceof Uint8Array ? writeRecord(data, this.record) : null;
   }
 
   close(): void {
@@ -151,8 +361,16 @@ export class WasmEngine {
         this.api.closeSession(this.sessionId);
       } catch { /* ignore */ }
     }
+    for (const path of [this.filePath, this.projectPath]) {
+      if (!path) continue;
+      try { this.module?.FS.unlink(path); } catch { /* File was never staged. */ }
+    }
+    this.filePath = this.projectPath = '';
+    this.file = null;
     this.sessionId = null;
     this.liveContextId = null;
+    this.target = this.loadBase = this.ownBase = undefined;
+    this.record = { removed: [], runs: {} };
   }
 }
 

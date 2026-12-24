@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+# runs the page suites in parts and prints a table of what failed.
+# needs a built page (RZWEB_DIST, npm run build:offline), RZWEB_FIXTURES and RZWEB_CONTAINERS.
+from argparse import ArgumentParser
+from concurrent.futures import ThreadPoolExecutor
+from json import dumps
+from os import environ
+from pathlib import Path
+from re import M, findall
+from subprocess import STDOUT, TimeoutExpired, run
+from sys import executable
+from time import monotonic
+
+root = Path(__file__).resolve().parent.parent
+# parts that stay below ten minutes on a slow machine.
+PARTS = dict(offline=1, workbench=1, recovery=1, lifecycle=1, compare=1, frame=2, console=2, data=2, metadata=2,
+             analysis=2, scripts=2, navigation=3, page=3, code=3, library=3, panels=4)
+# these are started by a switch of the launcher, the others are files with named checks.
+SWITCHES = dict(offline={}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'})
+
+
+def jobs(names):
+    for name in names or PARTS:
+        name, _, part = name.partition(':')
+        count = PARTS[name]
+        yield from [(name, *map(int, part.split('/')))] if part else [(name, k, count) for k in range(1, count + 1)]
+
+
+def checks(name, part, count):
+    text = (root / f'scripts/test-{name}.mjs').read_text()
+    if count == 1:
+        return text
+    found = [a or b or c for a, b, c in findall(r"^\s*(?:await )?check\((?:'([^']+)'|`([^`]+)`|\"([^\"]+)\")", text, M)]
+    size = -(-len(found) // count)
+    return f'globalThis.only = {dumps(found[(part - 1) * size:part * size])};\n{text}'
+
+
+def start(job):
+    name, part, count = job
+    log = logs / f'{name}-{part}.log'
+    env = {**environ, 'RZWEB_BROWSER': options.browser, **SWITCHES.get(name, {})}
+    if name not in SWITCHES:
+        suite = logs / f'{name}-{part}.mjs'
+        suite.write_text(checks(name, part, count))
+        env['RZWEB_SUITE'] = str(suite)
+        if name != 'panels':
+            env['RZWEB_WORKBENCH'] = '1'
+    began = monotonic()
+    with log.open('w') as output:
+        try:
+            code = run([executable, 'scripts/test-offline.py'], cwd=root, env=env, stdout=output, stderr=STDOUT, timeout=options.limit).returncode
+        except TimeoutExpired:
+            code = 'no end'
+    lines = log.read_text(errors='replace').splitlines()
+    failed = [line[:300] for line in lines if line.startswith(('not ok', 'FAIL', 'Error'))]
+    passed = sum(line.startswith('ok') for line in lines)
+    result = 'pass' if code == 0 else f'failed ({code})'
+    print(f'{result:12} {name} {part}/{count}  {passed} checks, {monotonic() - began:.0f} s', *failed, sep='\n    ', flush=True)
+    return code == 0, name, part, count, passed, round(monotonic() - began), failed
+
+
+parser = ArgumentParser()
+parser.add_argument('browser', choices=['chromium', 'firefox', 'webkit'])
+parser.add_argument('suites', nargs='*', help='all of them, or names like page or page:2/3')
+parser.add_argument('--share', default='1/1', help='k/n runs every n-th part, beginning with k')
+parser.add_argument('--at-once', type=int, default=1)
+parser.add_argument('--limit', type=int, default=900, help='seconds for a part')
+parser.add_argument('--logs', default='suite-logs')
+options = parser.parse_args()
+logs = Path(options.logs).resolve()
+logs.mkdir(parents=True, exist_ok=True)
+share, shares = map(int, options.share.split('/'))
+with ThreadPoolExecutor(options.at_once) as pool:
+    results = list(pool.map(start, list(jobs(options.suites))[share - 1::shares]))
+if environ.get('GITHUB_STEP_SUMMARY'):
+    with open(environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+        print(f'| {options.browser} | checks | seconds | result |\n| --- | --- | --- | --- |', file=summary)
+        for good, name, part, count, passed, seconds, failed in results:
+            text = 'pass' if good else '<br>'.join(line.replace('|', '\\|') for line in failed) or 'no result'
+            print(f'| {name} {part}/{count} | {passed} | {seconds} | {text} |', file=summary)
+raise SystemExit(not all(good for good, *_ in results))

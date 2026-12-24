@@ -1,9 +1,87 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, runnerImport, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { createHash } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'path';
 
+const optOut = 'or set RZWEB_UNPINNED_ENGINE=1 to run whatever the engine host serves.';
+
+// a normal build trusts the one engine in engine.json. build-offline.mjs brings its own pin.
+export async function pinEngine(
+  env: Record<string, string | undefined>, engine: { url: string; manifest: string }, request = fetch,
+) {
+  if (env.VITE_RIZIN_MANIFEST_SHA256 || env.RZWEB_UNPINNED_ENGINE === '1') return {};
+  if (env.VITE_WASM_BASE_URL)
+    throw new Error('Set VITE_RIZIN_MANIFEST_SHA256 to the digest of the manifest at VITE_WASM_BASE_URL, ' + optOut);
+  if (!/^[0-9a-f]{64}$/.test(engine.manifest))
+    throw new Error('engine.json names no engine. Enter the manifest digest that the rzwasi deploy prints, ' + optOut);
+  const id = engine.manifest.slice(0, 16);
+  const base = `${engine.url}/${id}`;
+  const response = await request(`${base}/manifest.json`, { redirect: 'manual' }).catch(error => {
+    throw new Error(`Could not reach the engine at ${base}. Check the connection, ${optOut}`, { cause: error });
+  });
+  const raw = await response.text();
+  if (!response.ok || createHash('sha256').update(raw).digest('hex') !== engine.manifest)
+    throw new Error(`The engine in engine.json is not at ${base} (HTTP ${response.status}).`);
+  const { module } = await runnerImport<{ parseManifest(raw: string): { version: string; variant: string } }>(
+    path.resolve(__dirname, 'mcp/src/runtimeManifest.ts'));
+  const { version, variant } = module.parseManifest(raw);
+  return {
+    VITE_WASM_BASE_URL: base,
+    VITE_RIZIN_MANIFEST_SHA256: engine.manifest,
+    VITE_RIZIN_VERSION: `${version} ${variant} (${id})`,
+  };
+}
+
+// writes licenses.txt with the terms of rzweb and of every bundled package, each text once.
+export function bundledLicenses() {
+  // no module names these two. tailwind's reset is in the css, the other is copied from public.
+  const folders = new Set(['tailwindcss', 'coi-serviceworker'].map(name => path.resolve(__dirname, 'node_modules', name)));
+  const collect: Plugin = {
+    name: 'bundled-packages',
+    generateBundle(_, bundle) {
+      for (const file of Object.values(bundle)) {
+        for (const id of file.type === 'chunk' ? file.moduleIds : []) {
+          const folder = /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(id)?.[1];
+          if (folder) folders.add(folder);
+        }
+      }
+    },
+  };
+  const write: Plugin = {
+    name: 'bundled-licenses',
+    async generateBundle() {
+      const texts = new Map<string, string[]>();
+      const add = (name: string, text: string) => texts.set(text.trim(), [...texts.get(text.trim()) ?? [], name]);
+      for (const name of ['LICENSE', 'COPYING']) add(`rzweb: ${name}`, await readFile(path.resolve(__dirname, name), 'utf8'));
+      for (const folder of [...folders].sort()) {
+        const { name, version, license, author } = JSON.parse(await readFile(path.join(folder, 'package.json'), 'utf8'));
+        const files = (await readdir(folder)).filter(file => /^(licen[cs]e|copying|notice)/i.test(file));
+        if (!files.length) add(`${name} ${version}: package.json`, `license: ${license}\nauthor: ${author?.name ?? author}`);
+        for (const file of files) add(`${name} ${version}: ${file}`, await readFile(path.join(folder, file), 'utf8'));
+      }
+      const rule = '='.repeat(80);
+      this.emitFile({
+        type: 'asset', fileName: 'licenses.txt',
+        source: 'Licenses of the software in this app. The engine has its own list.\n' + [...texts].map(
+          ([text, names]) => `\n${rule}\n${names.join('\n')}\n${rule}\n\n${text}\n`).join(''),
+      });
+    },
+  };
+  return { app: [collect, write], worker: [collect] };
+}
+
+const licenses = bundledLicenses();
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ...licenses.app, {
+    name: 'pinned-engine',
+    apply: 'build',
+    async config(_, { mode }) {
+      const engine = JSON.parse(await readFile(path.resolve(__dirname, 'engine.json'), 'utf8'));
+      Object.assign(process.env, await pinEngine(loadEnv(mode, __dirname, ['VITE_', 'RZWEB_']), engine));
+    },
+  }],
 
   resolve: {
     alias: {
@@ -20,7 +98,7 @@ export default defineConfig({
   },
 
   preview: {
-    port: 3000,
+    port: 4173,
     headers: {
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'credentialless',
@@ -31,6 +109,10 @@ export default defineConfig({
     target: 'esnext',
     sourcemap: true,
     chunkSizeWarningLimit: 600,
+    // webkit remembers a failed preload across reloads, so only the import fetches a lazy chunk.
+    modulePreload: {
+      resolveDependencies: (_, deps, { hostType }) => hostType === 'js' ? deps.filter(name => !name.endsWith('.js')) : deps,
+    },
     rollupOptions: {
       output: {
         manualChunks: {
@@ -47,7 +129,6 @@ export default defineConfig({
             '@xterm/xterm',
             '@xterm/addon-fit',
             '@xterm/addon-search',
-            '@xterm/addon-clipboard',
             '@xterm/addon-web-links',
           ],
           graph: ['cytoscape', 'cytoscape-dagre'],
@@ -59,5 +140,6 @@ export default defineConfig({
 
   worker: {
     format: 'iife',
+    plugins: () => licenses.worker,
   },
 });

@@ -1,0 +1,57 @@
+// selections have to show when the browser replaces every colour, as contrast themes of windows do.
+// run it with RZWEB_WORKBENCH=1 RZWEB_CONTRAST=1 RZWEB_SUITE=scripts/test-contrast.mjs npm run test:offline
+import {
+  find, all, check, expect, until, type, fixture, workspace, view, select, named, line, go, pane, add, entered, tab, show, openPalette, dismiss, listingName, run,
+} from '/suite/page-kit.mjs';
+
+const colours = node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color].join(' under ');
+// the browser paints a faint background like the page itself, so only its own colours for a selection count.
+function selection() {
+  const probe = document.body.appendChild(document.createElement('i'));
+  probe.style = 'forced-color-adjust: none; background: Highlight; color: HighlightText';
+  const found = colours(probe);
+  probe.remove();
+  return found;
+}
+// a colour can still be on its way.
+const differs = (chosen, other, what) => until(() => chosen && other && colours(chosen) === selection() && colours(other) !== selection(), 'a mark on ' + what)
+  .catch(error => { throw Error(error.message + ': ' + [chosen, other].map(node => node && colours(node))); });
+
+check('what is selected differs from its neighbours', async () => {
+  expect(matchMedia('(forced-colors: active)').matches, 'the browser keeps the colours of the page');
+  await workspace('tables', await fixture('tables'));
+  await pane('none');
+  await select('main');
+  line('0x40110d').click();
+  await until(() => line('0x40110d').getAttribute('aria-selected') === 'true', 'the instruction');
+  await differs(line('0x40110d'), line('0x401111'), 'the instruction');
+  const row = named('main');
+  const name = [...row.querySelectorAll('span')].find(node => node.textContent === 'main');
+  await differs(row, named('_init'), 'the function');
+  await until(() => getComputedStyle(name).color === getComputedStyle(row).color, 'the same colour for the name of the function');
+  // the button over the row must not hide it.
+  await until(() => getComputedStyle(row.querySelector('[aria-pressed=true]')).backgroundColor === 'rgba(0, 0, 0, 0)', 'a button without a colour over the row');
+  const views = all('[role=tab]');
+  await differs(views.find(node => node.getAttribute('aria-selected') === 'true'), views.find(node => node.getAttribute('aria-selected') === 'false'), 'the view');
+
+  await view('Hex');
+  go('file:0x2012');
+  const cell = await until(() => all('[role=gridcell][aria-selected=true]')[0], 'the byte');
+  await differs(cell, cell.nextElementSibling, 'the byte');
+  go('0x40110d');
+  await view(listingName());
+  const marked = await until(() => find('[aria-current=true]'), 'the line of the listing');
+  await differs(marked, marked.nextElementSibling, 'the line of the listing');
+
+  type(await openPalette(), 'main');
+  await until(() => all('[cmdk-item]').length > 1, 'offers');
+  await differs(find('[cmdk-item][aria-selected=true]'), find('[cmdk-item][aria-selected=false]'), 'the offer');
+  await dismiss();
+
+  add('tables too', await fixture('tables'));
+  await entered('tables too');
+  await differs(tab('tables too'), tab('tables'), 'the file');
+  await show('tables');
+});
+
+await run('contrast');

@@ -1,12 +1,15 @@
-export function formatAddress(addr: number | undefined | null, bits: number = 64): string {
-  if (addr == null || typeof addr !== 'number' || isNaN(addr)) return '0x0';
-  const hexLength = bits / 4;
-  return '0x' + addr.toString(16).padStart(hexLength, '0');
+import { address64 } from '../../../mcp/src/location';
+
+export function formatAddress(addr: number | string | undefined | null, bits = 64): string {
+  if (typeof addr === 'string' && !/^(?:0x[a-f0-9]+|\d+)$/i.test(addr)) return '—';
+  if (addr == null || (typeof addr === 'number' && (!Number.isSafeInteger(addr) || addr < 0))) return '—';
+  const value = BigInt(addr);
+  if (value >= 0xffffffffffffffffn) return '—';
+  return '0x' + value.toString(16).padStart(bits / 4, '0');
 }
 
-export function formatAddressShort(addr: number | undefined | null): string {
-  if (addr == null || typeof addr !== 'number' || isNaN(addr)) return '0x0';
-  return '0x' + addr.toString(16);
+export function formatAddressShort(addr: number | string | undefined | null): string {
+  return formatAddress(addr, 0);
 }
 
 export function formatSize(bytes: number): string {
@@ -17,11 +20,33 @@ export function formatSize(bytes: number): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
 
-const ANSI_PATTERN = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+const isAddressKey = (key: string) => /addr|entry$|^fd$|^offset$|_va$/i.test(key);
+const isSizeKey = (key: string) => /size|sz$|^block$/i.test(key);
 
-export function stripAnsi(text: string): string {
-  return text.replace(ANSI_PATTERN, '');
+// one field of a native report as text.
+export function formatField(key: string, value: unknown, bits = 64): string {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  // a wide number arrives as decimal text.
+  if (isAddressKey(key) && (typeof value === 'number' || (typeof value === 'string' && address64(value)))) return formatAddress(value, bits);
+  if (typeof value === 'number') {
+    if (isSizeKey(key) && value > 0) return `${formatSize(value)} (${value})`;
+    return value.toLocaleString();
+  }
+  if (Array.isArray(value)) {
+    return value.every(item => typeof item !== 'object' || !item)
+      ? value.map(item => formatField(key, item, bits)).join(', ')
+      : `${value.length.toLocaleString()} items`;
+  }
+  if (value && typeof value === 'object') {
+    return Object.values(value).every(item => typeof item !== 'object' || !item)
+      ? JSON.stringify(value, null, 2)
+      : `${Object.keys(value).length.toLocaleString()} fields`;
+  }
+  return String(value);
 }
+
+export { stripAnsi } from '../../../mcp/src/command';
+export { plainText } from '../../../mcp/src/names';
 
 export function parseAddress(addr: string): number | null {
   const cleaned = addr.trim().toLowerCase();

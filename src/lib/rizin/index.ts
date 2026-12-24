@@ -10,6 +10,7 @@ export type {
   CallGraphMode,
   CallGraphResult,
   XrefEntry,
+  XrefScope,
   XrefsResult,
 } from './RizinInstance';
 export {
@@ -23,7 +24,7 @@ export {
   removeCachedAnalysis,
 } from './analysisCache';
 export type { CachedAnalysis, CachedAnalysisSummary, CacheStats } from './analysisCache';
-export { encodeProjectBundle, decodeProjectBundle, isProjectBundle } from './projectBundle';
+export { readProject, writeProject, encodeProjectBundle, decodeProjectBundle, isProjectBundle } from './projectBundle';
 export type { ProjectBundle } from './projectBundle';
 export { findFunctionAt } from './analysisModel';
 export { buildCfgElements, buildCallGraphFromFunctions, buildCallGraphFromAgc } from './graphs';

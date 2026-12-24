@@ -1,0 +1,101 @@
+const releaseName = /^rzweb-offline-[a-f0-9]{64}$/;
+const controlName = 'rzweb-offline-control-v1';
+const failurePath = '/.rzweb/offline-failure';
+const removedKey = 'rzweb-offline-removed';
+
+export async function getCachedVersions(): Promise<string[]> {
+  try {
+    if (!globalThis.caches) return [];
+    const versions = new Set<string>();
+    for (const name of await caches.keys()) {
+      if (!releaseName.test(name)) continue;
+      const version = await caches.match('/VERSION', { cacheName: name });
+      const label = (await version?.text())?.trim();
+      const id = label?.match(/\(([a-f0-9]{16})\)$/)?.[1];
+      if (!label || !id) continue;
+      const required = [
+        '/index.html',
+        ...['manifest.json', 'rizin.js', 'rizin.wasm'].map((file) => '/runtime/' + id + '/' + file),
+      ];
+      if ((await Promise.all(required.map((path) => caches.match(path, { cacheName: name })))).every(Boolean))
+        versions.add(label);
+    }
+    return [...versions].sort();
+  } catch {
+    // Storage access may be disabled independently of web workers.
+    return [];
+  }
+}
+
+// the reason that the worker recorded for its last failed install.
+async function recordedFailure(): Promise<string | undefined> {
+  const stored = await globalThis.caches?.match(failurePath, { cacheName: controlName });
+  return (await stored?.json())?.message;
+}
+
+const stopped = 'The browser stopped it.';
+
+async function finished(worker: ServiceWorker): Promise<string | undefined> {
+  await new Promise(resolve => worker.addEventListener('statechange', resolve, { once: true }));
+  return worker.state === 'redundant' ? await recordedFailure() ?? stopped : undefined;
+}
+
+// a worker that is not new installs on request and reports until it answers with the reason of a failure.
+function requestInstall(worker: ServiceWorker): Promise<string> {
+  return new Promise(resolve => {
+    const { port1, port2 } = new MessageChannel();
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (failure: string) => { clearTimeout(timer); port1.close(); resolve(failure); };
+    const wait = () => { clearTimeout(timer); timer = setTimeout(finish, 30000, stopped); };
+    port1.onmessage = ({ data }) => data === null ? wait() : finish(data);
+    wait();
+    worker.postMessage('install', [port2]);
+  });
+}
+
+let requested: Promise<void> | undefined;
+
+// waits for an install that is running. resolves with the reason if the last one failed.
+export async function offlineFailure(running?: () => void): Promise<string | undefined> {
+  const worker = (await globalThis.navigator?.serviceWorker?.getRegistration())?.installing;
+  if (requested || worker) running?.();
+  if (requested) await requested.catch(() => {});
+  else if (worker) return finished(worker);
+  return recordedFailure();
+}
+
+async function install(): Promise<void> {
+  localStorage.removeItem(removedKey);
+  await (await caches.open(controlName)).delete(failurePath);
+  const registration = await navigator.serviceWorker.register('/offline.js');
+  if (registration.active) await registration.update();
+  const failure = registration.installing ? await finished(registration.installing)
+    : await recordedFailure() ?? await requestInstall((registration.waiting ?? registration.active)!);
+  if (failure) throw new Error(failure);
+}
+
+export function installOffline(): Promise<void> {
+  return requested ??= install().finally(() => { requested = undefined; });
+}
+
+// Explicit offline removal only. Do not unregister unrelated service workers
+// or clear the project database, preferences, or other applications' caches.
+export async function clearCache(): Promise<void> {
+  try {
+    localStorage.setItem(removedKey, '1');
+  } catch {
+    // without site data the next visit installs again.
+  }
+  if (globalThis.navigator?.serviceWorker) {
+    for (const registration of await navigator.serviceWorker.getRegistrations()) {
+      const script = registration.active ?? registration.waiting ?? registration.installing;
+      if (script && script.scriptURL === new URL('/offline.js', location.origin).href) {
+        await registration.unregister();
+      }
+    }
+  }
+  if (!globalThis.caches) return;
+  for (const name of await caches.keys()) {
+    if (releaseName.test(name) || name === controlName) await caches.delete(name);
+  }
+}

@@ -1,0 +1,311 @@
+import { colorName, decodeComments, decodeMarkedText } from './annotation.js';
+import { requireComplete, stripAnsi, type CommandReport } from './command.js';
+import { address64, addressValue, compareAddresses, mappingOf, visibleSpans, type Address } from './location.js';
+import { fileOffsetOf } from './mappedPage.js';
+import { parseNativeJson } from './nativeJson.js';
+import { hintParts, sentence } from './operandHints.js';
+import { rawAddress, type RawTarget } from './target.js';
+
+export const tables = {
+  tj: 'Types', tsj: 'Structures', tuj: 'Unions', tej: 'Enums', ttj: 'Typedefs',
+  tfj: 'Function prototypes', avglj: 'Typed addresses', tccj: 'Calling conventions', isj: 'Symbols', iej: 'Entry points',
+  ieej: 'Initializers and finalizers', iMj: 'Main address', iAj: 'Architectures',
+  iIj: 'Binary properties', ihj: 'Header fields', iTj: 'File hashes', iVj: 'Version information',
+  iSSj: 'Segments', iSj: 'Sections', omlj: 'Mapped ranges', irj: 'Relocations',
+  ilj: 'Libraries', icj: 'Classes', aclj: 'Recovered classes', iRj: 'Resources', imj: 'Memory regions',
+  iwj: 'Try and catch blocks', ixfj: 'Source files', ixj: 'Source lines',
+  flj: 'Flags', fslj: 'Flag spaces', CClj: 'Comments', ecHj: 'Highlights', ahlj: 'Analysis hints', Cdlj: 'Data marks',
+  Cslj: 'Text marks', Cflj: 'Record marks', izzj: 'All strings',
+  izj: 'Strings', iEj: 'Exports', iij: 'Imports', axlj: 'All references',
+};
+export type Table = keyof typeof tables;
+
+const fromFile = 'Read from the file';
+const fromTypes = 'Rizin type database, debug information and your own types';
+const setLater = 'Set by Rizin when it opened and analyzed the file, or by you';
+const fromBytes = 'Found by Rizin in the bytes of the file';
+const fromDebug = 'Debug information in the file';
+
+// where the rows of a table come from.
+export const tableSources: Record<Table, string> = {
+  tj: fromTypes, tsj: fromTypes, tuj: fromTypes, tej: fromTypes, ttj: fromTypes, tfj: fromTypes,
+  avglj: 'Debug information in the file, or kept there by you',
+  tccj: 'Rizin database for this architecture', isj: fromFile, iej: fromFile, ieej: fromFile,
+  iMj: 'Worked out by Rizin from symbols or the code at the entry point', iAj: fromFile,
+  iIj: 'Read from the file. Rizin works out the language', ihj: fromFile, iTj: 'Calculated from the bytes of the file', iVj: fromFile,
+  iSSj: fromFile, iSj: fromFile, omlj: 'Set up by Rizin when it opened the file', irj: fromFile, ilj: fromFile,
+  icj: 'Read from the class records or symbol names of the file',
+  aclj: 'Recovered by a full analysis (aaa) from virtual tables and symbols', iRj: fromFile,
+  imj: 'Known to Rizin for this file format', iwj: fromFile, ixfj: fromDebug, ixj: fromDebug, flj: setLater, fslj: setLater,
+  CClj: 'Written by you or by the analysis', ecHj: 'Set by you for single instructions', ahlj: setLater, Cdlj: setLater, Cslj: setLater, Cflj: setLater,
+  izzj: fromBytes, izj: fromBytes, iEj: fromFile, iij: fromFile,
+  axlj: 'Found by analysis',
+};
+
+// rizin gives the strings of a raw file no address, only their offset twice.
+export function placeStrings<Row extends object>(rows: Row[], target?: RawTarget): Row[] {
+  if (!target) return rows;
+  return rows.map(row => ({ ...row, vaddr: 'paddr' in row && typeof row.paddr === 'number' ? rawAddress(target, row.paddr) : null }));
+}
+
+// the offset in the file, for the maps that read it.
+function placeMaps(rows: Record<string, unknown>[], raw: boolean) {
+  return rows.map(row => {
+    const map = mappingOf(row);
+    return { ...row, paddr: map && addressValue(fileOffsetOf({ map, rows, at: BigInt(map.from) }, raw)) };
+  });
+}
+
+// rizin works the file offset of these out from the address, even for a place outside of the file.
+const derivedOffsets = new Set<Table>(['isj', 'iEj', 'iij', 'iej', 'ieej', 'iMj', 'irj', 'iRj']);
+
+// checks the file offset of a record against what the maps show at its address. maps are the rows of omlj.
+export function offsetsIn(maps: unknown[], size: number, raw = false) {
+  const spans = visibleSpans(maps).map(({ map, start, end }) => {
+    // the loader fills in addresses in a copy of the file.
+    const copy = map.name.startsWith('vmap.') && map.name !== 'vmap.reloc-targets' && map.delta;
+    const offset = copy ? BigInt(copy) + start - BigInt(map.from) : fileOffsetOf({ map, rows: maps as Record<string, unknown>[], at: start }, raw);
+    return { start, end, offset: offset === null ? null : BigInt(offset) };
+  });
+  return (table: Table, address: Address | null, offset: number) => {
+    if (offset >= size) return null;
+    if (address === null || table === 'omlj') return offset;
+    const at = BigInt(address);
+    let low = 0;
+    let high = spans.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (spans[middle].end <= at) low = middle + 1;
+      else high = middle;
+    }
+    const span = spans[low]?.start <= at ? spans[low] : undefined;
+    if (span?.offset == null) return derivedOffsets.has(table) ? null : offset;
+    return span.offset + at - span.start === BigInt(offset) ? offset : null;
+  };
+}
+
+const namedValues = (report: object) => Object.entries(report).map(([name, value]) => ({ name, value }));
+
+interface Versions {
+  versym?: { entries: { idx: number; value: string }[] }[];
+  verneed?: { entries: { file_name: string; vernaux: { name: string; version: number }[] }[] }[];
+  VS_FIXEDFILEINFO?: object;
+  StringTable?: object;
+}
+
+// the versions a file needs from its libraries and those it defines, and the texts of a windows version resource.
+export function versionSummary(report: unknown) {
+  const { versym = [], verneed = [], VS_FIXEDFILEINFO: fixed, StringTable: strings } = (report ?? {}) as Versions;
+  const libraries = verneed.flatMap(({ entries }) => entries);
+  const needed = new Set(libraries.flatMap(({ vernaux }) => vernaux.map(({ version }) => version)));
+  // rizin names a version only at the symbols that carry it. 0 and 1 stand for no version.
+  const carried = versym.flatMap(({ entries }) => entries).map(({ value }) => /^(\d+) \((.*)\)$/.exec(value));
+  const defined = carried.flatMap(match => match && Number(match[1]) > 1 && !needed.has(Number(match[1])) ? [match[2]] : []);
+  return {
+    needed: libraries.map(({ file_name, vernaux }) => ({ library: file_name, versions: vernaux.map(({ name }) => name) })),
+    defined: [...new Set(defined)], ...(fixed && { fixed }), ...(strings && { strings }),
+  };
+}
+
+function versionRows({ versym = [], verneed = [], VS_FIXEDFILEINFO: fixed = {}, StringTable: strings = {} }: Versions) {
+  return [
+    ...versym.flatMap(({ entries }) => entries.map(entry => ({ name: 'symbol ' + entry.idx, ...entry }))),
+    ...verneed.flatMap(({ entries }) => entries).flatMap(({ file_name, vernaux }) => vernaux.map(need => ({ ...need, file_name }))),
+    ...namedValues(fixed), ...namedValues(strings),
+  ];
+}
+
+// the reports about a file format fail for a raw file, and iMj fails without a word when there is no main function.
+export function readTable(table: Table, report: CommandReport, target?: RawTarget) {
+  const none = target ? table[0] === 'i' && table !== 'izzj' : table === 'iMj' && !report.output.trim();
+  if (none && report.status === 'error') return [];
+  return parseRecords(table, stripAnsi(requireComplete(report)), target);
+}
+
+export function parseRecords(table: Table, output: string, target?: RawTarget): unknown[] {
+  const text = output.trim();
+  if ((table === 'ixj' || table === 'ixfj') && /^No source info available\.?$/.test(text)) return [];
+  // a blank line stands for a format without versions.
+  if (table === 'iVj' && !text) return [];
+  const result: unknown = parseNativeJson(text);
+  if (Array.isArray(result)) {
+    if (table === 'CClj') return decodeComments(result);
+    // one that was cleared stays in the list without a value.
+    if (table === 'ahlj') return result.filter(hint => hintParts(hint).length);
+    if (table === 'ecHj') return result.map(row => ({ ...row, color: colorName(row.color) }));
+    if (table === 'Cslj') return result.map(row => ({ ...row, name: decodeMarkedText(row.name) }));
+    if (table === 'omlj') return placeMaps(result, Boolean(target));
+    // rizin decodes pf at the file offset as if it were an address, so it holds the value of other bytes.
+    if (table === 'ihj') return result.map(({ pf: _pf, ...field }) => field);
+    return table === 'izzj' || table === 'izj' ? placeStrings(result, target) : result;
+  }
+  if (result && typeof result === 'object') {
+    if (table === 'iMj' || table === 'iIj') return [result];
+    if (table === 'iTj') return namedValues(result);
+    if (table === 'iVj') return versionRows(result);
+  }
+  throw new Error('Unexpected table format');
+}
+
+function exactAddress(n: unknown) {
+  const exact = address64(n);
+  return exact === '0xffffffffffffffff' ? null : exact;
+}
+
+function addressOf(n: unknown) {
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+const addressField = /addr(?:ess)?$|^(?:offset|from|to|plt|source|handler|filter|sym_va|jump)$/;
+
+// the texts and addresses a filter looks through. a nested object is keyed by the names of
+// struct members or enum cases, all other keys are field names.
+function contents(value: unknown, texts: string[] = [], addresses: string[] = [], named = false) {
+  if (Array.isArray(value)) {
+    for (const item of value) contents(item, texts, addresses);
+  } else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      if (named) texts.push(key);
+      const at = !named && addressField.test(key) ? exactAddress(item) : null;
+      if (at) addresses.push(at);
+      else contents(item, texts, addresses, true);
+    }
+  } else if (typeof value === 'string' || typeof value === 'number') texts.push(String(value));
+  return { texts, addresses };
+}
+
+// file names and empty segments such as GNU_STACK are listed at zero, but lie nowhere.
+export function hasPlace(row: Record<string, unknown>, table: Table) {
+  return table === 'isj' ? row.type !== 'FILE' : table !== 'iSSj' || row.size !== 0 || row.vsize !== 0;
+}
+
+// the slots that receive the address of each import, or the places that use it in an object file.
+export function linkImports<Row extends { name?: unknown }>(imports: readonly Row[], relocations: readonly unknown[]) {
+  const slots = new Map<unknown, string[]>();
+  for (const { name, vaddr } of relocations as { name?: string; vaddr?: unknown }[]) {
+    const at = exactAddress(vaddr);
+    if (!name || !at) continue;
+    const known = slots.get(name);
+    if (known) known.push(at);
+    else slots.set(name, [at]);
+  }
+  return imports.map(row => ({ ...row, relocations: slots.get(row.name) ?? [] }));
+}
+
+// where a row leads. the `to` of a map is only its end, and a symbol at zero is mostly an undefined one.
+function goal(fields: Record<string, unknown>, table: Table) {
+  if (table === 'iwj') return fields.handler;
+  if (table === 'ahlj') return fields.jump;
+  if (table === 'irj') return fields.target_vaddr ?? (fields.sym_va || undefined);
+  return table === 'omlj' ? undefined : fields.to;
+}
+
+export interface Member {
+  kind: 'base' | 'vtable' | 'method' | 'field';
+  name: string;
+  address: string | null;
+  detail: string;
+}
+
+const isClass = (table: Table) => table === 'icj' || table === 'aclj';
+const kinds: Record<string, string> = { VIRTUAL: 'virtual', V_DESTRUCTOR: 'virtual destructor', DESTRUCTOR: 'destructor', CONSTRUCTOR: 'constructor' };
+
+function basesOf(fields: Record<string, unknown>) {
+  const bases = (fields.bases ?? []) as { name: string; offset: number }[];
+  return fields.super ? [{ name: String(fields.super), offset: 0 }, ...bases] : bases;
+}
+
+// what belongs to a class, each with its place. rizin leaves out what it does not know.
+export function membersOf(value: unknown, table: Table): Member[] {
+  if (!isClass(table)) return [];
+  const fields = value as Record<string, unknown>;
+  const list = (name: string) => (fields[name] ?? []) as Record<string, unknown>[];
+  const member = (kind: Member['kind'], name: unknown, addr: unknown, ...details: unknown[]) =>
+    ({ kind, name: String(name), address: exactAddress(addr), detail: details.flat().filter(Boolean).join(', ') });
+  const at = (offset: unknown) => 'at +' + address64(offset);
+  return [
+    ...basesOf(fields).map(({ name, offset }) => member('base', name, null, offset && at(offset))),
+    ...list('vtables').map(({ addr, offset }) => member('vtable', 'vtable', addr, offset && at(offset))),
+    ...list('methods').map(({ name, addr, type, flags, vtable_offset: slot }) =>
+      member('method', name, addr, kinds[String(type)], flags, slot != null && 'vtable ' + at(slot))),
+    ...list('fields').map(({ name, type, flags, addr }) => member('field', name, addr, type, flags)),
+  ];
+}
+
+export function describe(value: unknown, table: Table, offsetIn?: ReturnType<typeof offsetsIn>) {
+  const fields = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+  const source = table === 'ixj' && typeof fields.file === 'string' ? fields.file : null;
+  const line = addressOf(fields.line);
+  const placed = hasPlace(fields, table);
+  // the vaddr of a header field is its file offset once more.
+  const location = !placed || table === 'ihj' ? undefined : fields.vaddr ?? fields.addr ?? fields.address ?? fields.from ??
+    (table === 'iij' ? fields.plt : ['flj', 'CClj', 'ecHj', 'Cdlj', 'Cslj', 'Cflj'].includes(table) ? fields.offset : undefined);
+  const address = addressValue(location);
+  const zeroFill = (table === 'iSj' || table === 'iSSj') && (fields.size === 0 || /nobits/i.test(String(fields.type)));
+  const offset = !placed || zeroFill ? null : addressOf(fields.paddr);
+  const physical = offset !== null && offsetIn ? offsetIn(table, address, offset) : offset;
+  const target = addressValue(goal(fields, table));
+  const name = source ? source + ':' + line : table === 'ahlj' ? sentence(hintParts(fields)) : String((table === 'Cdlj' ? markName(fields)
+    : table === 'ecHj' ? fields.color : fields.name) ?? fields.string ?? fields.classname ??
+    fields.arch ?? fields.type ?? fields.kind ?? (typeof value === 'string' ? value : tables[table]));
+  const bases = isClass(table) ? basesOf(fields).map(({ name }) => name).join(', ') : '';
+  const detail = bases ? ': ' + bases : table === 'Cdlj' ? fields.size + ' bytes' : String(table === 'ihj' ? fields.comment ?? '' : table === 'avglj' ? fields.type : table === 'Cslj' ? fields.enc : fields.kind ?? fields.bind ?? fields.perm ??
+    fields.ret ?? fields.machine ?? fields.value ?? fields.file_name ?? '');
+  const exact = exactAddress(location);
+  const destination = exactAddress(goal(fields, table));
+  const { texts, addresses } = contents(value, [name]);
+  return { value, address, exact, destination, target, physical, source, line, name, detail,
+    searchable: texts.join('\n').toLowerCase(), addresses: placed ? addresses : [] };
+}
+
+// all rows of a table with their exact places. read gives the rows of rizin.
+export function rowsOf(read: (table: Table) => unknown[], table: Table, imageSize: number, raw: boolean) {
+  const entries = table === 'iij' ? linkImports(read(table) as { name?: unknown }[], read('irj')) : read(table);
+  const offsetIn = offsetsIn(read('omlj'), imageSize, raw);
+  return entries.map(entry => describe(entry, table, offsetIn));
+}
+
+// a row as scripts and mcp clients get it.
+export function recordRow({ value, exact, destination, physical }: ReturnType<typeof describe>, table: Table) {
+  const members = membersOf(value, table);
+  return { record: value, address: exact, destination, file_offset: physical, ...(members.length && { members }) };
+}
+
+// rizin names a mark after the flag there, or gives its size once more.
+const markName = ({ name, size }: Record<string, unknown>) => !name || Number(name) === size ? 'Data' : name;
+
+const nameOrder = new Intl.Collator('en', { numeric: true });
+export type RecordSort = 'native' | 'name' | 'address' | 'physical';
+
+// finds the term in a text, as an exact address, or as the start of one when it begins with 0x.
+function matcher(query: string) {
+  const term = query.trim().toLowerCase();
+  const address = address64(term);
+  const partial = term.startsWith('0x');
+  return (text: string, addresses: string[]) => text.includes(term) ||
+    addresses.some(at => at === address || (partial && at.startsWith(term)));
+}
+
+export function selectFunctions<T extends { name: string; address: string }>(rows: T[], query = '') {
+  const matches = matcher(query);
+  return rows.filter(row => matches(row.name.toLowerCase(), [row.address]));
+}
+
+export function selectRecords(rows: ReturnType<typeof describe>[], query = '', order: RecordSort = 'native') {
+  const matches = matcher(query);
+  const result = rows.filter(row => matches(row.searchable, row.addresses));
+  if (order === 'name') result.sort((a, b) => nameOrder.compare(a.name, b.name));
+  if (order === 'address') result.sort((a, b) => compareAddresses(a.exact, b.exact));
+  if (order === 'physical') result.sort((a, b) => (a.physical ?? Infinity) - (b.physical ?? Infinity));
+  return result;
+}
+
+const orders: Partial<Record<RecordSort, string>> = { name: 'Name', address: 'Virtual address', physical: 'File offset' };
+export const sortedBy = (order: RecordSort) => orders[order] ? { column: orders[order], descending: false } : undefined;
+
+// the records as rizin has them, and as the list shows them.
+export const recordContent = (rows: ReturnType<typeof describe>[]) => ({
+  records: rows.map(row => row.value), titles: ['Name', 'Detail', 'Virtual address', 'Destination', 'File offset'],
+  cells: rows.map(({ name, detail, exact, destination, physical }) =>
+    [name, detail || null, exact, destination, physical === null ? null : '0x' + physical.toString(16)]),
+});

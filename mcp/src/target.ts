@@ -1,0 +1,140 @@
+import { addAddress, address64, compareAddresses } from './location.js';
+// Raw input bypasses the binary loader. Keep the target with the interpretation,
+// never with the content-addressed artifact. these are the common ones. the engine
+// knows more and refuses what it does not know.
+export const targets = [
+  { arch: 'x86', bits: 16, bigEndian: false },
+  { arch: 'x86', bits: 32, bigEndian: false },
+  { arch: 'x86', bits: 64, bigEndian: false },
+  { arch: 'arm', bits: 16, bigEndian: false },
+  { arch: 'arm', bits: 32, bigEndian: false },
+  { arch: 'arm', bits: 64, bigEndian: false },
+  { arch: 'ppc', bits: 32, bigEndian: true },
+  { arch: 'riscv', bits: 64, bigEndian: false },
+] as const;
+
+export type RawTarget = {
+  arch: string;
+  bits: number;
+  bigEndian: boolean;
+  cpu?: string;
+  base: number | string;
+  regions?: RawRegion[];
+};
+// Number inputs retain the ABI v1 range check. Strings carry exact uint64
+// bases, including when the exclusive end crosses the safe integer bound.
+function fits(address: unknown, length: number) {
+  const base = address64(address);
+  if (!base || !Number.isSafeInteger(length) || length < 1) return false;
+  return typeof address === 'number'
+    ? Number.isSafeInteger(address + length)
+    : BigInt(base) + BigInt(length) <= 0xffffffffffffffffn;
+}
+
+export function validateTarget(target: RawTarget, size?: number) {
+  const length = size ?? 1;
+  const word = (value: unknown) => typeof value === 'string' && /^[\w.+-]{1,64}$/.test(value);
+  if (
+    !target ||
+    !word(target.arch) ||
+    !Number.isInteger(target.bits) ||
+    target.bits < 1 ||
+    target.bits > 64 ||
+    typeof target.bigEndian !== 'boolean' ||
+    (target.cpu !== undefined && !word(target.cpu)) ||
+    !fits(target.base, length)
+  )
+    throw new Error('Invalid raw target or mapping.');
+  const regions = target.regions;
+  if (regions === undefined) return;
+  if (
+    !Array.isArray(regions) ||
+    !regions.length ||
+    regions.length > 32 ||
+    regions[0]?.offset !== 0 ||
+    address64(regions[0].address) !== address64(target.base)
+  ) {
+    throw new Error(
+      'Start the first region at file offset zero and the selected base. Use up to 32 regions.',
+    );
+  }
+  let end = 0;
+  for (const region of regions) {
+    if (
+      !region ||
+      !Number.isSafeInteger(region.offset) ||
+      !fits(region.address, region.size) ||
+      region.offset < end ||
+      !Number.isSafeInteger(region.offset + region.size) ||
+      (size !== undefined && region.offset + region.size > size)
+    ) {
+      throw new Error('Use ordered, non-overlapping file ranges within the input.');
+    }
+    end = region.offset + region.size;
+  }
+  const ordered = [...regions].sort((a, b) => compareAddresses(address64(a.address), address64(b.address)));
+  for (let i = 1; i < ordered.length; i++) {
+    if (BigInt(ordered[i - 1].address) + BigInt(ordered[i - 1].size) > BigInt(ordered[i].address))
+      throw new Error('Virtual regions overlap.');
+  }
+}
+
+// where the engine maps a file offset. null when no region holds it.
+export function rawAddress({ base, regions }: RawTarget, offset: number) {
+  const region = regions ? regions.find(({ offset: start, size }) => offset >= start && offset < start + size) : { offset: 0, address: base };
+  return region ? addAddress(region.address, offset - region.offset) : null;
+}
+
+export function targetLabel(target: Omit<RawTarget, 'base'>) {
+  const cpu = target.cpu ? ' · ' + target.cpu : '';
+  return target.arch + cpu + ' · ' + target.bits + '-bit · ' + (target.bigEndian ? 'big endian' : 'little endian');
+}
+
+export type RawRegion = { offset: number; address: number | string; size: number };
+export type MapRaw = (id: number, offset: number, address: number | string, size: number) => number;
+export type OpenRaw = (id: number, path: string, arch: string, bits: number, big: number,
+  base: number | string, cache: number) => number;
+
+interface Module {
+  cwrap(name: string, result: string, args: string[]): (...args: unknown[]) => unknown;
+}
+
+// A legacy numeric bridge may only receive safe integers. Do not allow
+// cwrap's implicit conversion of a decimal or hexadecimal address string.
+export function rawBridge(mod: Module): { openRaw?: OpenRaw; mapRaw?: MapRaw } {
+  const api = mod as Module & Record<string, unknown>;
+  const has = (name: string) => typeof api['_' + name] === 'function';
+  const exact = has('rzweb_open_raw64') && has('rzweb_map_raw64');
+  const arg = exact ? 'string' : 'number';
+  const pack = (value: number | string) => {
+    const address = address64(value);
+    if (address == null) throw new Error('Invalid address');
+    if (exact) return address;
+    if (typeof value !== 'number') throw new Error('This raw address requires session ABI v2.');
+    return value;
+  };
+  const open = exact || has('rzweb_open_raw') ? mod.cwrap(exact ? 'rzweb_open_raw64' : 'rzweb_open_raw',
+    'number', ['number', 'string', 'string', 'number', 'number', arg, 'number']) : undefined;
+  const map = exact || has('rzweb_map_raw') ? mod.cwrap(exact ? 'rzweb_map_raw64' : 'rzweb_map_raw',
+    'number', ['number', 'number', arg, 'number']) : undefined;
+  return {
+    openRaw: open ? (id, path, arch, bits, big, base, cache) =>
+      Number(open(id, path, arch, bits, big, pack(base), cache)) : undefined,
+    mapRaw: map ? (id, offset, address, size) => Number(map(id, offset, pack(address), size)) : undefined,
+  };
+}
+
+// the parts of a target that the open call does not take.
+export function configureTarget(run: (command: string) => string, id: number, target: RawTarget, map?: MapRaw) {
+  if (target.cpu) {
+    // the setting itself takes any name.
+    if (!run('e asm.cpu=?').split(/\s+/).includes(target.cpu)) throw new Error(`The ${target.arch} decoder has no cpu named ${target.cpu}.`);
+    run('e asm.cpu=' + target.cpu);
+  }
+  if (!target.regions) return;
+  if (!map) throw new Error('This runtime does not support multiple raw regions.');
+  for (const { offset, address, size } of target.regions) {
+    if (!map(id, offset, address, size))
+      throw new Error('Cannot map raw region at ' + address64(address));
+  }
+}

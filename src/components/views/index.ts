@@ -1,4 +1,5 @@
-export { DisassemblyView } from './DisassemblyView';
+export { CodeView } from './CodeView';
+export { PinnedCode } from './PinnedCode';
 export { HexView } from './HexView';
 export { FunctionsView } from './FunctionsView';
 export { StringsView } from './StringsView';

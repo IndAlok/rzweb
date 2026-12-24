@@ -1,0 +1,144 @@
+name: Suites
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: suites-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    uses: ./.github/workflows/engine.yml
+    with:
+      commit: 85b1d7fb49ef2cf55192bd537730682f3b0c0c10
+
+  page:
+    name: Offline page
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: kit-85b1d7fb49ef2cf55192bd537730682f3b0c0c10
+          fail-on-cache-miss: true
+      - run: npm ci
+      - run: RZWEB_WASM_DIR=~/kit/engine npm run build:offline
+      - uses: actions/upload-artifact@v7
+        with:
+          name: page
+          path: dist/
+          retention-days: 7
+
+  suites:
+    name: ${{ matrix.browser }} ${{ matrix.share }}
+    needs: page
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+        share: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - name: Install WebKitGTK
+        if: matrix.browser == 'webkit'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb fonts-dejavu-core
+      - name: Run
+        run: |
+          mkdir samples && tar -xf .github/samples.tar.xz -C samples
+          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers
+          case ${{ matrix.browser }} in
+            chromium) export RZWEB_BROWSER_BIN=google-chrome; screen= ;;
+            firefox) export RZWEB_BROWSER_BIN=firefox; screen= ;;
+            webkit) export RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser); screen='xvfb-run -a -s "-screen 0 1600x1000x24"' ;;
+          esac
+          eval $screen python3 scripts/run-suites.py ${{ matrix.browser }} --share ${{ matrix.share }} --at-once 2
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs-${{ matrix.browser }}-${{ strategy.job-index }}
+          path: suite-logs/*.log
+          retention-days: 7
+
+  windows:
+    name: ${{ matrix.name }} on Windows ${{ matrix.share }}
+    needs: page
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [Edge, Firefox]
+        share: ['1/2', '2/2']
+        include:
+          - { name: Edge, browser: chromium, program: 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' }
+          - { name: Firefox, browser: firefox, program: 'C:\Program Files\Mozilla Firefox\firefox.exe' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - name: Run
+        shell: bash
+        run: |
+          mkdir samples && tar -xf .github/samples.tar.xz -C samples
+          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers
+          python scripts/run-suites.py ${{ matrix.browser }} frame page library workbench console --share ${{ matrix.share }} --at-once 2
+        env:
+          RZWEB_BROWSER_BIN: ${{ matrix.program }}
+          PYTHONUTF8: 1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs-windows-${{ strategy.job-index }}
+          path: suite-logs/*.log
+          retention-days: 7
+
+  tests:
+    name: Unit tests with the engine ${{ matrix.share }}
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ['1/4', '2/4', '3/4', '4/4', mcp]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: kit-85b1d7fb49ef2cf55192bd537730682f3b0c0c10
+          fail-on-cache-miss: true
+      - run: npm ci
+      - run: npm ci && npm run build
+        working-directory: mcp
+      - name: Test
+        run: |
+          mkdir samples && tar -xf .github/samples.tar.xz -C samples
+          export RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older RZWEB_NATIVE=~/kit/native/bin/rizin
+          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers RZWEB_TEST_ELF=$PWD/samples/files/tiny
+          if [ "${{ matrix.share }}" = mcp ]; then cd mcp && node --test test/*.test.mjs; else npx vitest run --shard=${{ matrix.share }}; fi 2>engine.log || { tail -40 engine.log; exit 1; }

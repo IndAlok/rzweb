@@ -1,0 +1,922 @@
+// one place for the page, the terminal, the engine and the history, in the production ui.
+// run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-navigation.mjs npm run test:offline
+// RZWEB_ACCESSIBILITY=1 reads names and roles from the accessibility tree of chromium.
+import {
+  find, all, button, says, check, expect, until as wait, type, choose, fixture, address, workspace, view, named, open, line, home, resume,
+  heading, select, go, pane, insert, submit, settled, openPalette, dismiss, engines, workers, launch, add, entered, analyzed, show, comment, rename, run,
+  asked, page, pause, question, request, store, tab, spoken, callChain, functions,
+} from '/suite/page-kit.mjs';
+
+// the prompt is read from the page, which takes the renderer without webgl.
+const { getContext } = HTMLCanvasElement.prototype;
+HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+  return kind === 'webgl2' ? null : getContext.call(this, kind, ...rest);
+};
+// says what was there instead when the time is up.
+const until = (probe, step, instead = () => '') => wait(probe, step).catch(error => { throw Error(error.message + instead()); });
+const seen = () => ', but ' + shown() + ' at ' + address() + (bytes() ? ' and byte 0x' + cursor().toString(16) : '');
+
+const tables = async () => workspace('tables', await fixture('tables'));
+const press = (key, code = key, more = {}) => document.dispatchEvent(
+  new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, ...more }));
+const back = () => press('ArrowLeft', 'ArrowLeft', { altKey: true });
+const forward = () => press('ArrowRight', 'ArrowRight', { altKey: true });
+const shown = () => find('[role=tab][aria-selected=true]')?.textContent.trim();
+const bytes = () => find('[role=grid][aria-label="File bytes"]');
+const cursor = () => Number(/\d+$/.exec(bytes()?.getAttribute('aria-activedescendant') ?? '')?.[0] ?? NaN);
+const byte = offset => all('[role=grid][aria-label="File bytes"] [role=gridcell][id]').find(cell => cell.id.endsWith('_' + offset) || cell.id.endsWith('»' + offset));
+const current = () => '0x' + BigInt(find('[data-offset][aria-selected=true]')?.dataset.offset ?? 0).toString(16);
+const prompt = () => all('.xterm-rows > div').map(row => row.textContent.replace(/\u00a0/g, ' ').trim()).filter(Boolean).pop();
+
+const second = () => find('section[aria-label="Second pane"]');
+const inMain = node => !second()?.contains(node);
+const rowIn = (pane, at) => all('[data-offset="' + BigInt(at) + '"]').find(row => inMain(row) === (pane === 'main'));
+const currentIn = pane => {
+  const row = all('[data-offset][aria-selected=true]').find(node => inMain(node) === (pane === 'main'));
+  return '0x' + BigInt(row?.dataset.offset ?? 0).toString(16);
+};
+const headingIn = pane => all('span').find(node => / instructions$/.test(node.textContent) && inMain(node) === (pane === 'main'))?.textContent.split(' · ')[0];
+const follow = (row, text, more) => [...row.querySelectorAll('button')].find(node => node.textContent === text)
+  .dispatchEvent(new MouseEvent('click', { bubbles: true, ...more }));
+
+// what the engine answers in the terminal beside the view. the page asks it things of its own in the meantime.
+async function ask(engine, text) {
+  let id, output;
+  engine.postMessage = function (message, ...rest) {
+    if (message.command === text) id = message.id;
+    return Object.getPrototypeOf(this).postMessage.call(this, message, ...rest);
+  };
+  const hear = ({ data }) => { if (id && data.id === id) output = data.result.output; };
+  engine.addEventListener('message', hear);
+  submit(text);
+  await until(() => output !== undefined, 'answer to ' + text);
+  engine.removeEventListener('message', hear);
+  delete engine.postMessage;
+  return /0x[0-9a-f]+/.exec(output)?.[0] ?? output;
+}
+const item = name => all('[cmdk-item]').find(row => row.dataset.value === name || row.textContent.startsWith(name));
+async function pick(text, name) {
+  type(await openPalette(), text);
+  (await until(() => item(name), name + ' in the palette')).click();
+  await until(() => !find('[cmdk-input]'), 'closed palette');
+}
+// lets the palette take what it offers first.
+async function enter(text) {
+  type(await openPalette(), text);
+  await until(() => all('[cmdk-item]').length, 'offers for ' + text);
+  await settled(engines.get('tables'));
+  find('[cmdk-input]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+}
+
+check('the page, the terminal and the engine stand at one place', async () => {
+  let engine = await tables();
+  await pane('terminal');
+  const at = async (where, step) => {
+    await until(() => address() === where, where + ' after ' + step, seen);
+    await until(() => BigInt(/0x[0-9a-f]+/.exec(prompt())?.[0] ?? 0) === BigInt(where), where + ' in the prompt after ' + step, () => ': ' + prompt());
+    const seek = await ask(engine, 's');
+    expect(seek === where, 'the engine is at ' + seek + ' after ' + step);
+  };
+  await view('Disasm');
+  await until(() => named('main'), 'functions');
+  open('main');
+  await at('0x401106', 'a click on a function');
+  (await until(() => line('0x40110d'), 'its code')).click();
+  await at('0x40110d', 'a click on an instruction');
+  go('0x404040');
+  await at('0x404040', 'an address that the file does not hold');
+  await pick('south', 'south');
+  await at('0x402018', 'a string of the palette');
+  expect(shown() === 'Hex' && cursor() === 0x2018, 'the bytes are at ' + cursor() + ' in ' + shown());
+  open('main');
+  await at('0x401106', 'a function beside the bytes');
+  expect(shown() === 'Hex' && cursor() === 0x1106, 'the bytes stayed at ' + cursor() + ' in ' + shown());
+  byte(0x1110).click();
+  await at('0x401110', 'a click on a byte');
+  // two hidden sections of the file are at no address.
+  bytes().dispatchEvent(new KeyboardEvent('keydown', { key: 'End', ctrlKey: true, bubbles: true }));
+  await until(() => says('Not mapped'), 'a byte without an address');
+  await at('0x401110', 'a byte without an address');
+  await view('Strings');
+  open('main');
+  await at('0x401106', 'a function beside the strings');
+  await until(() => shown() === 'Disasm' && line('0x401106'), 'the code of a function that was picked beside the strings');
+  await view('Graph');
+  open('_init');
+  await at('0x401000', 'a function beside the graph');
+  (await until(() => button('List and paths'), 'graph')).click();
+  (await until(() => button('0x401012'), 'the last block')).click();
+  await at('0x401012', 'a block of the graph');
+  await view('Disasm');
+  await ask(engine, 's main+4');
+  await at('0x40110a', 'a command');
+  await until(() => current() === '0x40110a' && heading().startsWith('main'), 'the code where the command went');
+
+  // a project opens where it was left.
+  line('0x401111').click();
+  await at('0x401111', 'the last click');
+  await home();
+  engine = await resume('tables');
+  await until(() => address() === '0x401111', 'the place where the project was left', seen);
+  await pane('terminal');
+  await at('0x401111', 'reopening');
+  await pane('none');
+});
+
+check('both boxes open the same place for the same text', async () => {
+  await tables();
+  await pane('none');
+  const elsewhere = async () => {
+    await view('Disasm');
+    go('0x404000');
+    await until(() => address() === '0x404000', 'another place');
+  };
+  for (const [text, where, offset] of [
+    ['main', '0x401106'], ['main+7', '0x40110d'], ['0x401106', '0x401106'], ['4198662', '0x401106'], ['str.south', '0x402018'],
+    ['section..text', '0x401020'], ['entry0 - 0x10', '0x401010'], ['0x401106 + 010', '0x401110'], ['main+8', '0x40110e'], ['file:0x2018', '0x402018', 0x2018],
+    ['file:8216', '0x402018', 0x2018],
+  ]) {
+    for (const box of ['address box', 'palette']) {
+      await elsewhere();
+      if (box === 'palette') await enter(text);
+      else go(text);
+      await until(() => address() === where, `${where} for ${text} in the ${box}`, seen);
+      expect(!find('[cmdk-input]'), 'the palette stayed open for ' + text);
+      if (offset) expect(shown() === 'Hex' && cursor() === offset, `${text} is at ${cursor()} in ${shown()}`);
+      else expect(shown() === 'Disasm', `${text} opened ${shown()} from the ${box}`);
+    }
+  }
+  await elsewhere();
+  const box = find('[aria-label="Go to virtual address"]');
+  for (const [text, why] of [
+    ['nosuch', 'No function, flag or symbol is named “nosuch”'], ['12zz', 'is named “12zz”'], ['main;echo hi', 'is named “main;echo hi”'],
+    ['rip', 'is named “rip”'], ['0x10000000000000000', 'Use a decimal or 0x'], ['file:0x999999', 'Offset outside the file'],
+    ['main - 0x999999999', 'Address outside supported range'],
+  ]) {
+    go(text);
+    await until(() => says(why), why);
+    expect(box.value === text, text + ' is gone from the box');
+    type(box, '');
+    all('[data-sonner-toast] [data-close-button]').forEach(node => node.click());
+    await until(() => !says(why), 'closed message');
+    type(await openPalette(), text);
+    (await until(() => item('place'), 'the place in the palette')).click();
+    await until(() => says(why), why + ' from the palette');
+    expect(find('[cmdk-input]')?.value === text, text + ' is gone from the palette');
+    expect(address() === '0x404000', text + ' moved the page to ' + address());
+    await dismiss();
+    all('[data-sonner-toast] [data-close-button]').forEach(node => node.click());
+    await until(() => !says(why), 'closed message');
+  }
+});
+
+check('the palette finds every kind of place', async () => {
+  await tables();
+  await pane('none');
+  await view('Disasm');
+  for (const [text, group, name, where] of [
+    ['bss_start', 'Exports', '__bss_start', '0x404040'], ['.rodata', 'Sections', '.rodata', '0x402000'], ['obj.names', 'Flags', 'obj.names', '0x404020'],
+  ]) {
+    type(await openPalette(), text);
+    const row = await until(() => all('[cmdk-group]').find(node => node.textContent.startsWith(group))
+      && all('[cmdk-item]').find(node => node.dataset.value.startsWith(group) && node.textContent.startsWith(name)), name + ' in ' + group);
+    row.click();
+    await until(() => address() === where && !find('[cmdk-input]'), where + ' of ' + name);
+  }
+});
+
+check('back and forward return to the view, the row, the byte and the instruction', async () => {
+  const engine = await tables();
+  await pane('none');
+  await select('main');
+  line('0x40110d').click();
+  await until(() => address() === '0x40110d', 'the instruction');
+  await view('Hex');
+  await until(() => cursor() === 0x110d, 'the bytes of the instruction', seen);
+  go('file:0x2012');
+  await until(() => cursor() === 0x2012, 'the string');
+  // keys move on inside this entry.
+  bytes().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  await until(() => cursor() === 0x2013 && address() === '0x402013', 'the next byte');
+  await view('Strings');
+  type(await until(() => find('[aria-label="Filter Strings"]'), 'strings'), 'rodata');
+  const east = () => all('[aria-label="Strings records"] tbody button').find(node => node.textContent === '0x40201e');
+  const rows = () => all('[aria-label="Strings records"] tbody tr').length;
+  await until(() => east() && rows() === 5, 'the filtered strings', () => ' in ' + rows() + ' rows');
+  east().click();
+  await until(() => shown() === 'Disasm' && address() === '0x40201e', 'the string in the listing');
+
+  back();
+  await until(() => shown() === 'Strings' && east(), 'the strings again', seen);
+  expect(find('[aria-label="Filter Strings"]').value === 'rodata' && rows() === 5, 'the filter is gone');
+  back();
+  await until(() => shown() === 'Hex' && cursor() === 0x2013 && address() === '0x402013', 'the exact byte', seen);
+  back();
+  await until(() => cursor() === 0x110d && address() === '0x40110d', 'the byte before it', seen);
+  back();
+  await until(() => shown() === 'Disasm' && address() === '0x40110d' && line('0x40110d') && heading().startsWith('main'), 'the exact instruction', seen);
+  expect(current() === '0x40110d', 'the row is ' + current());
+  for (const [title, where] of [['Hex', '0x40110d'], ['Hex', '0x402013'], ['Strings', '0x402013'], ['Disasm', '0x40201e']]) {
+    forward();
+    await until(() => shown() === title && address() === where, title + ' at ' + where, seen);
+  }
+
+  // while text is typed the keys are for the text.
+  const box = find('[aria-label="Go to virtual address"]');
+  box.focus();
+  const taken = !box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }));
+  expect(taken, 'the browser leaves the page');
+  expect(address() === '0x40201e', 'the page moved while text was typed');
+  box.blur();
+
+  const recent = () => [...find('[aria-label="Bookmarks and recent locations"] optgroup[label=Recent]').children];
+  const names = recent().map(option => option.textContent);
+  expect(names.includes('main+0x7 · 0x40110d') && names.includes('file:0x2013 · Hex'), 'recent places are ' + names);
+  expect(new Set(names).size === names.length, 'a place is there twice: ' + names);
+  choose(find('[aria-label="Bookmarks and recent locations"]'), recent()[names.indexOf('main+0x7 · 0x40110d')].value);
+  await until(() => shown() === 'Disasm' && address() === '0x40110d', 'the chosen place');
+
+  // the list outlives the engine.
+  const started = workers.length;
+  engine.dispatchEvent(new ErrorEvent('error', { message: 'stopped by the check' }));
+  (await until(() => button('Retry opening'), 'stopped engine')).click();
+  await until(() => workers[started] && address() === '0x40110d' && line('0x40110d'), 'the same place in a new engine');
+  engines.set('tables', workers[started]);
+  await settled(workers[started]);
+  await pane('terminal');
+  const seek = await ask(workers[started], 's');
+  expect(seek === '0x40110d', 'the new engine is at ' + seek);
+  await pane('none');
+  back();
+  await until(() => shown() === 'Disasm' && address() === '0x401106', 'the place before it', seen);
+  forward();
+  forward();
+  await until(() => shown() === 'Hex' && cursor() === 0x110d, 'the place after it', seen);
+});
+
+check('a reference opens in the second pane, which keeps its own place', async () => {
+  await workspace('debug-pie', await fixture('debug-pie'));
+  await pane('none');
+  await select('main');
+  const both = async (main, side, step) => {
+    const now = () => ', but ' + [headingIn('main'), currentIn('main'), headingIn('side'), currentIn('side')].join(' ');
+    await until(() => currentIn('main') === main && address() === main && currentIn('side') === side, main + ' beside ' + side + ' after ' + step, now);
+  };
+  rowIn('main', '0x119e').click();
+  await until(() => address() === '0x119e', 'the call');
+  follow(rowIn('main', '0x119e'), 'call 0x1139', { ctrlKey: true });
+  await until(() => second() && headingIn('side') === 'dbg.sum', 'the called function in the second pane');
+  await both('0x119e', '0x1139', 'opening the call beside it');
+  expect(headingIn('main') === 'dbg.main', 'the main view shows ' + headingIn('main'));
+
+  // the pane moves alone, and goes back to the exact instruction.
+  rowIn('side', '0x1148').click();
+  await both('0x119e', '0x1148', 'a click in the pane');
+  follow(rowIn('side', '0x1148'), 'jump 0x115e');
+  await both('0x119e', '0x115e', 'a jump in the pane');
+  second().querySelector('[aria-label=Instructions]').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }));
+  await both('0x119e', '0x1148', 'back in the pane');
+  second().querySelector('[title="Forward in this pane"]').click();
+  await both('0x119e', '0x115e', 'forward in the pane');
+  second().querySelector('[title="Back in this pane"]').click();
+  await both('0x119e', '0x1148', 'back again');
+  await select('other');
+  await both('0x1165', '0x1148', 'another function in the main view');
+  back();
+  await both('0x119e', '0x1148', 'back in the main view');
+
+  // both panes come back with their tab.
+  await add('tables beside', await fixture('tables'));
+  const other = await entered('tables beside');
+  await analyzed(other);
+  expect(!second(), 'the pane is open in another tab');
+  for (const round of ['first', 'second']) {
+    await show('debug-pie');
+    await both('0x119e', '0x1148', 'the ' + round + ' return to the tab');
+    expect(headingIn('main') === 'dbg.main' && headingIn('side') === 'dbg.sum', 'the panes show ' + headingIn('main') + ' and ' + headingIn('side'));
+    await show('tables beside');
+  }
+  await show('debug-pie');
+  await both('0x119e', '0x1148', 'the last return');
+
+  // keys, row actions and tables do the same.
+  const grid = find('#primary [aria-label=Instructions]');
+  grid.focus();
+  grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+  await both('0x119e', '0x1139', 'ctrl and enter on the call');
+  rowIn('main', '0x1197').querySelector('[title="Open in second pane"]').click();
+  await until(() => currentIn('side') === '0x11a5' && headingIn('side') === 'dbg.main', 'the target of a jump beside it');
+  await until(() => address() === '0x119e', 'the call still selected', seen);
+  follow(rowIn('side', '0x11a3'), 'jump 0x11a8', { ctrlKey: true });
+  await until(() => address() === '0x11a8' && currentIn('main') === '0x11a8' && currentIn('side') === '0x11a5', 'a jump of the pane in the main view', seen);
+  go('sym.sum');
+  await until(() => address() === '0x1139', 'the called function');
+  await view('Xrefs');
+  (await until(() => find('[aria-label="Open 0x1152 in second pane"]'), 'the reference from the function itself')).click();
+  await until(() => currentIn('side') === '0x1152' && headingIn('side') === 'dbg.sum' && shown() === 'Xrefs', 'the reference beside its list');
+
+  // the other way to read code keeps the place, and following the main view gives it up.
+  await pane('decompiler');
+  await until(() => second().textContent.includes('0x1152') && second().querySelector('[aria-current=true], [aria-current=location]'), 'the place in the other listing',
+    () => ': ' + second().textContent.slice(0, 200));
+  await pane('disasm');
+  await until(() => currentIn('side') === '0x1152', 'the place in the disassembly');
+  await view('Disasm');
+  await until(() => second() && currentIn('main') === '0x1139', 'both listings');
+  button('Follow address', second()).click();
+  await both('0x1139', '0x1139', 'following the main view');
+  rowIn('main', '0x1144').click();
+  await both('0x1144', '0x1144', 'a click while the pane follows');
+  button('Close pane').click();
+  await until(() => !second(), 'one pane');
+});
+
+check('a comparison stays beside the code', async () => {
+  await workspace('debug-pie', await fixture('debug-pie'));
+  await workspace('edited', await fixture('edited'));
+  await pane('none');
+  await view('Disasm');
+  const labeled = (name, tag) => all('label').find(node => node.textContent.trim().startsWith(name))?.querySelector(tag);
+  const compare = () => find('[aria-label="Compare analysis"]').click();
+  compare();
+  const baseline = await until(() => labeled('Baseline project', 'select'), 'comparison');
+  const option = (list, name) => [...list.options].find(node => node.textContent.trim().startsWith(name))?.value;
+  choose(baseline, await until(() => option(baseline, 'debug-pie ·'), 'the other project'));
+  const revision = await until(() => option(labeled('Baseline revision', 'select'), 'analysis ·'), 'its analysis');
+  choose(labeled('Baseline revision', 'select'), revision);
+  button('Compare').click();
+  choose(await until(() => labeled('Scope', 'select'), 'differences'), 'functions');
+  type(find('[aria-label="Filter Analysis differences"]'), 'dbg.');
+  const list = () => all('[aria-label="Analysis differences records"] tbody tr').map(row => row.textContent).join('\n');
+  await until(() => list().split('\n').length === 4 && list().includes('dbg.extra'), 'the four functions', () => ': ' + list());
+  const rows = list();
+  button('Open in second pane').click();
+  await until(() => !find('[role=dialog]') && second() && list() === rows, 'the same list in the second pane', () => ': ' + list());
+
+  const current = name => button('Go to current', all('[aria-label="Analysis differences records"] tbody tr').find(row => row.textContent.includes(name)));
+  for (const [name, at] of [['dbg.main', '0x1182'], ['dbg.extra', '0x1139']]) {
+    current(name).click();
+    await until(() => address() === at && headingIn('main') === name, name + ' beside the list', seen);
+    expect(list() === rows, 'the list has changed to ' + list());
+  }
+  await add('tables compared', await fixture('tables'));
+  await analyzed(await entered('tables compared'));
+  expect(!second(), 'the list is open in another tab');
+  await show('edited');
+  await until(() => second() && list() === rows, 'the list after another tab', () => ': ' + list());
+  await until(() => labeled('Scope', 'select').value === 'functions' && labeled('Baseline revision', 'select').value === revision, 'the same choices',
+    () => ': ' + [labeled('Scope', 'select').value, labeled('Baseline project', 'select').value, labeled('Baseline revision', 'select').value]);
+  current('dbg.main').click();
+  await until(() => address() === '0x1182' && headingIn('main') === 'dbg.main', 'the first function again', seen);
+
+  expect(!says('changed after the comparison'), 'an unchanged project counts as changed');
+  await comment('0x1182', 'seen beside the list');
+  button('Save comment').click();
+  await until(() => says('changed after the comparison'), 'a word about the change');
+  await comment('0x1182', '');
+  button('Clear comment').click();
+
+  compare();
+  await until(() => find('[role=dialog]') && !second() && list() === rows, 'the same list in the dialog');
+  current('dbg.extra').click();
+  await until(() => !find('[role=dialog]') && address() === '0x1139', 'the function from the dialog');
+});
+
+check('a new tab starts at the entry point of its own file', async () => {
+  await home();
+  await launch('tables first', await fixture('tables'));
+  await view('Disasm');
+  await until(() => line(address()), 'the entry point');
+  await add('pie second', await fixture('debug-pie'));
+  await entered('pie second');
+  await view('Disasm');
+  await until(() => line(address()), 'the entry point of the second file', () => ', but ' + all('[data-offset]')[0]?.textContent);
+});
+
+const path = () => find('nav[aria-label=Location]');
+const words = () => [...path().querySelectorAll('button')].map(node => node.textContent).join(' ');
+const visible = () => path() && getComputedStyle(path()).visibility === 'visible';
+const is = (text, step) => until(() => visible() && words() === text, text + ' after ' + step, () => ', but ' + (visible() ? words() : 'nothing'));
+
+check('the footer says where an address is, and each part leads there', async () => {
+  const engine = await tables();
+  await pane('none');
+  await select('main');
+  await is('tables .text main', 'opening a function');
+  line('0x40110d').click();
+  await is('tables .text main +0x7', 'a click on an instruction');
+  for (const [text, where] of [
+    ['0x402013', 'tables .rodata str.north +0x1'], ['0x404045', 'tables .bss +0x5'], ['0x400010', 'tables segment.LOAD0 +0x10'], ['0x500000', 'tables 0x500000'],
+    ['main+4', 'tables .text main +0x4'],
+  ]) {
+    go(text);
+    await is(where, 'going to ' + text);
+  }
+  button('main', path()).click();
+  await until(() => address() === '0x401106' && current() === '0x401106', 'the start of the function', seen);
+  button('.text', path()).click();
+  await until(() => address() === '0x401020', 'the start of the section', seen);
+  button('tables', path()).click();
+  await until(() => shown() === 'Hex' && cursor() === 0, 'the start of the file', seen);
+  await is('tables segment.LOAD0', 'the first byte');
+  bytes().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  await is('tables segment.LOAD0 +0x1', 'the next byte');
+
+  // a path that is out of date goes away while the engine is busy.
+  engine.hold();
+  go('0x401106');
+  await until(() => address() === '0x401106' && !visible(), 'no path for an address that the engine has not looked at', () => ', but ' + words());
+  engine.release();
+  await is('tables .text main', 'the late answer');
+
+  page.alter = data => {
+    if (engine.sent.get(data.id) !== 'describeAddress') return;
+    delete data.result;
+    Object.assign(data, { ok: false, error: 'Function report exceeded 16 MB.' });
+  };
+  go('main+4');
+  await until(() => visible() && path().textContent.includes('Function report exceeded 16 MB.') && words() === 'tables', 'the reason why there is no path',
+    () => ', but ' + (visible() ? path().textContent : 'nothing'));
+  page.alter = null;
+  go('0x401106');
+  await is('tables .text main', 'an answer after the failed one');
+});
+
+check('the page stays where it is whatever the footer says', async () => {
+  await tables();
+  await pane('none');
+  await select('main');
+  const long = 'main_' + 'as_long_as_c_plus_plus_names_them_'.repeat(4);
+  await rename('main', long);
+  const footer = path().closest('footer');
+  try {
+    for (const width of [1400, 1250, 1000, 800]) {
+      document.body.style.width = width + 'px';
+      const heights = [];
+      for (const [text, words] of [['0x500000', '0x500000'], ['0x402013', '.rodata str.north +0x1'], ['0x40110a', '.text ' + long + ' +0x4']]) {
+        go(text);
+        await is('tables ' + words, 'going to ' + text);
+        heights.push(footer.offsetHeight);
+        const last = [...path().querySelectorAll('button')].pop();
+        expect(last.scrollWidth <= last.clientWidth && last.getBoundingClientRect().right <= width, text + ' is cut off at ' + width + ' px');
+      }
+      expect(new Set(heights).size === 1, 'the footer is ' + heights + ' px high at ' + width + ' px');
+    }
+  } finally {
+    document.body.style.width = '';
+    await rename(long, 'main');
+    await until(() => named('main'), 'the old name');
+  }
+});
+
+check('the function list keeps its width, and a reset brings back the first layout', async () => {
+  await tables();
+  await pane('none');
+  await view('Disasm');
+  // in percent: the function list of the window, the second pane of what it shares with the main view.
+  const share = (part, root = document) => {
+    const width = name => root.querySelector(name)?.offsetWidth ?? 0;
+    const beside = width('section[aria-label="Second pane"]');
+    return Math.round(100 * (part === 'sidebar' ? width('aside[aria-label=Functions]') / root.documentElement.clientWidth : beside / (beside + width('main'))));
+  };
+  const layout = () => share('sidebar') + ' and ' + share('companion');
+  const first = share('sidebar');
+  const widen = async (id, separator) => {
+    const before = share(id);
+    separator.focus();
+    separator.dispatchEvent(new KeyboardEvent('keydown', { key: id === 'sidebar' ? 'ArrowRight' : 'ArrowLeft', bubbles: true, cancelable: true }));
+    await until(() => share(id) > before, 'a wider ' + id);
+  };
+  const separators = () => all('[role=separator]');
+  await widen('sidebar', separators()[0]);
+  const wide = share('sidebar');
+  await pane('hex');
+  await until(() => share('companion'), 'the second pane');
+  const usual = share('companion');
+  await widen('companion', separators()[1]);
+
+  // another window starts with it.
+  const frame = document.createElement('iframe');
+  Object.assign(frame.style, { position: 'fixed', inset: '0', width: '1100px', height: '700px', zIndex: 999 });
+  frame.src = '/';
+  document.body.append(frame);
+  const inside = () => frame.contentDocument;
+  type(await until(() => inside()?.querySelector('[aria-label="Search projects"]'), 'library in another window'), 'tables');
+  (await until(() => inside().querySelector('[aria-label="Organize tables"]')?.parentElement.querySelector('button'), 'the project there')).click();
+  await until(() => share('sidebar', inside()) === wide, 'the same width in another window', () => ', but ' + share('sidebar', inside()));
+  frame.remove();
+
+  find('[title="Hide function list"]').click();
+  await until(() => !share('sidebar'), 'a hidden list');
+  const kept = async () => JSON.stringify((await store('contexts', 'readonly', rows => request(rows.getAll()))).map(({ id, name, head, revisions }) => [id, name, head, revisions]));
+  const projects = await kept();
+  await pick('reset layout', 'reset-layout');
+  await until(() => share('sidebar') === first && !second(), 'the first layout', () => ', but ' + layout());
+  await pane('hex');
+  await until(() => share('companion') === usual, 'the usual width of the second pane', () => ', but ' + layout());
+
+  // the same from the settings, where the other choices have a reset of their own.
+  await widen('sidebar', separators()[0]);
+  const settings = () => JSON.parse(localStorage.getItem('rzweb-settings')).state;
+  find('[title="Settings"]').click();
+  (await until(() => button('Nord'), 'themes')).click();
+  await until(() => settings().theme === 'nord', 'another theme');
+  button('Reset layout').click();
+  await until(() => share('sidebar') === first && !second() && settings().theme === 'nord', 'the first layout and the same theme', () => ', but ' + layout());
+  await widen('sidebar', separators()[0]);
+  asked.length = 0;
+  button('Reset preferences').click();
+  expect(asked.length === 1 && /theme/.test(asked[0]) && /Projects/.test(asked[0]), 'the question is ' + asked);
+  expect(settings().theme === 'nord', 'a refusal still resets');
+  page.answer = true;
+  button('Reset preferences').click();
+  page.answer = false;
+  await until(() => settings().theme === 'rizin-dark' && document.documentElement.dataset.theme === 'rizin-dark', 'the first theme');
+  expect(share('sidebar') === wide, 'the layout went back with the preferences');
+  button('Reset layout').click();
+  button('Done').click();
+  await until(() => !find('[role=dialog]') && share('sidebar') === first, 'the first layout again', () => ', but ' + layout());
+  expect(await kept() === projects, 'the projects have changed');
+
+  add('tables fresh', await fixture('tables'));
+  await entered('tables fresh');
+  expect(share('sidebar') === first && !second(), 'a new tab has ' + layout());
+  await show('tables');
+});
+
+check('each view has one name in the tabs, the palette and the shortcuts', async () => {
+  await tables();
+  const titles = all('[role=tab]').map(tab => tab.textContent.trim());
+  expect(titles.length === 15, titles.length + ' views');
+  for (const title of titles) {
+    await enter(title);
+    await until(() => !find('[cmdk-input]') && shown() === title, title + ' from the palette', seen);
+  }
+  press('/', 'Slash', { ctrlKey: true });
+  await until(() => says('Keyboard Shortcuts'), 'shortcuts');
+  const dialog = find('[role=dialog]').textContent;
+  const [, ...digits] = [...dialog.matchAll(/Go to (.+?)(?=Alt|$)/g)].map(([, title]) => title);
+  expect(digits.length === 8 && digits.every(title => titles.some(name => title.startsWith(name))), 'the shortcuts name ' + digits);
+  await dismiss();
+  press('3', 'Digit3', { altKey: true });
+  await until(() => shown() === 'Hex', 'the third shortcut');
+});
+
+const enterKey = (node, more) => node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true, ...more }));
+
+check('composed text is confirmed without running anything', async () => {
+  const engine = await tables();
+  await pane('terminal');
+  const typed = () => /> ?(.*)$/.exec(prompt())?.[1];
+  // webkit sends the key that confirms after the composition, the others inside it.
+  for (const inside of [true, false]) {
+    const input = insert('?e ');
+    await until(() => typed() === '?e', 'an unfinished command', () => ', but ' + prompt());
+    const before = engine.commands.length;
+    input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    input.value += '日本';
+    input.dispatchEvent(new CompositionEvent('compositionupdate', { data: '日本', bubbles: true }));
+    await pause(20);
+    const confirm = () => enterKey(input, { keyCode: 229, isComposing: inside });
+    if (inside) confirm();
+    input.dispatchEvent(new CompositionEvent('compositionend', { data: '日本', bubbles: true }));
+    if (!inside) confirm();
+    await until(() => typed() === '?e 日本', 'the composed text', () => ', but ' + prompt());
+    await pause(100);
+    expect(!engine.commands.slice(before).some(text => text.startsWith('?e')), 'the confirmation ran the command');
+    enterKey(input);
+    await until(() => engine.commands.slice(before).includes('?e 日本'), 'the finished command', () => ', but ' + engine.commands.slice(before));
+    await until(() => typed() === '', 'the next prompt', () => ', but ' + prompt());
+  }
+
+  await pane('none');
+  await view('Hex');
+  choose(await until(() => find('[title="Search type"]'), 'search in the bytes'), 'string');
+  const box = await until(() => find('[placeholder="text…"]'), 'text to search for');
+  type(box, 'north');
+  const composing = (node, key) => [true, false].forEach(isComposing => enterKey(node, { key, keyCode: 229, isComposing }));
+  composing(box, 'Enter');
+  await pause(300);
+  const found = () => /^\d+\/\d+$/.test(all('span').find(node => /^\d+\/\d+$/.test(node.textContent))?.textContent ?? '');
+  expect(!found(), 'the confirmation started the search');
+  enterKey(box);
+  await until(found, 'the text in the file');
+  type(box, '');
+
+  await select('main');
+  named('main').querySelector('[title="Rename"]').click();
+  const kept = async (what, field) => {
+    const node = await until(field, 'the field for ' + what);
+    type(node, '日本');
+    for (const key of ['Enter', 'Escape']) {
+      composing(node, key);
+      await pause(300);
+      expect(field()?.value === '日本' && !field().disabled, `composing ${what} ends with ${key}`);
+    }
+    enterKey(node, { key: 'Escape', keyCode: 27 });
+    await until(() => !field(), 'the end of ' + what);
+  };
+  await kept('a name', () => find('[aria-label="New function name"]'));
+  await comment('0x401106', '');
+  await kept('a comment', () => find('[aria-label="Instruction comment"]'));
+  await openPalette();
+  await kept('a search', () => find('[cmdk-input]'));
+});
+
+// a browser without a window has no mouse, or always one.
+async function onScreens(run) {
+  const hover = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule.media?.mediaText.includes('hover: none')).map(rule => rule.media);
+  const usual = hover.map(list => list.mediaText);
+  try {
+    await run(on => hover.forEach(list => { list.mediaText = on ? 'all' : 'not all'; }));
+  } finally {
+    hover.forEach((list, index) => { list.mediaText = usual[index]; });
+    await pane('none');
+  }
+}
+
+check('a touch screen gets the keys that its keyboard lacks', async () => {
+  const engine = await tables();
+  await pane('terminal');
+  const keys = find('[aria-label="Terminal keys"]');
+  await onScreens(async touch => {
+    touch(false);
+    await until(() => !keys.getClientRects().length, 'no keys beside a mouse');
+    touch(true);
+    await until(() => keys.getClientRects().length, 'the keys');
+    const save = button('Save transcript').getBoundingClientRect();
+    expect(save.bottom <= keys.getBoundingClientRect().top, 'the keys cover the terminal');
+    const tap = name => {
+      const node = keys.querySelector('[aria-label="' + name + '"]');
+      const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      node.dispatchEvent(down);
+      expect(down.defaultPrevented, name + ' takes the focus from the terminal');
+      node.click();
+    };
+    const typed = () => /> ?(.*)$/.exec(prompt())?.[1];
+    const is = (text, step) => until(() => typed() === text, text + ' after ' + step, () => ', but ' + prompt());
+    submit('?e touched');
+    await until(() => engine.commands.includes('?e touched'), 'the first command');
+    await is('', 'the first command');
+    tap('Up');
+    await is('?e touched', 'the up key');
+    tap('Left');
+    insert('X');
+    await is('?e toucheXd', 'typing beside the last letter');
+    tap('Right');
+    insert('Y');
+    await is('?e toucheXdY', 'typing at the end');
+    tap('Ctrl-C');
+    await is('', 'ctrl-c');
+    insert('pdf @ sym._ini');
+    await is('pdf @ sym._ini', 'typing a part of a name');
+    tap('Tab');
+    await until(() => typed().startsWith('pdf @ sym._init'), 'the whole name', () => ', but ' + prompt());
+    tap('Ctrl-C');
+    await is('', 'ctrl-c');
+    tap('Up');
+    tap('Down');
+    await is('', 'the down key');
+  });
+});
+
+check('a touch screen shows the buttons that a mouse finds by pointing', async () => {
+  await tables();
+  await pane('none');
+  await select('main');
+  line('0x401107').click();
+  await until(() => current() === '0x401107', 'the selected instruction', seen);
+  const visible = node => node.checkVisibility({ checkOpacity: true });
+  const buttons = () => ({
+    closing: visible(find('[aria-label="Close tables"]')),
+    selected: visible(line('0x401107').querySelector('[title="Show in hex"]')),
+    // a tap must not hit what nobody sees.
+    others: line('0x40110a').querySelector('[title="Show in hex"]').getClientRects().length > 0,
+  });
+  const is = (wanted, step) => until(() => JSON.stringify(buttons()) === JSON.stringify(wanted), step, () => ', but ' + JSON.stringify(buttons()));
+  await onScreens(async touch => {
+    touch(false);
+    document.activeElement.blur();
+    await is({ closing: false, selected: false, others: true }, 'buttons that wait for a mouse');
+    touch(true);
+    await is({ closing: true, selected: true, others: false }, 'buttons of the file and the selected instruction');
+  });
+});
+
+check('closing a tab moves the focus to the one that opens', async () => {
+  await tables();
+  for (const name of ['tables closing', 'tables unsaved']) {
+    add(name, await fixture('tables'));
+    const engine = await analyzed(await entered(name));
+    if (name === 'tables unsaved') {
+      await select('main');
+      engine.hold();
+      await comment('0x401106', 'never saved');
+      button('Save comment').click();
+    }
+    const close = find('[aria-label="Close ' + name + '"]');
+    close.focus();
+    close.click();
+    if (name === 'tables unsaved') {
+      await until(question, 'a question about the comment');
+      button('Close without saving', question()).click();
+    }
+    await until(() => !tab(name) && !question() && document.activeElement === tab('tables'), 'the focus on the open tab after closing ' + name,
+      () => ', but on ' + document.activeElement.outerHTML.slice(0, 90));
+  }
+});
+
+check('a name or a comment that was typed gives the focus back', async () => {
+  const engine = await tables();
+  await pane('none');
+  await select('main');
+  const field = () => find('[aria-label="New function name"], [aria-label="Instruction comment"]');
+  const pencil = name => named(name)?.querySelector('[title="Rename"]');
+  const grid = () => find('[role=grid][aria-label=Instructions]');
+  const has = (node, step) => until(() => !field() && node() && document.activeElement === node(), 'the focus back after ' + step,
+    () => ', but on ' + document.activeElement.outerHTML.slice(0, 90));
+  const renaming = async name => {
+    const node = await until(() => pencil(name), 'the rename button of ' + name);
+    node.focus();
+    node.click();
+    return until(field, 'the field for the name');
+  };
+  const press = (key, node = field()) => node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+
+  await renaming('main');
+  press('Escape');
+  await has(() => pencil('main'), 'a rename that was given up');
+  await renaming('main');
+  button('Cancel', named('main')).focus();
+  button('Cancel', named('main')).click();
+  await has(() => pencil('main'), 'the cancel button');
+  type(await renaming('main'), 'main_renamed');
+  press('Enter');
+  await has(() => pencil('main_renamed'), 'the new name');
+  const filter = find('[aria-label="Search functions"]');
+  type(filter, 'main');
+  type(await renaming('main_renamed'), 'start');
+  press('Enter');
+  await has(() => filter, 'a name that the filter leaves out');
+  type(filter, '');
+  type(await renaming('start'), 'main');
+  press('Enter');
+  await has(() => pencil('main'), 'the old name');
+
+  await comment('0x401106', 'typed');
+  press('Escape');
+  await has(grid, 'a comment that was given up');
+  // someone who went on in the meantime stays there.
+  await comment('0x401106', 'typed');
+  engine.hold();
+  press('Enter');
+  const box = find('[aria-label="Go to virtual address"]');
+  box.focus();
+  engine.release();
+  await until(() => !field() && line('0x401106').textContent.includes('; typed'), 'the comment');
+  expect(document.activeElement === box, 'the listing took the focus from ' + document.activeElement.outerHTML.slice(0, 90));
+  await comment('0x401106', '');
+  press('Enter');
+  await has(grid, 'a comment that was removed');
+});
+
+check('the function list is one stop for the tab key, and the arrow keys move in it', async () => {
+  await workspace('chain', callChain(60));
+  await pane('none');
+  await view('Disasm');
+  const filter = find('[aria-label="Search functions"]');
+  const rowOf = node => node.closest('[data-function-name]')?.dataset.functionAddress;
+  const row = at => functions().find(node => node.dataset.functionAddress === at);
+  // the rows that the tab key stops at.
+  const stops = () => [...new Set(functions().flatMap(node => [...node.querySelectorAll('button, input')]).filter(node => node.tabIndex >= 0).map(rowOf))].join(' ');
+  const focused = () => rowOf(document.activeElement);
+  const list = functions()[0].closest('[role=list]').parentElement;
+  const visible = () => {
+    const [mine, box] = [document.activeElement.closest('[data-function-name]'), list].map(node => node.getBoundingClientRect());
+    return mine.top >= box.top - 1 && mine.bottom <= box.bottom + 1;
+  };
+  const is = (at, step) => until(() => focused() === at && stops() === at && visible(), at + ' after ' + step, () => ', but the focus is at ' + focused() + ' and the tab key stops at ' + stops());
+  const key = name => {
+    const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  go('0x401010');
+  await until(() => address() === '0x401010' && stops() === '0x401010', 'one stop at the open function', () => ', but ' + stops());
+  row('0x401010').querySelector('button').focus();
+  key('ArrowDown');
+  await is('0x401020', 'the arrow down');
+  expect(address() === '0x401010', 'an arrow key opens the function');
+  key('End');
+  await is('0x4013b0', 'the end key');
+  key('ArrowDown');
+  await is('0x4013b0', 'the arrow down at the end');
+  const last = document.activeElement.closest('[role=listitem]');
+  const ordinal = ['posinset', 'setsize'].map(name => last?.getAttribute('aria-' + name)).join(' of ');
+  expect(ordinal === '60 of 60', 'the last function is ' + ordinal);
+  key('PageUp');
+  await until(() => Number(focused()) < 0x4013a0, 'a page up', () => ', but ' + focused());
+  const place = focused();
+  list.scrollTop = 0;
+  await until(() => row('0x401000') && focused() === place, 'the focus on a row out of sight', () => ', but ' + document.activeElement.outerHTML.slice(0, 90));
+  key('Home');
+  await is('0x401000', 'the home key');
+  key('ArrowDown');
+  key('ArrowDown');
+  await is('0x401020', 'two rows');
+  document.activeElement.click();
+  await until(() => address() === '0x401020' && stops() === '0x401020', 'the function that was opened', seen);
+
+  // the keys belong to the field while a name is typed.
+  document.activeElement.closest('[data-function-name]').querySelector('[title="Rename"]').click();
+  await until(() => find('[aria-label="New function name"]') === document.activeElement, 'the field for the name');
+  expect(!key('Home') && !key('ArrowDown') && document.activeElement.tagName === 'INPUT', 'a key moves out of the field');
+  key('Escape');
+
+  // another function that opens is the next stop, and a filter leaves one of its own.
+  go('0x401100');
+  await until(() => stops() === '0x401100', 'one stop at the next open function', () => ', but ' + stops());
+  type(filter, '4012');
+  await until(() => functions().length > 1 && functions().every(node => node.dataset.functionAddress.includes('4012')) && stops() === '0x401200', 'one stop in the filtered list', () => ', but ' + stops());
+  type(filter, '');
+});
+
+check('a screen reader gets a role and a name for everything it can reach', async () => {
+  // without the tree of the browser the usual sources of a name have to do.
+  const roleOf = node => node.computedRole ?? node.getAttribute('role') ?? node.tagName.toLowerCase();
+  const nameOf = node => (node.computedName ?? [node.getAttribute('aria-label'), ...[...node.labels ?? []].map(label => label.textContent),
+    node.title, node.placeholder, node.textContent].find(text => text?.trim()) ?? '').trim();
+  const needs = new Set(('a link button input textbox searchbox select combobox listbox spinbutton textarea checkbox radio switch slider tab tablist ' +
+    'summary table grid img image main aside complementary nav navigation region separator dialog alertdialog').split(' '));
+  const wrong = [];
+  const look = (where, root = document.body) => {
+    const names = new Map();
+    for (const node of root.querySelectorAll('a[href], button, input, select, textarea, summary, table, main, aside, nav, canvas, [role], [tabindex]')) {
+      if (!node.checkVisibility() || node.closest('[aria-hidden=true], [inert]')) continue;
+      const role = roleOf(node);
+      const what = where + ': ' + role + ' ' + node.outerHTML.slice(0, 100);
+      if (node.tabIndex > 0) wrong.push(what + ' jumps the queue');
+      if (node.tagName === 'CANVAS' && !node.closest('[role=img], .xterm')) wrong.push(what + ' is a picture without words');
+      if (!needs.has(role)) continue;
+      const name = nameOf(node);
+      if (!name) wrong.push(what + ' has no name');
+      if (role === 'button' && node.closest('aside') && names.has(name)) wrong.push(what + ' is called like another one');
+      names.set(name, node);
+    }
+  };
+
+  await tables();
+  spoken.length = 0;
+  // these are gone before a look at the page.
+  const bars = new Set();
+  const watch = new MutationObserver(() => all('[role=progressbar]').forEach(bar => bars.add(nameOf(bar))));
+  watch.observe(document.body, { subtree: true, childList: true });
+  add('spoken', await fixture('tables'));
+  await analyzed(await entered('spoken'));
+  watch.disconnect();
+  if (!bars.size || bars.has('')) wrong.push('the progress bars are called ' + JSON.stringify([...bars]));
+  // the same words of an earlier file can still be there.
+  const said = (text, from = 0) => spoken.findIndex(({ words, before }, index) => index >= from && words.split(text).length > before.split(text).length);
+  await until(() => said('Starting analysis') >= 0 && said('Analysis complete', said('Starting analysis')) > 0, 'word about the start and the end of the analysis',
+    () => ', but ' + spoken.map(({ words }) => words).join(' / '));
+
+  for (const { textContent } of all('header [role=tab]')) {
+    await view(textContent.trim());
+    await until(() => shown() === textContent.trim() && !says('Loading'), textContent);
+    await pause(400);
+    look(textContent);
+  }
+  await pane('hex');
+  await until(bytes, 'bytes in the second pane');
+  look('second pane');
+  await pane('none');
+
+  await select('main');
+  const grid = find('[role=grid][aria-label=Instructions]');
+  grid.focus();
+  grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+  await until(() => current() === '0x401107', 'the next instruction');
+  const row = document.getElementById(grid.getAttribute('aria-activedescendant'));
+  const words = row.computedName ?? row.getAttribute('aria-labelledby').split(' ').map(id => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+  if (words !== '0x00401107 mov rbp, rsp') wrong.push('the instruction is read as ' + words);
+
+  for (const title of ['Search workspace', 'Run analysis', 'Compare analysis', 'Context history', 'Settings']) {
+    find('[title="' + title + '"]').click();
+    const dialog = await until(() => find('[role=dialog]'), title);
+    for (const part of dialog.querySelectorAll('[role=tab]')) {
+      part.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      await pause(200);
+      look(title + ' ' + part.textContent);
+    }
+    await pause(200);
+    look(title);
+    await dismiss();
+  }
+  look('palette', (await openPalette()).closest('[role=dialog]'));
+  await dismiss();
+  expect(!wrong.length, wrong.length + ' flaws\n' + [...new Set(wrong)].slice(0, 40).join('\n'));
+});
+
+await run('navigation');

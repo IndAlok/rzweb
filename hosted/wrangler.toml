@@ -11,5 +11,5 @@ bucket_name = "rzweb-contexts"
 # This Worker must not run aaa.
 ENGINE_URL = ""
 
-# Optional shared secret until you wire OAuth.
-# MCP_API_KEY = ""
+# the worker refuses every request without MCP_API_KEY.
+# for `npm run dev` put MCP_API_KEY=... in .dev.vars, which git ignores.

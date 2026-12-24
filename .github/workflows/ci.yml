@@ -42,10 +42,17 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Check offline packaging
+        if: matrix.node == '22'
+        run: |
+          python3 -m unittest scripts.test_package_offline scripts.test_benchmark_program
+          node --test scripts/compare-benchmark.test.mjs
+
       - name: Build
         run: npm run build
         env:
           VITE_RIZIN_VERSION: ci
+          RZWEB_UNPINNED_ENGINE: 1
 
       - name: Upload build output
         if: matrix.node == '22'
@@ -56,7 +63,7 @@ jobs:
           retention-days: 7
 
   mcp:
-    name: Local MCP typecheck
+    name: Local MCP build and tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -70,8 +77,8 @@ jobs:
       - name: Install
         run: npm ci
         working-directory: mcp
-      - name: Typecheck
-        run: npx tsc --noEmit
+      - name: Build and test
+        run: npm test
         working-directory: mcp
 
   hosted:
@@ -92,3 +99,64 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
         working-directory: hosted
+
+  engine:
+    name: Pinned engine
+    runs-on: ubuntu-latest
+    outputs:
+      manifest: ${{ steps.pin.outputs.manifest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Read engine.json
+        id: pin
+        run: |
+          manifest=$(node -p 'require("./engine.json").manifest')
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          [ -n "$manifest" ] || echo '::warning file=engine.json::No engine is pinned, so the upgrade from the published build is not tested.'
+
+  upgrade:
+    name: Upgrade from the published build (${{ matrix.browser }})
+    needs: engine
+    if: needs.engine.outputs.manifest != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, program: google-chrome }
+          - { browser: firefox, program: firefox }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      # the last site with version 1 of the library database, and its engine.
+      - name: Checkout the published version
+        uses: actions/checkout@v7
+        with:
+          ref: 0341d7f5350f1955f0dea1ce0c8c2e21f701b33a
+          path: released
+      - name: Checkout the published engine
+        uses: actions/checkout@v7
+        with:
+          repository: IndAlok/rzwasi
+          ref: 5dac77ae29eec163a7f8ce77718721d5ea9f839a
+          path: released/engine
+      - name: Setup Node 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Build both versions
+        run: |
+          npm ci
+          npm run build
+          cd released
+          npm ci
+          VITE_WASM_BASE_URL=/engine npm run build
+          mv engine dist/
+      - name: Upgrade, kill the browser and go back
+        run: python3 scripts/test-migration.py
+        env:
+          RZWEB_BROWSER: ${{ matrix.browser }}
+          RZWEB_BROWSER_BIN: ${{ matrix.program }}
+          RZWEB_RELEASED_DIST: released/dist

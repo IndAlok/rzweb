@@ -38,6 +38,7 @@ export function ThemeProvider({
       const meta = getThemeMeta(id);
       root.dataset.theme = id;
       root.classList.toggle('dark', meta.appearance === 'dark');
+      root.style.colorScheme = meta.appearance;
       setResolvedThemeId(id);
       setResolvedTheme(meta.appearance);
     };

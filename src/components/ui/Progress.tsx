@@ -3,6 +3,7 @@ import * as ProgressPrimitive from '@radix-ui/react-progress';
 import { cn } from '@/lib/utils';
 
 interface ProgressProps extends React.ComponentPropsWithoutRef<typeof ProgressPrimitive.Root> {
+  'aria-label': string;
   value?: number;
   max?: number;
   showValue?: boolean;
@@ -26,15 +27,17 @@ const Progress = React.forwardRef<
     <div className="relative">
       <ProgressPrimitive.Root
         ref={ref}
+        value={value}
+        max={max}
         className={cn(
-          'relative h-2 w-full overflow-hidden rounded-full bg-secondary',
+          'relative h-2 w-full overflow-hidden rounded-full bg-secondary forced-colors:border',
           className
         )}
         {...props}
       >
         <ProgressPrimitive.Indicator
           className={cn(
-            'h-full transition-all duration-500 ease-out',
+            'h-full transition-all duration-500 ease-out forced-colors:bg-[Highlight]',
             indicatorColors[variant]
           )}
           style={{ width: `${percentage}%` }}

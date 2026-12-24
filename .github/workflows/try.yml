@@ -1,0 +1,199 @@
+name: Try
+run-name: ${{ inputs.name || 'try' }}
+
+# runs chosen checks for changes that are not on a branch yet.
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        type: string
+        required: true
+      engine:
+        description: commit of IndAlok/rzwasi
+        type: string
+        required: true
+      base:
+        description: commit of this repository
+        type: string
+        required: true
+      patch:
+        description: git diff --binary, xz, base64
+        type: string
+        default: ''
+      checks:
+        description: list of types, lint, unit k/n, unit <files>, mcp, hosted
+        type: string
+        default: '[]'
+      suites:
+        description: list of {browser, parts}
+        type: string
+        default: '[]'
+  push:
+    branches: ['indalok/**']
+    paths: [.github/workflows/try.yml]
+
+permissions:
+  contents: read
+
+env:
+  PATCH: ${{ inputs.patch }}
+
+jobs:
+  engine:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/engine.yml
+    with:
+      commit: ${{ inputs.engine }}
+
+  check:
+    name: ${{ matrix.check }}
+    needs: engine
+    if: inputs.checks != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ${{ fromJSON(inputs.checks || '["none"]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.base }}
+      - name: Apply the changes
+        run: '[ -z "$PATCH" ] || base64 -d <<< "$PATCH" | xz -d | git apply --index --whitespace=nowarn'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - id: packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            mcp/node_modules
+            hosted/node_modules
+          key: packages-${{ hashFiles('package-lock.json', 'mcp/package-lock.json', 'hosted/package-lock.json') }}
+      - if: steps.packages.outputs.cache-hit != 'true'
+        run: npm ci && npm --prefix mcp ci && npm --prefix hosted ci
+      - if: startsWith(matrix.check, 'unit') || startsWith(matrix.check, 'mcp')
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: kit-${{ inputs.engine }}
+          fail-on-cache-miss: true
+      - name: Check
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          mkdir -p samples && tar -xf .github/samples.tar.xz -C samples
+          export RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older RZWEB_NATIVE=~/kit/native/bin/rizin
+          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers RZWEB_TEST_ELF=$PWD/samples/files/tiny
+          set -- $CHECK; kind=$1; shift
+          echo "begin of the check"
+          case $kind in
+            types) npx tsc --noEmit && npx tsc --noEmit -p tsconfig.test.json && npm --prefix mcp run build ;;
+            lint) npx eslint src --max-warnings 0 ;;
+            unit)
+              npm --prefix mcp run build > /dev/null || exit 1
+              case $1 in
+                [0-9]*/[0-9]*) npx vitest run --no-color --shard=$1 2> errors.log ;;
+                *) npx vitest run --no-color "$@" 2> errors.log ;;
+              esac || { grep -avE '^(INFO|WARNING|ERROR|DEBUG):' errors.log | tail -150; exit 1; } ;;
+            mcp)
+              cd mcp && npm run build > /dev/null || exit 1
+              [ $# = 0 ] && set -- test/*.test.mjs
+              node --test --test-concurrency=4 "$@" 2> errors.log || { tail -60 errors.log; exit 1; } ;;
+            hosted) cd hosted && npx tsc --noEmit ;;
+            *) echo "unknown check $CHECK"; exit 1 ;;
+          esac
+
+  page:
+    needs: engine
+    if: inputs.suites != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.base }}
+      - name: Apply the changes
+        run: '[ -z "$PATCH" ] || base64 -d <<< "$PATCH" | xz -d | git apply --index --whitespace=nowarn'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - id: packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            node_modules
+            mcp/node_modules
+            hosted/node_modules
+          key: packages-${{ hashFiles('package-lock.json', 'mcp/package-lock.json', 'hosted/package-lock.json') }}
+      - if: steps.packages.outputs.cache-hit != 'true'
+        run: npm ci && npm --prefix mcp ci && npm --prefix hosted ci
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: kit-${{ inputs.engine }}
+          fail-on-cache-miss: true
+      - name: Build
+        run: |
+          echo "begin of the check"
+          RZWEB_WASM_DIR=~/kit/engine node scripts/build-offline.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: page
+          path: dist/
+          retention-days: 2
+          compression-level: 1
+
+  suites:
+    name: ${{ matrix.run.browser }} ${{ matrix.run.parts }}
+    needs: page
+    runs-on: ${{ matrix.run.on || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ${{ fromJSON(inputs.suites || '[{"browser":"none","parts":"none"}]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.base }}
+      - name: Apply the changes
+        shell: bash
+        run: '[ -z "$PATCH" ] || base64 -d <<< "$PATCH" | xz -d | git apply --index --whitespace=nowarn'
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - name: Install WebKitGTK
+        if: matrix.run.browser == 'webkit'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb fonts-dejavu-core
+      - name: Run
+        shell: bash
+        env:
+          BROWSER: ${{ matrix.run.browser }}
+          PARTS: ${{ matrix.run.parts }}
+          RZWEB_BROWSER_BIN: ${{ matrix.run.program }}
+          PYTHONUTF8: 1
+        run: |
+          mkdir samples && tar -xf .github/samples.tar.xz -C samples
+          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers
+          screen=
+          if [ -z "$RZWEB_BROWSER_BIN" ]; then
+            case $BROWSER in
+              chromium) RZWEB_BROWSER_BIN=google-chrome ;;
+              firefox) RZWEB_BROWSER_BIN=firefox ;;
+              webkit) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser); screen='xvfb-run -a -s "-screen 0 1600x1000x24"' ;;
+            esac
+          fi
+          echo "begin of the check"
+          eval $screen python3 scripts/run-suites.py $BROWSER $PARTS --at-once 2
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-${{ strategy.job-index }}
+          path: suite-logs/*.log
+          retention-days: 2

@@ -23,14 +23,40 @@ const DialogOverlay = React.forwardRef<
 ));
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+// radix gives the focus back to a trigger, and these dialogs have none.
+function useDialogFocus(first?: React.RefObject<HTMLElement | null>) {
+  const opener = React.useRef<HTMLElement | null>(null);
+  return {
+    onOpenAutoFocus: (event: Event) => {
+      opener.current = document.activeElement as HTMLElement | null;
+      if (!first?.current) return;
+      event.preventDefault();
+      first.current.focus();
+    },
+    onCloseAutoFocus: (event: Event) => {
+      event.preventDefault();
+      if (document.activeElement !== document.body) return;
+      // a tab opens its view when it gets the focus, so the one of the view that is open now takes it.
+      const tabs = opener.current?.matches('[role=tab]') ? opener.current.closest('[role=tablist]') : null;
+      const open = tabs?.querySelector<HTMLElement>('[role=tab][data-state=active]');
+      (open ?? opener.current)?.focus({ preventScroll: true });
+    },
+  };
+}
+
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    overlayClassName?: string;
+    // gets the focus instead of the first control.
+    focusFirst?: React.RefObject<HTMLElement | null>;
+  }
+>(({ className, overlayClassName, focusFirst, children, ...props }, ref) => (
   <DialogPortal>
-    <DialogOverlay />
+    <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
       ref={ref}
+      {...useDialogFocus(focusFirst)}
       className={cn(
         'fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200',
         'data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out sm:rounded-lg',

@@ -22,6 +22,9 @@ Security-relevant areas include:
 - Cross-Origin-Isolation headers (COOP/COEP) required for the WASM runtime.
 - Handling of untrusted binaries and project (`.rzdb`) files.
 
+the local mcp server in `mcp/` opens no connection either, but its client may send tool results to a hosted model.
+see [what leaves the machine](mcp/README.md#what-leaves-the-machine).
+
 ## Supported versions
 
 This is an actively developed project, fixes are done on `main` and are deployed

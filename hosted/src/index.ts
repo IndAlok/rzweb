@@ -43,6 +43,8 @@ const WRITE_AND_RAW = new Set(['rename_function', 'set_comment', 'command']);
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    // without a key anyone could list and download the uploaded binaries.
+    if (!env.MCP_API_KEY) return json({ error: 'MCP_API_KEY is not set' }, 503);
     const url = new URL(request.url);
 
     if (url.pathname === '/authorize' || url.pathname === '/.well-known/oauth-authorization-server') {
@@ -55,11 +57,8 @@ export default {
       return new Response(null, { headers: cors() });
     }
 
-    if (env.MCP_API_KEY) {
-      const auth = request.headers.get('Authorization') || '';
-      if (auth !== `Bearer ${env.MCP_API_KEY}`) {
-        return json({ error: 'unauthorized' }, 401);
-      }
+    if (request.headers.get('Authorization') !== `Bearer ${env.MCP_API_KEY}`) {
+      return json({ error: 'unauthorized' }, 401);
     }
 
     if (url.pathname !== '/mcp' && url.pathname !== '/') {
@@ -94,7 +93,7 @@ async function dispatch(body: JsonRpcRequest, env: Env): Promise<unknown> {
     return {
       protocolVersion: '2025-03-26',
       serverInfo: { name: 'rzweb-hosted', version: '1.0.0' },
-      capabilities: { tools: {}, prompts: {} },
+      capabilities: { tools: {} },
       instructions:
         'Hosted RzWeb Context MCP. This Worker stores artifacts on R2 and routes analysis to a native container. Binaries leave the client device. Write and raw command tools are off.',
     };
@@ -121,16 +120,6 @@ async function dispatch(body: JsonRpcRequest, env: Env): Promise<unknown> {
       return toolText({ code: 'not-permitted', message: 'Write and raw command tools are off on hosted MCP.' });
     }
     return toolText(await callTool(name, args, env));
-  }
-
-  if (method === 'prompts/list') {
-    return {
-      prompts: [
-        { name: 'triage_binary', description: 'Triage a hosted context' },
-        { name: 'analyze_function', description: 'Analyze one function in a hosted context' },
-        { name: 'find_vulnerabilities', description: 'Hunt vulns in a hosted context' },
-      ],
-    };
   }
 
   throw new Error(`Unknown method ${method}`);

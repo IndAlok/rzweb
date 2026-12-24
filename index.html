@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/rizin-logo.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <meta name="description" content="RzWeb - Browser-based reverse engineering interface for Rizin. Analyze binaries directly in your web browser." />
     <meta name="keywords" content="rizin, reverse engineering, binary analysis, disassembler, wasm, webassembly" />
     <meta name="author" content="RizinOrg" />
@@ -12,20 +12,10 @@
     <meta property="og:description" content="Browser-based reverse engineering with Rizin" />
     <meta property="og:type" content="website" />
     <title>RzWeb - Rizin Web Interface</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
-      rel="stylesheet"
-    />
     <script src="/coi-serviceworker.min.js"></script>
   </head>
   <body>
-    <div id="root">
-      <footer class="fixed inset-x-0 bottom-0 pb-3 text-center text-[10px] font-mono text-muted-foreground">
-        <a href="https://www.simafri.com/en/">Hosting sponsored by Simafri (managed VPS)</a>
-      </footer>
-    </div>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

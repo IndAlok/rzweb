@@ -16,25 +16,13 @@
   <a href="https://app.ona.com/#https://github.com/IndAlok/rzweb"><img src="https://ona.com/build-with-ona.svg" alt="Build with Ona"></a>
 </p>
 
-<p align="center">
-  <a href="https://leaflow.net/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://leaflow.net/badges/sponsored-en-dark.svg" />
-      <source media="(prefers-color-scheme: light)" srcset="https://leaflow.net/badges/sponsored-en-light.svg" />
-      <img alt="Sponsored by Leaflow" src="https://leaflow.net/badges/sponsored-en-light.svg" height="40" />
-    </picture>
-  </a>
-</p>
-
-<p align="center"><a href="https://www.simafri.com/en/">Hosting sponsored by Simafri (managed VPS)</a></p>
-
-RzWeb is a browser UI for [Rizin](https://rizin.re) compiled to WebAssembly. You drop a binary in. Analysis stays on this machine. Rizin runs in a Web Worker so the page does not freeze while WASM loads. `aaa` still owns that worker until the command returns.
+RzWeb is a browser UI for [Rizin](https://rizin.re) compiled to WebAssembly. You drop a binary in. Analysis stays on this machine. Rizin runs in a Web Worker, so the page stays usable while it works. A long command such as `aaa` keeps the other views of its tab waiting until it ends or you stop it.
 
 Each open binary is a context. Artifact bytes, a current `.rzdb`, and a short revision history live in IndexedDB. Home can resume a hash or start a new context on the same file. One tab is one worker. Close the tab and that core dies.
 
-The WASM build comes from [rzwasi](https://github.com/IndAlok/rzwasi). Stock Pages WASM has no jsdec or rz-ghidra. Decompiler view uses `pdg`, `pdd`, or `pdc` when the build ships one, otherwise `pdf` with `asm.pseudo`.
+The WASM build comes from [rzwasi](https://github.com/IndAlok/rzwasi). Stock Pages WASM has no jsdec or rz-ghidra. Decompiler view uses `pdg`, `pdd`, or `pdc` when the build ships one, otherwise `pdf` with `asm.pseudo`. Architectures without pseudo syntax, such as RISC-V, get plain disassembly.
 
-An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MCP client at it. See that folder.
+An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MCP client at it. it sends nothing itself, but a client with a hosted model passes the answers on to that provider. See that folder.
 
 ## Featured in
 
@@ -96,41 +84,133 @@ An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MC
 ## What is in the app
 
 - Tabs, each with its own worker
-- Terminal with catalog autocomplete
-- Disassembly, decompiler, xrefs, CFG, hex, strings, imports, exports, sections, bin info
-- Scripts view (rizin cmd or JS with a sync `rz` API)
+- Project search, rename, fork and revision history. Each revision says what was edited, and a list keeps the last 1,000 edits by name
+- Explorer with filtering, pagination and export for types, calling conventions, symbols, entry points, header fields, file hashes, versions, segments, mapped ranges, relocations, libraries, classes with their members, highlights, analysis hints and marks for data, text and records. Each table tells where its rows come from
+- Analysis in three depths, or as single passes on the whole file or a range. An open project can go deeper or run again with **Run analysis**
+- Edits of functions, blocks, prototypes, variables and C types, and of how an instruction is decoded and shown
+- Comparison with a saved revision or another project: functions with their blocks, instructions and variables, references, comments, names, types, hints and marks
+- Terminal with catalog autocomplete. Several pasted lines are shown before they run
+- Command help that is searched by what a command does. Open the palette with Ctrl/Cmd+K and type `?rename`
+- Rizin's own settings for the open project in **Settings**, Engine. They are saved with the project
+- Work in other tabs is listed in the footer and can be cancelled there
+- C headers, also several that include each other, as types and prototypes. Types for functions, their variables and data at an address, with arrays and callbacks
+- Disassembly, decompiler, xrefs, CFG, hex, strings, imports, exports, sections, bin info with library versions, Windows version strings and ELF notes
+- [Scripts](#scripts) of Rizin commands or JavaScript, with one step that undoes a run
 - Themes. Terminal and graph follow the active one
-- Palette (`Ctrl`/`Cmd`+`K`) and view shortcuts (`Alt`+`1`..`9`)
+- Palette (`Ctrl`/`Cmd`+`K`), view shortcuts (`Alt`+`1`..`9`), back and forward (`Alt`+`Left` and `Alt`+`Right`)
 - Snapshot, history, and `RZWEBPRJ` export that embeds the binary
 - Hex and write-mode patches, then save the file
 
-Formats are whatever the bundled Rizin build opens. ELF, PE, Mach-O, raw dumps.
+The available loaders depend on the Rizin build. The local runtime uses x86-64 as the fallback for headerless data, matching the native Linux x86-64 reference. Confirm the architecture and bit width before interpreting a raw file.
 
 ## How it works
 
 1. Open the app.
 2. Drop a binary. Resume the old context or start a new one.
-3. The worker mounts the file. Analysis runs as a job on that tab.
+3. The worker mounts the file. Analysis runs as a job on that tab. On a program of 158 KB, `aa` took 0.1 seconds and covered 13% of the code, `aaa` 3 seconds and 79%, `aaaa` 2 more seconds and 94%. **Run analysis** shows the time and counts of the last runs. Names, comments and marks survive another run, and removed functions stay away.
 4. Snapshot or export `RZWEBPRJ` when you want a copy. History applies an older `.rzdb` onto the open file.
 
-Files stay on the device. WebAssembly memory and IndexedDB only. Nothing is uploaded.
+The browser workspace saves projects in IndexedDB. Hosted MCP is a separate service. Back up important work before clearing browser storage.
+
+**Save project** downloads a `.rzwebprj` containing the current binary image, native project, runtime label, completed analysis depth and a SHA-256 checksum. Edited files also carry their original bytes and undo history, and every project its notes, tags, bookmarks, saved searches, attached debug records and list of edits. Older revisions stay in the browser. The checksum detects corruption. It does not authenticate the author. **Context history** also offers v1 export for older RzWeb clients and native `.rzdb` export for use with the matching binary. **Export without file** leaves the binary out, to share names, notes and analysis but not the program. It opens where the same file is in the library, and names that file where it is not. A project with changed bytes needs its file. Older bundles with a `.rzdb` extension still open. A native project saved here opens only with the file it was saved from. One saved elsewhere has no file identity, so verify the binary before applying it.
+
+## Scripts
+
+The Scripts view runs a list of Rizin commands, or JavaScript when the name ends in `.js`. A script works on the open project, and everything else in that tab waits until it ends. **Stop** ends it early.
+
+- A line that Rizin cannot read or does not know ends a list of commands, and later lines do not run. A line that only fails does not end it. The result says which of the two happened.
+- What a script did to the project is one line in its list of edits. **Undo script changes** takes all of it back in one step: names, comments, bytes, analysis, settings, the address and the edit lock. The offer stands until something else changes the project. Changes made before an error are kept, and the same step undoes them.
+- The project is saved shortly after the script. Edits made right before it keep a revision of their own.
+- JavaScript is trusted code with the same access as the page, unless it is an [extension](#extensions). It can wait for up to 60 seconds, for a timer or a request. Global names that it sets are gone afterwards.
+- `cmdj` and `callj` return integers above 2^53 as decimal text. A BigInt prints as hex.
+
+An analysis counts the same from a script, from the terminal and from **Run analysis**. This recipe ends with `aaa` done, `main` listed as `renamed` and the page at that function, and the project opens like that later:
+
+```text
+aa
+aaa
+afn renamed @ main
+s main
+```
+
+The terminal also takes it as one line with `;` between the commands. A stage counts only after the one before it, in the order `aa`, `aaa`, `aaaa`.
+
+In JavaScript, `rz` has these calls. `rz.apiVersion` goes up when one of them changes. An address is a number, text like `0x401000`, or the name of a function or flag.
+
+| Call | Returns | Access | Example |
+| --- | --- | --- | --- |
+| `apiVersion` | The version of these calls, now 1. | any | `return rz.apiVersion` |
+| `cmd(command)` | The output as text. Fails when the command fails. | commands | `return rz.cmd('afl~main')` |
+| `cmdAt(command, address)` | The same at an address or name, without moving there. | commands | `return rz.cmdAt('pd 3', 'main')` |
+| `cmdj(command)` | The parsed JSON of a command that ends with j, null without output. Integers above 2^53 are text. | commands | `return rz.cmdj('aflj').length` |
+| `call(command)` | The same as cmd. | commands | `return rz.call('afl~?')` |
+| `callj(command)` | The same as cmdj. | commands | `return rz.callj('iIj').arch` |
+| `result(command)` | status, output, error, stderr, truncated and durationMs, also when the command fails. | commands | `return rz.result('zz').status` |
+| `log(...values)` | Nothing. Prints text, and other values as JSON. console.log does the same. | any | `rz.log('sections', rz.records('iSj').total)` |
+| `help(command)` | name, summary, description and args of a command, or null. | any | `return rz.help('afl').summary` |
+| `capabilities()` | version, variant, decompilers, commandCount, achievedDepth, writeMode and maxOutputBytes among others. | any | `return rz.capabilities().decompilers` |
+| `listFunctions(offset?, limit?, query?)` | A page with total, offset, limit and items. Each has name, address, size and nbb, the number of blocks. 100 items unless limit asks for up to 1000. | records | `return rz.listFunctions(0, 5, 'main').items` |
+| `listStrings(offset?, limit?, contains?)` | A page like that. Its items have addr, string and length. | records | `return rz.listStrings(0, 5).items` |
+| `records(table, offset?, limit?, query?)` | A page of a table of the Explorer by its command, such as isj, irj or axlj. Its items have record, address, destination and file_offset. | records | `return rz.records('isj', 0, 5, 'main').items` |
+| `disassemble(address, count?)` | Rows with address, bytes, text, call, jump, references and flags. 64 rows unless count asks for up to 256. | listing | `return rz.disassemble('main', 3)` |
+| `functionBriefing(address)` | summary, prototype, vars, xrefs, strings and decompile of one function. | listing | `return rz.functionBriefing('main').summary` |
+| `decompile(address, engine?)` | code, engine, addresses of the lines and a notice. engine is auto, pdg, pdd, pdc or pseudo. | listing | `return rz.decompile('main').code` |
+| `bytes(address, length)` | A Uint8Array with up to 1 MiB. It is shorter where the memory map ends. | bytes | `return rz.bytes('main', 4)` |
+| `rename(address, name)` | address, previous, value and changed. The address is the start of a function. | edits | `return rz.rename('main', 'start')` |
+| `comment(address, text)` | address, previous, value and changed. An empty text removes the comment. | edits | `return rz.comment('main', 'starts here')` |
+
+### Extensions
+
+A script in JavaScript is an extension when its first comment has a line with `@extension`. It adds a table to the Scripts view, or makes a file to download. This one lists functions by size:
+
+```js
+// @extension Functions by size
+// @version 1.0
+// @api 1
+// @kind panel
+// @access records
+
+const { items } = await rz.listFunctions(0, 1000);
+items.sort((a, b) => b.size - a.size);
+return {
+  columns: ['name', { title: 'address', kind: 'address' }, { title: 'size', kind: 'number' }],
+  rows: items.map(item => [item.name, item.address, item.size]),
+};
+```
+
+Give it a name that ends in `.js`. A new list of scripts already has two more, `largest-functions.js` and `symbols.js`.
+
+| Line | Value |
+| --- | --- |
+| `@extension` | Its name, up to 60 characters. |
+| `@version` | Its version, up to 20 characters. |
+| `@api` | The `rz.apiVersion` that it was written for. |
+| `@kind` | `panel` returns `{ columns, rows }` with up to 100 columns. A column is a title, or `{ title, kind }` where kind is address, file, number or text. `exporter` returns `{ name, content }` with text or a Uint8Array. |
+| `@access` | Any of records, listing, bytes and edits. Without the line it reads nothing of the project. |
+| `@seconds` | How long it may run, 1 to 60. The default is 10. |
+| `@megabytes` | How much it may return and print, 1 to 64. The default is 4. |
+
+An extension runs in a worker of its own and cannot reach the network, browser storage or the page. Browsers cannot limit its memory, so one that fills it can end the tab. It has the calls above that its access covers, never the ones marked commands. Each call returns a promise, so write `await` before it. Its renames and comments are made together once it has ended without an error, and **Undo script changes** takes them back.
+
+RzWeb asks before the first run of an extension, and again when its text has changed. **Settings**, General lists the ones you allowed, with a switch for each and one for all.
 
 ## Limits
 
 - No `ptrace` in the browser.
-- One `RzCore` per live context. That worker cannot take other commands until `aaa` returns.
-- Cancel works between stages (`aa` then `aaa`/`aaaa`). Not mid-command.
-- Restore needs `rzweb_apply_project` in the wasm you load. Older dists fall back to `Po` and show a notice.
+- One `RzCore` per live context. It runs one command at a time.
+- Cancel, Stop and Ctrl+C end a command where Rizin looks for them, often within a second. An unfinished analysis stage is undone. A few commands never look, such as `p8` over millions of bytes, and a page without cross-origin isolation cannot ask. The app then offers to restart the engine from the last save.
+- Live restore requires `rzweb_apply_project`. Cold open can use the older path-based loader.
+- Explorer JSON preserves integers above JavaScript's safe range as decimal strings.
 - jsdec is an opt-in rzwasi build. Point `VITE_WASM_BASE_URL` at that dist. Do not make it the default Pages build.
 
 ## Manual checks
 
-Vitest cannot load `rizin.wasm`. After a wasm publish, click through:
+After running the automated tests, check these workflows in the browser.
 
 - Two tabs. Rename in A, switch to B and back. The rename is still in A.
 - Cold `RZWEBPRJ` from Home.
 - Restore an older snapshot from history.
-- Depth 2 job banner. Cancel between `aa` and `aaa`.
+- Depth 2 job banner. Cancel during `aaa`. The results of `aa` stay.
 - Missing `rzweb_apply_project` shows the apply-project notice.
 
 ## Run it locally
@@ -156,7 +236,113 @@ npm install
 npm run dev
 ```
 
-`node -v` must print v22. Open http://localhost:3000. Default wasm is the GitHub Pages rzwasi build. Leave `VITE_WASM_BASE_URL` unset unless you are testing a local dist.
+`node -v` must print v22. Open http://localhost:3000. The dev server loads the latest rzwasi build from GitHub Pages. Leave `VITE_WASM_BASE_URL` unset unless you are testing a local dist.
+
+### engine of a deployed site
+
+`npm run build` and `build.sh` pin the engine that `engine.json` names, and the app refuses any other bytes. to ship a new engine:
+
+1. push rzwasi. its deploy adds `engine/<id>/` to the pages site and prints the manifest digest in the job summary.
+2. put that digest in `engine.json` and rebuild.
+
+earlier directories stay online, so a deployed site keeps its engine when a newer one is published. the build stops when `engine.json` has no digest or the host serves something else. for local work and ci, `RZWEB_UNPINNED_ENGINE=1 npm run build` takes whatever the host serves, without any check. to pin an engine on another host, set `VITE_WASM_BASE_URL` and `VITE_RIZIN_MANIFEST_SHA256`.
+
+to serve the site below another path, add it to the build: `npm run build -- --base=/tools/rzweb/`. the offline build below only works at the origin root.
+
+## Local runtime and offline build
+
+Use a packaged [rzwasi](https://github.com/IndAlok/rzwasi) build with `manifest.json`. The offline build checks the sizes and SHA-256 digests of both runtime files and puts them under a versioned path in `dist/`. Serve that directory over local HTTP at the origin root. The server can run without internet access. A normal web build loads the [pinned engine](#engine-of-a-deployed-site) from its host.
+
+The offline worker verifies the packaged manifest against a digest embedded in the app and checks both runtime files before loading them. Export important projects separately. The browser may evict local storage.
+
+Settings, I/O & Storage shows whether the installation is complete, still running or failed, and why. it needs about 62 MB of site storage, and an update needs that much again next to the installed version. an install that the browser stopped goes on where it was. "Remove offline files" lasts until you choose "Install for offline use".
+
+if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay.
+
+the package needs the `LICENSES.txt` that rzwasi writes next to its manifest. the terms of the app are in `licenses.txt`, and Settings links to both.
+
+```sh
+export RZWEB_WASM_DIR="$(realpath ../rzwasi/dist)"
+npm run build:offline
+npm run preview
+```
+
+the preview opens at http://localhost:4173, away from the dev server, because the offline worker takes over its whole origin. if http://localhost:3000 still shows an earlier preview, choose "Remove offline files" in Settings there.
+
+For the integration test on Linux x86-64, keep the same environment and run
+
+```sh
+sample=$(mktemp)
+echo 'static int inc(int x){return x+1;} int main(void){return inc(2);}' | cc -O0 -no-pie -x c - -o "$sample"
+RZWEB_TEST_ELF="$sample" npm test
+rm "$sample"
+```
+
+With either variable missing, Vitest skips the runtime case. See the [port plan](docs/port/README.md) for the native comparison and outstanding work.
+
+### Native and workspace checks
+
+For a complete run of the synthetic comparison suites, install dependencies in RzWeb and `mcp/`, build the [native session adapter](https://github.com/IndAlok/rzwasi#native-session-adapter) in the matching Linux release and use Node 22 or newer. The runner uses the sibling rzwasi checkout by default. Set `RZWASI_DIR` to use another checkout.
+
+```sh
+RZWEB_NATIVE=/path/to/native/bin/rizin npm run test:native
+```
+
+The command verifies the runtime, generates fresh fixtures, runs the seven tools and both client suites, then compares native CLI, native session and restored project results. It prints the directory containing the JSON lines, CSV files and fixtures. Offline browser tests run separately (see [below](#upgrade-and-benchmark)). The generated `inventory.json` ties each recorded check to a specific runtime manifest. Set `RZWEB_PREVIOUS_INVENTORY` to a prior report to detect regressions.
+
+To include the report in Settings, point the offline build at the report and the same runtime used for the comparison.
+
+```sh
+RZWEB_INVENTORY=/path/to/reports/inventory.json npm run build:offline
+```
+
+The build verifies the runtime digest, report schema and status counts. The app verifies the report's digest on first use.
+
+#### Running individual checks
+
+Generate the [comparison fixtures](https://github.com/IndAlok/rzwasi#native-comparison-matrix) with the sibling rzwasi checkout. Use absolute paths for the workspace tests.
+
+```sh
+export RZWEB_WASM_DIR="$(realpath ../rzwasi/dist)"
+export RZWEB_FIXTURES="$(mktemp -d)"
+python3 ../rzwasi/fixtures.py "$RZWEB_FIXTURES"
+export RZWEB_TEST_ELF="$RZWEB_FIXTURES/tiny"
+export RZWEB_NATIVE=/path/to/native/bin/rizin
+npm test
+(cd mcp && npm test)
+npm run build:offline
+npm run test:offline
+```
+
+The native checks cover the Explorer on a debug ELF and compare raw maps, bytes and instructions for eight profiles. Raw mode bypasses format detection. Choose the architecture and base address before opening the file. The project keeps that interpretation through forks and v2 exports. The [coverage report](docs/port/implementation.md) lists tested configurations and remaining work.
+
+#### upgrade and benchmark
+
+keep the `dist/` of an earlier release to check the upgrade. the test corrupts an update, kills the browser half way through the next one, then opens each release with a project of the other while the server is down.
+
+```sh
+RZWEB_OFFLINE_UPGRADE_FROM=/path/to/earlier/dist python3 scripts/test-offline-upgrade.py
+```
+
+saved projects have a test of their own. it saves some with the published site (commit `0341d7f`), opens them in `dist/` on the same address and goes back. on the way it kills the browser in the middle of the database upgrade, of saves and of an analysis. the `upgrade` job in [ci.yml](.github/workflows/ci.yml) shows how to build the published site.
+
+```sh
+RZWEB_RELEASED_DIST=/path/to/published/dist python3 scripts/test-migration.py
+```
+
+with `RZWEB_NATIVE` set, the benchmark opens, analyzes, saves and reopens generated programs of 1, 10, 50 and 100 MiB. they have 30 functions and about 280 strings per MiB. one round at 100 MiB takes about two minutes on four cores, and longer when other programs keep them busy.
+
+```sh
+RZWEB_BENCH_RUNS=20 RZWEB_BENCH_RESULT=benchmark.json npm run test:offline
+```
+
+`node scripts/compare-benchmark.mjs before.json benchmark.json` lists every median, p95 and memory peak that grew by more than 10 %. it refuses results of another machine or browser and leaves out measures with fewer than 20 runs.
+
+`RZWEB_LATENCY_RUNS=20` measures the page instead: opening a function, going back to it, switching views and files, scrolling and filtering, also while this or another file is analyzed. it warns when the first feedback takes more than 100 ms or something shown before takes more than 200 ms. the result also has the bytes copied between page and worker and the storage used.
+
+`RZWEB_TAB_CYCLES=50` opens and closes a file 50 times. it fails when a worker or a request is left over, or when the browser uses 25 % more memory after the last cycle than after the tenth.
+
+`RZWEB_BENCH_SIZES=1,10` limits the sizes. all of them use firefox unless `RZWEB_BROWSER` says `chromium` or `webkit`.
 
 ## Community
 
@@ -170,3 +356,69 @@ This project is tested with BrowserStack.
 ## License
 
 License: LGPL-3.0
+
+### Working offline
+
+Serve the offline build at the root of a dedicated origin on localhost or HTTPS. Use the COOP and COEP headers in `public/_headers` and a fallback to `index.html` for `/analyze`. The first visit installs a service worker that verifies and caches the app, worker, runtime and manifest. Keep the server available until installation finishes. Close all tabs on that origin to allow a newer worker to activate. Browser storage limits and eviction can remove offline data.
+
+On Linux x86-64 with Firefox, Python 3.9+ and a C compiler, run the following after building offline.
+
+```sh
+npm run test:offline
+python3 scripts/package-offline.py ../rzwasi/rzweb-0.9.1-offline.zip
+```
+
+Firefox is the default. Set `RZWEB_BROWSER=chromium` for headless Chromium or `RZWEB_BROWSER=webkit` for WebKitGTK MiniBrowser on a graphical desktop. Keep that window in front, because WebKit shows no focus in any other. Set `RZWEB_BROWSER_BIN` to the executable path if the command is outside PATH.
+
+The smoke test uses a temporary profile. Its server stops serving app resources once the worker takes control. The packager checks the archive against the worker's resource list and the runtime manifest.
+
+Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_DIR` set to add a local SDK round trip. Install the dependencies under `mcp/` first. The harness exchanges its own synthetic project over loopback and compares the saved function list, comments and main instruction with the matching native session driver. This test-only route is absent from the application.
+
+`python3 scripts/test-screen-reader.py` opens a file in webkit and works the page through the accessibility bus of linux, as a screen reader does. it runs on a display and a bus of its own. with `--orca` the screen reader itself runs beside it without a voice, and what it says is checked and printed. it needs `broadwayd`, `dbus-run-session`, webkitgtk 4.1, the python bindings of gtk 3 and at-spi, and the fixture variables of the workbench suite.
+
+### Projects and navigation
+
+- **Project storage** counts each original once and reports revision payload sizes, including archived projects. Removing older automatic revisions keeps the current head, original and manual snapshots. Export important work first. A project keeps ten autosaves and the last analysis before the first change. Settings changes that number and can limit the size of all projects together. **Go back to an earlier RzWeb** exports the library in the format that older releases read.
+- In raw mode, choose **Split mapping** to set separate virtual addresses for up to 32 regions. The first starts at file offset zero. File offsets must increase, and neither file ranges nor virtual ranges may overlap. Gaps stay unmapped. Enter decimal numbers or prefixed hexadecimal values such as `0x4000`.
+
+- Before a file opens, the form shows what Rizin makes of it: format, processor, base address, entry point, mapped range and the types, calling conventions and decompilers there are. Choose another base, processor or raw mapping there. **Open in another way** in the library does the same with the file of a saved project. Each project keeps its analysis depth. Settings has the one for new files.
+- Private workspaces keep files, terminal history, scripts and bookmarks in memory. Close the workspace to discard them. App preferences and runtime caches remain. Explicit downloads persist. Only run trusted scripts.
+- **Context history** has room for notes about the whole project. They are saved as you type, and forks and project files take them along. Comments belong to one address.
+- Search the library by name, file hash or tags. Export matches includes every filtered project across pages, current revisions only, up to 256 MiB. **Open project** accepts the ZIP, adds what is missing and skips projects that are already there. Files without a saved revision export as binaries. `projects.json` lists every project, including damaged ones that could not be exported.
+- The address field and the palette take the same text: a virtual address in decimal or with `0x`, the name of a function, flag or symbol, one of them plus or minus a number, or `file:` and an offset in the file. A name that several symbols share opens the search. The palette also finds strings, imports, exports, sections and bookmarks.
+- The page, the terminal and the engine stand at one address. A project opens where it was left. Back and forward follow each tab's history and return to the view, the row, the byte in Hex and the filter of a table. The footer names the file, the section, the function or the closest flag, and the distance from there. Each part leads to its start.
+- In Disasm, use **Linear from selection** to read 64 rows from any address, then **Previous 64** or **Next 64**. Strings and ranges marked as data have a row of their own. A label opens Flags and a reference opens its address.
+- **Inspect selection** describes the selected instruction and its function. The types in the signature and in the variable table open their records.
+- Enter a decimal or hexadecimal virtual address in the location bar. **Bytes** opens the mapped view. Addresses above JavaScript’s safe integer range open there automatically. Page through bytes, follow instruction targets and bookmark exact addresses. **Bytes from here** sets how many of them to copy or save, up to 1 MiB. For a file-backed mapping, choose its file offset to open Hex.
+- To change the file length, unlock editing and choose **Resize** in Hex. Enter the new length in bytes and a two-digit hex fill byte for growth. Shrinking removes bytes from the end. A resize cannot cut through a configured raw region.
+- In Hex, Shift-click a second byte to select a range. Copy it as hex or text, or save it. **Code at** leads to the address where the first byte is mapped. Search for patterns like `7? 45 4c 46`. Offsets, alignment and comparisons use physical bytes. Changes compares original bytes, revisions and other saved projects in pages of 1,000 ranges with 16-byte previews, and **Export all bytes** writes every range in full. Saved projects keep undo and redo through reopen and fork, up to 256 operations and 8 MiB. Project exports include both. An edit larger than the budget clears history. **Reset to original** puts the bytes of the file back in one step. **Discard changes** takes the whole project back to its last snapshot, or to the analysis before the first change, and leaves the current state in the history.
+- **Search workspace** finds names, strings, references and instructions, the bytes of the file, or memory as Rizin maps it. Mapped bytes also take a regular expression, such as `https?://\S+`. A result that covers only a part says so, and **Search the rest** goes on from there.
+- Choose a second pane to keep Hex, Terminal, Graph, Disassembly, the function listing or a comparison alongside the main view. The listing marks the line of the selected instruction, and a line address selects its instruction. `Ctrl`/`Cmd`+click on an address opens it in the second pane, which then has a place and a history of its own until **Follow address**. **Pin cursor** holds Hex the same way.
+- **Compare analysis** lists what differs from a saved revision or from another project. The lines above the table say how both sides were read. They warn about another processor, base address, analysis depth or engine build, and name what was not compared. **Compare with…** puts any two functions side by side, also when several share a name.
+- A table exports the rows you see, filtered and sorted, as JSON, CSV or Markdown. The file says where they come from: SHA-256 and size of the binary, saved revision, analysis depth, changed settings, target and engine build. For a CSV that is a second file. Comparisons leave out the texts of comments, and the bytes of instructions unless you tick **Include bytes**.
+- **Findings report** in the Explorer lists your comments, bookmarks and the functions you named, with the instruction, function, section and file offset of each address. Its exports also hold the notes of the project and, if you tick it, the last comparison of the tab.
+- The function list keeps its width. **Reset layout**, in the palette and in Settings, shows it again beside a single pane, in the first sizes. **Reset preferences** in Settings returns the theme and the other choices there to their defaults. Projects stay as they are.
+- On a touch screen the terminal has buttons for `Tab`, the arrow keys and `Ctrl-C`. In a contrast theme of the system, selections use its highlight colors. A listing in a narrow window or pane leaves out the bytes.
+- Point at an instruction, or select it in a narrow pane or on a touch screen, for its comment, highlight and bytes. A highlight colors the row and its block in the graph. **Inspect selection** > **Decode overrides** marks bytes as data, text, a table of numbers or a record with a format such as `x4d2 id count`.
+- Strings lists text from four characters on, in the encodings that Rizin recognizes. Choose another length or encoding there and press **Read again**.
+- In Flags, **Edit** changes the address, size, original name, comment or space of one flag. Other flags at its address stay as they are.
+- Imports lists the stub of each name and the relocation that fills in its address. Click either one to follow it.
+- Explorer lists source files and source lines for binaries with matching debug data. Attach a local source file to preview lines.
+- In the graph, select **Map** and click to center the diagram. Focus the map and use arrow keys to pan.
+- The component, the filter and the path you choose apply to the diagram, its map and both exports. **List and paths** shows the incoming and outgoing edges of each node. Select a start and a destination there to find a shortest directed path. **Recent paths** brings it back later. Clear **Block text** to see the shape of a large function.
+- A diagram holds the 200 blocks nearest to the current address and says how many are missing. The list and the JSON export have every block.
+- In the call graph, choose callers, callees or both. Click a function to open it, to expand its neighbors or to center the graph on it. The graph stays as it is while you visit its functions.
+
+### Recover an older project
+
+On the home page, expand **Project storage**. Under **Recover legacy files**, enter a name and select **Recover**. The original file must be present and match the stored size and hash. Recovery leaves the cache intact. Repeating the same recovery returns the existing saved project. A recovered checkpoint starts with unknown analysis progress.
+
+### Test tab lifetimes
+
+With the offline build in place, run `RZWEB_TAB_CYCLES=50 npm run test:offline`. This uses a temporary profile and the same browser selection as the offline smoke test. The probe injects one failed worker initialization, retries, opens a private file, and cycles through a second tab. It checks keyboard switching, the number of workers and outstanding requests on shutdown. It reports the first successful open after retry, then median, 95th percentile and maximum open, switch and close times in milliseconds. On Linux with Python `psutil`, the harness samples proportional set size across the browser process tree every five cycles and after the final close. This includes browser caches and the active tab.
+
+### Open an archive member or Mach-O slice
+
+Select a Unix archive or universal Mach-O file on the home page. **Object or slice** lists names, file offsets and sizes. Select a member to preview its header and choose the loader and analysis depth. Each selected member becomes a standalone project. Its offsets start at zero, and exporting the project includes only the selected bytes. Choose **Whole file** to return to the original input.
+
+The picker reads regular Unix archives, including GNU and BSD long names, Microsoft libraries and universal files whose slices are archives. It does not follow external references in thin archives. Object directories are limited to 4,096 entries and GNU name tables to 4 MiB. The upload limit applies to the original file.

@@ -1,9 +1,15 @@
+import { guardCalls } from '../../../mcp/src/command';
+import { headerStatusPatch } from '../../../mcp/src/typeWorkspace';
+import { runtimeKey } from '../../../mcp/src/stages';
+import { download, verifiedRuntime } from './runtimeAssets';
+import { checkSessionExports, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 // Web Worker that owns the single-threaded Rizin WASM module: native calls, FS,
 // JSON parsing, and persistence run here, driven by the RizinInstance facade.
 
 import { RizinSession } from './rizinSession';
 import type { RizinModule } from './RizinLoader';
 import type {
+  LoadedRuntime,
   RizinInbound,
   RizinLoadPhase,
   RizinRequest,
@@ -17,7 +23,7 @@ import type {
 const WASM_BASE_URL =
   (import.meta.env.VITE_WASM_BASE_URL as string | undefined)?.replace(/\/+$/, '') ||
   'https://indalok.github.io/rzwasi';
-const CHUNK_SIZE = 8192;
+
 const FLUSH_THRESHOLD = 65536;
 
 // Minimal worker-global surface: the app's tsconfig uses the DOM lib, not WebWorker.
@@ -42,42 +48,39 @@ function notifyProgress(phase: RizinLoadPhase, progress: number, message: string
   emit({ event: 'progress', phase, progress, message });
 }
 
+let runtimeManifest: RuntimeManifest | undefined;
 let session: RizinSession | null = null;
+const searches = new Set<number>();
+let running = 0;
+let stopFlag: Int32Array | null = null;
 let rpcChain: Promise<void> = Promise.resolve();
 
-function charsToString(buffer: number[]): string {
-  if (buffer.length <= CHUNK_SIZE) {
-    return String.fromCharCode.apply(null, buffer);
-  }
-  const parts: string[] = [];
-  for (let i = 0; i < buffer.length; i += CHUNK_SIZE) {
-    parts.push(String.fromCharCode.apply(null, buffer.slice(i, Math.min(i + CHUNK_SIZE, buffer.length))));
-  }
-  return parts.join('');
-}
+// marks a request as begun. true when the page wanted it to stop before that.
+const begin = (id: number) => stopFlag !== null && Atomics.exchange(stopFlag, id % stopFlag.length, -id) === id;
 
 // Buffers stdout/stderr and forwards flushed text to the session's print
 // handlers, which read `ctx.Module` lazily so they bind to the live session.
 function createModuleConfig(): Record<string, unknown> {
+  const stdoutDecoder = new TextDecoder();
   const stdoutBuffer: number[] = [];
+  const stderrDecoder = new TextDecoder();
   const stderrBuffer: number[] = [];
 
   const flushStdout = () => {
     if (stdoutBuffer.length === 0) return;
-    const text = charsToString(stdoutBuffer);
+    const text = stdoutDecoder.decode(Uint8Array.from(stdoutBuffer), { stream: stdoutBuffer.length >= FLUSH_THRESHOLD });
     stdoutBuffer.length = 0;
     (ctx.Module as RizinModule | undefined)?._printHandler?.(text);
   };
 
   const flushStderr = () => {
     if (stderrBuffer.length === 0) return;
-    const text = charsToString(stderrBuffer);
+    const text = stderrDecoder.decode(Uint8Array.from(stderrBuffer), { stream: stderrBuffer.length >= FLUSH_THRESHOLD });
     stderrBuffer.length = 0;
     (ctx.Module as RizinModule | undefined)?._printErrHandler?.(text);
   };
 
   return {
-    locateFile: (path: string) => `${WASM_BASE_URL}/${path}`,
     noInitialRun: true,
     preRun: [
       () => {
@@ -108,7 +111,18 @@ function createModuleConfig(): Record<string, unknown> {
       (ctx.Module as RizinModule | undefined)?._printErrHandler?.(text);
     },
     onRuntimeInitialized: () => {
-      session = new RizinSession(ctx.Module as RizinModule, emit);
+      try {
+        if (runtimeManifest) checkSessionExports(ctx.Module as Record<string, unknown>, runtimeManifest);
+        guardCalls(ctx.Module as RizinModule, error => notifyProgress('error', 0, error.message));
+        session = new RizinSession(ctx.Module as RizinModule, emit);
+        session.stop = {
+          requested: () => stopFlag !== null && Atomics.load(stopFlag, running % stopFlag.length) === running,
+          clear: () => { begin(running); },
+        };
+      } catch (error) {
+        notifyProgress('error', 0, String(error));
+        return;
+      }
       notifyProgress('ready', 100, 'Rizin ready');
       emit({ event: 'ready' });
     },
@@ -118,42 +132,78 @@ function createModuleConfig(): Record<string, unknown> {
   };
 }
 
-function init(): void {
+function init(runtime?: LoadedRuntime): void {
   if (ctx.Module) return;
   notifyProgress('initializing', 5, 'Loading Rizin module...');
   ctx.Module = createModuleConfig();
-  notifyProgress('downloading', 20, 'Downloading Rizin...');
-  void loadRuntime()
-    .then(() => notifyProgress('processing', 50, 'Initializing Rizin...'))
+  void (runtime ? startRuntime(runtime) : loadRuntime())
+    .then(() => { if (!session) notifyProgress('processing', 50, 'Initializing Rizin...'); })
     .catch((error) => {
       notifyProgress('error', 0, `Failed to load rizin.js: ${error instanceof Error ? error.message : String(error)}`);
     });
 }
 
-// Loads the Emscripten glue regardless of worker type. Classic workers (the
-// production build) use importScripts. Vite dev module workers cannot, so the
-// classic glue is fetched and run in global scope with importScripts shimmed so
-// Emscripten still detects a worker. locateFile pins the wasm to its own host.
+// a message while bytes arrive also restarts the page's time limit.
+function downloadProgress() {
+  let received = 0;
+  let announced = performance.now();
+  return (bytes: number, total?: number) => {
+    received += bytes;
+    if (performance.now() - announced < 250) return;
+    announced = performance.now();
+    notifyProgress('downloading', total ? 20 + Math.round(30 * Math.min(1, received / total)) : 20,
+      `Downloading Rizin, ${Math.round(received / 1048576)} MB received`);
+  };
+}
+
+const pin = import.meta.env.VITE_RIZIN_MANIFEST_SHA256;
+
 async function loadRuntime(): Promise<void> {
-  const url = `${WASM_BASE_URL}/rizin.js`;
-  // Module workers DEFINE importScripts but throw when it is called, so typeof
-  // cannot discriminate. Try it and fall back to fetch + indirect eval on any
-  // failure.
-  if (typeof ctx.importScripts === 'function') {
+  notifyProgress('downloading', 20, 'Downloading Rizin...');
+  const received = downloadProgress();
+  const compile = async (glue: ArrayBuffer, wasm: ArrayBuffer) =>
+    ({ script: new Blob([glue], { type: 'text/javascript' }), module: await WebAssembly.compile(wasm) });
+  if (!pin) {
+    const [glue, wasm] = await Promise.all(['rizin.js', 'rizin.wasm']
+      .map(name => download(`${WASM_BASE_URL}/${name}`, fetch, received)));
+    return startRuntime(await compile(glue, wasm));
+  }
+  const { manifest, glue, wasm } = await verifiedRuntime(WASM_BASE_URL, pin, fetch, received);
+  const runtime = { manifest, ...await compile(glue, wasm) };
+  emit({ event: 'runtime', runtime });
+  return startRuntime(runtime);
+}
+
+// Runs the Emscripten glue regardless of worker type. Classic workers (the
+// production build) use importScripts. Vite dev module workers cannot, so the
+// classic glue runs in global scope with importScripts shimmed so Emscripten
+// still detects a worker.
+async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'manifest'> & Partial<LoadedRuntime>): Promise<void> {
+  const mod = ctx.Module as RizinModule & Record<string, unknown>;
+  mod.instantiateWasm = (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
+    WebAssembly.instantiate(module, imports).then(instance => done(instance, module))
+      .catch(error => notifyProgress('error', 0, `Could not start Rizin. ${error}`));
+    return {};
+  };
+  if (manifest) {
+    runtimeManifest = manifest;
+    mod.profile = { version: manifest.version, variant: manifest.variant, sessionAbi: manifest.sessionAbi?.version, build: pin! };
+    mod.runtimeKey = runtimeKey(manifest);
+    mod.hasHeaderImport = Boolean(manifest.provenance?.inputs[headerStatusPatch]);
+    mod.databases = manifest.databases;
+  }
+  if (import.meta.env.PROD && ctx.importScripts) {
+    const url = URL.createObjectURL(script);
     try {
       ctx.importScripts(url);
-      return;
-    } catch {
-      // Module worker: importScripts is unusable. Fall through to fetch+eval.
+    } finally {
+      URL.revokeObjectURL(url);
     }
+  } else {
+    const glue = await script.text();
+    ctx.importScripts = () => {};
+    (0, eval)(glue);
   }
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status} fetching rizin.js`);
-  const source = await response.text();
-  // Stub importScripts so the sloppy-mode glue (which feature-detects it) finds a
-  // callable. locateFile already pins the wasm to its own host.
-  ctx.importScripts = () => {};
-  (0, eval)(source);
 }
 
 async function dispatch(active: RizinSession, request: RizinRequest): Promise<RizinResult> {
@@ -164,50 +214,133 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
         analysis: active.snapshotAnalysis(),
         commandCatalog: active.getCommandCatalog(),
       };
+    case 'describeTarget':
+      return active.describeTarget(request.question);
+    case 'listProcessors':
+      return { processors: await active.listProcessors() };
+    case 'describeProcessor':
+      return active.describeProcessor(request.arch);
+    case 'flags':
+      return active.flags(request.space, request.change);
+    case 'settings':
+      return active.settings();
+    case 'editSetting':
+      return active.editSetting(request.name, request.value);
+    case 'editAnnotation':
+      return active.editAnnotation(request.edit);
     case 'executeCommand':
-      return { output: await active.executeCommand(request.command) };
+      return active.executeCommandDetailed(request.command);
+    case 'seek':
+      active.seek(request.address);
+      return {};
+    case 'reloadReport':
+      return active.reloadReport(request.name, request.scan);
+    case 'searchRecords':
+    case 'searchMapped':
+    case 'searchFileBytes': {
+      const cancelled = () => !searches.has(request.id);
+      if (cancelled()) throw new Error('Search cancelled');
+      try {
+        if (request.method === 'searchRecords') return await active.searchRecords(request.search, cancelled);
+        if (request.method === 'searchMapped') return await active.searchMapped(request.search, cancelled);
+        return await active.searchFileBytes(request.needle, request.caseInsensitive, request.options, cancelled);
+      } finally { searches.delete(request.id); }
+    }
+    case 'analysisSnapshot':
+      return await active.analysisSnapshot(request.functions);
+    case 'exportedProject':
+      return active.exportedProject();
+    case 'findings':
+      return { rows: active.findings(request.bookmarks) };
+    case 'describeInstruction':
+      return { info: active.describeInstruction(request.address) };
+    case 'describeFunction':
+      return { info: active.describeFunction(request.address) };
+    case 'describeAddress':
+      return { info: active.describeAddress(request.address) };
+    case 'describeDecodeOverrides':
+      return { info: active.describeDecodeOverrides(request.address) };
+    case 'editInstruction':
+      return { result: await active.editInstruction(request.address, request.edit) };
+    case 'editFunction':
+      return { result: await active.editFunction(request.address, request.edit) };
+    case 'inspectType':
+      return { info: active.inspectType(request.category, request.name, request.address) };
+    case 'editType':
+      return { result: await active.editType(request.edit) };
+    case 'editTypedAddress':
+      return { result: await active.editTypedAddress(request.address, request.edit) };
     case 'getFunctionDetails':
-      return { detail: await active.getFunctionDetails(request.address) };
+      return { detail: await active.getFunctionDetails(request.address, request.linear, request.graph) };
     case 'getAutocomplete':
       return { result: active.getAutocomplete(request.input, request.cursorPos, request.maxResults) };
     case 'readMemory':
       return { bytes: active.readMemory(request.address, request.size) };
     case 'getXrefs':
-      return { xrefs: active.getXrefs(request.address) };
+      return { xrefs: active.getXrefs(request.address, request.scope) };
     case 'getCallGraph':
-      return { graph: active.getCallGraph(request.address, request.mode) };
+      return { graph: active.getCallGraph(request.address, request.mode, request.expanded) };
     case 'getDecompilation':
-      return active.getDecompilation(request.address);
+      return active.getDecompilation(request.address, request.engine);
     case 'exportProject':
-      return { data: await active.exportProject() };
+      return { data: await active.exportProject(request.format) };
     case 'importProject':
-      await active.importProject(request.data);
+      await active.importProject(request.data, request.revisionId);
       return {
         analysis: active.snapshotAnalysis(),
         commandCatalog: active.getCommandCatalog(),
       };
     case 'setWriteMode':
       return { writeMode: active.setWriteMode(request.enable) };
+    case 'mappedPage':
+      return active.mappedPage(request.address);
     case 'readFileSlice':
       return { bytes: active.readFileSlice(request.offset, request.length) };
-    case 'searchFileBytes':
-      return { matches: active.searchFileBytes(request.needle, request.caseInsensitive) };
+    case 'compareRevision':
+      return active.compareRevision(request.comparison);
+    case 'resizeFile':
+      active.resizeFile(request.size, request.fill);
+      await active.refreshResizedImage();
+      return { size: active.snapshot().imageSize };
+    case 'replayEdit': {
+      const before = active.snapshot().imageSize;
+      const offset = active.replayEdit(request.direction);
+      if (before !== active.snapshot().imageSize) await active.refreshResizedImage();
+      return { offset };
+    }
+    case 'resetImage': {
+      const before = active.snapshot().imageSize;
+      active.resetImage();
+      if (before !== active.snapshot().imageSize) await active.refreshResizedImage();
+      return {};
+    }
     case 'patchFile':
       return active.patchFile(request.offset, request.hex);
     case 'exportBinary':
       return await active.exportBinary();
+    case 'matchDebugFile':
+      return active.matchDebugFile(request.data);
     case 'runScript':
-      return active.runScript(request.source, request.language);
+      return active.runScriptAndRefresh(request.source, request.language);
+    case 'scriptCall':
+      return { value: await active.scriptCall(request.name, request.args) };
+    case 'undoScript':
+      await active.undoScript();
+      return {};
     case 'startAnalysis':
-      return { job: await active.startAnalysisJob() };
+      return { job: await active.startAnalysisJob(request.plan) };
     case 'cancelAnalysis':
-      return { job: active.cancelAnalysisJob() };
+      return { job: active.cancelAnalysisJob(request.jobId) };
     case 'listFunctions':
       return active.listFunctions({ offset: request.offset, limit: request.limit, query: request.query });
     case 'listStrings':
       return active.listStrings({ offset: request.offset, limit: request.limit, contains: request.contains });
     case 'functionBriefing':
       return { briefing: await active.functionBriefing(request.address) };
+    case 'forkLive':
+      return { context: await active.forkLive(request.name) };
+    case 'flush':
+      return { ok: await active.flush() };
     case 'checkpoint':
       return { ok: await active.checkpoint() };
     case 'close':
@@ -222,6 +355,13 @@ async function handleRequest(request: RizinRequest): Promise<void> {
     return;
   }
 
+  if (request.method !== 'cancelAnalysis') {
+    running = request.id;
+    if (begin(running)) {
+      post({ id: running, ok: false, error: 'Stopped before it started.' });
+      return;
+    }
+  }
   try {
     const result = await dispatch(session, request);
     post({ id: request.id, ok: true, result, state: session.snapshot() });
@@ -244,8 +384,18 @@ ctx.addEventListener('message', event => {
   const message = event.data;
   if (!message || typeof message !== 'object') return;
   if ('control' in message) {
-    if (message.control === 'init') init();
+    if (message.control === 'init') init(message.runtime);
+    else if (message.control === 'stopFlag') stopFlag = message.flag;
+    else if (message.control === 'stop') {
+      if (message.id === running) session?.endWait();
+    } else searches.delete(message.id);
     return;
   }
+  // Cancellation only sets a flag. Queueing it behind startAnalysis deadlocks the control path.
+  if (message.method === 'cancelAnalysis') {
+    void handleRequest(message);
+    return;
+  }
+  if (['searchFileBytes', 'searchRecords', 'searchMapped'].includes(message.method)) searches.add(message.id);
   rpcChain = rpcChain.then(() => handleRequest(message)).catch(() => undefined);
 });

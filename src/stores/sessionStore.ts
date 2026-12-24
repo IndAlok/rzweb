@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+import { create, createStore, type StateCreator } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 const MAX_HISTORY_SIZE = 1000;
@@ -9,24 +9,70 @@ interface SessionState {
   addToHistory: (command: string) => void;
 }
 
-export const useSessionStore = create<SessionState>()(
-  persist(
-    (set) => ({
-      commandHistory: [],
+const initialize: StateCreator<SessionState> = (set) => ({
+  commandHistory: [],
 
-      addToHistory: (command) => {
-        if (!command.trim()) return;
-        set((state) => {
-          const filtered = state.commandHistory.filter((c) => c !== command);
-          return { commandHistory: [command, ...filtered].slice(0, MAX_HISTORY_SIZE) };
-        });
-      },
-    }),
+  addToHistory: (command) => {
+    if (!command.trim()) return;
+    set((state) => {
+      const filtered = state.commandHistory.filter((c) => c !== command);
+      return { commandHistory: [command, ...filtered].slice(0, MAX_HISTORY_SIZE) };
+    });
+  },
+});
+
+export const createTemporarySession = () => createStore(initialize);
+
+const STORAGE_KEY = 'rzweb-sessions';
+
+const savedSession = (name: string) => {
+  // what the browser refused to store, newest first.
+  let unsaved: string[] = [];
+  return persist<SessionState, [], [], Pick<SessionState, 'commandHistory'>>(
+    (set, get, api) => {
+      const { addToHistory, ...state } = initialize(set, get, api);
+      return {
+        ...state,
+        addToHistory: (command) => {
+          // another window may have added commands since this one read them.
+          void (api as Partial<Pick<typeof api, 'persist'>>).persist?.rehydrate();
+          unsaved = [command, ...unsaved];
+          addToHistory(command);
+          unsaved = [];
+        },
+      };
+    },
     {
-      name: 'rzweb-sessions',
+      name,
       partialize: (state) => ({
         commandHistory: state.commandHistory.slice(0, PERSISTED_HISTORY_SIZE),
       }),
-    }
-  )
-);
+      merge: (saved, current) => ({
+        ...current,
+        commandHistory: [
+          ...new Set([...unsaved, ...((saved as SessionState | undefined)?.commandHistory ?? []), ...current.commandHistory]),
+        ],
+      }),
+    },
+  );
+};
+
+export const useSessionStore = create<SessionState>()(savedSession(STORAGE_KEY));
+
+const createProjectSession = (id: string) => createStore<SessionState>()(savedSession(STORAGE_KEY + ':' + id));
+
+// kept while the page is open, as a list can hold commands that were not stored.
+const projects = new Map<string, ReturnType<typeof createProjectSession>>();
+
+export function projectSession(id: string) {
+  let session = projects.get(id);
+  if (session) void session.persist?.rehydrate();
+  else projects.set(id, session = createProjectSession(id));
+  return session;
+}
+
+export function forgetProjectSession(id: string) {
+  // there is no persist part when the browser refuses storage.
+  projectSession(id).persist?.clearStorage();
+  projects.delete(id);
+}

@@ -18,20 +18,19 @@ npm install
 npm run build
 ```
 
-You need a folder that contains both `rizin.js` and `rizin.wasm`. Published pair:
+then get the engine:
 
 ```bash
-mkdir -p "$HOME/rzwasi-dist"
-curl -fsSL -o "$HOME/rzwasi-dist/rizin.js" https://indalok.github.io/rzwasi/rizin.js
-curl -fsSL -o "$HOME/rzwasi-dist/rizin.wasm" https://indalok.github.io/rzwasi/rizin.wasm
+npm run engine
 ```
 
-Or set `RZWEB_WASM_DIR` to a `dist/` you built yourself.
+it downloads the engine that the site uses, compares it with the digest in [engine.json](../engine.json) and keeps it in `~/.rzweb/engine`. run it again after an update. a download that fails or differs leaves the earlier engine in place. older folders in there can be deleted.
+
+to use your own build, set `RZWEB_WASM_DIR` to its `dist/` folder instead.
 
 Smoke it from a terminal:
 
 ```bash
-export RZWEB_WASM_DIR="$HOME/rzwasi-dist"
 node dist/index.js
 ```
 
@@ -39,17 +38,14 @@ Stdio stays quiet until a client talks to it. That is normal.
 
 ## The server block
 
-Copy [stdio.example.json](stdio.example.json) and fill the three absolute paths.
+Copy [stdio.example.json](stdio.example.json) and fill the two absolute paths.
 
 ```json
 {
   "mcpServers": {
     "rzweb": {
       "command": "/absolute/path/to/node",
-      "args": ["/absolute/path/to/rzweb/mcp/dist/index.js"],
-      "env": {
-        "RZWEB_WASM_DIR": "/absolute/path/to/rzwasi-dist"
-      }
+      "args": ["/absolute/path/to/rzweb/mcp/dist/index.js"]
     }
   }
 }
@@ -61,13 +57,22 @@ On Windows use `node.exe`. Paths can use `/`. Do not paste a Unix home path.
 
 Optional env:
 
+- `RZWEB_WASM_DIR` for an engine you built, as an absolute path
 - `RZWEB_CONTEXT_DIR` if you do not want `~/.rzweb/contexts`
 - `RZWEB_ALLOW_WRITE=1` or put `--allow-write` in `args`
 - `RZWEB_ALLOW_RAW=1` or put `--allow-raw` in `args`
 
-Write tools and raw `command` stay off until you turn them on.
+Three more go in `args`:
 
-`analysis_start` can sit in `aaa` for minutes. If your client has a tool timeout field, raise it. Antigravity uses `timeout` in milliseconds. Default is 600000. A short timeout looks like a hang.
+- `--files /path/to/samples` limits which files the tools read and write. repeat it for more folders, or list them in `RZWEB_FILES`. links that lead outside are refused. without it the tools reach every file that you can read
+- `--keep-revisions 20` sets how many automatic revisions a project keeps. The default is 10. The last analysis before the first change stays as well, also under a storage budget
+- `--storage-budget 4096` limits all projects together to that many MiB. The oldest automatic revisions go first. Originals, checkpoints and pinned revisions stay, so the total can still be higher. `storage_report` shows it
+
+Write tools and raw `command` stay off until you turn them on. `context_export_bundle` works without them for a new file. Replacing a file needs `--allow-write`.
+
+Servers can share one context folder. A save waits up to 30 seconds for the others, then fails with "The project library is locked by process 4711 on some-host". A lock from a stopped server on the same machine clears by itself. If the message names another machine and no server runs there, delete the folder it names and retry.
+
+`analysis_start` can sit in `aaa` for minutes. If your client has a tool timeout field, raise it. Antigravity uses `timeout` in milliseconds. Default is 600000. A client that gives up also stops the analysis. The stages that had finished stay saved.
 
 If you turn on a VS Code MCP sandbox, allow reads of the WASM dir and the context dir. Do not enable sandbox in the example.
 
@@ -89,31 +94,122 @@ VS Code Copilot uses `servers` in `.vscode/mcp.json` or the user MCP config. Sam
 
 Zed uses `context_servers` in its settings file. Same three fields.
 
-Anyone else gets the block and the two rules. Absolute `node`. Absolute `RZWEB_WASM_DIR`.
+Anyone else gets the block and the two rules. Absolute `node`. Absolute `index.js`.
 
 ## HTTP
 
 Some clients will not spawn a process. They want a URL.
 
 ```bash
-export RZWEB_WASM_DIR="$HOME/rzwasi-dist"
 node dist/index.js --http 8788
 ```
 
-That listens on `http://127.0.0.1:8788/mcp`. Point `url` or `serverUrl` at it. One process, one session. Fine for a single client on this machine.
+That listens on `http://127.0.0.1:8788/mcp`. Point `url` or `serverUrl` at it. One process, one session. Fine for a single client on this machine. Use `127.0.0.1` or `localhost` in the URL. Any other host name gets a 403, and so does a web page from another site.
 
 ## First calls
 
-Create a context with `context_create` and a local binary path. Then `analysis_start` with that `context_id`. Then `function_briefing`. Nothing should leave the machine.
+Create a context with `context_create` and a local binary path. Then `analysis_start` with that `context_id`. Then `function_briefing`.
+
+For an archive or a universal binary, `context_create` answers with its `members`. Repeat the call with one of them as `member`. If the library has projects of the same file, their ids come back in `existing`. `load_base` loads a recognised file somewhere else, like `rizin -B`. `detected` tells the format, processor, base and entry points that Rizin sees in the file, and with a `target` or `load_base` `opened_as` tells the same for the chosen way.
+
+For raw input, pass an optional `target` to `context_create`. For example, `{"arch":"arm","bits":32,"bigEndian":false,"base":16384}` maps a little-endian ARM image at 0x4000. Any architecture that Rizin lists works, and `cpu` picks one of its variants. Omitting the target keeps automatic detection. For separate mappings, add `"regions":[{"offset":0,"address":16384,"size":64},{"offset":96,"address":32768,"size":128}]` inside the target. This example requires at least 224 file bytes. The first region starts at offset zero and its address must equal the base. Supply up to 32 regions ordered by file offset without overlapping address or file ranges.
+
+Forks and exported projects keep the target and the base.
+
+Run `npm test` with `RZWEB_WASM_DIR` and `RZWEB_TEST_ELF` set as in the [workspace checks](../README.md#native-and-workspace-checks) to include the SDK tests.
+
+## What leaves the machine
+
+the server opens no connection. everything a tool returns goes to your client, and a client with a hosted model sends it on to that provider: names, strings, listings, comments. the file is never returned whole, only what a listing, `read_bytes` or `command` shows of it. exports are written to your disk. use a local model for files that must stay here.
+
+## Failures
+
+a failed call has `isError` set and answers with a `code`, a `message` and sometimes a `detail`. [schema.json](schema.json) lists the codes. an argument that a tool does not know is refused before it runs, as `MCP error -32602` in plain text.
+
+`runtime_info` with `diagnostics: true` returns versions, limits and the last twenty failures as tool and code, without names, paths or addresses.
 
 ## Tools
 
-Lifecycle: `context_create`, `context_import`, `context_list`, `context_get`, `context_checkpoint`, `context_restore_revision`, `context_fork`, `context_close`, `context_export_bundle`.
+the hints of each tool tell a client whether it changes something. a tool that needs an option you did not set is listed as disabled.
 
-Analysis: `analysis_start`, `analysis_status`, `analysis_cancel`. Cancel is a notice here. This process runs stages back to back in one tool call.
+Lifecycle: `context_create`, `context_import`, `context_list`, `context_get`, `context_update`, `context_checkpoint`, `context_pin_revision`, `context_restore_revision`, `context_fork`, `context_close`, `context_export_bundle`, `export_table`, `export_report`, `context_delete`, `storage_report`.
 
-Read: `list_functions`, `list_strings`, `function_briefing`, `decompile`, `disasm`, `xrefs`, `binary_info`.
+Analysis: `analysis_start`, `analysis_status`, `analysis_cancel`.
+
+`analysis_start` saves the project and returns the number of `functions` and `references` and the `coverage`, the percentage of the code in functions, with the counts `before` the run. `steps` lists the time and counts of each stage, `missing` what the stages up to the requested depth would still add. `again` starts from the first stage on a project that has this depth already. `passes` runs parts of the stages, such as `aar`, after the ones they need, and `range` limits `aac`, `aap` and `aar` to a part of the code. Functions that were removed stay away and appear in `removed_again` when a stage finds them. A typed analysis command brings them back.
+
+A client that asks for progress gets a message for each stage. If a stage fails, the error names it and the stages before it stay saved. A file does not open when Rizin cannot load the type databases that the runtime manifest lists, because the analysis would miss types.
+
+The engine runs beside the connection, so `analysis_cancel` and a cancelled request also stop Rizin inside a stage, at its next check for Ctrl-C. The unfinished stage is undone. Every other tool, `analysis_status` too, waits its turn. When the process that ran an analysis is gone, the job reads `interrupted` and the last saved revision still opens.
+
+Read: `list_functions`, `list_strings`, `list_records`, `list_flags`, `function_briefing`, `function_graph`, `call_graph`, `describe_location`, `decompile`, `disasm`, `read_bytes`, `xrefs`, `inspect_type`, `decode_overrides`, `debug_companion_records`, `compare_contexts`, `binary_info`, `list_settings`.
+
+Search: `search_records`, `search_file`.
+
+Help: `command_help` finds Rizin commands by name or by what they do, with their arguments and examples. It runs nothing and needs no option.
+
+Edit with `--allow-write`: `set_comment`, `rename_function`, `edit_flag`, `edit_type`, `edit_typed_address`, `edit_function_analysis`, `edit_decode_overrides`, `set_highlight`, `edit_setting`. `context_update`, `context_pin_revision` and `context_delete` need it too.
+
+`list_settings` returns the settings of Rizin for a context, those that changed since the file was opened first. `edit_setting` checks a value before Rizin gets it and saves it with the context. Settings that the server needs itself or that hold commands can only be read there.
+
+An edit of a function or of a branch target returns `delta`, the blocks, bytes, functions and references before and after it.
+
+Byte edits need `--allow-raw` and an engine with the session api as well. `command` with `wx 90 @ 0x401000` then saves a revision with the changed bytes. Forks, exports, searches and comparisons use them, and the original stays with the project.
+
+Pass addresses as hexadecimal strings with up to 16 digits. The `0x` prefix is optional. Function and string lists and function summaries include an `address` field ready to pass back to a tool. Their `addr` field is a JSON number through 9007199254740991 and a decimal string above it. Use `address` for follow-up calls. Read tools take any address inside a function and answer for the function that owns it, also when its code is split. Function edits need the start address.
+
+An empty native list produces an empty page. So does a list that a raw file cannot have, such as its symbols. A missing list produces an `unavailable` error. In `list_records`, a record that lies nowhere has null as its `address` and `file_offset`, for example the name of a source file among the symbols. Imports (`iij`) carry the addresses of their slots in `relocations`. Classes (`icj`, and `aclj` after a full analysis) list their bases, virtual tables, methods and fields in `members`. `source` says whether a table was read from the file or comes from debug information, the type database, the analysis or your edits. A briefing without a function record returns `not-found`. A reply over 8 MiB returns `too-large`, so ask for a smaller page. So does a Rizin report over 128 MiB. Read that file with `describe_location` and `search_file`. `command` cuts its output to fit and sets `truncated`.
+
+`list_strings` takes `min_length` and `encoding` for text that Rizin does not list by itself, such as three letters or EBCDIC. They apply to that call only. A string outside every mapped section has null as its `address`.
+
+`binary_info` adds the versions that a file needs and defines, the version strings of a Windows program and the notes of an ELF file, such as its build ID. Rizin works out `lang` itself. The rest is in the file.
+
+`function_briefing` returns the register and stack variables, the references, the strings that the function refers to and a listing.
+
+`disasm` prints the function at an address. With `count` it returns that many instructions as rows from any mapped address, before any analysis too. Each row has its targets, references, flags, comment and function. Strings, typed globals and ranges marked as data are one row each, with `data` set. A long one shows its first 256 bytes. `previous` and `next` are the addresses of the pages around it, or null at the ends. `read_bytes` reads by file offset or by mapped address and tells how one leads to the other. `describe_location` with the kind `place` names the section of an address, its function or else the closest flag, and the distance from there.
+
+`function_graph` returns blocks and the jumps between them. Switch edges name their cases. a block marked `external` is a jump target outside the function. `call_graph` starts at one function and grows by the functions in `expand`, or covers the whole program without an address. `direction` leaves only the callers or the callees. `max_nodes` keeps what is nearest to the address, and `totals` counts everything. The `address` and `name` of an `xrefs` entry tell its other end, and `opcode` is the instruction that refers to it. Beyond 2,000 instructions an entry has `unread` instead.
+
+`search_records` matches names and text, or an exact address. The `query` of `list_records` also takes the start of an address, such as `0x4010`. References match by the names of both ends and read like `main -> sym.work`. Instructions are those of the function at `function_address`, or of all functions without it. A page has up to 2,000 hits, or fewer with `limit`. `state` is `complete`, `partial` or `not-analyzed`, and `message` tells what is missing. A search over all functions pauses after 20 seconds. Pass its `next` as `continue_from` for the rest. In files above 10 MiB, `whole_file` also finds strings outside the data sections.
+
+`search_file` finds masked hex, text and numbers in the project's current bytes, and refuses a number that does not fit its width. `source` says whether they were edited. With `space` set to `mapped` it searches memory as Rizin maps it, by address. There, `kind: "regex"` takes a Perl-compatible expression. A match lies within one mapped range, and an answer holds up to 10,000 of them. All other searches and filters take plain text.
+
+`compare_contexts` lists what differs from a saved revision, also of another project. Read its `warnings` first: they tell when the sides have another processor, base address, analysis depth or engine build, and what was not compared. `reports` counts the differences of each table, and `table` picks the rows of one. A function whose name others share has the addresses it could belong to in `shared`. With two addresses it compares the blocks and instructions of two functions. With `bytes: true` it lists the ranges in which the files of two projects or revisions differ. Each has up to 256 bytes from both sides, and `addresses` tells where it is mapped now. `read_bytes` returns the rest of a longer one.
+
+`inspect_type` takes the name of a type, or the type of a variable such as `struct point *`. It returns the size and offset of each struct or union member in `layout`, where a compiler puts them. `offsets` says if they come from debug information or from the usual alignment of the target, which ignores `packed` attributes. Bit fields have `bit` and `bits`. With an `address`, `values` holds the decoded members. A typedef names its `target`. Unnamed types of an imported header are called `anonymous struct 0` and so on. `edit_type` does not rename, replace or remove a type in use. It returns `type-in-use` with the types, prototypes, variables and globals that use it. `replace` takes the new declaration in C and gives it to all of them. Repeat the call with `confirm: true` to change them too.
+
+To import headers that include each other, give `edit_type` all of them as `files`. It applies `#include`, include guards, `#pragma once` and plain `#define` lines, and refuses other conditions and macros with their file and line. `left_out` lists the system headers it did without. Rizin ignores `packed` and other alignment attributes, so an import with one is refused too.
+
+`edit_typed_address` keeps a type at an address, or changes or removes the one that starts there. `disasm` with `count` then shows the values in one row, and `list_records` lists the type under `avglj`. The name is `data_` and the address unless you give another one. Rizin has to know the size of the type, and no other typed address may cover the place.
+
+`edit_function_analysis` takes the convention names that `list_records` returns for `tccj`. It refuses to recover variables that come from debug information, because Rizin would discard them. The type of a variable or parameter can be an array such as `char [16]` or a pointer to a function such as `int (*)(char *)`. A prototype without a `name` keeps the one of the function, also a C++ name. `reanalyze` reads the code of a function again and keeps its name, types and comments. `no-return` takes the code after a call to the function out of its callers. `target` in `edit_decode_overrides` tells where an indirect jump or call goes. `number-base`, `enum` and `member` change how the instruction shows a number, and the answer has the new text. `list_records` returns all hints for `ahlj`, and the marks for data, text and records for `Cdlj`, `Cslj` and `Cflj`.
+
+`edit_decode_overrides` also marks bytes as data, a table of numbers, text or a record with a format such as `x4d2 id count`. It replaces data marks inside of the range, and a data mark around it ends before it, because the analysis marks everything up to the next address in use. The error names any other mark in the way, and `clear-data` removes it. `decode_overrides` returns the marks at an address with their text and size.
+
+`set_highlight` colors an instruction in the listing and the graph. `list_records` lists the highlights under `ecHj`. Pass null as the `color` to remove one.
+
+`debug_companion_records` accepts a debug file with the same GNU build ID, or one that matches the checksum of the GNU debug link.
 
 Prompts: `triage_binary`, `analyze_function`, `find_vulnerabilities`. They take `context_id`.
 
-Stock WASM has no Ghidra. `decompile` tags the engine (`pdg` / `pdd` / `pdc` / `pseudo`).
+`decompile` accepts `selected` with `auto`, `pdg`, `pdd`, `pdc` or `pseudo`. Stock uses pseudo-disassembly. The optional jsdec build supports `pdd`. An explicitly selected missing plugin returns `unavailable`, an address outside of every function `not-found`. The response includes a matching address or null for every line. `notice` says why another engine answered, or that Rizin has no pseudo syntax for the architecture and the listing is plain disassembly.
+
+`context_list` is a page like the other lists, pinned projects first. `context_update` sets the name, notes and tags of a project. `context_get` returns the notes. `context_delete` asks for the exact name of the project. `context_fork` accepts an optional `revision_id`. `context_pin_revision` protects an automatic save. In `context_get`, the `change` of a revision says what was edited. `log` keeps the last 1,000 edits by name, also those whose revision is gone, in pages of 50 from `log_offset`.
+
+`export_table` writes the rows of `list_records` to a file. The ending of `path` picks JSON, CSV or Markdown. The file says where the rows come from: SHA-256 and size of the binary, revision, analysis depth, changed settings, target and engine build, with the filter and the order. A CSV has that beside it in `<path>.manifest.json`. The same project gives the same bytes again.
+
+`export_report` collects what people added to a project: its notes, comments, bookmarks and the functions they named, with the instruction, function, section and file offset of each address. Comments that Rizin wrote itself are left out. `baseline_id` adds what differs from another project or a saved revision, as in `compare_contexts`. Without a `path` the answer is the report as JSON.
+
+`context_export_bundle` writes a `.rzwebprj` by default. `format: without-file` leaves the binary out, to share names, notes and analysis but not the program. `context_import` takes it when the library has the same file, and otherwise tells its name, size and SHA-256. `format: legacy` leaves out what older RzWeb releases cannot read. `format: raw` writes the `.rzdb` for Rizin. `format: binary` writes the file with its changed bytes. `context_import` takes a `.rzwebprj` as a new project. With `context_id` it loads a `.rzdb` that Rizin saved from the same file.
+
+`command` runs any Rizin command with `--allow-raw`. without `--allow-write` it only reads: what a command changes is dropped and the answer says so. next to the `output`, a failure has its `code`, the `status` that Rizin gave the command and its `log`. `seek` is the address where the next command starts, or null after a dropped change, because the saved project opens again. so does work on another project in between.
+
+A successful edit reports the previous and current values, the revision and whether anything changed. Empty `text` removes a comment. `edit_flag` with the kind `change` sets the `address`, `size`, `realname`, `comment` or `space` of one flag and leaves the rest. Function names accept up to 255 ASCII letters, digits, dots or underscores. A failed save restores the previous live project.
+
+## Runtime and saved analysis
+
+`runtime_info` reports the actual build, session ABI and permissions. Set `RZWEB_INVENTORY` to the `inventory.json` from a matching native comparison run to enable `runtime_inventory`. Filter by `status`, `family` or `query`, page with `offset` and `limit` and request individual results via `include_checks`.
+
+When `RZWEB_WASM_DIR` contains a manifest, the server verifies both runtime files before loading them. Set `RZWEB_MANIFEST_SHA256` to the expected lowercase SHA-256 of the exact manifest file to require a particular release. A bare file pair can still load without a pin.
+
+The browser and local server run `aa`, `aaa` and `aaaa` in order up to the requested depth. A restored revision can skip completed stages when its runtime pair, raw target, mapped regions and startup options match. Older revisions without that evidence rerun the requested stages.

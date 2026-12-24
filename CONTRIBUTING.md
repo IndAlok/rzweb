@@ -36,7 +36,7 @@ CI wants zero warnings.
 ```bash
 npm run lint
 npm run typecheck
-npm run build
+RZWEB_UNPINNED_ENGINE=1 npm run build
 ```
 
 Click through UI changes in the running app. Keep the diff to the thing you came to change. No dead code, no leaked listeners, no `any`. Match the surrounding style.

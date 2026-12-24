@@ -2,6 +2,56 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://rzweb.local/context/schema.json",
   "title": "RzWeb Context contract",
+  "$defs": {
+    "address": { "type": "string", "pattern": "^0x[0-9a-f]{1,16}$" },
+    "hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "identity": {
+      "type": "object",
+      "required": ["format", "originalHash", "workingHash", "databaseHash", "workingBytes", "databaseBytes"],
+      "properties": {
+        "format": { "const": 2 },
+        "originalHash": { "$ref": "#/$defs/hash" },
+        "workingHash": { "$ref": "#/$defs/hash" },
+        "databaseHash": { "$ref": "#/$defs/hash" },
+        "workingBytes": { "type": "integer" },
+        "databaseBytes": { "type": "integer" },
+        "runtimeKey": { "type": "string" },
+        "derivedFrom": { "type": "object" }
+      }
+    },
+    "origin": {
+      "type": "object",
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "enum": ["fork", "member", "import"] },
+        "name": { "type": "string" },
+        "hash": { "type": "string" }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": ["arch", "bits", "bigEndian", "base"],
+      "properties": {
+        "arch": { "type": "string" },
+        "cpu": { "type": "string" },
+        "bits": { "type": "integer" },
+        "bigEndian": { "type": "boolean" },
+        "base": { "type": ["integer", "string"] },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["offset", "address", "size"],
+            "properties": {
+              "offset": { "type": "integer" },
+              "address": { "type": ["integer", "string"] },
+              "size": { "type": "integer" }
+            }
+          }
+        }
+      }
+    }
+  },
   "type": "object",
   "properties": {
     "context": {
@@ -13,8 +63,29 @@
         "artifactHash": { "type": "string" },
         "fileSize": { "type": "integer" },
         "currentRevisionId": { "type": ["string", "null"] },
-        "job": { "enum": ["idle", "analyzing", "failed"] },
+        "editedFrom": { "type": "string" },
+        "origin": { "$ref": "#/$defs/origin" },
+        "target": { "$ref": "#/$defs/target" },
+        "loadBase": { "$ref": "#/$defs/address" },
+        "notes": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "pinned": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "job": { "enum": ["idle", "analyzing", "failed", "interrupted"] },
+        "analysisJobId": { "type": "string" },
+        "analysisKey": { "type": "string" },
+        "jobOwner": {
+          "type": "object",
+          "required": ["pid", "host"],
+          "properties": {
+            "pid": { "type": "integer" },
+            "host": { "type": "string" },
+            "started": { "type": "string" }
+          }
+        },
+        "jobStage": { "type": "string" },
         "analysisDepth": { "type": "integer" },
+        "achievedDepth": { "type": "integer" },
         "createdAt": { "type": "integer" },
         "updatedAt": { "type": "integer" }
       }
@@ -26,8 +97,21 @@
         "id": { "type": "string" },
         "contextId": { "type": "string" },
         "parentId": { "type": ["string", "null"] },
-        "reason": { "enum": ["open", "analysis", "edits", "manual", "park"] },
+        "reason": { "enum": ["open", "analysis", "edits", "manual", "restore", "park"] },
+        "change": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "analysisKey": { "type": "string" },
+        "achievedDepth": { "type": "integer" },
+        "identity": { "$ref": "#/$defs/identity" },
         "createdAt": { "type": "integer" }
+      }
+    },
+    "log": {
+      "type": "object",
+      "required": ["at", "text"],
+      "properties": {
+        "at": { "type": "integer" },
+        "text": { "type": "string" }
       }
     },
     "job": {
@@ -39,16 +123,25 @@
         "phase": { "type": "string" },
         "progress": { "type": "number" },
         "message": { "type": "string" },
-        "status": { "enum": ["idle", "analyzing", "failed"] }
+        "status": { "enum": ["idle", "analyzing", "failed", "interrupted"] }
       }
     },
     "error": {
       "type": "object",
       "required": ["code", "message"],
       "properties": {
-        "code": { "type": "string" },
+        "code": {
+          "enum": [
+            "busy", "cancelled", "checkpoint-failed", "command-failed", "conflict", "damaged-project", "edit-failed",
+            "export-failed", "failed", "file-exists", "file-unavailable", "import-failed", "invalid-annotation",
+            "invalid-argument", "invalid-base", "invalid-bundle", "invalid-comparison", "invalid-debug-file",
+            "invalid-name", "invalid-path", "invalid-pattern", "invalid-project", "library-locked", "name-mismatch",
+            "no-runtime", "not-found", "not-permitted", "open-failed", "park-failed", "restore-failed",
+            "runtime-mismatch", "storage-full", "too-large", "type-in-use", "unavailable", "unsupported"
+          ]
+        },
         "message": { "type": "string" },
-        "detail": { "type": "string" }
+        "detail": { "type": ["string", "object"] }
       }
     }
   }

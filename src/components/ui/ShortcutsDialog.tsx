@@ -1,19 +1,18 @@
-import { Dialog, DialogContent, DialogHeader, DialogTitle, ScrollArea, Button } from '@/components/ui';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, Button } from '@/components/ui';
 import { useUIStore } from '@/stores';
 import { Keyboard } from 'lucide-react';
-import { GLOBAL_SHORTCUTS, VIEW_SHORTCUTS, ALT_KEY, type KeyShortcut } from '@/lib/shortcuts';
+import { GLOBAL_SHORTCUTS, PANEL_SHORTCUTS, ALT_KEY } from '@/lib/shortcuts';
+import { VIEWS } from '@/lib/views';
 
 export function ShortcutsDialog() {
   const { shortcutsDialogOpen, setShortcutsDialogOpen } = useUIStore();
 
-  const viewShortcuts: KeyShortcut[] = VIEW_SHORTCUTS.map((entry, index) => ({
-    keys: [ALT_KEY, String(index + 1)],
-    description: `Go to ${entry.label}`,
-  }));
+  const viewShortcuts = VIEWS.flatMap(({ title, digit }) => digit ? [{ keys: [ALT_KEY, String(digit)], description: `Go to ${title}` }] : []);
 
-  const groups: { title: string; items: KeyShortcut[] }[] = [
-    { title: 'General', items: [...GLOBAL_SHORTCUTS] },
+  const groups = [
+    { title: 'General', items: GLOBAL_SHORTCUTS },
     { title: 'Views', items: viewShortcuts },
+    ...PANEL_SHORTCUTS.map(({ view, items }) => ({ title: VIEWS.find(({ id }) => id === view)!.title, items })),
   ];
 
   return (
@@ -26,7 +25,7 @@ export function ShortcutsDialog() {
           </DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[440px] mt-4">
+        <div tabIndex={0} role="region" aria-label="All shortcuts" className="mt-4 max-h-[min(440px,45dvh)] overflow-y-auto scrollbar-thin">
           <div className="space-y-5">
             {groups.map((group) => (
               <div key={group.title}>
@@ -48,7 +47,7 @@ export function ShortcutsDialog() {
               </div>
             ))}
           </div>
-        </ScrollArea>
+        </div>
 
         <div className="mt-6 flex justify-end">
           <Button onClick={() => setShortcutsDialogOpen(false)}>Close</Button>

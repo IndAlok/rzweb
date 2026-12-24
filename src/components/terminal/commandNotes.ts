@@ -1,0 +1,29 @@
+import type { TimedCommand } from '../../../mcp/src/command';
+import { plainText } from '@/lib/utils/format';
+
+export const color = (code: string, text: string) => `\x1b[${code}m${text}\x1b[0m`;
+const RED = '31';
+const YELLOW = '33';
+const CYAN = '36';
+
+// the loader repeats these for every file that has the property.
+const repeated = (line: string) =>
+  !line.startsWith('ERROR:') && /Neither hash nor gnu_hash exist|Cannot open directory/.test(line);
+
+// what the engine said about a finished command, besides its output.
+export function commandNotes(report: TimedCommand): string[] {
+  const notes: string[] = [];
+  let shade = YELLOW;
+  const log = report.stderr.replace(/\r/g, '').split('\n').filter(line => line.trim() && !repeated(line));
+  if (report.error && !log.some(line => line.trimEnd().endsWith(report.error!.trimEnd()))) {
+    notes.push(...report.error.split('\n').map(line => color(report.interrupted ? YELLOW : RED, plainText(line))));
+  }
+  if (report.truncated) notes.push(color(YELLOW, 'Showing part of ' + report.outputBytes + ' bytes.'));
+  if (report.invalidUtf8) notes.push(color(YELLOW, 'Output contains invalid UTF-8.'));
+  for (const line of log) {
+    if (line.startsWith('ERROR:')) shade = RED;
+    else if (line.startsWith('WARNING:')) shade = YELLOW;
+    notes.push(color(/^(Usage:|\|)/.test(line) ? CYAN : shade, line));
+  }
+  return notes;
+}

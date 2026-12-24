@@ -1,0 +1,342 @@
+import { afterEach, expect, it, vi, onTestFinished } from 'vitest';
+import { RizinInstance } from '../RizinInstance';
+import { createRizinWorker } from '../RizinLoader';
+
+const workers = vi.hoisted(() => [] as Worker[]);
+vi.mock('../rizin.worker.ts?worker', () => ({
+  default: class extends EventTarget {
+    postMessage = vi.fn();
+    terminate = vi.fn();
+    constructor() {
+      super();
+      workers.push(this as unknown as Worker);
+    }
+  },
+}));
+
+afterEach(() => {
+  workers.length = 0;
+  vi.useRealTimers();
+});
+
+function reply(worker: Worker, data: object) {
+  worker.dispatchEvent(new MessageEvent('message', { data }));
+}
+
+async function ready() {
+  const loading = createRizinWorker();
+  const worker = workers[workers.length - 1];
+  reply(worker, { event: 'ready' });
+  const instance = new RizinInstance(await loading);
+  return { worker, instance };
+}
+
+it('stops startup immediately on navigation and releases the timer', async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const loading = createRizinWorker({ signal: controller.signal });
+  controller.abort();
+  await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
+  reply(workers[0], { event: 'ready' });
+  expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+  await expect(createRizinWorker({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(workers).toHaveLength(1);
+});
+
+it('cleans up undecodable startup messages and initialization timeouts', async () => {
+  vi.useFakeTimers();
+  const first = createRizinWorker();
+  workers[0].dispatchEvent(new Event('messageerror'));
+  await expect(first).rejects.toThrow('Invalid Rizin initialization');
+  const second = createRizinWorker();
+  vi.advanceTimersByTime(90000);
+  await expect(second).rejects.toThrow('initialization timed out');
+  for (const worker of workers) expect(worker.terminate).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('waits for a slow engine that keeps reporting', async () => {
+  vi.useFakeTimers();
+  const progress = { event: 'progress', phase: 'downloading', progress: 20, message: 'Downloading Rizin' };
+  const slow = createRizinWorker();
+  for (let minute = 0; minute < 4; minute++) {
+    vi.advanceTimersByTime(60000);
+    reply(workers[0], progress);
+  }
+  vi.advanceTimersByTime(60000);
+  reply(workers[0], { event: 'ready' });
+  expect(await slow).toBe(workers[0]);
+  const stalled = createRizinWorker();
+  reply(workers[1], progress);
+  vi.advanceTimersByTime(90000);
+  await expect(stalled).rejects.toThrow('initialization timed out');
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('starts a later engine from what the first one loaded', async () => {
+  vi.resetModules();
+  const { createRizinWorker: create } = await import('../RizinLoader');
+  const failed = create();
+  reply(workers[0], { event: 'progress', phase: 'error', message: 'HTTP 503' });
+  await expect(failed).rejects.toThrow('HTTP 503');
+  const first = create();
+  const runtime = { script: new Blob(['']), module: {}, manifest: {} };
+  reply(workers[1], { event: 'runtime', runtime });
+  reply(workers[1], { event: 'ready' });
+  await first;
+  const second = create();
+  reply(workers[2], { event: 'ready' });
+  await second;
+  const sent = workers.map(worker => vi.mocked(worker.postMessage).mock.calls[0][0]);
+  expect(sent.map(({ runtime }) => runtime)).toEqual([undefined, undefined, runtime]);
+});
+
+it('rejects all outstanding requests when a worker fails', async () => {
+  const { worker, instance } = await ready();
+  const requests = [instance.readFileSlice(0, 4), instance.executeCommand('s')];
+  reply(worker, { event: 'progress', phase: 'error', message: 'load failed' });
+  for (const request of requests) await expect(request).rejects.toThrow('load failed');
+  await instance.close();
+  expect(worker.terminate).toHaveBeenCalledTimes(1);
+});
+
+it('settles pending work even when shutdown is blocked', async () => {
+  vi.useFakeTimers();
+  const { worker, instance } = await ready();
+  const pending = instance.readFileSlice(0, 4);
+  const close = instance.close();
+  expect(instance.close()).toBe(close);
+  await expect(instance.executeCommand('s')).rejects.toThrow('disposed');
+  vi.advanceTimersByTime(15000);
+  await expect(close).rejects.toThrow('shutdown timed out');
+  await expect(pending).rejects.toThrow('shutdown timed out');
+  expect(worker.terminate).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('isolates responses and releases listeners through 50 tab lifetimes', async () => {
+  vi.useFakeTimers();
+  const parked = await ready();
+  for (let i = 0; i < 50; i++) {
+    const { instance, worker } = await ready();
+    const read = instance.executeCommand('s');
+    const inactive = parked.instance.executeCommand('s');
+    reply(parked.worker, { id: i + 1, ok: true, state: {}, result: { output: 'parked' } });
+    reply(worker, { id: 1, ok: true, state: {}, result: { output: 'current' } });
+    expect(await read).toBe('current');
+    expect(await inactive).toBe('parked');
+    const close = instance.close();
+    reply(worker, { id: 2, ok: true, state: {}, result: {} });
+    await close;
+    worker.dispatchEvent(new Event('error'));
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  }
+  const closing = parked.instance.close();
+  reply(parked.worker, { id: 51, ok: true, state: {}, result: {} });
+  await closing;
+  expect(parked.worker.terminate).toHaveBeenCalledTimes(1);
+});
+
+it('stops only the request that runs', async () => {
+  vi.stubGlobal('crossOriginIsolated', true);
+  const { worker, instance } = await ready();
+  vi.unstubAllGlobals();
+  const sent = vi.mocked(worker.postMessage).mock.calls.map(([message]) => message);
+  const flag = sent.find(message => message.control === 'stopFlag').flag as Int32Array;
+  expect(instance.stop()).toBe(false);
+  const [first, second] = [instance.readFileSlice(0, 4), instance.executeCommand('aaa')];
+  expect(instance.stop()).toBe(true);
+  const [one, two] = vi.mocked(worker.postMessage).mock.calls.flatMap(([message]) => message.method ? [message.id] : []);
+  expect(Atomics.load(flag, one)).toBe(one);
+  reply(worker, { id: one, ok: false, error: 'stopped' });
+  await expect(first).rejects.toThrow('stopped');
+  instance.stop();
+  expect(Atomics.load(flag, two)).toBe(two);
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ control: 'stop', id: two });
+  instance.abandon();
+  await expect(second).rejects.toThrow('discarded');
+});
+
+it('stops the engine for a cancelled search only while that search runs', async () => {
+  vi.stubGlobal('crossOriginIsolated', true);
+  const { worker, instance } = await ready();
+  vi.unstubAllGlobals();
+  const flag = vi.mocked(worker.postMessage).mock.calls.map(([message]) => message).find(message => message.control === 'stopFlag').flag as Int32Array;
+  const first = instance.readFileSlice(0, 4);
+  const controller = new AbortController();
+  const search = instance.searchRecords({ domain: 'strings', query: 'a' }, controller.signal);
+  const [one, two] = vi.mocked(worker.postMessage).mock.calls.flatMap(([message]) => message.method ? [message.id] : []);
+  controller.abort();
+  expect(Atomics.load(flag, one)).toBe(0);
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ control: 'cancelSearch', id: two });
+  reply(worker, { id: one, ok: true, state: {}, result: { bytes: new Uint8Array(4) } });
+  await first;
+  instance.abandon();
+  await expect(search).rejects.toThrow('discarded');
+});
+
+// the shared memory in which the worker marks what it has begun.
+async function isolated() {
+  vi.stubGlobal('crossOriginIsolated', true);
+  const { worker, instance } = await ready();
+  vi.unstubAllGlobals();
+  const messages = () => vi.mocked(worker.postMessage).mock.calls.map(([message]) => message);
+  const flag = messages().find(message => message.control === 'stopFlag').flag as Int32Array;
+  return { worker, instance, messages, flag, begin: (id: number) => Atomics.store(flag, id, -id) };
+}
+
+it('takes back a command that waits and leaves the running one alone', async () => {
+  const { worker, instance, flag, begin } = await isolated();
+  const analysis = instance.startAnalysis();
+  begin(1);
+  const [first, second] = [instance.executeCommandDetailed('wx 90'), instance.executeCommandDetailed('wx cc')];
+  expect(instance.stop(first.id)).toBe(true);
+  await expect(first).rejects.toMatchObject({ name: 'AbortError', message: 'Stopped before it started.' });
+  expect(instance.stop(second.id)).toBe(true);
+  await expect(second).rejects.toThrow('before it started');
+  expect(instance.waiting).toEqual(['startAnalysis']);
+  // the worker finds both marks when their turn comes.
+  expect([1, first.id, second.id].map(id => Atomics.load(flag, id))).toEqual([-1, first.id, second.id]);
+  expect(instance.stop(first.id)).toBe(false);
+  reply(worker, { id: 1, ok: true, state: {}, result: { job: null } });
+  await analysis;
+  expect(instance.waiting).toEqual([]);
+});
+
+it('does not claim that a command never ran when the engine has begun it', async () => {
+  const { worker, instance, messages, begin } = await isolated();
+  const read = instance.readFileSlice(0, 4);
+  const typed = instance.executeCommandDetailed('aaa');
+  // the answer to the read is still on its way.
+  begin(typed.id);
+  expect(instance.stop(typed.id)).toBe(true);
+  expect(messages().pop()).toEqual({ control: 'stop', id: typed.id });
+  reply(worker, { id: 1, ok: true, state: {}, result: { bytes: new Uint8Array(4) } });
+  await read;
+  reply(worker, { id: typed.id, ok: true, state: {}, result: { output: 'part', interrupted: true } });
+  expect(await typed).toMatchObject({ interrupted: true });
+});
+
+it('leaves only a restart when a stopped command goes on, and says so', async () => {
+  vi.useFakeTimers();
+  const { instance, begin } = await isolated();
+  const typed = instance.executeCommandDetailed('/x 41');
+  begin(typed.id);
+  const changed = vi.fn();
+  instance.onStateChanged(changed);
+  expect(instance.stopStep()).toBe('ask');
+  instance.stop();
+  expect(instance.stopStep(typed.id)).toBe('wait');
+  expect(changed).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(3000);
+  expect(instance.stopStep(typed.id)).toBe('restart');
+  expect(changed).toHaveBeenCalledTimes(2);
+  instance.abandon();
+  await expect(typed).rejects.toThrow('discarded');
+});
+
+it.each([
+  ['a command that ended and reads its lists again', (instance: RizinInstance) => instance.executeCommand('aaa'), 30_000],
+  ['a script, which can go on after it', (instance: RizinInstance) => instance.runScript('while (true) {}', 'js'), 3000],
+])('gives %s its time after the engine took the stop, and says when that is over', async (_, start, patience) => {
+  vi.useFakeTimers();
+  const { instance, begin } = await isolated();
+  const request = start(instance);
+  begin(1);
+  instance.stop();
+  begin(1);
+  let shown = instance.stopStep();
+  instance.onStateChanged(() => { shown = instance.stopStep(); });
+  vi.advanceTimersByTime(patience - 1);
+  expect([shown, instance.stopStep()]).toEqual(['wait', 'wait']);
+  vi.advanceTimersByTime(1);
+  expect(shown).toBe('restart');
+  instance.abandon();
+  await expect(request).rejects.toThrow('discarded');
+});
+
+it('offers the restart in time where the clock of the page is rounded', async () => {
+  vi.useFakeTimers();
+  const { instance, begin } = await isolated();
+  const typed = instance.executeCommandDetailed('/x 41');
+  begin(typed.id);
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 50);
+  instance.stop();
+  clock.mockRestore();
+  let step = instance.stopStep();
+  instance.onStateChanged(() => { step = instance.stopStep(); });
+  vi.advanceTimersByTime(3000);
+  expect(step).toBe('restart');
+  instance.abandon();
+  await expect(typed).rejects.toThrow('discarded');
+});
+
+it('never asks a half finished edit or save to stop', async () => {
+  const { instance } = await isolated();
+  const edits = [instance.editAnnotation({ kind: 'comment', address: '0x1000', value: 'kept' }), instance.checkpoint()];
+  expect(instance.stopStep()).toBe('restart');
+  expect(instance.stop()).toBe(false);
+  instance.abandon();
+  for (const edit of edits) await expect(edit).rejects.toThrow('discarded');
+});
+
+it('shows a cancel request before the worker answers', async () => {
+  const { worker, instance } = await ready();
+  const job = { id: 'one', contextId: 'project', phase: 'aaa', progress: 60, message: 'Running aaa.', status: 'analyzing' };
+  const analysis = instance.startAnalysis();
+  reply(worker, { event: 'job', job });
+  const seen: boolean[] = [];
+  instance.onStateChanged(() => seen.push(instance.cancelling));
+  const cancel = instance.cancelAnalysis();
+  expect(seen).toEqual([true]);
+  reply(worker, { event: 'job', job: { ...job, message: 'Running aaa. So far 3 functions.' } });
+  expect(instance.cancelling).toBe(true);
+  reply(worker, { event: 'job', job: { ...job, status: 'idle', phase: 'cancelled' } });
+  expect(instance.cancelling).toBe(false);
+  reply(worker, { event: 'job', job: { ...job, id: 'two' } });
+  expect(instance.cancelling).toBe(false);
+  instance.abandon();
+  for (const request of [analysis, cancel]) await expect(request).rejects.toThrow('discarded');
+});
+
+it.each([false, true])('cannot stop a command without shared memory, isolated page: %s', async isolated => {
+  vi.stubGlobal('crossOriginIsolated', isolated);
+  vi.stubGlobal('SharedArrayBuffer', undefined);
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const { instance } = await ready();
+  const request = instance.executeCommand('aaa');
+  expect(instance.stop()).toBe(false);
+  expect(instance.stopStep()).toBe('restart');
+  instance.abandon();
+  await expect(request).rejects.toThrow('discarded');
+});
+
+it('says where the page is before the engine has followed, and tells the page only where a command went', async () => {
+  const { worker, instance } = await ready();
+  const [went, shown] = [[] as string[], [] as string[]];
+  instance.onSeek(address => went.push(address));
+  instance.onStateChanged(() => { shown.push(instance.getCurrentAddress()); });
+  const answer = (id: number, currentAddress: string) => reply(worker, { id, ok: true, state: { currentAddress }, result: { output: '' } });
+  const typed = instance.executeCommand('aaa; s main');
+  const clicks = [instance.seek(0x2000), instance.seek('0x3000')];
+  expect(shown).toEqual(['0x2000', '0x3000']);
+  answer(1, '0x1000');
+  answer(2, '0x2000');
+  expect(instance.getCurrentAddress()).toBe('0x3000');
+  answer(3, '0x3000');
+  await Promise.all([typed, ...clicks]);
+  expect(went).toEqual([]);
+  await instance.seek('12288');
+  const next = instance.executeCommand('s 0x4000');
+  answer(4, '0x4000');
+  await next;
+  expect(went).toEqual(['0x4000']);
+  expect(instance.getCurrentAddress()).toBe('0x4000');
+  const lost = instance.seek(0x5000);
+  reply(worker, { id: 5, ok: false, error: 'no engine' });
+  await expect(lost).rejects.toThrow('no engine');
+  expect(instance.getCurrentAddress()).toBe('0x4000');
+  expect(shown.at(-1)).toBe('0x4000');
+});

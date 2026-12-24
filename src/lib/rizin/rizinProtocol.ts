@@ -1,13 +1,51 @@
-import type { AnalysisJob, DecompilerEngine, FunctionBriefing, FunctionSummary, Paginated } from '../context/types';
+import type { RecordSearch, SearchResult } from '../../../mcp/src/workspaceSearch';
+import type { MappedSearch } from '../../../mcp/src/mappedSearch';
+import type { FunctionEvidence, UnreadFunction } from '../../../mcp/src/functionComparison';
+import type { AnalysisSnapshot } from '../../../mcp/src/semanticComparison';
+import type { TypeCategory, TypeEdit, TypeReceipt, inspectType } from '../../../mcp/src/typeWorkspace';
+import type { TypedAddressEdit, TypedAddressReceipt } from '../../../mcp/src/typedAddress';
+import type { FunctionEdit, InstructionEdit, editFunction, editInstruction, describeDecodeOverrides, describeFunction, describeInstruction } from '../../../mcp/src/analysisInspection';
+import type { describeAddress } from '../../../mcp/src/locationPath';
+import type { AnalysisPlan, Runs } from '../../../mcp/src/passes';
+import type { Processor, ProcessorOptions, TargetFacts } from '../../../mcp/src/targetFacts';
+import type { XrefsResult, XrefScope } from './xrefs';
+import type { Address, CallGraphMode } from './analysisModel';
+import type { BasicBlock, GraphElements, GraphNode, GraphEdge } from './graphs';
+import type { CommandHelp } from '../../../mcp/src/commandHelp';
+import type { FlagEdit, FlagPage } from '../../../mcp/src/flags';
+import type { RuntimeManifest } from '../../../mcp/src/runtimeManifest';
+import type { EngineSetting, SettingReceipt } from '../../../mcp/src/settings';
+import type { AnnotationEdit, AnnotationReceipt } from '../../../mcp/src/annotation';
+import type { StringScan } from '../../../mcp/src/stringScan';
+import type { DecompilerChoice, FunctionListing } from '../../../mcp/src/decompiler';
+import type { SearchOptions } from './fileSearch';
+import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
+import type { EditDirection } from '../../../mcp/src/editHistory';
+import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
+import type { ComparedFile, Comparison, ImageDiff } from './changes';
+import type { RzwebContext, AnalysisJob, FunctionBriefing, FunctionSummary, Paginated } from '../context/types';
 
 export interface RizinFile {
+  target?: import('../../../mcp/src/target').RawTarget;
+  loadBase?: string;
   name: string;
-  data: Uint8Array;
+  // of a file without a saved project. a project reads its own from the store.
+  data?: Uint8Array | Blob;
+  // the page knows an open tab by this object.
+  tab?: object;
+}
+
+// without data, the question is about the bytes of the one before.
+export interface TargetQuestion {
+  data?: Uint8Array | Blob;
+  target?: import('../../../mcp/src/target').RawTarget;
+  loadBase?: string;
 }
 
 export interface RizinInstanceConfig {
   ioCache?: boolean;
   analysisDepth?: number;
+  // settings of the output only. a saved analysis counts whatever they are.
   extraArgs?: string[];
   noAnalysis?: boolean;
   maxOutputBytes?: number;
@@ -19,10 +57,27 @@ export interface RizinInstanceConfig {
 export interface FunctionDetailCacheEntry {
   disasm?: unknown;
   graph?: unknown;
+  blocks?: BasicBlock[];
+  report?: string;
+  // the pages of instructions around this one.
+  previous?: string | null;
+  next?: string | null;
+  message?: string;
   updatedAt: number;
 }
 
+export interface ReportState {
+  status: 'ready' | 'loading' | 'partial' | 'stale' | 'unavailable';
+  message?: string;
+  command?: string;
+  // strings only, when they were not read with the usual settings.
+  scan?: StringScan;
+}
+
+export type ReportName = 'functions' | 'strings' | 'imports' | 'exports' | 'sections';
+
 export interface AnalysisData {
+  reports?: Partial<Record<ReportName, ReportState>>;
   functions: unknown[];
   strings: unknown[];
   imports: unknown[];
@@ -47,50 +102,14 @@ export interface RizinAutocompleteResult {
   options: string[];
 }
 
-export interface RizinCommandHelpEntry {
-  name: string;
-  summary?: string;
-  description?: string;
-  args?: string;
-}
+export type RizinCommandHelpEntry = CommandHelp;
 
-export type XrefSource = 'aflj' | 'afx' | 'instruction' | 'empty';
-export type CallGraphMode = 'neighborhood' | 'global';
+export type { CallGraphMode, XrefSource } from './analysisModel';
+export type { XrefEntry, XrefsResult, XrefScope } from './xrefs';
 
-export interface XrefEntry {
-  addr: number;
-  from?: number;
-  to?: number;
-  type: string;
-  name?: string;
-  opcode?: string;
-}
-
-export interface XrefsResult {
-  to: XrefEntry[];
-  from: XrefEntry[];
-  source: XrefSource;
-  error?: string;
-}
-
-export interface CallGraphNode {
-  id: string;
-  label: string;
-  offset?: number;
-}
-
-export interface CallGraphEdge {
-  source: string;
-  target: string;
-  type?: 'jump' | 'fail' | 'call';
-}
-
-export interface CallGraphResult {
-  nodes: CallGraphNode[];
-  edges: CallGraphEdge[];
-  truncated: boolean;
-  source: 'aflj' | 'agc' | 'agC' | 'agf' | 'empty';
-}
+export type CallGraphNode = GraphNode;
+export type CallGraphEdge = GraphEdge;
+export type CallGraphResult = GraphElements;
 
 export type RizinLoadPhase =
   | 'initializing'
@@ -99,43 +118,99 @@ export type RizinLoadPhase =
   | 'ready'
   | 'error';
 
+export interface SaveIssue {
+  kind: 'conflict' | 'missing' | 'quota' | 'storage';
+  message: string;
+}
+
 export interface RizinStateSnapshot {
+  saveIssue?: SaveIssue | null;
+  pendingSave?: boolean;
+  head?: string | null;
   currentAddress: string;
   isOpen: boolean;
   isAnalysisComplete: boolean;
+  // 'partial' covers results from before a byte edit or from another engine build.
+  analysisState: 'new' | 'partial' | 'complete';
+  analyzed: { depth: number; wanted: number; runs: Runs };
   fileHash: string;
   cacheHit: boolean;
   notices: RizinNotice[];
   lastStderr: string;
   fileName: string | null;
+  // where the file was moved to. null at its own base.
+  loadBase: string | null;
+  imageSize: number;
   writeMode: boolean;
+  edits: Record<EditDirection, boolean>;
+  canUndoScript: boolean;
   isDirty: boolean;
+  // the working bytes differ from the original file.
+  changedBytes: boolean;
+  // the saved analysis or annotations differ from the last snapshot.
+  changedAnalysis: boolean;
+  // the changed bytes were not downloaded yet.
+  pendingDownload: boolean;
   job: AnalysisJob | null;
   hasApplyProject: boolean;
+  hasHeaderImport?: boolean;
 }
 
 export type RizinRequest =
   | { id: number; method: 'open'; file: RizinFile; config?: RizinInstanceConfig; restoreProjectData?: Uint8Array }
+  | { id: number; method: 'describeTarget'; question: TargetQuestion }
+  | { id: number; method: 'listProcessors' }
+  | { id: number; method: 'describeProcessor'; arch: string }
+  | { id: number; method: 'flags'; space: string; change?: FlagEdit }
+  | { id: number; method: 'settings' }
+  | { id: number; method: 'editSetting'; name: string; value: string }
+  | { id: number; method: 'editAnnotation'; edit: AnnotationEdit }
   | { id: number; method: 'executeCommand'; command: string }
-  | { id: number; method: 'getFunctionDetails'; address: number }
+  | { id: number; method: 'seek'; address: Address }
+  | { id: number; method: 'reloadReport'; name: ReportName; scan?: StringScan }
+  | { id: number; method: 'searchRecords'; search: RecordSearch }
+  | { id: number; method: 'searchMapped'; search: MappedSearch }
+  | { id: number; method: 'analysisSnapshot'; functions?: Address[] }
+  | { id: number; method: 'exportedProject' }
+  | { id: number; method: 'findings'; bookmarks: { address: Address; name: string }[] }
+  | { id: number; method: 'describeInstruction'; address: Address }
+  | { id: number; method: 'describeFunction'; address: Address }
+  | { id: number; method: 'describeAddress'; address: Address }
+  | { id: number; method: 'describeDecodeOverrides'; address: Address }
+  | { id: number; method: 'editInstruction'; address: Address; edit: InstructionEdit }
+  | { id: number; method: 'editFunction'; address: Address; edit: FunctionEdit }
+  | { id: number; method: 'inspectType'; category: TypeCategory; name: string; address?: Address }
+  | { id: number; method: 'editType'; edit: TypeEdit }
+  | { id: number; method: 'editTypedAddress'; address: Address; edit: TypedAddressEdit }
+  | { id: number; method: 'getFunctionDetails'; address: Address; linear?: boolean; graph?: boolean }
   | { id: number; method: 'getAutocomplete'; input: string; cursorPos: number; maxResults: number }
-  | { id: number; method: 'readMemory'; address: number; size: number }
-  | { id: number; method: 'getXrefs'; address: number }
-  | { id: number; method: 'getCallGraph'; address: number; mode: CallGraphMode }
-  | { id: number; method: 'getDecompilation'; address: number }
-  | { id: number; method: 'exportProject' }
-  | { id: number; method: 'importProject'; data: Uint8Array }
+  | { id: number; method: 'readMemory'; address: Address; size: number }
+  | { id: number; method: 'getXrefs'; address: Address; scope?: XrefScope }
+  | { id: number; method: 'getCallGraph'; address: Address; mode: CallGraphMode; expanded?: Address[] }
+  | { id: number; method: 'getDecompilation'; address: Address; engine?: DecompilerChoice }
+  | { id: number; method: 'exportProject'; format?: import('./projectBundle').ProjectFormat }
+  | { id: number; method: 'importProject'; data: Uint8Array; revisionId?: string }
   | { id: number; method: 'setWriteMode'; enable: boolean }
+  | { id: number; method: 'mappedPage'; address: string }
   | { id: number; method: 'readFileSlice'; offset: number; length: number }
-  | { id: number; method: 'searchFileBytes'; needle: Uint8Array; caseInsensitive: boolean }
+  | { id: number; method: 'searchFileBytes'; needle: Uint8Array; caseInsensitive: boolean; options?: SearchOptions }
+  | { id: number; method: 'compareRevision'; comparison: Comparison }
+  | { id: number; method: 'resizeFile'; size: number; fill: number }
+  | { id: number; method: 'replayEdit'; direction: EditDirection }
+  | { id: number; method: 'resetImage' }
   | { id: number; method: 'patchFile'; offset: number; hex: string }
   | { id: number; method: 'exportBinary' }
-  | { id: number; method: 'runScript'; source: string; language: 'rz' | 'js' }
-  | { id: number; method: 'startAnalysis' }
-  | { id: number; method: 'cancelAnalysis' }
+  | { id: number; method: 'matchDebugFile'; data: Uint8Array }
+  | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
+  | { id: number; method: 'scriptCall'; name: ApiName; args: unknown[] }
+  | { id: number; method: 'undoScript' }
+  | { id: number; method: 'startAnalysis'; plan?: AnalysisPlan }
+  | { id: number; method: 'cancelAnalysis'; jobId: string }
   | { id: number; method: 'listFunctions'; offset?: number; limit?: number; query?: string }
   | { id: number; method: 'listStrings'; offset?: number; limit?: number; contains?: string }
-  | { id: number; method: 'functionBriefing'; address: number }
+  | { id: number; method: 'functionBriefing'; address: Address }
+  | { id: number; method: 'forkLive'; name: string }
+  | { id: number; method: 'flush' }
   | { id: number; method: 'checkpoint' }
   | { id: number; method: 'close' };
 
@@ -146,29 +221,65 @@ export interface RizinResultMap {
     analysis: AnalysisData | null;
     commandCatalog: Record<string, RizinCommandHelpEntry>;
   };
-  executeCommand: { output: string };
+  describeTarget: TargetFacts;
+  listProcessors: { processors: Processor[] };
+  describeProcessor: ProcessorOptions;
+  flags: FlagPage;
+  settings: EngineSetting[];
+  editSetting: SettingReceipt;
+  editAnnotation: AnnotationReceipt;
+  executeCommand: import('../../../mcp/src/command').TimedCommand;
+  seek: Record<string, never>;
+  reloadReport: ReportState;
+  searchRecords: SearchResult;
+  searchMapped: SearchResult;
+  analysisSnapshot: {
+    analysis?: AnalysisSnapshot; functions?: (FunctionEvidence | UnreadFunction)[];
+    runtime?: string; depth: number; head: string | null; imageHash: string;
+  };
+  exportedProject: import('../../../mcp/src/exportManifest').ExportedProject;
+  findings: { rows: import('../../../mcp/src/report').Finding[] };
+  describeInstruction: { info: ReturnType<typeof describeInstruction> };
+  describeFunction: { info: ReturnType<typeof describeFunction> };
+  describeAddress: { info: ReturnType<typeof describeAddress> };
+  editFunction: { result: Awaited<ReturnType<typeof editFunction>> };
+  describeDecodeOverrides: { info: ReturnType<typeof describeDecodeOverrides> };
+  editInstruction: { result: Awaited<ReturnType<typeof editInstruction>> };
+  inspectType: { info: ReturnType<typeof inspectType> };
+  editType: { result: TypeReceipt };
+  editTypedAddress: { result: TypedAddressReceipt };
   getFunctionDetails: { detail: FunctionDetailCacheEntry };
   getAutocomplete: { result: RizinAutocompleteResult | null };
   readMemory: { bytes: Uint8Array };
   getXrefs: { xrefs: XrefsResult };
   getCallGraph: { graph: CallGraphResult };
-  getDecompilation: { code: string; pseudo: boolean; engine: DecompilerEngine };
+  getDecompilation: FunctionListing;
   exportProject: { data: Uint8Array };
   importProject: {
     analysis: AnalysisData | null;
     commandCatalog: Record<string, RizinCommandHelpEntry>;
   };
   setWriteMode: { writeMode: boolean };
+  mappedPage: import('./mappedPage').MappedPage;
   readFileSlice: { bytes: Uint8Array };
-  searchFileBytes: { matches: number[] };
+  searchFileBytes: { matches: number[]; count: number };
+  compareRevision: ImageDiff & { size: number; baseline?: ComparedFile; current?: ComparedFile };
+  resizeFile: { size: number };
+  replayEdit: { offset: number };
+  resetImage: Record<string, never>;
   patchFile: { ok: boolean; error?: string };
-  exportBinary: { data: Uint8Array; name: string };
-  runScript: { output: string; error?: string };
+  exportBinary: { data: Blob; name: string };
+  matchDebugFile: CompanionRecords['identity'];
+  runScript: ScriptResult;
+  scriptCall: { value: unknown };
+  undoScript: Record<string, never>;
   startAnalysis: { job: AnalysisJob | null };
   cancelAnalysis: { job: AnalysisJob | null };
   listFunctions: Paginated<FunctionSummary>;
-  listStrings: Paginated<{ addr: number; string: string; length?: number }>;
+  listStrings: Paginated<{ addr: Address | null; string: string; length?: number }>;
   functionBriefing: { briefing: FunctionBriefing };
+  forkLive: { context: RzwebContext };
+  flush: { ok: boolean };
   checkpoint: { ok: boolean };
   close: Record<string, never>;
 }
@@ -179,14 +290,26 @@ export type RizinResponse =
   | { id: number; ok: true; result: RizinResult; state: RizinStateSnapshot }
   | { id: number; ok: false; error: string; errorInfo?: { code: string; message: string; detail?: string } };
 
+// the engine as one worker verified and compiled it. another worker starts from it without loading anything.
+export interface LoadedRuntime {
+  script: Blob;
+  module: WebAssembly.Module;
+  manifest: RuntimeManifest;
+}
+
 export type RizinWorkerEvent =
   | { event: 'ready' }
+  | { event: 'runtime'; runtime: LoadedRuntime }
   | { event: 'progress'; phase: RizinLoadPhase; progress: number; message: string }
+  | { event: 'persistence'; issue: SaveIssue | null; head: string | null; pending: boolean }
   | { event: 'notice'; notice: RizinNotice }
   | { event: 'analysisChanged'; analysis: AnalysisData | null; state: RizinStateSnapshot }
   | { event: 'job'; job: AnalysisJob };
 
-export type RizinControl = { control: 'init' };
+// each request has a slot in the shared flag. the page writes its id there to stop it, the worker the negative id
+// when it begins. the message reaches scripts that only wait.
+export type RizinControl = { control: 'init'; runtime?: LoadedRuntime } | { control: 'cancelSearch'; id: number }
+  | { control: 'stopFlag'; flag: Int32Array } | { control: 'stop'; id: number };
 
 export type RizinInbound = RizinRequest | RizinControl;
 export type RizinOutbound = RizinResponse | RizinWorkerEvent;

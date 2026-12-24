@@ -1,0 +1,246 @@
+// how fast the page answers, what it copies between page and worker, and what it stores.
+// run it with RZWEB_LATENCY_RUNS=20 and RZWEB_NATIVE, npm run test:offline
+import {
+  log, find, says, frame, painted, workers, page, expect, until, type, tab, ready, address, launch, add, show, home,
+  settled, view, functions, line, go, prepare, problems,
+} from '/suite/page-kit.mjs';
+
+const runs = globalThis.latencyRuns;
+const budgets = { feedback: 100, again: 200 };
+
+// what a structured clone holds. moved buffers count as well: a receiver cannot tell them apart.
+function weigh(value, total) {
+  if (typeof value === 'string') total.values += value.length;
+  else if (typeof value === 'number' || typeof value === 'bigint') total.values += 8;
+  else if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) total.buffers += value.byteLength;
+  else if (value && typeof value === 'object' && !(value instanceof Blob))
+    for (const [key, item] of Object.entries(value)) {
+      if (!Array.isArray(value)) total.values += key.length;
+      weigh(item, total);
+    }
+  return total;
+}
+let traffic = null;
+const post = window.Worker.prototype.postMessage;
+window.Worker.prototype.postMessage = function (message, ...rest) {
+  if (traffic) weigh(message, traffic.sent);
+  return post.call(this, message, ...rest);
+};
+page.alter = data => {
+  if (traffic) weigh(data, traffic.received);
+};
+
+const summary = samples => {
+  const values = [...samples].sort((a, b) => a - b);
+  const middle = (values.length - 1) / 2;
+  return {
+    runs: values.length,
+    median: Math.round((values[Math.floor(middle)] + values[Math.ceil(middle)]) / 2),
+    p95: Math.round(values[Math.ceil(values.length * 0.95) - 1]),
+    max: Math.round(values.at(-1)),
+  };
+};
+
+async function shown(probe, step) {
+  const end = performance.now() + 120000;
+  while (!probe()) {
+    if (performance.now() > end) throw Error('no ' + step);
+    await painted();
+  }
+  await painted();
+}
+
+// the longest time without a frame.
+function watch() {
+  let last = performance.now();
+  let longest = 0;
+  let ended = false;
+  const tick = () => {
+    const now = performance.now();
+    longest = Math.max(longest, now - last);
+    last = now;
+    if (!ended) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return () => {
+    ended = true;
+    return longest;
+  };
+}
+
+const list = () => functions()[0].parentElement.parentElement;
+const at = row => row.dataset.functionAddress;
+// the rows a user sees. the list also holds a few outside its window.
+function visible() {
+  const { top, bottom } = list().getBoundingClientRect();
+  return functions().filter(row => {
+    const box = row.getBoundingClientRect();
+    return box.bottom > top + 1 && box.top < bottom - 1;
+  });
+}
+const press = row => row.querySelector('[aria-label^="Open function "]').click();
+const seen = [];
+
+// scrolls the function list until a row fits.
+async function rowWhere(fits) {
+  for (let step = 0; ; step++) {
+    const row = visible().find(fits);
+    if (row) return row;
+    const before = list().scrollTop;
+    list().scrollTop = step ? before + list().clientHeight : 0;
+    await painted();
+    expect(!step || list().scrollTop !== before, 'no such row in the function list');
+  }
+}
+
+const actions = {
+  async openFunction(times) {
+    const row = await rowWhere(item => !seen.includes(at(item))).catch(() => rowWhere(() => true));
+    const target = at(row);
+    const start = performance.now();
+    press(row);
+    await frame();
+    expect(says('Loading disassembly') || line(target), 'no feedback in the first frame');
+    times.feedback = performance.now() - start;
+    await shown(() => line(target), 'listing of ' + target);
+    times.open = performance.now() - start;
+    seen.push(target);
+  },
+  async openAgain(times) {
+    const target = seen.at(-2);
+    const row = await rowWhere(item => at(item) === target);
+    const start = performance.now();
+    press(row);
+    await shown(() => line(target) && address() === target, 'listing again');
+    times.again = performance.now() - start;
+    seen.push(seen.splice(seen.indexOf(target), 1)[0]);
+  },
+  async goToAddress(times) {
+    const target = seen[0];
+    const start = performance.now();
+    go(target);
+    await shown(() => line(target) && address() === target, 'listing at an address');
+    times.again = performance.now() - start;
+    seen.push(seen.shift());
+  },
+  async changeView(times) {
+    await view('Strings');
+    await shown(() => find('[aria-label="Strings records"]'), 'strings');
+    const start = performance.now();
+    await view('Disasm');
+    await shown(() => line(address()), 'listing after a view change');
+    times.again = performance.now() - start;
+  },
+  async scrollList(times) {
+    const before = visible();
+    const { scrollTop, clientHeight, scrollHeight } = list();
+    expect(scrollHeight > clientHeight + 1, 'the function list has nothing to scroll');
+    const first = at(before[0]);
+    const start = performance.now();
+    list().scrollTop = scrollTop + 1 < scrollHeight - clientHeight ? scrollTop + clientHeight : 0;
+    await shown(() => visible().length >= before.length - 1 && at(visible()[0]) !== first, 'scrolled list');
+    times.feedback = performance.now() - start;
+  },
+  async filterList(times, run) {
+    const field = find('[aria-label="Search functions"]');
+    const words = 'work' + (run % 9 + 1);
+    const start = performance.now();
+    type(field, words);
+    await shown(() => functions().length && functions().every(row => row.dataset.functionName.includes(words)), 'filtered list');
+    times.feedback = performance.now() - start;
+    type(field, '');
+    await shown(() => functions().some(row => !row.dataset.functionName.includes(words)), 'whole list');
+  },
+};
+
+async function repeat(names, count, prefix = '', more = () => true) {
+  const stats = {};
+  for (const name of names) {
+    const samples = {};
+    for (let run = 0; run < count && more(); run++) {
+      const times = {};
+      await actions[name](times, run);
+      for (const [kind, ms] of Object.entries(times)) (samples[kind] ??= []).push(ms);
+    }
+    for (const [kind, values] of Object.entries(samples)) stats[prefix + name + ' ' + kind] = summary(values);
+  }
+  return stats;
+}
+
+async function weighed(names) {
+  const bytes = {};
+  for (const name of names) {
+    traffic = { sent: { values: 0, buffers: 0 }, received: { values: 0, buffers: 0 } };
+    await actions[name]({}, 0);
+    await settled(workers.at(-1));
+    bytes[name] = traffic;
+    traffic = null;
+  }
+  return bytes;
+}
+
+const running = engine => [...engine.sent.values()].includes('startAnalysis');
+const finished = engine => until(() => engine.count('startAnalysis'), 'finished analysis', 1200000);
+const stored = async () => (await navigator.storage.estimate()).usage;
+
+try {
+  await prepare();
+  const inputs = await (await fetch('/benchmark/inputs')).json();
+  const sizes = Object.keys(inputs).map(Number).sort((a, b) => a - b);
+  const every = Object.keys(actions);
+  const result = { schema: 1, browser: navigator.userAgent, concurrency: navigator.hardwareConcurrency, budgets, samples: [], warnings: [] };
+  const binary = async size => (await fetch('/benchmark/' + size)).blob();
+  for (const size of sizes) {
+    const name = 'size-' + size;
+    const before = await stored();
+    const stats = {};
+    let still = watch();
+    const start = performance.now();
+    const engine = await launch(name, await binary(size));
+    stats['openFile open'] = summary([performance.now() - start]);
+    stats['openFile longest gap'] = summary([still()]);
+    still = watch();
+    await until(() => functions().length || !running(engine), 'first functions', 600000);
+    // the engine of this file is busy: only the page itself can answer.
+    if (running(engine)) Object.assign(stats, await repeat(['scrollList', 'filterList'], runs, 'same file busy: ', () => running(engine)));
+    await finished(engine);
+    stats['analysis longest gap'] = summary([still()]);
+    await settled(engine);
+    Object.assign(stats, await repeat(every, runs));
+    const bytes = await weighed(every);
+    const other = 'other-' + size;
+    await add(other, await binary(sizes.at(-1)));
+    await until(() => ready(other) && running(workers.at(-1)), 'analysis of a second file', 600000);
+    const second = workers.at(-1);
+    const switches = [];
+    for (let run = 0; run < runs; run++) {
+      for (const target of [name, other]) {
+        const pressed = performance.now();
+        tab(target).click();
+        await shown(() => ready(target), 'switch to ' + target);
+        switches.push(performance.now() - pressed);
+      }
+    }
+    stats['switchFile again'] = summary(switches);
+    await show(name);
+    still = watch();
+    const busy = await repeat(every, runs, 'other file busy: ', () => running(second));
+    const gap = still();
+    if (Object.keys(busy).length) Object.assign(stats, busy, { 'other file busy: longest gap': summary([gap]) });
+    await finished(second);
+    await settled(second);
+    seen.length = 0;
+    result.samples.push({ sizeMiB: size, bytes: size * 1024 * 1024, stats, traffic: bytes, storedBytes: await stored() - before });
+    for (const [measure, { p95 }] of Object.entries(stats)) {
+      const limit = budgets[measure.split(' ').at(-1)];
+      if (p95 > limit) result.warnings.push(`${size} MiB ${measure}: p95 ${p95} ms, budget ${limit} ms`);
+    }
+    await log('latency ' + JSON.stringify(result.samples.at(-1)));
+    await home();
+  }
+  expect(!problems.length, problems.join(', '));
+  for (const warning of result.warnings) await log('over budget: ' + warning);
+  await log('PASS ' + JSON.stringify(result));
+} catch (error) {
+  await log('FAIL ' + error);
+}

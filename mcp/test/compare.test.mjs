@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import { after, before, elf, expected } from '../../scripts/known-builds.mjs';
+import { workspace } from './client.mjs';
+
+const skip = !process.env.RZWEB_WASM_DIR || !process.env.RZWEB_FIXTURES;
+const sample = name => join(process.env.RZWEB_FIXTURES ?? '', name);
+
+async function comparing(t, raw = false) {
+  const { root, call } = await workspace(t, true, raw);
+  const open = async (path, { data, depth, target } = {}) => {
+    if (data) await writeFile(path = join(root, path), data);
+    const { context_id } = await call('context_create', { path, target });
+    if (depth) await call('analysis_start', { context_id, depth });
+    return context_id;
+  };
+  const compare = (baseline_id, context_id, more) => call('compare_contexts', { baseline_id, context_id, limit: 100, ...more });
+  return { call, open, compare };
+}
+
+const plain = name => name?.replace(/^(?:dbg|sym)\./, '');
+// one line for each row, with both names when they differ.
+const lines = ({ items }, table) => items.filter(row => !table || row.table === table)
+  .map(row => [row.status, ...new Set([row.baseline, row.current].flatMap(side => side ? [plain(side.name)] : []))].join(' ')).sort();
+
+test('names every difference of two known builds and nothing else', { skip }, async t => {
+  const { open, compare } = await comparing(t);
+  for (const depth of [1, 2]) {
+    const old = await open('before-' + depth, { data: before(), depth });
+    const next = await open('after-' + depth, { data: after(), depth });
+    const report = await compare(old, next);
+    assert.deepEqual(report.warnings, []);
+    for (const [table, rows] of Object.entries(expected)) assert.deepEqual(lines(report, table), [...rows].sort(), table + ' ' + depth);
+    const row = report.items.find(item => plain(item.current?.name) === 'pick');
+    assert.deepEqual([row.code, row.changes], ['instructions', undefined]);
+    const { items, blocks } = await compare(old, next, { baseline_address: row.baseline.address, current_address: row.current.address });
+    assert.deepEqual(items.map(({ status, baseline, current }) => [status, baseline.opcode, current.opcode]), [['changed', 'jz 0x40103e', 'jz 0x401042']]);
+    assert.deepEqual(blocks.items.map(({ status, changes, baseline }) => [status, changes, baseline.address]), [['changed', ['jump'], '0x401030']]);
+    const same = await compare(next, next);
+    assert.deepEqual([same.summary, same.warnings, same.items], ['No differences.', [], []]);
+  }
+});
+
+test('finds the same code in a raw image that was mapped somewhere else', { skip }, async t => {
+  const { call, open, compare } = await comparing(t, true);
+  const words = (size, ...list) => Buffer.concat(list.map(word => {
+    const bytes = Buffer.alloc(size);
+    bytes.writeUIntLE(word, 0, size);
+    return bytes;
+  }).concat(Buffer.alloc(0x40)));
+  const images = [
+    // lea rdi, [rip + 0x20]; mov eax, [rip + 0x30]; call +0x40; ret
+    ['x86', 64, Buffer.from('488d3d200000008b0530000000e840000000c3'.padEnd(256, '90'), 'hex')],
+    // adrp x0; add x0, x0, 0x40; adr x1; ldr x2, literal; bl; ret
+    ['arm', 64, words(4, 0x90000000, 0x91010000, 0x100001e1, 0x58000182, 0x94000008, 0xd65f03c0)],
+    // ldr r3, [pc, 16]; add r3, pc, r3; add r0, pc, 16; bl; bx lr
+    ['arm', 32, words(4, 0xe59f3010, 0xe08f3003, 0xe28f0010, 0xeb000002, 0xe12fff1e, 0, 0, 0x1234)],
+    // ldr r3, [pc, 12]; add r3, pc; adr r0; bx lr
+    ['arm', 16, words(2, 0x4b03, 0x447b, 0xa003, 0x4770, 0, 0, 0, 0, 0x1234)],
+  ];
+  for (const [arch, bits, data] of images) {
+    const [old, next] = await Promise.all(['0x1000', '0x42000'].map(async base => {
+      const id = await open(arch + bits + base, { data, target: { arch, bits, bigEndian: false, base } });
+      await call('edit_function_analysis', { context_id: id, address: base, change: { kind: 'create', name: 'start' } });
+      return id;
+    }));
+    const report = await compare(old, next, { table: 'functions' });
+    assert.ok(report.items.length && report.items.every(row => row.status === 'moved'), arch + bits + JSON.stringify(report.items));
+    assert.deepEqual(report.warnings, ['The base addresses differ. The baseline starts at 0x1000 and this project starts at 0x42000. What only moved with its file is listed as moved.']);
+    assert.deepEqual([report.baseline.format, report.baseline.base, report.current.base], ['raw image', '0x1000', '0x42000']);
+    const code = await compare(old, next, { baseline_address: '0x1000', current_address: '0x42000', include_unchanged: true });
+    assert.deepEqual([...new Set(code.items.map(row => row.status))], ['unchanged'], arch + bits + JSON.stringify(code.items));
+    assert.equal(code.warnings.length, 1);
+  }
+});
+
+test('warns before it compares other processors or another depth', { skip }, async t => {
+  const { open, compare } = await comparing(t);
+  const [tiny, arm, deeper] = [await open(sample('tiny'), { depth: 1 }), await open(sample('arm.o'), { depth: 1 }), await open(sample('tiny'), { depth: 2 })];
+  const report = await compare(tiny, arm);
+  assert.match(report.warnings[0], /^The processors differ\. The baseline is for x86 · 64-bit · little endian and this project is for arm · 32-bit · little endian\./);
+  assert.match(report.warnings[1], /^The file formats differ\. The baseline is ELF64 and this project is ELF32\./);
+  assert.deepEqual(report.items.filter(row => ['section offset', 'address', 'position', 'order'].includes(row.matchedBy)), []);
+  assert.deepEqual(report.items.filter(row => row.matchedBy === 'name' && row.table === 'functions').map(row => plain(row.current.name)).sort(), ['inc', 'main']);
+  const { warnings, summary } = await compare(tiny, deeper);
+  assert.deepEqual(warnings, ['The analysis depths differ. The baseline has Basic (aa) and this project has Full (aaa). What only the deeper one finds is listed as a difference.']);
+  assert.notEqual(summary, 'No differences.');
+});
+
+test('leaves functions that share a name to the reader', { skip }, async t => {
+  const { open, compare } = await comparing(t);
+  const build = (...values) => elf([['_start', 'b83c000000 0f05'], ...values.map(value => ['helper', 'b80' + value + '000000 c3'])]);
+  const old = await open('old', { data: build(1, 2, 3), depth: 1 });
+  const next = await open('next', { data: build(4, 5, 6), depth: 1 });
+  const { items } = await compare(old, next, { table: 'functions' });
+  // rizin cuts the last instruction off the first one, which tells it apart.
+  const others = { count: 3, candidates: ['0x401020', '0x401030'] };
+  assert.deepEqual(items.map(row => [row.status, (row.baseline ?? row.current).address, row.shared]), [['changed', '0x401010', undefined],
+    ['removed', '0x401020', others], ['removed', '0x401030', others], ['added', '0x401020', others], ['added', '0x401030', others]]);
+  const chosen = await compare(old, next, { baseline_address: '0x401020', current_address: '0x401030' });
+  assert.deepEqual(chosen.items.map(row => [row.status, row.baseline.opcode, row.current.opcode]), [['changed', 'mov eax, 0x02', 'mov eax, 0x06']]);
+});
+
+test('lists a renamed variable and a changed structure as two rows', { skip }, async t => {
+  const { call, open, compare } = await comparing(t);
+  const context_id = await open(sample('debug-pie'), { depth: 2 });
+  await call('edit_type', { context_id, change: { kind: 'import', source: 'struct ops { int refs; int flags; };' } });
+  const { currentRevisionId: baseline_revision } = await call('context_get', { context_id });
+  assert.deepEqual((await compare(context_id, context_id, { baseline_revision })).items, []);
+  const { address } = (await call('list_functions', { context_id, query: 'dbg.main' })).items[0];
+  await call('edit_function_analysis', { context_id, address, change: { kind: 'rename-variable', name: 't', next: 'total' } });
+  await call('edit_type', { context_id, change: { kind: 'replace', name: 'ops', source: 'struct ops { int refs; long flags; };' } });
+  const report = await compare(context_id, context_id, { baseline_revision });
+  assert.deepEqual(report.items.map(row => [row.table, row.status, row.baseline.name, row.current.name, row.changes]), [
+    ['variables', 'changed', 'dbg.main: t', 'dbg.main: total', ['name']], ['types', 'changed', 'ops', 'ops', ['definition']]]);
+  assert.deepEqual(report.warnings, []);
+});
