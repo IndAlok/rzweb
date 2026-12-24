@@ -16,6 +16,18 @@
   <a href="https://app.ona.com/#https://github.com/IndAlok/rzweb"><img src="https://ona.com/build-with-ona.svg" alt="Build with Ona"></a>
 </p>
 
+<p align="center">
+  <a href="https://leaflow.net/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://leaflow.net/badges/sponsored-en-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="https://leaflow.net/badges/sponsored-en-light.svg" />
+      <img alt="Sponsored by Leaflow" src="https://leaflow.net/badges/sponsored-en-light.svg" height="40" />
+    </picture>
+  </a>
+</p>
+
+<p align="center"><a href="https://www.simafri.com/en/">Hosting sponsored by Simafri (managed VPS)</a></p>
+
 RzWeb is a browser UI for [Rizin](https://rizin.re) compiled to WebAssembly. You drop a binary in. Analysis stays on this machine. Rizin runs in a Web Worker, so the page stays usable while it works. A long command such as `aaa` keeps the other views of its tab waiting until it ends or you stop it.
 
 Each open binary is a context. Artifact bytes, a current `.rzdb`, and a short revision history live in IndexedDB. Home can resume a hash or start a new context on the same file. One tab is one worker. Close the tab and that core dies.

@@ -23,7 +23,17 @@ class ImportWorker {
     this.stopped = true;
   }
 }
+// node has them from version 24 on.
+const held = new Set<string>();
+const locks = {
+  query: async () => ({ held: [...held].map((name) => ({ name })) }),
+  async request(name: string, work: () => Promise<unknown>) {
+    held.add(name);
+    try { return await work(); } finally { held.delete(name); }
+  },
+};
 beforeEach(() => {
+  if (!globalThis.navigator?.locks) vi.stubGlobal('navigator', { locks });
   vi.stubGlobal('FileReaderSync', FileReaderSync);
   vi.stubGlobal('Worker', ImportWorker);
 });
@@ -137,7 +147,8 @@ describe('a file that is too large for the memory', () => {
     expect(await keys()).toEqual([]);
   }, 60_000);
 
-  it('goes above four gibibytes', async () => {
+  // blobs of older node versions end at four gibibytes, those of browsers don't.
+  it.skipIf(parseInt(process.versions.node) < 24)('goes above four gibibytes', async () => {
     const size = 4 * GiB + 5;
     const ctx = await stored(size, 'huge');
     const original = (await openOriginal(ctx.artifactHash))!;
