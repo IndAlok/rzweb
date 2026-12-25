@@ -4,20 +4,15 @@ import { sha256 } from './sha256.js';
 import { ToolError } from './toolError.js';
 import { validateTarget, type RawTarget } from './target.js';
 
-// Self-contained RzWeb project bundle. A Rizin `.rzdb` only references the
-// binary's path, not its bytes, so a bare `.rzdb` cannot be reopened cold in
-// the browser. We wrap the binary with the rzdb so loading a saved project is a
-// single cold action.
-//
-// Layout (all integers little-endian):
+// a project file. a `.rzdb` of rizin names its file only by path, so this one brings the bytes with it.
+// all numbers are little-endian:
 //   magic    "RZWEBPRJ"  (8 bytes)
 //   version  u8
-//   nameLen  u32  + name  (UTF-8)
-//   binLen   u32  + binary bytes
-//   rzdbLen  u32  + rzdb bytes
+//   nameLen  u32  + name  (utf-8)
+//   binLen   u32  + bytes of the file
+//   rzdbLen  u32  + bytes of the .rzdb
 //
-// decodeProjectBundle returns null for anything that isn't a bundle (e.g. a raw
-// Rizin `.rzdb`), so callers can fall back to the legacy path.
+// decodeProjectBundle returns null for anything else, such as a bare `.rzdb`.
 
 export const MAGIC = 'RZWEBPRJ';
 // what is in memory at once: a project with its file, or everything but the file of a large one.
@@ -117,8 +112,7 @@ export function decodeProjectBundle(data: Uint8Array): ProjectBundle & { binary:
   }
 }
 
-// True when the bytes look like one of our bundles. Cheap magic-only check used
-// by UI code that just needs to branch before doing the full decode.
+// looks only at the first bytes, for code that has to choose before it decodes.
 export function isProjectBundle(data: Uint8Array): boolean {
   if (!data || data.byteLength < MAGIC_LEN) {
     return false;

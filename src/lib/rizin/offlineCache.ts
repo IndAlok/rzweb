@@ -34,7 +34,7 @@ export async function getCachedVersions(): Promise<string[]> {
     }
     return [...versions].sort();
   } catch {
-    // Storage access may be disabled independently of web workers.
+    // storage can be refused where workers are allowed.
     return [];
   }
 }
@@ -98,8 +98,7 @@ export function installOffline(): Promise<void> {
   return requested ??= install().finally(() => { requested = undefined; });
 }
 
-// Explicit offline removal only. Do not unregister unrelated service workers
-// or clear the project database, preferences, or other applications' caches.
+// only when somebody removes the offline copy. other workers, projects, settings and caches stay.
 export async function clearCache(): Promise<void> {
   remember(true);
   if (globalThis.navigator?.serviceWorker) {

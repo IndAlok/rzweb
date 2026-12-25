@@ -192,7 +192,7 @@ export function buildCfgElements(graph: unknown, cap = CFG_BLOCK_CAP, details: B
     }
     // agf gives a block without successors an edge to itself.
     if (basic || external) return;
-    // agf adjacency lists use IDs. Their order does not establish branch meaning.
+    // agf lists its edges as ids. their order says nothing about the branch.
     for (const raw of node.out_nodes ?? []) {
       const target = usesIds ? String(raw) : offsetToId.get(addressValue(raw) ?? -1);
       if (target == null || !known.has(target) || seen.has(target)) continue;
@@ -363,7 +363,7 @@ export function nameCallTargets(graph: GraphElements, run: (command: string) => 
   return { ...graph, nodes };
 }
 
-// Precise ranges prevent the node before a gap from being highlighted.
+// exact ranges, so that the node before a gap is not highlighted.
 export function graphSelection(nodes: GraphNode[], current: Address | undefined) {
   const address = addressValue(current);
   if (address == null) return undefined;

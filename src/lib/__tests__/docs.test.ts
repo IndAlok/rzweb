@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
-const pages = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'mcp/README.md', 'docs/design.md', 'docs/relay.md', 'docs/server.md', 'docs/support.md'];
+const pages = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'mcp/README.md', 'docs/design.md', 'docs/relay.md', 'docs/reproduce.md', 'docs/server.md', 'docs/support.md'];
 const anchors = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, title]) => title.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/ /g, '-'));
 
 it('every link, script and command in the documentation leads somewhere', () => {
@@ -45,8 +45,8 @@ it('every tested row of the support table names suites and samples that exist', 
 });
 
 it('every message in the lists of problems is one that the program says', () => {
-  const sources = ['src', 'mcp/src', 'scripts', 'vite.config.ts'].flatMap(place => place.endsWith('.ts') ? [read(place)]
-    : readdirSync(place, { recursive: true }).map(String).filter(name => /\.(tsx?|mjs|py|sh)$/.test(name) && !/test/i.test(name)).map(name => read(join(place, name))))
+  const sources = ['src', 'mcp/src', 'scripts', 'public', 'vite.config.ts'].flatMap(place => place.endsWith('.ts') ? [read(place)]
+    : readdirSync(place, { recursive: true }).map(String).filter(name => /\.([jt]sx?|mjs|py|sh)$/.test(name) && !/test/i.test(name)).map(name => read(join(place, name))))
     .join('\n').replace(/\s+/g, ' ');
   const missing: string[] = [];
   let count = 0;

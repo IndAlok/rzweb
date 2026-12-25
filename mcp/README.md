@@ -167,9 +167,30 @@ a failed call has `isError` set and answers with a `code`, a `message` and somet
 | message | cause and what to do |
 | --- | --- |
 | `There is no engine.` | Run `npm run engine`, or set `RZWEB_WASM_DIR`. |
+| `Could not download` | The end of the message says why: no connection, the answer of the host, or a certificate that Node does not know. See [behind a proxy](#behind-a-proxy). |
 | `The installed engine is not recorded correctly.` | Run `npm run engine` again. |
 | `The project library is locked by` | Another server saves at the moment. If none runs, delete the folder in the message and retry. |
+| `This server only answers to this computer.` | The URL has another host name than `127.0.0.1` or `localhost`, or a web page asked. A proxy cannot stand in front of it. The [online server](../docs/server.md) is made for that. |
+| `could not be reached.` | The symbol server is offline or its address is wrong, or the connection needs a [proxy](#behind-a-proxy). |
+| `The relay at` | The relay is down, or a proxy on the way does not pass web sockets on. |
+| `Rizin used all of its` | The engine is full and has stopped. Reopen the last saved revision and analyze or list less at once. |
 | `Unknown context_id` | The project was deleted, or the client uses another `RZWEB_CONTEXT_DIR`. `context_list` shows what is there. |
+
+### behind a proxy
+
+Node takes no proxy from the environment by itself. From 22.21 and 24.5 on these variables change that, for `npm run engine`, symbol servers and the relay:
+
+```bash
+export HTTPS_PROXY=http://proxy.example:3128
+export NO_PROXY=127.0.0.1,localhost
+export NODE_USE_ENV_PROXY=1
+npm run engine
+```
+
+- if the proxy opens https, add `NODE_EXTRA_CA_CERTS=/path/to/its-certificate.pem`. do not turn the check of certificates off
+- a client starts the server with an environment of its own, so the variables belong in `env` of [the server block](#the-server-block)
+- a client with `--http` must not send `127.0.0.1` through the proxy. most follow `NO_PROXY`
+- with an older Node, or without a connection, run `npm run engine` on another computer and copy its `~/.rzweb/engine` over
 
 `runtime_info` with `diagnostics: true` returns versions, limits and the last twenty failures as tool and code, without names, paths or addresses.
 
