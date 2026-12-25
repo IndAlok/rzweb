@@ -94,6 +94,8 @@ shots, taken, session = environ.get('RZWEB_PICTURES'), 0, None
 # the content policy that the readme gives to hosts: a line for pages and one for the engine.
 page_policy, engine_policy = re.findall(r'^ +Content-Security-Policy: (.+)$', (repository / 'README.md').read_text(), re.M)
 broken_rules = set()
+# a part of the app that comes only when a check lets it go.
+late, arrives = None, Event()
 offline = False
 # the hosted server beside the page, at the address that the page was built with.
 online = environ.get('RZWEB_ONLINE') == '1'
@@ -274,7 +276,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        global offline, passed, sampler
+        global offline, passed, sampler, late
         if self.path.startswith('/log?'):
             message = unquote(self.path[5:])
             print(message, flush=True)
@@ -299,6 +301,11 @@ class Handler(SimpleHTTPRequestHandler):
                 offline = not {'offline', 'secure'}.intersection(refused)
             elif message == 'server online':
                 offline = False
+            elif message.startswith('hold '):
+                late = message[5:]
+                arrives.clear()
+            elif message == 'let go':
+                arrives.set()
             elif message == 'online server gone':
                 hosted.stop()
             elif message == 'online server back':
@@ -317,6 +324,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             pictures.reload(kind, tmp)
             return
+        if late and f'/assets/{late}-' in self.path:
+            arrives.wait(60)
         if measured and self.path.startswith('/benchmark/'):
             name = self.path.rsplit('/', 1)[-1]
             if name == 'inputs':
