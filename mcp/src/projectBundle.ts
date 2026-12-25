@@ -113,15 +113,6 @@ export function decodeProjectBundle(data: Uint8Array): ProjectBundle & { binary:
 }
 
 // looks only at the first bytes, for code that has to choose before it decodes.
-const nativeStart = /^type=rizin rz-db project\r?$/m;
-
-// why a file is no project, from its first bytes. nothing for one that rizin saved.
-export function notProject(name: string, start: Uint8Array) {
-  if (nativeStart.test(new TextDecoder().decode(start.subarray(0, 256)))) return undefined;
-  return new ToolError('invalid-bundle', start.length ? `${name} is no project. Choose a .rzwebprj file, or a .rzdb file that Rizin saved. A program or another file is opened, not imported.`
-    : `${name} is empty. It may not have been copied or downloaded completely.`);
-}
-
 export function isProjectBundle(data: Uint8Array): boolean {
   if (!data || data.byteLength < MAGIC_LEN) {
     return false;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import { enter } from '@/lib/panes';
+import { enter, waiting } from '@/lib/panes';
 
 // the keyboard stays in a pane that shows something else now, and goes to the other one when its pane closes.
 export function useKeptFocus(pane: RefObject<HTMLElement | null>, content: string, other?: RefObject<HTMLElement | null>) {
@@ -12,6 +12,6 @@ export function useKeptFocus(pane: RefObject<HTMLElement | null>, content: strin
   useEffect(() => {
     const next = pane.current ?? other?.current;
     // the focus is nowhere once its element is gone. on the pane itself it waits for the content.
-    if (inside.current && next && (document.activeElement === document.body || document.activeElement === next)) return enter(next);
+    if (inside.current && next && (document.activeElement === document.body || document.activeElement === waiting(next))) return enter(next);
   }, [pane, content, other]);
 }

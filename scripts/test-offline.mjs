@@ -564,7 +564,9 @@ try {
   comparison.dispatchEvent(new Event('change', { bubbles: true }));
   await until(() => status()?.startsWith('0 changed bytes'), 'original image comparison');
   sel('[title="Unlock editing"]').click();
-  const byte = await until(() => sel('[title="Double-click to edit"]'), 'editable byte');
+  const byte = await until(() => sel('[aria-label="File bytes"][aria-readonly=false] [role=gridcell][id]'), 'editable byte');
+  byte.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  if (byte.title !== 'Double-click to edit') throw Error('the hint for the mouse is missing');
   byte.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
   const editor = await until(() => sel('[aria-label="Edit byte"]'), 'byte editor');
   set(editor, 'f7');

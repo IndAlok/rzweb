@@ -16,17 +16,26 @@ export function focusPane(part: HTMLElement): boolean {
   return part.contains(document.activeElement);
 }
 
-const main = (view: HTMLElement) => rowsOf(view) ?? [...view.querySelectorAll<HTMLElement>('[tabindex="0"]')].find(takes);
+// a grid that will have rows and draws none yet: a reader would name all of the first one instead of the cursor.
+const empty = (grid: HTMLElement) => grid.matches('[role=grid][aria-rowcount]:not([aria-rowcount="0"])') && !grid.querySelector('[role=row], tr');
+const main = (view: HTMLElement) => {
+  const found = rowsOf(view) ?? [...view.querySelectorAll<HTMLElement>('[tabindex="0"]')].find(takes);
+  return found && !empty(found) ? found : undefined;
+};
+
+// where the keyboard waits for a view. on the view itself a reader starts to read all of it.
+export const waiting = (view: HTMLElement) => view.querySelector<HTMLElement>(':scope > [data-wait]') ?? view;
 
 // gives the keyboard to what a view shows, once that is there and unless the person went on.
 export function enter(view: HTMLElement): () => void {
+  const place = waiting(view);
   const wait = new MutationObserver(() => {
-    const found = document.activeElement === view && main(view);
-    if (found || document.activeElement !== view) wait.disconnect();
+    const found = document.activeElement === place && main(view);
+    if (found || document.activeElement !== place) wait.disconnect();
     if (found) found.focus({ preventScroll: true });
   });
   const there = main(view);
-  (there ?? view).focus({ preventScroll: true });
+  (there ?? place).focus({ preventScroll: true });
   if (!there) wait.observe(view, { childList: true, subtree: true });
   return () => wait.disconnect();
 }
@@ -52,7 +61,7 @@ export function nextPane(by: 1 | -1): boolean {
   const parts = [...document.querySelectorAll<HTMLElement>(pane)].filter(visible);
   const focused = document.activeElement as HTMLElement | null;
   const here = parts.findIndex(part => part.contains(focused));
-  if (here >= 0) last.set(parts[here], focused!);
+  if (here >= 0 && !focused!.matches('[data-wait]')) last.set(parts[here], focused!);
   for (let i = here < 0 ? (by > 0 ? 0 : parts.length - 1) : here + by; i >= 0 && i < parts.length; i += by) if (focusPane(parts[i])) return true;
   return false;
 }

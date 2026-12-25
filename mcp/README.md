@@ -71,8 +71,6 @@ More go in `args`:
 - `--storage-budget 4096` limits all projects together to that many MiB. The oldest automatic revisions go first. Originals, checkpoints and pinned revisions stay, so the total can still be higher. `storage_report` shows it
 - `--debuginfod https://debuginfod.elfutils.org` and `--pdb-server https://msdl.microsoft.com/download/symbols` are the usual servers of `find_debug_file`, for ELF and for PE programs. give another address to ask that one
 
-An option that the server does not know ends the start, and so does one without its value. The message names it. A tool refuses an argument that it does not know in the same way.
-
 Write tools and raw `command` stay off until you turn them on. `context_export_bundle` works without them for a new file. Replacing a file needs `--allow-write`.
 
 Servers can share one context folder. A save waits up to 30 seconds for the others, then fails with "The project library is locked by process 4711 on some-host". A lock from a stopped server on the same machine clears by itself. If the message names another machine and no server runs there, delete the folder it names and retry.
@@ -266,7 +264,7 @@ To import headers that include each other, give `edit_type` all of them as `file
 
 `list_records` looks up the system calls (`aslj`), registers (`arpj`) and instruction descriptions (`aoda`) that Rizin knows for the target. `read_format` reads a header or another record with a format description, such as `elf_header` of `elf64`, in a copy of the project that is thrown away.
 
-`find_debug_file` asks a symbol server for the debug file of this very build, by the build ID or by the PDB name with GUID and age. the first call shows which address gets which id, and the size. with `download: true` it is downloaded, checked and attached. a PDB can come as a cabinet (`.pd_`). this server can ask Microsoft's, a web page can't. it is off without `--allow-network`.
+`find_debug_file` asks a symbol server for the debug file of this very build, by the build ID or by the PDB name with GUID and age. the first call shows which address gets which id, and the size. with `download: true` it is downloaded, checked and attached. a PDB can come as a cabinet (`.pd_`). it is off without `--allow-network`.
 
 `apply_signatures` names functions by their code, with a signature file (`.sig`, `.pat`) or pack that `attach_file` added. nothing is downloaded, and `runtime_info` lists in `data` what the engine has itself. a pack is a zip file with signatures in `sigdb/<format>/<processor>/<bits>/`, format files in `format/` and this `manifest.json`:
 

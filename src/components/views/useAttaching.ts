@@ -13,13 +13,10 @@ export async function bytesOf(file: File) {
 export function useAttaching(rizin: RizinInstance) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  // what became of a file in another way than one may expect.
-  const [notes, setNotes] = useState<string[]>([]);
 
   async function work(text: string, task: () => Promise<unknown>) {
     setBusy(text);
     setError('');
-    setNotes([]);
     try {
       await task();
       return true;
@@ -30,12 +27,10 @@ export function useAttaching(rizin: RizinInstance) {
       setBusy('');
     }
   }
-  const change = (text: string, next: () => Promise<FilesChange>) => work(text, async () => {
-    setNotes((await rizin.projectFiles(await next())).flatMap(({ note }) => note ?? []));
-  });
+  const change = (text: string, next: () => Promise<FilesChange>) => work(text, async () => rizin.projectFiles(await next()));
   const read = (chosen: File[], role?: NewFile['role']) => change('Adding ' + (chosen.length === 1 ? chosen[0].name : `${chosen.length} files`) + '…',
     async () => ({ add: await Promise.all(chosen.map(async file => ({ path: file.name, role, data: await bytesOf(file) }))) }));
-  return { busy, error, notes, work, change, read };
+  return { busy, error, work, change, read };
 }
 
 export type Attaching = ReturnType<typeof useAttaching>;

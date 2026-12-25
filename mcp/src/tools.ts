@@ -60,14 +60,14 @@ import {
   settingChange, typeChange, typedAddressChange, workChange,
 } from './changeLog.js';
 import { findCommands, readCatalog } from './commandHelp.js';
-import { changedFirst, findSettings, prepareSetting, readSettings, refusedSetting, type SettingScope } from './settings.js';
+import { changedFirst, findSettings, prepareSetting, readSettings, type SettingScope } from './settings.js';
 import { commandEffect, OutputTooLarge, textWindow, writesBytes, type CommandReport, requireComplete } from './command.js';
 import { EditHistory } from './editHistory.js';
 import { checkFileSize, FileBytes, readWhole, wholeFileBytes } from './fileBytes.js';
 import * as z from 'zod';
 import { mostRegions, placedTarget, type RawTarget } from './target.js';
 import {
-  encodeProjectBundle, isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin, notProject,
+  encodeProjectBundle, isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin,
 } from './projectBundle.js';
 import { hashFields, imageHash, isLarge, packImage } from './revisionImage.js';
 import { readWorking, type HeldRevision, type WorkingBytes } from './workingBytes.js';
@@ -981,8 +981,6 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       if (isBundle && context_id !== undefined) {
         return errorResult('invalid-project', 'This file holds a complete project. Leave out context_id to import it as a new one.');
       }
-      const wrong = isBundle ? undefined : notProject(path.basename(chosen), data.slice(0, 256));
-      if (wrong) throw wrong;
       if (!isBundle && context_id === undefined) {
         return errorResult('invalid-bundle', 'Not a .rzwebprj file. To load a .rzdb, pass the context_id of the project that has its file.');
       }
@@ -1934,8 +1932,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     }
     const name = projectPath(as ?? fileName);
     if (!name) return errorResult('invalid-path', 'A file needs a name in the project.');
-    const { note, ...found } = role ? { role, note: undefined } : roleOf(name, data, live!.original, run, ctx.target);
-    const file: ProjectFile = { path: name, ...found, sha256, size: data.length, addedAt: Date.now() };
+    const file: ProjectFile = { path: name, role: role ?? roleOf(name, data, live!.original, run, ctx.target), sha256, size: data.length, addedAt: Date.now() };
     if (file.role === 'data') {
       const { pack, signatures } = await readReferenceData(name, data, engine.profile().version);
       if (pack) file.pack = pack;
@@ -1945,7 +1942,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     return commitAnnotation(ctx, async () => {
       await relist(ctx, addFiles(engine.record.files, [file]), [{ hash: sha256, data }]);
       if (records) await store.updateExtras(ctx.id, workspace => ({ ...workspace, debug: describeRecords(file, records.identity, records.reports) }));
-      return { file: engine.record.files.find(entry => entry.path === name)!, note };
+      return { file: engine.record.files.find(entry => entry.path === name)! };
     }, () => filesChange({ added: [file] }), [{ name, data }]);
   };
 
@@ -1953,7 +1950,6 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     'attach_file',
     {
       description: 'Add the file at path to the files of a project. role says what it is, otherwise its content or a name that the program asks for does. '
-        + 'note in the answer says why a debug file was only kept as another file. '
         + 'as is its path in the project, by default its name, and a file with that path is replaced. '
         + 'A debug file must be of this very build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, '
         + 'or the file of a .dSYM folder with its UUID. Its source lines are there at once, its names and types after analysis_start. '
@@ -2542,7 +2538,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs ' + wording.right('write') + '.' };
       } else if (!rights.write && writesBytes(command)) {
         failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
-      } else if (report.error) failed = { code: 'command-failed', message: (!report.log.trim() && refusedSetting(run, command)) || report.error };
+      } else if (report.error) failed = { code: 'command-failed', message: report.error };
       if (rights.write && commandEffect(command, report) !== 'none') {
         // another call may replace the live core, so save an edit right away.
         try {

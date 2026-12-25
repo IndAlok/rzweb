@@ -22,7 +22,6 @@ test('a wrong address or name is told by its code and in plain text', { skip: !R
   assert.equal((await call('edit_setting', { ...on, name: 'cfg.bigendian', value: 'true' }, 'invalid-argument')).detail,
     "Rizin does not take \"true\" for cfg.bigendian. core: cannot change to big endian (arch 'x86' supports only little endian)");
   await call('list_flags', { ...on, space: 'two words' }, 'invalid-name');
-  assert.equal((await call('command', { ...on, command: 'e asm.syntax=zzz' }, 'command-failed')).message, 'asm.syntax takes one of these: att, intel, jz, masm, regnum.');
   const flag = change => call('edit_flag', { ...on, change: { name: 'mark', ...change } });
   assert.equal((await flag({ kind: 'add', address: '0x401020', size: 1 })).changed, true);
   const { currentRevisionId } = await call('context_get', on);
@@ -60,23 +59,4 @@ test('a text behind more bytes than rizin searches in one section is listed', { 
   await file.close();
   const { context_id } = await call('context_create', { path });
   assert.deepEqual((await call('list_strings', { context_id })).items.map(row => [row.string, row.file_offset]), [['hello strings', at]]);
-});
-
-test('a file that is no project or no pack is told as that', { skip: !RZWEB_WASM_DIR || !sample }, async t => {
-  const { call, root } = await start(t, ['--allow-write']);
-  const { context_id } = await call('context_create', { path: sample });
-  const file = async (name, data) => { await writeFile(join(root, name), data); return join(root, name); };
-  const [empty, random, own] = [await file('empty.rzdb', ''), await file('random.rzdb', Buffer.alloc(300, 0x9c)), await file('own.rzdb', '/\ntype=rizin rz-db project\nversion=29\n')];
-  for (const on of [{}, { context_id }]) {
-    assert.match((await call('context_import', { ...on, path: empty }, 'invalid-bundle')).message, /^empty\.rzdb is empty\./);
-    for (const path of [random, sample]) assert.match((await call('context_import', { ...on, path }, 'invalid-bundle')).message, /is no project\. Choose a \.rzwebprj file/);
-  }
-  assert.match((await call('context_import', { path: own }, 'invalid-bundle')).message, /pass the context_id/);
-  const zip = Buffer.from('504b0506' + '00'.repeat(18), 'hex');
-  for (const [name, data, reason] of [
-    ['formats.zip', zip, /This zip file has no manifest\.json/],
-    ['checked', 'pfn checked xd magic count\n', /Line 1 has no quotes\. Write pfn name "the format"\./],
-    ['types', 'pfn a "x"\ntd struct a { int b; };\n', /Line 2 has no quotes\. Write td "the C type"\./],
-    ['script', 'pfn a "x"\n!ls\n', /Line 2 is no definition/],
-  ]) assert.match((await call('attach_file', { context_id, path: await file(name, data), role: 'data' }, 'invalid-pack')).message, reason);
 });

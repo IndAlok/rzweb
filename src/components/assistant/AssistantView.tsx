@@ -164,7 +164,7 @@ export function AssistantView({ project, temporary, program, undoQuestion, funct
             again={asked === last && !running ? () => void again() : undefined} fresh={fresh} settings={settings} />
         )) : list && <p className="p-3 text-ink-2">{temporary ? 'This tab is private. Its conversations end with it.' : 'Conversations stay with the project in this browser until you delete them. An export leaves them out, unless you add one to the project notes.'}</p>}
       </div>
-      <p role="status" className="sr-only">{proposed ? 'A proposal waits for you.' : mine ? `${called(setup)} works on it.` : last?.end ? outcomes[last.end] : ''}</p>
+      <p aria-live="polite" aria-atomic="true" className="sr-only">{proposed ? 'A proposal waits for you.' : mine ? `${called(setup)} works on it.` : last?.end ? outcomes[last.end] : ''}</p>
       <form className="flex shrink-0 items-end gap-2 border-t border-rule p-2" onSubmit={event => { event.preventDefault(); void send(); }}>
         <label htmlFor={label} className="sr-only">Question</label>
         <textarea id={label} ref={field} data-first="" rows={Math.min(8, Math.max(2, text.split('\n').length))} value={text} placeholder="Ask about this program" className="field min-w-0 flex-1 resize-none"
