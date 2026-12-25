@@ -44,7 +44,8 @@ function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime
       digested.push(new WeakRef(data));
       return crypto.subtle.digest(name, data);
     } }, getRandomValues: crypto.getRandomValues.bind(crypto) },
-    TextDecoder, TextEncoder, Response, performance, setTimeout, clearTimeout, queueMicrotask, structuredClone,
+    TextDecoder, TextEncoder, Response, AbortController, performance, queueMicrotask, structuredClone,
+    setTimeout, clearTimeout, setInterval, clearInterval,
     WebAssembly, ArrayBuffer, Uint8Array, atob, btoa,
     location: { href: 'https://site.test/assets/worker.js', origin: 'https://site.test' },
     Blob: class {

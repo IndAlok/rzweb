@@ -100,6 +100,31 @@ jobs:
         run: npx tsc --noEmit
         working-directory: hosted
 
+  server:
+    name: Online server on an empty machine
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - name: Install
+        run: npm ci
+        working-directory: mcp
+      - name: Test the lab
+        run: node --test server/test/*.test.mjs
+      # nothing here looks into the engine.
+      - name: Set it up, update it, go back
+        run: |
+          mkdir engine
+          for file in rizin.js rizin.wasm manifest.json LICENSES.txt; do echo > engine/$file; done
+          server/pack.sh engine . | sed -n 1p > archive
+          sudo server/test/machine.sh "$(cat archive)"
+
   engine:
     name: Pinned engine
     runs-on: ubuntu-latest

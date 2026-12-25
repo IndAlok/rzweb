@@ -28,29 +28,42 @@ async function complete(folder: string, digest: string): Promise<boolean> {
   }
 }
 
-async function install(url: string, digest: string): Promise<string> {
+async function download(from: string, name: string): Promise<Uint8Array> {
+  const response = await fetch(`${from}/${name}`, { redirect: 'error' }).catch((error: Error) => {
+    throw new Error(`Could not download ${name} from ${from}: ${(error.cause as Error)?.message ?? error.message}`);
+  });
+  if (!response.ok) throw new Error(`Could not download ${name} from ${from}: HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function install(places: string[], digest: string): Promise<string> {
   const root = engineRoot(), id = digest.slice(0, 16), folder = path.join(root, id);
   if (await complete(folder, digest)) return 'The engine is already in ' + folder;
-  const download = async (name: string) => {
-    const response = await fetch(`${url}/${id}/${name}`, { redirect: 'error' }).catch((error: Error) => {
-      throw new Error(`Could not download ${name} from ${url}/${id}: ${(error.cause as Error)?.message ?? error.message}`);
-    });
-    if (!response.ok) throw new Error(`Could not download ${name} from ${url}/${id}: HTTP ${response.status}`);
-    return new Uint8Array(await response.arrayBuffer());
+  // the next place is asked when a file of the one before is missing or not the right one.
+  const load = async (name: string, check: (data: Uint8Array) => void = () => {}) => {
+    let failure: unknown;
+    for (const place of places) {
+      try {
+        const data = await download(`${place}/${id}`, name);
+        check(data);
+        return data;
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    throw failure;
   };
   const temporary = path.join(root, id + '.' + randomUUID());
   await fs.mkdir(temporary, { recursive: true });
   try {
-    const raw = await download('manifest.json');
+    const raw = await load('manifest.json', data => { checkedManifest(data, digest); });
     const manifest = checkedManifest(raw, digest);
     await fs.writeFile(path.join(temporary, 'manifest.json'), raw);
     for (const file of runtimeFiles) {
       console.log(`${file}, ${Math.ceil(manifest.assets[file].bytes / 2 ** 20)} MiB`);
-      const data = await download(file);
-      checkAsset(manifest, file, data.length, sha256(data));
-      await fs.writeFile(path.join(temporary, file), data);
+      await fs.writeFile(path.join(temporary, file), await load(file, data => checkAsset(manifest, file, data.length, sha256(data))));
     }
-    await fs.writeFile(path.join(temporary, 'LICENSES.txt'), await download('LICENSES.txt'));
+    await fs.writeFile(path.join(temporary, 'LICENSES.txt'), await load('LICENSES.txt'));
     // only an incomplete folder can be there.
     await fs.rm(folder, { recursive: true, force: true });
     await fs.rename(temporary, folder);
@@ -61,12 +74,15 @@ async function install(url: string, digest: string): Promise<string> {
 }
 
 async function main() {
-  const pin = process.argv[2] ?? fileURLToPath(new URL('../../engine.json', import.meta.url));
-  const { url, manifest } = JSON.parse(await fs.readFile(pin, 'utf8')) as { url: string; manifest: string };
+  const read = async (file: string) => JSON.parse(await fs.readFile(file, 'utf8'));
+  const root = (name: string) => read(fileURLToPath(new URL('../../' + name, import.meta.url)));
+  const [, , pin] = process.argv;
+  const { url, manifest, mirror }: { url: string; manifest: string; mirror?: string } = pin
+    ? await read(pin) : { ...await root('engine.json'), mirror: (await root('online.json')).url + '/engine' };
   if (!/^[0-9a-f]{64}$/.test(manifest)) {
     throw new Error('engine.json names no engine yet. Build one with rzwasi and set RZWEB_WASM_DIR to its folder.');
   }
-  console.log(await install(url, manifest));
+  console.log(await install(mirror ? [url, mirror] : [url], manifest));
   await atomicWrite(path.join(engineRoot(), 'current.json'), JSON.stringify({ manifest }));
 }
 

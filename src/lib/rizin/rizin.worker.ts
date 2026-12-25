@@ -168,7 +168,8 @@ async function loadRuntime(): Promise<void> {
       .map(name => download(`${WASM_BASE_URL}/${name}`, fetch, received)));
     return startRuntime(await compile(glue, wasm));
   }
-  const { manifest, glue, wasm } = await verifiedRuntime(WASM_BASE_URL, pin, fetch, received);
+  const mirror = import.meta.env.VITE_WASM_MIRROR_URL;
+  const { manifest, glue, wasm } = await verifiedRuntime(mirror ? [WASM_BASE_URL, mirror] : WASM_BASE_URL, pin, fetch, received);
   const runtime = { manifest, ...await compile(glue, wasm) };
   emit({ event: 'runtime', runtime });
   return startRuntime(runtime);

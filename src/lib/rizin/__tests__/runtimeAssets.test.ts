@@ -56,6 +56,100 @@ it('replaces a damaged cached copy from the server and keeps the first error wit
   }
 });
 
+const places = ['/first', '/second'];
+const text = (bytes: ArrayBuffer) => new TextDecoder().decode(bytes);
+
+it('asks the second place only when the first fails and checks its bytes too', async () => {
+  const files: Record<string, string> = { ...assets, 'manifest.json': manifest };
+  const broken = {
+    gone: () => new Response(null, { status: 503 }),
+    away: () => { throw new TypeError('Failed to fetch'); },
+    damaged: (name: string) => new Response('X'.repeat(files[name].length)),
+  };
+  for (const [kind, answer] of Object.entries(broken)) {
+    for (const name of Object.keys(files)) {
+      const failing = new Set(['/first']);
+      const request = vi.fn(async (url: RequestInfo | URL) => {
+        const [, place, file] = /^(.*)\/(.*)$/.exec(String(url))!;
+        return failing.has(place) && file === name ? answer(file) : new Response(files[file]);
+      });
+      const { glue, wasm } = await verifiedRuntime(places, digest(manifest), request);
+      expect([text(glue), text(wasm)], kind + ' ' + name).toEqual(['runtime', 'module']);
+      expect(request.mock.calls.some(([url]) => String(url).startsWith('/second/'))).toBe(true);
+      failing.add('/second');
+      const message = await verifiedRuntime(places, digest(manifest), request).catch(String);
+      expect(message, kind + ' ' + name).toMatch({ gone: 'HTTP 503', away: 'Failed to fetch', damaged: /mismatch|hash|size|digest/i }[kind]!);
+      failing.clear();
+      request.mockClear();
+      await verifiedRuntime(places, digest(manifest), request);
+      expect(request.mock.calls.every(([url]) => String(url).startsWith('/first/'))).toBe(true);
+    }
+  }
+});
+
+it('starts the second place when the first hardly moves, and the first complete engine ends the other', async () => {
+  vi.useFakeTimers();
+  // the real one takes time that these timers do not know.
+  vi.stubGlobal('crypto', { subtle: { digest: async (_: string, data: ArrayBuffer) => createHash('sha256').update(new Uint8Array(data)).digest() } });
+  try {
+    const big = { 'rizin.js': 'runtime', 'rizin.wasm': 'm'.repeat(12 * 2 ** 20) };
+    const list = JSON.stringify({ ...JSON.parse(manifest), assets: Object.fromEntries(Object.entries(big)
+      .map(([name, data]) => [name, { bytes: data.length, sha256: digest(data) }])) });
+    const all: Record<string, string> = { ...big, 'manifest.json': list };
+    // KiB of the module in each second, from each place.
+    async function load(speed: Record<string, number>) {
+      const calls: { place: string; name: string; signal?: AbortSignal | null }[] = [];
+      const request = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        const [, place, name] = /^(.*)\/(.*)$/.exec(String(url))!;
+        calls.push({ place, name, signal: init?.signal });
+        if (name !== 'rizin.wasm') return new Response(all[name]);
+        let sent = 0;
+        return new Response(new ReadableStream({
+          pull: control => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              const part = all[name].slice(sent, sent += speed[place] * 1024);
+              control.enqueue(new TextEncoder().encode(part));
+              if (sent >= all[name].length) control.close();
+              resolve();
+            }, 1000);
+            init?.signal?.addEventListener('abort', () => {
+              clearTimeout(timer);
+              reject(init.signal!.reason);
+            });
+          }),
+        }));
+      });
+      let received = 0;
+      const result = verifiedRuntime(places, digest(list), request, (bytes, total) => {
+        received += bytes;
+        expect(received).toBeLessThanOrEqual(total);
+      });
+      let done = false;
+      void result.then(() => { done = true; });
+      let seconds = 0;
+      for (; !done && seconds < 200; seconds++) await vi.advanceTimersByTimeAsync(1000);
+      const { wasm } = await result;
+      expect(wasm.byteLength).toBe(big['rizin.wasm'].length);
+      expect(received).toBe(big['rizin.js'].length + big['rizin.wasm'].length);
+      return { calls, seconds };
+    }
+    const steady = await load({ '/first': 500, '/second': 1000 });
+    expect(steady.calls.filter(({ place }) => place === '/second')).toEqual([]);
+
+    const stalled = await load({ '/first': 10, '/second': 1000 });
+    expect(stalled.seconds).toBeLessThan(30);
+    const [left] = stalled.calls.filter(({ place, name }) => place === '/first' && name === 'rizin.wasm');
+    expect(left.signal?.aborted).toBe(true);
+
+    // the second one is worse.
+    const both = await load({ '/first': 170, '/second': 10 });
+    expect(both.seconds).toBeLessThan(80);
+    expect(both.calls.some(({ place }) => place === '/second')).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 const current = 'rzweb-offline-' + 'c'.repeat(64);
 const previous = 'rzweb-offline-' + 'a'.repeat(64);
 it('keeps the active cache on failed install and verifies evicted files before replacing them', async () => {
