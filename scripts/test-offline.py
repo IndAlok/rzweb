@@ -194,6 +194,9 @@ class PeakMemory(Thread):
 
 
 class Server(ThreadingHTTPServer):
+    # windows refuses what does not fit, and a page with its worker asks for more than the usual five at once.
+    request_queue_size = 128
+
     def server_bind(self):
         # the name of the machine is not needed, and macos opens a question about the network when python looks for it.
         TCPServer.server_bind(self)
