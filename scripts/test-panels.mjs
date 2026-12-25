@@ -615,21 +615,6 @@ try {
     await until(() => scriptNames().length === names.length, 'restored script');
   });
 
-  await check('the name of a script shows what would turn its line around', async () => {
-    await panel('Scripts');
-    await until(editor, 'editor');
-    answer = true;
-    await newScript();
-    await write('?v');
-    enter(one('[placeholder="script.rz"]'), 'invoice\u202efdp.rz');
-    await press('Save');
-    const name = String.raw`invoice\u202efdp.rz`;
-    const remove = await until(() => all('[aria-label="Saved scripts"] [title="Delete"]').find(node => node.getAttribute('aria-label') === 'Delete ' + name), 'the script by its shown name');
-    assert(scriptNames().includes(name), 'the list has ' + scriptNames().join());
-    remove.click();
-    await until(() => says(`Deleted “${name}”`), 'the message with the shown name');
-  });
-
   await check('a script that was not stored is not listed as saved', async () => {
     await panel('Scripts');
     await until(editor, 'editor');

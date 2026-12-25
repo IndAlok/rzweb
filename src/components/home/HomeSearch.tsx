@@ -103,7 +103,7 @@ export function HomeSearch({ projects, menus, onOpen }: Props) {
         <Search size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
         <input ref={input} role="combobox" aria-label="Find a project or command" aria-expanded={open} aria-controls={open ? id : undefined} aria-autocomplete="list"
           aria-activedescendant={open && offers.length ? `${id}-${at}` : undefined} placeholder="Find a project or command"
-          className="h-full min-w-0 flex-1 bg-transparent text-ellipsis text-ink outline-0 max-sm:text-base" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"
+          className="h-full min-w-0 flex-1 bg-transparent text-ink outline-0 max-sm:text-base" autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"
           value={query} onPointerDown={() => { if (!open) before.current = document.activeElement as HTMLElement | null; }}
           onClick={() => { if (!open) openPalette(); }}
           onChange={event => { if (!open) openPalette(); setQuery(event.target.value); setChosen(0); }} onKeyDown={onKeyDown} />

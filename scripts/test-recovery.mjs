@@ -97,12 +97,26 @@ try {
   const write = (store, use) => request(use(database.transaction(store, 'readwrite').objectStore(store)));
   for (const revision of spare) await write('revisions', rows => rows.put(revision));
   await write('contexts', rows => rows.put({ ...source, id: 'spare', name: 'spare', currentRevisionId: spare.at(-1).id }));
+  let watch = true;
+  const seen = [];
+  void (async () => {
+    let last = '';
+    while (watch) {
+      const now = [...document.querySelectorAll('[role=dialog], [role=alertdialog], [role=alert], [data-sonner-toast], [role=status], [data-question]')].map(node => node.innerText.replace(/\s+/g, ' ').slice(0, 260)).join(' // ') + ' head ' + (await head()).slice(0, 8);
+      if (now !== last) seen.push(Math.round(performance.now()) + ' ' + (last = now));
+      await new Promise(resolve => setTimeout(resolve, 15));
+    }
+  })();
   worker.postMessage({ control: 'fixture-quota' });
   await snapshot();
   (await wait(() => button('Free space'), 'quota warning')).click();
   window.confirm = message => /^Permanently remove \d older autosaves?\?/.test(message);
   (await wait(() => button('Remove autosaves'), 'autosaves that can go')).click();
   await wait(async () => !query('[role=dialog]') && !button('Retry save') && await head() !== full, 'save after the cleanup');
+  watch = false;
+  await log('seen: ' + seen.join(' | '));
+  await log('kept: ' + JSON.stringify((await readAll('revisions')).map(({ id, contextId, reason, createdAt }) => [id.slice(0, 8), contextId.slice(0, 8), reason, createdAt])));
+  await log('heads: ' + JSON.stringify((await readAll('contexts')).map(({ id, name, currentRevisionId }) => [id.slice(0, 8), name, currentRevisionId.slice(0, 8)])));
   const left = (await readAll('revisions')).filter(({ contextId }) => contextId === 'spare').map(({ id }) => id).sort();
   if (left.length > 5 || left[0] !== 'spare 0' || left.includes('spare 1') || left.at(-1) !== 'spare 5') throw Error('left of the other project: ' + left);
   if (!(await readAll('revisions')).some(({ id }) => id === previous)) throw Error('a snapshot of this project was removed');

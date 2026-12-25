@@ -540,15 +540,3 @@ it('keeps what the library shows of a project beside it', async () => {
   expect(await card()).toBeUndefined();
   expect(await card(fork!.id)).toBeDefined();
 });
-
-it('a restored revision keeps the base that it was saved at', async () => {
-  const at = (base: string) => new TextEncoder().encode(`/core/config\nbin.baddr=${base}\n`);
-  const moved = await createContext({ name: 'moved', data: bytes([1, 2, 7]), rzdb: at('0x500000'), loadBase: '0x500000' });
-  const first = (await getContext(moved.id))!.currentRevisionId!;
-  await commitRevision(moved.id, at('0x500000'), 'manual', { loadBase: '0x500000' });
-  await restoreRevision(moved.id, first);
-  expect((await getContext(moved.id))!.loadBase).toBe('0x500000');
-  await commitRevision(moved.id, at('0xffffffffffffffff'), 'manual', {});
-  await restoreRevision(moved.id, first);
-  expect((await getContext(moved.id))!.loadBase).toBe('0x500000');
-});

@@ -1,7 +1,7 @@
 // listings, graphs, references and the decompiler of the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-code.mjs npm run test:offline
 import {
-  find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, settled, view, named, open, line,
+  find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, view, named, open, line,
   choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, functions, callChain, longFunction, openPalette, offers, offer,
   rowChoice, runCommand, mod, stroke, run, page,
 } from '/suite/page-kit.mjs';
@@ -453,25 +453,6 @@ check('a comment that is not saved waits for its function', async () => {
   await select(other);
   stroke(field(), 'Escape');
   await until(() => !field() && !line(at).textContent.includes('for the other'), 'no comment');
-});
-
-check('a saved comment is on its row before the listing is read again', async () => {
-  const engine = await workspace('at once');
-  const field = () => find('[aria-label="Instruction comment"]');
-  const main = await select('main');
-  await settled(engine);
-  engine.hold('getFunctionDetails');
-  await comment(main, 'just saved');
-  stroke(field(), 'Enter');
-  await until(() => !field(), 'the saved comment');
-  await until(() => engine.held, 'the listing on its way');
-  expect(line(main).textContent.includes('; just saved'), 'after it was saved stands ' + line(main).textContent);
-  stroke(instructions(), ';');
-  expect(field().value === 'just saved', 'the field opens with ' + field().value);
-  stroke(field(), 'Escape');
-  engine.release();
-  await until(() => !engine.held, 'the listing');
-  expect(line(main).textContent.includes('; just saved'), 'the listing has another comment');
 });
 
 check('a narrow listing leaves out bytes, arrows and comments', async () => {

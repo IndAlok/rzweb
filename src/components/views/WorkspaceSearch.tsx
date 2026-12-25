@@ -7,7 +7,6 @@ import { usePages } from '@/hooks/usePages';
 import { useReading } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
-import { visibleText } from '@/lib/visibleText';
 import { reasonOf } from '@/lib/rizin/library';
 import { parseLocation } from '@/lib/rizin/navigation';
 import { formatAddressShort, formatPosition } from '@/lib/utils/format';
@@ -311,7 +310,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
           <Field label="Saved searches" className="min-w-36 max-w-full">
             {props => <Select {...props} value={savedName} onChange={event => fill(event.target.value)}>
               <option value="">Choose a search</option>
-              {saved.map(item => <option key={item.name} value={item.name}>{visibleText(item.name)}</option>)}
+              {saved.map(item => <option key={item.name}>{item.name}</option>)}
             </Select>}
           </Field>
           {savedName && <Button variant="outline" onClick={() => void remember(savedName, null)}>Remove search</Button>}
@@ -332,7 +331,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
             }}>Save search</Button>
           </div>
           <div className="flex min-h-64 flex-1 flex-col border border-rule">
-            <DataTable heading title="Workspace matches" empty="Nothing matches this search." noun={['match', 'matches']} rows={rows} columns={result.functions ? inFunctions : columns}
+            <DataTable heading title="Workspace matches" noun={['match', 'matches']} rows={rows} columns={result.functions ? inFunctions : columns}
               source={async () => ({ project: await instance.exportedProject() })} options={{ ...asked(result.query), result: result.message }}
               part={result.state === 'partial' ? 'partial' : undefined}
               onNavigate={value => { seek(value); close(); }}

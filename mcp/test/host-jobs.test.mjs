@@ -111,7 +111,7 @@ test('time and memory have a limit that is told, and a page that is gone leaves 
   if (ended.state === 'done') assert.ok(!ended.complete && ended.depth < 3);
   else assert.match(ended.message, /more time than this server gives/);
   const small = visitor(await startHost(t, limits({ engine_mb: 40 })));
-  const poor = await small.send(large);
+  const poor = await small.send(data);
   assert.equal((await small.end(poor.id)).state, 'failed');
   const host = await startHost(t, limits({ job_kept_s: 1 }));
   assert.equal((await visitor(host).send(data)).status, 201);
