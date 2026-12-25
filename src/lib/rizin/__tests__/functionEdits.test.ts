@@ -240,6 +240,9 @@ parity('adds and removes single blocks', async () => {
   const before = await shape(session, '0x1000');
   for (const [edit, message] of [
     [{ kind: 'remove-block', address: '0x1000' }, 'A function needs its first block.'],
+    [{ kind: 'remove-block', address: 'zzz' }, '"zzz" is not an address such as 0x1000.'],
+    [{ kind: 'add-block', address: '40102g', size: 2 }, '"40102g" is not an address such as 0x1000.'],
+    [{ kind: 'resize', end: 'main' }, '"main" is not an address such as 0x1000.'],
     [{ kind: 'remove-block', address: '0x1028' }, 'No block of this function starts at 0x1028.'],
     [{ kind: 'add-block', address: '0x1022', size: 2 }, 'These bytes overlap the block at 0x1022.'],
     [{ kind: 'add-block', address: '0x1050', size: 0 }, 'Use a range of 1 to 65,536 bytes.'],

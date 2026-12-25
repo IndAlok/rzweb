@@ -794,9 +794,14 @@ withEngine('removes a function without the notes of any other', async ({ onTestF
   expect(session.describeFunction('0x100e')?.record.name).toBe('split');
   for (const [address, value] of [['0x1004', 'inside'], ['0x1008', 'between'], ['0x100e', 'second part']])
     await session.editAnnotation({ kind: 'comment', address, value });
+  for (const address of ['0x1004', '0x1008', '0x100e']) await session.executeCommand('Ct int @ ' + address);
   const comments = await session.executeCommand('CClj');
+  const types = async () => parseNativeJson(await session.executeCommand('Ctlj')).map((mark: { offset: number }) => mark.offset);
+  expect(await types()).toEqual([0x1000, 0x1004, 0x1008, 0x100e]);
   await session.editFunction('0x1000', { kind: 'remove' });
   expect(session.describeFunction('0x1000')).toBeNull();
+  // rizin wrote these with the function.
+  expect(await types()).toEqual([0x1008]);
   expect(session.describeFunction('0x1008')?.record.name).toBe('between');
   expect(await session.executeCommand('CClj')).toBe(comments);
 });

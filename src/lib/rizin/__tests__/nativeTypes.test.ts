@@ -316,7 +316,7 @@ struct entry {
 const entryValues = [
   ['tag', 0, 0, '"a"'], ['at.x', 4, 0, '3'], ['at.y', 8, 0, '-4'], ['tone', 12, 0, 'PALE'],
   ['kind', 16, 0, '5'], ['level', 16, 3, '17'], ['code', 17, 0, '1000'], ['run', 24, 0, '0x401126'],
-  ['value.bytes', 32, 0, '""'], ['value.real', 32, 0, '1.5'], ['value.word', 32, 0, '0'],
+  ['value.bytes', 32, 0, '[0, 0, 0, 0, 0, 0, 248, 63]'], ['value.real', 32, 0, '1.5'], ['value.word', 32, 0, '0'],
   ['codes', 40, 0, '[1, 2, 3, 4]'], ['last', 48, 0, '"z"'],
 ];
 

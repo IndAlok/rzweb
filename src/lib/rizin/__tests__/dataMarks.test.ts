@@ -97,16 +97,18 @@ parity('makes room for a mark in the data that the full analysis found', async c
   }
 });
 
-parity('a record inside of another one is cleared alone', async context => {
-  const { session, ask, reopen } = await opened({ name: 'debug-pie', data: fixture('debug-pie') }, context);
-  const outer = 'Cf 12 xxx @ 0x2004';
-  await session.executeCommand(outer);
-  await session.executeCommand('Cf 2 w @ 0x2008');
-  await session.editInstruction('0x2008', { kind: 'clear-data' });
-  const [marks] = reference(resolve(fixtures!, 'debug-pie'), ['aa;' + outer + ';' + lists]);
-  for (let round = 0; round < 2; round++) {
-    expect(await ask(lists)).toBe(marks);
-    await reopen();
+parity('a mark inside of another one is cleared alone', async context => {
+  for (const [outer, inner] of [['Cf 12 xxx', 'Cf 2 w'], ['Cd 12', 'Cd 4'], ['Cd 12', 'Cf 2 w']]) {
+    const { session, ask, reopen } = await opened({ name: 'debug-pie', data: fixture('debug-pie') }, context);
+    await session.executeCommand(outer + ' @ 0x2004');
+    await session.executeCommand(inner + ' @ 0x2008');
+    await session.editInstruction('0x2008', { kind: 'clear-data' });
+    const [marks] = reference(resolve(fixtures!, 'debug-pie'), ['aa;' + outer + ' @ 0x2004;' + lists]);
+    for (let round = 0; round < 2; round++) {
+      expect(await ask(lists), outer + ', ' + inner).toBe(marks);
+      await reopen();
+    }
+    await session.close();
   }
 });
 

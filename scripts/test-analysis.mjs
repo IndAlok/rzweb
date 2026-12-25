@@ -52,9 +52,14 @@ check('the prototype form starts from the current signature and changes only wha
 });
 
 async function importTypes(source) {
+  let asked = '';
   await view('Explorer');
   await choice(() => button('More', find('main')), 'Import C header');
   type(await until(() => field('C declarations', 'textarea'), 'the header form'), source);
+  window.confirm = text => { asked = text; return false; };
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await until(() => asked === 'Discard these declarations? They are not in the project yet.' && !find('[data-question]'), 'the question, not ' + asked);
+  expect(field('C declarations', 'textarea')?.value === source, 'the declarations are gone');
   await press('Import declarations');
   await until(() => !dialog(), 'the imported types');
 }
@@ -166,13 +171,20 @@ check('a function is cut, marked and built again from the inspector', async () =
   await inspect('Function');
   await sees(whole, 'the blocks of entry0');
   await edit('resize');
-  type(field('Exclusive end address'), '0x40101a');
+  type(field('Exclusive end address'), 'main');
+  await press('Apply edit');
+  await until(() => says('"main" is not an address such as 0x1000.'), 'the refusal');
+  type(await until(() => !field('Exclusive end address').disabled && field('Exclusive end address'), 'the form again'), '0x40101a');
+  button('Apply edit', dialog()).focus();
   await press('Apply edit');
   await until(() => says('Function updated: size from 40 to 26 bytes, blocks from 4 to 1, references from 4 to 3'), 'the smaller function');
   await sees(['40100026 bytes'], 'one block');
+  expect(document.activeElement === field('Function edit', 'select'), 'the focus is on ' + document.activeElement?.outerHTML.slice(0, 200));
   await edit('reanalyze');
   await press('Apply edit');
   await sees(whole, 'all blocks after a new analysis');
+  const list = find('[aria-label="Function blocks"]');
+  list.closest('details').open = true;
   find('[aria-label="Function blocks"] [aria-label$="401022"]').click();
   await sees(whole.filter((_, i) => i !== 1), 'three blocks');
   await edit('add-block');
@@ -180,6 +192,7 @@ check('a function is cut, marked and built again from the inspector', async () =
   type(field('Block bytes'), '2');
   await press('Apply edit');
   await sees(whole, 'the block again');
+  expect(list.isConnected && list.closest('details').open, 'the list of blocks closed');
   await leave();
 
   const mark = async (name, expected) => {
@@ -305,9 +318,11 @@ check('an open project goes deeper, searches a range and keeps names and removed
 
   await open('Deep (aaaa)');
   await until(() => /^Runs aa, aaa, aaaa again\. That took .* last time\.$/.test(plan()), 'all stages, not ' + plan());
+  button('Run analysis', dialog()).click();
   await finish('A function that you removed was found again and removed.', 8);
   expect(named('start_here') && !named('00001165'), 'the edits did not survive');
   await history();
+  expect(all('[aria-label="All edits"] li').filter(row => row.textContent.includes('8 functions, ')).length === 1, 'one click more ran it twice');
   expect(/Analysis: aa, aaa, aaaa\. 8 functions, \d+ references, \d+% of the code in functions\. Took /.test(find('[role=dialog] article').innerText),
     'the revision says ' + find('[role=dialog] article').innerText);
   await dismiss();

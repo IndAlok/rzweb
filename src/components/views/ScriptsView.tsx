@@ -17,6 +17,7 @@ import { useWidth } from '@/hooks/useWidth';
 import { SHORT } from '@/lib/screens';
 import { useTheme } from '@/providers';
 import { cn, stripAnsi } from '@/lib/utils';
+import { downloadBytes } from '@/lib/utils/download';
 import { visibleText } from '@/lib/visibleText';
 import { tabState } from '@/lib/utils/tabState';
 import { languageExtension, editorTheme, completionSource, languageOf } from '@/lib/codemirror';
@@ -307,15 +308,8 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
   }, [show]);
 
   const download = useCallback(() => {
-    const blob = new Blob([getSource()], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = (name.trim() || 'script') + (languageOf(name) === 'js' ? '' : name.includes('.') ? '' : '.rz');
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    const file = name.trim() || 'script';
+    downloadBytes(new TextEncoder().encode(getSource()), file.includes('.') ? file : file + '.rz');
   }, [getSource, name]);
 
   const hides = (...parts: (typeof part)[]) => single && !parts.includes(part) && 'hidden';

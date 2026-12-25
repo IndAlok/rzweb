@@ -178,6 +178,15 @@ check('a narrow view shows one part, and the keyboard goes on when its part goes
   await until(() => !parts().length && editor()?.offsetParent, 'all parts');
 });
 
+check('a script is downloaded as it stands in the editor, with an ending', async () => {
+  await workspace('taken');
+  for (const [name, file, source] of [['words.js', 'words.js', "console.log('größe');"], ['plain', 'plain.rz', 'afl']]) {
+    await load(name, source);
+    const taken = await saved(() => choice(() => find('[title="More for scripts"]'), 'Download script'));
+    expect(taken.name === file && taken.text === source, `${name} is saved as ${taken.name}: ${taken.text}`);
+  }
+});
+
 check('unsaved script text is asked about on every way out', async () => {
   await workspace('alpha');
   await load('draft.rz', 'i');

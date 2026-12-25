@@ -105,7 +105,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         return;
       }
       toast.success(change.kind === 'import'
-        ? 'Imported C declarations · ' + receipt.types.length + ' type records, ' + receipt.callables.length + ' callable records'
+        ? 'Imported ' + receipt.types.length + ' type records, ' + receipt.callables.length + ' callable records'
         : 'Type database updated', { description: receipt.left_out && 'Without ' + receipt.left_out.join(', ') });
       setDefinition(undefined);
       onEdit(change.kind === 'rename' ? { category: 'type', name: change.next }
@@ -138,7 +138,11 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
   }
 
   const alert = (at: Problem['at']) => problem?.at === at && <p role="alert" className="basis-full text-danger [overflow-wrap:anywhere]">{problem.text}</p>;
-  const onOpenChange = (next: boolean) => { if (!next && !busy) close(); };
+  const declared = stripAnsi(info?.declaration ?? '').trim();
+  const written = current ? definition !== undefined && definition.trim() !== declared : !!source.trim();
+  const discards = async () => !written || confirmed('Discard these declarations?', { accept: 'Discard', danger: true, text: 'They are not in the project yet.' });
+  const leave = async () => { if (!busy && await discards()) close(); };
+  const onOpenChange = (next: boolean) => { if (!next) void leave(); };
 
   if (!current) return (
     <Dialog open onOpenChange={onOpenChange}>
@@ -146,7 +150,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         className="grid content-start gap-3" submit={() => void edit({ kind: 'import', source })}
         actions={<>
           {!rizin.hasHeaderImport && <p className="mr-auto min-w-0 flex-1 text-xs text-ink-2 max-sm:basis-full">Install a runtime with checked C header import to use this action.</p>}
-          <Button type="button" variant="outline" disabled={busy} onClick={close}>Cancel</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => void leave()}>Cancel</Button>
           <Button type="submit" disabled={busy || !source.trim() || !rizin.hasHeaderImport}>{busy ? 'Importing…' : 'Import declarations'}</Button>
         </>}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -183,7 +187,8 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
       <DialogPanel key="definition" title={<span translate="no" className="font-mono">{visibleText(current.name)}</span>} text="Types that use this one follow the new definition." width="lg"
         submit={() => void edit({ kind: 'replace', name: current.name, source: definition })}
         actions={<>
-          <Button type="button" variant="outline" disabled={busy} onClick={() => {
+          <Button type="button" variant="outline" disabled={busy} onClick={async () => {
+            if (!await discards()) return;
             setDefinition(undefined);
             setProblem(undefined);
           }}>Cancel</Button>
@@ -213,14 +218,14 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
             new TextEncoder().encode(JSON.stringify(info, null, 2)), 'type-details.json')}>Export type details</Button>
           {editable && <Button disabled={busy} onClick={() => {
             setProblem(undefined);
-            setDefinition(stripAnsi(info.declaration ?? '').trim());
+            setDefinition(declared);
           }}>Edit definition</Button>}
         </>}>
         {!info && !problem && <p role="status">Reading types…</p>}
         {alert('type')}
         {info && <>
           {info.declaration && <pre translate="no" tabIndex={0} role="region" aria-label="Definition" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5 [overflow-wrap:anywhere]')}>
-            {stripAnsi(info.declaration).trim()}
+            {declared}
           </pre>}
           {target && <p>Defined as <span translate="no" className="font-mono text-xs [overflow-wrap:anywhere]">{info.target}</span>{' '}
             <Button variant="outline" size="sm" className="max-w-full" title={target} disabled={busy} onClick={() => onEdit({ category: 'type', name: target })}>
@@ -238,13 +243,13 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
                   </tr>)}</tbody>
                 </table>
               </div>
-              <p className="pt-1.5">{info.size ?? 'Unknown number of'} bytes, aligned to {info.align} · {String(info.record.kind)}</p>
+              <p className="pt-1.5">{info.size ?? 'Unknown number of'} bytes, aligned to {info.align}, {String(info.record.kind)}</p>
               <p className="text-ink-2">Offsets and sizes in bytes, {info.offsets === 'debug information' ? 'from debug information' : 'placed with the usual alignment of this target'}.</p>
             </> : <>
               <pre aria-label="Native type record" translate="no" tabIndex={0} role="region" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5 [overflow-wrap:anywhere]')}>
                 {JSON.stringify(info.members ?? info.record, null, 2)}
               </pre>
-              {typeof info.record.size === 'number' && <p className="pt-1.5">{info.record.size} bits · {String(info.record.kind)}</p>}
+              {typeof info.record.size === 'number' && <p className="pt-1.5">{info.record.size} bits, {String(info.record.kind)}</p>}
             </>}
           </div>
           {current.category === 'type' && <form className={row} onSubmit={event => {

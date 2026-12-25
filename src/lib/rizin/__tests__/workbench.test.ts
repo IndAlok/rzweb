@@ -27,7 +27,7 @@ import { neighbour, noTrail, parseLocation, splitTypes, stay, visit, type Place 
 import { graphComponents, indexGraph, shortestPath } from '../graphIndex';
 import { parseNativeJson } from '../../../../mcp/src/nativeJson';
 import { searchRecords } from '../../../../mcp/src/workspaceSearch';
-import { fixture, parity, reference, startSession, withEngine } from './engine';
+import { fixture, parity, reference, startSession } from './engine';
 
 const file = (...values: number[]) => FileBytes.of(Uint8Array.from(values));
 const unzip = async (zip: Blob) => unzipSync(new Uint8Array(await zip.arrayBuffer()));
@@ -460,7 +460,7 @@ parity('names section, function and offset of an address', async ({ onTestFinish
   expect(await names('raw.bin', [0, 0x3])).toEqual(['fcn.00000000', 'fcn.00000000 +0x3']);
 });
 
-withEngine('an address in a file without a header has a place but no section', async ({ onTestFinished }) => {
+it('an address in a file without a header has a place but no section', async ({ onTestFinished }) => {
   const session = await startSession();
   onTestFinished(() => session.close());
   await session.open({ name: 'raw.bin', data: Uint8Array.of(0x90, 0xc3), target: { arch: 'x86', bits: 64, bigEndian: false, base: 0x1000 } },
