@@ -1,3 +1,4 @@
+import '../compat';
 import { runJob, type Job } from './fileImport';
 
 self.onmessage = ({ data }: MessageEvent<Job>) => {

@@ -67,7 +67,7 @@ class Engine {
   private last = 0;
   private over?: 'time' | 'memory' | 'turn';
 
-  constructor(start: WorkerStart, engine: { dir: string; pin?: string }, readonly visitor: string, private readonly changed: () => void) {
+  constructor(start: WorkerStart, engine: { dir: string; pin?: string }, readonly visitor: string, readonly steady: boolean, private readonly changed: () => void) {
     this.child = fork(path.join(here, 'worker.js'), [], {
       execArgv: ['--expose-gc', '--no-warnings', ...permissions(start.space, engine.dir)],
       env: { RZWEB_WASM_DIR: engine.dir, ...engine.pin && { RZWEB_MANIFEST_SHA256: engine.pin } },
@@ -119,7 +119,7 @@ class Engine {
   // the front process and everything else on the machine go first, and this process is the first to go when memory ends.
   private yield(pid: number) {
     try {
-      os.setPriority(pid, 5);
+      os.setPriority(pid, this.steady ? 10 : 5);
       writeFileSync(`/proc/${pid}/oom_score_adj`, '800');
     } catch {
       // other systems have neither.
@@ -165,8 +165,8 @@ class Engine {
   }
 
   private lost() {
-    if (this.over === 'time') return errorResult('over-limit', 'This call needed more time than the server gives to one call, and was stopped. ' + saved);
-    if (this.over === 'memory') return errorResult('over-limit', 'This call needed more memory than the server gives to one account, and was stopped. ' + saved);
+    if (this.over === 'time') return errorResult('over-limit', 'This call needed more time than the server gives to one call, and was stopped. ' + saved, 'time');
+    if (this.over === 'memory') return errorResult('over-limit', 'This call needed more memory than the server gives to one account, and was stopped. ' + saved, 'memory');
     if (this.over === 'turn') return errorResult('over-limit', 'Others wait for a place on this server, so this long call was stopped. Try again later. ' + saved);
     return errorResult('failed', 'The engine ended while it worked on this call. ' + saved);
   }
@@ -196,6 +196,8 @@ interface Account {
   space: Space;
   rights: Rights;
   visitor: string;
+  // has a limit of its own, so it keeps its place until it is done. other engines go first.
+  steady?: boolean;
 }
 
 interface Waiting extends Pick<Account, 'id' | 'visitor'> {
@@ -213,6 +215,8 @@ export class Engines {
   // places given to accounts whose engine is about to start.
   private given = 0;
   private closed = false;
+  // accounts that are being deleted.
+  private readonly shut = new Set<string>();
   private readonly timer: NodeJS.Timeout;
 
   constructor(private readonly limits: EngineLimits, private readonly site: () => Pick<WorkerStart, 'address' | 'idleDays'>, private readonly engine: { dir: string; pin?: string }) {
@@ -262,14 +266,15 @@ export class Engines {
   }
 
   private async start(account: Account, options: CallOptions): Promise<Engine> {
-    const { id, space, visitor } = account;
+    const { id, space, visitor, steady = false } = account;
     if (this.running.has(id) || this.line.length || !this.free()) {
       if (!await this.wait(account, options)) return this.at(id) ?? this.start(account, options);
       this.given--;
     }
     if (this.closed) throw new ToolError('unavailable', 'The server is restarting. Try again in a minute.');
+    if (this.shut.has(id)) throw new ToolError('unavailable', 'This account is being deleted.');
     const { callSeconds: seconds, engineMemory } = this.limits;
-    const engine = new Engine({ ...this.site(), space, seconds, engineMemory, memory: engineMemory + 2 ** 28 }, this.engine, visitor, () => this.look());
+    const engine = new Engine({ ...this.site(), space, seconds, engineMemory, memory: engineMemory + 2 ** 28 }, this.engine, visitor, steady, () => this.look());
     this.running.set(id, engine);
     void engine.gone.then(() => {
       if (this.running.get(id) === engine) this.running.delete(id);
@@ -325,7 +330,7 @@ export class Engines {
     for (const { id, begin } of this.line) if (this.at(id)) begin(false);
 
     const resting = all.filter(engine => !engine.busy).sort((a, b) => a.idleSince - b.idleSince);
-    const long = all.filter(({ started }) => now - started > turn * 1000).sort((a, b) => crowd(b.visitor) - crowd(a.visitor) || a.started - b.started);
+    const long = all.filter(({ started, steady }) => !steady && now - started > turn * 1000).sort((a, b) => crowd(b.visitor) - crowd(a.visitor) || a.started - b.started);
     let missing = waiting.length - all.filter(engine => engine.ending || engine.leaving).length;
     for (const engine of [...resting.filter(({ idleSince }) => now - idleSince > hold * 1000), ...long]) {
       if (missing <= 0) break;
@@ -349,9 +354,19 @@ export class Engines {
     }
   }
 
-  // for an account that is deleted.
   async end(id: string) {
     await this.running.get(id)?.end();
+  }
+
+  // does something with the folder of an account while no engine works in it.
+  async without<T>(id: string, task: () => Promise<T>) {
+    this.shut.add(id);
+    try {
+      await this.end(id);
+      return await task();
+    } finally {
+      this.shut.delete(id);
+    }
   }
 
   // calls that run get some time to finish.

@@ -59,7 +59,7 @@ async function analyze(page, name) {
 
 async function reopen(page, name) {
   const project = await wait(() => page.querySelector(`[aria-label="Organize ${name}"]`), 'finding the project ' + name);
-  project.parentElement.querySelector('button').click();
+  (project.closest('tr') ?? project.parentElement).querySelector('button').click();
   await wait(() => page.body.innerText.includes('entry0'), 'reopening ' + name);
 }
 
@@ -91,7 +91,8 @@ const phases = {
     const afterFailure = await state();
     assert(afterFailure.available.length === 1 && afterFailure.selected === initial.selected,
       'A corrupt update changed the active installation.');
-    assert((await releaseCaches()).length === 1, 'A failed update left an install cache.');
+    // the app on the page may be trying once more.
+    await wait(async () => (await releaseCaches()).length === 1, 'removing the install cache of a failed update');
     await command('disconnect');
     assert(await version() === earlier, 'Earlier release could not reopen offline.');
     await launch('earlier');

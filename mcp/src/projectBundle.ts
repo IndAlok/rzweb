@@ -284,7 +284,7 @@ function checkLarge({ originalHash, workingHash, fileSize }: ProjectMetadata) {
     throw new Error('Invalid project metadata.');
 }
 
-async function readSealed(data: Uint8Array) {
+export async function readSealed(data: Uint8Array) {
   const version = data[MAGIC_LEN];
   if (!isProjectBundle(data) || version < 2 || version > 4) throw new Error('Invalid project version.');
   if (data.length < HEADER_MIN + checksumSize) throw new Error('Incomplete project header.');

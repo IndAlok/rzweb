@@ -1,0 +1,56 @@
+:root {
+  --row-min: 19px;
+  --row: max(20px, var(--row-min));
+  --control: 26px;
+  --field: 32px;
+  --code-size: 13px;
+  --list-size: 12px;
+  --code-font: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+}
+
+:root[data-density='compact'] {
+  --row: max(18px, var(--row-min));
+  --control: 24px;
+  --field: 28px;
+}
+
+:root[data-density='large'] {
+  --row: max(24px, var(--row-min));
+  --control: 30px;
+  --field: 36px;
+  --list-size: 13px;
+}
+
+@media (pointer: coarse) {
+  /* ios zooms into a field with smaller letters. */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  :root {
+    --row: max(32px, var(--row-min));
+    --control: 40px;
+    --field: 44px;
+  }
+
+  :root[data-density='compact'] {
+    --row: max(28px, var(--row-min));
+    --control: 40px;
+    --field: 40px;
+  }
+
+  :root[data-density='large'] {
+    --row: max(36px, var(--row-min));
+    --control: 44px;
+    --field: 48px;
+  }
+}
+
+/* where a thumb does everything. */
+@media (pointer: coarse) and (max-width: 699.98px) {
+  :root {
+    --control: 44px;
+  }
+}

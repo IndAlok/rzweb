@@ -4,40 +4,19 @@ import { checkWorkspace, packProject } from '../../../mcp/src/projectExtras';
 import { address64 } from '../../../mcp/src/location';
 import { projectName } from '../../../mcp/src/names';
 import { FileBytes } from '../../../mcp/src/fileBytes';
+import { validateTarget } from '../../../mcp/src/target';
 import { isLarge } from '../../../mcp/src/revisionImage';
-import { targetLabel, validateTarget } from '../../../mcp/src/target';
-import { reasonOf } from '../../../mcp/src/toolError';
 import { computeFileHash } from './analysisCache';
 import { joinParts, toBlob } from './blobSource';
 import { createContext, getArtifact, getRevision, hasArtifact, listContextsForHash, listRevisionMeta, openOriginal, putArtifact, readWorkspace } from './contextStore';
 import { inWorker, type ReadOptions } from './fileImport';
 import { checkOrigin, encodeProjectBundle, isDepth, type ProjectBundle } from './projectBundle';
 import { importProjectContext, openProject, storeFile, unpackProject } from './projectImport';
+import { placeText, reasonOf } from './projectInfo';
 import { collectBytes } from './sessionFiles';
 import { readZip, writeZip, type ZipEntry } from './zip';
 
-export { reasonOf };
-
-export function filterProjects(contexts: RzwebContext[], query: string, archived: boolean) {
-  const terms = query.trim().toLowerCase().split(/\s+/);
-  return contexts
-    .filter((c) => {
-      const fields = [c.name, c.artifactHash, ...(c.tags ?? [])].join(' ').toLowerCase();
-      return !!c.archived === archived && terms.every((term) => fields.includes(term));
-    })
-    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-}
-
-export function parseTags(text: string) {
-  return [
-    ...new Set(
-      text
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
+export { filterProjects, originalOf, originText, parseTags, placeText, reasonOf } from './projectInfo';
 
 // what an export may hold in memory. firefox needs almost three times as much while it saves the zip. large files stay in the store.
 const MEMORY_LIMIT = 2 ** 30;
@@ -48,29 +27,6 @@ export interface SkippedProject {
 }
 
 export const skippedText = (rows: SkippedProject[]) => rows.map(({ name, reason }) => name + ': ' + reason).join('\n');
-
-// how a project reads its file, when that was chosen.
-export function placeText({ target, loadBase }: Pick<RzwebContext, 'target' | 'loadBase'>) {
-  if (loadBase) return 'Base ' + loadBase;
-  if (!target) return undefined;
-  const { base, regions } = target;
-  return `${targetLabel(target)} @ ${address64(base)}` + (regions ? ` · ${regions.length} regions` : '');
-}
-
-const origins = { fork: 'Fork of ', member: 'From ', import: 'Imported from ' };
-
-// where a project came from. undefined for a file that was opened itself.
-export function originText({ origin, editedFrom }: Pick<RzwebContext, 'origin' | 'editedFrom'>) {
-  return [origin && origins[origin.kind] + origin.name, editedFrom && 'Edited before import, original not included']
-    .filter(Boolean).join(' · ') || undefined;
-}
-
-// the bytes that a project began with, to open them again.
-export async function originalOf(ctx: RzwebContext) {
-  const artifact = await getArtifact(ctx.artifactHash);
-  if (!artifact) throw new Error('The original file of this project is no longer stored.');
-  return new File([artifact.data as BlobPart], ctx.name);
-}
 
 const inMB = (bytes: number) => Math.round(bytes / 2 ** 20) + ' MB';
 
@@ -144,23 +100,37 @@ export async function exportLibrary(contexts: RzwebContext[], { legacy = false, 
 
 export const isLibraryExport = async (file: Blob) => await file.slice(0, 4).text() === 'PK\x03\x04';
 
-async function findCopy(name: string, hash: string, workingHash?: string, databaseHash?: string) {
+async function rowsOf(files: Awaited<ReturnType<typeof readZip>>) {
+  const index = await files.get('projects.json')?.();
+  const rows = index && JSON.parse(await index.text());
+  return Array.isArray(rows) ? rows : undefined;
+}
+
+// a zip that cannot be read or holds anything else is a file to look into.
+export const isLibrary = (zip: Blob) => readZip(zip).then(rowsOf).then(rows => !!rows, () => false);
+
+type Copies = ReadonlySet<string>;
+
+async function findCopy(name: string, hash: string, taken: Copies, saved?: { working: string; database: string }, place?: string) {
   for (const ctx of await listContextsForHash(hash)) {
-    if (ctx.name !== name) continue;
-    if (!ctx.currentRevisionId && !databaseHash) return ctx;
+    if (ctx.name !== name || taken.has(ctx.id)) continue;
+    if (!saved) {
+      if (!ctx.currentRevisionId && placeText(ctx) === place) return ctx;
+      continue;
+    }
     const head = (await listRevisionMeta(ctx.id)).find((row) => row.id === ctx.currentRevisionId);
     const identity = head?.identity;
-    if (identity && identity.databaseHash === databaseHash && identity.workingHash === workingHash) return ctx;
+    if (identity && identity.databaseHash === saved.database && identity.workingHash === saved.working) return ctx;
   }
   return undefined;
 }
 
 // the project that a project file was exported from, or imported to before, while nothing in it has changed.
-export async function savedCopy({ name, binary, rzdb, metadata }: ProjectBundle) {
+export async function savedCopy({ name, binary, rzdb, metadata }: ProjectBundle, taken: Copies = new Set()) {
   const working = metadata?.workingHash ?? await computeFileHash(binary!);
   const database = metadata?.databaseHash ?? await computeFileHash(rzdb);
   for (const hash of new Set([metadata?.originalHash ?? working, working])) {
-    const found = await findCopy(name, hash, working, database);
+    const found = await findCopy(name, hash, taken, { working, database });
     if (found) return found;
   }
   return undefined;
@@ -174,36 +144,42 @@ export async function keepAttached(bundle: ProjectBundle) {
   }
 }
 
-async function addProject(row: any, file: Blob, analysisDepth: number, options: ReadOptions) {
+// taken are the projects that belong to other entries of the same export, two of them can look alike.
+async function addProject(row: any, file: Blob, analysisDepth: number, options: ReadOptions, taken: Set<string>) {
+  const known = (copy: RzwebContext) => { taken.add(copy.id); return false; };
   const place = { pinned: row.pinned === true, archived: row.archived === true, seek: typeof row.seek === 'string' ? row.seek : undefined };
   const bundle = await openProject(file);
   if (bundle) {
-    if (await savedCopy(bundle)) {
+    const copy = await savedCopy(bundle, taken);
+    if (copy) {
       await keepAttached(bundle);
-      return false;
+      return known(copy);
     }
-    await importProjectContext(bundle, analysisDepth, options, place);
+    taken.add((await importProjectContext(bundle, analysisDepth, options, place)).id);
     return true;
   }
-  if (await findCopy(projectName(row.name), row.originalHash)) return false;
   if (row.target) validateTarget(row.target, file.size);
-  await storeFile(file, String(row.originalHash), row.name, options, async data => createContext({
+  const loadBase = address64(row.loadBase) ?? undefined;
+  const copy = await findCopy(projectName(row.name), row.originalHash, taken, undefined, placeText({ target: row.target, loadBase }));
+  if (copy) return known(copy);
+  const added = await storeFile(file, String(row.originalHash), row.name, options, async data => createContext({
     ...data instanceof Uint8Array ? checkWorkspace(row, FileBytes.of(data)) : await inWorker('workspace', { workspace: row, original: file }),
     ...place, name: row.name, data, target: row.target,
     analysisDepth: isDepth(row.analysisDepth) ? row.analysisDepth : analysisDepth,
-    loadBase: address64(row.loadBase) ?? undefined, origin: checkOrigin(row.origin),
+    loadBase, origin: checkOrigin(row.origin),
   }));
+  taken.add(added.id);
   return true;
 }
 
 export async function importLibrary(zip: Blob, analysisDepth: number, { signal, onProgress }: LibraryOptions = {}) {
   const files = await readZip(zip);
-  const index = await files.get('projects.json')?.();
-  const rows = index && JSON.parse(await index.text());
-  if (!Array.isArray(rows)) throw new Error('This ZIP is not an RzWeb library export.');
+  const rows = await rowsOf(files);
+  if (!rows) throw new Error('This ZIP is not an RzWeb library export.');
   let added = 0;
   let known = 0;
   const skipped: SkippedProject[] = [];
+  const taken = new Set<string>();
   for (const [done, row] of rows.entries()) {
     signal?.throwIfAborted();
     onProgress?.(done, rows.length);
@@ -215,7 +191,7 @@ export async function importLibrary(zip: Blob, analysisDepth: number, { signal, 
       if (!file) throw new Error('The file is missing from the ZIP.');
       // the bar moves on while a large file is read.
       const onRead = (bytes: number) => onProgress?.(done + bytes / (file.size + 1), rows.length);
-      if (await addProject(row, file, analysisDepth, { signal, onProgress: onRead })) added++;
+      if (await addProject(row, file, analysisDepth, { signal, onProgress: onRead }, taken)) added++;
       else known++;
     } catch (error) {
       signal?.throwIfAborted();

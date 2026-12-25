@@ -57,6 +57,16 @@ it('filters labels and both address forms and exports the complete filtered tabl
   expect(displayCell(columns[1], entries[1])).toBeNull();
 });
 
+it('finds an address the way a table writes it, with zeros in front', () => {
+  const rows = [{ name: 'one', address: 0x401115 }, { name: 'two', address: 0x1401115 }, { name: 'null', address: 0 }, { name: '00401115.txt' }];
+  const found = (query: string) => tableRows(rows, columns)(query, null).map(row => row.name);
+  expect(found('00401115')).toEqual(['one', '00401115.txt']);
+  expect(found('0x00401115')).toEqual(['one']);
+  expect(found('0040')).toEqual(['one', '00401115.txt']);
+  expect(found('401115')).toEqual(['one', 'two', '00401115.txt']);
+  expect(found('00000000')).toEqual(['null']);
+});
+
 it('lists, finds and exports every address of one cell and sorts by the first', () => {
   const rows = [{ name: 'two', at: [32, '0xffff800000001000'] }, { name: 'none', at: [] }, { name: 'one', at: [16] }];
   const slots: Column<(typeof rows)[number]>[] = [
@@ -128,7 +138,7 @@ it('exports a table with what it was made from, and the same bytes every time', 
 
 - File: \`\`a\`b.elf\`\`, 0 bytes, SHA-256 ${fileHash}
 - The bytes were changed. SHA-256 of the original file aa
-- Read as: ELF64 \u00b7 x86 \u00b7 64-bit \u00b7 little endian \u00b7 base 0x400000 \u00b7 Full (aaa)
+- Read as: ELF64 \u00b7 x86, 64-bit, little endian \u00b7 base 0x400000 \u00b7 Full (aaa)
 - Revision: r1, with later changes that are not saved
 - Settings: \`asm.syntax=att\`, \`flirt.sig.file=(local path)\`
 - Engine: Rizin 0.9.1, build wasm
@@ -179,4 +189,17 @@ it('puts the notes and a comparison of a project into its report', async () => {
   const markdown = text((await write('md'))['A.md']);
   expect(markdown).toContain('\n## Notes\n\n````\na\n```\n# b\n````\n\n| Name |');
   expect(markdown).toMatch(/^# Names\n[^]*\| `a` \| {2}\| {2}\|\n\n# Differences\n\n- Baseline: `y`,[^]*\| `c` \| {2}\| {2}\|\n$/);
+});
+
+it('filters and sorts a long table like a short one', () => {
+  const rows = Array.from({ length: 5000 }, (_, i) => ({ name: 'item' + i * 7919 % 5000, address: i * 24, size: i % 10 ? i % 97 : undefined }));
+  const select = tableRows(rows, columns);
+  const plain = rows.map((row, i) => ({ row, i, name: Number(row.name.slice(4)) }));
+  const wanted = (keep: (row: typeof rows[number]) => boolean) => plain.filter(({ row }) => keep(row));
+  expect(select('item49', null)).toEqual(wanted(row => row.name.startsWith('item49')).map(({ row }) => row));
+  expect(select('item49', { column: 0, descending: true })).toEqual(
+    wanted(row => row.name.startsWith('item49')).sort((a, b) => b.name - a.name).map(({ row }) => row));
+  expect(select('', { column: 2, descending: false })).toEqual(
+    plain.sort((a, b) => (a.row.size ?? Infinity) - (b.row.size ?? Infinity) || a.i - b.i).map(({ row }) => row));
+  expect(select('0x' + (4999 * 24).toString(16), null)).toEqual([rows[4999]]);
 });

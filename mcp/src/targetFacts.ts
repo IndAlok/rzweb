@@ -43,7 +43,7 @@ export interface TargetFacts {
 const listed = 32;
 
 interface Summary {
-  core?: { format?: string; size?: number };
+  core?: { format?: string; packet?: string; size?: number };
   bin?: { bintype?: string; machine?: string; baddr?: unknown };
 }
 
@@ -57,19 +57,25 @@ function readParts(run: Run) {
   }
 }
 
+// their tables count sizes in memory, bytes of another file or one byte too many.
+const looseSizes = new Set(['art', 'bflt', 'mdmp', 'menuet', 'p9', 'smd', 'symbols']);
+const nowhere = '0xffffffffffffffff';
+
 // what the headers place behind the last byte. a complete file has nothing there.
 export function readDamage(run: Run): string | null {
   const { core, bin } = parseNativeJson(run('ij')) as Summary;
-  const parts = bin && readParts(run);
+  const parts = bin && !looseSizes.has(core?.format ?? '') && readParts(run);
   if (!parts) return null;
   // rizin lists no sections when the table of them is cut, which is at the end of most elf files.
-  if (core?.format?.startsWith('elf')) {
+  const elf = core?.format?.startsWith('elf');
+  if (elf) {
     const header = new Map((list(run, 'ihj') as { name: string; comment: string }[]).map(({ name, comment }) => [name, comment]));
     parts.push({ name: 'section headers', paddr: header.get('ShOff'), size: Number(header.get('ShentSize')) * Number(header.get('ShNum')) });
   }
   const names = new Set(parts.filter(({ paddr, size }) => {
     const [start, length] = [address64(paddr), address64(size)];
-    return start && length && BigInt(length) && BigInt(start) + BigInt(length) > BigInt(core?.size ?? 0);
+    // the rows of other formats say so when a part is only in memory.
+    return start && length && (elf || start !== nowhere) && BigInt(length) && BigInt(start) + BigInt(length) > BigInt(core?.size ?? 0);
   }).map(({ name }) => name || 'a part without a name'));
   if (!names.size) return null;
   const more = names.size > 3 ? ` and ${names.size - 3} more` : '';
@@ -92,14 +98,15 @@ export function readFacts(run: Run, commands: Record<string, unknown>, bytes: By
   const base = target ? address64(target.base) : bin?.bintype ? address64(bin.baddr) : null;
   const os = setting('asm.os');
   const arch = setting('asm.arch');
-  const format = target ? 'raw' : core?.format && core.format !== 'any' ? core.format : null;
+  // rizin takes some files apart itself, and the part that it opens can be plain code.
+  const format = target ? 'raw' : core?.format && core.format !== 'any' ? core.format : core?.packet?.replace('xtr.', '') ?? null;
   return {
     format, look: format ? undefined : lookAt(bytes),
     machine: (!target && bin?.machine) || null,
     arch, cpu: setting('asm.cpu'), bits: Number(setting('asm.bits')), bigEndian: setting('cfg.bigendian') === 'true',
     os: os && os !== 'none' ? os : null,
     // object files give all ones for no base.
-    base: base === '0xffffffffffffffff' ? null : base,
+    base: base === nowhere ? null : base,
     entries: entries.slice(0, listed), entryCount: entries.length,
     maps: maps.slice(0, listed), mapCount: maps.length,
     damage: target ? null : readDamage(run),
@@ -177,8 +184,8 @@ function describe(facts: TargetFacts): string[] {
   const { format, machine, arch, cpu, bits, bigEndian, os, base, entries, resources } = facts;
   const entry = entries.find(row => row.type === 'program') ?? entries[0];
   return [
-    [format, machine, os].filter(Boolean).join(' · ') || 'Not recognized',
-    [arch, cpu !== arch && cpu, bits + '-bit', bigEndian ? 'big endian' : 'little endian'].filter(Boolean).join(' · '),
+    [format, machine, os].filter(Boolean).join(', ') || 'Not recognized',
+    [arch, cpu !== arch && cpu, bits + '-bit', bigEndian ? 'big endian' : 'little endian'].filter(Boolean).join(', '),
     base ?? 'None',
     entry ? entry.address + (entry.type === 'program' ? '' : ` (${entry.type})`) : 'None',
     mapped(facts),
@@ -186,11 +193,11 @@ function describe(facts: TargetFacts): string[] {
   ];
 }
 
-const labels = ['Format', 'Processor', 'Base address', 'Entry point', 'Mapped', 'Resources'];
+export const factLabels = ['Format', 'Processor', 'Base address', 'Entry point', 'Mapped', 'Resources'];
 
 // what the file says, and what differs when it is opened in the chosen way.
 export function factRows(detected: TargetFacts, chosen?: TargetFacts): [string, string, string | undefined][] {
   const found = describe(detected);
   const wanted = chosen && describe(chosen);
-  return labels.map((label, i) => [label, found[i], wanted?.[i] === found[i] ? undefined : wanted?.[i]]);
+  return factLabels.map((label, i) => [label, found[i], wanted?.[i] === found[i] ? undefined : wanted?.[i]]);
 }

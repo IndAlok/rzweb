@@ -1,8 +1,12 @@
 // Exercise the production UI on Rizin's synthetic fixture set.
+import { answerQuestions, choice, command, details, goTo, openView, rowChoice } from '/suite/frame-kit.mjs';
+
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const select = value => document.querySelector(value);
 const button = name => [...document.querySelectorAll('button')].find(item =>
-  item.textContent.trim() === name && !item.disabled && item.getClientRects().length > 0);
+  (item.textContent.trim() || item.getAttribute('aria-label')) === name && !item.disabled && item.getClientRects().length > 0);
+
+answerQuestions();
 
 async function until(probe, title) {
   const deadline = performance.now() + 60000;
@@ -29,12 +33,6 @@ function choose(control, value) {
   control.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-async function panel(name) {
-  const tab = await until(() => button(name), name);
-  tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  tab.click();
-}
-
 async function attach(input, name, fileName = name) {
   const response = await fetch('/workbench/' + name);
   if (!response.ok) throw new Error('Missing fixture ' + name);
@@ -48,7 +46,7 @@ async function open(name) {
   const input = await until(() => select('[aria-label="File upload"]'), 'file picker');
   await attach(input, name);
   (await until(() => button('Analyze'), 'open ' + name)).click();
-  await until(() => select('[aria-label="Go to virtual address"]'), 'address in ' + name);
+  await until(() => select('[aria-label="Go to virtual address"]:enabled'), 'address in ' + name);
 }
 
 async function selectFunction(name) {
@@ -58,7 +56,7 @@ async function selectFunction(name) {
   const row = await until(() => [...document.querySelectorAll('[data-function-name]')]
     .find(el => el.dataset.functionName === name || el.dataset.functionName?.split('.').pop() === short), name);
   row.querySelector('[aria-label^="Open function "]').click();
-  await panel('Disasm');
+  await openView('Disasm');
   await until(() => select('[data-offset="' + BigInt(row.dataset.functionAddress) + '"]'), 'disassembly for ' + name);
 }
 
@@ -94,50 +92,43 @@ try {
   await press('Apply override');
   await until(() => decodeValue() === 'Automatic', 'cleared native instruction size hint');
   await press('Close');
-  await panel('Explorer');
-  await until(() => button('Import C header'), 'type import');
-  await press('Import C header');
+  await openView('Explorer');
+  await choice(() => [...document.querySelectorAll('main button')].find(item => item.textContent === 'More'), 'Import C header');
   const definition = await until(() => labeled('C declarations', 'textarea'), 'header editor');
   enter(definition, 'enum RzWebColor { RZ_DOT = 3, RZ_LINE = 5 };\nstruct RzWebPoint { int x; int y; enum RzWebColor c; };\n');
   (await until(() => button('Import declarations'), 'checked header import')).click();
   await until(() => !select('[role=dialog]'), 'header imported');
   enter(await until(() => select('[aria-label="Filter records"]'), 'type filter'), 'RzWebPoint');
-  const point = await until(() => [...document.querySelectorAll('summary')].find(row =>
-    row.textContent.includes('RzWebPoint')), 'saved structure');
-  point.click();
-  (await until(() => button('Type details'), 'type details')).click();
+  const record = text => () => [...document.querySelectorAll('main [aria-label$=" records"] tbody tr')].find(row => row.textContent.includes(text));
+  await rowChoice(record('RzWebPoint'), 'Type details');
   await until(() => select('[aria-label="Native type record"]')?.textContent.includes('enum RzWebColor'), 'native type layout');
   await press('Close');
   enter(select('[aria-label="Filter records"]'), 'RzWebColor');
-  (await until(() => [...document.querySelectorAll('summary')].find(row => row.textContent.includes('enum')), 'saved enum')).click();
-  await press('Type details');
+  await rowChoice(record('enum'), 'Type details');
   let question;
   window.confirm = text => { question = text; return false; };
   enter(await until(() => labeled('New type name', 'input'), 'type rename'), 'RzWebDot');
   await press('Rename type');
   await until(() => question?.startsWith('RzWebColor is used by RzWebPoint.'), 'question about a type in use');
   await press('Close');
-  await panel('Disasm');
-  await until(() => select('[title="Snapshot this context"]:not(:disabled)'), 'snapshot');
-  select('[title="Snapshot this context"]').click();
+  await openView('Disasm');
+  await command('Snapshot this context');
   await until(() => document.body.innerText.includes('Snapshot saved'), 'saved types and variables');
   await log('typed instruction, variable edit, C header import and layout OK');
 
   select('[title="Back to Home"]').click();
   await open('shapes-stripped');
-  await panel('Explorer');
+  await openView('Explorer');
   const companion = await until(() => select('[aria-label="Debug file"]'), 'companion selector');
   await attach(companion, 'other.debug');
   await until(() => document.body.innerText.includes('build ID differs'), 'mismatched debug file');
   await attach(companion, 'shapes.debug');
-  const source = await until(() => [...document.querySelectorAll('summary')].find(row =>
-    row.textContent.includes('shapes.c:5')), 'source from the verified companion');
-  if (!document.body.innerText.includes('Verified GNU debug link')) throw new Error('missing debug identity');
-  source.click();
-  await until(() => button('Disassembly'), 'source address link');
+  await until(record('shapes.c:5'), 'source from the verified companion');
+  await until(() => document.body.innerText.includes('Verified GNU debug link'), 'debug identity');
+  await details(record('shapes.c:5'));
   await press('Disassembly');
   await until(() => select('[aria-label="Go to virtual address"]')?.placeholder !== '0x0', 'source jump');
-  await panel('Explorer');
+  await openView('Explorer');
   await until(() => document.body.innerText.includes('Verified GNU debug link'), 'persisted companion');
   (await until(() => select('[aria-label="Remove shapes.debug"]:not(:disabled)'), 'remove button')).click();
   await until(() => !document.body.innerText.includes('Verified GNU debug link'), 'detached companion');
@@ -148,13 +139,12 @@ try {
   const block = select('[data-offset]').dataset.offset;
   await selectFunction('entry0');
   const bar = select('[aria-label="Go to virtual address"]');
-  enter(bar, block);
-  const listed = name => [...document.querySelectorAll('span')].some(node => node.textContent.startsWith(name + ' · '));
+  const listed = name => select('[data-head]')?.firstElementChild?.textContent === name;
   const jump = '0x' + BigInt(block).toString(16);
   let mixed = false;
   const watch = new MutationObserver(() => { mixed ||= bar.placeholder === jump && listed('entry0'); });
   watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
-  bar.form.requestSubmit();
+  await goTo(block);
   await until(() => bar.placeholder === jump && listed('entry.init0'), 'owner of the block');
   watch.disconnect();
   if (mixed) throw new Error('old listing at a new address');
@@ -165,7 +155,7 @@ try {
   select('[title="Back to Home"]').click();
   await open('rebased');
   await selectFunction('sym.inc');
-  select('[aria-label="Compare analysis"]').click();
+  await command('Compare analysis');
   const baseline = await until(() => labeled('Baseline project', 'select'), 'comparison project');
   const tiny = await until(() => [...baseline.options].find(option => option.textContent.trim().startsWith('tiny ·')), 'saved tiny baseline');
   choose(baseline, tiny.value);
@@ -178,13 +168,13 @@ try {
   enter(select('[aria-label="Filter Analysis differences"]'), 'sym.inc');
   const diff = await until(() => select('[aria-label="Analysis differences records"] tbody tr'), 'function correspondence');
   if (!diff.textContent.includes('moved') || !diff.textContent.includes('name')) throw new Error('relocated function was not matched');
-  (await until(() => button('Compare instructions'), 'instruction comparison')).click();
+  await rowChoice(() => diff, 'Compare instructions');
   await until(() => select('[role=dialog]')?.textContent.includes('Control flow blocks match'), 'normalized block addresses');
   choose(labeled('Show', 'select'), 'all');
   const instructions = await until(() => select('[aria-label="Instruction differences records"] tbody tr'), 'unchanged instructions');
   if (!instructions.textContent.includes('unchanged')) throw new Error('relocation changed the instruction semantics');
   await press('Close');
-  select('[aria-label="Search workspace"]').click();
+  await command('Search workspace');
   choose(await until(() => labeled('Search in', 'select'), 'search domains'), 'instructions');
   enter(labeled('Search query', 'input'), 'push');
   await press('Find');
@@ -194,7 +184,7 @@ try {
   await press('Save search');
   await until(() => labeled('Saved searches', 'select')?.value === 'stack setup', 'saved search');
   await press('Close');
-  select('[aria-label="Search workspace"]').click();
+  await command('Search workspace');
   choose(await until(() => labeled('Saved searches', 'select'), 'stored queries'), 'stack setup');
   await until(() => labeled('Search query', 'input')?.value === 'push', 'recalled query');
   await log('PASS typed analysis, debug companion, revision comparison and saved search');

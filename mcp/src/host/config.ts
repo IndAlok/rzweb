@@ -7,7 +7,7 @@ import { engineFolder } from '../engineFolder.js';
 const MiB = 2 ** 20;
 const count = z.number().int().positive();
 
-// every value has a default that works on one's own computer. the limits are measured on two cores and 4 gib, see docs/server.md.
+// every value has a default that works on one's own computer. docs/server.md lists them.
 const shape = z.strictObject({
   // a port of this computer, or the path of a socket.
   listen: z.union([z.number().int().min(0).max(65535), z.string().startsWith('/')]).default(8790),
@@ -41,6 +41,16 @@ const shape = z.strictObject({
     line_s: count.default(45),
     new_accounts_per_day: count.default(20),
     connections: count.default(512),
+    // programs that the page sends to be analyzed: at a time, in the line, of one visitor, and seconds without a sign of the page.
+    jobs: count.default(2),
+    jobs_waiting: count.default(20),
+    jobs_per_visitor: count.default(2),
+    jobs_per_day: count.default(50),
+    job_kept_s: count.default(600),
+    // shared projects: one, all together, and of one visitor.
+    link_mb: count.default(20),
+    links_mb: count.default(4000),
+    links_per_day: count.default(20),
   }).prefault({}),
 });
 
@@ -69,6 +79,10 @@ export function readConfig(file: string | undefined) {
     idleDays: limits.idle_days,
     accountsPerDay: limits.new_accounts_per_day,
     connections: limits.connections,
+    jobs: { running: limits.jobs, waiting: limits.jobs_waiting, each: limits.jobs_per_visitor, kept: limits.job_kept_s },
+    jobsPerDay: limits.jobs_per_day,
+    shared: { one: limits.link_mb * MiB, all: limits.links_mb * MiB, reserve: limits.disk_reserve_mb * MiB },
+    sharedPerDay: limits.links_per_day,
     space: { limit: limits.account_mb * MiB, fileLimit: limits.file_mb * MiB, reserve: limits.disk_reserve_mb * MiB },
     engines: {
       engines: limits.engines, memory: limits.engines_mb * MiB, engineMemory: limits.engine_mb * MiB, idle: limits.engine_idle_s, hold: limits.engine_hold_s, turn: limits.engine_turn_s,

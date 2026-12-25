@@ -138,6 +138,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.answer(f'const plan = {dumps(plan)};'.encode() + early + (writes if plan['cut'] == 'upgrade' else b''), 'text/javascript')
         elif name.startswith('/assets/rizin.worker-') and plan['cut']:
             self.answer(b'{' + writes + b'}\n' + (builds[active] / name[1:]).read_bytes(), 'text/javascript')
+        elif name == '/suite/frame-kit.mjs':
+            self.answer(Path(__file__).with_name('frame-kit.mjs').read_bytes(), 'text/javascript')
         elif name == '/migration.mjs':
             facts = f'const build = "{active}", step = {step}, saved = '.encode() + saved + b';\n'
             self.answer(facts + probe, 'text/javascript')
@@ -155,16 +157,19 @@ with TemporaryDirectory() as tmp, Server(('127.0.0.1', 0), Handler) as server:
     fixtures = {'tiny': sample.read_bytes(), 'raw.bin': bytes(range(256)) * 4, 'other': sample.read_bytes() + b'other'}
     Thread(target=server.serve_forever, daemon=True).start()
     kind = environ.get('RZWEB_BROWSER', 'firefox')
+    # the window of a small laptop.
+    width, height = environ.get('RZWEB_WINDOW', '1280x800').split('x')
+    environ.update(MOZ_HEADLESS_WIDTH=width, MOZ_HEADLESS_HEIGHT=height)
     command = {
         'firefox': ['firefox', '--headless', '--no-remote', '--profile', tmp],
-        'webkit': ['MiniBrowser', '--profile-dir=' + tmp],
-        'chromium': ['chromium', '--headless', '--no-first-run', '--user-data-dir=' + tmp],
+        'webkit': ['MiniBrowser', f'--geometry={width}x{height}'],
+        'chromium': ['chromium', '--headless', '--no-first-run', f'--window-size={width},{height}', '--user-data-dir=' + tmp],
     }[kind]
     command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
     # after a kill firefox would bring the old page back, and ask for its safe mode after a few.
     Path(tmp, 'user.js').write_text('user_pref("browser.sessionstore.resume_from_crash", false);\n')
     start = lambda: Popen([*command, f'http://127.0.0.1:{server.server_port}/'], start_new_session=True,
-                          env=environ | {'MOZ_DISABLE_AUTO_SAFE_MODE': '1'})
+                          env=environ | {'MOZ_DISABLE_AUTO_SAFE_MODE': '1', 'XDG_DATA_HOME': tmp, 'XDG_CACHE_HOME': tmp})
     browser = start()
     try:
         while (event := events.get(timeout=300)) != 'end':

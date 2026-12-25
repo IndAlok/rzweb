@@ -71,6 +71,17 @@ function findSection(rzdb: Uint8Array, path: string) {
 
 export const readSection = (rzdb: Uint8Array, path: string) => findSection(rzdb, path)?.text;
 
+// the number of functions, without making text of a whole project. each has a line of its own.
+export function functionCount(rzdb: Uint8Array) {
+  const title = new TextEncoder().encode('/core/analysis/functions\n');
+  const next = (at: number) => (rzdb.indexOf(10, at) + 1) || rzdb.length;
+  let at = 0;
+  while (at < rzdb.length && !(rzdb[at] === title[0] && title.every((byte, i) => rzdb[at + i] === byte))) at = next(at);
+  let count = 0;
+  for (at += title.length; at < rzdb.length && rzdb[at] !== 10; at = next(at)) count++;
+  return count;
+}
+
 // a section of a project with another text. everything else keeps its bytes.
 export function editSection(rzdb: Uint8Array, path: string, change: (text: string) => string) {
   const section = findSection(rzdb, path);
@@ -93,11 +104,18 @@ export function projectBase(rzdb: Uint8Array) {
   return base && base !== noBase ? base : undefined;
 }
 
-export async function projectKey(rzdb: Uint8Array) {
+// what each client sets by itself whenever it opens a project, and the name that the file has there.
+const ofClient: Record<string, RegExp> = {
+  '/core/config': /^(?:log\.level|cfg\.debug|io\.va|file\.(?:path|lastpath)|scr\.(?:color|color\.args|color\.bytes|prompt|utf8|utf8\.curvy|pager))=.*\n/gm,
+  '/core/file': /^(?:absolute|raw|relative)=.*\n/gm,
+};
+
+// between clients leaves out what differs from one to the other without anybody's doing.
+export async function projectKey(rzdb: Uint8Array, betweenClients = false) {
   const sections = sectionsOf(rzdb);
   const settled = sections.map((section) => {
-    const moving = passing[section.slice(0, section.indexOf('\n'))];
-    return moving ? section.replace(moving, '') : section;
+    const name = section.slice(0, section.indexOf('\n'));
+    return [passing, ...betweenClients ? [ofClient] : []].reduce((text, { [name]: moving }) => moving ? text.replace(moving, '') : text, section);
   });
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settled.join('')));
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');

@@ -1,3 +1,5 @@
+import { EngineLog } from './engineLog';
+import { ListReceiver } from './longLists';
 import { checkFileSize, type FilePart } from '../../../mcp/src/fileBytes';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import type { MappedSearch } from '../../../mcp/src/mappedSearch';
@@ -8,6 +10,7 @@ import type { AnalysisPlan } from '../../../mcp/src/passes';
 import { requireAddress, type Address } from './analysisModel';
 import type { FlagEdit } from '../../../mcp/src/flags';
 import type { TextLayout } from '../../../mcp/src/containers/hexText';
+import type { Table } from '../../../mcp/src/records';
 import type { AnnotationEdit } from '../../../mcp/src/annotation';
 import type { StringScan } from '../../../mcp/src/stringScan';
 import type { DecompilerChoice } from '../../../mcp/src/decompiler';
@@ -18,7 +21,10 @@ import { noteFailure } from '../failures';
 import { reads } from './closing';
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage } from './scriptApi';
-import type { MapEdit } from '../../../mcp/src/fileMaps';
+import type { MapChanges, MapEdit } from '../../../mcp/src/fileMaps';
+import type { DataFile } from '../../../mcp/src/referenceData';
+import type { FormatQuery } from '../../../mcp/src/formatDescriptions';
+import type { ChecksumRange } from '../../../mcp/src/checksum';
 import type { FilesChange } from './sessionFiles';
 import type {
   AnalysisData,
@@ -38,6 +44,7 @@ import type {
   RizinResultMap,
   RizinStateSnapshot,
   SaveIssue,
+  SentAnalysis,
   RizinWorkerEvent,
   TargetQuestion,
   CallGraphMode,
@@ -69,6 +76,7 @@ interface PendingRequest {
   reading?: FilePosition;
   // how often PATIENCE has passed since it was asked to end. timers count, because the clock of a page can be rounded.
   waited?: number;
+  ended?: boolean;
 }
 
 // its sender can stop the request with the id.
@@ -83,10 +91,12 @@ const stoppable = new Set<RizinMethod>([...reads, 'startAnalysis', 'executeComma
 export class RizinInstance {
   private readonly worker: Worker;
   private readonly listener: (event: MessageEvent<RizinOutbound>) => void;
+  private lists = new ListReceiver();
   private readonly pending = new Map<number, PendingRequest>();
   // shared memory needs a cross-origin isolated page. some webkit builds have none even there.
   private readonly stopFlag = globalThis.crossOriginIsolated && globalThis.SharedArrayBuffer
     ? new Int32Array(new SharedArrayBuffer(4 * STOP_SLOTS)) : null;
+  readonly log = new EngineLog();
   private answeredAt = 0;
   private nextId = 0;
   private disposed = false;
@@ -110,6 +120,10 @@ export class RizinInstance {
   hexCursor = 0;
   // of a hex view in the second pane.
   paneCursor = 0;
+  // the bytes that are selected in a view, up to the one before to.
+  selected: { from: number; to: number } | null = null;
+  // where the last search found something, as offsets in the file.
+  hits: readonly number[] = [];
   edits = { undo: false, redo: false };
   canUndoScript = false;
   private _isDirty = false;
@@ -123,6 +137,8 @@ export class RizinInstance {
   temporary = false;
   private _job: AnalysisJob | null = null;
   private cancelled = '';
+  // who hears how far a search is.
+  private readonly searching = new Map<number, (done: number) => void>();
   private _hasApplyProject = false;
   hasHeaderImport = false;
 
@@ -167,8 +183,8 @@ export class RizinInstance {
     const request = id === undefined ? undefined : this.pending.get(id);
     if (!this.stopFlag || !request || !stoppable.has(request.method)) return 'restart';
     if (request.waited === undefined) return 'ask';
-    // the command has ended and the engine reads its lists again. a script can go on after that.
-    const ended = request.method !== 'runScript' && Atomics.load(this.stopFlag, id! % STOP_SLOTS) === -id!;
+    // what took the stop has ended too. a script can go on after it.
+    const ended = request.ended || request.method !== 'runScript' && Atomics.load(this.stopFlag, id! % STOP_SLOTS) === -id!;
     return request.waited < (ended ? 10 : 1) ? 'wait' : 'restart';
   }
 
@@ -194,6 +210,16 @@ export class RizinInstance {
   }
 
   private changed = () => this.stateCallbacks.forEach(cb => cb());
+
+  select(range: { from: number; to: number } | null) {
+    this.selected = range;
+    this.changed();
+  }
+
+  markHits(offsets: readonly number[]) {
+    this.hits = offsets;
+    this.changed();
+  }
 
   get analysis(): AnalysisData | null {
     return this.analysisData;
@@ -258,7 +284,7 @@ export class RizinInstance {
     this.notices = [];
     this.lastStderr = '';
     const result = await this.send<'open'>({ id: ++this.nextId, method: 'open', file, config, restoreProjectData });
-    this.analysisData = result.analysis;
+    this.noteAnalysis(result.analysis);
     this.commandCatalog = result.commandCatalog;
   }
 
@@ -281,6 +307,10 @@ export class RizinInstance {
 
   flags(space: string, change?: FlagEdit) {
     return this.send<'flags'>({ id: ++this.nextId, method: 'flags', space, change });
+  }
+
+  readRecords(table: Table) {
+    return this.send<'readRecords'>({ id: ++this.nextId, method: 'readRecords', table });
   }
 
   settings() {
@@ -359,6 +389,10 @@ export class RizinInstance {
 
   async describeAddress(address: Address) {
     return (await this.send<'describeAddress'>({ id: ++this.nextId, method: 'describeAddress', address })).info;
+  }
+
+  async readComment(address: Address) {
+    return (await this.send<'readComment'>({ id: ++this.nextId, method: 'readComment', address })).text;
   }
 
   async describeDecodeOverrides(address: Address) {
@@ -444,7 +478,17 @@ export class RizinInstance {
 
   async importProject(data: Uint8Array, revisionId?: string): Promise<void> {
     const result = await this.send<'importProject'>({ id: ++this.nextId, method: 'importProject', data, revisionId });
-    this.analysisData = result.analysis;
+    this.noteAnalysis(result.analysis);
+    this.commandCatalog = result.commandCatalog;
+  }
+
+  exportForAnalysis() {
+    return this.send<'exportForAnalysis'>({ id: ++this.nextId, method: 'exportForAnalysis' });
+  }
+
+  async takeAnalysis(data: Uint8Array, depth: number, wanted: number): Promise<void> {
+    const result = await this.send<'takeAnalysis'>({ id: ++this.nextId, method: 'takeAnalysis', data, depth, wanted });
+    this.noteAnalysis(result.analysis);
     this.commandCatalog = result.commandCatalog;
   }
 
@@ -462,12 +506,19 @@ export class RizinInstance {
     return result.bytes;
   }
 
+  readCompared(offset: number, length: number) {
+    return this.send<'readFileSlice'>({ id: ++this.nextId, method: 'readFileSlice', offset, length, compared: true });
+  }
+
   async searchFileBytes(needle: Uint8Array, caseInsensitive: boolean): Promise<number[]> {
     return (await this.searchPage(needle, caseInsensitive)).matches;
   }
 
-  searchPage(needle: Uint8Array, caseInsensitive: boolean, options?: SearchOptions, signal?: AbortSignal) {
-    return this.cancellable(signal, id => this.send<'searchFileBytes'>({ id, method: 'searchFileBytes', needle, caseInsensitive, options }));
+  searchPage(needle: Uint8Array, caseInsensitive: boolean, options?: SearchOptions, signal?: AbortSignal, progress?: (done: number) => void) {
+    return this.cancellable(signal, id => {
+      if (progress) this.searching.set(id, progress);
+      return this.send<'searchFileBytes'>({ id, method: 'searchFileBytes', needle, caseInsensitive, options }).finally(() => this.searching.delete(id));
+    });
   }
 
   private async cancellable<R>(signal: AbortSignal | undefined, search: (id: number) => Promise<R>) {
@@ -498,6 +549,15 @@ export class RizinInstance {
     return this.send<'resizeFile'>({ id: ++this.nextId, method: 'resizeFile', size, fill });
   }
 
+  // the pattern, repeated up to the size, takes the place of some bytes.
+  spliceFile(offset: number, removed: number, size: number, pattern: Uint8Array) {
+    return this.send<'spliceFile'>({ id: ++this.nextId, method: 'spliceFile', offset, removed, size, pattern });
+  }
+
+  async dataMarks() {
+    return (await this.send<'dataMarks'>({ id: ++this.nextId, method: 'dataMarks' })).marks;
+  }
+
   replayEdit(direction: 'undo' | 'redo') {
     return this.send<'replayEdit'>({ id: ++this.nextId, method: 'replayEdit', direction });
   }
@@ -515,9 +575,33 @@ export class RizinInstance {
     return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary', text, part });
   }
 
+  async applySignatures(path: string) {
+    return (await this.send<'applySignatures'>({ id: ++this.nextId, method: 'applySignatures', path })).receipt;
+  }
+
+  formatSources() {
+    return this.send<'formatSources'>({ id: ++this.nextId, method: 'formatSources' });
+  }
+
+  async readFormats(own: DataFile[], query: FormatQuery, maps?: MapChanges) {
+    return (await this.send<'readFormats'>({ id: ++this.nextId, method: 'readFormats', own, query, maps })).formats;
+  }
+
+  checksums(range?: ChecksumRange, algorithms?: string[]) {
+    return this.send<'checksums'>({ id: ++this.nextId, method: 'checksums', range, algorithms });
+  }
+
+  async calculate(text: string, expression: string | undefined, address: Address) {
+    return (await this.send<'calculate'>({ id: ++this.nextId, method: 'calculate', text, expression, address })).found;
+  }
+
   // the file and the analysis as they are now, for an engine that is thrown away afterwards.
   async copyProject() {
     return this.send<'copyProject'>({ id: ++this.nextId, method: 'copyProject' });
+  }
+
+  async exportRange(offset: number, length: number): Promise<Blob> {
+    return (await this.send<'exportRange'>({ id: ++this.nextId, method: 'exportRange', offset, length })).data;
   }
 
   matchDebugFile(data: Uint8Array) {
@@ -676,7 +760,13 @@ export class RizinInstance {
     return Object.assign(answer, { id: request.id });
   }
 
-  private handleMessage(data: RizinOutbound): void {
+  private handleMessage(message: RizinOutbound): void {
+    if ('rows' in message) {
+      this.lists.add(message);
+      return;
+    }
+    const data = this.lists.join(message);
+    if (data.trace) this.log.add('id' in data ? this.pending.get(data.id)?.method ?? null : null, data.trace);
     if ('event' in data) {
       this.handleEvent(data);
       return;
@@ -701,10 +791,14 @@ export class RizinInstance {
     if (entry.reading) this.changed();
   }
 
+  private noteAnalysis(sent: SentAnalysis | null): void {
+    this.analysisData = sent && { ...sent, strings: sent.strings ?? this.analysisData?.strings ?? [] };
+  }
+
   private handleEvent(event: RizinWorkerEvent): void {
     switch (event.event) {
       case 'progress':
-        if (event.phase === 'error') this.workerFailed(new Error(event.message));
+        if (event.message) this.workerFailed(new Error(event.message));
         break;
       case 'persistence':
         if (event.issue && event.issue.kind !== this.saveIssue?.kind) noteFailure('save-' + event.issue.kind, event.issue.message);
@@ -718,8 +812,16 @@ export class RizinInstance {
         if (event.notice.severity !== 'info') noteFailure(event.notice.code, event.notice.message);
         this.noticeCallbacks.forEach(cb => cb(event.notice));
         break;
+      case 'searched':
+        this.searching.get(event.request)?.(event.done);
+        break;
+      case 'ended': {
+        const request = this.pending.get(this.running!);
+        if (request) request.ended = true;
+        break;
+      }
       case 'analysisChanged':
-        this.analysisData = event.analysis;
+        this.noteAnalysis(event.analysis);
         this.applyState(event.state);
         this.analysisCallbacks.forEach(cb => cb());
         break;
@@ -797,6 +899,7 @@ export class RizinInstance {
     this.pending.forEach(entry => entry.reject(reason));
     this.file = null;
     this.analysisData = null;
+    this.lists = new ListReceiver();
     this.commandCatalog = {};
     this.temporary = false;
     this.pending.clear();
@@ -805,5 +908,6 @@ export class RizinInstance {
     this.stateCallbacks = [];
     this.jobCallbacks = [];
     this.seekCallbacks = [];
+    this.log.clear();
   }
 }

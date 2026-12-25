@@ -52,12 +52,13 @@ it('knows how far the running request has read the file', async () => {
   expect(instance.reading).toBeNull();
 });
 
-it('stops startup immediately on navigation and releases the timer', async () => {
+it('leaves startup at once on navigation, and ends it with its timers when nobody asks again', async () => {
   vi.useFakeTimers();
   const controller = new AbortController();
   const loading = createRizinWorker({ signal: controller.signal });
   controller.abort();
   await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
+  vi.advanceTimersByTime(3000);
   reply(workers[0], { event: 'ready' });
   expect(workers[0].terminate).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
@@ -79,7 +80,7 @@ it('cleans up undecodable startup messages and initialization timeouts', async (
 
 it('waits for a slow engine that keeps reporting', async () => {
   vi.useFakeTimers();
-  const progress = { event: 'progress', phase: 'downloading', progress: 20, message: 'Downloading Rizin' };
+  const progress = { event: 'progress', phase: 'downloading', loaded: { received: 1048576 } };
   const slow = createRizinWorker();
   for (let minute = 0; minute < 4; minute++) {
     vi.advanceTimersByTime(60000);
@@ -111,6 +112,66 @@ it('starts a later engine from what the first one loaded', async () => {
   await second;
   const sent = workers.map(worker => vi.mocked(worker.postMessage).mock.calls[0][0]);
   expect(sent.map(({ runtime }) => runtime)).toEqual([undefined, undefined, runtime]);
+});
+
+it('loads the engine once for a dialog and for the page of its file', async () => {
+  vi.resetModules();
+  const { createRizinWorker: create } = await import('../RizinLoader');
+  const dialog = new AbortController();
+  const preview = create({ signal: dialog.signal, name: 'preview' });
+  const half = { event: 'progress', phase: 'downloading', loaded: { received: 5, total: 10 } };
+  reply(workers[0], half);
+  dialog.abort();
+  await expect(preview).rejects.toMatchObject({ name: 'AbortError' });
+  const told = vi.fn();
+  const page = create({ onProgress: told });
+  expect(told.mock.calls).toEqual([['downloading', half.loaded]]);
+  expect(workers).toHaveLength(1);
+  const runtime = { script: new Blob(['']), module: {}, manifest: {} };
+  reply(workers[0], { event: 'runtime', runtime });
+  await vi.waitFor(() => expect(workers).toHaveLength(2));
+  expect(vi.mocked(workers[1].postMessage).mock.calls[0][0].runtime).toBe(runtime);
+  reply(workers[0], { event: 'ready' });
+  await vi.waitFor(() => expect(workers[0].terminate).toHaveBeenCalledTimes(1));
+  reply(workers[1], { event: 'ready' });
+  expect(await page).toBe(workers[1]);
+});
+
+it('gives an engine that cannot be shared to the page when its dialog has closed', async () => {
+  const dialog = new AbortController();
+  const preview = createRizinWorker({ signal: dialog.signal, name: 'preview' });
+  dialog.abort();
+  await expect(preview).rejects.toMatchObject({ name: 'AbortError' });
+  const pages = [createRizinWorker(), createRizinWorker()];
+  reply(workers[0], { event: 'ready' });
+  expect(await pages[0]).toBe(workers[0]);
+  expect(workers[0].terminate).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(workers).toHaveLength(2));
+  reply(workers[1], { event: 'ready' });
+  expect(await pages[1]).toBe(workers[1]);
+});
+
+it('loads the engine ahead for whoever asks first, and tells everyone who waits when that fails', async () => {
+  vi.useFakeTimers();
+  vi.resetModules();
+  const { createRizinWorker: create, prepareEngine } = await import('../RizinLoader');
+  prepareEngine();
+  prepareEngine();
+  const both = [create({ name: 'preview' }), create()];
+  expect(workers).toHaveLength(1);
+  reply(workers[0], { event: 'progress', phase: 'error', message: 'HTTP 503' });
+  for (const one of both) await expect(one).rejects.toThrow('HTTP 503');
+
+  prepareEngine();
+  reply(workers[1], { event: 'runtime', runtime: { script: new Blob(['']), module: {}, manifest: {} } });
+  reply(workers[1], { event: 'ready' });
+  await vi.waitFor(() => expect(workers[1].terminate).toHaveBeenCalledTimes(1));
+  prepareEngine();
+  const page = create();
+  expect(workers).toHaveLength(3);
+  reply(workers[2], { event: 'ready' });
+  expect(await page).toBe(workers[2]);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('rejects all outstanding requests when a worker fails', async () => {
@@ -274,6 +335,26 @@ it.each([
   expect([shown, instance.stopStep()]).toEqual(['wait', 'wait']);
   vi.advanceTimersByTime(1);
   expect(shown).toBe('restart');
+  instance.abandon();
+  await expect(request).rejects.toThrow('discarded');
+});
+
+it.each([
+  ['a command', (instance: RizinInstance) => instance.executeCommand('aaa')],
+  ['an analysis', (instance: RizinInstance) => instance.startAnalysis()],
+  ['a script', (instance: RizinInstance) => instance.runScript('rz.cmd("aaa")', 'js')],
+])('gives %s its time when the stop comes after the end of its work', async (_, start) => {
+  vi.useFakeTimers();
+  const { worker, instance, begin } = await isolated();
+  const request = start(instance);
+  begin(1);
+  reply(worker, { event: 'ended' });
+  expect(instance.stopStep()).toBe('ask');
+  instance.stop();
+  vi.advanceTimersByTime(29_999);
+  expect(instance.stopStep()).toBe('wait');
+  vi.advanceTimersByTime(1);
+  expect(instance.stopStep()).toBe('restart');
   instance.abandon();
   await expect(request).rejects.toThrow('discarded');
 });

@@ -129,7 +129,7 @@ export interface SignInFacts {
 }
 
 export class Pages {
-  constructor(private readonly address: () => string, private readonly config: Pick<Config, 'space' | 'idleDays' | 'engines' | 'operator' | 'machine'>) {}
+  constructor(private readonly address: () => string, private readonly config: Pick<Config, 'space' | 'idleDays' | 'engines' | 'operator' | 'machine' | 'jobs'>) {}
 
   // true when the path was one of a script.
   script(res: ServerResponse, pathname: string) {
@@ -244,7 +244,7 @@ You make the key on the page of <a href="/account">your account</a>. It is the a
   }
 
   privacy(res: ServerResponse) {
-    const { idleDays, operator, machine, engines: { idle } } = this.config;
+    const { idleDays, operator, machine, engines: { idle }, jobs: { kept } } = this.config;
     this.send(res, {
       title: 'Privacy of the RzWeb online server',
       body: html`<h1>Privacy</h1>
@@ -253,18 +253,23 @@ You make the key on the page of <a href="/account">your account</a>. It is the a
 It writes down a hash of your key, never the key. Neither the operator nor a copy of the disk can open the files without it.</p>
 <p>Readable without your key are the number and size of the files, when they changed, when the account was used last, and how many apps are connected.</p>
 <p>While you work, the engine has your file in the memory of the machine, for up to ${Math.ceil(idle / 60)} minutes after the last call. Whoever controls the machine could read it there. For files that nobody else may see, use RzWeb in the browser: it sends nothing.</p>
+<h2>Programs that the page sends to be analyzed</h2>
+<p>RzWeb in the browser asks before it sends one. The server gets the program with its project, without your notes and without the name of the file, and encrypts it with a key that is only in its memory.
+The program is deleted when the analysis ends, the result as soon as your browser has it. If the browser does not come back for it, that happens after ${Math.ceil(kept / 60)} minutes.</p>
+<h2>Shared projects</h2>
+<p>Your browser encrypts a project before it sends it, and the key is only in the link. The server cannot read it. It keeps the encrypted project until the link ends, or until you delete it in the browser that made it.</p>
 <h2>How long</h2>
 <p>${idleDays} days after the last use the server deletes the account with everything in it. You can do that at once: with the button on the page of <a href="/account">your account</a>, or with the tool <code>account_delete</code>.</p>
 ${machine?.backup_days && html`<p>${machine.name ?? 'The company behind the machine'} copies the whole disk every night and keeps each copy for ${machine.backup_days} days. Deleted files are still in those copies, encrypted.</p>`}
 <h2>What is not stored</h2>
-<p>No names, no mail addresses. Your IP address stays in memory for about a day, to count new accounts and wrong keys. The log has times and error codes, without addresses, file names or content.
+<p>No names, no mail addresses. Your IP address stays in memory for about a day, to count new accounts, programs, links and wrong keys. The log has times and error codes, without addresses, file names or content.
 There is one cookie: it tells the upload page that this browser belongs to your account, opens nothing, and ends after ${idleDays} days.</p>
 <h2>Where it goes</h2>
 <p>The server passes nothing on and opens no connections. What the tools answer goes to your app, and from there to the company that runs its model, if it has one.</p>
 <h2>Who runs this server</h2>
 <p>${operator ? html`${operator.name}. ${machine?.name && `The machine belongs to ${machine.name}.`}` : 'Whoever set it up has not entered a name yet.'}</p>
 <h2>Report abuse</h2>
-<p>${operator ? html`Write to ${contact(operator.contact)}.` : 'Ask the person who gave you this address.'} The operator cannot look into an account, only delete it.</p>`,
+<p>${operator ? html`Write to ${contact(operator.contact)}.` : 'Ask the person who gave you this address.'} The operator cannot look into an account or a shared project, only delete it. For a shared project send its link without what comes after the last dot. That is the key.</p>`,
     });
   }
 }

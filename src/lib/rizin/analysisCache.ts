@@ -1,6 +1,8 @@
 import { atomicRemoval, atomicWrite, sharedDatabase } from './transaction';
 import type { IDBPDatabase } from 'idb';
 
+export { sha256 as computeFileHash } from '../../../mcp/src/sha256';
+
 const DB_NAME = 'rzweb-analysis-cache';
 const DB_VERSION = 2;
 const STORE_NAME = 'analyses';
@@ -113,13 +115,6 @@ export async function readRecoverySource(hash: string): Promise<CachedAnalysis |
   if (!entry) return null;
   const inline = (entry as CachedAnalysis).binaryData;
   return { ...entry, binaryData: binary?.data ?? inline };
-}
-
-export async function computeFileHash(data: Uint8Array): Promise<string> {
-  const buf = new Uint8Array(data).buffer as ArrayBuffer;
-  const hashBuffer = await crypto.subtle.digest('SHA-256', buf);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 function isClearlyIncomplete(entry: CachedAnalysis): boolean {

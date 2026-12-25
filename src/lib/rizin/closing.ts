@@ -5,9 +5,9 @@ import type { RizinMethod } from './rizinProtocol';
 export const reads = new Set<RizinMethod>([
   'getFunctionDetails', 'getXrefs', 'getCallGraph', 'getDecompilation', 'getAutocomplete', 'readMemory', 'readFileSlice',
   'mappedPage', 'searchFileBytes', 'searchRecords', 'searchMapped', 'analysisSnapshot', 'describeInstruction', 'describeFunction',
-  'describeAddress', 'describeDecodeOverrides', 'inspectType', 'listFunctions', 'listStrings', 'functionBriefing', 'compareRevision',
-  'exportProject', 'exportedProject', 'findings', 'exportBinary', 'copyProject', 'projectFile', 'ownWork', 'matchDebugFile', 'debugNote',
-  'reloadReport', 'setWriteMode', 'settings', 'seek', 'scriptCall',
+  'describeAddress', 'readComment', 'describeDecodeOverrides', 'inspectType', 'listFunctions', 'listStrings', 'readRecords', 'functionBriefing', 'compareRevision',
+  'exportProject', 'exportedProject', 'findings', 'dataMarks', 'exportBinary', 'exportRange', 'copyProject', 'exportForAnalysis', 'projectFile', 'ownWork', 'matchDebugFile', 'debugNote',
+  'formatSources', 'readFormats', 'calculate', 'checksums', 'reloadReport', 'setWriteMode', 'settings', 'seek', 'scriptCall',
 ]);
 
 type Session = Pick<RizinInstance, 'pendingSave' | 'saveIssue' | 'job' | 'waiting' | 'cancelAnalysis' | 'flush'>;
@@ -70,9 +70,10 @@ export function saveTogether<T extends Session>(
 const names: Partial<Record<RizinMethod, string>> = {
   startAnalysis: 'the analysis', executeCommand: 'a command', runScript: 'a script', scriptCall: 'an extension', undoScript: 'an undo', getFunctionDetails: 'a listing',
   getDecompilation: 'a listing', getCallGraph: 'a call graph', getXrefs: 'references', searchFileBytes: 'a search',
-  searchRecords: 'a search', searchMapped: 'a search', compareRevision: 'a comparison', reloadReport: 'a report', importProject: 'a restore',
-  editSetting: 'a setting',
-  flush: 'a save', checkpoint: 'a save', forkLive: 'a save', exportProject: 'an export', exportedProject: 'an export', exportBinary: 'an export',
+  readRecords: 'a list', searchRecords: 'a search', searchMapped: 'a search', compareRevision: 'a comparison', reloadReport: 'a report', importProject: 'a restore',
+  editSetting: 'a setting', applySignatures: 'signatures',
+  flush: 'a save', checkpoint: 'a save', forkLive: 'a save', exportProject: 'an export', exportedProject: 'an export', exportBinary: 'an export', exportRange: 'an export',
+  exportForAnalysis: 'an export', takeAnalysis: 'the result of the online server',
 };
 
 export const describeRequest = (method: RizinMethod | undefined) => (method && names[method]) || 'a request';

@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { toast } from 'sonner';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { toast } from '@/lib/toast';
 import { getStorageLimits, setStorageLimits } from '@/lib/rizin/contextStore';
+import { setting } from '@/lib/settingNames';
 import { Button } from './Button';
+import { Input } from './Input';
+import { SettingRow } from './SettingRow';
 
 const MB = 2 ** 20;
-const box = 'h-8 w-24 rounded border border-border bg-background px-2 text-xs';
 
 export function StorageLimits() {
   const [saved, setSaved] = useState({ autosaves: '', limit: '' });
@@ -34,27 +36,24 @@ export function StorageLimits() {
     }
   }
 
+  const amount = (name: keyof typeof draft, id: string) => ({
+    id, type: 'number', min: 1, 'aria-describedby': id + '-hint', className: 'sm w-24', value: draft[name],
+    onChange: (event: ChangeEvent<HTMLInputElement>) => setDraft({ ...draft, [name]: event.target.value }),
+  });
+
   return (
-    <form className="space-y-3 border-t border-border pt-4" onSubmit={event => void save(event)}>
-      <div className="flex items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <label htmlFor="kept-autosaves" className="text-sm font-medium">Autosaves per project</label>
-          <p className="text-[10px] text-muted-foreground">Older ones are removed. Snapshots, pinned revisions, the initial project and the analysis before the first change stay.</p>
-        </div>
-        <input id="kept-autosaves" type="number" min="1" max="100" required className={box} value={draft.autosaves}
-          onChange={event => setDraft({ ...draft, autosaves: event.target.value })} />
+    <form onSubmit={event => void save(event)}>
+      <SettingRow {...setting('kept-autosaves')}>
+        <div className="shrink-0"><Input {...amount('autosaves', 'kept-autosaves')} max={100} required /></div>
+      </SettingRow>
+      <SettingRow {...setting('storage-limit')}>
+        <div className="shrink-0"><Input {...amount('limit', 'storage-limit')} step="any" placeholder="None" /></div>
+      </SettingRow>
+      <div className="flex items-center justify-end gap-3 pb-3">
+        {problem && <p role="alert" className="text-danger">{problem}</p>}
+        <Button type="submit" size="sm" variant="outline"
+          disabled={!saved.autosaves || (draft.autosaves === saved.autosaves && draft.limit === saved.limit)}>Save limits</Button>
       </div>
-      <div className="flex items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <label htmlFor="storage-limit" className="text-sm font-medium">Storage limit (MB)</label>
-          <p className="text-[10px] text-muted-foreground">Above it, the oldest autosaves of all projects that are not pinned go first. Empty means no limit.</p>
-        </div>
-        <input id="storage-limit" type="number" min="1" step="any" placeholder="None" className={box} value={draft.limit}
-          onChange={event => setDraft({ ...draft, limit: event.target.value })} />
-      </div>
-      {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}
-      <Button type="submit" size="sm" variant="outline"
-        disabled={!saved.autosaves || (draft.autosaves === saved.autosaves && draft.limit === saved.limit)}>Save limits</Button>
     </form>
   );
 }

@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { crc32 } from 'node:zlib';
 import { parseNativeJson } from '../dist/nativeJson.js';
@@ -200,7 +201,7 @@ test('a pack is checked against its manifest and applies what fits the file', { 
   assert.equal((await call('project_files', on)).total, 0);
 
   const { file } = await add(pack(files));
-  assert.deepEqual([file.role, file.pack], ['data', { name: 'authored', version: '1.2', engine: '0.9.1', license: 'CC0-1.0' }]);
+  assert.deepEqual([file.role, file.signatures, file.pack], ['data', 2, { name: 'authored', version: '1.2', engine: '0.9.1', license: 'CC0-1.0' }]);
   assert.equal((await call('read_format', { ...on, name: 'start', address: '0x0' })).source, 'pack.zip/format/start');
   const folder = join(root, 'sigdb', 'elf', 'x86', '64');
   await mkdir(folder, { recursive: true });
@@ -224,4 +225,31 @@ test('the engine says which reference data it has', { skip, timeout }, async t =
   const signatures = data.find(row => row.name === 'Function signatures');
   assert.equal(signatures.files, 0);
   assert.match(signatures.note, /Not in this build/);
+});
+
+test('the checksum of a range equals rz-hash on the same bytes', { skip, timeout }, async t => {
+  const { call, root } = await workspace(t);
+  const hashed = (bytes, algorithm) => {
+    writeFileSync(join(root, 'range'), bytes);
+    return execFileSync(join(dirname(RZWEB_NATIVE), 'rz-hash'), ['-qq', '-a', algorithm, join(root, 'range')], { encoding: 'utf8' }).trim();
+  };
+  const algorithms = ['sha256', 'md5', 'crc32', 'xxhash64'];
+  const expected = bytes => algorithms.map(algorithm => ({ algorithm, value: hashed(bytes, algorithm) }));
+  for (const [file, mapped] of [['tiny', '0x401000'], ['arm.o', '0x8000034'], ['raw.bin', '0x0'], ['pe64.exe', '0x140001000']]) {
+    const bytes = await readFile(sample(file));
+    const on = { context_id: (await call('context_create', { path: sample(file) })).context_id, algorithms };
+    assert.deepEqual(await call('checksum', { ...on, space: 'file', address: '0x0' }),
+      { space: 'file', address: '0x0', length: bytes.length, checksums: expected(bytes) }, file);
+    assert.deepEqual((await call('checksum', { ...on, space: 'file', address: '0x11', length: 33 })).checksums, expected(bytes.subarray(17, 50)), file);
+    const { hex } = await call('read_bytes', { context_id: on.context_id, space: 'mapped', address: mapped, length: 24 });
+    assert.deepEqual((await call('checksum', { ...on, space: 'mapped', address: mapped, length: 24 })).checksums, expected(Buffer.from(hex, 'hex')), file);
+    // a session prints six digits, the tool eight.
+    const entropy = await call('checksum', { ...on, algorithms: ['entropy'], space: 'file', address: '0x0' });
+    assert.ok(Math.abs(entropy.checksums[0].value - hashed(bytes, 'entropy')) < 1e-6, file);
+    const beyond = await call('checksum', { ...on, space: 'file', address: '0x10', length: bytes.length }, true);
+    assert.deepEqual([beyond.code, beyond.message], ['invalid-argument', `Only ${bytes.length - 16} bytes follow 0x10 in this file.`]);
+    assert.equal((await call('checksum', { ...on, space: 'mapped', address: '0xffffffffffff0000' }, true)).code, 'not-found');
+    const unknown = await call('checksum', { ...on, algorithms: ['sha256; s 0'], space: 'file', address: '0x0' }, true);
+    assert.match(unknown.message, /Rizin has no checksum "sha256; s 0"\. It has .*sha256/);
+  }
 });

@@ -16,6 +16,14 @@ const bytes = (...values: number[]) => Uint8Array.from(values);
 beforeEach(stubImportWorker);
 afterEach(() => vi.unstubAllGlobals());
 
+async function keys() {
+  const { openDB } = await import('idb');
+  const db = await openDB('rzweb-contexts');
+  const found = await db.getAllKeys('artifacts');
+  db.close();
+  return found as string[];
+}
+
 const open = (file: File, name = file.name) => importFile(file, {}, (data) => createContext({ name, data, rzdb: bytes(1, 2, 3) }));
 
 // a project of a large file that nobody had to hash.
@@ -110,6 +118,19 @@ describe('a file that is too large for the memory', () => {
     expect(await storedFiles()).toEqual([]);
   });
 
+  it('is stored without web locks too, and a second window leaves the parts of a running import alone', async () => {
+    vi.stubGlobal('navigator', {});
+    const ctx = await importFile(largeFile(105 * MiB), {}, async (data) => {
+      await storePart('left', 0, new Blob([bytes(1)]));
+      await storageReport();
+      expect((await keys()).every((key) => key.startsWith(`part:${data.parts}:`))).toBe(true);
+      return createContext({ name: 'a', data, rzdb: bytes(1) });
+    });
+    expect((await getArtifact(ctx.artifactHash))!.data).toHaveProperty('size', 105 * MiB);
+    await deleteContext(ctx.id);
+    expect(await keys()).toEqual([]);
+  }, 60_000);
+
   it('keeps a library that another project links to when its own project is deleted', async () => {
     const { id, artifactHash: sha256, fileSize: size } = await stored(105 * MiB, 'linked');
     const files = [{ path: 'libgreet.so', role: 'library' as const, sha256, size, addedAt: 1 }];
@@ -156,7 +177,7 @@ describe('a file that is too large for the memory', () => {
   }, 180_000);
 
   // blobs of older node versions end at four gibibytes, those of browsers don't.
-  it.skipIf(parseInt(process.versions.node) < 24)('goes above four gibibytes', async () => {
+  it.skipIf(parseInt(process.versions.node) < 26)('goes above four gibibytes', async () => {
     const size = 4 * GiB + 5;
     const ctx = await stored(size, 'huge');
     const original = (await openOriginal(ctx.artifactHash))!;

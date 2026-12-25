@@ -1,68 +1,67 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { highlightColors } from '../../../mcp/src/annotation';
+import { tinted } from '../rizin/listing';
 import { THEMES } from '../themes';
 
-const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../styles/themes.css', import.meta.url), 'utf8');
 type Color = [number, number, number];
 
 function tokens(theme: string) {
-  const start = theme === THEMES[0].id ? css.indexOf(':root {') : css.indexOf(`:root[data-theme='${theme}'] {`);
-  if (start < 0) throw new Error('No tokens for ' + theme);
-  const found = new Map<string, Color>();
-  for (const [, name, h, s, l] of css.slice(start, css.indexOf('}', start)).matchAll(/--([\w-]+):\s*([\d.]+) ([\d.]+)% ([\d.]+)%;/g)) {
-    const [sat, light] = [Number(s) / 100, Number(l) / 100];
-    const spread = sat * Math.min(light, 1 - light);
-    const channel = (n: number) => {
-      const k = (n + Number(h) / 30) % 12;
-      return light - spread * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-    };
-    found.set(name, [channel(0), channel(8), channel(4)]);
-  }
-  return found;
+  const start = css.indexOf(`[data-theme='${theme}'] {`);
+  if (start < 0) throw new Error('No colours for ' + theme);
+  return new Map([...css.slice(start, css.indexOf('}', start)).matchAll(/--([\w-]+): (\d+) (\d+) (\d+);/g)]
+    .map(([, name, ...rgb]) => [name, rgb.map(Number) as Color]));
 }
-
-const over = (top: Color, alpha: number, base: Color) => top.map((v, i) => v * alpha + base[i] * (1 - alpha)) as Color;
 
 function contrast(a: Color, b: Color) {
   const [light, dark] = [a, b].map(color => {
-    const [r, g, blue] = color.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const [r, g, blue] = color.map(v => v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
     return 0.2126 * r + 0.7152 * g + 0.0722 * blue;
   }).sort((x, y) => y - x);
   return (light + 0.05) / (dark + 0.05);
 }
 
-const surfaces = ['background', 'card', 'popover', 'muted', 'secondary', 'accent'];
-const pairs: [text: string, surface: string, tint?: string, strength?: number][] = [
-  ...surfaces.flatMap(surface => [['foreground', surface], ['muted-foreground', surface]] as [string, string][]),
-  ...['background', 'card', 'popover', 'muted'].map(surface => ['primary', surface] as [string, string]),
-  ...['card', 'popover', 'secondary', 'accent'].map(name => [name + '-foreground', name] as [string, string]),
-  ...['primary', 'destructive', 'success', 'warning'].flatMap(name => [
-    [name + '-foreground', name], [name + '-foreground', 'background', name, 0.9], [name, 'background'], [name, 'card'],
-    [name, 'background', name, 0.1],
-  ] as [string, string, string?, number?][]),
-  ...['keyword', 'string', 'number', 'comment', 'function', 'operator', 'register', 'address', 'instruction'].flatMap(name => [
-    ['code-' + name, 'background'], ['code-' + name, 'card'], ['code-' + name, 'background', 'primary', 0.1],
-  ] as [string, string, string?, number?][]),
-];
+const grounds = ['sheet', 'chrome', 'raised', 'line'];
+const inks = ['ink', 'ink-2', 'ink-3', 'func', 'lib', 'text', 'data', 'ext', 'flow', 'danger'];
 
-describe.each(THEMES.map(({ id }) => id))('%s', theme => {
-  const colors = tokens(theme);
-  const color = (name: string) => {
-    const value = colors.get(name);
-    if (!value) throw new Error('Missing --' + name);
-    return value;
-  };
-
-  it('keeps text readable on every surface it is used on', () => {
-    const faint = pairs.flatMap(([text, surface, tint, strength = 0]) => {
-      const base = tint ? over(color(tint), strength, color(surface)) : color(surface);
-      const ratio = contrast(color(text), base);
-      return ratio < 4.5 ? [`${text} on ${surface}${tint ? ' under ' + tint + '/' + strength * 100 : ''}: ${ratio.toFixed(2)}`] : [];
+describe.each(THEMES)('$id', ({ id, appearance }) => {
+  const colors = tokens(id);
+  const between = (a: string, b: string) => {
+    const [one, two] = [a, b].map(name => {
+      const value = colors.get(name);
+      if (!value) throw new Error('Missing --' + name);
+      return value;
     });
+    return contrast(one, two);
+  };
+  const enough = id.startsWith('contrast-') ? 7 : 4.5;
+
+  it('keeps text readable on every ground', () => {
+    const faint = grounds.flatMap(ground => inks.map(ink => ({ ink, ground, ratio: between(ink, ground) })))
+      .filter(({ ratio }) => ratio < enough).map(({ ink, ground, ratio }) => `${ink} on ${ground}: ${ratio.toFixed(2)}`);
     expect(faint).toEqual([]);
   });
 
-  it('keeps the focus ring visible', () => {
-    for (const surface of ['background', 'card', 'muted']) expect(contrast(color('ring'), color(surface))).toBeGreaterThanOrEqual(3);
+  it('keeps the edges of fields and the focus visible', () => {
+    for (const ground of grounds) {
+      expect(between('edge', ground), 'edge on ' + ground).toBeGreaterThanOrEqual(3);
+      expect(between('ink', ground), 'ink on ' + ground).toBeGreaterThanOrEqual(7);
+    }
+  });
+
+  it('keeps a highlighted instruction readable, also below the cursor', () => {
+    const hex = (name: string) => '#' + colors.get(name)!.map(value => value.toString(16).padStart(2, '0')).join('');
+    const on = (ground: string, ink: string, color: string) =>
+      contrast([1, 3, 5].map(at => parseInt(tinted(hex(ground), color).slice(at, at + 2), 16)) as Color, colors.get(ink)!);
+    for (const color of [...highlightColors, 'as the terminal set it']) {
+      expect(on('sheet', 'ink', color), color).toBeGreaterThanOrEqual(4.5);
+      expect(on('ink', 'sheet', color), color + ' below the cursor').toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('says whether it is dark', () => {
+    const start = css.indexOf(`[data-theme='${id}'] {`);
+    expect(css.slice(start, css.indexOf('}', start))).toContain(`color-scheme: ${appearance};`);
   });
 });

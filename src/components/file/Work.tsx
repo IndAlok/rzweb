@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Progress } from '@/components/ui';
+import { Button, Dialog, DialogPanel, Progress } from '@/components/ui';
 
 interface Work {
   text: string;
@@ -29,16 +29,10 @@ export function useWork(title: string) {
   const cancel = () => work?.stop.abort(new DOMException('Cancelled', 'AbortError'));
   const view = work && (
     <Dialog open onOpenChange={cancel}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription role="status" className="break-words">{work.text}</DialogDescription>
-        </DialogHeader>
-        {work.total > 0 && <Progress aria-label={work.text} value={work.done} max={work.total} />}
-        <DialogFooter>
-          <Button variant="outline" disabled={work.stop.signal.aborted} onClick={cancel}>Cancel</Button>
-        </DialogFooter>
-      </DialogContent>
+      <DialogPanel width="sm" title={title} text={<span role="status">{work.text}</span>}
+        actions={<Button variant="outline" disabled={work.stop.signal.aborted} onClick={cancel}>Cancel</Button>}>
+        {work.total > 0 && <Progress label={work.text} value={work.done} max={work.total} />}
+      </DialogPanel>
     </Dialog>
   );
   return { run, busy: !!work, view };

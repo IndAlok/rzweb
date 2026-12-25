@@ -1,0 +1,74 @@
+import { useEffect } from 'react';
+import { create } from 'zustand';
+import { getContext, saveNotes } from '@/lib/rizin/contextStore';
+import { toast } from '@/lib/toast';
+import { useTabStore } from '@/stores';
+
+interface Notes {
+  // undefined while they are read.
+  text?: string;
+  error: string;
+}
+
+const none: Notes = { error: '' };
+// one text for all fields that show the notes of a project.
+const useAll = create<Record<string, Notes | undefined>>()(() => ({}));
+const fields = new Map<string, number>();
+const written = new Map<string, string>();
+const saves = new Map<string, Promise<void>>();
+
+const put = (id: string, change: Partial<Notes>) => useAll.setState(all => ({ [id]: { ...none, ...all[id], ...change } }));
+const forget = (id: string) => { if (useAll.getState()[id]) useAll.setState({ [id]: undefined }); };
+const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+async function read(id: string) {
+  const wanted = () => !!fields.get(id) && useAll.getState()[id]?.text === undefined;
+  try {
+    // what was typed last is stored first.
+    await saves.get(id);
+    const notes = (await getContext(id))?.notes ?? '';
+    if (!wanted()) return;
+    written.set(id, notes);
+    put(id, { text: notes, error: '' });
+  } catch (error) {
+    if (wanted()) put(id, { error: reason(error) });
+  }
+}
+
+// a closed file takes its text along.
+useTabStore.subscribe(({ tabs }, before) => {
+  if (tabs !== before.tabs) for (const { id } of before.tabs) if (!tabs.some(tab => tab.id === id)) forget(id);
+});
+
+// a private project keeps its notes only as long as it is open.
+export function useNotes(id: string, temporary: boolean) {
+  const { text, error } = useAll(all => all[id]) ?? none;
+
+  useEffect(() => {
+    if (temporary) return;
+    fields.set(id, (fields.get(id) ?? 0) + 1);
+    if (useAll.getState()[id]?.text === undefined) void read(id);
+    return () => {
+      const left = fields.get(id)! - 1;
+      fields.set(id, left);
+      // behind another file the text stays, it may be one that could not be saved.
+      if (!left && useTabStore.getState().activeTabId === id) forget(id);
+    };
+  }, [id, temporary]);
+
+  // every change is saved, one after another. a failed one is part of the next.
+  const change = (next: string) => {
+    put(id, { text: next });
+    if (temporary) return;
+    const told = (error: string) => { if (useAll.getState()[id]) put(id, { error }); };
+    saves.set(id, (saves.get(id) ?? Promise.resolve()).then(async () => {
+      await saveNotes(id, next, written.get(id) ?? '');
+      written.set(id, next);
+      told('');
+    }).catch(failure => {
+      told('The last change is not saved. ' + reason(failure));
+      if (!fields.get(id)) toast.error('The notes are not saved. ' + reason(failure));
+    }));
+  };
+  return { text: temporary ? text ?? '' : text, error, change };
+}

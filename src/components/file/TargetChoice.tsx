@@ -1,28 +1,33 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { RawRegions } from '@/components/file/RawRegions';
+import { Field, Input, Select } from '@/components/ui';
 import { useAnswer } from '@/hooks';
 import type { RzwebContext } from '@/lib/rizin';
-import { placeText } from '@/lib/rizin/library';
+import { placeText } from '@/lib/rizin/projectInfo';
 import { automatic, otherProcessor, wayOf, type OpeningDraft } from '@/lib/rizin/rawMapping';
 import type { TargetPreview } from '@/lib/rizin/targetPreview';
-import { factRows, type TargetFacts } from '../../../mcp/src/targetFacts';
+import { cn } from '@/lib/utils';
+import { factLabels, factRows, type TargetFacts } from '../../../mcp/src/targetFacts';
 import { targetLabel, targets } from '../../../mcp/src/target';
 
-export function FactTable({ detected, opened }: { detected: TargetFacts; opened?: TargetFacts }) {
+// its rows are there before their values, so that nothing below them moves.
+export function FactTable({ detected, opened }: { detected?: TargetFacts; opened?: TargetFacts }) {
+  const rows = detected ? factRows(detected, opened) : factLabels.map((label): [string, string, undefined] => [label, '', undefined]);
   return (
-    <table aria-label="File facts" className="w-full table-fixed text-left [overflow-wrap:anywhere]">
-      <thead className="text-muted-foreground">
-        <tr><td className="w-24" />
-          <th scope="col" className="pr-3 font-normal">Detected</th>
-          {opened && <th scope="col" className="font-normal">Opens as</th>}
+    <table aria-label={detected && 'File facts'} aria-hidden={!detected} className="w-full table-fixed text-left [overflow-wrap:anywhere]">
+      <colgroup><col className="w-[124px]" /><col />{opened && <col />}</colgroup>
+      <thead className={cn(!opened && 'sr-only')}>
+        <tr><td />
+          <th scope="col" className="pr-3 font-normal text-ink-2">Detected</th>
+          {opened && <th scope="col" className="font-normal text-ink-2">Opens as</th>}
         </tr>
       </thead>
       <tbody>
-        {factRows(detected, opened).map(([label, found, chosen]) => (
-          <tr key={label} className="align-top">
-            <th scope="row" className="pr-3 font-medium">{label}</th>
-            <td className="pr-3">{found}</td>
-            {opened && <td className={chosen === undefined ? 'text-muted-foreground' : 'font-medium'}>{chosen ?? 'As detected'}</td>}
+        {rows.map(([label, found, chosen]) => (
+          <tr key={label} className={cn('align-top', label === 'Resources' && 'h-10')}>
+            <th scope="row" className="pr-3 font-normal text-ink-2">{label}</th>
+            <td translate="no" className="pr-3">{found}</td>
+            {opened && <td className={chosen === undefined ? 'text-ink-3' : ''}>{chosen ?? 'As detected'}</td>}
           </tr>
         ))}
       </tbody>
@@ -30,21 +35,22 @@ export function FactTable({ detected, opened }: { detected: TargetFacts; opened?
   );
 }
 
-const box = 'rounded border bg-background p-1';
-
 interface Props {
   draft: OpeningDraft;
   onChange: (change: Partial<OpeningDraft>) => void;
   preview: TargetPreview | null;
+  // null for a file without one, nothing until it is known.
   ownBase?: string | null;
   // projects with a raw target.
   mapped: RzwebContext[];
   length: number;
   disabled: boolean;
+  // stands beside the loader.
+  children?: ReactNode;
 }
 
-export function TargetChoice({ draft, onChange, preview, ownBase, mapped, length, disabled }: Props) {
-  const { loader, arch, cpu, bits, bigEndian, base, regions, loadBase } = draft;
+export function TargetChoice({ draft, onChange, preview, ownBase, mapped, length, disabled, children }: Props) {
+  const { loader, arch, cpu, bits, bigEndian, base, regions, entry, loadBase } = draft;
   const other = loader === otherProcessor;
   const processors = useAnswer(preview, other ? 'all' : null, engine => engine.listProcessors());
   const options = useAnswer(preview, other && arch ? arch : null, engine => engine.describeProcessor(arch));
@@ -58,61 +64,63 @@ export function TargetChoice({ draft, onChange, preview, ownBase, mapped, length
 
   const problem = processors?.problem ?? options?.problem;
   return (
-    <fieldset disabled={disabled} className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <label>Loader{' '}
-          <select aria-label="Target profile" className={box} value={loader}
-            onChange={event => onChange({ loader: Number(event.target.value) })}>
+    <fieldset disabled={disabled} className="grid min-w-0 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))] gap-x-4 gap-y-3">
+        <Field label="Target profile">
+          {about => <Select {...about} aria-label="Target profile" value={loader} onChange={event => onChange({ loader: Number(event.target.value) })}>
             <option value={automatic}>Automatic</option>
-            {targets.map((target, index) => <option key={index} value={index}>Raw · {targetLabel(target)}</option>)}
-            <option value={otherProcessor}>Raw · Another processor</option>
-          </select>
-        </label>
-        {loader === automatic && ownBase && <label>Base address{' '}
-          <input aria-label="Base address" className={'w-40 font-mono ' + box} value={loadBase} placeholder={ownBase}
-            onChange={event => onChange({ loadBase: event.target.value })} />
-        </label>}
-        {loader !== automatic && <label>Map at{' '}
-          <input aria-label="Raw base address" className={'w-32 font-mono ' + box} value={base}
-            onChange={event => onChange({ base: event.target.value })} />
-        </label>}
-        {mapped.length > 0 && <label>Use mapping from{' '}
-          <select aria-label="Use mapping from" className={'max-w-64 ' + box} value=""
-            onChange={event => onChange(wayOf(mapped.find(({ id }) => id === event.target.value)))}>
+            <optgroup label="Raw bytes">
+              {targets.map((target, index) => <option key={index} value={index}>{targetLabel(target)}</option>)}
+              <option value={otherProcessor}>Another processor</option>
+            </optgroup>
+          </Select>}
+        </Field>
+        {loader === automatic && ownBase !== null && <Field label="Base address">
+          {about => <Input {...about} aria-label="Base address" className="font-mono" value={loadBase} placeholder={ownBase}
+            onChange={event => onChange({ loadBase: event.target.value })} />}
+        </Field>}
+        {loader !== automatic && <>
+          <Field label="Raw base address">
+            {about => <Input {...about} aria-label="Raw base address" className="font-mono" value={base} onChange={event => onChange({ base: event.target.value })} />}
+          </Field>
+          <Field label="Entry point">
+            {about => <Input {...about} aria-label="Entry point" className="font-mono" value={entry} placeholder="Unknown" onChange={event => onChange({ entry: event.target.value })} />}
+          </Field>
+        </>}
+        {other && <>
+          <Field label="Processor" problem={problem}>
+            {about => <Select {...about} aria-label="Processor" translate="no" value={arch} onChange={event => onChange({ arch: event.target.value, cpu: '', bits: 0 })}>
+              <option value="">{processors ? 'Choose' : 'Loading…'}</option>
+              {processors?.value?.map(processor => (
+                <option key={processor.arch} value={processor.arch}>{processor.arch}: {processor.description}</option>
+              ))}
+            </Select>}
+          </Field>
+          {!!bits && known && <Field label="Bits">
+            {about => <Select {...about} aria-label="Bits" value={bits} onChange={event => onChange({ bits: Number(event.target.value) })}>
+              {known.bits.map(value => <option key={value} value={value}>{value}</option>)}
+            </Select>}
+          </Field>}
+          {!!found?.cpus.length && <Field label="CPU">
+            {about => <Select {...about} aria-label="CPU" translate="no" value={cpu} onChange={event => onChange({ cpu: event.target.value })}>
+              <option value="">Default</option>
+              {found.cpus.map(name => <option key={name} value={name}>{name}</option>)}
+            </Select>}
+          </Field>}
+          {!!bits && !!found?.bigEndian.length && <Field label="Byte order">
+            {about => <Select {...about} aria-label="Byte order" value={String(bigEndian)} onChange={event => onChange({ bigEndian: event.target.value === 'true' })}>
+              {found.bigEndian.map(big => <option key={String(big)} value={String(big)}>{big ? 'Big endian' : 'Little endian'}</option>)}
+            </Select>}
+          </Field>}
+        </>}
+        {children}
+        {mapped.length > 0 && <Field label="Use mapping from">
+          {about => <Select {...about} aria-label="Use mapping from" value="" onChange={event => onChange(wayOf(mapped.find(({ id }) => id === event.target.value)))}>
             <option value="">Choose a project</option>
-            {mapped.map(project => <option key={project.id} value={project.id}>{project.name} · {placeText(project)}</option>)}
-          </select>
-        </label>}
+            {mapped.map(project => <option key={project.id} value={project.id}>{project.name}, {placeText(project)}</option>)}
+          </Select>}
+        </Field>}
       </div>
-      {other && <div className="flex flex-wrap items-center gap-2">
-        <label>Processor{' '}
-          <select aria-label="Processor" className={'max-w-64 ' + box} value={arch}
-            onChange={event => onChange({ arch: event.target.value, cpu: '', bits: 0 })}>
-            <option value="">{processors ? 'Choose' : 'Loading…'}</option>
-            {processors?.value?.map(processor => (
-              <option key={processor.arch} value={processor.arch}>{processor.arch} · {processor.description}</option>
-            ))}
-          </select>
-        </label>
-        {!!bits && known && <label>Bits{' '}
-          <select aria-label="Bits" className={box} value={bits} onChange={event => onChange({ bits: Number(event.target.value) })}>
-            {known.bits.map(value => <option key={value} value={value}>{value}</option>)}
-          </select>
-        </label>}
-        {!!found?.cpus.length && <label>CPU{' '}
-          <select aria-label="CPU" className={box} value={cpu} onChange={event => onChange({ cpu: event.target.value })}>
-            <option value="">Default</option>
-            {found.cpus.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </label>}
-        {!!bits && !!found?.bigEndian.length && <label>Byte order{' '}
-          <select aria-label="Byte order" className={box} value={String(bigEndian)}
-            onChange={event => onChange({ bigEndian: event.target.value === 'true' })}>
-            {found.bigEndian.map(big => <option key={String(big)} value={String(big)}>{big ? 'Big endian' : 'Little endian'}</option>)}
-          </select>
-        </label>}
-      </div>}
-      {problem && <p role="alert" className="text-destructive">{problem}</p>}
       {loader !== automatic && <RawRegions rows={regions} base={base} length={length} disabled={disabled}
         onChange={rows => onChange({ regions: rows })} />}
     </fieldset>

@@ -3,6 +3,7 @@ import { BLOCK, fileGone, sameBytes } from '../../../mcp/src/fileBytes';
 import { checkWorkspace, decodeExtras } from '../../../mcp/src/projectExtras';
 import { packImage } from '../../../mcp/src/revisionImage';
 import { Sha256 } from '../../../mcp/src/sha256';
+import { hold } from './jobLock';
 import { openBytes } from './blobSource';
 import { getArtifact, listContexts, partLock, removeStrayParts, storePart, type StoredFile } from './contextStore';
 import type { ProjectBundle } from './projectBundle';
@@ -115,7 +116,7 @@ export async function importFile<T>(file: File, options: ReadOptions, use: (stor
   await removeStrayParts();
   const id = crypto.randomUUID();
   try {
-    return await navigator.locks.request(partLock(id), async () => use(await inWorker('store', { file, id }, options)));
+    return await hold(partLock(id), async () => use(await inWorker('store', { file, id }, options)));
   } finally {
     await removeStrayParts();
   }

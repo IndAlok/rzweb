@@ -1,12 +1,22 @@
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
-import { toast } from 'sonner';
-import type { ThemeId } from '@/lib/themes';
+import { persist } from 'zustand/middleware';
+import { toast } from '@/lib/toast';
+import type { Appearance, Density } from '@/lib/appearance';
+import type { ColumnChoice } from '@/lib/hex/shape';
+import type { FirstView } from '@/lib/views';
+import { keepsSettings, siteStorage } from './siteStorage';
 
-export type Theme = ThemeId | 'system';
+export type Theme = Appearance['theme'];
 
-interface SettingsState {
-  theme: Theme;
+export type SortKey = 'name' | 'format' | 'functions' | 'size' | 'opened';
+export interface LibrarySort { by: SortKey; descending: boolean }
+
+// the sheet is the inspector of a small screen.
+export interface Docks { functions: number; inspector: number; drawer: number; sheet?: number }
+
+interface SettingsState extends Appearance {
+  firstView: FirstView;
+  letterKeys: boolean;
   terminalFontSize: number;
   terminalScrollback: number;
   terminalCursorBlink: boolean;
@@ -18,15 +28,32 @@ interface SettingsState {
   ioCache: boolean;
   maxOutputSizeMb: number;
   showLineNumbers: boolean;
+  showBytes: boolean;
   showSourceLines: boolean;
-  hexBytesPerRow: number;
+  // zero chooses by the width of the pane.
+  hexColumns: ColumnChoice;
+  // until it was switched, a small screen shows the text only where it has room.
+  hexText: boolean | null;
   cacheVersions: boolean;
   noAnalysis: boolean;
   sidebarOpen: boolean;
-  // in percent, beside or above the main view. the page has a default for each.
-  sidebarSize: { horizontal?: number; vertical?: number };
+  // unset until someone opens or closes it. then it depends on the room.
+  inspectorOpen?: boolean;
+  drawerOpen: boolean;
+  // the bookmarks and notes below the function list.
+  marksOpen: boolean;
+  // the width of the lists beside the view and the height of the terminal below it, in pixels.
+  docks: Docks;
+  // the columns that someone made wider or narrower, by table and title, in characters.
+  columnWidths: Record<string, Record<string, number>>;
+  librarySort: LibrarySort;
 
   setTheme: (theme: Theme) => void;
+  setDensity: (density: Density) => void;
+  setCodeSize: (size: number) => void;
+  setCodeFont: (name: string) => void;
+  setFirstView: (view: FirstView) => void;
+  setLetterKeys: (enabled: boolean) => void;
   setTerminalFontSize: (size: number) => void;
   setTerminalScrollback: (lines: number) => void;
   setTerminalCursorBlink: (blink: boolean) => void;
@@ -38,19 +65,32 @@ interface SettingsState {
   setIoCache: (enabled: boolean) => void;
   setMaxOutputSizeMb: (size: number) => void;
   setShowLineNumbers: (show: boolean) => void;
+  setShowBytes: (show: boolean) => void;
   setShowSourceLines: (show: boolean) => void;
-  setHexBytesPerRow: (bytes: number) => void;
+  setHexColumns: (columns: ColumnChoice) => void;
+  setHexText: (show: boolean) => void;
   setCacheVersions: (cache: boolean) => void;
   setNoAnalysis: (enabled: boolean) => void;
   toggleSidebar: () => void;
-  setSidebarSize: (size: SettingsState['sidebarSize']) => void;
-  resetSidebar: () => void;
-  // all but the sidebar, which belongs to the layout.
+  setInspectorOpen: (open: boolean) => void;
+  setDrawerOpen: (open: boolean) => void;
+  toggleMarks: () => void;
+  setDock: (dock: keyof Docks, size?: number) => void;
+  // without a width, all columns of the table are fitted again.
+  setColumnWidth: (table: string, column?: string, width?: number) => void;
+  setLibrarySort: (sort: LibrarySort) => void;
+  resetDocks: () => void;
+  // all but the layout.
   resetSettings: () => void;
 }
 
-const defaultSettings = {
-  theme: 'rizin-dark' as Theme,
+export const defaultSettings = {
+  theme: 'system' as Theme,
+  density: 'normal' as Density,
+  codeSize: 13,
+  codeFont: '',
+  firstView: 'file' as FirstView,
+  letterKeys: true,
   terminalFontSize: 14,
   terminalScrollback: 10000,
   terminalCursorBlink: true,
@@ -62,31 +102,26 @@ const defaultSettings = {
   ioCache: true,
   maxOutputSizeMb: 16,
   showLineNumbers: true,
+  showBytes: true,
   showSourceLines: false,
-  hexBytesPerRow: 16,
+  hexColumns: 0 as ColumnChoice,
+  hexText: null as boolean | null,
   cacheVersions: true,
   noAnalysis: false,
 };
 
-const defaultSidebar = { sidebarOpen: true, sidebarSize: {} };
+export const defaultDocks: Docks = { functions: 272, inspector: 312, drawer: 200 };
+const defaultLayout = {
+  sidebarOpen: true, inspectorOpen: undefined, drawerOpen: false, marksOpen: false, docks: defaultDocks, columnWidths: {},
+  librarySort: { by: 'opened', descending: true } as LibrarySort,
+};
 
-// a setting that cannot be saved still applies in this window.
-const storage = createJSONStorage<SettingsState>(() => {
-  const saved = window.localStorage;
-  return {
-    getItem: (name) => saved.getItem(name),
-    removeItem: (name) => saved.removeItem(name),
-    setItem: (name, value) => {
-      try {
-        saved.setItem(name, value);
-      } catch {
-        toast.error('Settings not saved', {
-          id: 'settings-not-saved',
-          description: 'Browser storage is full. The change applies until you close this page.',
-        });
-      }
-    },
-  };
+const storage = siteStorage<SettingsState>(() => {
+  // the settings say it themselves where the browser keeps none.
+  if (keepsSettings()) toast.error('Settings not saved', {
+    id: 'settings-not-saved',
+    description: 'Browser storage is full. The change applies until you close this page.',
+  });
 });
 
 function clampInt(value: number, min: number, max: number): number {
@@ -98,9 +133,14 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       ...defaultSettings,
-      ...defaultSidebar,
+      ...defaultLayout,
 
       setTheme: (theme) => set({ theme }),
+      setDensity: (density) => set({ density }),
+      setCodeSize: (codeSize) => set({ codeSize }),
+      setCodeFont: (codeFont) => set({ codeFont }),
+      setFirstView: (firstView) => set({ firstView }),
+      setLetterKeys: (letterKeys) => set({ letterKeys }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize }),
       setTerminalScrollback: (terminalScrollback) => set({ terminalScrollback }),
       setTerminalCursorBlink: (terminalCursorBlink) => set({ terminalCursorBlink }),
@@ -116,13 +156,21 @@ export const useSettingsStore = create<SettingsState>()(
       setIoCache: (ioCache) => set({ ioCache }),
       setMaxOutputSizeMb: (maxOutputSizeMb) => set({ maxOutputSizeMb }),
       setShowLineNumbers: (showLineNumbers) => set({ showLineNumbers }),
+      setShowBytes: (showBytes) => set({ showBytes }),
       setShowSourceLines: (showSourceLines) => set({ showSourceLines }),
-      setHexBytesPerRow: (hexBytesPerRow) => set({ hexBytesPerRow }),
+      setHexColumns: (hexColumns) => set({ hexColumns }),
+      setHexText: (hexText) => set({ hexText }),
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),
       setNoAnalysis: (noAnalysis) => set({ noAnalysis }),
       toggleSidebar: () => set(({ sidebarOpen }) => ({ sidebarOpen: !sidebarOpen })),
-      setSidebarSize: (size) => set(({ sidebarSize }) => ({ sidebarSize: { ...sidebarSize, ...size } })),
-      resetSidebar: () => set(defaultSidebar),
+      setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+      setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
+      toggleMarks: () => set(({ marksOpen }) => ({ marksOpen: !marksOpen })),
+      setDock: (dock, size = defaultDocks[dock]) => set(({ docks }) => ({ docks: { ...docks, [dock]: size } })),
+      setColumnWidth: (table, column, width) => set(({ columnWidths: { [table]: before, ...others } }) => (
+        { columnWidths: column && width ? { ...others, [table]: { ...before, [column]: width } } : others })),
+      setLibrarySort: librarySort => set({ librarySort }),
+      resetDocks: () => set(defaultLayout),
       resetSettings: () => set(defaultSettings),
     }),
     {

@@ -33,7 +33,7 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
     else response.writeHead(404).end();
   }).listen(0, '127.0.0.1');
   await once(host, 'listening');
-  t.after(() => Promise.all([host.close(), rm(home, { recursive: true, force: true })]));
+  t.after(() => Promise.all([host.close(), rm(home, { recursive: true, force: true, maxRetries: 5 })]));
   const url = `http://127.0.0.1:${host.address().port}/engine`;
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   const fetchEngine = async (manifest, error, mirror) => {
@@ -61,7 +61,7 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
   await call('context_create', { path: sample });
   const { build, pinned } = await call('runtime_info');
   assert.deepEqual([build, pinned], [digest, true]);
-  assert.deepEqual(await kept(), [digest.slice(0, 16), 'current.json']);
+  assert.deepEqual(await kept(), [digest.slice(0, 16), 'current.json'].sort());
 
   // a release that arrives damaged, moved or not at all leaves the working one in place.
   const next = { 'manifest.json': Buffer.concat([files['manifest.json'], Buffer.from('\n')]) };
@@ -73,7 +73,7 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
     [{ 'rizin.js': Buffer.concat([files['rizin.js'], Buffer.alloc(1)]) }, /rizin\.js/],
   ]) {
     await fetchEngine(publish({ ...next, ...change }), error);
-    assert.deepEqual(await kept(), [digest.slice(0, 16), 'current.json']);
+    assert.deepEqual(await kept(), [digest.slice(0, 16), 'current.json'].sort());
     assert.equal((await (await serve()).call('runtime_info')).build, digest);
   }
   site[`/engine/${'0'.repeat(16)}/manifest.json`] = files['manifest.json'];

@@ -1,21 +1,25 @@
+import type { Work } from '@/lib/idle';
 import { tableAddress } from '@/lib/rizin/tableData';
+import { halfWidth } from '../../../mcp/src/location';
 
 export const MAX_RESULTS = 50;
 
-interface Entry<T> {
-  item: T;
-  text: string;
-  address: string;
+// rows that can be found by their name or address.
+export interface Names<T> {
+  rows: readonly T[];
+  name(row: T): string;
+  at(row: T): unknown;
 }
 
-export function searchable<T>(items: readonly T[], name: (item: T) => string, at: (item: T) => unknown) {
-  const entries: Entry<T>[] = [];
-  for (const item of items) {
-    const address = tableAddress(at(item));
-    if (address) entries.push({ item, text: (name(item) || '').toLowerCase(), address });
-  }
-  return entries;
+interface Entry {
+  row: unknown;
+  text: string;
+  // read when it is needed. null when the row has none.
+  address?: string | null;
 }
+
+const BATCH = 1024;
+const indexes = new WeakMap<object, Entry[]>();
 
 // letters in order with others between them. runs score higher. -1 when one is missing.
 function looseScore(query: string, text: string) {
@@ -35,34 +39,54 @@ export function matches(query: string, text: string) {
 }
 
 // 0 and 1 are the whole name, alone or after a prefix such as "sym.".
-function rank(query: string, { text, address }: Entry<unknown>, addresses: boolean) {
+function rank(query: string, text: string) {
   const at = text.indexOf(query);
-  if (at < 0) return addresses && address.includes(query) ? 3 : null;
+  if (at < 0) return null;
   if (text === query) return 0;
+  if (text.endsWith('.' + query)) return 1;
   const wordStart = at === 0 || !/[a-z0-9]/.test(text[at - 1]);
-  if (wordStart && at + query.length === text.length) return 1;
-  return at === 0 ? 2 : wordStart ? 3 : 4;
+  if (wordStart && at + query.length === text.length) return 2;
+  return at === 0 ? 3 : wordStart ? 4 : 5;
 }
 
-export function find<T>(entries: Entry<T>[], input: string) {
+export function isWhole(query: string, name: string) {
+  const [wanted, text] = [query.toLowerCase(), name.toLowerCase()];
+  return text === wanted || text.endsWith('.' + wanted);
+}
+
+// the best rows for the query. it stops now and then, so that the page stays quick with some hundred thousand names.
+export function* finding<T>({ rows, name, at }: Names<T>, input: string): Work<T[]> {
   const query = input.toLowerCase();
   const addresses = /^(?:0x)?[0-9a-f]+$/.test(query);
+  // the next letter goes on where the last one was.
+  const entries = indexes.get(rows) ?? [];
+  indexes.set(rows, entries);
+  while (entries.length < rows.length) {
+    const row = rows[entries.length];
+    entries.push({ row, text: (name(row) || '').toLowerCase() });
+    if (entries.length % BATCH === 0) yield;
+  }
+  const addressOf = (entry: Entry) => entry.address === undefined ? entry.address = tableAddress(at(entry.row as T)) || null : entry.address;
   const ranked: T[][] = [];
   let good = 0;
+  let seen = 0;
   for (const entry of entries) {
-    let place = rank(query, entry, addresses);
+    if (++seen % BATCH === 0) yield;
+    let place = rank(query, entry.text) ?? (addresses && addressOf(entry)?.includes(query) ? 4 : null);
     if (place !== null) good++;
     else {
       if (good >= MAX_RESULTS) continue;
       const score = looseScore(query, entry.text);
       if (score < 0) continue;
-      place = 5 + 3 * query.length - score;
+      place = 6 + 3 * query.length - score;
     }
     const same = ranked[place] ??= [];
-    if (same.length < MAX_RESULTS) same.push(entry.item);
+    if (same.length < MAX_RESULTS && addressOf(entry)) same.push(entry.row as T);
   }
-  return { items: ranked.flat().slice(0, MAX_RESULTS), named: !!(ranked[0] || ranked[1]) };
+  return ranked.flat().slice(0, MAX_RESULTS);
 }
 
 // a number, or a name or number with something added, is a place before it is a part of a name.
-export const isPlace = (input: string) => /^(?:file:)?\d/i.test(input) || /\S\s*[+-]\s*(?:0x[0-9a-f]+|\d+)$/i.test(input);
+export const isPlace = (input: string) => /^(?:file:)?\d|\S\s*[+-]\s*(?:0x[0-9a-f]+|\d+)$/i.test(halfWidth(input));
+// an address or an offset that needs no name.
+export const isNumber = (input: string) => /^(?:file:)?(?:0x[0-9a-f]*|\d+)$/i.test(halfWidth(input));

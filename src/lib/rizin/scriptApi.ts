@@ -3,6 +3,8 @@ export type ScriptLanguage = 'rz' | 'js';
 export interface ScriptResult {
   output: string;
   error?: string;
+  // the line of the script that failed, where that is known.
+  line?: number;
   // the project or its bytes differ from before the script.
   changed?: boolean;
   // editing was locked before the script and is not any more.

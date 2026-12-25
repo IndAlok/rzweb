@@ -1,3 +1,5 @@
+import type { CutLists, ListPart } from './longLists';
+import type { Trace } from './engineLog';
 import type { RecordSearch, SearchResult } from '../../../mcp/src/workspaceSearch';
 import type { MappedSearch } from '../../../mcp/src/mappedSearch';
 import type { FunctionEvidence, UnreadFunction } from '../../../mcp/src/functionComparison';
@@ -13,8 +15,10 @@ import type { XrefsResult, XrefScope } from './xrefs';
 import type { Address, CallGraphMode } from './analysisModel';
 import type { BasicBlock, GraphElements, GraphNode, GraphEdge } from './graphs';
 import type { CommandHelp } from '../../../mcp/src/commandHelp';
+import type { DataMark } from '../../../mcp/src/dataMarks';
 import type { FlagEdit, FlagPage } from '../../../mcp/src/flags';
 import type { TextLayout } from '../../../mcp/src/containers/hexText';
+import type { Table } from '../../../mcp/src/records';
 import type { RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 import type { EngineSetting, SettingReceipt } from '../../../mcp/src/settings';
 import type { AnnotationEdit, AnnotationReceipt } from '../../../mcp/src/annotation';
@@ -27,7 +31,12 @@ import type { EditDirection } from '../../../mcp/src/editHistory';
 import type { ComparedFile, Comparison, ImageDiff } from './changes';
 import type { OwnWork, Start } from '../../../mcp/src/ownWork';
 import type { ProjectFile } from '../../../mcp/src/projectFiles';
-import type { MapEdit, OpenMap } from '../../../mcp/src/fileMaps';
+import type { MapChanges, MapEdit, OpenMap } from '../../../mcp/src/fileMaps';
+import type { DataFile } from '../../../mcp/src/referenceData';
+import type { SignatureReceipt } from '../../../mcp/src/signatures';
+import type { FormatQuery, readFormats } from '../../../mcp/src/formatDescriptions';
+import type { Calculation } from '../../../mcp/src/calculator';
+import type { ChecksumRange, checksumAlgorithms, checksums } from '../../../mcp/src/checksum';
 import type { FilesChange, ListedFile } from './sessionFiles';
 import type { FilePart } from '../../../mcp/src/fileBytes';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
@@ -96,6 +105,9 @@ export interface AnalysisData {
   functionDetails: Record<string, FunctionDetailCacheEntry>;
 }
 
+// without strings, those of the last message still count. the many of a large file hold the page up while they arrive.
+export type SentAnalysis = Omit<AnalysisData, 'strings'> & Partial<Pick<AnalysisData, 'strings'>>;
+
 export interface RizinNotice {
   id: string;
   severity: 'info' | 'warning' | 'error';
@@ -119,6 +131,11 @@ export type { XrefEntry, XrefsResult, XrefScope } from './xrefs';
 export type CallGraphNode = GraphNode;
 export type CallGraphEdge = GraphEdge;
 export type CallGraphResult = GraphElements;
+
+export interface LoadedBytes {
+  received: number;
+  total?: number;
+}
 
 export type RizinLoadPhase =
   | 'initializing'
@@ -171,6 +188,12 @@ export interface RizinStateSnapshot {
   hasHeaderImport?: boolean;
 }
 
+// the rows of a table as rizin has them, and the maps that check their places in the file.
+export interface RecordTable {
+  items: unknown[];
+  maps: unknown[];
+}
+
 export type RizinRequest =
   | { id: number; method: 'open'; file: RizinFile; config?: RizinInstanceConfig; restoreProjectData?: Uint8Array }
   | { id: number; method: 'describeTarget'; question: TargetQuestion }
@@ -178,6 +201,7 @@ export type RizinRequest =
   | { id: number; method: 'listProcessors' }
   | { id: number; method: 'describeProcessor'; arch: string }
   | { id: number; method: 'flags'; space: string; change?: FlagEdit }
+  | { id: number; method: 'readRecords'; table: Table }
   | { id: number; method: 'settings' }
   | { id: number; method: 'editSetting'; name: string; value: string }
   | { id: number; method: 'editAnnotation'; edit: AnnotationEdit }
@@ -193,6 +217,7 @@ export type RizinRequest =
   | { id: number; method: 'evaluate'; start: import('../../../mcp/src/instructionState').StartState }
   | { id: number; method: 'describeFunction'; address: Address }
   | { id: number; method: 'describeAddress'; address: Address }
+  | { id: number; method: 'readComment'; address: Address }
   | { id: number; method: 'describeDecodeOverrides'; address: Address }
   | { id: number; method: 'editInstruction'; address: Address; edit: InstructionEdit }
   | { id: number; method: 'editFunction'; address: Address; edit: FunctionEdit }
@@ -208,20 +233,31 @@ export type RizinRequest =
   | { id: number; method: 'exportProject'; format?: import('./projectBundle').ProjectFormat; attached?: boolean; fileHash?: string }
   | { id: number; method: 'projectFiles'; change?: FilesChange }
   | { id: number; method: 'projectFile'; hash: string }
+  | { id: number; method: 'applySignatures'; path: string }
+  | { id: number; method: 'formatSources' }
+  | { id: number; method: 'readFormats'; own: DataFile[]; query: FormatQuery; maps?: MapChanges }
+  | { id: number; method: 'checksums'; range?: ChecksumRange; algorithms?: string[] }
+  | { id: number; method: 'calculate'; text: string; expression?: string; address: Address }
   | { id: number; method: 'fileMaps'; change?: MapEdit }
   | { id: number; method: 'ownWork'; bookmarks: RzwebContext['bookmarks'] }
   | { id: number; method: 'importProject'; data: Uint8Array; revisionId?: string }
   | { id: number; method: 'setWriteMode'; enable: boolean }
   | { id: number; method: 'mappedPage'; address: string }
-  | { id: number; method: 'readFileSlice'; offset: number; length: number }
+  // compared asks for the bytes of the opened file as well, where they are others.
+  | { id: number; method: 'readFileSlice'; offset: number; length: number; compared?: boolean }
   | { id: number; method: 'searchFileBytes'; needle: Uint8Array; caseInsensitive: boolean; options?: SearchOptions }
   | { id: number; method: 'compareRevision'; comparison: Comparison }
   | { id: number; method: 'resizeFile'; size: number; fill: number }
+  | { id: number; method: 'spliceFile'; offset: number; removed: number; size: number; pattern: Uint8Array }
+  | { id: number; method: 'dataMarks' }
   | { id: number; method: 'replayEdit'; direction: EditDirection }
   | { id: number; method: 'resetImage' }
   | { id: number; method: 'patchFile'; offset: number; hex: string }
   | { id: number; method: 'exportBinary'; text?: TextLayout; part?: FilePart }
+  | { id: number; method: 'exportRange'; offset: number; length: number }
   | { id: number; method: 'copyProject' }
+  | { id: number; method: 'exportForAnalysis' }
+  | { id: number; method: 'takeAnalysis'; data: Uint8Array; depth: number; wanted: number }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'debugNote' }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
@@ -241,7 +277,7 @@ export type RizinMethod = RizinRequest['method'];
 
 export interface RizinResultMap {
   open: {
-    analysis: AnalysisData | null;
+    analysis: SentAnalysis | null;
     commandCatalog: Record<string, RizinCommandHelpEntry>;
   };
   describeTarget: TargetFacts;
@@ -249,6 +285,7 @@ export interface RizinResultMap {
   listProcessors: { processors: Processor[] };
   describeProcessor: ProcessorOptions;
   flags: FlagPage;
+  readRecords: RecordTable;
   settings: EngineSetting[];
   editSetting: SettingReceipt;
   editAnnotation: AnnotationReceipt;
@@ -267,6 +304,7 @@ export interface RizinResultMap {
   evaluate: { result: import('../../../mcp/src/instructionState').EvaluatedCode };
   describeFunction: { info: ReturnType<typeof describeFunction> };
   describeAddress: { info: ReturnType<typeof describeAddress> };
+  readComment: { text: string };
   editFunction: { result: Awaited<ReturnType<typeof editFunction>> };
   describeDecodeOverrides: { info: ReturnType<typeof describeDecodeOverrides> };
   editInstruction: { result: Awaited<ReturnType<typeof editInstruction>> };
@@ -285,20 +323,30 @@ export interface RizinResultMap {
   fileMaps: { maps: OpenMap[] };
   ownWork: { files: ProjectFile[]; work: OwnWork };
   importProject: {
-    analysis: AnalysisData | null;
+    analysis: SentAnalysis | null;
     commandCatalog: Record<string, RizinCommandHelpEntry>;
   };
   setWriteMode: { writeMode: boolean };
   mappedPage: import('./mappedPage').MappedPage;
-  readFileSlice: { bytes: Uint8Array };
+  readFileSlice: { bytes: Uint8Array; before?: Uint8Array };
   searchFileBytes: { matches: number[]; count: number };
   compareRevision: ImageDiff & { size: number; baseline?: ComparedFile; current?: ComparedFile };
   resizeFile: { size: number };
+  spliceFile: Record<string, never>;
+  dataMarks: { marks: DataMark[] };
   replayEdit: { offset: number };
   resetImage: Record<string, never>;
   patchFile: { ok: boolean; error?: string };
   exportBinary: { data: Blob; name: string };
+  exportRange: { data: Blob };
   copyProject: { file: RizinFile; project: Uint8Array };
+  applySignatures: { receipt: SignatureReceipt };
+  formatSources: { file: RizinFile; own: DataFile[]; maps?: MapChanges };
+  readFormats: { formats: ReturnType<typeof readFormats> };
+  calculate: { found: Calculation };
+  checksums: { known: ReturnType<typeof checksumAlgorithms>; found?: ReturnType<typeof checksums> };
+  exportForAnalysis: { data: Blob; runtimeKey?: string };
+  takeAnalysis: RizinResultMap['importProject'];
   matchDebugFile: { identity: DebugIdentity; data: Uint8Array };
   debugNote: { note: string | null };
   runScript: ScriptResult;
@@ -331,10 +379,15 @@ export interface LoadedRuntime {
 export type RizinWorkerEvent =
   | { event: 'ready' }
   | { event: 'runtime'; runtime: LoadedRuntime }
-  | { event: 'progress'; phase: RizinLoadPhase; progress: number; message: string }
+  // the message says why it failed.
+  | { event: 'progress'; phase: RizinLoadPhase; loaded?: LoadedBytes; message?: string }
   | { event: 'persistence'; issue: SaveIssue | null; head: string | null; pending: boolean }
   | { event: 'notice'; notice: RizinNotice }
-  | { event: 'analysisChanged'; analysis: AnalysisData | null; state: RizinStateSnapshot }
+  // the work of the running request is done, only lists are read for it.
+  | { event: 'ended' }
+  // how many bytes a search has looked at.
+  | { event: 'searched'; request: number; done: number }
+  | { event: 'analysisChanged'; analysis: SentAnalysis | null; state: RizinStateSnapshot }
   | { event: 'job'; job: AnalysisJob }
   // of the running request.
   | ({ event: 'reading' } & FilePosition);
@@ -345,4 +398,5 @@ export type RizinControl = { control: 'init'; runtime?: LoadedRuntime } | { cont
   | { control: 'stopFlag'; flag: Int32Array } | { control: 'stop'; id: number };
 
 export type RizinInbound = RizinRequest | RizinControl;
-export type RizinOutbound = RizinResponse | RizinWorkerEvent;
+// the parts of a long list go before the message that it belongs to.
+export type RizinOutbound = ((RizinResponse | RizinWorkerEvent) & { trace?: Trace } & CutLists) | ListPart;

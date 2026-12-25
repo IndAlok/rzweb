@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
 import type { RzwebContext } from '@/lib/context/types';
 
 export interface LoadedFile {
@@ -28,62 +27,21 @@ export interface LoadedFile {
 export const savedFile = ({ id, name, artifactHash, target, loadBase, fileSize, text }: RzwebContext): LoadedFile =>
   ({ id, name, artifactHash, target, loadBase, text, size: fileSize, tab: {}, loadedAt: Date.now() });
 
-export interface RecentFile {
-  name: string;
-  size: number;
-  loadedAt: number;
+// earlier versions kept the names of the last files here. the library has all of them.
+try {
+  localStorage.removeItem('rzweb-files');
+} catch {
+  // this browser stores nothing.
 }
 
 interface FileState {
   currentFile: LoadedFile | null;
-  recentFiles: RecentFile[];
-  maxRecentFiles: number;
-
   setCurrentFile: (file: LoadedFile | null) => void;
-  addRecentFile: (file: { name: string; size: number }) => void;
-  removeRecentFile: (name: string) => void;
   clearCurrentFile: () => void;
-  clearRecentFiles: () => void;
 }
 
-export const useFileStore = create<FileState>()(
-  persist(
-    (set, get) => ({
-      currentFile: null,
-      recentFiles: [],
-      maxRecentFiles: 10,
-
-      setCurrentFile: (file) => {
-        set({ currentFile: file });
-        if (file && !file.temporary) {
-          get().addRecentFile({ name: file.name, size: file.size });
-        }
-      },
-
-      addRecentFile: (file) => {
-        set((state) => {
-          const filtered = state.recentFiles.filter((f) => f.name !== file.name);
-          const newRecent = [
-            { ...file, loadedAt: Date.now() },
-            ...filtered,
-          ].slice(0, state.maxRecentFiles);
-          return { recentFiles: newRecent };
-        });
-      },
-
-      removeRecentFile: (name) => {
-        set((state) => ({
-          recentFiles: state.recentFiles.filter((f) => f.name !== name),
-        }));
-      },
-
-      clearCurrentFile: () => set({ currentFile: null }),
-
-      clearRecentFiles: () => set({ recentFiles: [] }),
-    }),
-    {
-      name: 'rzweb-files',
-      partialize: (state) => ({ recentFiles: state.recentFiles }),
-    }
-  )
-);
+export const useFileStore = create<FileState>()(set => ({
+  currentFile: null,
+  setCurrentFile: currentFile => set({ currentFile }),
+  clearCurrentFile: () => set({ currentFile: null }),
+}));

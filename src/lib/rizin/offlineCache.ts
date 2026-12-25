@@ -1,21 +1,33 @@
-const releaseName = /^rzweb-offline-[a-f0-9]{64}$/;
-const controlName = 'rzweb-offline-control-v1';
-const failurePath = '/.rzweb/offline-failure';
-const removedKey = 'rzweb-offline-removed';
+const base = import.meta.env.BASE_URL;
+// the same names as in scripts/offline-worker.js.
+const place = base === '/' ? '' : base;
+const isRelease = (name: string) => name.endsWith(place) && /^rzweb-offline-[a-f0-9]{64}$/.test(name.slice(0, name.length - place.length));
+const controlName = 'rzweb-offline-control-v1' + place;
+const failurePath = base + '.rzweb/offline-failure';
+const removedKey = 'rzweb-offline-removed' + place;
+
+function remember(removed: boolean) {
+  try {
+    if (removed) localStorage.setItem(removedKey, '1');
+    else localStorage.removeItem(removedKey);
+  } catch {
+    // without site data the next visit installs again.
+  }
+}
 
 export async function getCachedVersions(): Promise<string[]> {
   try {
     if (!globalThis.caches) return [];
     const versions = new Set<string>();
     for (const name of await caches.keys()) {
-      if (!releaseName.test(name)) continue;
-      const version = await caches.match('/VERSION', { cacheName: name });
+      if (!isRelease(name)) continue;
+      const version = await caches.match(base + 'VERSION', { cacheName: name });
       const label = (await version?.text())?.trim();
       const id = label?.match(/\(([a-f0-9]{16})\)$/)?.[1];
       if (!label || !id) continue;
       const required = [
-        '/index.html',
-        ...['manifest.json', 'rizin.js', 'rizin.wasm'].map((file) => '/runtime/' + id + '/' + file),
+        base + 'index.html',
+        ...['manifest.json', 'rizin.js', 'rizin.wasm'].map((file) => base + 'runtime/' + id + '/' + file),
       ];
       if ((await Promise.all(required.map((path) => caches.match(path, { cacheName: name })))).every(Boolean))
         versions.add(label);
@@ -65,9 +77,9 @@ export async function offlineFailure(running?: () => void): Promise<string | und
 }
 
 async function install(): Promise<void> {
-  localStorage.removeItem(removedKey);
+  remember(false);
   await (await caches.open(controlName)).delete(failurePath);
-  const registration = await navigator.serviceWorker.register('/offline.js');
+  const registration = await navigator.serviceWorker.register(base + 'offline.js');
   if (registration.active) await registration.update();
   const failure = registration.installing ? await finished(registration.installing)
     : await recordedFailure() ?? await requestInstall((registration.waiting ?? registration.active)!);
@@ -81,21 +93,17 @@ export function installOffline(): Promise<void> {
 // Explicit offline removal only. Do not unregister unrelated service workers
 // or clear the project database, preferences, or other applications' caches.
 export async function clearCache(): Promise<void> {
-  try {
-    localStorage.setItem(removedKey, '1');
-  } catch {
-    // without site data the next visit installs again.
-  }
+  remember(true);
   if (globalThis.navigator?.serviceWorker) {
     for (const registration of await navigator.serviceWorker.getRegistrations()) {
       const script = registration.active ?? registration.waiting ?? registration.installing;
-      if (script && script.scriptURL === new URL('/offline.js', location.origin).href) {
+      if (script && script.scriptURL === new URL(base + 'offline.js', location.origin).href) {
         await registration.unregister();
       }
     }
   }
   if (!globalThis.caches) return;
   for (const name of await caches.keys()) {
-    if (releaseName.test(name) || name === controlName) await caches.delete(name);
+    if (isRelease(name) || name === controlName) await caches.delete(name);
   }
 }

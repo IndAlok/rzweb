@@ -1,6 +1,7 @@
 import { create, createStore, type StateCreator } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Extension } from '@/lib/extensions';
+import { siteStorage } from './siteStorage';
 
 export interface KnownExtension extends Pick<Extension, 'name' | 'version' | 'access'> {
   // of every text that was allowed.
@@ -34,7 +35,7 @@ export const createTemporaryExtensions = () => createStore(initialize);
 
 const STORAGE_KEY = 'rzweb-extensions';
 
-export const useExtensionStore = create<ExtensionState>()(persist(initialize, { name: STORAGE_KEY }));
+export const useExtensionStore = create<ExtensionState>()(persist(initialize, { name: STORAGE_KEY, storage: siteStorage() }));
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', ({ key }) => {

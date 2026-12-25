@@ -1,17 +1,14 @@
 // records, classes, versions, notes, types and marks of the production ui, compared with what the files hold.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-metadata.mjs npm run test:offline
 import {
-  find, all, button, says, log, page, pause, check, expect, until, type, choose, give, fixture, address, byteAtCursor, settled, workspace, view, pane,
-  command, submit, select, dismiss, go, line, home, entered, store, request, run,
+  find, all, button, says, log, page, asked, pause, check, expect, until, type, choose, give, fixture, address, byteAtCursor, settled, workspace, view, pane,
+  command, submit, select, dismiss, go, line, home, entered, store, request, run, runCommand, choice, rowChoice, details, explorer, reads, recordType,
 } from '/suite/page-kit.mjs';
 
 // the samples of programs.py. a folder without them leaves their checks out.
 const samples = new Set();
-for (const name of ['classes', 'classes-stripped', 'layouts', 'versions.exe']) {
-  if ((await fetch('/workbench/' + name)).ok) samples.add(name);
-  else await log('no sample ' + name);
-}
-const checkSample = (sample, name, run) => { if (samples.has(sample)) check(name, run); };
+for (const name of ['classes', 'classes-stripped', 'layouts', 'versions.exe']) if ((await fetch('/workbench/' + name)).ok) samples.add(name);
+const checkSample = (sample, name, run) => check(name, run, !samples.has(sample) && 'no sample ' + sample);
 const opened = async name => workspace(name, await fixture(name));
 
 const files = new Map();
@@ -22,19 +19,16 @@ HTMLAnchorElement.prototype.click = async function () {
   files.set(name, await download.text());
 };
 
-const rows = () => all('details > summary');
-const row = name => rows().find(node => node.firstChild.textContent.trim() === name);
-async function explorer(kind, query = '') {
-  await view('Explorer');
-  choose(await until(() => find('[aria-label="Record type"]'), 'explorer'), kind);
-  type(find('[aria-label="Filter records"]'), query);
-}
-// the open record with this name.
+const rows = () => all('main [aria-label$=" records"] tbody tr');
+const names = () => rows().map(row => reads(row).Name);
+// the command of a table and where its rows come from.
+const origin = words => all('main section span').some(node => node.textContent === words);
+const row = name => rows().find(row => reads(row).Name === name);
+// the details of the record with this name.
 async function record(kind, name, query = name) {
   await explorer(kind, query);
-  const summary = await until(() => row(name), name + ' in ' + kind);
-  if (!summary.parentElement.open) summary.click();
-  return summary.parentElement;
+  await until(() => row(name), name + ' in ' + kind);
+  return details(() => row(name));
 }
 const dialog = () => find('[role=dialog]');
 // a dialog may still be loading.
@@ -46,7 +40,9 @@ const field = (label, kind = 'input') => [...dialog()?.querySelectorAll('label')
   .find(node => node.textContent.trim().startsWith(label))?.querySelector(kind);
 async function agree(action) {
   page.answer = true;
+  asked.length = 0;
   await action();
+  await until(() => asked.length, 'a question');
   page.answer = false;
 }
 
@@ -54,21 +50,25 @@ check('an open table follows a change without a refresh, and an open row stays o
   const engine = await opened('debug-pie');
   await pane('terminal');
   await record('tsj', 'tm', '');
-  choose(find('[aria-label="Sort records"]'), 'name');
-  const names = () => rows().map(node => node.firstChild.textContent.trim());
+  const order = () => [...find('[aria-label="Structures records"]').tHead.rows[0].cells].find(cell => cell.textContent.trim() === 'Name');
+  order().querySelector('button').click();
+  await until(() => order().getAttribute('aria-sort') === 'ascending', 'the names in order');
   const before = names();
   await command(engine, 'td "struct a_first { int kept; };"');
   await until(() => row('a_first'), 'the new type');
   expect(names().join() === [...before, 'a_first'].sort((a, b) => a.localeCompare(b)).join(), 'the table lists ' + names());
-  expect(rows().filter(node => node.parentElement.open).map(node => node.firstChild.textContent.trim()).join() === 'tm', 'the open row did not stay open');
+  expect(row('tm').getAttribute('aria-selected') === 'true' && find('[aria-label="Details of tm"]'), 'the open row did not stay open');
   // a reload is no change, so it must not start the next one.
   await settled(engine);
-  const asked = engine.count('executeCommand');
+  const asked = engine.count('readRecords');
   await pause(1500);
-  expect(engine.count('executeCommand') === asked, 'the table reloads itself');
+  expect(engine.count('readRecords') === asked, 'the table reloads itself');
   await command(engine, 't- a_first');
   await until(() => !row('a_first') && names().join() === before.join(), 'the removed type to leave');
-  choose(find('[aria-label="Sort records"]'), 'native');
+  for (const state of ['descending', 'none']) {
+    order().querySelector('button').click();
+    await until(() => (order().getAttribute('aria-sort') ?? 'none') === state, state + ' names');
+  }
 });
 
 check('a change while a table loads shows up in it', async () => {
@@ -77,8 +77,8 @@ check('a change while a table loads shows up in it', async () => {
   await explorer('tuj');
   await settled(engine);
   // the answer comes after the change was made.
-  engine.hold('executeCommand');
-  choose(find('[aria-label="Record type"]'), 'tsj');
+  engine.hold('readRecords');
+  await recordType('tsj');
   submit('td "struct a_late { int kept; };"');
   await until(() => engine.held?.some(({ event }) => event === 'analysisChanged'), 'the change');
   engine.release();
@@ -92,7 +92,8 @@ check('a row leads to its bytes in memory and in the file, and only to places th
   const bytes = new Uint8Array(await (await fixture('debug-pie')).arrayBuffer());
   const hex = (at, count) => [...bytes.slice(at, at + count)].map(byte => byte.toString(16).padStart(2, '0')).join(' ');
   const section = await record('iSj', '.rodata');
-  expect(/0x2000file 0x2000$/.test(section.firstChild.textContent), 'the section reads ' + section.firstChild.textContent);
+  const { 'Virtual address': at, 'File offset': offset } = reads(row('.rodata'));
+  expect(at === '0x2000' && offset === '0x2000', `the section lies at ${at} and ${offset}`);
   await press(section, 'Mapped bytes');
   const mapped = await until(() => find('[aria-label="Mapped byte values"]')?.textContent, 'mapped bytes');
   expect(mapped.includes('0000000000002000  ' + hex(0x2000, 16)), 'the memory reads ' + mapped.slice(0, 80));
@@ -101,30 +102,36 @@ check('a row leads to its bytes in memory and in the file, and only to places th
   await until(() => byteAtCursor() === hex(0x394, 1), 'the first byte of .interp');
   await opened('fixture.nes');
   const register = await record('isj', 'PPU_CTRL_REG1');
-  expect(!/file/.test(register.firstChild.textContent), 'a hardware register reads ' + register.firstChild.textContent);
+  expect((reads(row('PPU_CTRL_REG1'))['File offset'] ?? '—') === '—', 'a hardware register reads ' + row('PPU_CTRL_REG1').textContent);
   expect(!button('File bytes', register), 'a hardware register leads into the file');
 });
 
 check('a table and its export tell where the rows come from', async () => {
   await opened('debug-pie');
   await explorer('axlj');
-  await until(() => says('Found by analysis · axlj'), 'the origin of references');
+  await until(() => origin('axljFound by analysis'), 'the origin of references');
   await explorer('iSj', '.text');
-  await until(() => says('Read from the file · iSj') && row('.text'), 'the origin of sections');
-  await press(document, 'Export JSON');
-  const { manifest: { table, command, origin, filter }, rows } = JSON.parse(await until(() => files.get('Sections.json'), 'the export'));
-  expect([table, command, origin, filter].join() === 'Sections,iSj,Read from the file,.text', 'the export says ' + [table, command, origin, filter]);
-  expect(rows.length === 1 && rows[0].name === '.text', 'the export holds ' + rows.map(row => row.name));
+  await until(() => origin('iSjRead from the file') && row('.text'), 'the origin of sections');
+  await choice(() => find('[aria-label="Export Sections"]:enabled'), 'Export Sections as JSON');
+  const { manifest, rows: exported } = JSON.parse(await until(() => files.get('sections.json'), 'the export'));
+  const { table, command, filter } = manifest;
+  expect([table, command, manifest.origin, filter].join() === 'Sections,iSj,Read from the file,.text', 'the export says ' + [table, command, manifest.origin, filter]);
+  expect(exported.length === 1 && exported[0].name === '.text', 'the export holds ' + exported.map(row => row.name));
 });
 
 check('the info view shows needed versions, notes and what rizin worked out', async () => {
   await opened('debug-pie');
   await view('Info');
+  const file = new Uint8Array(await new Blob([await fixture('debug-pie')]).arrayBuffer());
+  const written = Array.from(file, byte => byte.toString(16).padStart(2, '0')).join('');
+  // 20 bytes behind the head of the note and the name GNU.
+  const id = written.split('040000001400000003000000474e5500')[1].slice(0, 40);
   const lines = [
-    'libc.so.6GLIBC_2.2.5, GLIBC_2.34', 'ValueLinux 3.2.0', 'Value49188df82c15594fe31b7cdb7e00616608390a21', 'Lang (worked out by Rizin)c',
+    'libc.so.6 GLIBC_2.2.5, GLIBC_2.34', 'GNU ABI tag Linux 3.2.0', 'GNU Build ID ' + id, 'Language c worked out by Rizin',
   ];
-  const text = () => find('h4').closest('.overflow-auto').textContent;
-  for (const line of lines) await until(() => find('h4') && text().includes(line), line);
+  const words = text => text.replace(/\s/g, '');
+  const sheet = () => words(find('[aria-label="Binary info"]')?.textContent ?? '');
+  for (const line of lines) await until(() => sheet().includes(words(line)), line);
   expect(says('Worked out by Rizin from symbols or the code at the entry point'), 'the main address looks like part of the file');
 });
 
@@ -137,7 +144,8 @@ checkSample('versions.exe', 'the info view shows the version resource of a windo
 checkSample('classes', 'a class opens as a tree, and its members lead to their places', async () => {
   await opened('classes');
   const square = await record('icj', 'Square');
-  expect(!/0x|file/.test(square.firstChild.textContent), 'a class without an address reads ' + square.firstChild.textContent);
+  const { 'Virtual address': at = '—', 'File offset': offset = '—' } = reads(row('Square'));
+  expect(at === '—' && offset === '—', `a class without an address lies at ${at} and ${offset}`);
   expect(!button('Disassembly', square), 'a class without an address leads to code');
   const members = await until(() => find('[aria-label="Members of Square"]'), 'the members');
   const area = [...members.querySelectorAll('li')].find(item => item.textContent.includes('area(int) const'));
@@ -151,12 +159,12 @@ checkSample('classes-stripped', 'classes recovered by the analysis lead to their
   await explorer('aclj');
   await until(() => says('No records. Only a full analysis (aaa) recovers classes.'), 'what recovers classes');
   await opened('classes-stripped');
-  const square = await record('aclj', 'Square', '');
-  expect(square.firstChild.textContent === 'Square : Shape', 'the class reads ' + square.firstChild.textContent);
+  await record('aclj', 'Square', '');
+  expect(reads(row('Square')).Detail === ': Shape', 'the class reads ' + row('Square').textContent);
   const members = await until(() => find('[aria-label="Members of Square"]'), 'the members');
   [...members.querySelectorAll('button')].find(node => node.textContent === 'Shape').click();
   await until(() => find('[aria-label="Filter records"]').value === 'Shape' && row('Shape'), 'the base class');
-  row('Shape').click();
+  await details(() => row('Shape'));
   const table = await until(() => find('[aria-label="Members of Shape"] button'), 'its virtual table');
   expect(table.textContent === '0x403da8', 'the virtual table lies at ' + table.textContent);
   table.click();
@@ -167,7 +175,7 @@ checkSample('classes-stripped', 'classes recovered by the analysis lead to their
 check('headers that include each other are joined for a review and imported', async () => {
   await opened('debug-pie');
   await explorer('tsj');
-  await press(document, 'Import C header');
+  await choice(() => button('More', find('main')), 'Import C header');
   const pick = (name, text) => give(find('[role=dialog] input[type=file]'), text, name);
   const joined = () => field('C declarations', 'textarea').value;
   await until(dialog, 'the header form');
@@ -270,7 +278,7 @@ checkSample('classes', 'a c++ function keeps its name when its prototype changes
 checkSample('layouts', 'a structure stays at its data, and the listing shows its values', async () => {
   await opened('layouts');
   await explorer('tsj');
-  await press(document, 'Import C header');
+  await choice(() => button('More', find('main')), 'Import C header');
   type(await until(() => field('C declarations', 'textarea'), 'the header form'),
     'struct a_spot { short x; int y; };\nstruct a_entry { char tag; struct a_spot at; };');
   await press(dialog, 'Import declarations');
@@ -286,9 +294,9 @@ checkSample('layouts', 'a structure stays at its data, and the listing shows its
   await press(dialog, 'Save changes');
   await until(() => !dialog().innerText.includes('uint8_t [56]') && button('Remove from this address', dialog()), 'the new type');
   await dismiss();
-  const first = await record('avglj', 'first');
-  expect(first.firstChild.textContent.includes('struct a_entry'), 'the table reads ' + first.firstChild.textContent);
-  go('0x404080');
+  await record('avglj', 'first');
+  expect(reads(row('first')).Detail.includes('struct a_entry'), 'the table reads ' + row('first').textContent);
+  await go('0x404080');
   await view('Disasm');
   await until(() => line(0x404080)?.textContent.includes('0x00404084 : at.x = 3\n0x00404088 : at.y = -4'), 'the values in the listing');
   expect(line(0x40408c) && !line(0x404081), 'the listing does not go on behind the structure');
@@ -311,7 +319,7 @@ checkSample('layouts', 'a structure stays at its data, and the listing shows its
 });
 
 async function override(at, kind, fill = () => {}) {
-  go(at);
+  await go(at);
   await view('Disasm');
   await until(() => address() === at && line(at), 'the row at ' + at);
   await press(document, 'Inspect selection');
@@ -356,21 +364,20 @@ check('text, tables of numbers and records can be marked, and a mark in the way 
 check('a highlight colours an instruction in the listing and its block in the graph', async () => {
   await workspace('tiny', page.tiny);
   const at = await select('main');
-  const tinted = () => getComputedStyle(line(at)).backgroundImage.includes('rgba(239, 68, 68, 0.3)');
-  const pick = async color => choose(await until(() => line(at)?.querySelector('[aria-label=Highlight]'), 'the choice of a colour'), color);
-  await pick('red');
+  const tinted = () => getComputedStyle(line(at).querySelector('.tinted') ?? line(at)).backgroundImage.includes('rgba(239, 68, 68, 0.3)');
+  await rowChoice(() => line(at), 'Red');
   await until(tinted, 'the colour of the row');
   await view('Graph');
-  await press(document, 'JSON');
+  await choice(() => button('Export'), 'JSON');
   const { nodes } = JSON.parse(await until(() => files.get('cfg.json'), 'the graph'));
   expect(nodes.filter(node => node.highlight === 'red' && node.body.includes('▸ ')).length === 1, 'the graph has no highlighted block');
-  await press(document, 'SVG');
+  await choice(() => button('Export'), 'SVG');
   await until(() => files.get('cfg.svg')?.includes('fill="#f5c3c5"'), 'the colour of the block, not ' + files.get('cfg.svg')?.match(/fill="#[0-9a-f]+"/g));
-  await record('ecHj', 'red');
-  expect(says('Set by you for single instructions · ecHj'), 'the table does not tell where highlights come from');
-  await press(row('red').parentElement, 'Disassembly');
+  const mark = await record('ecHj', 'red');
+  expect(origin('ecHjSet by you for single instructions'), 'the table does not tell where highlights come from');
+  await press(mark, 'Disassembly');
   await until(() => address() === at && line(at), 'the highlighted instruction');
-  await pick('');
+  await rowChoice(() => line(at), 'No highlight');
   await until(() => !tinted(), 'the row without a colour');
   await explorer('ecHj');
   await until(() => !rows().length, 'an empty table');
@@ -379,7 +386,7 @@ check('a highlight colours an instruction in the listing and its block in the gr
 check('notes are saved as they are typed, and go with the project', async () => {
   await workspace('noted', page.tiny);
   const notes = async () => {
-    find('[title="Context history"]').click();
+    await runCommand('Context history');
     return until(() => {
       const area = field('Notes', 'textarea');
       return area && !area.disabled && area;

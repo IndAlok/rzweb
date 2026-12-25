@@ -1,16 +1,19 @@
 // Two independent browser windows share IndexedDB. Only the first worker has
 // the optional one-shot quota fault provided by the disposable test server.
+import { answerQuestions, command, rowChoice, savedProject } from '/suite/frame-kit.mjs';
+
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const errors = [];
 const workers = new Set();
 const query = (selector, doc = document) => doc.querySelector(selector);
 const button = (label, doc = document) => [...doc.querySelectorAll('button')]
-  .find(node => node.textContent.trim() === label && !node.disabled);
+  .find(node => (node.textContent.trim() || node.getAttribute('aria-label')) === label && !node.disabled);
 const request = operation => new Promise((ok, fail) => {
   operation.onsuccess = () => ok(operation.result);
   operation.onerror = () => fail(operation.error);
 });
 window.addEventListener('unhandledrejection', event => errors.push(String(event.reason)));
+answerQuestions();
 window.Worker = class extends Worker {
   constructor(url, options) {
     const track = String(url).includes('rizin.worker-') && options?.name !== 'preview';
@@ -39,12 +42,12 @@ async function selectMain(doc) {
     .find(item => /^(dbg\.)?main$/.test(item.dataset.functionName)), 'function list', doc);
   row.querySelector('[aria-label^="Open function "]').click();
   const selector = '[data-offset="' + BigInt(row.dataset.functionAddress) + '"]';
-  await wait(() => query(selector + ' [title="Comment"]', doc), 'main instructions', doc);
+  await wait(() => query(selector, doc), 'main instructions', doc);
   return () => query(selector, doc);
 }
 
 async function setComment(doc, line, text) {
-  line().querySelector('[title="Comment"]').click();
+  await rowChoice(line, 'Comment', doc);
   const field = await wait(() => query('[aria-label="Instruction comment"]', doc), 'comment', doc);
   Object.getOwnPropertyDescriptor(doc.defaultView.HTMLTextAreaElement.prototype, 'value').set.call(field, text);
   field.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
@@ -67,7 +70,7 @@ try {
   const project = async name => (await readAll('contexts')).find(ctx => ctx.name === name);
   const head = async () => (await project('two-windows')).currentRevisionId;
   const snapshot = async () => {
-    (await wait(() => query('[title="Snapshot this context"]:not(:disabled)'), 'manual snapshot')).click();
+    await command('Snapshot this context');
   };
   const source = await project('two-windows');
   const initial = source.currentRevisionId;
@@ -97,7 +100,7 @@ try {
   worker.postMessage({ control: 'fixture-quota' });
   await snapshot();
   (await wait(() => button('Free space'), 'quota warning')).click();
-  window.confirm = message => /^Permanently remove \d older autosaves\?/.test(message);
+  window.confirm = message => /^Permanently remove \d older autosaves?\?/.test(message);
   (await wait(() => button('Remove autosaves'), 'autosaves that can go')).click();
   await wait(async () => !query('[role=dialog]') && !button('Retry save') && await head() !== full, 'save after the cleanup');
   const left = (await readAll('revisions')).filter(({ contextId }) => contextId === 'spare').map(({ id }) => id).sort();
@@ -112,11 +115,12 @@ try {
   const frame = document.createElement('iframe');
   frame.width = '1280';
   frame.height = '800';
-  frame.src = '/';
+  frame.src = location.pathname;
   document.body.appendChild(frame);
-  const organize = await wait(() => frame.contentDocument?.querySelector('[aria-label="Organize two-windows"]'), 'second library');
+  const there = await wait(() => frame.contentDocument && savedProject('two-windows', frame.contentDocument), 'second library');
   const other = frame.contentDocument;
-  organize.parentElement.querySelector('button').click();
+  answerQuestions(other);
+  there.click();
   const peerLine = await selectMain(other);
   await wait(() => peerLine()?.textContent.includes('before second window'), 'peer reads latest head', other);
   await setComment(other, peerLine, 'other window edit');
@@ -132,7 +136,7 @@ try {
   const copyHead = (await readAll('revisions')).find(row => row.id === copy.currentRevisionId);
   if (copyHead.identity.derivedFrom?.revisionId !== startingHead || await head() !== peerHead)
     throw Error('incorrect fork ancestry');
-  await wait(() => query('button[title="separate project"]') && !button('Save as new project'), 'fork activation');
+  await wait(() => query('button[title^="separate project\\a "]') && !button('Save as new project'), 'fork activation');
   const separateLine = await selectMain(document);
   await wait(() => separateLine()?.textContent.includes('before second window'), 'local copy');
   await setComment(document, separateLine, 'local copy after fork');
@@ -148,19 +152,21 @@ try {
   if (workers.size !== 1 || workers.has(current)) throw Error('worker not replaced exactly once');
   await log('worker failure, restart and confirmed edits OK');
   query('[title="Back to Home"]').click();
-  const resume = await wait(() => query('[aria-label="Organize two-windows"]'), 'original in library');
-  resume.parentElement.querySelector('button').click();
+  (await wait(() => savedProject('two-windows'), 'original in library')).click();
   const original = await selectMain(document);
   await wait(() => original()?.textContent.includes('other window edit'), 'original preserved');
   await setComment(other, peerLine, 'second peer revision');
   const newer = await head();
   window.dispatchEvent(new Event('focus'));
   await wait(() => button('Reload saved revision'), 'proactive conflict');
-  window.confirm = () => false;
+  let asked = '';
+  window.confirm = message => { asked = message; return false; };
   button('Reload saved revision').click();
+  await wait(() => asked && !query('[data-question]'), 'the question about the changes');
+  if (!/^Reopen the latest saved revision\? The changes in this window are lost\.$/.test(asked)) throw Error('asked ' + asked);
   if (!original()?.textContent.includes('other window edit')) throw Error('cancel discarded edits');
-  window.confirm = message => message.includes('Discard changes in this window');
-  button('Reload saved revision').click();
+  window.confirm = message => message === asked;
+  (await wait(() => button('Reload saved revision'), 'the conflict after the question')).click();
   await wait(() => !button('Reload saved revision') && document.body.innerText.includes('entry0'), 'reloaded head');
   const refreshed = await selectMain(document);
   await wait(() => refreshed()?.textContent.includes('second peer revision'), 'peer revision after reload');

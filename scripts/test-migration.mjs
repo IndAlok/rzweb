@@ -1,9 +1,11 @@
 // the runner puts build, step and saved in front: what is served, how far this run is, and the library after the last step.
+import { answerQuestions, command, openView, projectChoice, projectRow } from '/suite/frame-kit.mjs';
+
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const select = query => document.querySelector(query);
 const shown = () => document.body.innerText;
 const buttons = () => [...document.querySelectorAll('button')].filter(item => !item.disabled && item.getClientRects().length);
-const button = name => buttons().find(item => item.textContent.trim() === name || item.title === name);
+const button = name => buttons().find(item => (item.textContent.trim() || item.getAttribute('aria-label')) === name || item.title === name);
 const check = (value, message) => { if (!value) throw new Error(message); };
 
 async function until(probe, title, limit = 60000) {
@@ -18,6 +20,9 @@ async function until(probe, title, limit = 60000) {
 
 const post = (path, body) => fetch(path, { method: 'POST', body });
 const press = async (name, step = name) => (await until(() => button(name), step)).click();
+// the published build has a button for each command.
+const choose = name => select('[role=menubar]') ? command(name) : press(name);
+answerQuestions();
 
 async function give(query, name) {
   const files = new DataTransfer();
@@ -56,7 +61,8 @@ async function openProject(name) {
 }
 
 async function terminal(...commands) {
-  await until(() => button('Snapshot this context'), 'open session');
+  const opened = () => select('[aria-label="Go to virtual address"]:enabled') && select('[role=menubar]') || button('Snapshot this context');
+  if ((await until(opened, 'open session')).role === 'menubar') button('Show terminal drawer')?.click();
   const input = await until(() => select('.xterm-helper-textarea'), 'terminal');
   for (const command of commands) {
     const clipboardData = new DataTransfer();
@@ -120,13 +126,15 @@ async function next(query, data) {
   location.replace('/');
 }
 // the runner kills the browser in this step and goes on with the next one.
-const killed = () => new Promise(() => {});
+const killed = () => new Promise((_, reject) => setTimeout(() =>
+  reject(new Error('the write to be cut never came. ' + document.body.innerText.slice(-500) +
+    [...document.querySelectorAll('.xterm-rows > div')].map(row => row.textContent.trim()).filter(Boolean).join('\n').slice(-600))), 120000));
 
 // the published page can show its terminal before it reads from it.
 async function edit(name, commands, ...words) {
   for (let tries = 1; ; tries++) {
     await terminal(...commands);
-    button('Snapshot this context').click();
+    await choose('Snapshot this context');
     try {
       return await until(async () => {
         const data = await stored();
@@ -138,12 +146,10 @@ async function edit(name, commands, ...words) {
   }
 }
 
-const tab = name => [...document.querySelectorAll('[role=tab]')].find(item => item.textContent.trim() === name);
-
 async function openFunction(name) {
   const row = await until(() => select('[data-function-name="' + name + '"]'), 'function ' + name);
   row.querySelector('button').click();
-  (await until(() => tab('Disasm'), 'disassembly tab')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  await openView('Disasm');
 }
 
 // everything the earlier step saved is still there, byte for byte.
@@ -166,13 +172,12 @@ const kept = async name => {
   await openFunction('kept_name');
   await until(() => shown().includes('kept note'), 'comment in ' + name);
 };
-const card = name => select('[aria-label="Organize ' + name + '"]')?.parentElement;
 async function home(name) {
   if (!select('[aria-label="File upload"]')) await press('Back to Home');
-  return until(() => card(name), name + ' in the library');
+  return until(() => projectRow(name), name + ' in the library');
 }
 async function restore(text, row) {
-  await press('Context history');
+  await choose('Context history');
   const article = await until(() => [...document.querySelectorAll('[role=dialog] article')].find(item => row(item.innerText)), text);
   [...article.querySelectorAll('button')].find(item => item.textContent === 'Restore').click();
   await until(() => document.querySelector('[role=dialog] article')?.innerText.includes('Restored'), 'restored ' + text);
@@ -187,7 +192,8 @@ async function section(name) {
 }
 async function remove(name) {
   const count = (await stored()).contexts.length;
-  (await home(name)).querySelector('[title="Delete context"]').click();
+  await home(name);
+  await projectChoice(name, 'Delete context');
   await until(async () => (await stored()).contexts.length < count, 'deleted ' + name);
 }
 
@@ -225,7 +231,7 @@ const steps = [
     check(old.version === 1, 'the killed upgrade left version ' + old.version);
     await until(() => /An older RzWeb window still uses this storage|Saved projects are not loaded yet/.test(shown()),
       'reason for the missing projects');
-    check(!shown().includes('CONTEXTS:'), 'project list without an upgrade');
+    check(!select('[aria-label="Search projects"]'), 'project list without an upgrade');
     check(button('Retry'), 'no way to retry');
     old.close();
     await openProject('tiny');
@@ -236,7 +242,7 @@ const steps = [
   },
   async () => {
     await openProject('raw.bin');
-    (await until(() => tab('Disasm'), 'disassembly tab')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    await openView('Disasm');
     await until(() => shown().includes('raw note'), 'raw comment');
     const data = await stored();
     unchanged(data);
@@ -267,10 +273,11 @@ const steps = [
     check(!current(await stored(), 'tiny').includes('kept note'), 'the restored project still has the comment');
     await restore('the last snapshot', text => text.startsWith('Snapshot'));
     await kept('the restored project');
-    await press('Save project');
+    await choose('Save project');
     await post('/keep?tiny.rzwebprj', await download('tiny.rzwebprj'));
-    [...(await home('tiny')).querySelectorAll('button')].find(item => item.textContent === 'Fork').click();
-    await until(() => card('tiny (fork)'), 'fork');
+    await home('tiny');
+    await projectChoice('tiny', 'Fork');
+    await until(() => projectRow('tiny (fork)'), 'fork');
     await openProject('tiny (fork)');
     await kept('the fork');
     await home('tiny');
@@ -305,7 +312,7 @@ const steps = [
   },
   async () => {
     window.confirm = () => true;
-    const { innerText } = await until(() => card('other'), 'the interrupted project');
+    const { innerText } = await until(() => projectRow('other'), 'the interrupted project');
     check(innerText.includes('Analysis ended unexpectedly during aa.'), 'the interrupted project says ' + innerText);
     await openProject('other');
     await until(() => shown().includes('Analysis ended unexpectedly during aa.'), 'the interrupted analysis');
@@ -324,7 +331,7 @@ const steps = [
   async () => {
     await section();
     const box = await until(() => select('[aria-label="Recovery name for tiny"]'), 'the older cache');
-    check(!shown().includes('CONTEXTS:'), 'saved projects are left');
+    check(!select('[aria-label="Search projects"]'), 'saved projects are left');
     [...box.form.querySelectorAll('button')].find(item => item.textContent === 'Recover').click();
     await openProject('tiny (recovered)');
     await kept('the recovered project');

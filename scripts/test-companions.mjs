@@ -1,8 +1,9 @@
 // files beside a program, its source lines, memory banks, bases and tabs with the same name in the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-companions.mjs npm run test:offline
 import {
-  find, all, button, says, workers, check, expect, until, type, choose, give, fixture, project, tabs, ready, address, upload, saved,
+  find, all, button, says, workers, check, expect, until, type, choose, give, fixture, project, ready, address, upload,
   entered, launch, resume, home, settled, analyzed, functions, named, view, line, select, comment, history, dismiss, go, run,
+  details, places, recordType, rowChoice, runCommand,
 } from '/suite/page-kit.mjs';
 
 const downloads = new Map();
@@ -10,6 +11,8 @@ HTMLAnchorElement.prototype.click = async function () {
   downloads.set(this.download, new Uint8Array(await (await fetch(this.href)).arrayBuffer()));
 };
 
+// the open files with this name, also the ones that have a number behind it.
+const tabs = name => all('button[aria-pressed][title]').filter(node => node.title.split('\n')[0].replace(/ \(\d+\)$/, '') === name);
 const field = (name, root = document) => root.querySelector('[aria-label="' + name + '"]');
 const dialog = () => find('[role=dialog]');
 const pressed = async (name, root) => (await until(() => button(name, root), 'button ' + name)).click();
@@ -17,15 +20,12 @@ const linked = async (name, by = 'aria-label') => (await until(() => find('[' + 
 const beside = () => field('Files of this project');
 const records = async (table, filter = '') => {
   await view('Explorer');
-  choose(await until(() => field('Record type'), 'record types'), table);
+  await recordType(table);
   type(field('Filter records'), filter);
 };
-const row = words => all('summary').find(node => node.textContent.includes(words));
-const opened = async words => {
-  const summary = await until(() => row(words), 'the record ' + words);
-  if (!summary.parentElement.open) summary.click();
-  return summary.parentElement;
-};
+const rows = () => all('main [aria-label$=" records"] tbody tr');
+const row = words => rows().find(node => node.textContent.includes(words));
+const opened = words => details(() => row(words));
 // a folder that was chosen in the file dialog of the browser.
 function giveFolder(input, files) {
   const chosen = Object.entries(files).map(([path, text]) =>
@@ -56,14 +56,14 @@ check('files stay with a project, and a debug file has to belong to the program'
   give(field('Add files'), new Blob(Array(101).fill(new Uint8Array(2 ** 20))), 'huge.bin');
   await until(() => beside().innerText.includes('huge.bin is larger than 100 MiB'), 'the refused size');
   give(field('Add files'), 'some notes', 'about.txt');
-  await until(() => beside().innerText.includes('2 files beside the program') && beside().innerText.includes('other · 10 B'), 'both files');
+  await until(() => beside().innerText.includes('2 files beside the program') && beside().innerText.includes('other, 10 B'), 'both files');
   await home();
   await settled(await resume('shapes'));
   await records('ixj');
   const open = await opened('shapes.c:5');
   await until(() => beside()?.innerText.includes('Verified GNU debug link'), 'the files after reopening');
   await settled(workers.at(-1));
-  expect(open.isConnected && open.open, 'the open line was closed when the debug file had been read');
+  expect(open.isConnected && open.textContent.includes('/fixture/shapes.c'), 'the open line was closed when the debug file had been read');
 
   // the names of the debug file need a program that was not analyzed before.
   await another(() => pressed('Analyze again with this debug file'));
@@ -73,7 +73,7 @@ check('files stay with a project, and a debug file has to belong to the program'
   await until(() => beside()?.innerText.includes('about.txt') && !button('Analyze again with this debug file'), 'the files of the new project');
 
   await history();
-  all('[role=dialog] label').find(node => node.innerText.includes('Put the attached files')).querySelector('input').click();
+  (await until(() => all('[role=dialog] label').find(node => node.innerText.includes('Put the attached files')), 'the choice of the attached files')).querySelector('input').click();
   downloads.clear();
   await pressed('Export project', dialog());
   const file = await until(() => [...downloads.values()][0], 'the project file');
@@ -91,7 +91,7 @@ check('files stay with a project, and a debug file has to belong to the program'
 check('a windows program takes the names of its own pdb', async () => {
   await home();
   await analyzed(await launch('point.exe', await fixture('point.exe')));
-  await records('isj');
+  await records('isj', 'area');
   await until(() => beside()?.innerText.includes('asks for its debug file point.pdb (GUID and age '), 'the pdb that it needs');
   give(field('Debug file'), await fixture('shapes.debug'), 'shapes.debug');
   await until(() => beside().innerText.includes('This is not a PDB file'), 'the refused file');
@@ -107,23 +107,22 @@ check('source lines are shown in the listing on request and open their text', as
   const area = await select('area');
   const above = () => line(area)?.querySelector('[title^="Show line "]');
   expect(!above(), 'source lines without a request');
-  const toggle = () => all('label').find(node => node.innerText.trim() === 'Source lines').querySelector('input');
-  toggle().click();
+  await runCommand('Source lines');
   await until(() => above()?.textContent === 'shapes.c:5', 'the first line of area');
   expect(all('[title^="Show line 5 "]').length === 1, 'the line is shown again for each instruction');
   above().click();
   const shown = await until(() => dialog()?.innerText.includes('is not in the project') && dialog(), 'the missing text');
   expect(shown.innerText.includes('/fixture/shapes.c'), 'the whole path');
   give(field('Source text of /fixture/shapes.c'), text('shapes', 9), 'renamed.c');
-  await until(() => find('[role=dialog] [aria-current=true]')?.textContent === '5  shapes line 5', 'the text of the line');
+  await until(() => find('[role=dialog] [aria-current=true]')?.textContent === '5shapes line 5', 'the text of the line');
   await dismiss();
   await home();
   await settled(await resume('lines'));
   await select('main');
   (await until(() => find('[title^="Show line 6 "]'), 'the setting after a restart')).click();
-  await until(() => find('[role=dialog] [aria-current=true]')?.textContent === '6  shapes line 6', 'the kept text');
+  await until(() => find('[role=dialog] [aria-current=true]')?.textContent === '6shapes line 6', 'the kept text');
   await dismiss();
-  toggle().click();
+  await runCommand('Source lines');
   await until(() => !find('[title^="Show line "]'), 'a listing without source lines');
 });
 
@@ -148,10 +147,10 @@ check('source files with one name stay apart, and a folder with two that fit is 
   await pressed('Attach 3 files');
   await until(() => beside().innerText.includes('Attached 3 source files.'), 'the attached files');
   const shown = async name => {
-    const details = await opened(name + '/util.c:2');
-    return until(() => details.querySelector('[aria-current=true]')?.textContent, 'the text of ' + name);
+    await opened(name + '/util.c:2');
+    return until(() => find('[aria-label^="Details of ' + name + '/util.c:2"] [aria-current=true]')?.textContent, 'the text of ' + name);
   };
-  expect(await shown('net') === '2  net line 2' && await shown('ui') === '2  ui line 2', 'the texts are mixed up');
+  expect(await shown('net') === '2net line 2' && await shown('ui') === '2ui line 2', 'the texts are mixed up');
 });
 
 // a file of 256 numbers with two banks at 0x9000.
@@ -161,7 +160,7 @@ check('memory banks at one address are switched, kept and used for the next imag
   await home();
   give(await until(upload, 'home page'), new Blob([banks]), 'banks');
   const profile = await until(() => field('Target profile'), 'loader');
-  choose(profile, [...profile.options].find(option => option.textContent.includes('x86 · 64-bit')).value);
+  choose(profile, [...profile.options].find(option => option.textContent.includes('x86, 64-bit')).value);
   type(await until(() => field('Raw base address'), 'base address'), '0x1000');
   button('Split mapping').click();
   const set = async (i, values) => {
@@ -176,7 +175,7 @@ check('memory banks at one address are switched, kept and used for the next imag
   await pressed('Analyze');
   await settled(await entered('banks'));
   expect(!field('File range at this address'), 'a choice where one range lies');
-  go('0x9000');
+  await go('0x9000');
   const bank = await until(() => field('File range at this address'), 'the banks');
   expect(bank.selectedOptions[0].textContent.startsWith('0x80 to 0xc0'), 'on top is ' + bank.selectedOptions[0].textContent);
   await view('Disasm');
@@ -188,28 +187,29 @@ check('memory banks at one address are switched, kept and used for the next imag
   const lower = shown();
   await home();
   await settled(await resume('banks'));
-  go('0x9000');
+  await go('0x9000');
   await view('Disasm');
   await until(() => shown() === lower, 'the bank after reopening');
   await records('omlj');
-  await until(() => all('summary').length === 3 && beside(), 'the ranges');
-  type(field('File offset'), '0xf0');
-  type(field('Address'), '0xa000');
-  type(field('Length'), '0x20');
+  await until(() => rows().length === 3 && beside(), 'the ranges');
+  const form = field('Map a file range');
+  type(field('File offset', form), '0xf0');
+  type(field('Address', form), '0xa000');
+  type(field('Length', form), '0x20');
   await pressed('Map range');
   await until(() => says('ends at file offset 0x110, but the file ends at 0x100'), 'a range that is too long');
-  type(field('Length'), '0x10');
+  type(field('Length', form), '0x10');
   await pressed('Map range');
   const added = await opened('0xa000');
   await pressed('Remove range', added);
-  await until(() => all('summary').length === 3, 'the removed range');
+  await until(() => rows().length === 3, 'the removed range');
 
   // the next image of the same board.
   for (const [name, size] of [['short', 0x90], ['next', 256]]) {
     await home();
     give(await until(upload, 'home page'), new Blob([banks.slice(0, size).reverse()]), name);
     const from = await until(() => field('Use mapping from'), 'projects with a mapping');
-    choose(from, [...from.options].find(option => option.textContent.startsWith('banks ')).value);
+    choose(from, [...from.options].find(option => option.textContent.startsWith('banks, ')).value);
     await until(() => field('Region 3 is an overlay')?.checked && field('Raw base address').value === '0x1000', 'the copied regions');
     if (name === 'short') await until(() => says('Region 3 ends at file offset 0xc0, but the file ends at 0x90') && !button('Analyze'), 'the region that does not fit');
   }
@@ -246,14 +246,16 @@ check('a project moves to another base with its notes, and tabs with one name ar
   await until(() => tabs('sample.bin').length === 3, 'the third tab');
   const [first, , third] = tabs('sample.bin');
   expect(first.title !== third.title && new Set(tabs('sample.bin').map(node => node.innerText)).size === 3, 'the files look the same');
-  expect(find('[title^="sample.bin\\a "]:not(button)')?.title === third.title, 'the badge names another file');
 });
 
-const marks = () => all('optgroup[label="Bookmarks"] option').map(node => node.textContent);
+const marks = () => places('Bookmarks');
 const marked = async () => {
   window.prompt = () => 'here';
   await linked('Bookmark address', 'title');
-  return (await until(() => marks().length === 1 && marks(), 'the bookmark'))[0];
+  await until(() => find('[title="Remove bookmark"]'), 'the bookmark');
+  const all = await marks();
+  expect(all.length === 1, 'bookmarks ' + all);
+  return all[0];
 };
 
 check('another way starts from the base and the bookmarks of the project, also before the file was looked at', async () => {
@@ -271,7 +273,8 @@ check('another way starts from the base and the bookmarks of the project, also b
   await another(() => pressed('Analyze', options));
   await until(() => tabs('early.bin').length === 2 && named('main'), 'the second tab');
   expect((await project('early.bin')).loadBase === '0x500000' && BigInt(named('main').dataset.functionAddress) > 0x500000n, 'main is at another base');
-  expect(marks().join() === mark, 'bookmarks ' + marks());
+  const moved = await marks();
+  expect(moved.join() === mark, 'bookmarks ' + moved);
 });
 
 check('a private workspace starts again with its files and bookmarks', async () => {
@@ -286,7 +289,8 @@ check('a private workspace starts again with its files and bookmarks', async () 
   await opened('shapes.c:5');
   await another(() => pressed('Analyze again with this debug file'));
   await until(() => tabs('quiet').length === 2 && named('area'), 'names from the debug file');
-  await until(() => marks().join() === mark, 'the bookmark of the new tab');
+  const moved = await marks();
+  expect(moved.join() === mark, 'bookmarks of the new tab ' + moved);
   await records('ixj');
   await until(() => beside()?.innerText.includes('1 file beside the program') && !beside().innerText.includes('without its bytes'), 'the debug file');
   expect(!await project('quiet'), 'a private workspace was saved');
@@ -304,7 +308,7 @@ check('an import opens the export of the linked library', async () => {
   await records('ilj');
   const needed = await opened('libgreet.so');
   const saves = await until(() => field('Saved project of libgreet.so', needed), 'the saved projects');
-  choose(saves, [...saves.options].find(option => option.textContent.startsWith('libgreet.so ·')).value);
+  choose(saves, [...saves.options].find(option => option.textContent.startsWith('libgreet.so,')).value);
   await until(() => needed.innerText.includes('Linked to libgreet.so'), 'the link');
   await view('Imports');
   await until(() => says('Not in a linked library'), 'the imports of other libraries');
@@ -315,7 +319,8 @@ check('an import opens the export of the linked library', async () => {
   tabs('greeter')[0].click();
   await until(() => ready('greeter'), 'the program');
   await view('Imports');
-  await pressed('Open in libgreet.so');
+  expect((await until(() => button('Open in libgreet.so'), 'the link')).tabIndex === -1, 'the link in a row is a stop of its own');
+  await rowChoice(() => row('Open in libgreet.so'), 'Open in libgreet.so');
   await until(() => ready('libgreet.so') && tabs('libgreet.so').length === 1, 'the open library');
 });
 

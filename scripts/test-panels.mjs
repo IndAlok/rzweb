@@ -1,12 +1,14 @@
 // terminal, scripts, hex, search, palette, settings and tables of the production ui.
 // run it with RZWEB_SUITE=scripts/test-panels.mjs npm run test:offline
+import { answerQuestions, choice, command, functionList, goTo, mod, offers, openView } from '/suite/frame-kit.mjs';
+
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const one = (query, root = document) => root.querySelector(query);
 const all = (query, root = document) => [...root.querySelectorAll(query)];
 const shown = item => item.getClientRects().length > 0;
 const button = (name, root = document) => all('button', root).find(item =>
-  item.textContent.trim() === name && !item.disabled && shown(item));
+  (item.textContent.trim() || item.getAttribute('aria-label')) === name && !item.disabled && shown(item));
 const says = text => document.body.innerText.toLowerCase().includes(text.toLowerCase());
 
 function assert(value, problem) {
@@ -53,15 +55,14 @@ function openTab(tab) {
   tab.click();
 }
 
-const viewTab = (name, root = document) => all('[role=tab]', root).find(item => item.textContent.trim() === name && !item.closest('[role=dialog]'));
-async function panel(name, root) {
-  openTab(await until(() => viewTab(name, root), 'tab ' + name));
-}
+const panel = (name, root = document) => openView(name, root);
 
+// a message that goes by itself stands over the page for a moment.
+const passing = root => all('[role=status].bottom-full, [data-whole]', root).some(node => node.textContent);
 async function closeToasts(root = document) {
   await until(() => {
-    for (const item of all('[data-sonner-toast] button[data-close-button]', root)) item.click();
-    return !one('[data-sonner-toast]', root);
+    for (const item of all('[data-notice] [aria-label="Close message"]', root)) item.click();
+    return !one('[data-notice]', root) && !passing(root);
   }, 'end of notifications');
 }
 
@@ -119,6 +120,8 @@ window.confirm = text => {
   questions.push(text);
   return answer;
 };
+answerQuestions();
+const asked = () => until(() => questions.length && !one('[data-question]'), 'question');
 
 async function withoutStorage(run) {
   const { setItem } = Storage.prototype;
@@ -182,58 +185,52 @@ const transcript = () => download('terminal.txt', () => button('Save transcript'
 const count = (text, part) => text.split(part).length - 1;
 
 async function settings(section) {
-  one('[title="Settings"]').click();
+  await command('Settings');
   // a dialog closed before may still be fading out.
   const dialog = await until(() => all('[role=dialog]').find(item => one('[role=tab]', item)), 'settings');
   openTab(await until(() => all('[role=tab]', dialog).find(tab => tab.textContent.trim() === section), section));
   return dialog;
 }
 async function closeSettings() {
-  await press('Done');
+  await press('Close');
   await until(() => !one('[role=dialog]'), 'closed settings');
 }
 async function pick(dialog, label, option) {
-  const title = await until(() => all('p, label', dialog).find(item => item.textContent.trim() === label), label);
-  const trigger = one('[role=combobox]', title.closest('.justify-between'));
-  trigger.focus();
-  key(trigger, 'ArrowDown');
-  const item = await until(() => all('[role=option]').find(row => row.textContent.trim() === option), option);
-  item.focus();
-  key(item, 'Enter');
-  await until(() => trigger.textContent.trim() === option, 'chosen ' + option);
+  const list = await until(() => all('select', dialog).find(item => item.labels[0]?.textContent.trim() === label), label);
+  choose(list, all('option', list).find(item => item.textContent === option).value);
+  await until(() => list.selectedOptions[0].textContent === option, 'chosen ' + option);
 }
 
 const address = () => one('[aria-label="Go to virtual address"]');
 async function go(to) {
-  enter(address(), to);
-  address().form.requestSubmit();
-  await until(() => address().placeholder === to || address().value === to, 'address ' + to);
+  await goTo(to);
+  await until(() => address().placeholder === to, 'address ' + to);
 }
 const functionRow = name => all('[data-function-name]').find(row => row.dataset.functionName.split('.').pop() === name);
 const functionAddress = name => functionRow(name).dataset.functionAddress;
+const fileTabs = () => all('[aria-label="Open binaries"] button[aria-pressed]');
 async function open(name, bytes) {
   const file = new File([bytes], name);
   const adding = one('[aria-label="Add binary"]');
   await attach(adding ?? await until(() => one('[aria-label="File upload"]'), 'file picker'), file);
   await press('Analyze', adding ? await until(() => one('[role=dialog]'), 'opening options') : undefined);
-  await until(() => one('button[aria-pressed=true]')?.textContent.includes(name.slice(0, 4)) && address(), 'tab for ' + name, 90000);
+  await until(() => fileTabs().find(tab => tab.ariaPressed === 'true')?.textContent.includes(name.slice(0, 4)) && address(), 'tab for ' + name, 90000);
   await until(() => functionRow('main'), 'functions of ' + name, 60000);
 }
-const projectTab = name => all('button[aria-pressed]').find(tab => tab.textContent.trim().startsWith(name));
+const projectTab = name => fileTabs().find(tab => tab.title.startsWith(name));
 
 // one row of the hex view as text, wherever its cells are.
 const hexRow = offset => {
-  const label = all('div').find(item => item.textContent === '0x' + offset.toString(16).padStart(8, '0') && shown(item));
-  return label && all('span', label.parentElement).map(cell => cell.textContent.trim()).filter(text => /^[0-9a-f]{2}$/.test(text)).join(' ');
+  const label = one(`[role=rowheader][data-at="${offset}"]`);
+  return label && all('[role=gridcell][id]', label.parentElement).map(cell => cell.textContent).filter(text => /^[0-9a-f]{2}$/.test(text)).join(' ');
 };
 const firstOffset = () => {
   const grid = one('[aria-label="File bytes"]');
-  const top = grid.getBoundingClientRect().top;
-  const row = all('[role=row]', grid).find(item => item.getBoundingClientRect().bottom > top + 1);
-  return Number(row.firstElementChild.textContent);
+  const { bottom } = one('[data-ruler]', grid).getBoundingClientRect();
+  return Number(all('[role=rowheader]', grid).find(item => item.getBoundingClientRect().bottom > bottom + 1)?.dataset.at);
 };
 
-const scriptNames = () => all('aside button').map(item => item.textContent.trim() || item.getAttribute('aria-label') || '')
+const scriptNames = () => all('[aria-label="Saved scripts"] button').map(item => item.textContent.trim() || item.getAttribute('aria-label') || '')
   .filter(name => name && !name.startsWith('Delete'));
 const editor = () => one('.cm-content');
 const editorText = () => all('.cm-line').map(line => line.textContent).join('\n').trimEnd();
@@ -242,6 +239,26 @@ async function write(text) {
   document.execCommand('selectAll');
   document.execCommand('insertText', false, text);
   await until(() => editorText() === text, 'editor text');
+}
+
+// a part of the suite can begin with each of the checks that write.
+async function unlock() {
+  one('[title="Unlock editing"]')?.click();
+  await until(() => one('[title="Lock editing"]'), 'unlocked');
+}
+
+const byteGrid = () => one('[aria-label="File bytes"]');
+async function typeByte(value) {
+  key(document.activeElement, 'Enter');
+  const field = await until(() => one('[aria-label="Edit byte"]'), 'byte editor');
+  enter(field, value);
+  key(field, 'Enter');
+  await until(() => !one('[aria-label="Edit byte"]') && document.activeElement === byteGrid(), 'focus back in the grid');
+}
+
+async function newScript() {
+  one('[title="New script"]').click();
+  await until(() => editorText() === '', 'empty editor');
 }
 
 // the ratio of every visible text to what is painted behind it.
@@ -260,7 +277,7 @@ function faintText(root) {
   while (texts.nextNode()) {
     const item = texts.currentNode.parentElement;
     const text = texts.currentNode.data.trim();
-    if (!text || !shown(item) || item.closest(':disabled, option, svg, .xterm, .sr-only, [data-sonner-toaster]')) continue;
+    if (!text || !shown(item) || item.closest(':disabled, option, svg, .xterm, .sr-only')) continue;
     let base = [255, 255, 255];
     let opacity = 1;
     const path = [];
@@ -318,7 +335,8 @@ function hiddenControls(root) {
       moved(item);
       ({ box, hits, reached } = look());
     }
-    const focused = doc.activeElement === item;
+    // a grid that does not take the focus itself gives it to one of its cells.
+    const focused = doc.activeElement === item || item.matches('[role=grid]:not([tabindex])') && item.querySelector('[role=gridcell] [tabindex="0"]');
     if (inside && reached && focused) continue;
     const name = node => node && (node.getAttribute('aria-label') || node.title || node.textContent.trim().slice(0, 40) || node.tagName);
     hidden.push(`${name(item)} at ${[box.left, box.top, box.width, box.height].map(Math.round)} ${!inside ? 'in a box that does not scroll' : reached ? 'without the focus' : 'under ' + name(hits[0])}`);
@@ -361,14 +379,15 @@ try {
   const plain = tiny.slice();
   plain[plain.length - 1] ^= 1;
 
+  await open('tiny\x1b]52;c;c3RvbGVu\x07\x1b]0;stolen\x07.elf', tiny);
   await check('a file name stays plain text in the terminal', async () => {
-    await open('tiny\x1b]52;c;c3RvbGVu\x07\x1b]0;stolen\x07.elf', tiny);
+    await panel('Terminal');
     await until(input, 'terminal');
     await sleep(500);
     const text = await transcript();
     assert(!copied.length, 'the name wrote to the clipboard: ' + copied);
-    assert(!document.title.includes('stolen'), 'the name changed the title');
-    assert(text.includes('File: tiny]52;c;c3RvbGVu]0;stolen.elf'), 'hidden characters in ' + text.split('\n').find(line => line.includes('File')));
+    assert(document.title === 'tiny]52;c;c3RvbGVu]0;stolen.elf - RzWeb', 'the title is ' + document.title);
+    assert(text.includes('tiny]52;c;c3RvbGVu]0;stolen.elf'), 'hidden characters in ' + text.split('\n').find(line => line.includes('tiny')));
   });
 
   await check('the transcript button is not covered', async () => {
@@ -405,7 +424,7 @@ try {
     await sleep(700);
     await terminal();
     assert(screen().includes("Command 'nosuchcommand' does not exist"), 'lost error\n' + screen());
-    assert(count(screen(), 'Connected to Rizin!') === 1, 'second greeting');
+    assert(count(screen(), 'afl lists functions') === 1, 'second greeting');
   });
 
   await check('engine errors are red and shown once, warnings are yellow', async () => {
@@ -468,7 +487,7 @@ try {
     await sleep(300);
     release();
     await sleep(500);
-    assert(!all('div, span').some(item => item.textContent === 'Autocomplete' && shown(item)), 'the list is open');
+    assert(!all('[aria-label="Completions"]').some(shown), 'the list is open');
   });
 
   await check('editing a wrapped line leaves no copies', async () => {
@@ -484,16 +503,16 @@ try {
 
   await check('a changed setting keeps the typed line and its terminal', async () => {
     await terminal();
-    const greetings = count(await transcript(), 'Connected to Rizin!');
+    const greetings = count(await transcript(), 'afl lists functions');
     type('%v 77');
     await until(() => lastRow().endsWith('> %v 77'), 'typed line');
     const before = input();
     const dialog = await settings('Terminal');
-    await pick(dialog, 'Max Results Returned', '5');
+    await pick(dialog, 'Suggestions at once', '5');
     await closeSettings();
     await sleep(400);
     assert(lastRow().endsWith('> %v 77'), 'the typed line is gone\n' + screen());
-    assert(count(await transcript(), 'Connected to Rizin!') === greetings, 'second greeting');
+    assert(count(await transcript(), 'afl lists functions') === greetings, 'second greeting');
     assert(input() === before, 'the terminal was opened again');
     key(input(), 'c', { ctrlKey: true });
     await until(atPrompt, 'prompt');
@@ -552,11 +571,11 @@ try {
     await panel('Scripts');
     await until(editor, 'editor');
     answer = true;
-    one('[title="New script"]').click();
+    await newScript();
     await write('first unnamed');
     await press('Save');
     await until(() => scriptNames().some(name => name.startsWith('Untitled')), 'saved script');
-    one('[title="New script"]').click();
+    await newScript();
     await write('second unnamed');
     await press('Save');
     await until(() => (localStorage.getItem('rzweb-scripts') ?? '').includes('second unnamed'), 'second script');
@@ -566,6 +585,7 @@ try {
     answer = false;
     questions.length = 0;
     one('[title="New script"]').click();
+    await asked();
     assert(questions.length === 1 && editorText() === 'not saved', 'unsaved text was dropped without a question');
   });
 
@@ -586,7 +606,7 @@ try {
     await panel('Scripts');
     await until(editor, 'editor');
     const names = scriptNames();
-    const remove = one('aside [title="Delete"]');
+    const remove = one('[aria-label="Saved scripts"] [title="Delete"]');
     remove.focus({ focusVisible: true });
     await until(() => getComputedStyle(remove).opacity === '1', 'visible delete button with the focus on it');
     remove.click();
@@ -595,11 +615,26 @@ try {
     await until(() => scriptNames().length === names.length, 'restored script');
   });
 
+  await check('the name of a script shows what would turn its line around', async () => {
+    await panel('Scripts');
+    await until(editor, 'editor');
+    answer = true;
+    await newScript();
+    await write('?v');
+    enter(one('[placeholder="script.rz"]'), 'invoice\u202efdp.rz');
+    await press('Save');
+    const name = String.raw`invoice\u202efdp.rz`;
+    const remove = await until(() => all('[aria-label="Saved scripts"] [title="Delete"]').find(node => node.getAttribute('aria-label') === 'Delete ' + name), 'the script by its shown name');
+    assert(scriptNames().includes(name), 'the list has ' + scriptNames().join());
+    remove.click();
+    await until(() => says(`Deleted “${name}”`), 'the message with the shown name');
+  });
+
   await check('a script that was not stored is not listed as saved', async () => {
     await panel('Scripts');
     await until(editor, 'editor');
     answer = true;
-    one('[title="New script"]').click();
+    await newScript();
     await write('no room for this');
     enter(one('[placeholder="script.rz"]'), 'large.rz');
     await withoutStorage(async () => {
@@ -630,7 +665,7 @@ try {
     const grid = await until(() => one('[aria-label="Instructions"]'), 'listing that takes the focus');
     const lines = all('[role=row]', grid).map(row => row.dataset.offset);
     const last = lines.length - 1;
-    const call = all('[role=row]', grid).findIndex(row => row.textContent.includes('call 0x'));
+    const call = all('[role=row]', grid).findIndex(row => one('[title^="call 0x"]', row));
     const focused = () => document.getElementById(document.activeElement.getAttribute('aria-activedescendant'));
     const steps = [['ArrowDown', 1], ['End', last], ['ArrowDown', last], ['Home', 0], ['PageDown', last]];
     for (let line = last - 1; line >= call; line--) steps.push(['ArrowUp', line]);
@@ -639,18 +674,18 @@ try {
       key(document.activeElement, name);
       await until(() => focused()?.dataset.offset === lines[line], `line ${line} after ${name}`);
     }
-    assert(Number(address().placeholder) === Number(lines[call]), 'the address field shows ' + address().placeholder);
-    assert(all('button', grid).every(item => (item.tabIndex === 0) === focused().contains(item)), 'tab stops outside the selected row');
+    await until(() => Number(address().placeholder) === Number(lines[call]), 'the call in the address field');
+    assert(all('button, [role=link]', grid).every(item => (item.tabIndex === 0) === focused().contains(item)), 'tab stops outside the selected row');
     key(document.activeElement, 'Enter');
     const onInc = () => focused()?.dataset.offset === String(Number(functionAddress('inc')));
     await until(onInc, 'the called function with the focus on it');
-    one('button[title="Comment"]', focused()).click();
+    await choice(() => one('[title=More]', focused()), 'Comment');
     const box = await until(() => one('[aria-label="Instruction comment"]'), 'comment box');
     enter(box, 'adds one');
     await sleep(100);
     key(box, 'Enter');
     await until(() => says('; adds one') && onInc(), 'the comment with the focus on its row');
-    one('button[title="Comment"]', focused()).click();
+    await choice(() => one('[title=More]', focused()), 'Comment');
     key(await until(() => one('[aria-label="Instruction comment"]'), 'comment box'), 'Escape');
     await until(() => !one('[aria-label="Instruction comment"]') && onInc(), 'the row after a closed box');
   });
@@ -661,56 +696,59 @@ try {
     const row = Number(main) & ~15;
     const bytes = () => hexRow(row - 0x400000);
     await go(main);
-    choose(one('select[aria-label="Second pane"]'), 'hex');
+    await choice(() => one('[aria-label="Second pane"]:enabled'), 'Hex');
     await terminal();
     await until(bytes, 'bytes of main');
-    one('[title="Unlock editing"]').click();
-    await until(() => one('[title="Lock editing"]'), 'unlocked');
+    await unlock();
     await run('wx abcdef @ ' + row);
     await until(() => bytes()?.startsWith('ab cd ef'), 'new bytes, still ' + bytes());
-    choose(one('select[aria-label="Second pane"]'), 'none');
+    await choice(() => one('[aria-label="Second pane"]:enabled'), 'Single pane');
   });
 
   await check('bytes can be selected and edited from the keyboard', async () => {
     await panel('Hex');
-    const grid = () => one('[aria-label="File bytes"]');
-    (await until(grid, 'byte grid')).focus();
-    key(grid(), 'Home', { ctrlKey: true });
+    await unlock();
+    (await until(byteGrid, 'byte grid')).focus();
+    key(byteGrid(), 'Home', { ctrlKey: true });
     await until(() => hexRow(0)?.startsWith('7f 45 4c 46'), 'bytes');
     for (let i = 0; i < 8; i++) {
       key(document.activeElement, 'ArrowRight');
       await sleep(0);
     }
-    const typeByte = async value => {
-      key(document.activeElement, 'Enter');
-      const field = await until(() => one('[aria-label="Edit byte"]'), 'byte editor');
-      enter(field, value);
-      key(field, 'Enter');
-      await until(() => !one('[aria-label="Edit byte"]') && document.activeElement === grid(), 'focus back in the grid');
-    };
-    const release = hold('patchFile');
+    // the worker answers in order, so a move of the cursor waits behind the bytes.
+    const releases = [hold('patchFile'), hold('seek')];
     await typeByte('5a');
     await typeByte('5b');
-    release();
+    for (const release of releases) release();
     await until(() => hexRow(0).startsWith('7f 45 4c 46 02 01 01 00 5a 5b'), 'two bytes edited one after the other');
     await typeByte('5');
     await until(() => says('Byte at 0xa not changed') && says('Enter an even number of hex digits.'), 'why one digit is refused');
-    await until(() => says('File 0xa · 1 B'), 'cursor on the refused byte');
-    const cell = text => all('[role=gridcell]', grid()).find(item => item.textContent === text);
+    const range = () => one('[data-bytes]').textContent;
+    await until(() => range() === '0xa', 'cursor on the refused byte');
+    const cell = text => all('[role=gridcell]', byteGrid()).find(item => item.textContent === text);
     const click = (item, options) => item.dispatchEvent(new MouseEvent('click', { bubbles: true, ...options }));
-    for (const [act, range] of [
-      [() => key(grid(), 'Home', { ctrlKey: true }), 'File 0x0 · 1 B'],
-      [() => key(grid(), 'ArrowRight', { shiftKey: true }), 'File 0x0 · 2 B'],
-      [() => key(grid(), 'ArrowRight'), 'File 0x2 · 1 B'],
-      [() => click(cell('5b'), { shiftKey: true }), 'File 0x2 · 8 B'],
-      [() => click(cell('7f')), 'File 0x0 · 1 B'],
+    for (const [act, wanted] of [
+      [() => key(byteGrid(), 'Home', { ctrlKey: true }), '0x0'],
+      [() => key(byteGrid(), 'ArrowRight', { shiftKey: true }), '0x0 to 0x1, 2 bytes'],
+      [() => key(byteGrid(), 'ArrowRight'), '0x2'],
+      [() => click(cell('5b'), { shiftKey: true }), '0x2 to 0x9, 8 bytes'],
+      [() => click(cell('7f')), '0x0'],
     ]) {
       act();
-      await until(() => says(range), range);
+      await until(() => range() === wanted, wanted);
     }
   });
 
   await check('stale tables say so and can be read again', async () => {
+    for (const name of ['Strings', 'Sections']) {
+      await panel(name);
+      await until(() => one(`table[aria-label="${name} records"] tbody tr`), 'rows in ' + name);
+    }
+    await panel('Hex');
+    await unlock();
+    await until(() => hexRow(0)?.startsWith('7f 45 4c 46'), 'bytes');
+    byteGrid().focus();
+    await typeByte('5c');
     for (const name of ['Strings', 'Sections']) {
       await panel(name);
       const table = await until(() => one(`section[aria-label="${name}"]`), name);
@@ -736,7 +774,7 @@ try {
   });
 
   await check('a search export has every match', async () => {
-    one('[aria-label="Search workspace"]').click();
+    await command('Search workspace');
     const dialog = await until(() => one('[role=dialog]'), 'search');
     const field = label => all('label', dialog).find(item => item.textContent.trim().startsWith(label));
     choose(one('select', field('Search in')), 'bytes');
@@ -744,15 +782,15 @@ try {
     await press('Find', dialog);
     const total = await until(() => /([\d,.]+) matches/.exec(dialog.textContent)?.[1].replace(/\D/g, ''), 'match count');
     assert(Number(total) > 10000, 'only ' + total + ' matches in the fixture');
-    const save = await until(() => one('[aria-label^="Export Workspace matches as JSON"]:not(:disabled)', dialog), 'export');
-    const { manifest, rows } = JSON.parse(await download('workspace-matches.json', () => save.click()));
+    const { manifest, rows } = JSON.parse(await download('workspace-matches.json',
+      () => choice(() => one('[aria-label="Export Workspace matches"]:not(:disabled)', dialog), 'Export Workspace matches as JSON')));
     assert(rows.length === Number(total) && manifest.rows === rows.length, `${rows.length} of ${total} matches in the file`);
     assert(manifest.options.text === '00' && manifest.options.mode === 'bytes', 'the file does not say what was searched');
   });
 
   const palette = async text => {
-    key(document.body, 'k', { ctrlKey: true, code: 'KeyK' });
-    const field = await until(() => one('[cmdk-input]'), 'palette');
+    key(document.body, 'k', { ...mod, code: 'KeyK' });
+    const field = await until(() => address().ariaExpanded === 'true' && address(), 'open field');
     enter(field, text);
     await sleep(400);
     return field;
@@ -764,7 +802,7 @@ try {
     await run('afn add @ ' + inc);
     await until(() => functionRow('add'), 'renamed function');
     key(await palette('add'), 'Enter');
-    await until(() => !one('[cmdk-input]'), 'closed palette');
+    await until(() => address().ariaExpanded === 'false', 'closed list');
     await until(() => address().placeholder === inc, 'function address, not ' + address().placeholder);
     // digits are decimal, as in the address field.
     key(await palette(String(Number(main))), 'Enter');
@@ -773,17 +811,38 @@ try {
 
   await check('palette entries can be clicked and are found by their own name', async () => {
     await palette('main');
-    const item = one('[cmdk-item]');
+    const item = offers()[0];
     const box = item.getBoundingClientRect();
     const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     assert(item.contains(top), 'a click goes to ' + top?.tagName);
-    enter(one('[cmdk-input]'), 'zq');
-    await until(() => one('[cmdk-list]').textContent.includes('Strings are searched from three characters on'), 'why strings are missing');
-    enter(one('[cmdk-input]'), 'shortcut');
+    enter(address(), 'zq');
+    await until(() => says('Strings are searched from three characters on'), 'why strings are missing');
+    enter(address(), 'shortcut');
     await sleep(300);
-    key(one('[cmdk-input]'), 'Enter');
+    key(address(), 'Enter');
     const dialog = await until(() => one('[role=dialog]'), 'dialog');
-    assert(dialog.textContent.includes('Keyboard Shortcuts'), 'it opened ' + dialog.textContent.slice(0, 20));
+    assert(dialog.textContent.includes('Keyboard shortcuts'), 'it opened ' + dialog.textContent.slice(0, 20));
+  });
+
+  await check('a list that begins with a filter leaves the keyboard of a phone down', async () => {
+    const { matchMedia } = window;
+    const begins = async name => {
+      await command(name);
+      const dialog = await until(() => one('[role=dialog]'), name);
+      await until(() => dialog.contains(document.activeElement), 'the focus in ' + name);
+      const field = document.activeElement.matches('input');
+      await press('Close', dialog);
+      await until(() => !one('[role=dialog]'), 'closed ' + name);
+      return field;
+    };
+    try {
+      for (const touch of [true, false]) {
+        window.matchMedia = query => query === '(pointer: coarse)' ? Object.assign(new EventTarget(), { matches: touch, media: query }) : matchMedia.call(window, query);
+        for (const name of ['Engine log', 'Settings', 'Keyboard shortcuts']) assert(await begins(name) !== touch, `${name} begins ${touch ? 'in its field on a phone' : 'outside its field'}`);
+      }
+    } finally {
+      window.matchMedia = matchMedia;
+    }
   });
 
   await check('old cached analyses are named before they are deleted', async () => {
@@ -796,7 +855,7 @@ try {
     questions.length = 0;
     answer = false;
     await press('Clear All', dialog);
-    await until(() => questions.length, 'question');
+    await asked();
     assert(questions[0].includes('only-copy.bin'), 'the question does not name the analysis without a project: ' + questions[0]);
     assert(dialog.textContent.includes('2 cached binaries'), 'deleted without a yes');
     answer = true;
@@ -834,19 +893,20 @@ try {
     const still = document.createElement('style');
     still.textContent = '* { transition: none !important; animation: none !important }';
     document.head.append(still);
-    const dialog = await settings('General');
     const faint = [];
     for (const view of ['Hex', 'Strings', 'Scripts', 'Explorer', 'Disasm']) {
       await panel(view);
       await sleep(400);
-      for (const theme of ['Midnight', 'Nord', 'Dracula', 'Carbon', 'Rizin Light', 'Solarized Light', 'Rizin Dark']) {
-        all('button', dialog).find(item => item.textContent.trim() === theme).click();
+      const themes = all('input[name=theme]', await settings('General'));
+      assert(themes.length === 10, themes.length + ' themes');
+      for (const theme of themes) {
+        theme.click();
         await sleep(50);
-        faint.push(...faintText(document.body).map(item => theme + ', ' + view + ': ' + item));
+        faint.push(...faintText(document.body).map(item => theme.value + ', ' + view + ': ' + item));
       }
+      await closeSettings();
     }
     still.remove();
-    await closeSettings();
     assert(!faint.length, faint.length + ' faint texts\n' + faint.slice(0, 12).join('\n'));
   });
 
@@ -854,13 +914,16 @@ try {
   Object.assign(frame.style, { position: 'fixed', inset: '0', width: '640px', height: '400px', zIndex: 999 });
   // mac keyboards type [ and | with option and a digit.
   async function openWindow() {
+    const pretend = () => Object.defineProperty(frame.contentWindow.Navigator.prototype, 'platform', { configurable: true, get: () => 'MacIntel' });
     for (let tries = 0; tries < 20; tries++) {
       frame.src = '/';
       if (!frame.isConnected) document.body.append(frame);
       const old = frame.contentWindow.document;
-      if (tries) frame.contentWindow.location.reload();
+      // the first page of a frame gets the window of the empty one, so this is there before its scripts.
+      if (!tries) pretend();
+      else frame.contentWindow.location.reload();
       await until(() => frame.contentWindow.document !== old && frame.contentWindow.location.href !== 'about:blank', 'second window');
-      Object.defineProperty(frame.contentWindow.Navigator.prototype, 'platform', { get: () => 'MacIntel' });
+      if (tries) pretend();
       const picker = await until(() => one('[aria-label="File upload"]', frame.contentDocument), 'file picker in the second window');
       if (frame.contentWindow.navigator.platform === 'MacIntel') return picker;
     }
@@ -872,11 +935,27 @@ try {
     [frame.style.width, frame.style.height] = sizes[size].map(length => length + 'px');
     await sleep(300);
   }
-  await check('every control of the home page can be reached in a small window', async () => {
-    const picker = await openWindow();
+  async function openFile(picker, look = () => {}) {
     const doc = frame.contentDocument;
     const other = tiny.slice();
     other[other.length - 1] ^= 2;
+    await attach(picker, new frame.contentWindow.File([other], 'second'));
+    await until(() => button('Analyze', doc), 'chosen file');
+    await look('chosen file');
+    await press('Analyze', doc);
+    // on a small screen the functions are behind a button.
+    await until(() => one('[aria-label=Places], [aria-label="Show function list"]', doc), 'workspace in the second window', 60000);
+    await functionList(doc);
+    await until(() => one('[data-function-name]', doc), 'analysis in the second window', 60000);
+  }
+  // a part of the suite can begin with each of the checks that use it.
+  async function secondWindow() {
+    if (!frame.isConnected) await openFile(await openWindow());
+    return frame.contentDocument;
+  }
+  await check('every control of the home page can be reached in a small window', async () => {
+    const picker = await openWindow();
+    const doc = frame.contentDocument;
     const lost = [];
     const look = async part => {
       for (const size of Object.keys(sizes)) {
@@ -885,17 +964,13 @@ try {
       }
     };
     await look('home page');
-    await attach(picker, new frame.contentWindow.File([other], 'second'));
-    await until(() => button('Analyze', doc), 'chosen file');
-    await look('chosen file');
-    await press('Analyze', doc);
-    await until(() => one('[data-function-name]', doc), 'analysis in the second window', 60000);
+    await openFile(picker, look);
     assert(!lost.length, lost.join('\n'));
   });
   for (const size of Object.keys(sizes)) await check('every control can be reached ' + size, async () => {
-    const doc = frame.contentDocument;
+    const doc = await secondWindow();
     await resize(size);
-    enter(one('[placeholder^="Search functions"]', doc), 'main');
+    enter(one('[aria-label="Search functions"]', await functionList(doc)), 'main');
     const row = await until(() => one('[data-function-name$="main"]', doc), 'main in the second window');
     one('button', row).click();
     const lost = [];
@@ -910,18 +985,18 @@ try {
       await closeToasts(doc);
       lost.push(...hiddenControls(doc.body).map(name => view + ': ' + name));
     }
-    one('[title="Settings"]', doc).click();
+    await command('Settings', doc);
     for (const section of ['General', 'Terminal', 'Analysis', 'I/O & Storage', 'Runtime', 'Engine']) {
       openTab(await until(() => all('[role=dialog] [role=tab]', doc).find(tab => tab.textContent.trim() === section), section));
       await sleep(300);
       lost.push(...hiddenControls(one('[role=dialog]', doc)).map(name => section + ': ' + name));
-      const { scrollWidth, clientWidth } = one('[role=dialog] [data-radix-scroll-area-viewport]', doc);
+      const { scrollWidth, clientWidth } = one('[role=dialog] [role=tabpanel][data-state=active]', doc).parentElement;
       if (scrollWidth > clientWidth) lost.push(section + ': ' + (scrollWidth - clientWidth) + ' px are cut off');
     }
-    await press('Done', doc);
+    await press('Close', doc);
     await until(() => !one('[role=dialog]', doc), 'closed settings');
     for (const title of ['Search workspace', 'Run analysis', 'Compare analysis', 'Context history']) {
-      one('[title="' + title + '"]', doc).click();
+      await command(title, doc);
       const dialog = await until(() => one('[role=dialog]', doc), title);
       await sleep(300);
       lost.push(...hiddenControls(dialog).map(name => title + ': ' + name));
@@ -933,10 +1008,10 @@ try {
   });
 
   await check('option and a digit still type symbols on a mac', async () => {
-    const doc = frame.contentDocument;
+    const doc = await secondWindow();
     await panel('Strings', doc);
     const field = await until(() => one('[aria-label="Filter Strings"]', doc), 'filter');
-    const views = () => all('[role=tab][aria-selected=true]', doc).map(tab => tab.textContent.trim()).join();
+    const views = () => all('[aria-label=Views] [aria-selected=true]', doc).map(tab => tab.textContent.trim()).join();
     field.focus();
     const typed = key(field, '|', { altKey: true, code: 'Digit7' });
     await sleep(300);
@@ -954,7 +1029,7 @@ try {
     key(input(), 'ArrowUp');
     await sleep(300);
     assert(atPrompt(), 'it offers a command of the other project: ' + lastRow());
-    await pick(await settings('Terminal'), 'Command History', 'One list');
+    await pick(await settings('Terminal'), 'Command history', 'One list');
     await closeSettings();
     await run('%v 0x7770+7');
     projectTab('tiny').click();
@@ -1015,11 +1090,10 @@ try {
 
   await check('a tab closed while its bytes load reports no error', async () => {
     projectTab('plain').click();
-    await panel('Hex');
-    await firstByte();
-    await until(() => hexRow(0)?.startsWith('7f 45 4c 46'), 'bytes');
+    await panel('Strings');
+    // the view asks for its first bytes when it opens.
     hold('readFileSlice');
-    all('[title="Jump to end"]').at(-1).click();
+    await panel('Hex');
     await until(() => gates.get('readFileSlice').waiting.length, 'bytes on their way');
     one('[aria-label="Close plain.elf"]').click();
     // the text of its script was never saved.
@@ -1040,7 +1114,9 @@ try {
     await sleep(500);
     let last = 0;
     for (let i = 0; i < 12; i++) {
+      // what a browser does with a wheel.
       one('[aria-label="File bytes"]').dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
+      one('[aria-label="File bytes"]').scrollTop += 100;
       await sleep(150);
       const at = firstOffset();
       assert(at > last && at - last <= 6 * 16, `one notch went from 0x${last.toString(16)} to 0x${at.toString(16)}`);
@@ -1052,7 +1128,7 @@ try {
     key(grid, ' ');
     await sleep(150);
     const step = firstOffset() - last;
-    assert(step > 0 && step <= grid.clientHeight / 22 * 16, `the space bar went ${step} bytes down`);
+    assert(step > 0 && step <= grid.clientHeight / 20 * 16, `the space bar went ${step} bytes down`);
     await panel('Strings');
     const table = await until(() => one('section[aria-label="Strings"]'), 'strings');
     await until(() => button('Reload', table), 'reload button');

@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import { runtimeReport } from '@/lib/rizin/runtimeAssets';
 import { downloadBytes } from '@/lib/utils/download';
 import { Button } from './Button';
 import { ProblemReport } from './ProblemReport';
+import { installedData } from '../../../mcp/src/referenceData';
 import {
   dispositions, filterInventory, type Disposition, type RuntimeInventory,
 } from '../../../mcp/src/runtimeInventory';
 
 const pageSize = 25;
-const field = 'min-w-0 rounded border border-border bg-background px-2 py-1.5 text-xs';
 const base = import.meta.env.VITE_WASM_BASE_URL?.replace(/\/+$/, '');
 const manifestPin = import.meta.env.VITE_RIZIN_MANIFEST_SHA256;
 const inventoryPin = import.meta.env.VITE_RIZIN_INVENTORY_SHA256;
@@ -27,32 +27,32 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
   const counts = family ? inventory.coverage[family] : undefined;
   return (
     <section className="space-y-2">
-      <h4 className="text-sm font-semibold">Native comparison</h4>
-      <p className="text-xs text-muted-foreground">
+      <h4 className="font-semibold">Native comparison</h4>
+      <p className="text-ink-2">
         Verified results cover the listed fixtures and checks. Unverified entries have no behavior test.
         Partial results include missing reports and differences in declarations.
       </p>
-      <input type="search" className={field + ' w-full'} value={search}
+      <input type="search" className="field sm w-full" value={search}
         aria-label="Search runtime inventory" placeholder="Find a command, setting, plugin or file"
         onChange={(event) => { setSearch(event.target.value); setStart(0); }} />
       <div className="flex gap-2">
-        <select className={field + ' flex-1'} aria-label="Interface and family" value={family}
+        <select className="field sm min-w-0 flex-1" aria-label="Interface and family" value={family}
           onChange={(event) => { setFamily(event.target.value); setStart(0); }}>
           <option value="">All interfaces and families</option>
           {Object.keys(inventory.coverage).sort().map((name) => <option key={name}>{name}</option>)}
         </select>
-        <select className={field} aria-label="Verification status" value={status}
+        <select className="field sm" aria-label="Verification status" value={status}
           onChange={(event) => { setStatus(event.target.value as typeof status); setStart(0); }}>
           <option value="">All statuses</option>
           {dispositions.map((name) => <option key={name}>{name}</option>)}
         </select>
       </div>
-      {counts && <p className="text-xs">
-        {counts.verified} of {counts.applicable} applicable entries verified · {counts.partial} partial ·{' '}
-        {counts.unverified} unverified · {counts.unsupported} unsupported · {counts.regression} regressions
+      {counts && <p>
+        {counts.verified} of {counts.applicable} applicable entries verified, {counts.partial} partial,{' '}
+        {counts.unverified} unverified, {counts.unsupported} unsupported, {counts.regression} regressions
       </p>}
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <span className="text-xs tabular-nums" role="status">
+        <span className="tabular-nums text-ink-2" role="status">
           {rows.length ? (start + 1) + '–' + Math.min(start + pageSize, rows.length) + ' of ' + rows.length : 'No matches'}
         </span>
         <div className="flex gap-1">
@@ -61,21 +61,21 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
             onClick={() => setStart(start + pageSize)}>Next</Button>
         </div>
       </div>
-      <div className="divide-y divide-border border-y border-border text-xs">
+      <div className="divide-y divide-rule border-y border-rule">
         {rows.slice(start, start + pageSize).map(([id, row]) => (
           <details key={id} className="py-2 [overflow-wrap:anywhere]">
-            <summary className="cursor-pointer">
-              <span className="float-right pl-2 text-muted-foreground">{row.status}</span>
-              <code>{id}</code>
+            <summary>
+              <span className="float-right pl-2 text-ink-2">{row.status}</span>
+              <code translate="no" className="font-mono text-xs">{id}</code>
             </summary>
             <div className="mt-2 space-y-1 pl-3">
               <p>{row.reason}</p>
-              <p className="text-muted-foreground">{row.interface} · {row.family}</p>
+              <p className="text-ink-2">{row.interface}, {row.family}</p>
               {row.checks?.map((test, i) => (
-                <p key={i}>{[test.fixture, test.suite, test.stage, test.command, test.status].filter(Boolean).join(' · ')}</p>
+                <p key={i}>{[test.fixture, test.suite, test.stage, test.command, test.status].filter(Boolean).join(', ')}</p>
               ))}
-              {row.declaration && <pre className="whitespace-pre-wrap">{JSON.stringify(row.declaration, null, 2)}</pre>}
-              {row.nativeDeclaration && <pre className="whitespace-pre-wrap">Native {JSON.stringify(row.nativeDeclaration, null, 2)}</pre>}
+              {row.declaration && <pre className="whitespace-pre-wrap font-mono text-xs">{JSON.stringify(row.declaration, null, 2)}</pre>}
+              {row.nativeDeclaration && <pre className="whitespace-pre-wrap font-mono text-xs">Native {JSON.stringify(row.nativeDeclaration, null, 2)}</pre>}
             </div>
           </details>
         ))}
@@ -95,16 +95,14 @@ function PinnedReport() {
     ).then((result) => {
       if (!abort.signal.aborted) setData(result);
     }).catch((reason) => {
-      if (!abort.signal.aborted) setError(String(reason));
+      if (!abort.signal.aborted) setError(reasonOf(reason));
     });
     return () => abort.abort();
   }, [retry]);
   if (error) return (
     <div className="space-y-2">
-      <p role="alert" className="text-sm">{error}</p>
-      <Button size="sm" variant="outline" onClick={() => { setError(''); setRetry(retry + 1); }}>
-        <RefreshCw className="h-3.5 w-3.5" /> Retry
-      </Button>
+      <p role="alert" className="text-danger">{error}</p>
+      <Button size="sm" variant="outline" onClick={() => { setError(''); setRetry(retry + 1); }}>Retry</Button>
     </div>
   );
   if (!data) return <p role="status">Checking the runtime manifest…</p>;
@@ -112,28 +110,27 @@ function PinnedReport() {
   const build = m.provenance;
   return (
     <>
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs [overflow-wrap:anywhere]">
-        <dt>Rizin</dt><dd>{m.version} · {m.variant}</dd>
-        <dt>Source</dt><dd className="font-mono">{m.source}</dd>
-        <dt>Manifest</dt><dd className="font-mono">{manifestPin}</dd>
-        <dt>Session API</dt><dd>{m.sessionAbi ? 'v' + m.sessionAbi.version + ' · ' + m.sessionAbi.functions.length + ' functions' : 'Legacy'}</dd>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1 [overflow-wrap:anywhere] [&>dt]:text-ink-2">
+        <dt>Rizin</dt><dd>{m.version}, {m.variant}</dd>
+        <dt>Source</dt><dd className="font-mono text-xs leading-5">{m.source}</dd>
+        <dt>Manifest</dt><dd className="font-mono text-xs leading-5">{manifestPin}</dd>
+        <dt>Session API</dt><dd>{m.sessionAbi ? 'version ' + m.sessionAbi.version + ', ' + m.sessionAbi.functions.length + ' functions' : 'Legacy'}</dd>
         <dt>Data</dt><dd>{m.databases?.length ?? 'Unknown'} installed files</dd>
         {build && <>
-          <dt>Built with</dt><dd>Emscripten {build.compiler.version} · Meson {build.meson}</dd>
+          <dt>Built with</dt><dd>Emscripten {build.compiler.version}, Meson {build.meson}</dd>
           <dt>Subprojects</dt><dd>{Object.keys(build.subprojects).length}</dd>
         </>}
+        {installedData(m.databases)?.map(({ name, files, ...rest }) => <Fragment key={name}>
+          <dt>{name}</dt><dd>{files ? files.toLocaleString('en') + (files === 1 ? ' file' : ' files') : 'None'}{'note' in rest && <span className="block text-ink-2">{rest.note}</span>}</dd>
+        </Fragment>)}
         {inventory && <><dt>Fixtures</dt><dd>{Object.keys(inventory.fixtures).length}</dd></>}
       </dl>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => downloadBytes(new Uint8Array(data.raw), 'manifest.json')}>
-          <Download className="h-3.5 w-3.5" /> Manifest
-        </Button>
-        {report && <Button size="sm" variant="outline" onClick={() => downloadBytes(new Uint8Array(report), 'inventory.json')}>
-          <Download className="h-3.5 w-3.5" /> Native report
-        </Button>}
+        <Button size="sm" variant="outline" onClick={() => downloadBytes(new Uint8Array(data.raw), 'manifest.json')}>Save manifest</Button>
+        {report && <Button size="sm" variant="outline" onClick={() => downloadBytes(new Uint8Array(report), 'inventory.json')}>Save native report</Button>}
       </div>
       {inventory ? <Evidence inventory={inventory} /> :
-        <p className="text-xs text-muted-foreground">This package includes no native comparison report.</p>}
+        <p className="text-ink-2">This package includes no native comparison report.</p>}
     </>
   );
 }
@@ -141,13 +138,13 @@ function PinnedReport() {
 export function RuntimeReport() {
   return (
     <section className="space-y-4">
-      <h3 className="text-sm font-semibold">Rizin runtime</h3>
-      <p className="text-xs text-muted-foreground">
+      <h3 className="font-semibold">Rizin runtime</h3>
+      <p className="text-ink-2">
         Browser sessions use a virtual file system. Host processes, system shells and native dynamic libraries are unavailable.
       </p>
       {manifestPin && base ? <PinnedReport /> :
-        <p className="text-xs">This build has no pinned manifest. Runtime verification details are available in the offline package.</p>}
-      <h3 className="text-sm font-semibold">Problem report</h3>
+        <p>This build has no pinned manifest. Runtime verification details are available in the offline package.</p>}
+      <h3 className="font-semibold">Problem report</h3>
       <ProblemReport />
     </section>
   );

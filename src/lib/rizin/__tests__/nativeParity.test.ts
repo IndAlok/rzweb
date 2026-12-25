@@ -253,7 +253,7 @@ parity(
   async () => {
     const { buildCfgElements } = await import('../graphs');
     const path = resolve(fixtures!, 'debug-pie');
-    const [functions, mainBlocks] = reference(path, ['aa;aflj', 'afbj @ main']);
+    const [functions, mainBlocks, calls] = reference(path, ['aa;aflj', 'afbj @ main', 'agC json']);
     const nativeFunctions = parseNativeJson(functions);
     const main = nativeFunctions.find((fn: {name: string}) => fn.name === 'main');
     const blocks = parseNativeJson(mainBlocks);
@@ -275,7 +275,9 @@ parity(
       expect(edges.sort()).toEqual(expected.sort());
       const global = session.getCallGraph(main.offset, 'global');
       expect(global.truncated).toBe(false);
-      expect(global.nodes.some(node => node.label?.endsWith('other'))).toBe(true);
+      const titles = new Map(parseNativeJson(calls).nodes.map((node: {offset: number, title: string}) => [node.offset, node.title]));
+      expect(global.nodes.map(node => node.label)).toEqual(global.nodes.map(node => titles.get(node.offset as number)));
+      expect(global.nodes.some(node => node.label.startsWith('reloc.'))).toBe(true);
       const allCalls = [];
       for (const fn of nativeFunctions) {
         for (const ref of fn.callrefs ?? []) {
@@ -291,14 +293,16 @@ parity(
 );
 
 parity(
-  'lists the code of an object whose map is shorter than one block',
+  'lists code that is nearer to the end of its map than one block',
   async () => {
     const file = resolve(fixtures!, 'arm.o');
     const session = await startSession();
     try {
       await session.open({ name: 'arm.o', data: Uint8Array.from(readFileSync(file)) },
         { noAnalysis: true, enableCache: false });
-      const at = session.getCurrentAddress();
+      const seek = session.getCurrentAddress();
+      // its last function.
+      const at = '0x800013c';
       const page = await session.getFunctionDetails(at, true);
       const report = page.report!;
       // the default block prints nothing here. native lists rows behind a shorter one, but not when given a size.
@@ -309,7 +313,7 @@ parity(
       expect(page.disasm).toEqual(parseNativeJson(expected));
       expect((page.disasm as unknown[]).length).toBeGreaterThan(0);
       expect(session.mappedPage(at).instructions.length).toBeGreaterThan(0);
-      expect(session.getCurrentAddress()).toBe(at);
+      expect(session.getCurrentAddress()).toBe(seek);
     } finally {
       await session.close();
     }

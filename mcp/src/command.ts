@@ -29,6 +29,10 @@ export function stripAnsi(text: string): string {
 // a line break would end the command, so a name that has one is not found.
 export const literal = (text: string) => "'" + text.replace(/[\0\n]/g, '?').replace(/[\\']/g, '\\$&') + "'";
 
+const colorCodes = new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g');
+// newer engines color declarations and signatures too.
+export const displayText = (text: string) => text.replace(colorCodes, '');
+
 export function byteLimit(limit: number) {
   if (!Number.isSafeInteger(limit) || limit < 0 || limit > 0x7fffffff) {
     throw new RangeError('Invalid command output limit');

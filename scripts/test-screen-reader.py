@@ -121,7 +121,11 @@ def said():
 
 def hear(*lines):
     for words in lines if reader else ():
-        wait(f'the reader says {words!r}', lambda _: any(words in line for line in said()), list)
+        try:
+            wait(f'the reader says {words!r}', lambda _: any(words in line for line in said()), list)
+        except SystemExit:
+            print('it said', *map(repr, said()[-8:]), sep='\n')
+            raise
 
 
 def focus(role, name, *lines):
@@ -144,11 +148,12 @@ browser = Popen([sys.executable, here.with_name('test-offline.py')], env={
     **environ, 'RZWEB_BROWSER': 'webkit', 'RZWEB_BROWSER_BIN': str(here), 'RZWEB_WORKBENCH': '1', 'RZWEB_SUITE': str(here.with_suffix('.mjs'))})
 reader = None
 try:
-    news = wait('the region for news', named('region', 'Notifications alt+T'))
-    wait('the end of the analysis is told', lambda nodes: any('Analysis complete' in words(node) for node in nodes), lambda: below(news))
-    places = ('banner', 'complementary', 'main', 'contentinfo', 'navigation')
+    status = wait('the status line', named('contentinfo', 'Status'))
+    wait('the end of the analysis is told', lambda nodes: any('Analysis complete' in words(node) for node in nodes), lambda: below(status))
+    places = ('banner', 'search', 'complementary', 'main', 'contentinfo', 'navigation')
     wait('landmarks in their order', lambda nodes: [(kind(node), node.get_name()) for node in nodes if kind(node) in places] == [
-        ('banner', ''), ('complementary', 'Functions'), ('main', 'Terminal'), ('contentinfo', ''), ('navigation', 'Location')])
+        ('banner', ''), ('search', 'Go to'), ('complementary', 'Functions'), ('main', 'Disasm'), ('complementary', 'Inspector'),
+        ('contentinfo', 'Status'), ('navigation', 'Location')])
     if '--orca' in sys.argv:
         # orca asks for the names of displays. there are none, gtk finds its own.
         reader = Popen([sys.executable, here, 'reader'], env={**environ, 'DISPLAY': ':none', 'WAYLAND_DISPLAY': 'none'})
@@ -163,8 +168,9 @@ try:
     focus('grid', 'Instructions', 'Instructions.', '0x00401020 xor ebp, ebp')
     press('tab', 'Hex', 'Hex page tab.')
     wait('the bytes', named('grid', 'File bytes'))
+    press('menuitem', 'Analysis', 'Analysis collapsed.', 'opens menu')
     # orca names no dialog that opens on a tab, as the settings do.
-    press('button', 'Run analysis', 'Run analysis button')
+    press('menuitem', 'Run analysis', 'Run analysis')
     wait('the dialog', named('dialog', 'Run analysis'))
     hear('Run analysis dialog')
     press('button', 'Close')

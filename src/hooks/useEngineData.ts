@@ -7,6 +7,8 @@ interface Answer<T> {
   revision: number;
   value?: T;
   error?: string;
+  // the value before an error.
+  last?: T;
 }
 
 // what a view shows of the engine, read again after each change of the project.
@@ -38,7 +40,7 @@ export function useEngineData<T>(
     const finish = (result: Pick<Answer<T>, 'value' | 'error'>) => {
       if (waiting.current !== question) return;
       waiting.current = null;
-      setAnswer({ ...question, ...result });
+      setAnswer(old => ({ ...question, last: old?.rizin === rizin && old.key === key ? old.value ?? old.last : undefined, ...result }));
     };
     reader.current(rizin).then(value => finish({ value }),
       error => finish({ error: error instanceof Error ? error.message : String(error) }));
@@ -46,5 +48,5 @@ export function useEngineData<T>(
 
   useEffect(() => () => { waiting.current = null; }, []);
 
-  return { value: known?.value, error: known?.error, loading };
+  return { value: known?.value, last: known?.value ?? known?.last, error: known?.error, loading };
 }

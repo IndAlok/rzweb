@@ -1,20 +1,26 @@
+import { answerQuestions, choice, command, details, goTo, libraryChoice, offers, openView, places, projectChoice, projectRow, recordType, rowChoice, savedProject } from '/suite/frame-kit.mjs';
+
+// the folder of the app. /log and the samples stay at the root.
+const base = location.pathname;
 const log = (v) => fetch('/log?' + encodeURIComponent(v));
 const until = async (f, name, timeoutMs = 60000) => {
   const deadline = performance.now() + timeoutMs;
   while (performance.now() < deadline) {
-    let v = f();
+    const v = await f();
     if (v) return v;
     await new Promise((r) => setTimeout(r, 100));
   }
   throw Error(name + ' timeout ' + document.body.innerText.slice(-650));
 };
-const btn = (s) =>
-  [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === s && !b.disabled);
+const named = (b, s) => (b.getAttribute('aria-label') ?? b.textContent).trim() === s;
+const btn = (s) => [...document.querySelectorAll('button')].find((b) => named(b, s) && !b.disabled);
 const sel = (s) => document.querySelector(s);
 const set = (e, v) => {
   Object.getOwnPropertyDescriptor(e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(e, v);
   e.dispatchEvent(new Event('input', { bubbles: true }));
 };
+const bookmarks = () => places('Bookmarks');
+answerQuestions();
 const downloads = new Map();
 const projectFiles = new Map();
 HTMLAnchorElement.prototype.click = async function () {
@@ -39,11 +45,12 @@ try {
   await until(() => sel('[aria-label="File upload"]'), 'home');
   await navigator.serviceWorker.ready;
   await until(() => navigator.serviceWorker.controller, 'active worker');
-  const key = (await caches.keys()).find((k) => k.startsWith('rzweb-offline-'));
+  const key = (await caches.keys()).find((k) => /^rzweb-offline-[a-f0-9]{64}/.test(k));
   const cache = await caches.open(key);
   await log('cached ' + (await cache.keys()).length + ' assets');
   const urls = await cache.keys();
-  const workerUrl = urls.find(item => new URL(item.url).pathname.startsWith('/assets/rizin.worker-')).url;
+  if (!urls.some(({ url }) => /\/assets\/harbour-[^/]+\.elf$/.test(url))) throw Error('the sample needs the network');
+  const workerUrl = urls.find(item => new URL(item.url).pathname.startsWith(base + 'assets/rizin.worker-')).url;
   const manifestUrl = urls.find(item => item.url.endsWith('/manifest.json'));
   const goodManifest = await cache.match(manifestUrl);
   // This test owns a disposable browser profile. Restore the genuine manifest
@@ -78,14 +85,14 @@ try {
   };
   // a part of the app that neither the cache nor the server can supply.
   const withhold = async (name) => {
-    const entry = urls.find(({ url }) => url.includes('/assets/' + name + '-'));
+    const entry = urls.find(({ url }) => url.includes('/assets/' + name + '-') && url.endsWith('.js'));
     const stored = await cache.match(entry);
     await cache.delete(entry);
     return () => cache.put(entry, stored);
   };
   const returnPage = await withhold('AnalysisPage');
   const visitor = document.createElement('iframe');
-  visitor.src = '/';
+  visitor.src = base;
   document.body.append(visitor);
   const visited = () => visitor.contentDocument?.body?.innerText ?? '';
   const inside = (s) => visitor.contentDocument?.querySelector(s);
@@ -96,16 +103,17 @@ try {
   visitorUpload.files = fixtureFiles();
   visitorUpload.dispatchEvent(new visitor.contentWindow.Event('change', { bubbles: true }));
   (await until(() => press('Analyze'), 'analyze in the frame')).click();
-  await until(() => !inside('[aria-label="File upload"]') && visited().trim(), 'failed page');
+  // it says what it opens until the part is given up.
+  await until(() => press('Reload'), 'failed page');
   if (!press('Reload') || !press('Go home') || !visited().includes('could not be opened'))
     throw Error('no way out of a page that did not load: ' + visited());
   await returnPage();
   press('Reload').click();
   await until(() => inside('[aria-label="File upload"]'), 'reloaded page ' + visited());
   await log('missing analysis page offers reload and home OK');
-  visitor.contentWindow.history.pushState(null, '', '/missing');
+  visitor.contentWindow.history.pushState(null, '', base + 'missing');
   visitor.contentWindow.dispatchEvent(new Event('popstate'));
-  await until(() => press('Go home') && inside('a[href="/offline-recovery.html"]'), 'way out of an unknown address');
+  await until(() => press('Go home') && inside(`a[href="${base}offline-recovery.html"]`), 'way out of an unknown address');
   visitor.remove();
   await log('unknown address offers home and recovery OK');
   sel('input[type=checkbox]').click();
@@ -115,19 +123,18 @@ try {
   archiveFiles.items.add(new File([await (await fetch('/objects.a')).blob()], 'objects.a'));
   input.files = archiveFiles.files;
   input.dispatchEvent(new Event('change', { bubbles: true }));
-  const member = await until(() => sel('[aria-label="Object or slice"]'), 'archive members');
-  if (member.options.length !== 2 || !member.options[1].textContent.includes('tiny')) throw Error('archive index');
-  member.value = '0';
-  member.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => document.body.innerText.includes('ELF · x86-64 · 64-bit'), 'header preview');
+  const members = await until(() => sel('[aria-label="Files inside"] [aria-setsize="1"]')?.parentNode, 'archive members');
+  if (members.textContent.match(/tiny/g)?.length !== 1) throw Error('archive index');
+  (await until(() => btn('Options'), 'options of the member')).click();
+  await until(() => document.body.innerText.includes('ELF, x86-64, 64-bit'), 'header preview');
   await log('archive member preview OK');
   (await until(() => btn('Analyze'), 'analyze')).click();
   await until(() => /(Downloading|Initializing) Rizin/.test(document.body.innerText), 'loading progress');
   // Allow the full loader timeout on first compilation in a fresh profile.
-  const addr = await until(() => sel('[aria-label="Go to virtual address"]'), 'address', 90000);
-  sel('[title="Settings"]').click();
+  const addr = await until(() => sel('[aria-label="Go to virtual address"]:enabled'), 'address', 90000);
+  await command('Settings');
   (await until(() => btn('Runtime'), 'runtime settings')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  await until(() => btn('Manifest'), 'verified manifest details');
+  await until(() => btn('Save manifest'), 'verified manifest details');
   if (urls.some(({ url }) => url.endsWith('/inventory.json'))) {
     const query = await until(() => sel('[aria-label="Search runtime inventory"]'), 'native evidence');
     set(query, 'abi/rzweb_load_project');
@@ -137,12 +144,13 @@ try {
     await until(() => document.body.innerText.includes('tiny · smoke · equal'), 'fixture evidence');
     await log('runtime inventory and native evidence OK');
   } else await log('skipped native evidence, this build has no inventory');
-  btn('Done').click();
-  await until(() => !btn('Manifest'), 'close runtime settings');
+  btn('Close').click();
+  await until(() => !btn('Save manifest'), 'close runtime settings');
   window.prompt = () => 'entry';
   sel('[title="Bookmark address"]').click();
   await until(() => sel('[title="Remove bookmark"]'), 'bookmark');
   await until(() => document.body.innerText.includes('entry0'), 'analysis');
+  sel('[aria-label="Show terminal drawer"]').click();
   await until(() => sel('.xterm-helper-textarea'), 'terminal');
   paste('draft\ntext');
   (await until(() => btn('Insert as one line'), 'the pasted lines')).click();
@@ -150,28 +158,21 @@ try {
   paste('discard\nthis');
   (await until(() => btn('Close'), 'the pasted lines again')).click();
   await until(() => !sel('[role=dialog]'), 'the closed question');
-  set(addr, '0x401000');
-  addr.form.requestSubmit();
-  await until(() => !sel('[title="Previous address"]').disabled, 'navigation');
+  await goTo('0x401000');
+  await until(() => !sel('[aria-label="Previous address"]').disabled, 'navigation');
   (await until(() => btn('Linear from selection'), 'disassembly')).click();
-  await until(() => document.body.innerText.includes('Linear · 64'), 'linear page');
+  await until(() => /^Linear\s*64 instructions/.test(sel('[data-head]')?.innerText), 'linear page');
   btn('Next 64').click();
   await until(() => addr.placeholder !== '0x401000', 'next page');
-  sel('[title="Previous address"]').click();
-  await until(() => !sel('[title="Next address"]').disabled, 'back');
+  sel('[aria-label="Previous address"]').click();
+  await until(() => !sel('[aria-label="Next address"]').disabled, 'back');
   await log('bookmark, linear pages and history OK');
-  const switchPanel = async (name) => {
-    const button = await until(() => btn(name), name);
-    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-    button.click();
-  };
+  const switchPanel = openView;
   const changeChoice = (control, value) => {
     control.value = value;
     control.dispatchEvent(new Event('change', { bubbles: true }));
   };
-  const graph = await until(() => btn('Graph'), 'graph');
-  graph.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  graph.click();
+  await switchPanel('Graph');
   (await until(() => btn('Map'), 'graph map')).click();
   const overview = await until(() => sel('[aria-label="Graph overview"][viewBox]'), 'overview');
   const viewport = overview.querySelector(':scope > rect');
@@ -183,8 +184,8 @@ try {
   (await until(() => btn('From here'), 'path start')).click();
   (await until(() => btn('To here'), 'path end')).click();
   await until(() => document.body.innerText.includes('0 edges'), 'self path');
-  btn('SVG').click();
-  btn('JSON').click();
+  await choice(() => btn('Export'), 'SVG');
+  await choice(() => btn('Export'), 'JSON');
   const svg = await until(() => downloads.get('cfg.svg'), 'SVG');
   const xml = new DOMParser().parseFromString(svg, 'image/svg+xml');
   const json = JSON.parse(await until(() => downloads.get('cfg.json'), 'graph JSON'));
@@ -215,7 +216,7 @@ try {
   changeChoice(sel('[aria-label="Reference direction"]'), 'from');
   await until(() => referenceRows()?.textContent.includes('CALL') &&
     !referenceRows().textContent.includes('Incoming'), 'outgoing references only');
-  sel('[aria-label="Export Cross-references as JSON"]').click();
+  await choice(() => sel('[aria-label="Export Cross-references"]:enabled'), 'Export Cross-references as JSON');
   const { rows: referenceData } = JSON.parse(await until(() => downloads.get('cross-references.json'), 'exported references'));
   const callSite = referenceData.find(entry => entry.type === 'CALL');
   if (!callSite || callSite.direction !== 'Outgoing' || !callSite.opcode?.includes('call') ||
@@ -223,13 +224,13 @@ try {
   const site = '0x' + BigInt(callSite.from).toString(16);
   referenceRows().querySelector('[aria-label="Source ' + site + '"]').click();
   await until(() => addr.placeholder === site && sel('[data-offset="' + callSite.from + '"]'), 'follow call');
-  sel('[title="Previous address"]').click();
+  sel('[aria-label="Previous address"]').click();
   await until(() => addr.placeholder === mainAt, 'back from call site');
   await switchPanel('Call Graph');
   (await until(() => btn('List and paths'), 'call graph')).click();
   await until(() => btn('Site ' + site), 'linked call graph site');
   btn('Global (capped)').click();
-  await until(() => btn('List and paths'), 'global graph');
+  await until(() => btn('Global (capped)').getAttribute('aria-pressed') === 'true' && btn('Export') && btn('Diagram'), 'global graph');
   await log('function and instruction scopes, linked site, references export and call graph OK');
   const listingTab = await until(() => btn('Pseudo-disassembly') || btn('Decompiler'), 'listing tab');
   const expectedEngine = listingTab.textContent.trim() === 'Decompiler' ? 'pdd' : 'pseudo';
@@ -237,7 +238,9 @@ try {
   const listingSearch = await until(() => sel('[aria-label="Search listing"]'), 'function listing');
   set(listingSearch, 'inc');
   await until(() => sel('[aria-label="Next matching line"]:not(:disabled)'), 'listing search result');
-  sel('[aria-label="Export listing with addresses"]').click();
+  // a narrow head has its actions in a menu.
+  const listingAction = name => btn(name) ? btn(name).click() : choice(() => sel('[aria-label="More for the listing"]'), name);
+  await listingAction('Save JSON');
   const listingData = await until(() => [...downloads].find(([key]) =>
     key.startsWith('function-') && key.endsWith('.json')), 'listing export');
   const listing = JSON.parse(listingData[1]);
@@ -251,16 +254,14 @@ try {
     engineSelect.dispatchEvent(new Event('change', { bubbles: true }));
     await until(() => sel('[aria-label="Function listing"]')?.textContent.includes('push'), 'pseudo selection');
   }
-  const previousListing = sel('[aria-label="Function listing"]');
-  btn('Retry').click();
-  await until(() => !previousListing.isConnected, 'listing refresh');
+  const refreshed = new Promise(done => new MutationObserver(done).observe(sel('[aria-label="Function listing"]'), { attributeFilter: ['aria-busy'] }));
+  await listingAction('Retry');
+  await refreshed;
   const instruction = await until(() => sel('[aria-label="Function listing"] [title^="Open instruction at "]'), 'mapped instruction');
   instruction.click();
   await until(() => btn('Disasm')?.getAttribute('aria-selected') === 'true', 'assembly link');
   await log(expectedEngine + ' listing, search, export, retry and assembly jump OK');
-  const terminal = btn('Terminal');
-  terminal.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  terminal.click();
+  await switchPanel('Terminal');
   await until(() => sel('.xterm-helper-textarea'), 'terminal restore');
   await new Promise((resolve) => setTimeout(resolve, 200));
   btn('Save transcript').click();
@@ -268,27 +269,21 @@ try {
   if (
     !transcript.includes('draft; text') ||
     transcript.includes('discard') ||
-    !transcript.includes('Connected to Rizin')
+    !transcript.includes('afl lists functions')
   ) {
     throw Error('terminal draft or scrollback missing ' + transcript.slice(-220));
   }
   await log('terminal draft, scrollback, paste cancellation and transcript OK');
-  const tab = await until(
-    () =>
-      [...document.querySelectorAll('button')].find(
-        (b) => b.textContent.includes('Hex') || b.title === 'Hex',
-      ),
-    'hex',
-  );
-  tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  tab.click();
-  await until(() => btn('Changes'), 'hex loaded');
-  const select = sel('[title="Search type"]');
+  await switchPanel('Hex');
+  const byteCommand = name => choice(() => sel('[aria-label="More for these bytes"]'), name);
+  const select = await until(() => sel('[title="Search type"]'), 'hex loaded');
   select.value = 'hex';
   select.dispatchEvent(new Event('change', { bubbles: true }));
   set(await until(() => sel('[placeholder="41 ?? 4f"]'), 'pattern'), '7? 45 4c 46');
   sel('[title="Search (Enter)"]').click();
-  await until(() => btn('Export page'), 'masked ELF search');
+  await until(() => document.body.innerText.includes('1/1'), 'masked ELF search');
+  await byteCommand('Export page');
+  if (JSON.parse(await until(() => downloads.get('matches.json'), 'matches')).offsets.join() !== '0') throw Error('masked search ' + downloads.get('matches.json'));
   await log('masked search OK');
   const returnScripts = await withhold('ScriptsView');
   await switchPanel('Scripts');
@@ -300,7 +295,7 @@ try {
   await switchPanel('Terminal');
   btn('Save transcript').click();
   if (!(await until(() => downloads.get('terminal.txt'), 'private transcript')).includes('draft; text') ||
-      !sel('optgroup[label="Bookmarks"] option')?.textContent.includes('entry ·')) throw Error('lost private work');
+      !(await bookmarks()).some((row) => row.startsWith('entry '))) throw Error('lost private work');
   await switchPanel('Xrefs');
   await until(() => sel('table[aria-label="Cross-references records"]'), 'engine after a failed view');
   await returnScripts();
@@ -309,9 +304,9 @@ try {
   if (/Chrom/.test(navigator.userAgent)) await until(() => sel('.cm-editor'), 'view after the file is back');
   else await until(() => viewFailed() || sel('.cm-editor'), 'view or its explanation');
   const returnSearch = await withhold('WorkspaceSearch');
-  sel('[title="Search workspace"]').click();
+  await command('Search workspace');
   await until(() => sel('[role=dialog]')?.innerText.includes('Could not open this view'), 'explained dialog failure');
-  [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent === 'Close').click();
+  [...document.querySelectorAll('[role=dialog] button')].find((b) => named(b, 'Close')).click();
   await until(() => !sel('[role=dialog]'), 'closed dialog failure');
   await returnSearch();
   await log('failed view keeps the private workspace OK');
@@ -339,10 +334,10 @@ try {
   }
   if (JSON.stringify(localStorage).includes('tiny')) throw Error('private recent file');
   await until(() => navigator.serviceWorker.controller, 'worker');
-  const shell = await fetch('/index.html', { cache: 'no-store' });
+  const shell = await fetch(base + 'index.html', { cache: 'no-store' });
   if (!shell.ok) throw Error('shell');
   const frame = document.createElement('iframe');
-  frame.src = '/analyze';
+  frame.src = base + 'analyze';
   document.body.append(frame);
   await until(() => frame.contentDocument?.querySelector('[aria-label="File upload"]'), 'cached route');
   frame.remove();
@@ -364,19 +359,19 @@ try {
     row.querySelector('[aria-label^="Open function "]').click();
     set(filter, '');
     const selector = '[data-offset="' + Number(row.dataset.functionAddress) + '"]';
-    await until(() => sel(selector + ' [title="Comment"]'), 'main instructions');
+    await until(() => sel(selector), 'main instructions');
     return () => sel(selector);
   };
   const line = await chooseMain();
   const note = 'note π @ file; 🚲';
   const replaceComment = async (text, previous) => {
-    line().querySelector('[title="Comment"]').click();
+    await rowChoice(line, 'Comment');
     const editor = await until(() => sel('[aria-label="Instruction comment"]'), 'annotation editor');
     if (previous != null && editor.value !== previous) throw Error('unexpected previous comment');
     set(editor, text);
     (await until(() => btn(text ? 'Save comment' : 'Clear comment'), 'save comment')).click();
     await until(() => !sel('[aria-label="Instruction comment"]') &&
-      line()?.querySelector('[title="Comment"]') &&
+      line() &&
       (text ? line().querySelector('.text-code-comment')?.textContent.trim() === '; ' + text :
         !line().querySelector('.text-code-comment')), 'comment readback');
   };
@@ -385,7 +380,7 @@ try {
   await replaceComment('', note);
   await replaceComment(note, '');
   await log('native comment replacement, Unicode and clear OK');
-  sel('[title="Context history"]').click();
+  await command('Context history');
   const projectNotes = 'about the whole file π\n' + note;
   set(await until(() => sel('[role="dialog"] textarea:not(:disabled)'), 'project notes'), projectNotes);
   (await until(() => btn('Export history'), 'revision history')).click();
@@ -409,46 +404,43 @@ try {
   };
   // of this page or of one in a frame.
   const beside = (page = document) => page.querySelector('[aria-label="Files of this project"]')?.innerText ?? '';
-  const sourceRow = (page = document) => [...page.querySelectorAll('details summary')].find(el => el.textContent.includes('fixture.c:1'));
-  const sourceShown = (page = document) => sourceRow(page)?.parentElement.textContent.includes('static int inc');
+  const sourceRow = (page = document) => [...page.querySelectorAll('[aria-label$=" records"] tbody tr')].find(el => el.textContent.includes('fixture.c:1'));
+  const sourceShown = (page = document) => page.querySelector('[aria-label^="Details of "]')?.textContent.includes('static int inc');
   const attachSource = () => give(sel('[aria-label^="Source text of "]'),
     new File(['static int inc(int x){return x+1;} int main(void){return inc(2);}'], 'fixture.c'));
   await switchPanel('Explorer');
-  changeChoice(await until(() => sel('[aria-label="Record type"]'), 'Explorer'), 'ixj');
+  await recordType('ixj');
   give(await until(() => sel('[aria-label="Debug file"]'), 'debug file input'), new File([await (await fetch('/tiny.debug')).blob()], 'tiny.debug'));
   await until(() => beside().includes('Verified GNU build ID'), 'attached debug file');
-  (await until(sourceRow, 'source mapping')).click();
+  await details(sourceRow);
   await until(() => sel('[aria-label^="Source text of "]'), 'source input');
   attachSource();
   await until(() => sourceShown() && beside().includes('2 files beside the program'), 'attached source');
   await log('debug file and source text OK');
-  sel('[title="Save project"]').click();
+  await command('Save project');
   const exported = await until(() => projectFiles.get(savedName + '.rzwebprj'), 'saved project download');
   const header = new Uint8Array(await exported.slice(0, 9).arrayBuffer());
   if (new TextDecoder().decode(header.slice(0, 8)) !== 'RZWEBPRJ' || header[8] !== 3) throw Error('bundle version');
   sel('[title="Back to Home"]').click();
-  const card = name => sel('[aria-label="Organize ' + name + '"]');
-  (await until(() => btn('Fork'), 'library')).click();
-  const fork = await until(() => card(savedName + ' (fork)'), 'fork');
+  const listed = () => document.querySelectorAll('[aria-label^="Organize "]').length;
+  await projectChoice(savedName, 'Fork');
+  await until(() => projectRow(savedName + ' (fork)'), 'fork');
   window.prompt = () => 'offline, sample';
-  fork.value = 'tags';
-  fork.dispatchEvent(new Event('change', { bubbles: true }));
+  await projectChoice(savedName + ' (fork)', 'Edit tags');
   await until(() => document.body.innerText.includes('#offline'), 'tag');
   set(sel('[aria-label="Search projects"]'), 'offline');
-  await until(() => document.querySelectorAll('[title="Delete context"]').length === 1, 'filter');
-  btn('Export matches').click();
+  await until(() => listed() === 1, 'filter');
+  await libraryChoice('Export matches');
   const zip = await until(() => downloads.get('rzweb-projects.zip'), 'export');
   if (!zip.startsWith('PK') || !zip.includes('projects.json')) throw Error('library ZIP');
   set(sel('[aria-label="Search projects"]'), savedName);
-  await until(() => document.querySelectorAll('[title="Delete context"]').length === 2, 'reset filter');
-  card(savedName).parentElement.querySelector('[title="Delete context"]').click();
-  await until(() => !card(savedName), 'delete source');
-  card(savedName + ' (fork)').parentElement.querySelector('button').click();
+  await until(() => listed() === 2, 'reset filter');
+  await projectChoice(savedName, 'Delete context');
+  await until(() => !projectRow(savedName), 'delete source');
+  savedProject(savedName + ' (fork)').click();
   await until(() => document.body.innerText.includes('entry0'), 'resume fork');
-  await until(
-    () => sel('optgroup[label="Bookmarks"] option')?.textContent.includes('entry ·'),
-    'fork bookmark',
-  );
+  await until(() => sel('[aria-label="Go to virtual address"]:enabled'), 'open fork');
+  await until(async () => (await bookmarks()).some((row) => row.startsWith('entry ')), 'the bookmark of the fork', 10000);
   await log('saved projects, tags, filter, ZIP, deletion and fork resume OK');
 
   const exportedTables = {};
@@ -456,13 +448,13 @@ try {
     await switchPanel(title);
     const table = await until(() => sel('table[aria-label="' + title + ' records"]'), title + ' rows');
     const section = table.closest('section');
-    (await until(() => section.querySelector('[aria-label="Export ' + title + ' as JSON"]:not(:disabled)'), title + ' output')).click();
+    await choice(() => section.querySelector('[aria-label="Export ' + title + '"]:enabled'), 'Export ' + title + ' as JSON');
     const name = title.toLowerCase();
     const { rows: records } = JSON.parse(await until(() => downloads.get(name + '.json'), 'native ' + title));
     if (!records.length || !section.textContent.includes(command)) throw Error(title + ' source');
     exportedTables[command] = records;
     if (title === 'Imports' && records.some((row, i) => row.plt == null &&
-        table.tBodies[0].rows[i].querySelector('[aria-label^="PLT "]'))) throw Error('Missing PLT linked to an address');
+        table.querySelector('tr[aria-rowindex="' + (i + 2) + '"] [aria-label^="PLT "]'))) throw Error('Missing PLT linked to an address');
     if (title === 'Sections') {
       if (table.querySelector('[aria-label*="0xffffffffffffffff"]')) throw Error('invalid link to sentinel');
       const sort = [...table.querySelectorAll('th')].find(th => th.textContent === 'Size');
@@ -470,11 +462,10 @@ try {
       await until(() => sort.getAttribute('aria-sort') === 'ascending', 'sort sections');
       const filter = sel('[aria-label="Filter Sections"]');
       set(filter, '.text');
-      await until(() => !table.querySelector('[aria-label="Details for row 2"]') &&
-        table.textContent.includes('.text'), 'filter sections');
-      table.querySelector('[aria-label="Details for row 1"]').click();
-      await until(() => table.querySelector('pre')?.textContent.includes('vaddr'), 'full section data');
-      sel('[aria-label="Export Sections as CSV"]').click();
+      await until(() => table.tBodies[0].rows.length === 1 && table.textContent.includes('.text'), 'filter sections');
+      await rowChoice(() => table.tBodies[0].rows[0], 'Details');
+      await until(() => section.querySelector('pre')?.textContent.includes('vaddr'), 'full section data');
+      await choice(() => sel('[aria-label="Export Sections"]:enabled'), 'Export Sections as CSV');
       const csv = await until(() => downloads.get('sections.csv'), 'filtered CSV');
       if (csv.trim().split(/\r?\n/).length !== 2 || !csv.includes('".text"')) throw Error('CSV ignores filter');
     }
@@ -494,17 +485,18 @@ try {
   set(sel('[aria-label="Flag or space name"]'), 'next_label');
   set(await until(() => sel('[aria-label="Alias expression"]'), 'alias form'), 'label_zero+1');
   btn('Create').click();
-  const alias = await until(() => sel('[aria-label="Remove flag next_label"]'), 'alias row');
-  if (alias.closest('tr').querySelector('[aria-label^="Address "]')) throw Error('alias acquired spurious address');
-  alias.click();
-  await until(() => !sel('[aria-label="Remove flag next_label"]'), 'remove alias');
-  sel('[aria-label="Remove flag label_zero"]').click();
+  const flag = name => [...document.querySelectorAll('table[aria-label="Flags records"] tbody tr')].find(row => row.cells[1]?.textContent === name);
+  const alias = await until(() => flag('next_label'), 'alias row');
+  if (alias.querySelector('[aria-label^="Address "]')) throw Error('alias acquired spurious address');
+  await rowChoice(() => alias, 'Remove flag next_label');
+  await until(() => !flag('next_label'), 'remove alias');
+  await rowChoice(() => flag('label_zero'), 'Remove flag label_zero');
   (await until(() => btn('Remove empty space'), 'remove flag')).click();
   await until(() => sel('[aria-label="Flag space"]')?.value === '*' && !sel('[aria-label="Flag space"] option[value="notes"]'), 'remove space');
   await log('scoped flags, aliases, zero and deletion OK');
   await switchPanel('Explorer');
-  changeChoice(await until(() => sel('[aria-label="Record type"]'), 'Explorer'), 'ixj');
-  (await until(sourceRow, 'source mapping of the fork')).click();
+  await recordType('ixj');
+  await details(sourceRow);
   await until(sourceShown, 'source text of the fork');
   sel('[aria-label^="Remove "][aria-label$="fixture.c"]').click();
   await until(() => !sourceShown() && sel('[aria-label^="Source text of "]:not(:disabled)'), 'detached source');
@@ -519,7 +511,7 @@ try {
   rawInput.files = data.files;
   rawInput.dispatchEvent(new Event('change', { bubbles: true }));
   const profile = await until(() => sel('[aria-label="Target profile"]'), 'target profile');
-  profile.value = [...profile.options].find(option => option.textContent.includes('arm · 32-bit')).value;
+  profile.value = [...profile.options].find(option => option.textContent.includes('arm, 32-bit')).value;
   profile.dispatchEvent(new Event('change', { bubbles: true }));
   set(await until(() => sel('[aria-label="Raw base address"]'), 'base address'), '0x4000');
   btn('Split mapping').click();
@@ -531,27 +523,21 @@ try {
   await until(() => sel('[aria-label="Go to virtual address"]')?.placeholder === '0x4000', 'raw mapped address');
   await switchPanel('Disasm');
   await until(() => document.body.innerText.includes('movweq'), 'ARM instructions');
-  const pane = sel('select[aria-label="Second pane"]');
-  pane.value = 'hex';
-  pane.dispatchEvent(new Event('change', { bubbles: true }));
+  await choice(() => sel('[aria-label="Second pane"]:enabled'), 'Hex');
   await until(() => btn('Code at 0x4000'), 'linked file offset');
   const go = sel('[aria-label="Go to virtual address"]');
-  set(go, '0x8004');
-  go.form.requestSubmit();
+  await goTo('0x8004');
   await until(() => btn('Code at 0x8004'), 'second region seek');
-  set(go, '0x4004');
-  go.form.requestSubmit();
+  await goTo('0x4004');
   await until(() => btn('Code at 0x4004'), 'hex follow');
   for (const [address, next] of [['0x4004', '0x4008'], ['0x8004', '0x4004']]) {
     if (go.placeholder !== address) {
-      set(go, address);
-      go.form.requestSubmit();
+      await goTo(address);
       await until(() => btn('Code at ' + address), 'hex follow ' + address);
     }
     btn('Pin cursor').click();
     await until(() => btn('Follow address'), 'pin');
-    set(go, next);
-    go.form.requestSubmit();
+    await goTo(next);
     await until(() => go.placeholder === next, 'independent address');
     if (!btn('Code at ' + address)) throw Error('lost pinned offset ' + address);
     btn('Code at ' + address).click();
@@ -559,13 +545,12 @@ try {
     btn('Follow address').click();
     await until(() => btn('Pin cursor'), 'unpin');
   }
-  set(go, '0x4004');
-  go.form.requestSubmit();
+  await goTo('0x4004');
   await until(() => btn('Code at 0x4004'), 'follow after unpin');
-  btn('Close pane').click();
+  sel('[aria-label="Close pane"]').click();
   await until(() => !sel('section[aria-label="Second pane"]'), 'single pane');
   await switchPanel('Hex');
-  (await until(() => btn('Changes'), 'changes')).click();
+  await byteCommand('Changes');
   const other = await until(
     () => sel('[aria-label="File differences"] optgroup option'),
     'saved comparison project',
@@ -585,34 +570,35 @@ try {
   set(editor, 'f7');
   editor.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
   await until(() => status()?.startsWith('1 changed bytes'), 'record edit');
-  btn('Resize').click();
+  await byteCommand('Resize');
   const field = label => [...document.querySelectorAll('label')].find(el => el.textContent.startsWith(label))?.querySelector('input');
   set(await until(() => field('New size in bytes'), 'resize'), '272');
   set(await until(() => field('Fill byte'), 'fill'), 'ab');
   btn('Apply size').click();
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'grow file');
   sel('[title="Back to Home"]').click();
-  const saved = await until(() => sel('[aria-label="Organize raw.bin"]'), 'saved raw');
+  const saved = await until(() => savedProject('raw.bin'), 'saved raw');
   const storage = [...document.querySelectorAll('summary')].find(s => s.textContent === 'Project storage');
   storage.click();
   await until(() => document.body.innerText.includes('Unique originals'), 'storage report');
-  saved.parentElement.querySelector('button').click();
+  saved.click();
   await until(() => sel('[aria-label="Go to virtual address"]'), 'reopen raw');
   await switchPanel('Hex');
-  (await until(() => btn('Changes'), 'reopened changes')).click();
+  await byteCommand('Changes');
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'saved size');
   sel('[title="Unlock editing"]').click();
-  (await until(() => btn('undo'), 'saved undo')).click();
+  await command('Undo byte edit');
   await until(() => status()?.startsWith('1 changed bytes') && document.body.innerText.includes('256 bytes'), 'undo resize');
-  btn('undo').click();
+  await command('Undo byte edit');
   await until(() => status()?.startsWith('0 changed bytes'), 'revert after reopen');
-  (await until(() => btn('redo'), 'saved redo')).click();
+  await command('Redo byte edit');
   await until(() => status()?.startsWith('1 changed bytes'), 'replay after reopen');
-  btn('redo').click();
+  await command('Redo byte edit');
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'redo resize');
+  if (document.body.innerText.includes('Offset outside the file.')) throw Error('undo of a resize leads out of the file');
   await log('resize and saved undo/redo OK');
   sel('[title="Back to Home"]').click();
-  await until(() => card(savedName + ' (fork)'), 'library before recovery');
+  await until(() => projectRow(savedName + ' (fork)'), 'library before recovery');
   const read = request => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -639,10 +625,10 @@ try {
   const name = await until(() => sel('[aria-label="Recovery name for legacy"]'), 'legacy cache candidate');
   set(name, 'Recovered sample');
   btn('Recover').click();
-  const recovered = await until(() => sel('[aria-label="Organize Recovered sample"]'), 'recovered project');
+  const recovered = await until(() => savedProject('Recovered sample'), 'recovered project');
   if (!await read(legacy.transaction('analyses').objectStore('analyses').get(hash))) throw Error('lost original cache');
   legacy.close();
-  recovered.parentElement.querySelector('button').click();
+  recovered.click();
   await until(() => document.body.innerText.includes('entry0'), 'recovered function list');
   await log('legacy checkpoint recovery OK');
   sel('[title="Back to Home"]').click();
@@ -654,20 +640,21 @@ try {
   await until(() => document.body.innerText.includes('0xffff800000001000'), 'high preview');
   changeChoice([...document.querySelectorAll('select')].find(select => select.textContent.includes('Skip automatic')), '1');
   (await until(() => btn('Analyze'), 'high open with basic analysis')).click();
-  const highLocation = await until(() => sel('[aria-label="Go to virtual address"]'), 'high seek');
-  const startHigh = sel('[aria-label="Mapped virtual address"]') ?? highLocation;
+  const highLocation = await until(() => sel('[aria-label="Go to virtual address"]:enabled'), 'high seek');
+  if (!sel('[aria-label="Mapped virtual address"]')) await command('Inspect mapped bytes');
+  const startHigh = await until(() => sel('[aria-label="Mapped virtual address"]'), 'mapped bytes');
   set(startHigh, '18446603336221200385');
   startHigh.form.requestSubmit();
   await until(() => sel('[aria-label="Mapped byte values"]')?.textContent.includes('ffff800000001001'), 'exact mapped bytes');
   window.prompt = () => 'wide';
   (await until(() => btn('Bookmark mapped address'), 'wide bookmark')).click();
-  await until(() => sel('option[value="mark/0xffff800000001001"]'), 'stored exact address');
+  await until(() => btn('Remove bookmark'), 'stored exact address');
   (await until(() => btn('File offset 0x1001'), 'mapped offset')).click();
-  await until(() => document.body.innerText.includes('File 0x1001'), 'physical cursor');
-  const wideMarks = sel('[aria-label="Bookmarks and recent locations"]');
-  wideMarks.value = 'mark/0xffff800000001001';
-  wideMarks.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => sel('[aria-label="Mapped byte values"]')?.textContent.includes('ffff800000001001'), 'wide bookmark recall');
+  await until(() => sel('[data-bytes]')?.textContent === '0x1001', 'physical cursor');
+  if ((await bookmarks()).join() !== 'wide 0xffff800000001001') throw Error('bookmarks ' + await bookmarks());
+  highLocation.click();
+  (await until(() => offers().find((row) => row.textContent.startsWith('wide')), 'wide bookmark in the field')).click();
+  await until(() => highLocation.placeholder === '0xffff800000001001', 'wide bookmark recall');
   await log('64-bit mapped navigation and bookmarks OK');
   btn('Close').click();
   await until(() => !sel('[aria-label="Mapped virtual address"]'), 'dismiss mapped view');
@@ -684,9 +671,9 @@ try {
   nextLine.click();
   await until(() => highLocation.placeholder === '0xffff800000001001' &&
     sel('[title="Remove bookmark"]'), 'second instruction bookmark');
-  sel('[title="Previous address"]').click();
+  sel('[aria-label="Previous address"]').click();
   await until(() => highLocation.placeholder === '0xffff800000001000', 'wide back');
-  sel('[title="Next address"]').click();
+  sel('[aria-label="Next address"]').click();
   await until(() => highLocation.placeholder === '0xffff800000001001', 'wide forward');
   await switchPanel('Xrefs');
   await until(() => document.body.innerText.includes('instruction 0xffff800000001001'), 'wide references');
@@ -704,7 +691,7 @@ try {
   wideRawInput.files = wideRawTransfer.files;
   wideRawInput.dispatchEvent(new Event('change', { bubbles: true }));
   const wideProfile = await until(() => sel('[aria-label="Target profile"]'), 'wide raw target');
-  wideProfile.value = [...wideProfile.options].find(option => option.textContent.includes('x86 · 64-bit')).value;
+  wideProfile.value = [...wideProfile.options].find(option => option.textContent.includes('x86, 64-bit')).value;
   wideProfile.dispatchEvent(new Event('change', { bubbles: true }));
   set(await until(() => sel('[aria-label="Raw base address"]'), 'wide base'), '0xffff800000001001');
   btn('Split mapping').click();
@@ -721,7 +708,7 @@ try {
   (await until(() => btn('Code at 0xffff800000002002'), 'wide raw reverse mapping')).click();
   await until(() => sel('[data-offset="' + BigInt('0xffff800000002002') + '"]')?.textContent.includes('0xffff800000002002'),
     'raw mapping to wide instruction');
-  sel('[title="Inspect mapped bytes"]').click();
+  await command('Inspect mapped bytes');
   await until(() => sel('[aria-label="Mapped byte values"]')?.textContent.includes('ffff800000002002'), 'wide raw recall');
   await log('64-bit raw region navigation OK');
   btn('Close').click();
@@ -757,7 +744,7 @@ try {
     returned = await transfer.blob();
   }
   chooseProject(new File([returned], 'tiny.rzwebprj'));
-  await until(() => document.body.innerText.includes('entry0') && sel('[title="Context history"]'), 'reopen exported project');
+  await until(() => document.body.innerText.includes('entry0') && sel('[aria-label="Go to virtual address"]:enabled'), 'reopen exported project');
   const after = await read(db.transaction('contexts').objectStore('contexts').getAll());
   const imported = after.find(row => row.name === savedName && !JSON.parse(beforeImport)[1].includes(row.id));
   if (!imported || imported.artifactHash !== identity.workingHash) throw Error('imported artifact mismatch');
@@ -770,10 +757,10 @@ try {
   if (document.body.innerText.includes('The saved analysis is not complete')) throw Error('imported analysis is called incomplete');
   if (globalThis.exchangeToken) await log('browser to SDK to browser with native project verification OK');
   await log('rejected project left library intact and exported project reopened OK');
-  sel('[title="Settings"]').click();
-  await switchPanel('I/O & Storage');
-  const version = (await (await fetch('/VERSION')).text()).trim();
-  const terms = await until(() => sel('a[href="/licenses.txt"]') && [...document.querySelectorAll('a[href$=".txt"]')], 'licenses');
+  await command('Settings');
+  (await until(() => btn('I/O & Storage'), 'storage settings')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  const version = (await (await fetch(base + 'VERSION')).text()).trim();
+  const terms = await until(() => sel(`a[href="${base}licenses.txt"]`) && [...document.querySelectorAll('a[href$=".txt"]')], 'licenses');
   const texts = await Promise.all(terms.map(async (link) => (await fetch(link.href)).text()));
   if (!texts[0].includes('react-dom ') || !texts[1]?.includes('rizin: COPYING')) throw Error('missing license texts');
   await log('license texts offline OK');
@@ -781,11 +768,11 @@ try {
   (await until(() => btn('Remove offline files'), 'listed installation')).click();
   await until(() => btn('Install for offline use'), 'removed installation');
   const later = document.createElement('iframe');
-  later.src = '/index.html';
+  later.src = base + 'index.html';
   document.body.append(later);
   await until(() => later.contentDocument?.querySelector('#root')?.childElementCount, 'later visit');
   later.remove();
-  const releases = async () => (await caches.keys()).filter((k) => k.startsWith('rzweb-offline-') && k !== 'rzweb-offline-control-v1');
+  const releases = async () => (await caches.keys()).filter((k) => /^rzweb-offline-[a-f0-9]{64}/.test(k));
   if ((await releases()).length || (await navigator.serviceWorker.getRegistrations()).length)
     throw Error('removed offline files came back');
   btn('Install for offline use').click();
@@ -794,19 +781,20 @@ try {
   if (again !== key || (await (await caches.open(again)).keys()).length !== urls.length) throw Error('incomplete installation');
   await log('cached again after the removal');
   const restart = document.createElement('iframe');
-  restart.src = '/';
+  restart.src = base;
+  restart.style.cssText = 'position: fixed; inset: 0; width: 100%; height: 100%';
   document.body.append(restart);
   const cold = (s) => restart.contentDocument?.querySelector(s);
   await until(() => cold('[aria-label="File upload"]'), 'offline start after installing again');
   await log('removal lasts until the user installs again OK');
-  (await until(() => cold('[aria-label="Organize ' + savedName + ' (fork)"]'), 'fork after the restart')).parentElement.querySelector('button').click();
-  const explorer = await until(() => [...restart.contentDocument.querySelectorAll('button')].find(b => b.textContent.trim() === 'Explorer'), 'fork without a network', 90000);
-  explorer.dispatchEvent(new restart.contentWindow.MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  const table = await until(() => cold('[aria-label="Record type"]'), 'Explorer after the restart');
-  table.value = 'ixj';
-  table.dispatchEvent(new restart.contentWindow.Event('change', { bubbles: true }));
+  (await until(() => savedProject(savedName + ' (fork)', restart.contentDocument), 'fork after the restart')).click();
+  await until(() => cold('[aria-label="Go to virtual address"]:enabled'), 'fork without a network', 90000);
+  await openView('Explorer', restart.contentDocument);
+  await recordType('ixj', restart.contentDocument);
+  const files = cold('[aria-label="Files of this project"] [aria-expanded=false]');
+  if (files) files.click();
   await until(() => beside(restart.contentDocument).includes('2 files beside the program'), 'files after the restart');
-  (await until(() => sourceRow(restart.contentDocument), 'source mapping after the restart')).click();
+  await details(() => sourceRow(restart.contentDocument));
   await until(() => sourceShown(restart.contentDocument), 'source text after the restart');
   await log('files of a project after an offline restart OK');
   await log('PASS raw target, linked panes, project comparison, storage and durable edits');

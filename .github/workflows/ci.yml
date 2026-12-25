@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -34,18 +35,22 @@ jobs:
         run: npm ci
 
       - name: Lint
+        if: matrix.node == '22'
         run: npm run lint
 
       - name: Typecheck
+        if: matrix.node == '22'
         run: npm run typecheck
 
+      # suites.yml runs them on node 22, with the engine.
       - name: Test
+        if: matrix.node == '20'
         run: npm test
 
       - name: Check offline packaging
         if: matrix.node == '22'
         run: |
-          python3 -m unittest scripts.test_package_offline scripts.test_benchmark_program
+          python3 -m unittest scripts/test_*.py
           node --test scripts/compare-benchmark.test.mjs
 
       - name: Build
@@ -61,25 +66,6 @@ jobs:
           name: dist
           path: dist/
           retention-days: 7
-
-  mcp:
-    name: Local MCP build and tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Setup Node 22
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: mcp/package-lock.json
-      - name: Install
-        run: npm ci
-        working-directory: mcp
-      - name: Build and test
-        run: npm test
-        working-directory: mcp
 
   server:
     name: Online server on an empty machine

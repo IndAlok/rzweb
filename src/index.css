@@ -1,271 +1,30 @@
+@import './styles/fonts.css';
+@import './styles/themes.css';
+@import './styles/base.css';
+/* here, since a stylesheet that comes later is not asked for again when it did not load. */
+@import '@xterm/xterm/css/xterm.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  /* Default tokens (Rizin Dark). A concrete theme is applied via data-theme. */
-  :root {
-    --radius: 0.5rem;
-
-    --background: 218 27% 9%;
-    --foreground: 213 27% 90%;
-    --card: 218 24% 12%;
-    --card-foreground: 213 27% 90%;
-    --popover: 218 26% 11%;
-    --popover-foreground: 213 27% 90%;
-    --primary: 199 89% 50%;
-    --primary-foreground: 222 47% 11%;
-    --secondary: 217 20% 18%;
-    --secondary-foreground: 213 27% 90%;
-    --muted: 217 20% 16%;
-    --muted-foreground: 215 16% 62%;
-    --accent: 217 22% 21%;
-    --accent-foreground: 213 27% 92%;
-    --destructive: 0 72% 65%;
-    --destructive-foreground: 222 47% 11%;
-    --success: 142 70% 45%;
-    --success-foreground: 222 47% 11%;
-    --warning: 38 92% 55%;
-    --warning-foreground: 222 47% 11%;
-    --border: 217 19% 20%;
-    --input: 217 19% 22%;
-    --ring: 199 89% 50%;
-
-    --code-keyword: 265 85% 78%;
-    --code-string: 95 45% 64%;
-    --code-number: 32 95% 62%;
-    --code-comment: 220 12% 56%;
-    --code-function: 199 89% 66%;
-    --code-operator: 213 15% 75%;
-    --code-register: 340 80% 72%;
-    --code-address: 32 95% 60%;
-    --code-instruction: 199 89% 66%;
+  *,
+  ::before,
+  ::after {
+    border-color: rgb(var(--rule));
   }
 
-  :root[data-theme='midnight'] {
-    --background: 230 42% 7%;
-    --foreground: 220 30% 92%;
-    --card: 230 38% 10%;
-    --card-foreground: 220 30% 92%;
-    --popover: 230 40% 9%;
-    --popover-foreground: 220 30% 92%;
-    --primary: 190 95% 52%;
-    --primary-foreground: 230 45% 8%;
-    --secondary: 230 30% 17%;
-    --secondary-foreground: 220 30% 92%;
-    --muted: 230 30% 15%;
-    --muted-foreground: 222 18% 64%;
-    --accent: 250 50% 26%;
-    --accent-foreground: 220 30% 95%;
-    --destructive: 350 80% 62%;
-    --destructive-foreground: 230 45% 8%;
-    --success: 152 70% 48%;
-    --success-foreground: 230 45% 8%;
-    --warning: 40 95% 58%;
-    --warning-foreground: 230 45% 8%;
-    --border: 230 28% 18%;
-    --input: 230 28% 20%;
-    --ring: 190 95% 52%;
-
-    --code-keyword: 250 90% 78%;
-    --code-string: 160 65% 60%;
-    --code-number: 40 95% 64%;
-    --code-comment: 228 16% 57%;
-    --code-function: 190 95% 68%;
-    --code-operator: 220 18% 78%;
-    --code-register: 320 85% 74%;
-    --code-address: 40 95% 62%;
-    --code-instruction: 190 95% 68%;
-  }
-
-  :root[data-theme='nord'] {
-    --background: 220 16% 22%;
-    --foreground: 218 27% 88%;
-    --card: 222 16% 25%;
-    --card-foreground: 218 27% 88%;
-    --popover: 222 16% 24%;
-    --popover-foreground: 218 27% 88%;
-    --primary: 193 43% 67%;
-    --primary-foreground: 220 28% 16%;
-    --secondary: 220 17% 30%;
-    --secondary-foreground: 218 27% 88%;
-    --muted: 220 17% 28%;
-    --muted-foreground: 219 18% 73%;
-    --accent: 213 32% 29%;
-    --accent-foreground: 218 27% 94%;
-    --destructive: 354 42% 77%;
-    --destructive-foreground: 220 28% 16%;
-    --success: 92 28% 65%;
-    --success-foreground: 220 28% 16%;
-    --warning: 40 71% 73%;
-    --warning-foreground: 220 28% 16%;
-    --border: 220 17% 32%;
-    --input: 220 17% 34%;
-    --ring: 193 43% 67%;
-
-    --code-keyword: 213 32% 70%;
-    --code-string: 92 28% 65%;
-    --code-number: 311 20% 71%;
-    --code-comment: 220 15% 70%;
-    --code-function: 179 25% 65%;
-    --code-operator: 218 27% 80%;
-    --code-register: 354 42% 74%;
-    --code-address: 311 20% 71%;
-    --code-instruction: 179 25% 65%;
-  }
-
-  :root[data-theme='dracula'] {
-    --background: 231 15% 18%;
-    --foreground: 60 30% 96%;
-    --card: 232 14% 22%;
-    --card-foreground: 60 30% 96%;
-    --popover: 232 14% 21%;
-    --popover-foreground: 60 30% 96%;
-    --primary: 265 89% 78%;
-    --primary-foreground: 231 15% 12%;
-    --secondary: 232 14% 28%;
-    --secondary-foreground: 60 30% 96%;
-    --muted: 232 14% 26%;
-    --muted-foreground: 225 20% 71%;
-    --accent: 326 35% 27%;
-    --accent-foreground: 60 30% 96%;
-    --destructive: 0 100% 76%;
-    --destructive-foreground: 231 15% 12%;
-    --success: 135 94% 65%;
-    --success-foreground: 231 15% 12%;
-    --warning: 65 92% 76%;
-    --warning-foreground: 231 15% 12%;
-    --border: 232 14% 30%;
-    --input: 232 14% 32%;
-    --ring: 265 89% 78%;
-
-    --code-keyword: 326 100% 74%;
-    --code-string: 65 92% 76%;
-    --code-number: 265 89% 80%;
-    --code-comment: 225 27% 67%;
-    --code-function: 135 94% 65%;
-    --code-operator: 60 30% 90%;
-    --code-register: 31 100% 71%;
-    --code-address: 31 100% 71%;
-    --code-instruction: 191 97% 77%;
-  }
-
-  :root[data-theme='carbon'] {
-    --background: 0 0% 7%;
-    --foreground: 0 0% 88%;
-    --card: 0 0% 10%;
-    --card-foreground: 0 0% 88%;
-    --popover: 0 0% 9%;
-    --popover-foreground: 0 0% 88%;
-    --primary: 35 95% 55%;
-    --primary-foreground: 0 0% 8%;
-    --secondary: 0 0% 16%;
-    --secondary-foreground: 0 0% 88%;
-    --muted: 0 0% 14%;
-    --muted-foreground: 0 0% 58%;
-    --accent: 0 0% 17%;
-    --accent-foreground: 0 0% 92%;
-    --destructive: 4 80% 62%;
-    --destructive-foreground: 0 0% 8%;
-    --success: 142 65% 48%;
-    --success-foreground: 0 0% 8%;
-    --warning: 45 95% 55%;
-    --warning-foreground: 0 0% 8%;
-    --border: 0 0% 18%;
-    --input: 0 0% 20%;
-    --ring: 35 95% 55%;
-
-    --code-keyword: 35 95% 62%;
-    --code-string: 142 50% 62%;
-    --code-number: 28 95% 64%;
-    --code-comment: 0 0% 54%;
-    --code-function: 200 80% 66%;
-    --code-operator: 0 0% 78%;
-    --code-register: 330 75% 70%;
-    --code-address: 35 95% 60%;
-    --code-instruction: 200 80% 66%;
-  }
-
-  :root[data-theme='rizin-light'] {
-    --background: 0 0% 100%;
-    --foreground: 222 30% 14%;
-    --card: 210 33% 99%;
-    --card-foreground: 222 30% 14%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222 30% 14%;
-    --primary: 199 89% 33%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 210 30% 95%;
-    --secondary-foreground: 222 30% 20%;
-    --muted: 210 30% 95%;
-    --muted-foreground: 215 16% 42%;
-    --accent: 210 36% 93%;
-    --accent-foreground: 222 30% 18%;
-    --destructive: 0 75% 46%;
-    --destructive-foreground: 0 0% 100%;
-    --success: 142 70% 27%;
-    --success-foreground: 0 0% 100%;
-    --warning: 32 92% 32%;
-    --warning-foreground: 0 0% 100%;
-    --border: 214 24% 88%;
-    --input: 214 24% 86%;
-    --ring: 199 89% 33%;
-
-    --code-keyword: 271 70% 50%;
-    --code-string: 142 60% 30%;
-    --code-number: 25 90% 36%;
-    --code-comment: 215 14% 44%;
-    --code-function: 199 89% 34%;
-    --code-operator: 0 0% 35%;
-    --code-register: 340 70% 47%;
-    --code-address: 25 90% 36%;
-    --code-instruction: 199 89% 34%;
-  }
-
-  :root[data-theme='solarized-light'] {
-    --background: 44 87% 94%;
-    --foreground: 196 18% 28%;
-    --card: 46 42% 90%;
-    --card-foreground: 196 18% 28%;
-    --popover: 44 60% 92%;
-    --popover-foreground: 196 18% 28%;
-    --primary: 205 69% 37%;
-    --primary-foreground: 44 87% 96%;
-    --secondary: 46 33% 86%;
-    --secondary-foreground: 196 18% 30%;
-    --muted: 46 33% 86%;
-    --muted-foreground: 195 12% 38%;
-    --accent: 175 35% 85%;
-    --accent-foreground: 196 18% 26%;
-    --destructive: 1 71% 42%;
-    --destructive-foreground: 44 87% 96%;
-    --success: 68 75% 23%;
-    --success-foreground: 44 87% 96%;
-    --warning: 45 100% 24%;
-    --warning-foreground: 44 87% 96%;
-    --border: 46 25% 80%;
-    --input: 46 25% 78%;
-    --ring: 205 69% 37%;
-
-    --code-keyword: 68 100% 21%;
-    --code-string: 175 59% 28%;
-    --code-number: 18 80% 39%;
-    --code-comment: 180 7% 39%;
-    --code-function: 205 69% 38%;
-    --code-operator: 196 13% 39%;
-    --code-register: 331 64% 45%;
-    --code-address: 18 80% 39%;
-    --code-instruction: 205 69% 38%;
-  }
-}
-
-@layer base {
-  * {
-    @apply border-border;
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    font-variant-ligatures: none;
+    font-feature-settings: 'calt' 0;
   }
 
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply bg-background font-sans text-sm text-foreground antialiased;
   }
 
   html,
@@ -286,28 +45,93 @@
     padding: 0;
   }
 
+  th,
+  td {
+    padding: 0;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-feature-settings: inherit;
+    font-variant-ligatures: inherit;
+    letter-spacing: inherit;
+  }
+
+  input[type='file'] {
+    max-width: 100%;
+  }
+
+  /* no wait for a second tap. */
+  a,
+  button,
+  input,
+  label,
+  select,
+  summary,
+  textarea,
+  [role^='menuitem'],
+  [role='option'] {
+    touch-action: manipulation;
+  }
+
+  /* an outline and no shadow, because forced colors keep outlines. */
   :focus-visible {
-    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+    outline: 2px solid rgb(var(--ink));
+    outline-offset: 1px;
+  }
+
+  ::selection {
+    background: rgb(var(--ink) / 0.25);
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: rgb(var(--ink));
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--ink-3));
+    opacity: 1;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  /* not zero, because dialogs wait for the end of their animation. */
-  *,
-  ::before,
-  ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+@keyframes busy {
+  0% {
+    opacity: 1;
+  }
+
+  25% {
+    opacity: 0.3;
   }
 }
 
+/* not visibility: every element below would get a new style twice. */
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes busy-line {
+  from {
+    transform: translateX(-24px);
+  }
+
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* the block cursor has to stay visible when the system chooses the colours. */
 @media (forced-colors: active) {
   /* backgrounds and shadows are gone here, and most selections show in nothing else. */
-  :is([aria-selected='true'], [data-selected='true'], [aria-pressed='true'], [aria-current='true']) {
+  :is(.block-cursor, [role^='menuitem']:focus, [aria-selected='true'], [data-selected='true'], [aria-pressed='true'], [aria-current='true']),
+  :is(.block-cursor, [role^='menuitem']:focus) * {
     forced-color-adjust: none;
-    background-color: Highlight !important;
+    background: Highlight !important;
     color: HighlightText !important;
   }
 
@@ -315,34 +139,370 @@
     background-color: transparent !important;
     color: inherit !important;
   }
+
+  /* further lines of the instruction that the cursor is on. */
+  [aria-current='location'] {
+    outline: 1px dotted;
+    outline-offset: -1px;
+  }
+
+  /* a highlight is a colour that somebody chose, so its row keeps a stripe of it. */
+  .tinted::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 4px;
+    forced-color-adjust: none;
+    background: var(--tint);
+  }
+
+  .byte-at {
+    outline: 1px solid;
+  }
+
+  .byte-mark:not(.bookmark) {
+    border-color: GrayText !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* an animation is not zero, because dialogs wait for its end. a transition is, or everything gets one,
+     and a menu that is still hidden for that moment does not take the focus. */
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  /* the visible part of the window: without the bars of a phone, its keyboard and its rounded corners. */
+  .app-height {
+    height: calc(100vh - var(--covered, 0px));
+    height: calc(100dvh - var(--covered, 0px));
+    padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) 0 env(safe-area-inset-left, 0);
+  }
+
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0);
+  }
+
+  [data-covered] .places {
+    display: none;
+  }
+
+  /* the selected row is a block cursor: inverse where the keyboard is, an outline in the other panes. */
+  .block-cursor {
+    background-color: rgb(var(--ink));
+    color: rgb(var(--sheet));
+  }
+
+  .block-cursor *,
+  .pane:focus-within .block-cursor * {
+    background: none;
+    color: inherit;
+  }
+
+  .pane:not(:focus-within) .block-cursor {
+    background-color: transparent;
+    color: inherit;
+    box-shadow: inset 0 0 0 1px rgb(var(--ink));
+  }
+
+  /* the end of a row stays in view, and its other cells scroll below it. */
+  .row-end {
+    position: sticky;
+    right: 0;
+    margin: 1px 1px 1px 0;
+    background-color: rgb(var(--ground, var(--sheet))) !important;
+  }
+
+  .pane:focus-within .block-cursor {
+    --ground: var(--ink);
+  }
+
+  /* the zeros in front of an address, which are not a part of it. */
+  .zeros::before {
+    content: attr(data-zeros);
+    color: rgb(var(--ink-3));
+  }
+
+  .pane:focus-within .block-cursor .zeros::before {
+    color: inherit;
+  }
+
+  /* on the colour of a highlight only ink can be read in every theme. */
+  .tinted:not(.block-cursor),
+  .tinted:not(.block-cursor) *,
+  .pane:not(:focus-within) .tinted,
+  .pane:not(:focus-within) .tinted * {
+    color: rgb(var(--ink));
+  }
+
+  /* names in letters that run from right to left stay in their places. */
+  .turned span {
+    unicode-bidi: isolate;
+  }
+
+  /* where a search hits. a box, because hues belong to the code. */
+  .found {
+    outline: 1px solid rgb(var(--ink-3));
+    outline-offset: -1px;
+    background: rgb(var(--line));
+  }
+
+  .block-cursor .found {
+    outline-color: currentColor;
+  }
+
+  /* a row of bytes. its parts stand on whole characters, and what is selected or found lies behind them. */
+  .byte-row {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: var(--row);
+    isolation: isolate;
+    white-space: pre;
+  }
+
+  .byte-row > * {
+    position: absolute;
+    top: 0;
+  }
+
+  .byte-offset {
+    left: 1.5ch;
+  }
+
+  .byte-cells {
+    left: var(--bytes-at);
+  }
+
+  .byte-cells > span:not(:last-child) {
+    margin-right: var(--byte-space);
+  }
+
+  .byte-text {
+    left: var(--text-at);
+  }
+
+  .byte-names {
+    left: var(--names-at);
+    right: 1ch;
+    display: flex;
+    gap: 2ch;
+    overflow: hidden;
+  }
+
+  .byte-ground {
+    bottom: 0;
+    z-index: -1;
+  }
+
+  .byte-range,
+  .byte-at {
+    background: rgb(var(--ink));
+  }
+
+  .pane:focus-within .byte-on {
+    color: rgb(var(--sheet));
+  }
+
+  .byte-at.inside {
+    box-shadow: inset 0 0 0 1px rgb(var(--sheet));
+  }
+
+  .pane:not(:focus-within) .byte-range {
+    background: rgb(var(--ink) / 0.18);
+  }
+
+  .pane:not(:focus-within) .byte-at {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px rgb(var(--ink));
+  }
+
+  .byte-found {
+    border: 1px solid rgb(var(--ink-3));
+  }
+
+  .byte-input {
+    height: 100%;
+    padding: 0;
+    border-radius: 0;
+    outline: 1px solid rgb(var(--ink));
+    background: rgb(var(--sheet));
+    font: inherit;
+    letter-spacing: inherit;
+  }
+
+  .byte-mark {
+    top: auto;
+    border-bottom: 1px solid rgb(var(--edge));
+  }
+
+  .byte-mark.data {
+    border-color: rgb(var(--data) / 0.35);
+  }
+
+  .byte-mark.text {
+    border-color: rgb(var(--text) / 0.35);
+  }
+
+  .byte-mark.bookmark {
+    border-bottom: 2px solid rgb(var(--ink));
+  }
+
+  .tab {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    padding: 0 10px;
+    white-space: nowrap;
+    color: rgb(var(--ink-2));
+  }
+
+  /* as wide as in the heavier weight, so that nothing moves when it gets it. */
+  .steady {
+    display: inline-grid;
+  }
+
+  .steady::after {
+    content: attr(data-text);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .tab:hover {
+      color: rgb(var(--ink));
+    }
+  }
+
+  .tab[data-state='active'] {
+    font-weight: 600;
+    color: rgb(var(--ink));
+  }
+
+  .tab[data-state='active']::after {
+    content: '';
+    position: absolute;
+    right: 10px;
+    bottom: 0;
+    left: 10px;
+    height: 2px;
+    background: rgb(var(--ink));
+  }
+
+  .busy {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .busy i {
+    width: 4px;
+    height: 8px;
+    background: currentColor;
+    opacity: 0.3;
+    animation: busy 1s step-end infinite;
+  }
+
+  .busy i:nth-child(2) {
+    animation-delay: 0.25s;
+  }
+
+  .busy i:nth-child(3) {
+    animation-delay: 0.5s;
+  }
+
+  .busy i:nth-child(4) {
+    animation-delay: 0.75s;
+  }
+
+  /* a dash that runs along a line while the length of the work is not known. */
+  .busy-line {
+    overflow: hidden;
+  }
+
+  .busy-line::before {
+    content: '';
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, rgb(var(--ink-2)) 24px, transparent 0);
+    animation: busy-line 1.6s linear infinite;
+  }
+
+  /* a sign of work that shows only when the work takes a moment. */
+  .late {
+    animation: late 0s 0.2s backwards;
+  }
+
+  /* a line where text goes on above or below. the first two lie on it as long as there is nothing. */
+  .scroll-edges {
+    background:
+      linear-gradient(rgb(var(--raised)), rgb(var(--raised))) 0 0 / 100% 1px local no-repeat,
+      linear-gradient(rgb(var(--raised)), rgb(var(--raised))) 0 100% / 100% 1px local no-repeat,
+      linear-gradient(rgb(var(--rule)), rgb(var(--rule))) 0 0 / 100% 1px scroll no-repeat,
+      linear-gradient(rgb(var(--rule)), rgb(var(--rule))) 0 100% / 100% 1px scroll no-repeat;
+  }
+
+  .mono {
+    font-family: var(--code-font);
+    font-size: var(--list-size);
+    line-height: var(--row);
+  }
+
+  .code {
+    font-family: var(--code-font);
+    font-size: var(--code-size);
+    line-height: var(--row);
+  }
+
+  .field {
+    height: var(--field);
+    padding: 0 8px;
+    border: 1px solid rgb(var(--edge));
+    border-radius: 3px;
+    background: rgb(var(--sheet));
+    color: rgb(var(--ink));
+    text-overflow: ellipsis;
+  }
+
+  .field:disabled {
+    color: rgb(var(--ink-3));
+    border-color: rgb(var(--rule));
+  }
+
+  .field[aria-invalid='true'] {
+    border-color: rgb(var(--danger));
+  }
+
+  textarea.field {
+    height: auto;
+    padding: 6px 8px;
+  }
+
+  select.field {
+    padding-right: 24px;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23888' stroke-width='1.5'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");
+    background-position: right 7px center;
+    background-repeat: no-repeat;
+  }
+
+  .field.sm {
+    height: var(--control);
+  }
 }
 
 @layer utilities {
   .terminal-container {
-    @apply h-full w-full overflow-hidden;
-  }
-
-  .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--muted-foreground) / 0.35);
-    border-radius: 4px;
-  }
-
-  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.6);
+    @apply h-full w-full overflow-y-auto overflow-x-hidden;
   }
 
   .scrollbar-hidden {
@@ -352,69 +512,6 @@
 
   .scrollbar-hidden::-webkit-scrollbar {
     display: none;
-  }
-
-  .disasm-line {
-    @apply font-mono text-sm leading-6;
-  }
-
-  .disasm-address {
-    color: hsl(var(--code-address));
-  }
-
-  .disasm-bytes {
-    @apply text-muted-foreground;
-  }
-
-  .disasm-mnemonic {
-    color: hsl(var(--code-keyword));
-    @apply font-medium;
-  }
-
-  .disasm-operand {
-    @apply text-foreground;
-  }
-
-  .disasm-register {
-    color: hsl(var(--code-register));
-  }
-
-  .disasm-number {
-    color: hsl(var(--code-number));
-  }
-
-  .disasm-string {
-    color: hsl(var(--code-string));
-  }
-
-  .disasm-comment {
-    color: hsl(var(--code-comment));
-    @apply italic;
-  }
-
-  .hex-modified {
-    @apply text-warning font-semibold;
-  }
-
-  .hex-selected {
-    @apply bg-primary/20;
-  }
-
-  .graph-node {
-    @apply rounded-lg bg-card border border-border shadow-sm;
-  }
-
-  .graph-edge {
-    stroke: hsl(var(--muted-foreground));
-    stroke-width: 2;
-  }
-
-  .graph-edge-jump {
-    stroke: hsl(var(--success));
-  }
-
-  .graph-edge-fail {
-    stroke: hsl(var(--destructive));
   }
 }
 
@@ -426,15 +523,29 @@
   overflow-y: auto !important;
 }
 
-.xterm-viewport::-webkit-scrollbar {
-  width: 8px;
+/* chromium draws its own bars with arrows as soon as it sees the standard properties. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
 }
 
-.xterm-viewport::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 
-.xterm-viewport::-webkit-scrollbar-thumb {
-  background-color: hsl(var(--muted-foreground) / 0.35);
-  border-radius: 4px;
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  background: rgb(var(--ink-3) / 0.45) content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(var(--ink-3) / 0.8);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--ink-3) / 0.6) transparent;
+  }
 }

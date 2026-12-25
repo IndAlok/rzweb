@@ -37,7 +37,7 @@ const startOf = (mark: DataMark) => BigInt(address64(mark.offset)!);
 const endOf = (mark: DataMark) => startOf(mark) + BigInt(mark.size);
 
 // only the printed lists have the sizes of texts and records.
-function allMarks(run: Run): DataMark[] {
+export function allMarks(run: Run): DataMark[] {
   const texts = [...run('Csl').matchAll(/^(0x[0-9a-f]+) (\S+)\[(\d+)\] "(.*)"$/gm)]
     .map(([, at, enc, size, name]) => ({ offset: addressValue(at)!, type: 'Cs' as const, name, enc, size: Number(size) }));
   return [...list(run, 'Cdlj') as DataMark[], ...texts, ...recordMarks(run)];
@@ -173,7 +173,10 @@ function clearMarks(run: Run, at: string, bytes = 0) {
       + (around.length ? '. ' + at + ' is inside of ' + named(around[around.length - 1]) : '') + '.');
   }
   removeAt(run, gone);
-  for (const mark of around) if (mark.type === 'Cd') setData(run, mark, BigInt(mark.size));
+  for (const mark of around) {
+    if (mark.type === 'Cd') setData(run, mark, BigInt(mark.size));
+    if (mark.type === 'Cf') run('Cf ' + mark.size + ' ' + literal(mark.name) + ' @ ' + address64(mark.offset));
+  }
   if (keys(allMarks(run)) !== keys(all.filter(mark => !starts(mark)))) throw new Error('Rizin did not remove exactly these marks.');
 }
 

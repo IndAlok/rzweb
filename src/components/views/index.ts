@@ -1,9 +1,10 @@
 export { CodeView } from './CodeView';
 export { PinnedCode } from './PinnedCode';
 export { HexView } from './HexView';
+export { ByteInspector } from './hex/ByteInspector';
+export { ByteStatus } from './hex/ByteStatus';
 export { FunctionsView } from './FunctionsView';
 export { StringsView } from './StringsView';
-export { GraphView } from './GraphView';
 export { ImportsView } from './ImportsView';
 export { ExportsView } from './ExportsView';
 export { SectionsView } from './SectionsView';
@@ -11,4 +12,4 @@ export { HeaderInfoPanel } from './HeaderInfoPanel';
 export { XrefsView } from './XrefsView';
 export { DecompilerView } from './DecompilerView';
 export { FlagsView } from './FlagsView';
-export { CallGraphView } from './CallGraphView';
+export { MappedView } from './MappedView';

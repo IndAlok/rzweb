@@ -1,14 +1,16 @@
+import '../compat';
 import { guardCalls } from '../../../mcp/src/command';
-import { headerStatusPatch } from '../../../mcp/src/typeWorkspace';
 import { runtimeKey } from '../../../mcp/src/stages';
 import { download, verifiedRuntime } from './runtimeAssets';
-import { checkSessionExports, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
+import { checkSessionExports, hasPatch, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 // Web Worker that owns the single-threaded Rizin WASM module: native calls, FS,
 // JSON parsing, and persistence run here, driven by the RizinInstance facade.
 
 import { RizinSession } from './rizinSession';
 import type { RizinModule } from './RizinLoader';
+import { ListSender } from './longLists';
 import type {
+  LoadedBytes,
   LoadedRuntime,
   RizinInbound,
   RizinLoadPhase,
@@ -36,16 +38,27 @@ interface WorkerScope {
 
 const ctx = self as unknown as WorkerScope;
 
-function post(message: RizinResponse | RizinWorkerEvent): void {
-  ctx.postMessage(message);
+const lists = new ListSender();
+
+function post(whole: RizinResponse | RizinWorkerEvent): void {
+  const trace = session?.trace.take();
+  const { parts, message } = lists.cut(whole);
+  for (const part of parts) ctx.postMessage(part);
+  ctx.postMessage(trace ? { ...message, trace } : message);
 }
 
 function emit(event: RizinWorkerEvent): void {
   post(event);
 }
 
-function notifyProgress(phase: RizinLoadPhase, progress: number, message: string): void {
-  emit({ event: 'progress', phase, progress, message });
+function notifyProgress(phase: RizinLoadPhase, loaded?: LoadedBytes): void {
+  emit({ event: 'progress', phase, loaded });
+}
+
+let failed = false;
+function notifyFailure(message: string): void {
+  failed = true;
+  emit({ event: 'progress', phase: 'error', message });
 }
 
 let runtimeManifest: RuntimeManifest | undefined;
@@ -115,7 +128,7 @@ function createModuleConfig(): Record<string, unknown> {
     onRuntimeInitialized: () => {
       try {
         if (runtimeManifest) checkSessionExports(ctx.Module as Record<string, unknown>, runtimeManifest);
-        guardCalls(ctx.Module as RizinModule, error => notifyProgress('error', 0, error.message));
+        guardCalls(ctx.Module as RizinModule, error => notifyFailure(error.message));
         session = new RizinSession(ctx.Module as RizinModule, emit);
         session.stop = {
           requested: () => stopFlag !== null && Atomics.load(stopFlag, running % stopFlag.length) === running,
@@ -128,26 +141,26 @@ function createModuleConfig(): Record<string, unknown> {
           emit({ event: 'reading', done, total });
         };
       } catch (error) {
-        notifyProgress('error', 0, String(error));
+        notifyFailure(String(error));
         return;
       }
-      notifyProgress('ready', 100, 'Rizin ready');
+      notifyProgress('ready');
       emit({ event: 'ready' });
     },
     onAbort: (msg: string) => {
-      notifyProgress('error', 0, `Rizin module aborted: ${msg}`);
+      notifyFailure(`Rizin module aborted: ${msg}`);
     },
   };
 }
 
 function init(runtime?: LoadedRuntime): void {
   if (ctx.Module) return;
-  notifyProgress('initializing', 5, 'Loading Rizin module...');
+  notifyProgress('initializing');
   ctx.Module = createModuleConfig();
   void (runtime ? startRuntime(runtime) : loadRuntime())
-    .then(() => { if (!session) notifyProgress('processing', 50, 'Initializing Rizin...'); })
+    .then(() => { if (!session && !failed) notifyProgress('processing'); })
     .catch((error) => {
-      notifyProgress('error', 0, `Failed to load rizin.js: ${error instanceof Error ? error.message : String(error)}`);
+      notifyFailure(`Rizin could not be loaded. ${error instanceof Error ? error.message : String(error)}`);
     });
 }
 
@@ -159,15 +172,14 @@ function downloadProgress() {
     received += bytes;
     if (performance.now() - announced < 250) return;
     announced = performance.now();
-    notifyProgress('downloading', total ? 20 + Math.round(30 * Math.min(1, received / total)) : 20,
-      `Downloading Rizin, ${Math.round(received / 1048576)} MB received`);
+    notifyProgress('downloading', { received, total });
   };
 }
 
 const pin = import.meta.env.VITE_RIZIN_MANIFEST_SHA256;
 
 async function loadRuntime(): Promise<void> {
-  notifyProgress('downloading', 20, 'Downloading Rizin...');
+  notifyProgress('downloading');
   const received = downloadProgress();
   const compile = async (glue: ArrayBuffer, wasm: ArrayBuffer) =>
     ({ script: new Blob([glue], { type: 'text/javascript' }), module: await WebAssembly.compile(wasm) });
@@ -187,32 +199,46 @@ async function loadRuntime(): Promise<void> {
 // production build) use importScripts. Vite dev module workers cannot, so the
 // classic glue runs in global scope with importScripts shimmed so Emscripten
 // still detects a worker.
+async function runGlue(script: Blob): Promise<void> {
+  if (import.meta.env.PROD && ctx.importScripts) {
+    const url = URL.createObjectURL(script);
+    try {
+      return ctx.importScripts(url);
+    } catch (error) {
+      // the content policy of a site can refuse scripts from memory. an error of the glue itself is none of the browser.
+      if (!(error instanceof DOMException)) throw error;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } else {
+    ctx.importScripts = () => {};
+  }
+  const glue = await script.text();
+  try {
+    (0, eval)(glue);
+  } catch (error) {
+    // the last way takes the file from the server once more, so it has to be the server of the app.
+    const file = new URL(`${WASM_BASE_URL}/rizin.js`, location.href);
+    if (!(error instanceof EvalError) || file.origin !== location.origin) throw error;
+    ctx.importScripts!(file.href);
+  }
+}
+
 async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'manifest'> & Partial<LoadedRuntime>): Promise<void> {
   const mod = ctx.Module as RizinModule & Record<string, unknown>;
   mod.instantiateWasm = (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
     WebAssembly.instantiate(module, imports).then(instance => done(instance, module))
-      .catch(error => notifyProgress('error', 0, `Could not start Rizin. ${error}`));
+      .catch(error => notifyFailure(`Could not start Rizin. ${error}`));
     return {};
   };
   if (manifest) {
     runtimeManifest = manifest;
     mod.profile = { version: manifest.version, variant: manifest.variant, sessionAbi: manifest.sessionAbi?.version, build: pin! };
     mod.runtimeKey = runtimeKey(manifest);
-    mod.hasHeaderImport = Boolean(manifest.provenance?.inputs[headerStatusPatch]);
+    mod.hasHeaderImport = hasPatch(manifest, 'header-status');
     mod.databases = manifest.databases;
   }
-  if (import.meta.env.PROD && ctx.importScripts) {
-    const url = URL.createObjectURL(script);
-    try {
-      ctx.importScripts(url);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  } else {
-    const glue = await script.text();
-    ctx.importScripts = () => {};
-    (0, eval)(glue);
-  }
+  return runGlue(script);
 }
 
 async function dispatch(active: RizinSession, request: RizinRequest): Promise<RizinResult> {
@@ -233,6 +259,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return active.describeProcessor(request.arch);
     case 'flags':
       return active.flags(request.space, request.change);
+    case 'readRecords':
+      return active.readRecords(request.table);
     case 'settings':
       return active.settings();
     case 'editSetting':
@@ -254,7 +282,12 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       try {
         if (request.method === 'searchRecords') return await active.searchRecords(request.search, cancelled);
         if (request.method === 'searchMapped') return await active.searchMapped(request.search, cancelled);
-        return await active.searchFileBytes(request.needle, request.caseInsensitive, request.options, cancelled);
+        let told = performance.now();
+        return await active.searchFileBytes(request.needle, request.caseInsensitive, request.options, cancelled, done => {
+          if (performance.now() - told < 100) return;
+          told = performance.now();
+          emit({ event: 'searched', request: request.id, done });
+        });
       } finally { searches.delete(request.id); }
     }
     case 'analysisSnapshot':
@@ -271,6 +304,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return { info: active.describeFunction(request.address) };
     case 'describeAddress':
       return { info: active.describeAddress(request.address) };
+    case 'readComment':
+      return { text: active.readComment(request.address) };
     case 'describeDecodeOverrides':
       return { info: active.describeDecodeOverrides(request.address) };
     case 'editInstruction':
@@ -305,8 +340,12 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return active.ownWork(request.bookmarks);
     case 'projectFile':
       return { data: await active.projectFile(request.hash) };
+    case 'exportForAnalysis':
+      return { data: await active.exportForAnalysis(), runtimeKey: active.runtimeKey };
     case 'importProject':
-      await active.importProject(request.data, request.revisionId);
+    case 'takeAnalysis':
+      if (request.method === 'takeAnalysis') await active.takeAnalysis(request.data, request.depth, request.wanted);
+      else await active.importProject(request.data, request.revisionId);
       return {
         analysis: active.snapshotAnalysis(),
         commandCatalog: active.getCommandCatalog(),
@@ -316,13 +355,21 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'mappedPage':
       return active.mappedPage(request.address);
     case 'readFileSlice':
-      return { bytes: active.readFileSlice(request.offset, request.length) };
+      return request.compared ? active.readCompared(request.offset, request.length) : { bytes: active.readFileSlice(request.offset, request.length) };
     case 'compareRevision':
       return active.compareRevision(request.comparison);
     case 'resizeFile':
       active.resizeFile(request.size, request.fill);
       await active.refreshResizedImage();
       return { size: active.snapshot().imageSize };
+    case 'spliceFile': {
+      const before = active.snapshot().imageSize;
+      active.spliceFile(request.offset, request.removed, request.size, request.pattern);
+      if (active.snapshot().imageSize !== before) await active.refreshResizedImage();
+      return {};
+    }
+    case 'dataMarks':
+      return { marks: active.dataMarks() };
     case 'replayEdit': {
       const before = active.snapshot().imageSize;
       const offset = active.replayEdit(request.direction);
@@ -339,6 +386,18 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return active.patchFile(request.offset, request.hex);
     case 'exportBinary':
       return await active.exportBinary(request.text, request.part);
+    case 'exportRange':
+      return { data: await active.exportRange(request.offset, request.length) };
+    case 'applySignatures':
+      return { receipt: await active.applySignatures(request.path) };
+    case 'formatSources':
+      return await active.formatSources();
+    case 'readFormats':
+      return { formats: active.readFormats(request.own, request.query, request.maps) };
+    case 'calculate':
+      return { found: active.calculate(request.text, request.expression, request.address) };
+    case 'checksums':
+      return active.checksums(request.range, request.algorithms);
     case 'copyProject':
       return await active.copyProject();
     case 'matchDebugFile':

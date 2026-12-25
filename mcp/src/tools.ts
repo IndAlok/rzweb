@@ -1,0 +1,2460 @@
+import { checksums } from './checksum.js';
+import { recordDomains, recordPageSize, type RecordDomain } from './workspaceSearch.js';
+import { findRecords } from './instructionSearch.js';
+import { searchMapped } from './mappedSearch.js';
+import { bytePattern, scanBytes, stopper, textEncodings, PAGE_HITS, type Progress, type TextEncoding } from './fileSearch.js';
+import { debugNote, matchDebugFile, pdbPath } from './debugMatch.js';
+import { companionByteLimit, currentRecords, describeRecords, moveRecords } from './elfCompanion.js';
+import { debugPlace, roleOf } from './attachedFiles.js';
+import { hexOf, readElfNotes } from './elfNotes.js';
+import { targetWarnings } from './comparedSide.js';
+import { editMaps, lostText } from './fileMaps.js';
+import { findProvider, readVersions, libraryFile, type LibraryExports, type LinkedLibrary } from './libraries.js';
+import { lineAt, lineSamples, type LineSample } from './sourceLines.js';
+import { addFiles, afterWork, debugFile, fileRoles, projectPath, removeFile, type ProjectFile } from './projectFiles.js';
+import { hasWork, readRecord, takeRecord } from './analysisRecord.js';
+import { placeWork, startFrom, takeWork } from './ownWork.js';
+import { captureFunctions, compareFunctionEvidence } from './functionComparison.js';
+import {
+  captureAnalysis, compareAnalysis, comparisonSummary, comparisonTables, comparisonWarnings, finishComparison, functionPartners, readTarget, unreadCode,
+} from './semanticComparison.js';
+import { exportedProject, exportFormats, exportTable, type ExportFormat } from './exportManifest.js';
+import { comparisonPart, findingColumns, findingsTable, readFindings } from './report.js';
+import { tableContent } from './tableContent.js';
+import { evaluated, mostSteps } from './instructionState.js';
+import { readReferenceData } from './referenceData.js';
+import { attachedFormats } from './formatDescriptions.js';
+import { applySignatures, type SignatureReceipt } from './signatures.js';
+import type { readSavedAnalysis } from './snapshotWorker.js';
+import { editTypes, inspectType, listNames, type TypeReceipt } from './typeWorkspace.js';
+import { editTypedAddress } from './typedAddress.js';
+import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, signatureOf } from './analysisInspection.js';
+import { enrichXrefNames, queryXrefs, readXrefSites, type XrefEntry, type XrefsResult } from './xrefs.js';
+import { functionAt, functionVariables } from './analysisModel.js';
+import { buildCallGraphFromFunctions, buildCfgElements, nameCallTargets, withSwitchDefaults, type BasicBlock, type GraphElements } from './graphs.js';
+import { readFileLinks } from './fileLinks.js';
+import { describeAddress, locationPath } from './locationPath.js';
+import { fileOffsetOf, instructionPage, instructionRow, nextReadable, readableMapping, storedEnds } from './mappedPage.js';
+import {
+  commandOf, describe, readTable, recordContent, recordRow, rowsOf, selectFunctions, selectRecords, sortedBy, tables, tableSources, versionSummary, type RecordSort, type Table,
+} from './records.js';
+import { changedRanges } from './changes.js';
+import { editFlags, readFlags } from './flags.js';
+import { numberBases } from './operandHints.js';
+import { longestMinimum, stringEncodings, withScan } from './stringScan.js';
+import { highlightColors, prepareAnnotation, type AnnotationEdit } from './annotation.js';
+import { errorResult, failure, jsonResult, lineSize, replyLimit, textSize, type ToolAnswer } from './reply.js';
+import { codeOf, reasonOf, ToolError, type ErrorCode } from './toolError.js';
+import { functionListing, type DecompilerChoice } from './decompiler.js';
+import { dispositions, filterInventory } from './runtimeInventory.js';
+import { address64, addressValue, location, requireAddress } from './location.js';
+import { alsoRemoved, requireRange, stillRemoved, takeStep, watchRemovals } from './analysisRun.js';
+import { countAnalysis } from './functionBlocks.js';
+import { missingText, passes as analysisPasses, passIds, planSteps, type Step } from './passes.js';
+import { analysisKey, depthAfter, reusableDepth, stages } from './stages.js';
+import { projectBase, projectKey, type RevisionOrigin } from './revision.js';
+import {
+  analysisChange, annotationChange, bytesChange, commandChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
+  settingChange, typeChange, typedAddressChange, workChange,
+} from './changeLog.js';
+import { findCommands, readCatalog } from './commandHelp.js';
+import { changedFirst, findSettings, prepareSetting, readSettings } from './settings.js';
+import { commandEffect, OutputTooLarge, textWindow, writesBytes, type CommandReport, requireComplete } from './command.js';
+import { EditHistory } from './editHistory.js';
+import { checkFileSize, FileBytes, readWhole, wholeFileBytes } from './fileBytes.js';
+import { z } from 'zod';
+import { mostRegions, placedTarget, validateTarget, type RawTarget } from './target.js';
+import {
+  encodeProjectBundle, isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin,
+} from './projectBundle.js';
+import { imageHash, isLarge, packImage } from './revisionImage.js';
+import { readWorking, type WorkingBytes } from './workingBytes.js';
+import { attachedTooLarge, decodeExtras, encodeExtras, notesLimit, packProject } from './projectExtras.js';
+import type { Drive, Members } from './members.js';
+import { memberRow } from './containers/archive.js';
+import type { Archive } from './containers/archive.js';
+import { grows, whole, type Format, type Placement } from './containers/container.js';
+import { formats as containers, isPacker } from './containers/formats.js';
+import { writeText } from './containers/hexText.js';
+import { inside } from './containers/inside.js';
+import { findFormats } from './formatSearch.js';
+import { proposeTargets } from './raw/propose.js';
+import { lookAt } from './containers/look.js';
+import { checkProjectFile, fileLayout, savedHere } from './foreignProject.js';
+import type { AttachedFile, DiskContextStore, FileContents, ImportPart, JobStatus, RevisionReason, StoredContext, StoredRevision } from './store.js';
+import type { WasmEngine } from './engine.js';
+import type { ClientFile, ClientFiles } from './fileScope.js';
+import { paginate } from './paginate.js';
+import { cleanName, endingOf, programPath } from './names.js';
+import { lookText, readFacts, type TargetFacts } from './targetFacts.js';
+
+const rawLocation = z.union([z.number().int().nonnegative(), z.string().regex(/^(?:0x[0-9a-f]{1,16}|[0-9]{1,20})$/i)]);
+const rawTarget = z.strictObject({
+  arch: z.string(), bits: z.number().int(), bigEndian: z.boolean(), cpu: z.string().optional(), base: rawLocation.optional(), entry: rawLocation.optional(),
+  regions: z.array(z.strictObject({ offset: z.number().int().nonnegative(), address: rawLocation, size: z.number().int().positive(), overlay: z.literal(true).optional() })).min(1).max(mostRegions).optional(),
+});
+export const hexAddress = z.string().regex(/^(?:0x)?[0-9a-f]{1,16}$/i, 'Expected a hexadecimal uint64 address');
+const codeAddress = z.string().regex(/^0x[0-9a-f]{1,16}$/i);
+
+const sourceLimit = 4 * 2 ** 20;
+
+const hex = (address: string) => /^0x/i.test(address) ? address : '0x' + address;
+// a stored row without its lists of attached files and waiting notes. project_files and context_start_again tell about those.
+const brief = <Row extends object>(row: Row) => ({ ...row, files: undefined, work: undefined });
+
+// a failed step keeps the code of its cause, such as a conflict or a full disk.
+function failedStep(step: ErrorCode, message: string, error: unknown) {
+  const code = codeOf(error);
+  const cause = reasonOf(error);
+  return errorResult(code === 'failed' ? step : code, message || cause, message ? cause : undefined);
+}
+
+// cuts the output until it fits one reply and leaves room for the other fields.
+function fitOutput<T extends CommandReport>(report: T): T {
+  const room = replyLimit - 64 * 1024;
+  const size = lineSize(JSON.stringify(report.output));
+  if (size <= room) return report;
+  const { output } = textWindow(report.output, Math.floor(textSize(report.output) * room / size));
+  return fitOutput({ ...report, output, truncated: true });
+}
+
+// tells which request runs and whether its client still wants the answer.
+export interface StopSignal {
+  begin(request: string | number): void;
+  requested(): boolean;
+  end(): void;
+}
+
+export const version = '1.0.0';
+
+// what a call may do. looked at again for every call.
+export interface Rights {
+  readonly write: boolean;
+  readonly raw: boolean;
+}
+
+// how the tools speak about files and rights.
+export interface Wording {
+  about: string;
+  source: string;
+  target: string;
+  // what a right is called, and how to get it.
+  right(name: keyof Rights): string;
+  grant(name: keyof Rights): string;
+}
+
+const localWording: Wording = {
+  about: 'This server opens no connection. What its tools return goes to the client, and with a hosted model on to its provider. '
+    + 'Hosted deployments should keep write and raw command tools off.',
+  source: 'a local file path',
+  target: 'a local path',
+  right: name => '--allow-' + name,
+  grant: name => 'Start with --allow-' + name + '.',
+};
+
+// what the tools ask of the library and of the engine.
+export type ToolStore = Pick<DiskContextStore, 'reading' | 'autosaves' | 'budget' | 'list' | 'get' | 'update' | 'delete' | 'usage' | 'createContext' | 'fork'
+  | 'importFile' | 'hashBytes' | 'getArtifact' | 'hasArtifact' | 'putArtifact' | 'getExtras' | 'readExtras' | 'updateExtras' | 'getLog' | 'getHead' | 'getCurrentRzdb'
+  | 'listRevisions' | 'getRevision' | 'commitRevision' | 'pinRevision' | 'recordAnalysisJob'>;
+export type ToolEngine = Pick<WasmEngine, 'runtimeKey' | 'loadBase' | 'ownBase' | 'record' | 'lostMaps' | 'reportLimit' | 'stopRequested' | 'reading' | 'pdb'
+  | 'settingScope' | 'currentContextId' | 'profile' | 'openContext' | 'close' | 'saveRzdb' | 'applyProject' | 'cmd' | 'cmdj' | 'readReport' | 'commandResult'
+  | 'commandCatalog' | 'editFile' | 'followBase' | 'showMaps' | 'importTypes' | 'withFiles'>;
+
+// what the place where the tools run brings along.
+export interface Platform {
+  // what a problem report says about it.
+  about: Record<string, string>;
+  inventory: boolean;
+  path: Pick<typeof import('node:path'), 'basename' | 'dirname' | 'extname' | 'join'>;
+  members: Pick<Members, 'open' | 'format' | 'hash'>;
+  // reads a saved state with an engine of its own.
+  readSaved: typeof readSavedAnalysis;
+  // lets waiting messages in.
+  pause(): Promise<void>;
+}
+
+export interface ToolOptions {
+  store: ToolStore;
+  engine: ToolEngine;
+  platform: Platform;
+  rights: Rights;
+  files: ClientFiles;
+  transport?: 'local' | 'hosted';
+  wording?: Wording;
+  stop?: StopSignal;
+}
+
+// the call that a tool answers.
+export interface Extra {
+  signal: AbortSignal;
+  requestId: string | number;
+  _meta?: { progressToken?: string | number };
+  sendNotification(notification: {
+    method: 'notifications/progress'; params: { progressToken: string | number; progress: number; total: number; message: string };
+  }): Promise<void>;
+}
+
+export interface Tool {
+  description: string;
+  inputSchema: z.ZodObject;
+  annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: false };
+  effect: 'reads' | 'changes' | 'raw';
+  run(args: unknown, extra: Extra): Promise<ToolAnswer>;
+}
+
+type Opened = Pick<StoredContext, 'id' | 'ending' | 'target' | 'loadBase' | 'artifactHash' | 'files' | 'work'>;
+
+interface Live {
+  head: string | null;
+  original: FileBytes;
+  image: FileBytes;
+  history: EditHistory;
+}
+
+export const instructions = ({ wording = localWording }: Pick<ToolOptions, 'wording'>) =>
+  'RzWeb Context MCP. Open or create a context, then call analysis_start and wait. Read tools take context_id. ' + wording.about;
+
+// every tool by its name. the servers and the page answer with the same ones.
+export function createTools(options: ToolOptions): Map<string, Tool> {
+  const { store, engine, platform, rights, files, stop, transport = 'local', wording = localWording } = options;
+  const { path, members, readSaved } = platform;
+  const table = new Map<string, Tool>();
+
+  if (stop) engine.stopRequested = () => stop.requested();
+  const unwanted = (extra: Extra) => extra.signal.aborted || engine.stopRequested();
+  // One engine owns one live core. Serialize the entire load/use/save sequence.
+  let pending = Promise.resolve();
+  function exclusive<A>(task: (args: A, extra: Extra) => Promise<ToolAnswer>) {
+    return (args: A, extra: Extra) => {
+      const run = async () => {
+        stop?.begin(extra.requestId);
+        engine.reading = position(extra);
+        store.reading = steps(extra);
+        try {
+          if (unwanted(extra)) return errorResult('cancelled', 'The request was cancelled before it began.');
+          return await task(args, extra);
+        } catch (error) {
+          if (!unwanted(extra)) throw error;
+          // the core may hold a part of the stopped command. the next call opens the saved head.
+          engine.close();
+          return errorResult('cancelled', 'Stopped. The project is as it was last saved.');
+        } finally {
+          engine.reading = () => {};
+          store.reading = async () => {};
+          stop?.end();
+        }
+      };
+      const result = pending.then(run);
+      pending = result.then(() => undefined, () => undefined);
+      return result;
+    };
+  }
+
+  type Handler<Input> = (args: Input, extra: Extra) => Promise<ToolAnswer>;
+  // unknown arguments are refused, so that a mistyped one cannot change its meaning.
+  // the last failures for a problem report, without anything about the files.
+  const failures: { at: string; tool: string; code: string }[] = [];
+  const note = (name: string, { isError, content: [answer] }: ToolAnswer) => {
+    const code = isError && answer?.type === 'text' && /^\{\s*"code": "([\w-]+)"/.exec(answer.text)?.[1];
+    if (code && failures.push({ at: new Date().toISOString(), tool: name, code }) > 20) failures.shift();
+  };
+  // changes tells what a call can do to the library or the disk: add to it, or also replace what is there.
+  function tool<Shape extends z.ZodRawShape>(
+    name: string,
+    { description, needs, changes = needs && 'adds', inputSchema }: {
+      description: string; needs?: keyof Rights; changes?: 'adds' | 'replaces' | 'nothing'; inputSchema?: Shape;
+    },
+    handler: Handler<z.output<z.ZodObject<Shape>>>,
+  ) {
+    const guarded: Handler<z.output<z.ZodObject<Shape>>> = async (args, extra) => {
+      const answer = needs && !rights[needs] ? errorResult('not-permitted', 'This tool is off. ' + wording.grant(needs))
+        : await handler(args, extra).catch(failure);
+      note(name, answer);
+      return answer;
+    };
+    const readOnly = !changes || changes === 'nothing';
+    table.set(name, {
+      description: needs && !rights[needs] ? 'Disabled. Needs ' + wording.right(needs) + '. ' + description : description,
+      inputSchema: z.strictObject(inputSchema ?? {} as Shape),
+      annotations: { readOnlyHint: readOnly, destructiveHint: changes === 'replaces', openWorldHint: false },
+      effect: needs === 'raw' ? 'raw' : readOnly ? 'reads' : 'changes',
+      run: guarded as Tool['run'],
+    });
+  }
+
+  let running: { id: string; cancelled: boolean } | null = null;
+  const requireContext = async (contextId: string) => {
+    const ctx = await store.get(contextId);
+    if (!ctx) throw new ToolError('not-found', `Unknown context_id ${contextId}`);
+    return ctx;
+  };
+
+  // The context id alone is insufficient when a second client has saved a
+  // revision. Load exactly the observed head, then compare it again on save.
+  let live: Live | null = null;
+  const ensureLive = async (contextId: string) => {
+    const ctx = await requireContext(contextId);
+    if (live && engine.currentContextId === contextId && ctx.currentRevisionId === live.head) return ctx;
+    const artifact = await store.getArtifact(ctx.artifactHash);
+    if (!artifact) throw new ToolError('damaged-project', 'The original file of this project is missing.');
+    await load(ctx, artifact.data, await store.getHead(ctx));
+    return ctx;
+  };
+
+  // the debug file is read together with the program. added holds one that is not stored yet.
+  const openImage = async (ctx: Opened, image: FileBytes, rzdb?: Uint8Array | null, original = live?.original ?? image, added: { hash: string; data: Uint8Array }[] = []) => {
+    const listed = debugFile(rzdb?.length ? readRecord(rzdb).files : ctx.files ?? []);
+    const debug = listed && (added.find(({ hash }) => hash === listed.sha256)?.data ?? (await store.getArtifact(listed.sha256))?.data.whole());
+    let place;
+    try {
+      place = debug && !ctx.target ? debugPlace(original, debug, programPath(ctx.id, ctx.artifactHash, ctx.ending)) : undefined;
+    } catch { /* debug_companion_records tells why it is not used */ }
+    await engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, hash: ctx.artifactHash, ending: ctx.ending, debugFile: place });
+    if (!rzdb?.length) engine.record = { ...engine.record, files: ctx.files ?? [], work: ctx.work };
+  };
+
+  const load = async (ctx: StoredContext, original: FileBytes, revision: StoredRevision | null) => {
+    const { image, edits } = revision ? await readWorking(revision, original) : { image: original };
+    const history = new EditHistory();
+    history.restore(edits, image);
+    live = null;
+    await openImage(ctx, image, revision?.rzdb, original);
+    live = { head: ctx.currentRevisionId, original, image, history };
+  };
+
+  const workingBytes = ({ original, image, history }: Live): WorkingBytes | undefined => {
+    const edits = history.snapshot();
+    return image === original && !edits ? undefined : { image, edits };
+  };
+
+  const commit = async (
+    id: string, rzdb: Uint8Array | null, reason: RevisionReason,
+    { depth, key, ...options }: { depth?: number; key?: string; analysisJobId?: string; derivedFrom?: RevisionOrigin; runtimeKey?: string;
+      loadBase?: string; changes?: string[]; attached?: AttachedFile[] } = {},
+  ) => {
+    if (!live || !rzdb?.length) throw new Error('Rizin could not save the project.');
+    const revision = await store.commitRevision(id, rzdb, reason, depth, key, {
+      expectedHead: live.head, runtimeKey: engine.runtimeKey, loadBase: engine.loadBase, working: workingBytes(live), ...options,
+    });
+    if (!revision) throw new Error('Project no longer exists.');
+    live.head = revision.id;
+    return revision;
+  };
+
+  // reading a project changes nothing worth a revision. skip those saves so
+  // they cannot push real work out of the automatic history.
+  const saveLive = async (id: string, reason: 'edits' | 'park', changes?: string[]) => {
+    const rzdb = engine.saveRzdb();
+    if (!live || !rzdb?.length) return null;
+    const head = live.head && await store.getRevision(id, live.head);
+    if (head && await projectKey(head.rzdb) === await projectKey(rzdb)) return live.head;
+    return (await commit(id, rzdb, reason, { changes })).id;
+  };
+
+  // bytes or a base that differ from the analyzed ones make the analysis outdated.
+  const saveCommand = async (ctx: StoredContext, command: string, { error, log }: { error?: string; log: string }, image?: FileBytes) => {
+    const project = engine.saveRzdb();
+    const moved = engine.followBase();
+    const changes = [commandChange(command)];
+    const before = image || moved ? 0 : ctx.achievedDepth ?? 0;
+    // bytes that a macro or a loop changed may have changed after the stages.
+    const depth = error || moved || image && !writesBytes(command) ? before : depthAfter(before, command, log);
+    if (!image && !moved && depth === before) return saveLive(ctx.id, 'edits', changes);
+    if (image) {
+      changes.push(bytesChange(live!.image, image));
+      // the engine keeps the size with which it opened the file.
+      if (image.size !== live!.image.size) await openImage({ ...ctx, loadBase: engine.loadBase }, image, project);
+      live!.history.record(live!.image, image);
+      live!.image = image;
+    }
+    const key = depth ? await analysisKey(engine.runtimeKey, ctx.target, engine.loadBase) : undefined;
+    return (await commit(ctx.id, engine.saveRzdb(), 'edits', { depth, key, changes })).id;
+  };
+
+  const saveEdit = async (id: string, edit: AnnotationEdit) => {
+    const ctx = await ensureLive(id);
+    let prepared;
+    try {
+      prepared = prepareAnnotation(cmd => engine.cmd(cmd), edit);
+    } catch (error) {
+      return errorResult('invalid-annotation', 'Cannot edit this annotation.', String(error));
+    }
+    if (!prepared.receipt.changed) return jsonResult({ ...prepared.receipt, revision_id: live!.head });
+    return commitAnnotation(ctx, () => {
+      prepared.apply();
+      return prepared.receipt;
+    }, annotationChange);
+  };
+
+  const savedText = () => new TextDecoder().decode(engine.saveRzdb() ?? new Uint8Array());
+  const projectText = (ctx: Opened) => ({
+    save: () => {
+      const project = engine.saveRzdb();
+      if (!project?.length) throw new Error('Rizin could not save the project.');
+      return project;
+    },
+    load: (project: Uint8Array) => openImage(ctx, live!.image, project),
+  });
+
+  const commitAnnotation = async <T extends object>(
+    ctx: StoredContext, apply: () => T | Promise<T>, describe: (receipt: T) => string, attached?: AttachedFile[],
+  ) => {
+    const id = ctx.id;
+    const backup = engine.saveRzdb();
+    if (!live || !backup?.length) return errorResult('edit-failed', 'Could not save rollback data.');
+    try {
+      const receipt = await apply();
+      if ('changed' in receipt && receipt.changed === false) return jsonResult(receipt);
+      return jsonResult({ ...receipt, revision_id: (await commit(id, engine.saveRzdb(), 'edits', { changes: [describe(receipt)], attached })).id });
+    } catch (error) {
+      engine.close();
+      await openImage(ctx, live.image, backup);
+      return failedStep('edit-failed', 'The change was not saved.', error);
+    }
+  };
+
+  const report = async (extra: Extra, progress: number, total: number, message: string) => {
+    const progressToken = extra._meta?.progressToken;
+    if (progressToken === undefined) return;
+    await extra.sendNotification({ method: 'notifications/progress', params: { progressToken, progress, total, message } }).catch(() => undefined);
+  };
+
+  // tells now and then how far a call has read a large file.
+  const position = (extra: Extra): Progress => {
+    let far = 0;
+    let told = performance.now();
+    return (done, total) => {
+      const now = performance.now();
+      if (done <= far || now - told < 250) return;
+      far = done;
+      told = now;
+      void report(extra, done, total, 'Reading the file');
+    };
+  };
+
+  // for a step of our own through a file. it ends when nobody waits for the answer.
+  const steps = (extra: Extra) => {
+    const rest = stopper(() => unwanted(extra), 'Stopped.');
+    return async (done: number, size: number) => {
+      await rest();
+      engine.reading(done, size);
+    };
+  };
+  const reading = (extra: Extra, size: number) => {
+    const step = steps(extra);
+    return (done: number) => step(done, size);
+  };
+
+  const run = (command: string) => engine.cmd(command);
+  const records = (table: Table, target?: RawTarget) => {
+    try {
+      return readTable(table, engine.readReport(commandOf(table)), target);
+    } catch (error) {
+      if (error instanceof OutputTooLarge) throw error;
+      throw new ToolError('unavailable', 'Could not read ' + tables[table] + '.', String(error));
+    }
+  };
+  // an entry gets the exact address of its other end and the name of the function there.
+  const named = (refs: XrefsResult) => {
+    const { to, from, ...rest } = enrichXrefNames(refs, run);
+    const exact = (entry: XrefEntry) => ({ ...entry, address: requireAddress(entry.addr), addr: undefined });
+    return { ...rest, to: to.map(exact), from: from.map(exact) };
+  };
+
+  // the project's bytes without opening it.
+  const currentBytes = async (id: string) => {
+    const ctx = await requireContext(id);
+    if (live && engine.currentContextId === id && ctx.currentRevisionId === live.head) return { ctx, original: live.original, image: live.image };
+    const artifact = await store.getArtifact(ctx.artifactHash);
+    if (!artifact) throw new ToolError('damaged-project', 'The original file of this project is missing.');
+    const head = await store.getHead(ctx);
+    return { ctx, original: artifact.data, image: head ? (await readWorking(head, artifact.data)).image : artifact.data };
+  };
+  const hashOf = (artifactHash: string, original: FileBytes, image: FileBytes) =>
+    imageHash(artifactHash, packImage(artifactHash, original, image), image);
+
+  // what an exported file says about the open project.
+  const projectFacts = async ({ id, name, artifactHash, target, achievedDepth = 0 }: StoredContext) => {
+    const { original, image, head } = live!;
+    const { version } = engine.profile();
+    const project = exportedProject(run, { name, size: image.size, hash: await hashOf(artifactHash, original, image), original: artifactHash, target, revision: head,
+      dirty: false, depth: achievedDepth, settings: readSettings(run, engine.settingScope), engine: { version, build: engine.runtimeKey } });
+    const revision = (await store.listRevisions(id)).find(row => row.id === head);
+    return { ...project, savedBy: revision?.identity?.runtimeKey };
+  };
+
+  const replacing = 'Replacing a file needs ' + wording.right('write') + '.';
+  // writes the files of an export into the folder of its path.
+  const writeExport = async (outPath: string, found: Record<string, Uint8Array>) => {
+    const contents = Object.fromEntries(Object.entries(found).map(([name, data]) => [path.join(path.dirname(outPath), name), data]));
+    await files.save(contents, rights.write);
+    return Object.keys(contents);
+  };
+
+  const workspaceOf = (id: string) => store.readExtras(id, live!.original);
+
+  // the baseline of a comparison, as it is in the library.
+  const savedSide = async (id: string, wanted?: string) => {
+    const { name, ending, artifactHash, target, loadBase, currentRevisionId } = await requireContext(id);
+    const revision = wanted ?? currentRevisionId;
+    const artifact = await store.getArtifact(artifactHash);
+    if (!artifact) throw new ToolError('not-found', 'Missing baseline artifact.');
+    const other = revision ? await store.getRevision(id, revision) : null;
+    if (revision && !other) throw new ToolError('not-found', 'Missing baseline revision.');
+    const { image: data } = other ? await readWorking(other, artifact.data) : { image: artifact.data };
+    return { data, rzdb: other?.rzdb ?? null, ending, target, loadBase, savedBy: other?.meta.identity?.runtimeKey,
+      facts: { name, hash: await hashOf(artifactHash, artifact.data, data), original: artifactHash, revision, depth: other?.meta.achievedDepth ?? 0 } };
+  };
+
+  const compareWith = async ({ savedBy, ...saved }: Awaited<ReturnType<typeof savedSide>>, current: StoredContext, signal: AbortSignal) => {
+    const analysis = captureAnalysis(run, current.target);
+    const before = await readSaved({ ...saved, current: analysis }, signal);
+    if (!before.analysis || !before.functions || !before.project) throw new ToolError('unavailable', 'The baseline analysis was unavailable.');
+    const found = compareAnalysis(before.analysis, analysis);
+    const report = finishComparison(found, before.functions, captureFunctions(run, unreadCode(found.rows).current));
+    const head = (await store.listRevisions(current.id)).find(row => row.id === live!.head);
+    const warnings = comparisonWarnings(report, { depth: saved.facts.depth, savedBy }, { depth: current.achievedDepth ?? 0, savedBy: head?.identity?.runtimeKey });
+    return { report, summary: comparisonSummary(report), warnings, baseline: { ...before.project, savedBy } };
+  };
+
+  const formatOf = (file: string) => {
+    const format = path.extname(file).slice(1).toLowerCase();
+    if (!(format in exportFormats)) throw new ToolError('invalid-path', 'Choose a path that ends in .' + Object.keys(exportFormats).join(', .') + '.');
+    return format as ExportFormat;
+  };
+
+  tool(
+    'runtime_info',
+    {
+      description: 'Runtime build, available session API and local tool permissions. Opens no project. '
+        + 'diagnostics adds versions, limits and the last failures for a problem report, without names, paths or addresses.',
+      inputSchema: { diagnostics: z.boolean().optional() },
+    },
+    async ({ diagnostics }) => jsonResult({
+      ...engine.profile(),
+      permissions: { editAnnotations: rights.write, rawCommands: rights.raw, files: files.folders },
+      transport,
+      cancellation: stop ? 'within-commands' : 'between-stages',
+      diagnostics: diagnostics ? {
+        server: version, ...platform.about,
+        limits: { projectBytes: projectLimit, replyBytes: replyLimit, reportBytes: engine.reportLimit,
+          autosaves: store.autosaves, budget: store.budget },
+        projects: (await store.list()).contexts.length, failures,
+      } : undefined,
+    })
+  );
+
+  tool(
+    'runtime_inventory',
+    {
+      description: (platform.inventory ? '' : 'Unavailable. Set RZWEB_INVENTORY. ')
+        + 'Search the native verification report configured by the server owner. Opens no project.',
+      inputSchema: {
+        query: z.string().max(200).optional(), status: z.enum(dispositions).optional(),
+        family: z.string().max(100).optional(), offset: z.number().int().nonnegative().optional(),
+        limit: z.number().int().min(1).max(100).optional(), include_checks: z.boolean().optional(),
+      },
+    },
+    async ({ query, status, family, offset, limit, include_checks }) => {
+      const { inventory } = engine.profile(true);
+      if (!inventory) return errorResult('unavailable', 'Set RZWEB_INVENTORY to a matching native comparison report.');
+      const matches = filterInventory(inventory, query, status, family);
+      const page = paginate(matches, offset, limit ?? 25);
+      return jsonResult({
+        build: inventory.build, ...page,
+        items: page.items.map(([id, { checks, ...item }]) => ({
+          id, ...item, checkCount: checks?.length ?? 0, checks: include_checks ? checks : undefined,
+        })),
+      });
+    },
+  );
+
+  tool(
+    'list_formats',
+    {
+      description: 'What can be opened: file formats, containers whose files list_members shows, and processors for files without a header. '
+        + 'filter keeps the rows that hold each of its words.',
+      inputSchema: { filter: z.string().max(200).optional() },
+    },
+    async ({ filter }) => {
+      const found = findFormats(filter);
+      return jsonResult({
+        file_formats: found.fileFormats.map(([id, name]) => ({ id, name })),
+        containers: found.containers.map(([id, name, endings]) => ({ id, name, endings })),
+        processors: found.processors.map(([arch, name, bits]) => ({ arch, name, bits })),
+      });
+    },
+  );
+
+  tool(
+    'context_list',
+    {
+      description: 'Stored projects, pinned ones first. The query matches names, tags and file hashes.',
+      inputSchema: {
+        query: z.string().max(512).optional(), archived: z.boolean().optional(),
+        offset: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(250).optional(),
+      },
+    },
+    async ({ query = '', archived = false, offset, limit }) => {
+      const { contexts, unreadable } = await store.list();
+      const text = query.trim().toLowerCase();
+      const found = contexts.filter(ctx => Boolean(ctx.archived) === archived &&
+        [ctx.name, ctx.artifactHash, ...ctx.tags ?? []].some(value => value.toLowerCase().includes(text)));
+      found.sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
+      const listed = found.map(({ notes: _notes, ...ctx }) => brief(ctx));
+      return jsonResult({ ...paginate(listed, offset, limit ?? 50), unreadable: unreadable.length ? unreadable : undefined });
+    }
+  );
+
+  tool(
+    'context_update',
+    {
+      description: 'Rename a project, set its notes or tags, pin it to the top of the list or archive it. '
+        + 'The notes are one free text about the whole project. context_get returns them, and a new text replaces them.',
+      needs: 'write',
+      inputSchema: {
+        context_id: z.string(), name: z.string().max(255).optional(), notes: z.string().max(notesLimit).optional(), tags: z.array(z.string().max(64)).max(32).optional(),
+        pinned: z.boolean().optional(), archived: z.boolean().optional(),
+      },
+    },
+    async ({ context_id, ...change }) => {
+      const name = change.name === undefined ? undefined : cleanName(change.name);
+      if (name === '') return errorResult('invalid-name', 'A project needs a name.');
+      const tags = change.tags && [...new Set(change.tags.map(tag => tag.trim()).filter(Boolean))];
+      const patch = Object.fromEntries(Object.entries({ ...change, name, tags }).filter(([, value]) => value !== undefined));
+      return jsonResult(brief(await store.update(context_id, patch)));
+    }
+  );
+
+  tool(
+    'context_delete',
+    {
+      changes: 'replaces',
+      description: 'Permanently delete a project with its history. Repeat its name to confirm. The original file goes when no other project uses it.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), name: z.string() },
+    },
+    exclusive(async ({ context_id, name }) => {
+      const ctx = await requireContext(context_id);
+      if (ctx.name !== name) return errorResult('name-mismatch', 'Nothing was deleted. The name of this project is ' + JSON.stringify(ctx.name) + '.');
+      if (ctx.job === 'analyzing') return errorResult('busy', 'Nothing was deleted. This project is being analyzed.');
+      if (engine.currentContextId === context_id) engine.close();
+      await store.delete(context_id);
+      return jsonResult({ deleted: context_id });
+    })
+  );
+
+  tool(
+    'storage_report',
+    { description: 'Bytes used by original files and saved revisions, in total and per project, largest first.' },
+    async () => jsonResult(await store.usage()),
+  );
+
+  tool(
+    'context_get',
+    {
+      description: 'Get one context by id with its saved revisions. change says what a revision edited. log keeps a line for every edit, '
+        + 'also when its revision was removed, 50 at a time and the newest first.',
+      inputSchema: { context_id: z.string(), log_offset: z.number().int().nonnegative().optional() },
+    },
+    async ({ context_id, log_offset }) => {
+      const ctx = await requireContext(context_id);
+      const revisions = (await store.listRevisions(context_id)).map(brief);
+      return jsonResult({ ...brief(ctx), revisions, log: paginate((await store.getLog(context_id)).reverse(), log_offset, 50) });
+    }
+  );
+
+  const summary = ({ id, name, target, loadBase, achievedDepth, updatedAt }: StoredContext) => (
+    { context_id: id, name, target, loadBase, achievedDepth, updatedAt });
+
+  // containers are read here, and not by the engine.
+  const drive = (extra: Extra): Drive => async (work, message) => {
+    let told = Date.now();
+    for (let step = work.next(), count = 0; ; step = work.next()) {
+      if (step.done) return step.value;
+      if (++count % 64 || Date.now() - told < 500) continue;
+      if (unwanted(extra)) throw new ToolError('cancelled', 'Stopped.');
+      told = Date.now();
+      await report(extra, count, 0, message);
+    }
+  };
+  const growth = (name: string, size: number, packed: number) => new ToolError('too-large',
+    `${name} grows from ${(packed / 2 ** 20).toFixed(1)} MiB to ${Math.round(size / 2 ** 20)} MiB or more when it is unpacked. Repeat the call with allow_growth to open it all the same.`);
+  const step = z.union([z.string().min(1).max(4096), z.number().int().nonnegative()]);
+  const memberPath = z.union([step, z.array(step).max(8)]);
+  const stepsOf = (member: z.output<typeof memberPath>) => Array.isArray(member) ? member : [member];
+  const listMembers = async (archive: Archive, extra: Extra, { filter = '', programs_only = false, offset = 0, limit = 50 }) => {
+    // what a file is shows in its first bytes. in a large archive this goes on with the next call.
+    const until = Date.now() + 15_000;
+    await drive(extra)((function* () {
+      for (const _ of archive.identify()) {
+        yield;
+        if (Date.now() > until) return;
+      }
+    })(), 'Looking at the files');
+    const { total, items, ...page } = paginate(archive.find({ filter, programs: programs_only }), offset, limit);
+    return {
+      container: archive.format.name, inside: archive.trail.length ? archive.trail : undefined, total, items: items.map(index => memberRow(archive.row(index))), ...page,
+      notes: [...archive.notes, ...(archive.identified ? [] : ['Not every file was looked at yet, so programs can be missing at the front. Repeat the call to go on.'])],
+    };
+  };
+  tool(
+    'list_members',
+    {
+      description: 'List the files inside an archive, package, disc or firmware image, programs first. Any other file is searched for programs and archives inside it. Nothing is unpacked to the disk. '
+        + 'member enters a file that is a container itself: its name or index, or a list of them for several levels. '
+        + 'Open one of them with context_create and the same path and member.',
+      inputSchema: {
+        path: z.string(), member: memberPath.optional(), filter: z.string().max(200).optional(), programs_only: z.boolean().optional(),
+        offset: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(500).optional(),
+      },
+    },
+    exclusive(async ({ path: chosen, member = [], ...options }, extra) => {
+      const archive = (await members.open(await files.open(chosen), stepsOf(member), drive(extra), true))!;
+      if (archive.format === inside && !archive.members.length) return errorResult('unsupported', 'No files were found inside this one. context_create opens it as it is.');
+      return jsonResult(await listMembers(archive, extra, options));
+    }),
+  );
+
+  tool(
+    'propose_targets',
+    {
+      description: 'For a file without a header, which Rizin opened as raw bytes: up to three proposals for its processor, bits, byte order, base and entry, the best first, each with its reasons. '
+        + 'Nothing is changed. context_create with the same path and one of them as target opens the file that way.',
+      inputSchema: { context_id: z.string() },
+    },
+    exclusive(async ({ context_id }, extra) => {
+      await ensureLive(context_id);
+      const { original } = live!;
+      // the project keeps its processor. the next call opens it again.
+      live = null;
+      await openImage({ id: crypto.randomUUID(), artifactHash: '' }, FileBytes.of(new Uint8Array(1)));
+      try {
+        const proposals = await drive(extra)(proposeTargets(original, run), 'Trying the processors');
+        const look = lookAt(original);
+        return jsonResult(proposals.length ? { proposals } : {
+          proposals, note: lookText(look) + (look.kind ? ' Such a file is not tried.' : ' No processor that Rizin knows reads it like a program.'),
+        });
+      } finally {
+        engine.close();
+      }
+    }),
+  );
+
+  tool(
+    'context_create',
+    {
+      changes: 'adds',
+      description: 'Create a context from ' + wording.source + '. A container, such as an archive, a package or a universal binary, answers with its members first. '
+        + 'Repeat the call with the index or the name of one, or with a list of them for files in files. An empty list opens the container itself. '
+        + 'existing lists saved projects of the same file. detected tells what Rizin makes of the file: '
+        + 'its format, processor, base, entries, maps and the resources that exist for it. With a target or load_base, opened_as tells the same for the chosen way. '
+        + 'target_from takes the target of a saved project, such as the one of an earlier build.',
+      inputSchema: {
+        path: z.string(), name: z.string().trim().min(1).max(255).optional(),
+        analysis_depth: z.number().int().min(1).max(3).optional(),
+        member: memberPath.optional(), allow_growth: z.boolean().optional(), load_base: hexAddress.optional(),
+        target: rawTarget.optional(), target_from: z.string().optional(),
+      },
+    },
+    exclusive(async ({ path: chosen, name, analysis_depth, target: given, target_from, member, allow_growth, load_base }, extra) => {
+      if (given && target_from !== undefined) return errorResult('invalid-argument', 'Give either target or target_from.');
+      const wanted = target_from === undefined ? given : (await requireContext(target_from)).target;
+      if (target_from !== undefined && !wanted) return errorResult('invalid-argument', 'This project was not opened with a target.');
+      const file = await files.open(chosen);
+      let from: ImportPart = { offset: 0, size: file.size };
+      let title = file.name;
+      let ending = endingOf(title);
+      let behind: string | undefined;
+      let place: Placement | undefined;
+      // it has a header of its own.
+      let program = false;
+      let origin: ProjectOrigin | undefined;
+      const steps = member === undefined ? undefined : stepsOf(member);
+      // an empty list and a raw target stand for the file as it is, but not for a packed one or text that writes down bytes.
+      const passed = (format?: Format) => !wanted || !!format && (format.text || isPacker(format));
+      if (steps?.length || !steps && passed(await members.format(file))) {
+        let archive = await members.open(file, steps?.slice(0, -1) ?? [], drive(extra), !!steps).catch(error => {
+          if (steps?.length || codeOf(error) !== 'open-failed') throw error;
+          throw new ToolError('open-failed', error.message + ' An empty list as member opens the file as it is.');
+        });
+        let index: number | undefined;
+        if (archive && steps?.length) {
+          index = archive.resolve(steps[steps.length - 1]);
+        } else if (archive?.behind) {
+          behind = `${archive.format.name} data follows this file. list_members shows what is in it.`;
+        } else if (archive?.wraps) index = 0;
+        else if (archive?.members.length && !wanted) {
+          const { container, inside, items, ...list } = await listMembers(archive, extra, { limit: 200 });
+          return jsonResult({ container, inside, members: items, ...list });
+        }
+        if (archive && index !== undefined) {
+          const chosen = archive.row(index).name;
+          const inner = await drive(extra)(archive.standing(index), 'Unpacking the file');
+          if (inner.archive !== archive && passed(containers.find(({ id }) => id === archive!.row(index!).kind?.container))) ({ archive, index } = inner);
+          const { name } = archive.row(index);
+          ending = endingOf(name);
+          const content = archive.content(index);
+          const { size, packed = from.size } = content;
+          const known = size ?? 0;
+          if (grows(known, packed) && !allow_growth) throw growth(name, known, packed);
+          from = {
+            size,
+            *unpack() {
+              let done = 0;
+              for (const chunk of content.unpack()) {
+                done += chunk.length;
+                if (grows(done, packed) && !allow_growth) throw growth(name, done, packed);
+                yield chunk;
+              }
+            },
+          };
+          await drive(extra)(archive.look(index), 'Looking at the file');
+          program = !!archive.row(index).kind?.program;
+          place = archive.placement(index);
+          // libraries and universal files keep the record that they always had.
+          if (['ar', 'macho'].includes(archive.format.id) && !archive.trail.length) {
+            title += ' · ' + name.replace(/[\\/]/g, '_').slice(0, 180);
+            origin = { kind: 'member', name: file.name };
+          } else {
+            if (steps) title += ' · ' + chosen.replace(/^.*\//, '');
+            origin = { kind: 'member', name: file.name, hash: await members.hash(file, () => unwanted(extra)), path: originPath([...archive.trail, name]) };
+          }
+        }
+      }
+      if (from.size !== undefined) checkFileSize(from.size);
+      // what the container says about a file counts when nothing else was chosen.
+      const { arch, bits, bigEndian = false, cpu } = place ?? {};
+      const said = !program && arch && bits ? { arch, bits, bigEndian, cpu } : undefined;
+      const target = wanted ? placedTarget(wanted, place) : said && placedTarget(said, place);
+      if (place?.text && !target) {
+        return errorResult('invalid-argument', 'The file names its addresses, but no processor. Repeat the call with a target of arch, bits and bigEndian.',
+          { base: place.base, regions: place.regions?.length ?? 1, entry: place.entry });
+      }
+      const loadBase = load_base && address64(hex(load_base))!;
+      if (target && loadBase) return errorResult('invalid-base', 'A raw target has its own base.');
+      return store.importFile(file.place, from, reading(extra, from.size ?? 0), async (data, hash) => {
+        const opened = { id: crypto.randomUUID(), ending, target, loadBase, artifactHash: hash };
+        type Facts = TargetFacts | { error: string };
+        const describe = async (as: Opened): Promise<Facts> => {
+          await openImage(as, data);
+          try {
+            return readFacts(run, engine.commandCatalog(), data, as.target);
+          } catch (error) {
+            // the file is open all the same.
+            if (error instanceof OutputTooLarge) return { error: error.message };
+            throw error;
+          }
+        };
+        live = null;
+        let facts: { detected: Facts; opened_as?: Facts };
+        try {
+          // a file that rizin cannot load by itself can still be mapped.
+          facts = target || loadBase ? {
+            detected: await describe({ id: opened.id, ending, artifactHash: hash }).catch(error => ({ error: String(error) })),
+            opened_as: await describe(opened),
+          } : { detected: await describe(opened) };
+        } catch (error) {
+          engine.close();
+          return failedStep('open-failed', '', error);
+        }
+        const existing = (await store.list()).contexts.filter(ctx => ctx.artifactHash === hash).map(summary);
+        try {
+          await store.createContext({
+            id: opened.id, name: name ?? title, ending, data, analysisDepth: analysis_depth, target, loadBase: engine.loadBase, origin,
+            extras: place?.text && encodeExtras({ text: place.text }, data),
+          });
+        } catch (error) {
+          engine.close();
+          throw error;
+        }
+        live = { head: null, original: data, image: data, history: new EditHistory() };
+        const unknown = !target && 'look' in facts.detected && facts.detected.look
+          ? 'Rizin does not recognize this file and opened it as raw bytes at 0. propose_targets looks for its processor and its base, list_members for files inside it.' : undefined;
+        return jsonResult({ context_id: opened.id, job: 'idle', existing, ...facts, suggested_target: target || !place ? undefined : place, behind, unknown });
+      });
+    })
+  );
+
+  // the file is the changed one, or a large one as it was opened.
+  const addProject = async (bundle: ProjectBundle, file: FileBytes, from: string, artifactHash?: string) => {
+    const { name, rzdb, metadata } = bundle;
+    const { original = file, image = file, edits, notes, log, attached = [], ...workspace } = await decodeExtras(bundle, file);
+    const { target, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey } = metadata ?? {};
+    const history = new EditHistory();
+    history.restore(edits, image);
+    const opened = { id: crypto.randomUUID(), ending: endingOf(name), target, artifactHash: artifactHash ?? await store.hashBytes(original.whole()) };
+    live = null;
+    await openImage(opened, image, rzdb, original, attached);
+    const names = new Map(engine.record.files.map(({ sha256, path }) => [sha256, path]));
+    const imported = await store.createContext({
+      attached: attached.map(({ hash, data }) => ({ name: names.get(hash)!, data })),
+      id: opened.id, name, ending: opened.ending, data: original, rzdb, target, analysisKey, achievedDepth, analysisDepth, runtimeKey, loadBase: engine.loadBase,
+      notes, extras: encodeExtras(workspace, original), log, working: original !== image || edits ? { image, edits } : undefined,
+      origin: metadata?.origin ?? { kind: 'import', name: from },
+      editedFrom: editedFrom ?? (original === image && originalHash !== workingHash ? originalHash : undefined),
+    });
+    live = { head: imported.currentRevisionId, original, image, history };
+    return imported.id;
+  };
+
+  // the original of a large project is copied out of the project file, if the library does not have it.
+  const importBundle = async (bundle: ProjectBundle, { name, place, size }: ClientFile, extra: Extra) => {
+    if (bundle.binary) return addProject(bundle, FileBytes.of(bundle.binary), name);
+    const { originalHash: hash, fileSize = 0 } = bundle.metadata!;
+    const known = await store.getArtifact(hash!);
+    if (known) return addProject(bundle, known.data, name, hash);
+    // the project file ends with it.
+    return store.importFile(place, { offset: size - fileSize, size: fileSize }, reading(extra, fileSize), async (data, found) => {
+      if (found !== hash) throw new Error('The original file in the project does not match its hash.');
+      return addProject(bundle, data, name, hash);
+    });
+  };
+
+  // a project file of rizin names no file, so it can only go into the project of its own one.
+  const importDatabase = async (ctx: StoredContext, rzdb: Uint8Array) => {
+    const run = (command: string) => engine.cmd(command);
+    const own = savedHere(rzdb, ctx.artifactHash);
+    const record = takeRecord(rzdb, engine.record);
+    await openImage({ ...ctx, files: record.files, loadBase: ctx.target ? undefined : projectBase(rzdb) }, live!.image);
+    const layout = own ? null : fileLayout(run);
+    engine.applyProject(rzdb);
+    engine.record = record;
+    if (layout) checkProjectFile(run, layout);
+    return (await commit(ctx.id, engine.saveRzdb(), 'restore', { depth: 0, changes: ['Rizin project loaded from a file'] })).id;
+  };
+
+  tool(
+    'context_import',
+    {
+      changes: 'adds',
+      description: 'Import a .rzwebprj file as a new project, or load a .rzdb saved by Rizin into the project named by context_id.',
+      inputSchema: { path: z.string(), context_id: z.string().optional() },
+    },
+    exclusive(async ({ path: chosen, context_id }, extra) => {
+      const file = await files.open(chosen);
+      const data = new FileBytes(file.source());
+      const isBundle = isProjectBundle(data.slice(0, 8));
+      if (isBundle && context_id !== undefined) {
+        return errorResult('invalid-project', 'This file holds a complete project. Leave out context_id to import it as a new one.');
+      }
+      if (!isBundle && context_id === undefined) {
+        return errorResult('invalid-bundle', 'Not a .rzwebprj file. To load a .rzdb, pass the context_id of the project that has its file.');
+      }
+      if (!isBundle && file.size > projectLimit) return errorResult('too-large', `A Rizin project can have up to ${projectLimit / 2 ** 20} MiB.`);
+      const ctx = context_id === undefined ? undefined : await ensureLive(context_id);
+      try {
+        if (ctx) return jsonResult({ context_id, revision_id: await importDatabase(ctx, data.whole()) });
+        const bundle = await readProject(data, async hash => {
+          const known = (await store.getArtifact(hash))?.data;
+          return known?.source.data ?? known;
+        });
+        return jsonResult({ context_id: await importBundle(bundle!, file, extra) });
+      } catch (error) {
+        // the next call opens the saved head again.
+        engine.close();
+        return failedStep('import-failed', 'No project was imported.', error);
+      }
+    })
+  );
+
+  tool(
+    'context_checkpoint',
+    { changes: 'adds', description: 'Write a manual revision from the live core', inputSchema: { context_id: z.string() } },
+    exclusive(async ({ context_id }) => {
+      await ensureLive(context_id);
+      try {
+        return jsonResult(brief(await commit(context_id, engine.saveRzdb(), 'manual')));
+      } catch (error) {
+        return failedStep('checkpoint-failed', 'Could not save the revision.', error);
+      }
+    })
+  );
+
+  tool(
+    'context_restore_revision',
+    {
+      changes: 'adds',
+      description: 'Apply a saved revision and make it current only on success',
+      inputSchema: { context_id: z.string(), revision_id: z.string() },
+    },
+    exclusive(async ({ context_id, revision_id }) => {
+      const ctx = await requireContext(context_id);
+      const candidate = await store.getRevision(context_id, revision_id);
+      if (!candidate) return errorResult('not-found', 'Unknown revision');
+      const artifact = await store.getArtifact(ctx.artifactHash);
+      if (!artifact) return errorResult('restore-failed', 'Missing original binary.');
+      if (engine.currentContextId === context_id && !await saveLive(context_id, 'park')) {
+        return errorResult('restore-failed', 'Could not save the current state first.');
+      }
+      const current = await requireContext(context_id);
+      try {
+        await load(current, artifact.data, candidate);
+        const { achievedDepth, analysisKey: key, identity } = candidate.meta;
+        return jsonResult(brief(await commit(context_id, candidate.rzdb, 'restore', {
+          depth: achievedDepth ?? 0, key, runtimeKey: identity?.runtimeKey, changes: [restoreChange(candidate.meta)],
+          derivedFrom: { kind: 'restore', contextId: context_id, revisionId: revision_id },
+        })));
+      } catch (error) {
+        // the next call opens the saved head again.
+        engine.close();
+        return failedStep('restore-failed', 'The saved head is unchanged.', error);
+      }
+    })
+  );
+
+  tool(
+    'context_fork',
+    {
+      changes: 'adds',
+      description: 'Fork the current or a selected revision onto the same original artifact.',
+      inputSchema: { context_id: z.string(), name: z.string().optional(), revision_id: z.string().min(1).optional() },
+    },
+    exclusive(async ({ context_id, name, revision_id }) => {
+      if (name !== undefined && !cleanName(name)) return errorResult('invalid-name', 'A project needs a name.');
+      const fork = await store.fork(context_id, name, revision_id);
+      return fork ? jsonResult(brief(fork)) : errorResult('not-found', 'Missing context or artifact');
+    })
+  );
+
+  const placeOwnWork = async (ctx: Opened) => {
+    const { placed, waiting } = await placeWork(run, projectText(ctx), engine.record.work!, { base: engine.loadBase ?? engine.ownBase, target: ctx.target });
+    engine.record.work = waiting;
+    return placed ? workChange(placed, waiting?.items.length ?? 0) : '';
+  };
+
+  tool(
+    'context_start_again',
+    {
+      changes: 'adds',
+      description: 'Open the original file of a project once more as a new project: at another base with load_base, with another processor or other regions with target, which keeps the addresses when it names no base, '
+        + 'or as before, which lets the analysis use a debug file that was attached later. Attached files, notes and tags come along. '
+        + 'Comments, highlights, and function names and signatures that were set by hand move by their place in the file. waiting is how many of them analysis_start will place. '
+        + 'Byte edits, other changes and the history stay in the old project.',
+      inputSchema: { context_id: z.string(), name: z.string().trim().min(1).max(255).optional(), load_base: hexAddress.optional(), target: rawTarget.optional() },
+    },
+    exclusive(async ({ context_id, name, load_base, target: chosen }) => {
+      const ctx = await ensureLive(context_id);
+      const target = chosen ? placedTarget(chosen, ctx.target) : ctx.target;
+      if (target && load_base) return errorResult('invalid-base', 'A raw target has its own base. Give the target with other regions.');
+      const rzdb = engine.saveRzdb();
+      if (!live || !rzdb?.length) return errorResult('export-failed', 'Could not read the current project.');
+      const { ownBase, record: { files: listed, runs } } = engine;
+      const { original } = live;
+      const { bookmarks, tags, searches, text } = await store.readExtras(ctx.id, original);
+      const loadBase = load_base ? address64(hex(load_base))! : target ? undefined : engine.loadBase;
+      const start = startFrom(listed, takeWork(run, rzdb, { base: engine.loadBase ?? ownBase, target: ctx.target }, bookmarks, engine.record.work), { base: loadBase ?? ownBase, target });
+      const next = { id: crypto.randomUUID(), ending: ctx.ending, target, loadBase, artifactHash: ctx.artifactHash, files: start.files, work: start.work };
+      live = null;
+      try {
+        await openImage(next, original);
+      } catch (error) {
+        return failedStep('open-failed', '', error);
+      }
+      // without an analysis there is nothing to wait for.
+      const line = start.work && !Object.keys(runs).length ? await placeOwnWork(next) : '';
+      const { work } = engine.record;
+      const created = await store.createContext({
+        ...next, work, name: name ?? ctx.name + ' (again)', data: original, loadBase: engine.loadBase,
+        notes: ctx.notes, analysisDepth: ctx.analysisDepth, editedFrom: ctx.editedFrom, origin: { kind: 'fork', name: ctx.name },
+        extras: encodeExtras({ tags, searches, bookmarks: start.bookmarks, text }, original),
+        ...(line && { rzdb: engine.saveRzdb() ?? undefined, log: [{ at: Date.now(), text: line }] }),
+      });
+      live = { head: created.currentRevisionId, original, image: original, history: new EditHistory() };
+      const waiting = work?.items.length ?? 0;
+      return jsonResult({ context_id: created.id, placed: (start.work?.items.length ?? 0) - waiting, waiting });
+    })
+  );
+
+  tool(
+    'context_pin_revision',
+    {
+      description: 'Protect an automatic revision from retention cleanup.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), revision_id: z.string(), pinned: z.boolean() },
+    },
+    exclusive(async ({ context_id, revision_id, pinned }) => {
+      return jsonResult(brief(await store.pinRevision(context_id, revision_id, pinned)));
+    })
+  );
+
+  tool(
+    'context_close',
+    { changes: 'adds', description: 'Park the live core (save rzdb) and drop the WASM session', inputSchema: { context_id: z.string() } },
+    exclusive(async ({ context_id }) => {
+      await requireContext(context_id);
+      if (engine.currentContextId === context_id) {
+        if (!await saveLive(context_id, 'park')) {
+          return errorResult('park-failed', 'Could not save changes. The context is still open.');
+        }
+        engine.close();
+      }
+      return jsonResult({ ok: true });
+    })
+  );
+
+  const formats = {
+    bundle: ['.rzwebprj', /\.rzwebprj$/i], 'without-file': ['.rzwebprj', /\.rzwebprj$/i], legacy: ['.rzwebprj', /\.rzwebprj$/i], raw: ['.rzdb', /\.rzdb$/i],
+    binary: ['.patched or .patched.<extension>', /\.patched(?:\.\w+)?$/i],
+    text: ['.hex, .srec, .s19, .s28, .s37, .mot or .txt', /\.(?:i?hex|srec|s19|s28|s37|mot|txt)$/i],
+  } as const;
+  tool(
+    'context_export_bundle',
+    {
+      changes: rights.write ? 'replaces' : 'adds',
+      description: 'Write the project to ' + wording.target + '. bundle is a .rzwebprj file with the binary. without-file leaves the binary out, so that importing it '
+        + 'needs a context of the same file. legacy is a bundle for older RzWeb releases, without history of byte edits. raw is a .rzdb for Rizin. binary is the file itself with its changed bytes, and text writes them in the form of the Intel hex, S-record or TI-TXT file that they came from. ' + replacing
+        + ' A bundle always lists the attached files. attached puts their bytes in as well, up to 100 MiB, and missing_files names the ones that are not stored here.',
+      inputSchema: {
+        context_id: z.string(), path: z.string(), format: z.enum(['bundle', 'without-file', 'legacy', 'raw', 'binary', 'text']).optional(), attached: z.boolean().optional(),
+      },
+    },
+    exclusive(async ({ context_id, path: outPath, format = 'bundle', attached }) => {
+      if (attached && format !== 'bundle') return errorResult('invalid-argument', 'Only the bundle format holds attached files.');
+      const [ending, pattern] = formats[format];
+      if (!pattern.test(path.basename(outPath))) return errorResult('invalid-path', `The ${format} format needs a path that ends in ${ending}.`);
+      await files.target(outPath);
+      const write = async (data: FileContents) => {
+        await files.save({ [outPath]: data }, rights.write);
+        return jsonResult({ path: outPath, missing_files });
+      };
+      let missing_files: string[] | undefined;
+      if (format === 'binary') return write((await currentBytes(context_id)).image);
+      if (format === 'text') {
+        const { ctx, original, image } = await currentBytes(context_id);
+        const { text: layout } = await decodeExtras({ extras: await store.getExtras(ctx.id) ?? undefined }, original);
+        if (!layout) return errorResult('unsupported', 'This project was not opened from Intel hex, S-records or TI-TXT.');
+        return write(whole(writeText(layout, original, image), 2 ** 30));
+      }
+      const ctx = await ensureLive(context_id);
+      const rzdb = engine.saveRzdb();
+      if (!live || !rzdb?.length) return errorResult('export-failed', 'Could not export the current project.');
+      if (format === 'legacy' && (ctx.target || engine.loadBase)) {
+        return errorResult('unsupported', 'The older format cannot store the address mapping of this project.');
+      }
+      if (format === 'raw') return write(rzdb);
+      const { original, image, history } = live;
+      if (format === 'legacy') {
+        if (isLarge(original, image)) return errorResult('unsupported', 'The older format can hold a file of up to 100 MiB.');
+        return write(encodeProjectBundle(ctx.name, image.whole(), rzdb));
+      }
+      const workspace = await workspaceOf(ctx.id);
+      const listed = engine.record.files;
+      const stored = attached ? await Promise.all([...new Set(listed.map(file => file.sha256))].map(hash => store.getArtifact(hash))) : [];
+      const found = stored.filter(artifact => artifact !== null);
+      const attachedSize = found.reduce((sum, { data }) => sum + data.size, 0);
+      if (attachedSize > wholeFileBytes) throw attachedTooLarge(attachedSize);
+      if (attached) missing_files = listed.filter(file => !found.some(({ meta }) => meta.hash === file.sha256)).map(file => file.path);
+      return write(await packProject({
+        name: ctx.name, rzdb, original, image,
+        metadata: {
+          runtime: 'local-mcp', originalHash: ctx.artifactHash, editedFrom: ctx.editedFrom, origin: ctx.origin,
+          runtimeKey: engine.runtimeKey, analysisKey: ctx.analysisKey, achievedDepth: ctx.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth, target: ctx.target,
+        },
+        extras: {
+          ...workspace, debug: currentRecords(workspace.debug, listed), notes: ctx.notes, log: await store.getLog(ctx.id),
+          edits: history.snapshot(), attached: found.map(({ meta, data }) => ({ hash: meta.hash, data: data.whole() })),
+        },
+      }, format !== 'without-file'));
+    })
+  );
+
+  tool(
+    'analysis_start',
+    {
+      changes: 'adds',
+      description: 'Analyze the code and save the result. depth runs the stages aa, aaa and aaaa up to that number, without the ones that ran already '
+        + 'unless again is set. passes runs single parts of them instead, after the ones they need. range limits aac, aap and aar to a part of the code. '
+        + 'steps tells what each one took and found, missing what the stages after the reached one would add. Functions removed with edit_function_analysis stay away. '
+        + 'Other calls wait until it finishes. When it is cancelled the finished steps stay.',
+      inputSchema: {
+        context_id: z.string(), depth: z.number().int().min(1).max(3).optional(), again: z.boolean().optional(),
+        passes: z.array(z.enum(passIds)).min(1).optional().describe(passIds.map(id => `${id}: ${analysisPasses[id].adds}`).join(' ')),
+        range: z.strictObject({ from: codeAddress, to: codeAddress }).optional().describe('Addresses in executable memory. The end is exclusive.'),
+      },
+    },
+    exclusive(async ({ context_id, depth, again, passes, range }, extra) => {
+      if ((passes || range) && (depth || again)) return errorResult('invalid-argument', 'Use either depth or passes.');
+      const ctx = await ensureLive(context_id);
+      const { loadBase } = engine;
+      const job = { id: context_id, cancelled: false };
+      const jobId = crypto.randomUUID();
+      const requested = depth ?? (ctx.analysisDepth || 2);
+      const key = await analysisKey(engine.runtimeKey, ctx.target, loadBase);
+      let reached = reusableDepth(key, ctx);
+      const steps = planSteps({ depth, again, passes, range }, reached, engine.record.runs, requested);
+      if (range) requireRange(run, range);
+      const cancelled = () => job.cancelled || unwanted(extra);
+      const record = (status: JobStatus, stage?: string) => store.recordAnalysisJob(context_id, jobId, status, requested, stage);
+      engine.record.removed = stillRemoved(run, engine.record.removed);
+      const before = countAnalysis(run);
+      const finished: Step[] = [];
+      let saved: Uint8Array | null = null;
+      let failure: unknown;
+      running = job;
+      try {
+        for (const [progress, id] of steps.entries()) {
+          if (!await record('analyzing', id)) return errorResult('not-found', 'Project no longer exists.');
+          await report(extra, progress, steps.length, 'Running ' + id + '.');
+          await platform.pause();
+          if (cancelled()) break;
+          try {
+            const step = takeStep(run, id, engine.record.removed, range, engine.pdb);
+            if (!range) engine.record.runs[id] = step.result;
+            const rzdb = engine.saveRzdb();
+            if (!rzdb?.length) throw new Error('Rizin could not save the results.');
+            saved = rzdb;
+            finished.push(step);
+          } catch (error) {
+            // the core holds a part of this step. the next call opens the saved head.
+            engine.close();
+            if (!cancelled()) failure = error;
+            break;
+          }
+          reached = Math.max(reached, stages.findIndex(stage => stage === id) + 1);
+        }
+        if (saved) {
+          const changes = [analysisChange(finished, range)];
+          if (!failure && engine.record.work) {
+            const line = await placeOwnWork(ctx);
+            if (line) changes.push(line);
+            saved = engine.saveRzdb() ?? saved;
+          }
+          await commit(context_id, saved, 'analysis', { depth: reached, key, loadBase, analysisJobId: failure ? undefined : jobId, changes });
+        }
+        if (failure) {
+          const reason = failure instanceof Error ? failure.message : String(failure);
+          throw new Error(`${steps[finished.length]} failed: ${reason}.` + (saved ? ` The results of ${finished.at(-1)!.id} were saved.` : ''));
+        }
+        if (!saved && steps.length) await record('idle');
+      } catch (error) {
+        engine.close();
+        await record('failed').catch(() => undefined);
+        throw error;
+      } finally {
+        running = null;
+      }
+      const { functions, references, coverage } = finished.at(-1)?.result ?? before;
+      return jsonResult({
+        context_id, job_id: jobId, status: 'idle', job: 'idle', phases: finished.map(({ id }) => id), depth: reached,
+        functions, references, coverage, before,
+        steps: finished.map(({ id, again, result: { at: _, ...result } }) => ({ id, ...result, removed_again: again.length ? again : undefined })),
+        missing: missingText(reached, requested) || undefined,
+        cancelled: finished.length < steps.length,
+      });
+    })
+  );
+
+  tool(
+    'analysis_status',
+    {
+      description: 'Job state, its stage and the depth reached. Waits while a stage runs. interrupted means that the server running it has ended, '
+        + 'other_server that another one runs it. live tells whether this server has the project open.',
+      inputSchema: { context_id: z.string() },
+    },
+    async ({ context_id }) => {
+      const { job, analysisJobId: job_id, jobStage: stage, achievedDepth: depth = 0, analysisDepth: requested_depth } = await requireContext(context_id);
+      const other_server = job === 'analyzing' && running?.id !== context_id || undefined;
+      return jsonResult({ context_id, job, job_id, stage, depth, requested_depth, other_server, live: engine.currentContextId === context_id });
+    }
+  );
+
+  tool(
+    'analysis_cancel',
+    {
+      changes: 'adds',
+      description: stop ? 'Stop the running analysis of this project. The stage in progress is undone, the finished ones stay.'
+        : 'Stop the running analysis of this project after its current stage.',
+      inputSchema: { context_id: z.string() },
+    },
+    async ({ context_id }) => {
+      const { job } = await requireContext(context_id);
+      if (running?.id !== context_id) {
+        return jsonResult({ context_id, requested: false, other_server: job === 'analyzing' || undefined });
+      }
+      running.cancelled = true;
+      return jsonResult({ context_id, requested: true });
+    }
+  );
+
+  const pageFields = {
+    query: z.string().max(512).optional(), offset: z.number().int().nonnegative().optional(),
+    limit: z.number().int().min(1).max(250).optional(),
+  };
+  const explorerRows = (table: Table, target?: RawTarget, query?: string, order?: RecordSort) =>
+    selectRecords(rowsOf(id => records(id, target), table, live!.image.size, !!target), query, order);
+  const tableId = z.enum(Object.keys(tables) as [Table, ...Table[]]);
+  const recordOrder = z.enum(['native', 'name', 'address', 'physical']).optional();
+  const linkOf = ({ path: library, sha256, projectId }: ProjectFile) => ({ library, sha256, project_id: projectId });
+
+  // the exports of each linked library, once for each content.
+  const knownExports = new Map<string, LibraryExports>();
+  const linkedLibraries = async (signal: AbortSignal) => {
+    const found: LinkedLibrary[] = [];
+    for (const row of records('ilj')) {
+      const file = libraryFile(engine.record.files, String(row));
+      if (!file) continue;
+      let known = knownExports.get(file.sha256);
+      if (!known) {
+        const stored = await store.getArtifact(file.sha256);
+        if (!stored) continue;
+        known = (await readSaved({ data: stored.data, rzdb: null, exports: true }, signal)).exports!;
+        knownExports.set(file.sha256, known);
+      }
+      const project = file.projectId ? await store.get(file.projectId) : undefined;
+      found.push({ file, ...known, loadBase: project?.artifactHash === file.sha256 ? project.loadBase : undefined });
+    }
+    return found;
+  };
+
+  tool(
+    'list_records',
+    {
+      description: 'Read a paged Explorer table in native, name, virtual address or file offset order. source tells where its rows come from. '
+        + 'A class (icj, aclj) lists its bases, tables, methods and fields in members. A library (ilj) that link_library linked has it in linked, '
+        + 'and an import (iij) that a linked library exports has the project and the address there in found_in.',
+      inputSchema: {
+        context_id: z.string(), table: tableId, order: recordOrder, ...pageFields,
+      },
+    },
+    exclusive(async ({ context_id, table, query, order, offset, limit }, { signal }) => {
+      const { target } = await ensureLive(context_id);
+      const linked = table === 'iij' ? await linkedLibraries(signal) : [];
+      const versions = linked.length ? readVersions(run) : new Map<number, string>();
+      const page = paginate(explorerRows(table, target, query, order), offset, limit ?? 50);
+      return jsonResult({ table, title: tables[table], source: tableSources[table], ...page, items: page.items.map(row => {
+        const file = table === 'ilj' ? libraryFile(engine.record.files, String(row.value)) : undefined;
+        const provider = linked.length ? findProvider(row.value as { name: string; libname?: string; ordinal?: number }, linked, versions) : null;
+        return {
+          ...recordRow(row, table), ...(file && { linked: linkOf(file) }),
+          ...(provider && { found_in: { ...linkOf(provider.file), address: provider.address } }),
+        };
+      }) });
+    })
+  );
+
+  tool(
+    'export_table',
+    {
+      changes: rights.write ? 'replaces' : 'adds',
+      description: 'Write the rows of list_records to ' + wording.target + ' that ends in .json, .csv or .md, together with the file, revision, analysis depth, settings and engine '
+        + 'they came from. For a CSV that is a second file, <path>.manifest.json. ' + replacing,
+      inputSchema: { context_id: z.string(), path: z.string(), table: tableId, query: pageFields.query, order: recordOrder },
+    },
+    exclusive(async ({ context_id, path: outPath, table, query, order }) => {
+      const format = formatOf(outPath);
+      const ctx = await ensureLive(context_id);
+      const rows = explorerRows(table, ctx.target, query, order);
+      const found = await exportTable(format, path.basename(outPath), { project: await projectFacts(ctx) },
+        { table: tables[table], command: table, origin: tableSources[table], filter: query?.trim() || undefined, sort: sortedBy(order ?? 'native') }, recordContent(rows));
+      return jsonResult({ rows: rows.length, files: await writeExport(outPath, found) });
+    })
+  );
+
+  tool(
+    'export_report',
+    {
+      changes: rights.write ? 'replaces' : 'adds',
+      description: 'The findings in a project: its notes and the comments, bookmarks and function names that people added, each with the function, section, file offset and '
+        + 'instruction at its address, and the file, revision and engine they belong to. baseline_id adds the differences from that project. '
+        + 'A path that ends in .json, .csv or .md gets the report instead of the reply. ' + replacing,
+      inputSchema: { context_id: z.string(), path: z.string().optional(), baseline_id: z.string().optional(), baseline_revision: z.string().optional() },
+    },
+    exclusive(async ({ context_id, path: outPath, baseline_id, baseline_revision }, { signal }) => {
+      const format = outPath === undefined ? 'json' : formatOf(outPath);
+      if (baseline_revision && !baseline_id) return errorResult('invalid-comparison', 'Name the project of the baseline revision with baseline_id.');
+      const ctx = await ensureLive(context_id);
+      const saved = baseline_id === undefined ? undefined : await savedSide(baseline_id, baseline_revision);
+      const rzdb = engine.saveRzdb() ?? new Uint8Array();
+      const rows = readFindings(run, rzdb, (await workspaceOf(ctx.id)).bookmarks ?? [], Boolean(ctx.target));
+      const project = await projectFacts(ctx);
+      const compared = saved && await compareWith(saved, ctx, signal);
+      const comparison = compared && comparisonPart({ project, baseline: compared.baseline, summary: compared.summary, warnings: compared.warnings }, compared.report.rows);
+      const name = path.basename(outPath ?? 'findings.json');
+      const found = await exportTable(format, name, { project, notes: ctx.notes || undefined, comparison }, findingsTable, tableContent(findingColumns, rows));
+      if (outPath !== undefined) return jsonResult({ rows: rows.length, files: await writeExport(outPath, found) });
+      const text = new TextDecoder().decode(found[name]);
+      if (lineSize(text) > replyLimit) return errorResult('too-large', 'This report is too large for a reply. Give a path to write it to a file.');
+      return { content: [{ type: 'text', text }] };
+    })
+  );
+
+  tool(
+    'list_flags',
+    {
+      description: 'Read flags and alias expressions from one flag space, or all spaces.',
+      inputSchema: { context_id: z.string(), space: z.string().optional(), ...pageFields },
+    },
+    exclusive(async ({ context_id, space, query, offset, limit }) => {
+      await ensureLive(context_id);
+      const result = readFlags(cmd => engine.cmd(cmd), space);
+      const rows = selectRecords(result.flags.map(flag => describe(flag, 'flj')), query);
+      const page = paginate(rows, offset, limit ?? 50);
+      return jsonResult({ space: result.space, spaces: result.spaces, ...page,
+        items: page.items.map(row => ({ ...row.value as object, address: row.exact })) });
+    })
+  );
+
+  tool(
+    'edit_flag',
+    {
+      description: 'Change one flag, alias or flag space and save a verified revision. '
+        + 'The kind change sets the given fields of an existing flag and leaves the others: its address, size, original name, comment or space.',
+      needs: 'write',
+      inputSchema: {
+        context_id: z.string(), space: z.string().optional(),
+        change: z.discriminatedUnion('kind', [
+          z.strictObject({ kind: z.literal('add'), name: z.string(), address: hexAddress, size: z.number().int().positive() }),
+          z.strictObject({ kind: z.literal('alias'), name: z.string(), expression: z.string().max(280) }),
+          z.strictObject({
+            kind: z.literal('change'), name: z.string(), address: hexAddress.optional(), size: z.number().int().positive().optional(),
+            realname: z.string().max(1024).optional(), comment: z.string().optional(), space: z.string().optional(),
+          }),
+          z.strictObject({ kind: z.literal('rename'), name: z.string(), next: z.string() }),
+          z.strictObject({ kind: z.literal('remove'), name: z.string() }),
+          z.strictObject({ kind: z.literal('new-space'), name: z.string() }),
+          z.strictObject({ kind: z.literal('rename-space'), name: z.string() }),
+          z.strictObject({ kind: z.literal('remove-space') }),
+        ]),
+      },
+    },
+    exclusive(async ({ context_id, space, change }) => {
+      const ctx = await ensureLive(context_id);
+      return commitAnnotation(ctx, () => {
+        if ('address' in change && change.address) change.address = hex(change.address);
+        const result = editFlags(cmd => engine.cmd(cmd), space ?? '*', change);
+        return { space: result.space, count: result.flags.length, change };
+      }, () => flagChange(space ?? '*', change));
+    })
+  );
+
+  tool(
+    'list_functions',
+    {
+      description: 'Paginated function list. The query is a part of a name, an address or the start of one, such as 0x4010.',
+      inputSchema: { context_id: z.string(), offset: z.number().optional(), limit: z.number().optional(), query: z.string().optional() },
+    },
+    exclusive(async ({ context_id, offset, limit, query }) => {
+      await ensureLive(context_id);
+      const raw = engine.cmdj('aflj');
+      if (!Array.isArray(raw)) return errorResult('unavailable', 'No function report received.');
+      const mapped = raw.map((fn) => {
+        const at = location(fn.offset);
+        return { ...at, name: fn.name ?? 'fcn.' + at.address.slice(2), size: fn.size ?? 0, nbb: fn.nbbs ?? 0 };
+      });
+      return jsonResult(paginate(selectFunctions(mapped, query), offset, limit));
+    })
+  );
+
+  tool(
+    'list_strings',
+    {
+      description: 'Paginated string list. Rizin lists strings from four characters in the encodings it recognizes, unless min_length or encoding says otherwise for this call.',
+      inputSchema: {
+        context_id: z.string(), offset: z.number().optional(), limit: z.number().optional(), contains: z.string().optional(),
+        min_length: z.number().int().min(1).max(longestMinimum).optional(), encoding: z.enum(stringEncodings).optional(),
+      },
+    },
+    exclusive(async ({ context_id, offset, limit, contains, min_length: minimum, encoding }) => {
+      const { target } = await ensureLive(context_id);
+      const raw = withScan(run, { minimum, encoding }, () => records('izzj', target)) as
+        { vaddr: unknown; paddr?: number; string?: string; length?: number; type?: string; section?: string }[];
+      const mapped = raw.map(({ vaddr, paddr, string = '', length, type, section }) => (
+        { ...(addressValue(vaddr) === null ? { address: null } : location(vaddr)), string, length, encoding: type, section, file_offset: paddr }));
+      const needle = contains?.trim().toLowerCase();
+      const filtered = needle ? mapped.filter((item) => item.string.toLowerCase().includes(needle)) : mapped;
+      return jsonResult(paginate(filtered, offset, limit));
+    })
+  );
+
+  tool(
+    'function_briefing',
+    {
+      description: 'One-call function briefing: variables, xrefs, the strings it refers to, and decompile with engine tag',
+      inputSchema: { context_id: z.string(), address: hexAddress },
+    },
+    exclusive(async ({ context_id, address }) => {
+      const { target } = await ensureLive(context_id);
+      const at = hex(address);
+      const read = (command: string) => engine.cmdj(command);
+      const fn = functionAt(read, at);
+      if (!fn) return errorResult('not-found', 'No function record at ' + at);
+      const start = location(fn.offset);
+      const size = Number(fn.size ?? 0);
+      if (!Number.isSafeInteger(size) || size < 0) throw new Error('Invalid function size');
+      const { to, from } = named(queryXrefs(read, start.address, 'function'));
+      const strings = referencedStrings(run, fn, Boolean(target));
+      const decompile = decompileAt(engine, start.address);
+      return jsonResult({
+        summary: { ...start, name: fn.name ?? `fcn.${start.address.slice(2)}`, size, nbb: fn.nbbs ?? 0 },
+        prototype: signatureOf(run, fn),
+        vars: functionVariables(fn),
+        xrefs: { to, from },
+        strings,
+        decompile,
+      });
+    })
+  );
+
+  tool(
+    'decompile',
+    {
+      description: 'Read a function listing with engine, line addresses and fallback reason.',
+      inputSchema: {
+        context_id: z.string(), address: hexAddress,
+        selected: z.enum(['auto', 'pdg', 'pdd', 'pdc', 'pseudo']).optional(),
+      },
+    },
+    exclusive(async ({ context_id, address, selected }) => {
+      await ensureLive(context_id);
+      const at = /^0x/i.test(address) ? address : `0x${address}`;
+      try {
+        const listing = decompileAt(engine, at, selected);
+        return listing.code ? jsonResult(listing) : errorResult('unavailable', 'No function listing at ' + at);
+      } catch (error) {
+        if (error instanceof OutputTooLarge || error instanceof ToolError) throw error;
+        return errorResult('unavailable', error instanceof Error ? error.message : String(error));
+      }
+    })
+  );
+
+  tool(
+    'disasm',
+    {
+      description: 'Disassemble the function at an address as text. With count, read that many instructions as rows from any mapped address, '
+        + 'analyzed or not. A row with data is a string or marked data, not an instruction. previous and next are the addresses of the pages around them.',
+      inputSchema: { context_id: z.string(), address: hexAddress, count: z.number().int().min(1).max(256).optional() },
+    },
+    exclusive(async ({ context_id, address, count }) => {
+      await ensureLive(context_id);
+      const at = hex(address);
+      if (count === undefined) return jsonResult({ listing: engine.cmd(`pdf @ ${at}`) });
+      const page = instructionPage(at, count, run, savedText);
+      if (!page) return errorResult('not-found', 'No mapping contains ' + at + '.');
+      const { instructions, previous, next } = page;
+      return jsonResult({ rows: instructions.map(instructionRow), previous, next });
+    })
+  );
+
+  tool(
+    'read_bytes',
+    {
+      description: 'Read bytes as hex, by file offset or by mapped address. For a file offset, addresses tells where its first byte is mapped. '
+        + 'For a mapped address, file_offset tells where the file stores it. stored is false for memory that the loader fills and for what a cut file lacks.',
+      inputSchema: {
+        context_id: z.string(), space: z.enum(['file', 'mapped']), address: hexAddress, length: z.number().int().min(1).max(65536),
+      },
+    },
+    exclusive(async ({ context_id, space, address, length }) => {
+      const { target } = await ensureLive(context_id);
+      const at = address64(hex(address))!;
+      if (space === 'file') {
+        const { image } = live!;
+        const offset = Number(at);
+        const { size } = image;
+        if (offset >= size) return errorResult('not-found', `This file has ${size} bytes.`);
+        const bytes = image.slice(offset, offset + length);
+        const end = offset + bytes.length;
+        return jsonResult({
+          address: at, addresses: readFileLinks(run, size, Boolean(target)).addressesOf(offset),
+          length: bytes.length, hex: hexOf(bytes), size, next: end < size ? '0x' + end.toString(16) : null,
+        });
+      }
+      const range = readableMapping(at, run);
+      if (!range) return errorResult('not-found', 'No mapping contains ' + at + '.');
+      const { map, remaining } = range;
+      const inFile = Number(storedEnds(run)(range) - range.at);
+      const size = Math.min(length, inFile > 0 ? inFile : Number(remaining));
+      const bytes = run(`p8 ${size} @ ${at}`).trim();
+      if (bytes.length !== size * 2) throw new Error('Incomplete mapped byte read.');
+      const file_offset = inFile > 0 ? fileOffsetOf(range, Boolean(target)) : null;
+      return jsonResult({
+        address: at, length: size, hex: bytes, permissions: map.perm, map: { name: map.name, from: map.from, to: map.to },
+        file_offset, stored: file_offset !== null, next: nextReadable(range, size),
+      });
+    })
+  );
+
+  tool(
+    'checksum',
+    {
+      description: 'Checksum or entropy of a range, by file offset or by mapped address, as rz-hash computes it for the same bytes. '
+        + 'Without a length it reads to the end of the file or of the mapping. algorithms are names of Rizin such as sha256, md5, crc32 or entropy.',
+      inputSchema: {
+        context_id: z.string(), space: z.enum(['file', 'mapped']), address: hexAddress, length: z.number().int().min(1).optional(),
+        algorithms: z.array(z.string().max(40)).min(1).max(16).default(['sha256']),
+      },
+    },
+    exclusive(async ({ context_id, address, algorithms, ...range }) => {
+      await ensureLive(context_id);
+      return jsonResult(checksums(run, { ...range, address: hex(address) }, algorithms, live!.image.size));
+    })
+  );
+
+  const edgeEnds = ({ nodes, edges }: GraphElements) => {
+    const at = new Map(nodes.map(({ id, offset }) => [id, requireAddress(offset)]));
+    return edges.map(({ source, target, type: kind, label, site }) => (
+      { from: at.get(source), to: at.get(target), kind, label, site: site == null ? undefined : requireAddress(site) }));
+  };
+  const maxNodes = z.number().int().min(1).max(5000).optional();
+
+  tool(
+    'function_graph',
+    {
+      description: 'Basic blocks of a function and the jumps between them. external marks a jump target outside the function. A switch edge lists its cases. '
+        + 'max_nodes keeps the blocks nearest to the address, totals counts the whole graph.',
+      inputSchema: { context_id: z.string(), address: hexAddress, max_nodes: maxNodes },
+    },
+    exclusive(async ({ context_id, address, max_nodes }) => {
+      await ensureLive(context_id);
+      const fn = functionAt(command => engine.cmdj(command), hex(address));
+      if (!fn) return errorResult('not-found', 'No function record at ' + hex(address));
+      const blocks = withSwitchDefaults(run, engine.cmdj('afbj @ ' + requireAddress(fn.offset)) as BasicBlock[]);
+      const graph = buildCfgElements({ nodes: blocks }, max_nodes, blocks, hex(address));
+      return jsonResult({
+        address: requireAddress(fn.offset), name: fn.name, blocks: graph.nodes.map(({ offset, size, external }) => ({ address: requireAddress(offset), size, external })),
+        edges: edgeEnds(graph), truncated: graph.truncated, totals: graph.totals,
+      });
+    })
+  );
+
+  tool(
+    'call_graph',
+    {
+      description: 'Callers and callees of one function, or the calls between all functions. expandable marks functions with more neighbours. '
+        + 'expand adds those of further functions, direction leaves only the callers or the callees.',
+      inputSchema: {
+        context_id: z.string(), address: hexAddress.optional(), direction: z.enum(['callers', 'callees']).optional(),
+        expand: z.array(hexAddress).max(64).optional(), max_nodes: maxNodes,
+      },
+    },
+    exclusive(async ({ context_id, address, direction, expand, max_nodes }) => {
+      await ensureLive(context_id);
+      const functions = engine.cmdj('aflj');
+      if (!Array.isArray(functions)) return errorResult('unavailable', 'No function report received.');
+      const focus = address && functionAt(command => engine.cmdj(command), hex(address))?.offset;
+      if (address && focus == null) return errorResult('not-found', 'No function record at ' + hex(address));
+      const graph = nameCallTargets(buildCallGraphFromFunctions(functions, focus ?? 0, {
+        mode: address ? direction ?? 'neighborhood' : 'global', expanded: expand?.map(hex), nodeCap: max_nodes, edgeCap: max_nodes && max_nodes * 4,
+      }), run);
+      return jsonResult({
+        nodes: graph.nodes.map(({ offset, label, size, expandable }) => (
+          { address: requireAddress(offset), name: label, size, expandable: expandable || undefined })),
+        edges: edgeEnds(graph), truncated: graph.truncated, totals: graph.totals,
+      });
+    })
+  );
+
+  const searchDomains = Object.keys(recordDomains) as [RecordDomain, ...RecordDomain[]];
+  tool(
+    'search_records',
+    {
+      description: 'Search names, exact addresses, strings, comments, references or instructions. Plain text. '
+        + 'Instructions are those of one function with function_address, else of all functions. state tells whether everything was searched: '
+        + 'after a partial answer over all functions, pass its next as continue_from. '
+        + 'In files above 10 MiB only strings in data sections are searched, unless whole_file is set.',
+      inputSchema: {
+        context_id: z.string(), domain: z.enum(searchDomains), query: z.string().min(1).max(4096),
+        case_sensitive: z.boolean().optional(), exact: z.boolean().optional(), reverse: z.boolean().optional(),
+        function_address: hexAddress.optional(), start: hexAddress.optional(), end: hexAddress.optional(), whole_file: z.boolean().optional(),
+        page: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(recordPageSize).optional(),
+        continue_from: z.string().optional(),
+      },
+    },
+    exclusive(async ({ context_id, domain, query, case_sensitive, exact, function_address, start, end, whole_file, page, limit, reverse,
+      continue_from }, extra) => {
+      const { target, achievedDepth } = await ensureLive(context_id);
+      const at = (value?: string) => value && hex(value);
+      return jsonResult(await findRecords(run, { domain, query, caseSensitive: case_sensitive, exact, reverse, whole: whole_file,
+        functionAddress: at(function_address), start: at(start), end: at(end), page, pageSize: limit, continueFrom: continue_from }, {
+        target, analyzed: !!achievedDepth, imageSize: live!.image.size, milliseconds: 20_000, cancelled: () => unwanted(extra),
+        progress: (done, total) => report(extra, done, total, `Searched ${done} of ${total} functions.`),
+      }));
+    }),
+  );
+
+  const place = z.union([z.number().int().nonnegative(), hexAddress]).optional();
+  tool(
+    'search_file',
+    {
+      description: 'Find overlapping byte patterns in the project\'s file, by file offset, or with space mapped in memory as Rizin maps it, by address. '
+        + 'kind regex takes a Perl-compatible expression and needs space mapped. state tells whether the whole range was searched. '
+        + 'After a partial answer the rest starts at next, or ends there in reverse.',
+      inputSchema: {
+        context_id: z.string(), query: z.string().min(1).max(4096), kind: z.enum(['hex', 'string', 'int', 'float', 'regex']),
+        space: z.enum(['file', 'mapped']).optional(),
+        encoding: z.enum(Object.keys(textEncodings) as [TextEncoding, ...TextEncoding[]]).optional(), fold_ascii: z.boolean().optional(),
+        int_width: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8)]).optional(),
+        float_width: z.union([z.literal(32), z.literal(64)]).optional(), big_endian: z.boolean().optional(),
+        start: place, end: place,
+        alignment: z.number().int().positive().optional(), reverse: z.boolean().optional(),
+        page: z.number().int().nonnegative().optional(),
+      },
+    },
+    exclusive(async ({ context_id, query, kind, space, encoding, fold_ascii, int_width, float_width, big_endian,
+      start, end, alignment, reverse, page }, extra) => {
+      const pattern = { text: query, kind, encoding, caseInsensitive: fold_ascii,
+        intWidth: int_width, floatWidth: float_width, bigEndian: big_endian };
+      const at = (value?: string | number) => (typeof value === 'string' ? hex(value) : value);
+      if (space === 'mapped') {
+        const { target } = await ensureLive(context_id);
+        const read = (command: string) => {
+          const result = engine.readReport(command);
+          return { output: requireComplete(result), log: result.log };
+        };
+        const { hits, total, ...found } = await searchMapped(read,
+          { pattern, start: at(start), end: at(end), alignment, reverse, page }, Boolean(target),
+          { cancelled: () => unwanted(extra), progress: engine.reading });
+        return jsonResult({ space, ...found, count: total, matches: hits.map(({ address, offset, label }) => (
+          { address, file_offset: offset, text: kind === 'regex' ? label : undefined })) });
+      }
+      if (kind === 'regex') return errorResult('invalid-argument', 'An expression searches mapped memory. Set space to mapped.');
+      const { ctx, original, image } = await currentBytes(context_id);
+      const bytes = bytePattern(pattern);
+      if (!bytes) return errorResult('invalid-pattern', 'Enter a pattern for the selected encoding or number format.');
+      const offset = (value?: string | number) => (value === undefined ? undefined : Number(at(value)));
+      const result = await scanBytes(image, bytes.needle, bytes.caseInsensitive, {
+        start: offset(start), end: offset(end), alignment, reverse, page, mask: bytes.mask, encoding: bytes.encoding,
+      }, () => unwanted(extra), engine.reading);
+      const hash = await hashOf(ctx.artifactHash, original, image);
+      return jsonResult({ image: hash, source: hash === ctx.artifactHash ? 'original' : 'edited', page: page ?? 0, pageSize: PAGE_HITS,
+        state: 'complete', ...result });
+    }),
+  );
+
+  const readChosen = async (chosen: string, limit = wholeFileBytes) => {
+    const file = await files.open(chosen);
+    if (file.size > limit) {
+      throw new ToolError('too-large', `Choose a file up to ${limit / 2 ** 20} MiB.`
+        + (limit === wholeFileBytes ? ' Open a larger library with context_create and link its project with link_library.' : ''));
+    }
+    return readWhole(file.source());
+  };
+
+  const readCompanion = async (data: Uint8Array, target?: RawTarget) => {
+    if (target) throw new ToolError('unsupported', 'Debug files require a program that was opened with its detected target.');
+    try {
+      const { original } = live!;
+      const match = matchDebugFile(original, data);
+      const { identity } = match;
+      const { debug } = await readSaved({ rzdb: null, debug: identity, ...(pdbPath(identity)
+        ? { data: original, debugFile: debugPlace(original, data, '') } : { data: FileBytes.of(match.data) }) });
+      if (!debug) throw new Error('No debug records were returned.');
+      return { identity, reports: debug };
+    } catch (error) {
+      if (error instanceof ToolError) throw error;
+      throw new ToolError('invalid-debug-file', 'This debug file cannot be used.', String(error));
+    }
+  };
+
+  // the records of the attached debug file. they stay with the project when its bytes do not.
+  const attachedRecords = async (ctx: StoredContext) => {
+    const listed = debugFile(engine.record.files);
+    const saved = currentRecords((await store.readExtras(ctx.id, live!.original)).debug, engine.record.files);
+    if (saved) return saved;
+    if (!listed) throw new ToolError('not-found', 'This project has no debug file. Give the path of one, or attach it with attach_file.', debugNote(live!.original) ?? undefined);
+    const stored = await store.getArtifact(listed.sha256);
+    if (!stored) throw new ToolError('not-found', `The bytes of ${listed.path} are not stored here. Call attach_file with the file that has the SHA-256 ${listed.sha256}.`);
+    const { identity, reports } = await readCompanion(stored.data.whole(), ctx.target);
+    return describeRecords(listed, identity, reports);
+  };
+
+  // the line that the debug information gives for an address. its records stay when the debug file is missing.
+  let lines: { of: string; samples: LineSample[] } | undefined;
+  const sourceOf = async (ctx: StoredContext, address: string) => {
+    if (ctx.target) return null;
+    const { files: listed } = engine.record;
+    // the lines are the same as long as the program, its debug file and its base are.
+    const of = [ctx.id, debugFile(listed)?.sha256, engine.loadBase].join();
+    if (lines?.of !== of) {
+      const rows = records('ixj');
+      const saved = rows.length ? undefined : currentRecords((await store.readExtras(ctx.id, live!.original)).debug, listed);
+      lines = { of, samples: lineSamples(saved ? moveRecords(saved.reports.ixj, engine.ownBase, engine.loadBase) : rows) };
+    }
+    return lineAt(lines.samples, address);
+  };
+
+  const attachedText = async (source: string) => {
+    const file = engine.record.files.find(entry => entry.path === projectPath(source));
+    const stored = file && await store.getArtifact(file.sha256);
+    if (file && !stored) throw new ToolError('not-found', `The bytes of ${file.path} are not stored here. Call attach_file with the file that has the SHA-256 ${file.sha256}.`);
+    return stored ? { path: file!.path, data: stored.data.whole(), nameOnly: false } : null;
+  };
+
+  // looks for the longest end of the path below one folder.
+  const localText = async (root: string, source: string) => {
+    await files.target(root);
+    const parts = projectPath(source).split('/');
+    for (let skipped = 0; skipped < parts.length; skipped++) {
+      const chosen = path.join(root, ...parts.slice(skipped));
+      let data;
+      try {
+        data = await readChosen(chosen, sourceLimit);
+      } catch (error) {
+        if (error instanceof ToolError && error.code === 'too-large') throw error;
+        continue;
+      }
+      return { path: chosen, data, nameOnly: skipped === parts.length - 1 && parts.length > 1 };
+    }
+    return null;
+  };
+
+  tool(
+    'debug_companion_records',
+    {
+      description: 'Read the source files (ixfj), source lines (ixj) or symbols (isj) of the debug file that is attached to the project, '
+        + 'or of the file at path. It must be of this very build: an ELF debug file with the build ID or debug link of the program, '
+        + 'a PDB with its GUID and age, which has symbols only, or the file in Contents/Resources/DWARF of a .dSYM folder with its UUID. The addresses are those of the project.',
+      inputSchema: {
+        context_id: z.string(), path: z.string().optional(), table: z.enum(['ixfj', 'ixj', 'isj']).optional(),
+        offset: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(100).optional(),
+      },
+    },
+    exclusive(async ({ context_id, path: chosen, table = 'ixj', offset, limit }) => {
+      const ctx = await ensureLive(context_id);
+      const { reports, ...about } = chosen === undefined ? await attachedRecords(ctx)
+        : await readCompanion(await readChosen(chosen, companionByteLimit), ctx.target);
+      return jsonResult({ ...about, table, ...paginate(moveRecords(reports[table], engine.ownBase, engine.loadBase), offset, limit ?? 50) });
+    }),
+  );
+
+  tool(
+    'project_files',
+    {
+      description: 'The files that belong to a project beside its program: libraries, its debug file, sources and others. stored tells whether their bytes are here. '
+        + 'A missing one is found again by its SHA-256: call attach_file with that file.',
+      inputSchema: { context_id: z.string(), role: z.enum(fileRoles).optional(), ...pageFields },
+    },
+    exclusive(async ({ context_id, role, query = '', offset, limit }) => {
+      const ctx = await requireContext(context_id);
+      const open = live && engine.currentContextId === context_id && ctx.currentRevisionId === live.head;
+      const rzdb = open ? null : await store.getCurrentRzdb(context_id);
+      const listed = open ? engine.record.files : rzdb ? readRecord(rzdb).files : ctx.files ?? [];
+      const text = query.trim().toLowerCase();
+      const page = paginate(listed.filter(file => (!role || file.role === role) && (file.path.toLowerCase().includes(text) || file.sha256 === text)), offset, limit ?? 50);
+      return jsonResult({ ...page, items: await Promise.all(page.items.map(async file => ({ ...file, stored: await store.hasArtifact(file.sha256) }))) });
+    }),
+  );
+
+  // the content of reference data that a project lists, checked again.
+  const readData = async ({ path: name, sha256 }: ProjectFile) => {
+    const stored = await store.getArtifact(sha256);
+    if (!stored) throw new ToolError('not-found', `The bytes of ${name} are not stored here. Call attach_file with the file that has the SHA-256 ${sha256}.`);
+    return readReferenceData(name, stored.data.whole(), engine.profile().version);
+  };
+
+  // opens the project again with another list of files. rizin takes names and types of a debug file only into a program without any work.
+  const relist = async (ctx: StoredContext, next: ProjectFile[], added: { hash: string; data: Uint8Array }[]) => {
+    const before = engine.record.files;
+    engine.record.files = next;
+    if (debugFile(before)?.sha256 === debugFile(next)?.sha256) return;
+    const project = projectText(ctx).save();
+    const { loadBase, record: { runs, work, maps } } = engine;
+    const opened = { ...ctx, loadBase, files: before, work };
+    const seek = engine.cmd('s');
+    if (!Object.keys(runs).length) await openImage(opened, live!.image);
+    const untouched = !await hasWork(project, engine.saveRzdb());
+    await openImage({ ...opened, files: next }, live!.image, untouched ? null : project, live!.original, added);
+    engine.record.files = untouched ? next : afterWork(next);
+    if (untouched) {
+      engine.showMaps(maps);
+      engine.cmd('s ' + seek);
+    }
+  };
+
+  tool(
+    'attach_file',
+    {
+      description: 'Add the file at path to the files of a project. role says what it is, otherwise its content or a name that the program asks for does. '
+        + 'as is its path in the project, by default its name, and a file with that path is replaced. '
+        + 'A debug file must be of this very build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, '
+        + 'or the file of a .dSYM folder with its UUID. Its source lines are there at once, its names and types after analysis_start. '
+        + 'Reference data is a signature file (.sig, .pat) for apply_signatures, a file with format descriptions for read_format, or a pack with a manifest that holds many of them. '
+        + 'late in the answer means that the project had other work before. Then call context_start_again first and analyze the new project.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), path: z.string(), role: z.enum(fileRoles).optional(), as: z.string().max(1024).optional() },
+    },
+    exclusive(async ({ context_id, path: chosen, role, as }) => {
+      const ctx = await ensureLive(context_id);
+      const data = await readChosen(chosen);
+      const sha256 = await store.hashBytes(data);
+      const missing = engine.record.files.find(file => file.sha256 === sha256);
+      if (missing && !await store.hasArtifact(sha256)) {
+        await store.putArtifact(missing.path, FileBytes.of(data));
+        // the next call opens the project together with it.
+        if (missing.role === 'debug') engine.close();
+        return jsonResult({ file: missing, found_again: true });
+      }
+      const name = projectPath(as ?? path.basename(chosen));
+      if (!name) return errorResult('invalid-path', 'A file needs a name in the project.');
+      const file: ProjectFile = { path: name, role: role ?? roleOf(name, data, live!.original, run, ctx.target), sha256, size: data.length, addedAt: Date.now() };
+      if (file.role === 'data') {
+        const { pack, signatures } = await readReferenceData(name, data, engine.profile().version);
+        if (pack) file.pack = pack;
+        file.signatures = signatures.length;
+      }
+      const records = file.role === 'debug' ? await readCompanion(data, ctx.target) : undefined;
+      return commitAnnotation(ctx, async () => {
+        await relist(ctx, addFiles(engine.record.files, [file]), [{ hash: sha256, data }]);
+        if (records) await store.updateExtras(ctx.id, workspace => ({ ...workspace, debug: describeRecords(file, records.identity, records.reports) }));
+        return { file: engine.record.files.find(entry => entry.path === name)! };
+      }, () => filesChange({ added: [file] }), [{ name, data }]);
+    }),
+  );
+
+  tool(
+    'apply_signatures',
+    {
+      description: 'Name functions by their code, with a signature file or pack that attach_file added. Takes an analyzed project. '
+        + 'Names from you or from symbols stay. The result is one revision, so context_restore_revision takes all of it back. '
+        + 'list_functions with the query flirt. lists every function that was named.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), path: z.string().min(1).max(1024) },
+    },
+    exclusive(async ({ context_id, path: name }) => {
+      const ctx = await ensureLive(context_id);
+      const file = engine.record.files.find(entry => entry.path === name && entry.role === 'data');
+      if (!file) return errorResult('not-found', `This project has no reference data ${name}. Add it with attach_file.`);
+      const data = await readData(file);
+      let receipt!: SignatureReceipt;
+      return commitAnnotation(ctx, () => {
+        receipt = engine.withFiles(data.signatures, folder => applySignatures(run, command => engine.readReport(command).log ?? '', data, folder, Boolean(ctx.target)));
+        const matched = receipt.matches.length;
+        if (matched) {
+          engine.record.files = engine.record.files.map(entry => entry === file ? { ...file, matched: (file.matched ?? 0) + matched } : entry);
+        }
+        return { ...receipt, path: name, matched, matches: receipt.matches.slice(0, 100) };
+      }, () => signaturesChange(name, receipt));
+    }),
+  );
+
+  tool(
+    'link_library',
+    {
+      description: 'Say which saved project holds a library that this program needs, so that list_records can follow imports into it. library is a name of the ilj table. '
+        + 'The link is kept by the SHA-256 of the file in that project, never by its name. detach_file with the library removes it.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), library: z.string().min(1).max(1024), project_id: z.string() },
+    },
+    exclusive(async ({ context_id, library, project_id }) => {
+      const other = await requireContext(project_id);
+      const ctx = await ensureLive(context_id);
+      if (!records('ilj').includes(library)) return errorResult('not-found', `This program does not need a library ${library}. The ilj table of list_records has the names.`);
+      if (other.target) return errorResult('invalid-argument', 'That project maps raw bytes, so its file has no exports.');
+      const file: ProjectFile = { path: projectPath(library), role: 'library', sha256: other.artifactHash, size: other.fileSize, addedAt: Date.now(), projectId: other.id };
+      return commitAnnotation(ctx, () => {
+        engine.record.files = addFiles(engine.record.files, [file]);
+        return { file };
+      }, () => filesChange({ added: [file] }));
+    }),
+  );
+
+  tool(
+    'detach_file',
+    {
+      description: 'Remove a file from the files of a project by its path there. Earlier revisions still list it.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), path: z.string() },
+    },
+    exclusive(async ({ context_id, path: name }) => {
+      const ctx = await ensureLive(context_id);
+      const next = removeFile(engine.record.files, name);
+      const removed = engine.record.files.find(file => file.path === name)!;
+      return commitAnnotation(ctx, async () => {
+        await relist(ctx, next, []);
+        return { removed };
+      }, () => filesChange({ removed }));
+    }),
+  );
+
+  tool(
+    'compare_contexts',
+    {
+      description: 'Compare sections, symbols, functions, variables, references, comments, flags, hints, marks, global variables and types with a saved revision, '
+        + 'or the blocks and instructions of two functions. Moved rows differ only in addresses. The code field tells what differs in a function '
+        + 'whose other fields are equal. shared lists the candidates for a function whose name several have, which the two addresses compare by hand. '
+        + 'Read the warnings first: they name other processors, bases, depths or engine builds and what was not compared. '
+        + 'The reports count the differences of each table, and table picks the rows of one. '
+        + 'With bytes, the ranges of the two files that differ, up to 256 bytes of each and the addresses that show them.',
+      inputSchema: {
+        context_id: z.string(), baseline_id: z.string(), baseline_revision: z.string().optional(),
+        current_address: hexAddress.optional(), baseline_address: hexAddress.optional(),
+        table: z.enum(comparisonTables).optional(), include_unchanged: z.boolean().optional(), bytes: z.boolean().optional(),
+        offset: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(100).optional(),
+      },
+    },
+    exclusive(async ({ context_id, baseline_id, baseline_revision, current_address, baseline_address, table, include_unchanged, bytes, offset, limit }, extra) => {
+      const current = await ensureLive(context_id);
+      if ((current_address == null) !== (baseline_address == null)) {
+        return errorResult('invalid-comparison', 'Provide both function start addresses for an instruction comparison.');
+      }
+      if (bytes && current_address != null) return errorResult('invalid-comparison', 'Compare either the bytes or two functions.');
+      const saved = await savedSide(baseline_id, baseline_revision);
+      const evidence = { baseline_id, baseline_revision: saved.facts.revision, baseline_depth: saved.facts.depth,
+        context_id, revision: live!.head, current_depth: current.achievedDepth ?? 0,
+        baseline_hash: saved.facts.hash, current_hash: await hashOf(current.artifactHash, live!.original, live!.image), runtime: engine.runtimeKey };
+      if (bytes) return jsonResult({ evidence, ...await changedRanges(
+        saved.data, live!.image, Boolean(current.target), run, offset, limit, reading(extra, live!.image.size)) });
+      if (current_address != null && baseline_address != null) {
+        const { functions: [a] = [], target } = await readSaved({ ...saved, address: hex(baseline_address) }, extra.signal);
+        const [b] = captureFunctions(run, [hex(current_address)]);
+        if (!a || 'reason' in a) return errorResult('invalid-comparison', 'The baseline function could not be read.', a?.reason);
+        if ('reason' in b) return errorResult('invalid-comparison', 'The current function could not be read.', b.reason);
+        const here = readTarget(run, current.target);
+        const warnings = targetWarnings(target, here);
+        const otherNames = ({ rows }: ReturnType<typeof compareFunctionEvidence>) => rows.flatMap(({ status, baseline, current }) =>
+          status === 'changed' && baseline?.shape === current?.shape && baseline?.targets.jump?.name.startsWith('function+') === false
+            ? [[baseline.targets.jump.address, current?.targets.jump?.address] as const] : []);
+        let found = compareFunctionEvidence(a, b);
+        // the same place of the same file is the same function, whatever its name is.
+        if (evidence.baseline_hash === evidence.current_hash && JSON.stringify(target) === JSON.stringify(here)) {
+          found = compareFunctionEvidence(a, b, new Map(otherNames(found).flatMap(([from, to]) => from === to ? [[from, from]] : [])));
+        }
+        // in another file only a comparison of everything knows which function a call leads to.
+        if (otherNames(found).length) {
+          try {
+            found = compareFunctionEvidence(a, b, functionPartners((await compareWith(saved, current, extra.signal)).report.rows));
+          } catch (error) {
+            if (extra.signal.aborted) throw error;
+            warnings.push('Calls of functions with other names count as changed, because the functions of both sides could not be paired. ' + (error instanceof Error ? error.message : String(error)));
+          }
+        }
+        const { rows, blocks, ...summary } = found;
+        const side = (row?: typeof a.instructions[number]) => row && {
+          address: row.address, offset: row.offset, opcode: row.opcode, targets: row.targets,
+        };
+        const visible = (include_unchanged ? rows : rows.filter(row => row.status !== 'unchanged'))
+          .map(row => ({ status: row.status, baseline: side(row.baseline), current: side(row.current) }));
+        return jsonResult({ evidence, warnings, ...summary, ...paginate(visible, offset, limit ?? 50),
+          blocks: paginate(include_unchanged ? blocks : blocks.filter(row => row.status !== 'unchanged'), offset, limit ?? 50) });
+      }
+      const { report: { rows, ...report }, summary, warnings } = await compareWith(saved, current, extra.signal);
+      return jsonResult({ evidence, summary, warnings, ...report, ...paginate(
+        rows.filter(row => (!table || row.table === table) && (include_unchanged || row.status !== 'unchanged')), offset, limit ?? 50) });
+    }),
+  );
+
+  tool(
+    'describe_location',
+    {
+      description: 'Read an instruction with its operands and what it does to registers, memory and the stack pointer, or metadata and variables for an analyzed function. source is the line that debug information gives for the address. '
+        + 'place names the section of an address, its function or else the closest flag, and the distance from there.',
+      inputSchema: { context_id: z.string(), address: hexAddress, kind: z.enum(['instruction', 'function', 'place']) },
+    },
+    exclusive(async ({ context_id, address, kind }) => {
+      const ctx = await ensureLive(context_id);
+      const at = hex(address);
+      if (kind === 'place') {
+        const links = readFileLinks(run, live!.image.size, Boolean(ctx.target));
+        const path = locationPath(at, describeAddress(run, at), links).map(part => ({ name: part.name, address: requireAddress(part.address) }));
+        return jsonResult({ address: requireAddress(at), file_offset: address64(links.offsetOf(at)), path });
+      }
+      const info = kind === 'instruction' ? describeInstruction(run, at) : describeFunction(run, at);
+      if (!info) return errorResult('not-found', 'No ' + kind + ' record at ' + at);
+      const source = await sourceOf(ctx, at).catch(error => ({ error: error instanceof Error ? error.message : String(error) }));
+      return jsonResult({ ...info, source: source ?? undefined });
+    }),
+  );
+
+  tool(
+    'source_lines',
+    {
+      description: 'Read the text of the source line of an address and the lines around it. The debug information names the file. Its text comes from the file that is attached to the project '
+        + 'under this path, or with root from the file in this local folder whose path has the longest end in common. name_only means that no folder matched, only the name of the file.',
+      inputSchema: {
+        context_id: z.string(), address: hexAddress, root: z.string().optional(), radius: z.number().int().min(0).max(200).optional(),
+      },
+    },
+    exclusive(async ({ context_id, address, root, radius = 5 }) => {
+      const ctx = await ensureLive(context_id);
+      const at = await sourceOf(ctx, hex(address));
+      if (!at) return errorResult('not-found', 'The debug information has no source line for ' + hex(address) + '.');
+      const found = root === undefined ? await attachedText(at.file) : await localText(root, at.file);
+      if (!found) {
+        return errorResult('not-found', root === undefined ? `The text of ${at.file} is not in the project. Give the folder that holds it as root, or attach it with attach_file and this path as as.`
+          : `Below this folder is no file that ends like ${at.file}.`, `${at.file}:${at.line}`);
+      }
+      const lines = new TextDecoder().decode(found.data).split(/\r?\n/);
+      if (at.line > lines.length) return errorResult('not-found', `This text has ${lines.length} lines, but the debug information names line ${at.line}. It is from another version.`, found.path);
+      const first = Math.max(1, at.line - radius);
+      return jsonResult({ ...at, path: found.path, name_only: found.nameOnly || undefined,
+        lines: lines.slice(first - 1, at.line + radius).map((text, i) => ({ line: first + i, text })) });
+    }),
+  );
+
+  tool(
+    'evaluate_instructions',
+    {
+      description: 'Run the code at an address on the machine that Rizin emulates, for ' + evaluated.join(', ') + '. '
+        + 'Registers and memory start with the values you give, all others with zero. Returns what each step changed, where the run ended and why. '
+        + 'It runs in a copy, so the project stays as it is.',
+      inputSchema: {
+        context_id: z.string(), address: hexAddress,
+        registers: z.array(z.strictObject({ name: z.string(), value: hexAddress })).optional().describe('Hexadecimal values, such as {"name": "rdi", "value": "0x70000"}'),
+        memory: z.array(z.strictObject({ address: hexAddress, bytes: z.string().optional(), size: z.number().int().optional() })).optional()
+          .describe('Blocks with their bytes in hex or a size in bytes, which gives zeros'),
+        steps: z.number().int().min(1).max(mostSteps).optional(),
+      },
+    },
+    exclusive(async ({ context_id, address, registers = [], memory = [], steps }, { signal }) => {
+      const { ending, target } = await ensureLive(context_id);
+      const start = {
+        address: hex(address), registers: registers.map(({ name, value }) => ({ name, value: hex(value) })),
+        memory: memory.map(block => ({ ...block, address: hex(block.address) })), steps,
+      };
+      const copy = { data: live!.image, rzdb: engine.saveRzdb(), ending, target, loadBase: engine.loadBase, start };
+      return jsonResult((await readSaved(copy, signal)).evaluated!);
+    }),
+  );
+
+  tool(
+    'inspect_type',
+    {
+      description: 'Read a C type, prototype or calling convention, optionally with a mapped type preview. The type of a variable, such as struct point *, leads to the type it names.',
+      inputSchema: {
+        context_id: z.string(), name: z.string().max(4096),
+        category: z.enum(['type', 'callable', 'convention']), address: hexAddress.optional(),
+      },
+    },
+    exclusive(async ({ context_id, category, name, address }) => {
+      await ensureLive(context_id);
+      const at = address && (/^0x/i.test(address) ? address : '0x' + address);
+      return jsonResult(inspectType(cmd => engine.cmd(cmd), category, name, at, savedText));
+    }),
+  );
+
+  tool(
+    'read_format',
+    {
+      description: 'Read a header or another record field by field with a format description of Rizin or of the project, such as elf_header of elf64 at the start of an ELF file. '
+        + 'Without a name it lists the sources and their formats. A name that several sources have needs the source. The project stays as it is.',
+      inputSchema: {
+        context_id: z.string(), source: z.string().max(1100).optional(), name: z.string().max(200).optional(), address: hexAddress.optional(),
+      },
+    },
+    exclusive(async ({ context_id, source, name, address }, { signal }) => {
+      const { target, loadBase } = await ensureLive(context_id);
+      const attached = engine.record.files.filter(({ role }) => role === 'data');
+      const own = (await Promise.all(attached.map(async file => attachedFormats(file.path, await readData(file))))).flat();
+      const { format } = await readSaved({
+        data: live!.image, rzdb: null, target, loadBase: engine.loadBase ?? loadBase,
+        format: { own, maps: engine.record.maps, source, name, address: address && hex(address) },
+      }, signal);
+      if (!format) throw new Error('No format was returned.');
+      return jsonResult(Array.isArray(format) ? { sources: format } : format);
+    }),
+  );
+
+  tool(
+    'edit_type',
+    {
+      description: 'Import reviewed C declarations, rename a type, replace its definition or remove it in a saved revision. '
+        + 'A type in use needs confirm: true. The declaration from inspect_type is a start for the source of a replacement. '
+        + 'Give headers that include each other as files. Their #include, include guards and plain #define are applied, other directives are refused.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), change: z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('import'), source: z.string().max(65536).optional(),
+          files: z.array(z.strictObject({ name: z.string().min(1).max(255), text: z.string().max(65536) })).min(1).max(64).optional() }),
+        z.strictObject({ kind: z.literal('rename'), name: z.string().max(4096), next: z.string().max(120), confirm: z.boolean().optional() }),
+        z.strictObject({ kind: z.literal('replace'), name: z.string().max(4096), source: z.string().max(65536), confirm: z.boolean().optional() }),
+        z.strictObject({ kind: z.literal('remove'), name: z.string().max(4096), confirm: z.boolean().optional() }),
+      ]) },
+    },
+    exclusive(async ({ context_id, change }) => {
+      const context = await ensureLive(context_id);
+      let receipt: TypeReceipt | undefined;
+      const result = await commitAnnotation(context, async () =>
+        receipt = await editTypes(run, projectText(context), change, data => engine.importTypes(data)), done => typeChange(change, done));
+      if (receipt?.needsConfirm && change.kind !== 'import') {
+        const { types, callables, functions, globals } = receipt;
+        return errorResult('type-in-use', change.name + ' is used by ' + listNames(receipt) + '. Nothing was changed. ' +
+          'Repeat the call with confirm: true to change them too.', { types, callables, functions, globals });
+      }
+      return result;
+    }),
+  );
+
+  const cName = z.string().max(120);
+  const cType = z.string().max(128);
+  tool(
+    'edit_typed_address',
+    {
+      description: 'Keep a type at an address, so that listings show the values there and list_records lists it under avglj. '
+        + 'set also changes the type or the name of the one that starts there. A place that another type covers is refused.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), address: hexAddress, change: z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('set'), type: z.string().max(512), name: cName.optional() }),
+        z.strictObject({ kind: z.literal('remove') }),
+      ]) },
+    },
+    exclusive(async ({ context_id, address, change }) => {
+      const context = await ensureLive(context_id);
+      return commitAnnotation(context, () => editTypedAddress(run, savedText, hex(address), change), typedAddressChange);
+    }),
+  );
+
+  tool(
+    'edit_mapping',
+    {
+      description: 'Change which bytes of the file lie at an address. add maps a range of the file, also over others, such as one more memory bank. show puts a range on top of the others at its addresses, '
+        + 'and remove takes one away. id is map in the omlj table of list_records. The last row there is on top, and covered tells which rows are hidden. '
+        + 'Functions, comments and names belong to an address, not to the range that is shown there.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), change: z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('add'), offset: z.number().int().nonnegative(), address: hexAddress, size: z.number().int().positive() }),
+        z.strictObject({ kind: z.literal('show'), id: z.number().int() }),
+        z.strictObject({ kind: z.literal('remove'), id: z.number().int() }),
+      ]) },
+    },
+    exclusive(async ({ context_id, change }) => {
+      const context = await ensureLive(context_id);
+      const edit = change.kind === 'add' ? { ...change, address: hex(change.address) } : change;
+      return commitAnnotation(context, () => editMaps(run, edit, live!.image.size), ({ map }) => mapChange(edit, map));
+    }),
+  );
+
+  const shownNumber = z.number().int().min(0).max(7).optional();
+  tool(
+    'decode_overrides',
+    {
+      description: 'Read native decoder hints and the marks covering the supplied address: data (Cd), text (Cs) and records (Cf).',
+      inputSchema: { context_id: z.string(), address: hexAddress },
+    },
+    exclusive(async ({ context_id, address }) => {
+      await ensureLive(context_id);
+      const at = /^0x/i.test(address) ? address : '0x' + address;
+      return jsonResult(describeDecodeOverrides(cmd => engine.cmd(cmd), at));
+    }),
+  );
+
+  tool(
+    'edit_decode_overrides',
+    {
+      description: 'Set or clear a scoped decoder hint, the target of an indirect jump or call, how a number of the instruction is shown, '
+        + 'or a mark for data, items, text or a record, with verified readback. A target builds the functions with this instruction again. '
+        + 'number-base, enum and member replace each other, number counts the numbers of the instruction from 0, '
+        + 'and a structure alone picks its member at the offset. A new mark replaces data marks inside of its range, and one around it ends before it. '
+        + 'The list_records tables ahlj, Cdlj, Cslj and Cflj hold all hints and the marks for data, text and records.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), address: hexAddress, change: z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('size'), bytes: z.number().int().min(1).max(32).nullable() }),
+        z.strictObject({ kind: z.literal('bits'), bits: z.union([z.literal(16), z.literal(32), z.literal(64)]).nullable() }),
+        z.strictObject({ kind: z.literal('target'),
+          target: z.strictObject({ type: z.enum(['jump', 'call']), address: codeAddress }).nullable() }),
+        z.strictObject({ kind: z.literal('number-base'), base: z.enum(numberBases).nullable(), number: shownNumber }),
+        z.strictObject({ kind: z.literal('enum'), name: cType.nullable(), number: shownNumber }),
+        z.strictObject({ kind: z.literal('member'), name: cType.nullable(), number: shownNumber }),
+        z.strictObject({ kind: z.literal('mark-data'), bytes: z.number().int().min(1).max(65536) }),
+        z.strictObject({ kind: z.literal('mark-items'), size: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8)]), count: z.number().int().min(1).max(4096) }),
+        z.strictObject({ kind: z.literal('mark-string'), encoding: z.enum(['utf8', '8bit', 'utf16', 'utf32']).default('utf8'), bytes: z.number().int().min(1).max(65536).optional() }),
+        z.strictObject({ kind: z.literal('mark-format'), format: z.string().min(1).max(512), bytes: z.number().int().min(1).max(65536).optional() }),
+        z.strictObject({ kind: z.literal('clear-data'), bytes: z.number().int().min(1).max(65536).optional() }),
+      ]) },
+    },
+    exclusive(async ({ context_id, address, change }) => {
+      const context = await ensureLive(context_id);
+      const at = /^0x/i.test(address) ? address : '0x' + address;
+      return commitAnnotation(context, () => editInstruction(run, projectText(context), at, change), receipt => instructionChange(at, change, receipt));
+    }),
+  );
+
+  tool(
+    'edit_function_analysis',
+    {
+      description: 'Edit a function, its boundary, blocks, convention, prototype or variables with verified readback. '
+        + 'A prototype without a name keeps the one of the function. reanalyze builds it from the code again and keeps its name, '
+        + 'types and comments. no-return ends its callers at the call. A block without jump and fail follows its last instruction.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), address: hexAddress, change: z.discriminatedUnion('kind', [
+        z.strictObject({ kind: z.literal('rename-variable'), name: cName, next: cName }),
+        z.strictObject({ kind: z.literal('variable-type'), name: cName, type: z.string().max(512) }),
+        z.strictObject({ kind: z.literal('convention'), name: cName }),
+        z.strictObject({ kind: z.literal('create'), name: z.string().max(255) }),
+        z.strictObject({ kind: z.literal('resize'), end: codeAddress }),
+        z.strictObject({ kind: z.literal('reanalyze') }),
+        z.strictObject({ kind: z.literal('add-block'), address: codeAddress, size: z.number().int().min(1).max(65536),
+          jump: codeAddress.optional(), fail: codeAddress.optional() }),
+        z.strictObject({ kind: z.literal('remove-block'), address: codeAddress }),
+        z.strictObject({ kind: z.literal('no-return'), value: z.boolean() }),
+        z.strictObject({ kind: z.literal('recover-variables') }),
+        z.strictObject({ kind: z.literal('remove') }),
+        z.strictObject({ kind: z.literal('prototype'), name: z.string().max(255).optional(), returns: cType,
+          parameters: z.array(z.strictObject({ name: cName, type: z.string().max(512) })).max(16), variadic: z.boolean().optional() }),
+      ]) },
+    },
+    exclusive(async ({ context_id, address, change }) => {
+      const context = await ensureLive(context_id);
+      const at = /^0x/i.test(address) ? address : '0x' + address;
+      return commitAnnotation(context, async () => {
+        const receipt = await editFunction(run, projectText(context), at, change);
+        if (change.kind === 'remove') engine.record.removed = alsoRemoved(engine.record.removed, at);
+        return receipt;
+      }, receipt => functionChange(at, change, receipt));
+    }),
+  );
+
+  tool(
+    'xrefs',
+    {
+      description: 'Cross references at an instruction (default) or throughout its containing function. address and name tell the other end. '
+        + 'opcode is the instruction at from. Beyond 2,000 instructions a row has unread instead.',
+      inputSchema: { context_id: z.string(), address: hexAddress, scope: z.enum(['instruction', 'function', 'auto']).optional() },
+    },
+    exclusive(async ({ context_id, address, scope = 'instruction' }) => {
+      await ensureLive(context_id);
+      const refs = queryXrefs(command => engine.cmdj(command), hex(address), scope);
+      if (refs.error) return errorResult('not-found', refs.error);
+      return jsonResult({ ...named(readXrefSites(refs, run)), ...location(refs.address) });
+    })
+  );
+
+  tool(
+    'binary_info',
+    {
+      description: 'Binary info (ij) with the versions a file needs and defines, and the notes of an ELF file such as its build ID. Rizin works out bin.lang itself.',
+      inputSchema: { context_id: z.string() },
+    },
+    exclusive(async ({ context_id }) => {
+      const { target } = await ensureLive(context_id);
+      const info = engine.cmdj('ij') as object;
+      if (target) return jsonResult(info);
+      const elf = readElfNotes(live!.image);
+      return jsonResult({ ...info, versions: versionSummary(engine.cmdj('iVj')), notes: elf?.notes, notes_problem: elf?.problem });
+    })
+  );
+
+  tool(
+    'rename_function',
+    {
+      description: 'Rename a function (afn).',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), address: hexAddress, name: z.string() },
+    },
+    exclusive(async ({ context_id, address, name }) => {
+      const at = /^0x/i.test(address) ? address : '0x' + address;
+      return saveEdit(context_id, { kind: 'function', address: at, value: name });
+    })
+  );
+
+  tool(
+    'set_comment',
+    {
+      description: 'Set a comment. An empty text removes it.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), address: hexAddress, text: z.string() },
+    },
+    exclusive(async ({ context_id, address, text }) => {
+      const at = /^0x/i.test(address) ? address : '0x' + address;
+      return saveEdit(context_id, { kind: 'comment', address: at, value: text });
+    })
+  );
+
+  tool(
+    'set_highlight',
+    {
+      description: 'Highlight the instruction at an address in a color. null removes the highlight. list_records has all of them under ecHj.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), address: hexAddress, color: z.enum(highlightColors).nullable() },
+    },
+    exclusive(async ({ context_id, address, color }) => saveEdit(context_id, { kind: 'highlight', address: hex(address), value: color ?? '' })),
+  );
+
+  tool(
+    'list_settings',
+    {
+      description: 'Read the settings of Rizin for this context with their type, options and description. '
+        + 'Those that are not as the file was opened come first, with that value as opened.',
+      inputSchema: { context_id: z.string(), changed: z.boolean().optional(), ...pageFields },
+    },
+    exclusive(async ({ context_id, changed, query = '', offset, limit }) => {
+      await ensureLive(context_id);
+      const rows = findSettings(changedFirst(readSettings(run, engine.settingScope)), query)
+        .filter(row => !changed || row.opened !== undefined);
+      return jsonResult(paginate(rows, offset, limit ?? 50));
+    })
+  );
+
+  tool(
+    'edit_setting',
+    {
+      description: 'Change one setting of Rizin and save it with the context. Later calls use it too, and analysis settings count from the next analysis on.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), name: z.string().max(128), value: z.string().max(4096) },
+    },
+    exclusive(async ({ context_id, name, value }) => {
+      const ctx = await ensureLive(context_id);
+      const apply = prepareSetting(run, projectText(ctx), engine.settingScope, name, value);
+      return commitAnnotation(ctx, () => apply(command => {
+        const report = engine.commandResult(command);
+        requireComplete(report);
+        return report.log;
+      }), settingChange);
+    })
+  );
+
+  tool(
+    'command_help',
+    {
+      description: 'Find Rizin commands by name or by what they do, with their arguments, summary and examples. Nothing runs.',
+      inputSchema: { context_id: z.string(), ...pageFields, query: z.string().min(1).max(512) },
+    },
+    exclusive(async ({ context_id, query, offset, limit }) => {
+      await ensureLive(context_id);
+      return jsonResult(paginate(findCommands(readCatalog(engine.commandCatalog()), query), offset, limit ?? 20));
+    })
+  );
+
+  tool(
+    'command',
+    {
+      changes: rights.write ? 'replaces' : 'nothing',
+      description: 'Raw Rizin command. ' + (rights.write ? 'Its changes are saved, changed bytes too.'
+        : 'What it changes is dropped. Keeping changes needs ' + wording.right('write') + '.'),
+      needs: 'raw',
+      inputSchema: { context_id: z.string(), command: z.string() },
+    },
+    exclusive(async ({ context_id, command }) => {
+      const ctx = await ensureLive(context_id);
+      const effect = commandEffect(command);
+      const projectNow = async () => projectKey(engine.saveRzdb() ?? new Uint8Array());
+      const before = rights.write || effect === 'none' ? undefined : await projectNow();
+      const removed = watchRemovals(run, command, engine.record.removed);
+      const { lostMaps } = engine;
+      const { report, image } = effect === 'file' && rights.write ? engine.editFile(command, live!.image)
+        : { report: engine.commandResult(command), image: undefined };
+      if (report.interrupted) throw new Error('Stopped.');
+      engine.record.removed = removed();
+      let revision_id = live!.head;
+      let failed: { code: ErrorCode; message: string } | undefined;
+      if (before && (engine.followBase() || await projectNow() !== before)) {
+        // the next call opens the saved head again.
+        engine.close();
+        failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs ' + wording.right('write') + '.' };
+      } else if (!rights.write && writesBytes(command)) {
+        failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
+      } else if (report.error) failed = { code: 'command-failed', message: report.error };
+      if (rights.write && commandEffect(command, report) !== 'none') {
+        // another call may replace the live core, so save an edit right away.
+        try {
+          revision_id = await saveCommand(ctx, command, report, image);
+        } catch (error) {
+          engine.close();
+          return failedStep('edit-failed', 'The command ran but its changes were not kept.', error);
+        }
+      }
+      const { interrupted: _, error: __, log, ...rest } = fitOutput(report);
+      if (rest.truncated) failed ??= { code: 'too-large', message: 'The output was cut, because it does not fit one reply.' };
+      if (rest.invalidUtf8) failed ??= { code: 'command-failed', message: 'The output is not valid UTF-8.' };
+      const lost = engine.lostMaps.filter(at => !lostMaps.includes(at));
+      // the saved project that opens next has its own.
+      const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
+      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, note: lost.length ? lostText(lost) : undefined, seek, revision_id }), isError: Boolean(failed) };
+    })
+  );
+
+  return table;
+}
+
+function decompileAt(engine: ToolEngine, at: string, selected?: DecompilerChoice) {
+  return functionListing((command) => engine.cmd(command), engine.commandCatalog(), at, selected);
+}

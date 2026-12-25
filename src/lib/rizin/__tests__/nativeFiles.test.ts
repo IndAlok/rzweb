@@ -7,6 +7,9 @@ import { RizinSession } from '../rizinSession';
 import { describe, linkImports, offsetsIn, readTable, tables, type Table, parseRecords } from '../records';
 import { stripAnsi } from '../../utils/format';
 import { parseNativeJson } from '../nativeJson';
+import { Archive } from '../../../../mcp/src/containers/archive';
+import { finish, whole } from '../../../../mcp/src/containers/container';
+import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { flagName } from '../../../../mcp/src/flags';
 import { visibleMapping } from '../../../../mcp/src/location';
 import { targets, type RawTarget } from '../../../../mcp/src/target';
@@ -88,7 +91,7 @@ parity(
       'mac.o': [''], 'win32.obj': ['.text', '_inc'],
     });
     expect(slots).toEqual({
-      'debug-pie': [1, 1, 1, 1, 1, 1], tiny: [1, 1], 'libexample.so': [1, 1, 1, 1], 'arm.o': [2], 'imports.exe': [0, 0],
+      'debug-pie': [1, 1, 1, 1, 1, 1], tiny: [1, 1], 'libexample.so': [1, 1, 1, 1], 'arm.o': [5], 'imports.exe': [0, 0],
     });
     // a target without system calls or descriptions has empty tables.
     expect(lookups).toMatchObject({
@@ -128,7 +131,7 @@ withEngine('gives a record a file offset only where the file holds the bytes of 
     }
   }
   // registers and vectors, a relocation at an address made of text, empty sections, entries and a header that lie elsewhere.
-  expect(refused).toEqual({ 'zero.elf': 1, 'records-pe64.exe': 1, 'win32.obj': 3, 'mac.o': 1, 'fixture.nes': 22 });
+  expect(refused).toEqual({ 'zero.elf': 1, 'records-pe64.exe': 1, 'win32.obj': 2, 'mac.o': 1, 'fixture.nes': 22 });
 });
 
 parity('keeps flags, aliases and a renamed space like native, live and after a project reload', async ({ onTestFinished }) => {
@@ -418,19 +421,18 @@ parity(
 it.skipIf(!runtime || !native || !fixtures || !containers)(
   'opens selected objects with the same sections as their standalone native inputs',
   async () => {
-    const { fileMembers } = await import('../fileMembers');
     const session = await startSession();
     try {
       for (const [container, sources] of [
         ['samples.a', [resolve(fixtures!, 'tiny'), resolve(fixtures!, 'elf32')]],
         ['universal', [resolve(fixtures!, 'mac.o'), resolve(containers!, 'intel.o')]],
       ] as const) {
-        const archive = new Blob([Uint8Array.from(readFileSync(resolve(containers!, container)))]);
-        const members = await fileMembers(archive);
-        expect(members).toHaveLength(2);
+        const archive = Archive.open(FileBytes.of(Uint8Array.from(readFileSync(resolve(containers!, container)))), container)!;
+        finish(archive.list());
+        expect(archive.members).toHaveLength(2);
         for (const [index, source] of sources.entries()) {
-          const { name, offset, length } = members[index];
-          const data = new Uint8Array(await archive.slice(offset, offset + length).arrayBuffer());
+          const { name } = archive.members[index];
+          const data = whole(archive.content(index).unpack());
           expect(data).toEqual(Uint8Array.from(readFileSync(source)));
           const [expected] = reference(source, ['iSj']);
           await session.open({ name, data }, { noAnalysis: true, enableCache: false });

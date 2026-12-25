@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { confirmed } from '@/lib/ask';
+import { toast } from '@/lib/toast';
 import { clearAnalysisCache, computeFileHash, getCacheStats, listContexts, removeCachedAnalysis, type CacheStats } from '@/lib/rizin';
 import { plainText } from '@/lib/utils/format';
 import { useTabStore } from '@/stores';
 import { Button } from './Button';
+import { SettingRow } from './SettingRow';
 import { cacheQuestion } from './cacheQuestion';
 
 export function LegacyCache() {
@@ -30,7 +31,8 @@ export function LegacyCache() {
     setBusy(true);
     try {
       const projects = await listContexts();
-      if (window.confirm(cacheQuestion(entries, new Set(projects.map((project) => project.artifactHash))))) await remove();
+      const { title, text } = cacheQuestion(entries, new Set(projects.map((project) => project.artifactHash)));
+      if (await confirmed(title, { accept: 'Delete', danger: true, text })) await remove();
     } catch (error) {
       toast.error('Cached analysis not deleted', { description: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -40,28 +42,21 @@ export function LegacyCache() {
   }
 
   return (
-    <div className="border-t border-border pt-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-0.5">
-          <p className="text-sm font-medium">Legacy analysis cache</p>
-          <p role="status" className="text-[10px] text-muted-foreground">
-            Clearing this cache keeps saved projects. {!stats ? 'Loading...' : stats.unavailable ? 'The browser could not open it.' :
-              `${stats.entryCount} cached ${stats.entryCount === 1 ? 'binary' : 'binaries'} (${(stats.totalBytes / 1024 / 1024).toFixed(1)} MB)`}
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          {file && current && (
-            <Button variant="outline" size="sm" disabled={busy} title={'Clear ' + plainText(file.name)}
-              onClick={() => void clear([current], () => removeCachedAnalysis(current.hash))}>
-              <span className="max-w-40 truncate">Clear {plainText(file.name)}</span>
-            </Button>
-          )}
-          <Button variant="outline" size="sm" className="gap-1.5 text-destructive hover:text-destructive"
-            disabled={busy || !stats?.entryCount} onClick={() => stats && void clear(stats.entries, clearAnalysisCache)}>
-            <Trash2 className="h-3.5 w-3.5" /> Clear All
+    <SettingRow label="Legacy analysis cache" hint={<span role="status">
+      Clearing this cache keeps saved projects. {!stats ? 'Loading…' : stats.unavailable ? 'The browser could not open it.' :
+        `${stats.entryCount} cached ${stats.entryCount === 1 ? 'binary' : 'binaries'} (${(stats.totalBytes / 1024 / 1024).toFixed(1)} MB)`}
+    </span>}>
+      <div className="flex shrink-0 flex-wrap justify-end gap-2">
+        {file && current && (
+          <Button variant="outline" size="sm" disabled={busy} title={'Clear ' + plainText(file.name)}
+            onClick={() => void clear([current], () => removeCachedAnalysis(current.hash))}>
+            <span className="max-w-40 truncate">Clear {plainText(file.name)}</span>
           </Button>
-        </div>
+        )}
+        <Button variant="destructive" size="sm" disabled={busy || !stats?.entryCount} onClick={() => stats && void clear(stats.entries, clearAnalysisCache)}>
+          Clear All
+        </Button>
       </div>
-    </div>
+    </SettingRow>
   );
 }

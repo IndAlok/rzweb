@@ -1,5 +1,6 @@
 import { functionAt } from './analysisModel.js';
 import type { fileLinks } from './fileLinks.js';
+import { hasHeader } from './functionComparison.js';
 import { address64, addressValue, type Address } from './location.js';
 import { parseNativeJson } from './nativeJson.js';
 
@@ -22,7 +23,8 @@ export function describeAddress(run: (command: string) => string, address: Addre
   };
   const part = (row: { name?: string } | undefined, at: unknown): PathPart | null =>
     row ? { name: String(row.name), address: addressValue(at)! } : null;
-  const section = read('iS.j')?.[0];
+  // the empty first section of an elf file has no address.
+  const section = hasHeader(run) ? read('iS.j')?.find((row: { vaddr?: unknown }) => addressValue(row.vaddr) !== null) : undefined;
   const fn = functionAt(() => read('afij'), address);
   const flag = read('fdj');
   return { section: part(section, section?.vaddr), fn: part(fn, fn?.offset), flag: part(flag, flag?.offset) };

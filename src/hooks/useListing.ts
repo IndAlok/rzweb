@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { RizinInstance } from '@/lib/rizin';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
-import { functionAtStart, listingFor, needsOwner, readGraph, readListing, type ListingTarget } from '@/lib/rizin/listing';
+import { readFlowGraph } from '@/lib/rizin/flowGraph';
+import { functionAtStart, listingFor, needsOwner, readListing, type ListingTarget } from '@/lib/rizin/listing';
 import type { ActivePanel } from '@/stores';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
 import { useEngineData } from './useEngineData';
@@ -42,10 +43,11 @@ export function useListing(
   const whole = useEngineData(rizin, target, revision, read(!!target?.linear),
     target?.linear !== undefined && (inListing || (inGraph && !!fn)));
   const drawn = useEngineData(rizin, target, revision,
-    async rz => readGraph(await rz.getFunctionDetails(target!.address, false, true)), inGraph && !!fn);
-  const listing = whole.value ?? first.value;
+    async rz => readFlowGraph(await rz.getFunctionDetails(target!.address, false, true)), inGraph && !!fn);
+  // rows that could not be read again stay, below what went wrong.
+  const listing = whole.last ?? first.last;
   return {
-    target, fn, whole: whole.value, reading: whole.loading, graph: drawn,
+    target, fn, whole: whole.last, reading: whole.loading, graph: drawn,
     lines: listing?.lines ?? NO_LINES,
     report: listing?.report,
     problem: owner.error ?? whole.error ?? listing?.message,

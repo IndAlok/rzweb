@@ -1,7 +1,7 @@
 import { address64, addressValue, requireAddress, visibleMapping, type Address } from './location.js';
 import { functionAt, functionVariables, type FunctionLike } from './analysisModel.js';
 import { byteArray, checkFunctionName, escapedBytes } from './annotation.js';
-import { literal } from './command.js';
+import { displayText, literal } from './command.js';
 import { editMarks, marksInRange, type DataMark, type MarkEdit } from './dataMarks.js';
 import { addBlock, blocksOf, countAnalysis, dropLostBlocks, everyBlock, findReferences, markNoReturn, moveEnd, ownersOf, rebuildFunctions, removeBlock,
   type NewBlock, type ProjectText } from './functionBlocks.js';
@@ -178,21 +178,24 @@ export function describeInstruction(run: Run, address: Address) {
   return { command, address: at, record: row, effects };
 }
 
+// newer engines color it and say where each argument is, as in `int main(int argc @ rdi)`.
+export const plainSignature = (text: string) => displayText(text).trim().replace(/ @ (?:stack [+-] 0x[\da-f]+|\w+)(?=[,)])/g, '');
+
 // afsj loses the types of functions with debug information and saves a prototype while it reads.
 function readPrototype(run: Run, fn: FunctionRecord): Prototype | null {
-  const shown = run('afs @ ' + requireAddress(fn.offset)).trim();
+  const shown = plainSignature(run('afs @ ' + requireAddress(fn.offset)));
   const stored = (name: string) => {
     const text = run('tfj ' + literal(name));
     const record = text.trim() ? parseNativeJson(text) as { ret?: string; args: Prototype['parameters'] } : null;
-    // a returned callback has no name of its own.
-    return record && { returns: (record.ret ?? 'void').replace(inside, '$1$2'), parameters: record.args.map(({ name, type }) => ({ name, type: type.trim() })),
-      ...(/\.\.\.\);?\s*$/.test(run('tf ' + literal(name))) && { variadic: true }) };
+    // a returned callback has no name of its own. an unknown type is missing or empty.
+    return record && { returns: (record.ret || 'void').replace(inside, '$1$2'), parameters: record.args.map(({ name, type }) => ({ name, type: type.trim() })),
+      ...(/\.\.\.\);?\s*$/.test(displayText(run('tf ' + literal(name)))) && { variadic: true }) };
   };
   const debugName = /^dbg\.(.+)$/.exec(fn.name)?.[1];
   const exact = stored(fn.name) ?? (debugName ? stored(debugName) : null);
   if (exact) return exact;
   const short = fn.name.split('.').pop()!;
-  if (/^\w+$/.test(short) && run('tf ' + short).trim() === shown) return stored(short);
+  if (/^\w+$/.test(short) && displayText(run('tf ' + short)).trim() === shown) return stored(short);
   // rizin made this one from the variables. the text has them in order.
   const start = shown.indexOf(fn.name + '(');
   if (start < 0) return null;
@@ -204,7 +207,7 @@ function readPrototype(run: Run, fn: FunctionRecord): Prototype | null {
 
 // a signature set by hand is stored under the full name. the record keeps the one of the debug information.
 export function signatureOf(run: Run, { name = '', signature }: FunctionLike) {
-  return (name && run('tf ' + literal(name)).trim()) || signature;
+  return (name && displayText(run('tf ' + literal(name))).trim()) || signature;
 }
 
 export function describeFunction(run: Run, address: Address) {
@@ -316,7 +319,13 @@ function recoverVariables(run: Run, fn: FunctionInfo) {
   if (!recovered) throw new Error('Rizin did not return the analyzed function.');
   for (const variable of fn.variables) {
     const match = recovered.variables.find(entry => variableStorage(entry) === variableStorage(variable));
-    if (!match) throw new Error('Recovery could not retain variable ' + variable.name + '.');
+    if (!match) {
+      // rizin drops what the code never reads, such as an argument of the prototype.
+      const { type, reg, stack } = variable.storage;
+      if (type !== 'reg' && type !== 'stack') throw new Error('Rizin does not find the variable ' + variable.name + ' again, so nothing was changed.');
+      run((type === 'reg' ? 'afvr ' + reg : 'afvs ' + stack) + ' ' + symbol(variable.name) + ' ' + variableType(variable.type, variable.name) + suffix);
+      continue;
+    }
     if (match.name !== variable.name) {
       if (recovered.variables.some(entry => entry.name === variable.name))
         throw new Error('Recovery produced a conflicting variable name.');
@@ -349,8 +358,11 @@ async function resizeFunction(run: Run, project: ProjectText, fn: FunctionInfo, 
   })) throw new Error('The requested range includes the start of another function.');
   await moveEnd(run, project, fn.address, requireAddress(fn.record.maxbound), last);
   const functionInfo = describeFunction(run, fn.address);
+  const reached = BigInt(address64(functionInfo?.record.maxbound) ?? 0);
+  // no code has to lie right before the new end of a shorter function.
+  const ends = reached === last || reached < last && last < BigInt(requireAddress(fn.record.maxbound));
   if (!functionInfo || functionInfo.record.name !== fn.record.name ||
-      functionInfo.record.signature !== fn.record.signature || address64(functionInfo.record.maxbound) !== end ||
+      functionInfo.record.signature !== fn.record.signature || !ends ||
       JSON.stringify(functionInfo.variables) !== JSON.stringify(fn.variables)) {
     throw new Error('Rizin could not establish the requested boundary and retain function annotations.');
   }
@@ -450,7 +462,13 @@ async function editFunctionAt(run: Run, project: ProjectText, at: string, change
     if (!Array.isArray(change.parameters) || change.parameters.length > 16) throw new Error('Use up to 16 parameters.');
     const own = before.record.name;
     const name = change.name ?? own;
-    if (name !== own) symbol(name);
+    if (name !== own) {
+      symbol(name);
+      // a signature is stored under its name, and a function such as dbg.sum shows the one of sum.
+      const other = (list(run, 'aflj') as FunctionRecord[]).find(fn => address64(fn.offset) !== at &&
+        fn.name.split('.').pop() === name && !run('tf ' + literal(fn.name)).trim());
+      if (other) throw new Error(other.name + ' shows the signature named ' + name + '. Choose another name.');
+    }
     const names = new Set<string>();
     const params = change.parameters.map(param => {
       const arg = symbol(param.name);

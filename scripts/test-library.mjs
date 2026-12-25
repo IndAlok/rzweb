@@ -2,9 +2,9 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-library.mjs npm run test:offline
 // RZWEB_SITE_LIMIT=200 gives firefox so few megabytes that the last check can really fill them.
 import {
-  page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, tabs, ready, address, upload, saved,
-  entered, launch, resume, home, settled, analyzed, functions, named, view, line, select, comment, unlock, submit, history, dismiss,
-  request, store, workspace, longFunction, run,
+  page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, ready, address, upload, saved,
+  entered, resume, home, settled, analyzed, functions, named, view, line, select, comment, unlock, submit, history, dismiss, byteCommand,
+  request, store, fillDisk, workspace, longFunction, run, runCommand, openSettings, projectState, notices, projectChoice, projectRow, libraryChoice,
 } from '/suite/page-kit.mjs';
 
 const files = new Map();
@@ -22,6 +22,7 @@ const dialog = () => find('[role=dialog]');
 const depthOf = (root = document) => [...root.querySelectorAll('label')].find(label => label.textContent.startsWith('Analysis depth'))?.querySelector('select');
 // [label, detected, opens as] of the open form.
 const facts = () => [...field('File facts')?.tBodies[0].rows ?? []].map(row => [...row.cells].map(cell => cell.textContent.trim()));
+const members = () => [...field('Files inside')?.querySelectorAll('[role=option]') ?? []];
 const fact = label => facts().find(row => row[0] === label);
 const library = () => store('contexts', 'readonly', rows => request(rows.getAll()));
 
@@ -40,6 +41,7 @@ async function answered(answer, start) {
   page.answer = answer;
   asked.length = 0;
   await start();
+  await until(() => asked.length, 'a question');
   page.answer = false;
   return asked.join('\n');
 }
@@ -47,7 +49,7 @@ const pressed = async (name, root) => (await until(() => button(name, root), 'bu
 
 check('the form tells what a file is and how it opens with other choices', async () => {
   await offered('sample.exe', await fixture('pe64.exe'));
-  expect(fact('Format')[1].startsWith('pe64') && fact('Processor')[1] === 'x86 · 64-bit · little endian', 'facts ' + JSON.stringify(facts()));
+  expect(fact('Format')[1].startsWith('pe64') && fact('Processor')[1] === 'x86, 64-bit, little endian', 'facts ' + JSON.stringify(facts()));
   const base = fact('Base address')[1];
   expect(field('Base address').placeholder === base, 'the field names another base');
   type(field('Base address'), '0x500000');
@@ -62,7 +64,7 @@ check('the form tells what a file is and how it opens with other choices', async
   expect(upload() && !await project('sample.exe'), 'a project that cannot be opened is in the library');
   type(field('Base address'), '');
   await until(() => button('Analyze') && fact('Format').length === 2, 'the detected facts alone');
-  await rawTarget('arm · 32-bit', '0x8000');
+  await rawTarget('arm, 32-bit', '0x8000');
   await until(() => fact('Format')[2] === 'raw' && fact('Base address')[2] === '0x8000', 'the raw target');
   // another file keeps the target. the base of the one before is gone.
   await offered('image.bin', await fixture('raw.bin'));
@@ -81,7 +83,7 @@ check('a raw image opens for any processor, also from the workspace', async () =
   await until(() => field('Byte order')?.options.length === 2 && field('Bits'), 'byte orders of mips');
   choose(field('Byte order'), 'true');
   choose(field('Bits'), '32');
-  await until(() => fact('Processor')[2] === 'mips · 32-bit · big endian', 'the chosen processor');
+  await until(() => fact('Processor')[2] === 'mips, 32-bit, big endian', 'the chosen processor');
   await pressed('Analyze');
   await settled(await entered('firmware'));
   expect(BigInt(address()) === 0x10000n, 'opened at ' + address());
@@ -98,7 +100,7 @@ check('a raw image opens for any processor, also from the workspace', async () =
   choose(field('Bits'), '16');
   type(field('Raw base address'), '0x8000000');
   choose(depthOf(dialog()), '0');
-  await until(() => fact('Processor')[2] === 'arm · cortexm · 16-bit · little endian', 'the chosen cpu');
+  await until(() => fact('Processor')[2] === 'arm, cortexm, 16-bit, little endian', 'the chosen cpu');
   await pressed('Open', dialog());
   await settled(await entered('cortex'));
   expect((await project('cortex')).target.cpu === 'cortexm' && BigInt(address()) === 0x8000000n, 'the second image');
@@ -122,9 +124,9 @@ check('a library opens at a chosen base and again at another one', async () => {
   await pressed('Open in another way', dialog());
   await until(() => field('Base address'), 'base of the copy');
   type(field('Base address'), '0x900000');
-  await until(() => fact('Base address')[2] === '0x900000', 'the other base');
+  await until(() => fact('Base address')?.[2] === '0x900000', 'the other base');
   await pressed('Analyze', dialog());
-  await until(() => tabs('moved').length === 2, 'a second tab');
+  await until(() => tab('moved (2)'), 'a second tab');
   await analyzed(workers.at(-1));
   await until(() => named('main') && main() === at + 0x400000n, 'main at the other base');
   const rows = (await library()).filter(row => row.name === 'moved');
@@ -136,7 +138,7 @@ check('a library opens at a chosen base and again at another one', async () => {
 
 check('a file that is saved already offers each of its projects', async () => {
   const data = new Blob([await fixture('raw.bin'), 'known twice']);
-  for (const [name, label] of [['narrow', 'x86 · 32-bit'], ['wide', 'x86 · 64-bit']]) {
+  for (const [name, label] of [['narrow', 'x86, 32-bit'], ['wide', 'x86, 64-bit']]) {
     await offered(name, data);
     await rawTarget(label, '0x1000');
     await pressed('Analyze');
@@ -144,11 +146,11 @@ check('a file that is saved already offers each of its projects', async () => {
     await settled(await entered(name));
   }
   await offered('again', data);
-  await rawTarget('x86 · 32-bit', '0x1000');
+  await rawTarget('x86, 32-bit', '0x1000');
   await pressed('Analyze');
   const offer = await until(() => field('Saved projects of this file'), 'the saved projects');
   const rows = [...offer.querySelectorAll('li')].map(row => row.innerText.replace(/\s+/g, ' ').trim());
-  expect(rows.length === 2 && rows[0].startsWith('Resume narrow') && rows[0].includes('x86 · 32-bit') && rows[1].startsWith('Resume wide'),
+  expect(rows.length === 2 && rows[0].startsWith('Resume narrow') && rows[0].includes('x86, 32-bit') && rows[1].startsWith('Resume wide'),
     'the chosen target is not first: ' + rows);
   await pressed('Resume wide');
   await settled(await entered('wide'));
@@ -177,14 +179,15 @@ check('each project keeps the depth it was opened with', async () => {
     await home();
     const engine = await resume(name);
     await settled(engine);
-    expect(!engine.count('startAnalysis') && !find('[aria-label="Analysis"]'), name + ' was analyzed again or shows a note');
+    expect(!engine.count('startAnalysis') && !find('section[aria-label="Analysis"]'), name + ' was analyzed again or shows a note');
     counts.push(functions().length);
   }
   expect(counts[0] > 0 && counts[1] > counts[0] && !counts[2], 'functions ' + counts);
 });
 
-const states = () => (field('Save binary').title.split('\n').slice(1));
-const dot = () => !!field('Save binary').querySelector('span');
+const states = projectState;
+// a button for the changed bytes, with their state.
+const dot = () => find('[title^="Save binary"]');
 
 check('edits, notes, saves and downloads are told apart', async () => {
   const engine = await workspace('states');
@@ -194,19 +197,19 @@ check('edits, notes, saves and downloads are told apart', async () => {
   await comment(main, 'before the snapshot');
   await pressed('Save comment');
   await until(() => states()[1].endsWith('changed since the last snapshot'), 'a changed analysis');
-  find('[title="Snapshot this context"]').click();
+  await runCommand('Snapshot this context');
   await until(() => states()[1].endsWith('as in the last snapshot'), 'the snapshot');
   await unlock();
   await written('wx 90 @ ' + main);
-  expect(dot(), 'the edit has no mark');
+  expect(dot().textContent === 'bytes changed', 'the edit has no mark');
   await until(() => states()[2] === 'Project: saved', 'the autosave');
   expect(dot(), 'the save took the mark away');
-  const file = await download('states.patched', () => field('Save binary').click());
-  await until(() => !dot() && states()[0] === 'Bytes: edited and downloaded', 'the download');
+  const file = await download('states.patched', () => dot().click());
+  await until(() => dot().textContent === 'bytes downloaded' && states()[0] === 'Bytes: edited and downloaded', 'the download');
   expect(file.length === (await project('states')).fileSize, 'size of the download');
   await home();
   await settled(await resume('states'));
-  expect(!dot() && states()[0] === 'Bytes: edited and downloaded', 'after reopening: ' + states());
+  expect(dot().textContent === 'bytes downloaded' && states()[0] === 'Bytes: edited and downloaded', 'after reopening: ' + states());
   expect(!engine.sent.size, 'open requests');
 });
 
@@ -223,14 +226,14 @@ check('the original bytes come back in one step and changes go back to the snaps
   await comment(main, 'before the snapshot');
   await pressed('Save comment');
   await until(() => states()[1].endsWith('changed since the last snapshot'), 'the comment');
-  find('[title="Snapshot this context"]').click();
+  await runCommand('Snapshot this context');
   await until(() => states()[1].endsWith('as in the last snapshot'), 'the snapshot');
   await unlock();
   await written('wx 90 @ ' + main);
   const changes = () => find('[aria-label="File differences"] [role=status]')?.textContent;
   const compared = async () => {
     await view('Hex');
-    if (!changes()) await pressed('Changes');
+    if (!changes()) await byteCommand('Changes');
     await until(() => changes() === '1 changed bytes in 1 ranges', 'the edit');
   };
   await compared();
@@ -242,7 +245,7 @@ check('the original bytes come back in one step and changes go back to the snaps
   reset().click();
   await until(() => changes() === '0 changed bytes in 0 ranges' && reset().disabled, 'the original bytes');
   expect(states()[0] === 'Bytes: as in the original file', 'states ' + states());
-  await pressed('undo');
+  await runCommand('Undo byte edit');
   await until(() => changes() === '1 changed bytes in 1 ranges', 'the edit again');
 
   await select('main');
@@ -259,7 +262,7 @@ check('the original bytes come back in one step and changes go back to the snaps
   await until(() => line(main).textContent.includes('before the snapshot'), 'the comment of the snapshot');
   await history();
   const rows = all('[role=dialog] article').map(row => row.innerText);
-  expect(rows[0].startsWith('Restore · Current') && rows[0].includes('Restored from Snapshot of '), 'newest revision ' + rows[0]);
+  expect(rows[0].startsWith('Restore, current') && rows[0].includes('Restored from Snapshot of '), 'newest revision ' + rows[0]);
   expect(rows[1].startsWith('Edits'), 'the state before is gone: ' + rows[1]);
   expect(button('Export v1', dialog()), 'the older format is refused for an ordinary project');
   await dismiss();
@@ -275,7 +278,7 @@ check('without a snapshot changes go back to the finished analysis', async () =>
   await unlock();
   await written('wx 90 @ ' + main);
   await view('Hex');
-  await pressed('Changes');
+  await byteCommand('Changes');
   const question = await answered(true, async () => {
     await pressed('Discard changes');
     await until(() => find('[aria-label="File differences"] [role=status]').textContent === '0 changed bytes in 0 ranges', 'the original bytes');
@@ -326,13 +329,13 @@ check('an analysis that died with its window is shown and does not start again',
   await pressed('Analyze', other);
   await until(async () => (await project('killed'))?.job === 'analyzing' && (await project('killed')).jobDetail, 'a running analysis');
   frame.remove();
-  await until(async () => !(await navigator.locks.query()).held.some(lock => lock.name.startsWith('rzweb-job:')), 'the end of the worker');
-  find('[title="Settings"]').click();
+  await until(async () => !(await navigator.locks?.query())?.held.some(lock => lock.name.startsWith('rzweb-job:')), 'the end of the worker');
+  await openSettings();
   await dismiss();
   // the list is read again when the page opens.
   await workspace('states');
   await home();
-  const card = await until(() => saved('killed'), 'the project');
+  const card = await until(() => projectRow('killed'), 'the project');
   expect(/Analysis ended unexpectedly during aa+\./.test(card.innerText), 'the card says ' + card.innerText);
   const engine = await resume('killed');
   await settled(engine);
@@ -344,17 +347,18 @@ check('an analysis that died with its window is shown and does not start again',
   await settled(engine);
   await until(() => !field('Analysis'), 'the finished analysis');
   await home();
-  await until(() => saved('killed') && !saved('killed').innerText.includes('unexpectedly'), 'a clean card');
+  await until(() => projectRow('killed') && !projectRow('killed').innerText.includes('unexpectedly'), 'a clean card');
 });
 
-const card = name => saved(name)?.parentElement;
+const card = projectRow;
 // the list fills in after the page is shown.
 const search = async words => type(await until(() => field('Search projects'), 'library'), words);
 async function listed(name) {
   await search(name);
   return until(() => card(name), name + ' in the library');
 }
-const told = () => all('[data-sonner-toast]').map(toast => toast.innerText.replace(/\s+/g, ' ')).join('\n');
+// what failed is a notice, what worked is said in the line at the lower edge.
+const told = () => [...notices(), find('footer [role=status]')].map(node => node?.innerText.replace(/\s+/g, ' ')).join('\n');
 const revisions = () => store('revisions', 'readonly', rows => request(rows.getAll()));
 async function autosaves(count) {
   const main = await select('main');
@@ -369,8 +373,7 @@ async function autosaves(count) {
 
 check('limits for saved projects are kept and hold from the next save on', async () => {
   const limits = async () => {
-    find('[title="Settings"]').click();
-    await view('I/O & Storage');
+    await openSettings('I/O & Storage');
     await until(() => find('#kept-autosaves')?.value, 'the limits');
     return [find('#kept-autosaves').value, find('#storage-limit').value];
   };
@@ -400,17 +403,6 @@ check('limits for saved projects are kept and hold from the next save on', async
   expect((await limits()).join() === '10,1', 'the storage limit');
   await save('10', '');
 });
-
-// the browser has no room for another file or revision until the returned function is called.
-function fillDisk() {
-  const { put, add } = IDBObjectStore.prototype;
-  const refuse = write => function (...args) {
-    if (['artifacts', 'revisions'].includes(this.name)) throw new DOMException('Full', 'QuotaExceededError');
-    return write.apply(this, args);
-  };
-  Object.assign(IDBObjectStore.prototype, { put: refuse(put), add: refuse(add) });
-  return () => Object.assign(IDBObjectStore.prototype, { put, add });
-}
 
 check('a file that does not fit opens after space is freed, or in memory', async () => {
   await workspace('states');
@@ -452,7 +444,8 @@ check('a file that does not fit opens after space is freed, or in memory', async
     expect(functions().length && !await project('in memory'), 'the private tab');
     await answered(true, home);
     const count = (await library()).length;
-    button('Fork', await listed('states')).click();
+    await listed('states');
+    await projectChoice('states', 'Fork');
     await until(() => told().includes('Unable to fork project. There is no room left in this browser.'), 'the reason');
     expect((await library()).length === count, 'half a fork is left');
   } finally {
@@ -468,7 +461,8 @@ check('an analysis of the old cache comes back from the file that was analyzed',
   const { rzdb } = await store('revisions', 'readonly', rows => request(rows.get(currentRevisionId)));
   const count = (await library()).length;
   page.answer = true;
-  (await listed('cached')).querySelector('[title="Delete context"]').click();
+  await listed('cached');
+  await projectChoice('cached', 'Delete context');
   await until(async () => (await library()).length < count, 'the deleted project');
   page.answer = false;
   expect(!(await library()).some(row => row.id === id), 'another project was deleted');
@@ -511,9 +505,10 @@ check('a project names where it came from', async () => {
   const file = await download('states.rzwebprj', () => button('Export project', dialog()).click());
   await dismiss();
   await home();
-  button('Fork', await listed('states')).click();
-  await until(() => saved('states (fork)'), 'the fork');
-  expect(saved('states (fork)').innerText.includes('Fork of states'), 'the fork says ' + saved('states (fork)').innerText);
+  await listed('states');
+  await projectChoice('states', 'Fork');
+  const fork = await until(() => projectRow('states (fork)'), 'the fork');
+  expect(fork.innerText.includes('Fork of states'), 'the fork says ' + fork.innerText);
   await settled(await resume('states (fork)'));
   await history();
   expect(says('Fork of states.') && says('Copied from states'), 'the history of the fork');
@@ -541,10 +536,9 @@ check('one member of an archive opens from the workspace, saved or private', asy
   await workspace('states');
   for (const privately of [false, true]) {
     give(field('Add binary'), await fixture('samples.a'), 'samples.a');
-    const part = await until(() => field('Object or slice', dialog()), 'the members');
-    choose(part, '0');
-    await until(() => facts().length && says('contain only this selection'), 'facts of the member');
-    const name = all('[role=dialog] option').find(option => option.value === '0').textContent.split(' · ')[0];
+    const name = (await until(() => members()[0], 'the members')).title;
+    await pressed('Options', dialog());
+    await until(() => facts().length && says('contain only this file'), 'facts of the member');
     if (privately) all('[role=dialog] label').find(label => label.innerText.includes('Private workspace')).querySelector('input').click();
     const before = (await library()).length;
     await pressed('Analyze', dialog());
@@ -565,16 +559,13 @@ check('a small part of a large container opens alone', async () => {
   give(await until(upload, 'home page'), new Blob([
     '!<arch>\n', header('huge.o', 101 * 2 ** 20), ...Array(101).fill(megabyte), header('small.o', part.length), part, '\n'.repeat(part.length % 2),
   ]), 'large.a');
-  const members = await until(() => field('Object or slice'), 'the members');
-  choose(members, [...members.options].find(option => option.textContent.startsWith('small.o')).value);
-  await until(() => facts().length && button('Analyze'), 'facts of the small member');
-  await pressed('Analyze');
+  (await until(() => members().find(({ title }) => title === 'small.o'), 'the small member')).click();
   const row = await until(async () => (await library()).find(({ name }) => name.includes('small.o')), 'the project');
   await analyzed(await entered(row.name));
   expect(row.fileSize === part.length, 'the project holds ' + row.fileSize + ' bytes');
 });
 
-check('many projects are paged, renamed, archived and packed', async () => {
+check('many projects are listed at once, renamed, archived and packed', async () => {
   await workspace('states');
   await home();
   const source = await project('states');
@@ -590,33 +581,29 @@ check('many projects are paged, renamed, archived and packed', async () => {
   await home();
   const names = () => all('[aria-label^="Organize many "]').map(node => node.getAttribute('aria-label').slice(9));
   await search('many');
-  await until(() => says('20 active') && says('1/3') && names().length === 8, 'the first page');
+  const counted = count => document.querySelector('#library-title + [role=status]')?.textContent.startsWith(count + ' of ');
+  await until(() => counted(20) && names().length === 20, 'all projects');
   const seen = names();
-  button('Next').click();
-  await until(() => says('2/3'), 'the second page');
-  seen.push(...names());
-  button('Next').click();
-  await until(() => says('3/3') && names().length === 4, 'the last page');
-  seen.push(...names());
-  expect(new Set(seen).size === 20 && !button('Next'), 'pages ' + seen);
+  expect(new Set(seen).size === 20, 'projects ' + seen);
 
   const renamed = 'many — größer 名前';
   window.prompt = () => ` ${renamed} `;
-  button('Rename', card(seen[16])).click();
+  await projectChoice(seen[16], 'Rename');
+  await listed(renamed);
   window.prompt = () => null;
-  button('Rename', await listed(renamed)).click();
+  await projectChoice(renamed, 'Rename');
   await search('many');
-  await until(() => says('20 active') && names()[0] === renamed, 'the renamed project in front');
-  choose(field('Organize ' + seen[0]), 'archive');
-  await until(() => says('19 active') && !saved(seen[0]), 'the archived project');
-  await pressed('Show archived');
-  await until(() => says('1 archived') && saved(seen[0]), 'the archive');
-  choose(field('Organize ' + seen[0]), 'archive');
-  await until(() => says('0 archived'), 'an empty archive');
-  await pressed('Show active');
-  await until(() => says('20 active'), 'all projects again');
+  await until(() => counted(20) && names().includes(renamed), 'the renamed project');
+  await projectChoice(seen[0], 'Archive');
+  await until(() => counted(19) && !saved(seen[0]), 'the archived project');
+  await libraryChoice('Show archived');
+  await until(() => counted(1) && saved(seen[0]), 'the archive');
+  await projectChoice(seen[0], 'Unarchive');
+  await until(() => counted(0) && says('No archived project matches'), 'an empty archive');
+  await libraryChoice('Show active');
+  await until(() => counted(20), 'all projects again');
 
-  const packed = await download('rzweb-projects.zip', () => button('Export matches').click());
+  const packed = await download('rzweb-projects.zip', () => libraryChoice('Export matches'));
   for (const id of ids) await store('contexts', 'readwrite', rows => request(rows.delete(id)));
   await workspace('states');
   await home();
@@ -661,7 +648,8 @@ async function fillStorage(smallest = 2048) {
   db.close();
 }
 
-if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage that is really full makes room and takes the refused save and a new file', async () => {
+const { quota } = await navigator.storage?.estimate?.() ?? {};
+check('a storage that is really full makes room and takes the refused save and a new file', async () => {
   const head = async () => (await project('states')).currentRevisionId;
   const refused = () => says('The browser has no space for this revision.');
   await workspace('states');
@@ -702,6 +690,6 @@ if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage t
       return project('one more');
     }, 'the project of the new file');
   });
-});
+}, !(quota < 2 ** 28) && 'the browser has more space, see RZWEB_SITE_LIMIT');
 
 await run('library');

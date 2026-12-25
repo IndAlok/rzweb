@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { engineRoot } from './engineFolder.js';
+import { move } from './move.js';
 import { checkAsset, parseManifest, runtimeFiles } from './runtimeManifest.js';
 import { atomicWrite } from './store.js';
 
@@ -66,7 +67,7 @@ async function install(places: string[], digest: string): Promise<string> {
     await fs.writeFile(path.join(temporary, 'LICENSES.txt'), await load('LICENSES.txt'));
     // only an incomplete folder can be there.
     await fs.rm(folder, { recursive: true, force: true });
-    await fs.rename(temporary, folder);
+    await move(temporary, folder, 60000);
   } finally {
     await fs.rm(temporary, { recursive: true, force: true });
   }

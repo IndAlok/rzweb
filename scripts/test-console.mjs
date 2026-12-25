@@ -2,20 +2,14 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-console.mjs npm run test:offline
 import {
   find, all, button, says, pause, check, expect, until, page, program, tab, active, workspace, launch, add, entered, show, home,
-  settled, analyzed, view, select, listing, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run,
+  settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer,
+  offers, stroke, openSettings, readTerminal, screen, mod,
 } from '/suite/page-kit.mjs';
+import { command as menuCommand } from '/suite/frame-kit.mjs';
 
 // some webkit builds have no shared memory even on an isolated page, so only a restart ends a command there.
 const asks = globalThis.crossOriginIsolated && !!globalThis.SharedArrayBuffer;
-// the checks read the rows of the terminal, which has none with a graphics card. swiftshader stays: the app has to avoid it.
-const { getContext } = HTMLCanvasElement.prototype;
-HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
-  const context = getContext.call(this, kind, ...rest);
-  if (kind !== 'webgl2' || !context) return context;
-  const { UNMASKED_RENDERER_WEBGL } = context.getExtension('WEBGL_debug_renderer_info') ?? {};
-  return /swiftshader/i.test(context.getParameter(UNMASKED_RENDERER_WEBGL)) ? context : null;
-};
-const screen = () => all('.xterm-rows > div').map(row => row.textContent.replaceAll('\xa0', ' ').trimEnd()).join('\n');
+readTerminal();
 // a sentence goes on in the next row of a narrow terminal.
 const prints = text => screen().replace(/\s/g, '').includes(text.replace(/\s/g, ''));
 const terminalInput = () => find('.xterm-helper-textarea');
@@ -35,7 +29,7 @@ const bar = () => find('[aria-label="Analysis"]');
 check('a terminal draws plain rows where webgl has no graphics card', async () => {
   await workspace('alpha');
   await pane('terminal');
-  await until(() => screen().includes('Connected to Rizin!'), 'rows of the terminal', 10000);
+  await until(() => screen().includes('afl lists functions'), 'rows of the terminal', 10000);
 });
 
 // functions that call the next one. a full analysis of them takes seconds.
@@ -48,10 +42,11 @@ function calls(count) {
 }
 
 check('ctrl-c ends a long command, keeps the typed line and the session goes on', async () => {
-  const engine = await workspace('calls', calls(1000));
+  const engine = await workspace('calls', calls(3000));
   await pane('terminal');
   await command(engine, 'aflc');
-  submit('aaa');
+  // only a stop ends the loop. where nothing can ask for one, the command has to end by itself.
+  submit(asks ? 'aaa @@s:0 0xffff 1' : 'aaa');
   await until(() => engine.sent.size && says('Running…'), 'the running command');
   await pause(300);
   letters('next');
@@ -77,11 +72,21 @@ check('ctrl-c ends a long command, keeps the typed line and the session goes on'
   ctrlC();
   await command(engine, '%v 0x2220+2');
   await until(() => screen().includes('0x2222'), 'the next answer');
+
+  // this one has ended when the key comes, its lists take longer.
+  engine.hold('executeCommand');
+  submit('CCu ended @ 0; %v 0x3330+3');
+  await until(() => engine.held, 'the end of the command');
+  ctrlC();
+  await pause(3200);
+  expect(says('Stopping…') && !prints('is still running'), 'a command that had ended is called running\n' + screen());
+  engine.release();
+  await until(() => screen().includes('0x3333') && atPrompt(), 'the answer of the ended command');
 });
 
 check('a command that waits behind the analysis is taken back and never runs', async () => {
   await home();
-  const engine = await launch('waiting', calls(1000));
+  const engine = await launch('waiting', calls(3000));
   await pane('terminal');
   await until(() => bar()?.textContent.includes('Running'), 'the running analysis');
   submit('CCu too_late @ entry0');
@@ -175,16 +180,16 @@ check('work in another tab is shown, can be cancelled there and goes away', asyn
   await workspace('calls', calls(1000));
   await until(() => status().textContent === 'Ready', 'an idle engine');
   const started = workers.length;
-  await add('behind', calls(1000));
+  await add('behind', calls(3000));
   const engine = await until(() => workers[started], 'the second engine');
   engines.set('behind', engine);
   await until(() => tab('behind')?.textContent.includes('aaa'), 'the stage in the tab');
   await until(() => status().textContent === 'Busy', 'a busy engine');
   await show('calls');
-  await until(() => status().textContent === 'Ready · 1 running', 'the count, not ' + status().textContent);
+  await until(() => status().textContent === 'Ready1 in other tabs', 'the count, not ' + status().textContent);
   expect(tab('behind').textContent.includes('aaa'), 'the stage is not in the tab');
   status().click();
-  await until(() => /behindWorking on the analysis \(aaa\) · \d+ s/.test(jobs()?.textContent), 'the work of the other tab, not ' + jobs()?.textContent);
+  await until(() => /behindWorking on the analysis \(aaa\), \d+ s/.test(jobs()?.textContent), 'the work of the other tab, not ' + jobs()?.textContent);
   button('Cancel', jobs()).click();
   await until(() => jobs().textContent.includes('Cancelling…') || jobs().textContent.includes('Nothing is running.'), 'the word about the cancel', 1500);
   await until(() => jobs().textContent.includes('Nothing is running.'), 'an empty list', 60000);
@@ -236,7 +241,8 @@ check('several pasted lines are shown first and run only when that is confirmed'
 
   paste('%v 0x5550+5\r\n%v 0x6660+6 # last\r\n');
   (await until(() => button('Insert as one line'), 'the other choice')).click();
-  await until(() => lastLine().endsWith('> %v 0x5550+5; %v 0x6660+6'), 'the joined line, not ' + lastLine());
+  // a narrow pane goes on in the next row.
+  await until(() => screen().replace(/\s/g, '').endsWith('>%v0x5550+5;%v0x6660+6'), 'the joined line');
   expect(engine.count('executeCommand') === before + 3, 'inserting ran something');
   key('Enter');
   await until(() => screen().includes('0x5555') && screen().includes('0x6666'), 'both answers of the joined line');
@@ -259,7 +265,7 @@ check('ctrl-c copies selected output and ctrl-v pastes', async () => {
     // firefox takes an object of its own instead of the given one.
     return event.clipboardData.getData('text/plain');
   };
-  const row = all('.xterm-rows > div').findLast(node => node.textContent.includes('draft'));
+  const row = all('.xterm-rows > div').filter(node => node.textContent.includes('draft')).pop();
   const { left, top, width, height } = row.getBoundingClientRect();
   const mouse = (name, x, more) => (name === 'mousedown' ? row : document).dispatchEvent(new MouseEvent(name, {
     bubbles: true, cancelable: true, view: window, clientX: x, clientY: top + height / 2, button: 0, buttons: 1, detail: 1, ...more,
@@ -267,15 +273,35 @@ check('ctrl-c copies selected output and ctrl-v pastes', async () => {
   mouse('mousedown', left + 1);
   mouse('mousemove', left + width - 1);
   mouse('mouseup', left + width - 1, { buttons: 0 });
-  expect(!ctrlC().defaultPrevented, 'the browser cannot copy');
+  expect(!key('c', mod).defaultPrevented, 'the browser cannot copy');
   const text = copies();
   expect(/^\[0x[0-9a-f]+\]> draft$/.test(text.trim()), 'copied ' + text);
   await pause(100);
   expect(lastLine().endsWith('> draft'), 'the typed line is gone');
-  expect(!key('v', { ctrlKey: true }).defaultPrevented, 'the browser cannot paste');
+  expect(!key('v', mod).defaultPrevented, 'the browser cannot paste');
   // nothing is selected any more.
   expect(ctrlC().defaultPrevented, 'the second key did not reach the terminal');
   await until(atPrompt, 'an empty line');
+});
+
+check('the drawer keeps its terminal while the page moves', async () => {
+  await workspace('alpha');
+  await pane('none');
+  await view('Disasm');
+  (await until(() => find('[aria-label="Show terminal drawer"]:enabled'), 'the button of the drawer')).click();
+  const input = await until(terminalInput, 'the terminal of the drawer');
+  await until(atPrompt, 'its prompt');
+  const places = all('[data-offset]').slice(1, 4).map(row => '0x' + BigInt(row.dataset.offset).toString(16));
+  for (const at of places) {
+    (await until(() => line(at), 'the row at ' + at)).click();
+    await until(() => line(at)?.getAttribute('aria-selected') === 'true', 'the page at ' + at, 10000);
+    await pause(100);
+    expect(terminalInput() === input, 'a new terminal after the step to ' + at);
+  }
+  letters('s');
+  key('Enter');
+  await until(() => screen().split('\n').some(row => /^0x[0-9a-f]+$/.test(row) && BigInt(row) === BigInt(places[2])), 'the place of the page as an answer');
+  find('[aria-label="Hide terminal drawer"]').click();
 });
 
 check('an answer stays in view when the terminal gets taller at that moment', async () => {
@@ -303,12 +329,48 @@ check('an answer stays in view when the terminal gets taller at that moment', as
   }
 });
 
+check('a terminal that gets narrow and wide again keeps its text', async () => {
+  await workspace('alpha');
+  await pane('terminal');
+  await until(atPrompt, 'prompt');
+  submit('%v 0x51234+1');
+  await until(() => atPrompt() && screen().includes('0x51235'), 'the answer');
+  letters('af');
+  const box = find('.terminal-container');
+  const columns = () => find('.xterm-screen').clientWidth;
+  const usual = columns();
+  box.style.width = '50%';
+  await until(() => columns() < usual, 'fewer columns');
+  await until(() => screen().includes('0x51235') && screen().trimEnd().endsWith('af'), 'the text in a narrow terminal, not ' + screen());
+  box.style.width = '';
+  await until(() => columns() === usual, 'the old width');
+  await until(() => screen().includes('0x51235') && screen().trimEnd().endsWith('af'), 'the text in the wide terminal, not ' + screen());
+  key('c', { ctrlKey: true });
+});
+
+check('the find command of the menu searches the terminal and counts what it finds', async () => {
+  const engine = await workspace('alpha');
+  await view('Terminal');
+  await until(atPrompt, 'prompt');
+  await command(engine, '?e needle; ?e needle');
+  await menuCommand('Find in this view');
+  const field = await until(() => find('[aria-label="Find in terminal"]'), 'the field');
+  await until(() => document.activeElement === field, 'the field with the keyboard');
+  type(field, 'needle');
+  const count = () => field.parentElement.querySelector('[role=status]')?.textContent;
+  await until(() => /^\d+ \/ 4$/.test(count()), 'four places', 3000, () => ', but ' + count());
+  type(field, 'no such words');
+  await until(() => count() === 'No matches', 'the word that nothing was found');
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await until(() => !find('[aria-label="Find in terminal"]') && document.activeElement === terminalInput(), 'the keyboard back in the terminal');
+});
+
 check('saving a project does not move the page', async () => {
   const engine = await workspace('alpha');
   await until(() => !says('Project changes pending'), 'a saved project');
   document.body.style.width = '800px';
   await pause(300);
-  const footer = find('select[aria-label="Second pane"]').closest('footer');
+  const footer = find('footer[aria-label=Status]');
   const before = footer.offsetHeight;
   await pane('terminal');
   await command(engine, 'f console.mark @ 0x401000');
@@ -324,15 +386,17 @@ check('help finds a command by what it does and types it without running it', as
   const before = engine.commands.length;
   type(await openPalette(), '?');
   await until(() => says('Type what the command does'), 'what to type');
-  type(find('[cmdk-input]'), '?rename function');
-  const row = await until(() => all('[cmdk-item]').find(node => node.textContent.startsWith('afn <new name>')), 'the command that renames');
+  const box = find('[aria-label="Go to virtual address"]');
+  type(box, '?rename function');
+  const row = await until(() => offer('afn <new name>'), 'the command that renames');
   expect(row.textContent.includes('Rename function at current seek'), 'no summary in ' + row.textContent);
-  expect(!all('[cmdk-item]').some(node => /Navigation|Seek to/.test(node.textContent)), 'other results in the help');
-  type(find('[cmdk-input]'), '?e');
+  expect(offers().every(node => node.dataset.value.startsWith('help-')), 'other results in the help');
+  type(box, '?e');
   await until(() => find('[aria-label="Help for e"]')?.textContent.includes('e asm.bytes=true Set config variable'), 'the examples of the marked command');
-  type(find('[cmdk-input]'), '?afn');
-  await until(() => find('[cmdk-item][aria-selected=true]')?.textContent.startsWith('afn '), 'the marked command');
-  find('[cmdk-input]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  // the sign of an input method.
+  type(box, '？afn');
+  await until(() => offers().find(node => node.getAttribute('aria-selected') === 'true')?.textContent.startsWith('afn '), 'the marked command');
+  stroke(box, 'Enter');
   await until(() => terminalInput() && lastLine().endsWith('> afn'), 'the command on the line');
   await until(() => document.activeElement === terminalInput(), 'the focus in the terminal');
   // the listing reads its highlights with a command of its own.
@@ -348,12 +412,11 @@ check('a setting of the engine is changed, refused, kept with the project and re
   await pane('none');
   await select('main');
   const settings = async () => {
-    find('[title="Settings"]').click();
-    await view('Engine');
+    await openSettings('Engine');
     return until(() => find('[aria-label="Search engine settings"]'), 'the settings of the engine');
   };
   const done = async () => {
-    button('Done').click();
+    button('Close').click();
     await until(() => !find('[role=dialog]'), 'closed settings');
   };
   const control = name => find('[id="setting-' + name + '"]');
@@ -392,7 +455,7 @@ check('a setting of the engine is changed, refused, kept with the project and re
   const number = await until(() => control('asm.pcalign'), 'the number again');
   number.focus();
   type(number, 'many');
-  button('Done').focus();
+  button('Close').focus();
   await done();
   await until(() => says('asm.pcalign not changed') && says('asm.pcalign takes a whole number.'), 'the reason after the dialog was closed', 10000);
 

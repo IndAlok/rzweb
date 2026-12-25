@@ -17,6 +17,7 @@ import { connect, modern, startHost } from './host.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample } = process.env;
 const skip = !RZWEB_WASM_DIR || !sample;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const run = promisify(execFile);
 const MiB = 2 ** 20;
 const bytes = (size, seed = 1) => {
@@ -84,7 +85,8 @@ test('nothing on the disk can be read without the key', { skip }, async t => {
     for (const text of [words, 'secret plans', 'sample program', key, key.slice(4, 30), 'sym.', 'ELF']) assert.ok(!data.includes(text) && !file.includes(text), `${text} in ${file}`);
     assert.ok(!data.includes(context_id), file);
     assert.ok(!data.includes(code), file);
-    assert.equal((await stat(file)).mode & 0o077, 0, file);
+    // windows has no such modes.
+    if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o077, 0, file);
   }
   // the key of somebody else finds an empty account.
   const other = await connect(t, host);
@@ -205,6 +207,49 @@ test('a client that cannot send files gets a link for its user', { skip }, async
   const first = await call('file_upload_link');
   for (let at = 0; at < 20; at++) await call('file_upload_link');
   assert.equal((await fetch(first.link, { headers: page })).status, 404);
+});
+
+test('a link takes one file, also when two come at the same time', { skip }, async t => {
+  const host = await startHost(t);
+  const { call } = await connect(t, host);
+  const { link } = await call('file_upload_link');
+  const slow = request(link + '/one', { method: 'PUT', headers: { 'content-length': 6 } });
+  const answer = new Promise((resolve, reject) => slow.on('response', response => { response.resume(); resolve(response.statusCode); }).on('error', reject));
+  slow.write('abc');
+  await pause(300);
+  assert.equal((await fetch(link + '/two', { method: 'PUT', body: 'x' })).status, 409);
+  slow.end('def');
+  assert.equal(await answer, 201);
+  assert.deepEqual((await call('file_list')).files.map(({ name }) => name), ['one']);
+  // a file that did not arrive leaves the link as it was.
+  const second = await call('file_upload_link');
+  const broken = request(second.link + '/one', { method: 'PUT', headers: { 'content-length': 6 } }).on('error', () => {});
+  broken.write('abc');
+  await pause(300);
+  broken.destroy();
+  await pause(300);
+  assert.equal((await fetch(second.link + '/three', { method: 'PUT', body: 'x' })).status, 201);
+});
+
+test('one visitor cannot fill the memory with calls', { skip }, async t => {
+  const host = await startHost(t, { visitor_header: 'x-real-ip' });
+  const size = 5 * 2 ** 20;
+  const large = () => {
+    const call = request(host.url + '/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + newKey(), 'content-type': 'application/json', 'content-length': size, 'x-real-ip': '192.0.2.1' } });
+    const status = new Promise(resolve => call.on('response', response => { response.resume(); resolve(response.statusCode); }).on('error', () => resolve('broken')));
+    call.write(' '.repeat(1000));
+    return { call, status };
+  };
+  const first = Array.from({ length: 8 }, large);
+  await pause(500);
+  const more = large();
+  assert.equal(await more.status, 429);
+  more.call.destroy();
+  await assert.rejects(connect(t, host, { from: '192.0.2.1' }), /large calls/);
+  await connect(t, host, { from: '192.0.2.2' });
+  for (const { call } of first) call.destroy();
+  await pause(300);
+  await connect(t, host, { from: '192.0.2.1' });
 });
 
 test('today\'s clients show the link themselves and wait for the file', { skip }, async t => {
@@ -398,6 +443,16 @@ test('addresses are kept as long as they count and no longer', () => {
   assert.ok(!visitors.allow(from('192.0.2.1'), 'refused', 2, 3600));
 });
 
+test('one customer with many networks of ipv6 gets as much as four of them', () => {
+  const visitors = new Visitors('x-real-ip');
+  const from = address => visitors.allow({ headers: { 'x-real-ip': address } }, 'account', 2, 60);
+  // what a network asks for in vain does not count for its neighbours.
+  assert.deepEqual([1, 2, 3, 4, 5].map(() => from('2001:db8:1:1::1')), [true, true, false, false, false]);
+  assert.deepEqual([2, 3, 4, 5].flatMap(net => [from(`2001:db8:1:${net}::1`), from(`2001:db8:1:${net}::2`)]), [true, true, true, true, true, true, false, false]);
+  assert.ok(from('2001:db8:2:1::1'));
+  assert.ok(from('192.0.2.1'));
+});
+
 test('a wrong setting stops the server with a reason', { skip }, async t => {
   for (const [config, reason] of [
     [{ limit: {} }, /config file is not right.*"limit"/],
@@ -418,15 +473,25 @@ test('the state of the server is public, the log keeps quiet', { skip }, async t
   const answer = await fetch(host.url + '/health');
   assert.equal(answer.status, 200);
   const health = await answer.json();
-  assert.deepEqual(Object.keys(health), ['ok', 'version', 'engine', 'uptime_s', 'sessions', 'session_limit', 'waiting', 'memory_free_mb', 'disk_free_mb']);
-  assert.deepEqual([health.ok, health.version, health.sessions, health.session_limit], [true, '0.9.1', 1, 10]);
+  assert.deepEqual(Object.keys(health), ['ok', 'version', 'engine', 'runtime', 'uptime_s', 'sessions', 'session_limit', 'waiting', 'jobs_waiting', 'file_limit_mb', 'link_limit_mb', 'memory_free_mb', 'disk_free_mb', 'disk_full']);
+  assert.deepEqual([health.ok, health.version, health.sessions, health.session_limit, health.disk_full], [true, '0.9.1', 1, 10, false]);
+  const full = await startHost(t, { limits: { disk_reserve_mb: 1e9 } });
+  assert.equal((await (await fetch(full.url + '/health')).json()).disk_full, true);
   const privacy = await (await fetch(host.url + '/privacy', { headers: page })).text();
-  for (const words of ['10 days', 'up to 2 minutes', 'Some One', 'mailto:some@one.example', 'A Company', '7 days', 'account_delete']) assert.ok(privacy.includes(words), words);
+  for (const words of ['10 days', 'up to 2 minutes', 'Some One', 'mailto:some@one.example', 'A Company', '7 days', 'account_delete', 'without what comes after the last dot']) assert.ok(privacy.includes(words), words);
   assert.equal((await fetch(host.url + '/', { headers: page })).status, 200);
   for (const path of ['/nothing', '/files/link', '/oauth/other', '/account/js/host/host.js', '/account/js/../../package.json', '/.well-known/x']) {
     assert.ok([401, 404].includes((await fetch(host.url + path, { headers: page })).status), path);
   }
   await fetch(host.url + '/mcp', { method: 'POST', body: '{"', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' } });
+  // addresses that are none, sent as they are.
+  const { port } = new URL(host.url);
+  for (const path of ['//', '//[', 'http://a:b/']) {
+    const [answer] = await once(request({ port, path }).end(), 'response');
+    answer.resume();
+    assert.equal(answer.statusCode, 404, path);
+  }
+  assert.deepEqual(host.log.filter(line => line.includes('"failed"')), []);
   const text = host.log.join('\n') + host.errors();
   for (const words of ['very secret', key, key.slice(4, 20), context_id, '127.0.0.1', '::1']) assert.ok(!text.includes(words), words);
 });

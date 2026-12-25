@@ -1,10 +1,14 @@
 // drives the production ui like a user: files, tabs, views, terminal and projects.
 // a suite imports it from /suite/page-kit.mjs, adds checks and ends with run('its name').
+import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, recordType, rowChoice, savedProject, stroke, mod } from './frame-kit.mjs';
+export { blocked, choice, details, libraryChoice, menuItem, offers, places, projectChoice, projectRow, recordType, rowChoice, savedProject, stroke, views, mod } from './frame-kit.mjs';
+export { runCommand, view };
+
 export const log = message => fetch('/log?' + encodeURIComponent(message));
 export const find = selector => document.querySelector(selector);
 export const all = selector => [...document.querySelectorAll(selector)];
 export const button = (name, root = document) => [...root.querySelectorAll('button')]
-  .find(node => node.textContent.trim() === name && node.getClientRects().length && !node.disabled);
+  .find(node => (node.textContent.trim() || node.getAttribute('aria-label')) === name && node.getClientRects().length && !node.disabled);
 export const says = words => {
   // firefox leaves out new text of a dialog that has no layout yet.
   document.body.getBoundingClientRect();
@@ -20,7 +24,8 @@ export const engines = new Map();
 export const asked = [];
 export const spoken = [];
 const checks = [];
-export const check = (name, run) => checks.push({ name, run });
+// with a reason a check is left out, and the log says so.
+export const check = (name, run, without) => checks.push({ name, run, without });
 // the answer to questions, a look at each worker message, and the default file.
 export const page = { answer: false, alter: null, tiny: null };
 
@@ -46,6 +51,7 @@ window.confirm = message => {
   return page.answer;
 };
 window.prompt = () => null;
+answerQuestions();
 
 // what a screen reader is told: each change of the text in a live region.
 const heard = new WeakMap();
@@ -63,13 +69,11 @@ export const announced = phrase => spoken.filter(({ words, before }) => words.in
 window.Worker = class extends Worker {
   constructor(url, options) {
     super(url, options);
-    // the engine that only looks at a file belongs to no tab.
-    if (!String(url).includes('rizin.worker-') || options?.name === 'preview') return;
-    this.sent = new Map();
-    this.done = [];
-    this.commands = [];
-    workers.push(this);
+    if (!/rizin\.worker[-.]/.test(url)) return;
+    // the engine that only looks at a file belongs to no tab, until it opens one.
+    if (options?.name !== 'preview') this.watch();
     this.addEventListener('message', event => {
+      if (!this.sent) return;
       const { data } = event;
       if (!event.released) {
         page.alter?.(data, this);
@@ -89,7 +93,14 @@ window.Worker = class extends Worker {
       this.sent.delete(data.id);
     });
   }
+  watch() {
+    this.sent = new Map();
+    this.done = [];
+    this.commands = [];
+    workers.push(this);
+  }
   postMessage(message, ...rest) {
+    if (!this.sent && message.method === 'open') this.watch();
     if (this.sent && message.method) this.sent.set(message.id, message.method);
     if (this.sent && message.command) this.commands.push(message.command);
     return super.postMessage(message, ...rest);
@@ -131,6 +142,17 @@ export async function store(name, mode, use, database = 'rzweb-contexts') {
     db.close();
   }
 }
+// the browser has no room for another file or revision until the returned function is called.
+export function fillDisk() {
+  const { put, add } = IDBObjectStore.prototype;
+  const refuse = write => function (...args) {
+    if (['artifacts', 'revisions'].includes(this.name)) throw new DOMException('Full', 'QuotaExceededError');
+    return write.apply(this, args);
+  };
+  Object.assign(IDBObjectStore.prototype, { put: refuse(put), add: refuse(add) });
+  return () => Object.assign(IDBObjectStore.prototype, { put, add });
+}
+
 export const project = async name => (await store('contexts', 'readonly', rows => request(rows.getAll())))
   .find(row => row.name === name);
 
@@ -159,24 +181,25 @@ export const fixture = async name => {
 export function program(code) {
   const file = new Uint8Array(0x1000 + code.length);
   const view = new DataView(file.buffer);
-  const base = 0x400000n;
+  const base = 0x400000;
   file.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
   view.setUint16(16, 2, true);
   view.setUint16(18, 62, true);
   view.setUint32(20, 1, true);
-  view.setBigUint64(24, base + 0x1000n, true);
-  view.setBigUint64(32, 64n, true);
+  // the upper halves of all addresses and sizes are 0.
+  view.setUint32(24, base + 0x1000, true);
+  view.setUint32(32, 64, true);
   view.setUint16(52, 64, true);
   view.setUint16(54, 56, true);
   view.setUint16(56, 1, true);
   view.setUint16(58, 64, true);
   view.setUint32(64, 1, true);
   view.setUint32(68, 5, true);
-  view.setBigUint64(80, base, true);
-  view.setBigUint64(88, base, true);
-  view.setBigUint64(96, BigInt(file.length), true);
-  view.setBigUint64(104, BigInt(file.length), true);
-  view.setBigUint64(112, 0x1000n, true);
+  view.setUint32(80, base, true);
+  view.setUint32(88, base, true);
+  view.setUint32(96, file.length, true);
+  view.setUint32(104, file.length, true);
+  view.setUint32(112, 0x1000, true);
   file.set(code, 0x1000);
   return new Blob([file]);
 }
@@ -200,11 +223,17 @@ export function callChain(count) {
 export const tabs = name => all('button[aria-pressed][title]').filter(node => node.title.split('\n')[0] === name);
 export const tab = name => tabs(name)[0];
 export const active = name => tab(name)?.getAttribute('aria-pressed') === 'true';
-export const address = () => find('[aria-label="Go to virtual address"]')?.placeholder;
+// nothing while the file of the tab is still opening.
+export const address = () => /^0x/.exec(field()?.placeholder)?.input;
 export const ready = name => active(name) && address();
+// the cells of the rows that a table has on the screen, and of a few around them.
+export const records = title => all(`[aria-label="${title} records"] tbody tr`).map(row => [...row.querySelectorAll('[data-column]')].map(cell => cell.textContent.trim()));
+// what a row says, by the heads of its columns.
+export const reads = row => Object.fromEntries([...row.querySelectorAll('[data-column]')].map((cell, i) => (
+  [row.closest('table').tHead.rows[0].cells[i].textContent.trim(), cell.textContent.trim()])));
 export const upload = () => find('[aria-label="File upload"]');
-export const saved = name => find('[aria-label="Organize ' + name + '"]')?.parentElement.querySelector('button');
-export const question = () => find('[role=alertdialog]');
+export const saved = savedProject;
+export const question = () => find('[role=alertdialog]:not([data-question])');
 
 export async function entered(name) {
   await until(() => ready(name), 'workspace for ' + name, 60000);
@@ -260,7 +289,6 @@ export async function analyzed(engine) {
 export async function workspace(name, data) {
   if (all('button[aria-pressed][title]').length === 1 && ready(name)) return engines.get(name);
   await home();
-  await until(() => !says('CONTEXTS:') || saved(name) || find('[aria-label="Search projects"]'), 'library');
   if (await project(name)) {
     const engine = await resume(name);
     await settled(engine);
@@ -269,20 +297,49 @@ export async function workspace(name, data) {
   return analyzed(await launch(name, data));
 }
 
-export async function view(name) {
-  const control = await until(() => button(name), name + ' view');
+export async function dialogTab(name) {
+  const control = await until(() => all('[role=dialog] [role=tab]').find(node => node.textContent.trim() === name), name + ' in the dialog');
   control.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
   control.click();
 }
-export const listingName = () => button('Decompiler') ? 'Decompiler' : 'Pseudo-disassembly';
+// the records of one type, and the first of them with these words.
+export async function explorer(kind, query = '') {
+  await view('Explorer');
+  const title = (await recordType(kind)).getAttribute('aria-label');
+  type(find('[aria-label="Filter records"]'), query);
+  // the filter also finds records that name it only in their details.
+  const first = () => all(`[aria-label="${title}"] tbody [aria-rowindex]`).find(row => row.textContent.toLowerCase().includes(query.toLowerCase()));
+  if (query) await until(first, kind + ' records for ' + query);
+  return first;
+}
+export const listingName = () => all('[role=tablist][aria-label=Views] [role=tab]').some(node => node.textContent.trim() === 'Decompiler') ? 'Decompiler' : 'Pseudo-disassembly';
 export const functions = () => all('[data-function-name]');
 export const named = name => functions().find(row => row.dataset.functionName.split('.').pop() === name);
 export const open = name => named(name).querySelector('[aria-label^="Open function "]').click();
 export const line = at => find('[data-offset="' + BigInt(at) + '"]');
 export const listing = () => all('[data-offset]').map(row => row.textContent).join('\n');
-export const heading = () => all('span').find(node => / instructions$/.test(node.textContent))?.textContent ?? '';
-export const graph = () => find('[aria-label="Graph connections"]')?.textContent ?? '';
-export const byteAtCursor = () => find('span.tabular-nums.bg-primary')?.textContent;
+// the head of a listing: the function and how many instructions of it are there.
+export const heading = (root = document) => {
+  const [name, count = ''] = [...root.querySelector('[data-head]')?.children ?? []].map(node => node.textContent);
+  return / instructions?\b/.test(count) ? name + ' · ' + count.replace(/(\d)[^\d ](?=\d{3})/g, '$1') : '';
+};
+// an action in the head of the listing. a narrow pane has them in a menu.
+export async function listed(name) {
+  const offered = await until(() => button(name) ?? find('[aria-label="More for the listing"]'), name + ' for the listing');
+  if (offered === button(name)) return offered.click();
+  await choice(() => offered, name);
+}
+// a link of a row by what it is: call 0x1139, DATA from 0x4010.
+export const linkIn = (row, name) => row && [...row.querySelectorAll('[role=link]')].find(node => node.title === name || node.textContent === name);
+// the text of a graph is in its list.
+export const graph = () => {
+  button('List and paths')?.click();
+  return find('[aria-label="Graph connections"]')?.textContent ?? '';
+};
+// the selected bytes as 0x40 or 0x40 to 0x4f, 16 bytes. the byte under the cursor. the commands of the hex view.
+export const bytesAt = () => find('[data-bytes]')?.textContent;
+export const byteAtCursor = () => document.getElementById(find('[aria-label="File bytes"]')?.getAttribute('aria-activedescendant'))?.textContent;
+export const byteCommand = name => choice(() => find('[aria-label="More for these bytes"]'), name);
 
 export async function select(name) {
   await until(() => named(name), name + ' in the function list');
@@ -292,16 +349,41 @@ export async function select(name) {
   await until(() => line(at) && address() === at, 'listing of ' + name);
   return at;
 }
-export function go(at) {
-  const box = find('[aria-label="Go to virtual address"]');
-  type(box, String(at));
-  box.form.requestSubmit();
-}
+export const go = at => goTo(at);
+const panes = {
+  none: 'Single pane', disasm: 'Disasm', decompiler: listingName, hex: 'Hex', graph: 'Graph', terminal: 'Terminal', comparison: 'Comparison',
+};
 export async function pane(kind) {
-  choose(find('select[aria-label="Second pane"]'), kind);
+  const name = panes[kind];
+  await choice(() => find('[aria-label="Second pane"]:enabled'), typeof name === 'string' ? name : name());
   if (kind !== 'terminal') return;
   await until(() => find('.xterm-helper-textarea'), 'terminal pane');
   await pause(500);
+}
+// the rows of a terminal can be read where it is drawn without a graphics card. swiftshader stays: the app has to avoid it.
+export function readTerminal() {
+  const { getContext } = HTMLCanvasElement.prototype;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    const context = getContext.call(this, kind, ...rest);
+    if (kind !== 'webgl2' || !context) return context;
+    const { UNMASKED_RENDERER_WEBGL } = context.getExtension('WEBGL_debug_renderer_info') ?? {};
+    return /swiftshader/i.test(context.getParameter(UNMASKED_RENDERER_WEBGL)) ? context : null;
+  };
+}
+export const screen = () => all('.xterm-rows > div').map(row => row.textContent.replaceAll('\xa0', ' ').trimEnd()).join('\n');
+// keeps what the page saves as files. the answer waits for the one of this name, or for any.
+export function readDownloads() {
+  const files = new Map();
+  const { click } = HTMLAnchorElement.prototype;
+  HTMLAnchorElement.prototype.click = function () {
+    if (!this.download) return click.call(this);
+    files.set(this.download, fetch(this.href).then(async answer => new Uint8Array(await answer.arrayBuffer())));
+  };
+  return async name => {
+    const [found, data] = await until(() => [...files].find(([file]) => !name || file === name), name ?? 'a file');
+    files.delete(found);
+    return data;
+  };
 }
 export function insert(text) {
   const input = find('.xterm-helper-textarea');
@@ -321,13 +403,15 @@ export async function command(engine, text) {
   await until(() => engine.count('executeCommand') > before, 'answer to ' + text);
 }
 export async function rename(from, to) {
-  (await until(() => named(from)?.querySelector('[title="Rename"]'), 'rename button')).click();
+  await until(() => named(from), from + ' in the function list');
+  await choice(() => named(from).querySelector('[title=More]'), 'Rename');
   type(await until(() => find('[aria-label="New function name"]'), 'rename box'), to);
   find('[aria-label="New function name"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 }
 export async function comment(at, text) {
-  // rows have no button while an earlier comment is being saved.
-  (await until(() => line(at)?.querySelector('[title="Comment"]'), 'comment button')).click();
+  // an earlier comment that is being saved keeps its field.
+  await until(() => !find('[aria-label="Instruction comment"]'), 'end of the last comment');
+  await rowChoice(() => line(at), 'Comment');
   type(await until(() => find('[aria-label="Instruction comment"]'), 'comment box'), text);
 }
 export async function unlock() {
@@ -336,18 +420,36 @@ export async function unlock() {
   await until(() => find('[title="Lock editing"]'), 'unlocked editing');
 }
 export async function history() {
-  find('[title="Context history"]').click();
+  await runCommand('Context history');
   await until(() => find('[role=dialog] article'), 'revisions');
 }
-export const shortcut = (key, code) =>
-  document.dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true }));
-export function openPalette() {
-  shortcut('k', 'KeyK');
-  return until(() => find('[cmdk-input]'), 'palette');
+export async function openSettings(section) {
+  await runCommand('Settings');
+  await until(() => find('[role=dialog] [role=tablist]'), 'settings');
+  if (section) await dialogTab(section);
 }
+export const shortcut = (key, code) =>
+  document.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, ...mod }));
+// the address field finds everything else as well.
+export const searching = () => field()?.getAttribute('aria-expanded') === 'true';
+export async function openPalette() {
+  if (!searching()) shortcut('k', 'KeyK');
+  return until(() => searching() && field(), 'palette');
+}
+export const offer = name => offers().find(row => row.dataset.value === name || row.textContent.startsWith(name));
 export async function dismiss() {
+  if (find('[data-menu]')) closeMenus();
+  if (searching()) stroke(field(), 'Escape');
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  await until(() => !find('[role=dialog], [role=alertdialog]'), 'closed dialog');
+  await until(() => !searching() && !find('[role=dialog], [role=alertdialog]'), 'closed dialog');
+}
+// the lines of the project state in the status line.
+export const projectState = () => find('[title^="Project state"]').title.split('\n').slice(1);
+// what stays on the screen until someone closes it.
+export const notices = () => all('[data-notice]');
+export async function closeNotices() {
+  for (const node of notices()) node.querySelector('[aria-label="Close message"]').click();
+  await until(() => !notices().length, 'closed messages');
 }
 
 // put the page back in order after a check failed halfway.
@@ -365,18 +467,24 @@ async function recover() {
 
 export async function prepare() {
   await until(upload, 'home page');
-  await navigator.serviceWorker.ready;
-  await until(() => navigator.serviceWorker.controller, 'offline cache');
+  // the dev server and a place without service workers install nothing.
+  const installs = Boolean(navigator.serviceWorker && document.querySelector('script[src$="register-offline.js"]'));
+  if (installs && !page.uncontrolled) await until(() => navigator.serviceWorker.controller, 'offline cache');
   page.tiny = await (await fetch('/tiny')).blob();
-  await log('cached page fixtures');
+  // then the server has to stay.
+  await log(installs && !page.uncontrolled ? 'cached page fixtures' : 'page fixtures');
 }
 
 export async function run(title) {
   try {
     await prepare();
     const failed = [];
-    for (const { name, run } of checks) {
+    for (const { name, run, without } of checks) {
       if (globalThis.only && !globalThis.only.some(part => name.includes(part))) continue;
+      if (without) {
+        await log('left out ' + name + ': ' + without);
+        continue;
+      }
       const start = performance.now();
       const seconds = () => ((performance.now() - start) / 1000).toFixed(1) + ' s';
       try {
@@ -385,7 +493,8 @@ export async function run(title) {
         await log('ok ' + name + ' (' + seconds() + ')');
       } catch (error) {
         failed.push(name);
-        await log('not ok ' + name + ' (' + seconds() + '): ' + error.message + (problems.length ? ' [' + problems + ']' : ''));
+        const line = /\/test-[^\s)]*:(\d+):\d+/.exec(error.stack)?.[1];
+        await log('not ok ' + name + ' (' + seconds() + '): ' + error.message + (line ? ', line ' + line : '') + (problems.length ? ' [' + problems + ']' : ''));
         await recover();
       }
       problems.length = 0;

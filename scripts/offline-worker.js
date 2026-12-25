@@ -1,10 +1,17 @@
 // the build supplies the release id, the digest of each packaged asset and their total size.
-const releaseName = /^rzweb-offline-[a-f0-9]{64}$/;
-const controlName = 'rzweb-offline-control-v1';
-const selectionPath = '/.rzweb/offline-selection';
-const statusPath = '/.rzweb/offline-status';
-const contentsPath = '/.rzweb/offline-contents';
-const failurePath = '/.rzweb/offline-failure';
+const base = new URL('./', location.href).pathname;
+// caches belong to the whole origin. an app below a path has its own.
+const place = base === '/' ? '' : base;
+const isRelease = name => typeof name === 'string' && name.endsWith(place)
+  && /^rzweb-offline-[a-f0-9]{64}$/.test(name.slice(0, name.length - place.length));
+const controlName = 'rzweb-offline-control-v1' + place;
+const selectionPath = base + '.rzweb/offline-selection';
+const statusPath = base + '.rzweb/offline-status';
+const contentsPath = base + '.rzweb/offline-contents';
+const failurePath = base + '.rzweb/offline-failure';
+
+const json = (value, status = 200) =>
+  new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 
 async function sha256(bytes) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
@@ -31,7 +38,7 @@ async function recorded(path) {
 
 async function record(path, value) {
   const control = await caches.open(controlName);
-  await control.put(path, Response.json(value));
+  await control.put(path, json(value));
 }
 
 // a full store can refuse the record of an activation, but the worker that runs is always the newer one.
@@ -42,7 +49,7 @@ async function selection() {
 }
 
 async function manifest(name) {
-  if (!releaseName.test(name)) return undefined;
+  if (!isRelease(name)) return undefined;
   const entry = await caches.match(contentsPath, { cacheName: name });
   return entry?.json();
 }
@@ -53,7 +60,7 @@ async function completeRelease(name) {
   const cache = await caches.open(name);
   const cached = new Set((await cache.keys()).map(request => new URL(request.url).pathname));
   if (!Object.keys(contents).every(path => cached.has(path))) return null;
-  const version = await cache.match('/VERSION');
+  const version = await cache.match(base + 'VERSION');
   return version ? { id: name, version: (await version.text()).trim() } : null;
 }
 
@@ -85,7 +92,7 @@ async function installRelease() {
       throw new Error(`It needs ${megabytes(needed)} of site storage and this browser offers ${megabytes(Math.max(0, quota - usage))}.`);
     for (const path of missing) await store(path, await verifiedResponse(path, resources[path]));
     // A cache is eligible for recovery only after every digest was checked.
-    await store(contentsPath, Response.json(resources));
+    await store(contentsPath, json(resources));
     if (!(await manifest(release))) throw new Error('Its files were removed while it ran.');
   } catch (error) {
     if (!existing) await caches.delete(release);
@@ -118,7 +125,7 @@ self.addEventListener('activate', event => {
       }
     }
     for (const key of await caches.keys()) {
-      if (releaseName.test(key) && key !== previous && key !== release) await caches.delete(key);
+      if (isRelease(key) && key !== previous && key !== release) await caches.delete(key);
     }
     // selection() makes up for a missing record.
     await record(selectionPath, { current: release, selected: release, previous }).catch(() => {});
@@ -142,9 +149,9 @@ async function offlineStatus(request) {
       await record(selectionPath, state);
     }
     const selected = available.find(candidate => candidate.id === state.selected)?.id ?? current?.id;
-    return Response.json({ current: current?.id, selected, available });
+    return json({ current: current?.id, selected, available });
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 400 });
+    return json({ error: error instanceof Error ? error.message : String(error) }, 400);
   }
 }
 
@@ -160,14 +167,14 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (request.method !== 'GET') return;
-  const route = request.mode === 'navigate' && ['/', '/analyze', '/analyze/'].includes(url.pathname);
-  const path = route ? '/index.html' : url.pathname;
-  if (!Object.hasOwn(resources, path) && !/^\/(?:assets|runtime)\//.test(path)) return;
+  const route = request.mode === 'navigate' && ['', 'analyze', 'analyze/'].some(name => url.pathname === base + name);
+  const path = route ? base + 'index.html' : url.pathname;
+  if (!(path in resources) && !path.startsWith(base + 'assets/') && !path.startsWith(base + 'runtime/')) return;
   event.respondWith((async () => {
     const state = await selection();
     const preferred = route && state.selected !== release && !(await completeRelease(state.selected))
       ? release : state.selected;
-    const candidates = [preferred, release, state.previous].filter(name => releaseName.test(name));
+    const candidates = [preferred, release, state.previous].filter(name => isRelease(name));
     // the engine asks past the cache after a file failed its digest.
     if (route || request.cache !== 'reload') {
       for (const name of new Set(candidates)) {
@@ -177,9 +184,9 @@ self.addEventListener('fetch', event => {
     }
     for (const name of new Set(candidates)) {
       const packaged = name === release ? resources : await manifest(name);
-      if (!packaged || !Object.hasOwn(packaged, path)) continue;
+      if (!packaged || !(path in packaged)) continue;
       // after a removal the server may have a newer app, and the engine checks its own files.
-      if (!path.startsWith('/assets/') && !(await caches.has(name))) continue;
+      if (!path.startsWith(base + 'assets/') && !(await caches.has(name))) continue;
       const response = await verifiedResponse(path, packaged[path]);
       try {
         // an open page outlives the removal of its release.

@@ -146,7 +146,8 @@ parity('lists the settings of the engine as the native release does', async ({ o
   const [rows, values] = reference(`${fixtures}/tiny`, ['elJ', 'elq'], ['-e', 'cfg.fortunes=true']);
   const settings = session.settings();
   expect(settings.map(({ name, type, options = [], description = '' }) => ({ name, type, options, description })))
-    .toEqual(JSON.parse(rows).map(({ name, flags, options, desc }: Record<string, string>) => ({ name, type: flags.split(',')[0], options, description: desc })));
+    .toEqual(JSON.parse(rows).map(({ name, flags, options, desc }: { name: string; flags: string; options: string[]; desc: string }) =>
+      ({ name, type: flags.split(',')[0], options: options.filter(Boolean).sort(new Intl.Collator('en', { numeric: true }).compare), description: desc })));
   const known = new Map(values.split('\n').map(line => [line.split('=', 1)[0], line.slice(line.indexOf('=') + 1)]));
   const other = settings.filter(({ name, value, locked }) => !locked && value !== known.get(name)).map(({ name }) => name);
   // raised, so that a whole file is searched for strings.
@@ -169,11 +170,11 @@ parity('changes a setting for good and refuses what the engine does not take', a
   expect(await engine(`pd 3 @ ${main}`)).toBe(reference(`${fixtures}/tiny`, [`pd 3 @ ${main}`], att)[0]);
 
   for (const [name, wrong, reason] of [
-    ['asm.syntax', 'zzz', 'asm.syntax takes one of these: att, intel, masm, jz, regnum.'],
+    ['asm.syntax', 'zzz', 'asm.syntax takes one of these: att, intel, jz, masm, regnum.'],
     ['analysis.timeout', 'abc', 'analysis.timeout takes a whole number.'],
     ['asm.bytes', 'maybe', 'asm.bytes is either true or false.'],
     ['asm.pcalign', '7', 'Rizin does not take "7" for asm.pcalign.'],
-    ['emu.skip', 'dx', /^emu.skip takes some of these: d, c, s/],
+    ['emu.skip', 'dx', /^emu.skip takes some of these: c, C, d/],
     ['emu.skip', '', 'emu.skip cannot be empty, because a project does not keep an empty text.'],
     ['analysis.fcnprefix', '', 'analysis.fcnprefix cannot be empty'],
     ['nosuch.key', '1', 'Rizin has no setting named nosuch.key.'],
@@ -287,6 +288,8 @@ parity('finds the place of a typed number, name, sum or byte of the file, and re
   for (const text of typed) found.push(await find(text));
   expect(found).toEqual(seeks.trim().split('\n').map(at => ({ address: addressValue(at) })));
 
+  // as an input method for chinese or japanese writes it.
+  expect(await find('\uff4d\uff41\uff49\uff4e\uff0b\uff14')).toEqual(await find('main+4'));
   expect(await find('0xffff800000001001')).toEqual({ address: '18446603336221200385' });
   expect(await find('file:0x1115')).toEqual({ address: Number(main), offset: mainOffset });
   expect(await find(`file:${mainOffset - 5}+5`)).toEqual({ address: Number(main), offset: mainOffset });

@@ -1,6 +1,7 @@
 import { countText, missingText } from '../../../mcp/src/passes';
 import { stages } from '../../../mcp/src/stages';
 import type { AnalysisJob } from '../context/types';
+import type { RizinInstance } from './RizinInstance';
 import type { RizinStateSnapshot } from './rizinProtocol';
 
 interface Analysis {
@@ -26,3 +27,9 @@ export function analysisNote({ state, analyzed: { depth, wanted, runs }, job, ed
     ? { text: 'This file has been edited, so its analysis can be out of date.', detail: 'What you named, marked or removed stays as it is.' }
     : { text: 'The saved analysis is not complete for the current depth and engine.', detail };
 }
+
+// the same for the engine of a tab.
+export const noteOf = (instance: RizinInstance, stopped: boolean) => analysisNote({
+  state: instance.analysisState, analyzed: instance.analyzed, job: instance.job, stopped,
+  edited: instance.isDirty || instance.edits.undo || instance.edits.redo,
+});

@@ -1,11 +1,14 @@
 // the engine processes: limits, places, crashes and restarts, as clients feel them.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
+import { readConfig } from '../dist/host/config.js';
+import { Engines } from '../dist/host/engines.js';
 import { connect, modern, startHost } from './host.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample } = process.env;
@@ -249,6 +252,25 @@ test('a client can stop its call, in both generations of the protocol', { skip }
   assert.equal(await second, 'stopped');
   await quiet();
   assert.ok((await call('binary_info', { context_id })).bin);
+});
+
+test('no engine starts for an account while it is deleted', { skip }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'rzweb-shut-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const { engines: limits, engine, space } = readConfig();
+  const engines = new Engines(limits, () => ({ address: 'http://localhost', idleDays: 1 }), engine);
+  t.after(() => engines.close(0));
+  const account = { id: 'a', space: { ...space, folder, key: randomBytes(32) }, visitor: '', rights: { write: true, raw: false } };
+  const list = async () => {
+    const { content: [answer] } = await engines.call(account, { name: 'context_list', arguments: {} }, { signal: new AbortController().signal, progress() {} });
+    return JSON.parse(answer.text);
+  };
+  assert.deepEqual((await list()).items, []);
+  assert.equal(await engines.without('a', async () => {
+    assert.equal(engines.state.running, 0);
+    return (await list()).code;
+  }), 'unavailable');
+  assert.deepEqual((await list()).items, []);
 });
 
 test('an engine ends after a while without calls', { skip }, async t => {

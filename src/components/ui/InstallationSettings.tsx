@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { getCachedVersions, installOffline, offlineFailure } from '@/lib/rizin/offlineCache';
 import { Button } from './Button';
+import { SettingRow } from './SettingRow';
 
 const { PROD, BASE_URL, VITE_RZWEB_OFFLINE, VITE_RIZIN_MANIFEST_SHA256, VITE_WASM_BASE_URL } = import.meta.env;
 const engine = VITE_RIZIN_MANIFEST_SHA256 && VITE_WASM_BASE_URL?.replace(/\/+$/, '');
@@ -45,19 +46,15 @@ function OfflineState({ versions, onChange }: Props) {
 
   if (!state || (installed && !state.busy && !state.failure)) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-      <div>
-        <p className="text-sm font-medium">{installed ? 'Offline update' : 'Offline installation'}</p>
-        <p role="status" className="text-xs text-muted-foreground">
-          {state.busy ? 'Downloading and checking the app. Keep the server available until this finishes.'
-            : state.failure ? `The last attempt failed. ${state.failure}`
-              : 'Not installed. The app needs its server to open.'}
-        </p>
-      </div>
+    <SettingRow label={installed ? 'Offline update' : 'Offline installation'} hint={<span role="status">
+      {state.busy ? 'Downloading and checking the app. Keep the server available until this finishes.'
+        : state.failure ? `The last attempt failed. ${state.failure}`
+          : 'Not installed. The app needs its server to open.'}
+    </span>}>
       <Button size="sm" variant="outline" disabled={state.busy} onClick={() => void install()}>
-        {state.busy ? 'Installing...' : state.failure ? 'Try again' : 'Install for offline use'}
+        {state.busy ? 'Installing…' : state.failure ? 'Try again' : 'Install for offline use'}
       </Button>
-    </div>
+    </SettingRow>
   );
 }
 
@@ -65,8 +62,11 @@ export function InstallationSettings(props: Props) {
   if (!PROD) return null;
   return (
     <>
-      {VITE_RZWEB_OFFLINE && <OfflineState {...props} />}
-      <p className="border-t border-border pt-4 text-xs text-muted-foreground">
+      {VITE_RZWEB_OFFLINE && ('serviceWorker' in navigator ? <OfflineState {...props} /> : (
+        <SettingRow label="Offline installation" hint={(window.isSecureContext
+          ? 'Not possible here, for example because the window is private.' : 'Not possible without HTTPS.') + ' The app needs its server to open.'}>{null}</SettingRow>
+      ))}
+      <p className="border-t border-rule py-2.5 text-xs text-ink-2">
         Licenses of <a className="underline" href={BASE_URL + 'licenses.txt'} target="_blank" rel="noopener">the app</a>
         {engine && (
           <> and <a className="underline" href={engine + '/LICENSES.txt'} target="_blank" rel="noopener">the engine</a></>

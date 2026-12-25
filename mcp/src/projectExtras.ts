@@ -1,4 +1,5 @@
 import { readRecord } from './analysisRecord.js';
+import { nativeComment } from './annotation.js';
 import { trimLog, type LogEntry } from './changeLog.js';
 import type { EditSnapshot } from './editHistory.js';
 import { isLayout, type TextLayout } from './containers/hexText.js';
@@ -6,7 +7,8 @@ import { wantedDebug } from './debugMatch.js';
 import type { CompanionRecords } from './elfCompanion.js';
 import { checkFileSize, FileBytes, wholeFileBytes } from './fileBytes.js';
 import { address64, addressValue } from './location.js';
-import { joinBytes, u32, writeLargeProject, writeProject, type ProjectBundle, type ProjectMetadata } from './projectBundle.js';
+import { joinBytes, readSealed, u32, writeLargeProject, writeProject, type ProjectBundle, type ProjectMetadata } from './projectBundle.js';
+import { readSection } from './revision.js';
 import { imageHash, isLarge, packImage, unpackImage, type BlockDelta, type StoredImage } from './revisionImage.js';
 import { sha256 } from './sha256.js';
 import { validateTarget } from './target.js';
@@ -100,26 +102,46 @@ export function encodeExtras({ original, image: changes, edits, attached = [], .
 
 const changed = (metadata?: ProjectMetadata) => !!metadata?.workingHash?.startsWith('changed-blocks:');
 
+function readHeader(extras: Uint8Array) {
+  try {
+    const end = 4 + new DataView(extras.buffer, extras.byteOffset, extras.length).getUint32(0, true);
+    if (end > extras.length) throw invalid();
+    return { end, header: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(extras.subarray(4, end))) ?? {} };
+  } catch {
+    throw invalid();
+  }
+}
+
+// what a project without its file tells about itself.
+export async function previewProject(data: Uint8Array) {
+  const { version, name, rzdb, metadata, extras } = await readSealed(data);
+  const { workingHash: hash, fileSize: size } = metadata;
+  if (version !== 4 || !hash || size === undefined) throw new Error('This is not a project without its file.');
+  const { notes, bookmarks } = extras ? readHeader(extras).header : {};
+  if (!optional(notes, value => typeof value === 'string' && value.length <= notesLimit) || !optional(bookmarks, Array.isArray)) throw invalid();
+  const rows = (section: string) => (readSection(rzdb, section) ?? '').split('\n').filter(line => /^0x[0-9a-f]+=/.test(line));
+  const comments = rows('/core/analysis/meta').flatMap(line => JSON.parse(line.slice(line.indexOf('=') + 1)) as { type: string; str?: string }[])
+    .filter(({ type, str = '' }) => type === 'C' && !nativeComment.test(str)).length;
+  return {
+    name, hash, size, comments, functions: rows('/core/analysis/functions').length, depth: metadata.achievedDepth,
+    notes: notes as string | undefined, bookmarks: (bookmarks?.length ?? 0) as number,
+  };
+}
+
 // the file is the one that the project holds. what comes back shares its bytes.
 export async function decodeExtras(
   { extras, metadata, rzdb }: Pick<ProjectBundle, 'extras' | 'metadata'> & Partial<Pick<ProjectBundle, 'rzdb'>>, file: FileBytes,
 ): Promise<ProjectExtras> {
   if (!extras && changed(metadata)) throw invalid();
   if (!extras) return {};
-  let at = 0;
+  const { end, header } = readHeader(extras);
+  let at = end;
   const take = (size: unknown) => {
     if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0 || at + size > extras.length) throw invalid();
     at += size;
     return extras.slice(at - size, at);
   };
-  const length = new DataView(take(4).buffer).getUint32(0, true);
-  let header;
-  try {
-    header = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(take(length)));
-  } catch {
-    throw invalid();
-  }
-  const { original: first, image: changes, edits: journal, attached: files, ...rest } = header ?? {};
+  const { original: first, image: changes, edits: journal, attached: files, ...rest } = header;
 
   const takeBlocks = (artifactHash: string, { size, kept, blocks: count, bytes }: any): BlockDelta => {
     const [pages, blocks] = [take(4 * count), take(4 * count)].map(({ buffer }) => new Uint32Array(buffer));

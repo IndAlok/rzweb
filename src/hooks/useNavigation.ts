@@ -1,12 +1,13 @@
 import { useLayoutEffect, useMemo, type RefObject } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { fileLinks } from '../../mcp/src/fileLinks';
 import type { RizinInstance } from '@/lib/rizin';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { follow, rowAt, type ListingTarget } from '@/lib/rizin/listing';
 import { address64 } from '@/lib/rizin/mappedPage';
 import { neighbour, noTrail, stay, visit, type Located, type Place, type Trail } from '@/lib/rizin/navigation';
-import { useTabStore, useUIStore, type ActivePanel } from '@/stores';
+import { firstView } from '@/lib/views';
+import { useSettingsStore, useTabStore, useUIStore, type ActivePanel } from '@/stores';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
 
 type Links = ReturnType<typeof fileLinks>;
@@ -71,10 +72,10 @@ function navigation(
     return { ...at(address), offset, ...(target && rowAt(lines, address) >= 0 && { listing: target }) };
   };
 
-  function seek(value: Address, view?: ActivePanel, filter = '') {
+  function seek(value: Address, view?: ActivePanel, filter = '', byKey = false) {
     const address = addressValue(value);
     if (address === null) toast.error('Address outside supported range.');
-    else go({ ...at(address), ...(view && { view, filter }) });
+    else go({ ...at(address), ...(view && { view, filter }) }, { byKey });
   }
   // the second pane, while it follows the main view.
   const companion = () => tab()?.pane ? 'none' : tab()?.companion ?? 'none';
@@ -96,7 +97,12 @@ function navigation(
 
   return {
     trail, seek, openCode, openFile, move,
-    openView: (view: ActivePanel, filter = '') => go({ view, filter }),
+    openView(view: ActivePanel, filter = '') {
+      if (instance || !id) return go({ view, filter });
+      const { listing } = useUIStore.getState();
+      if (listing) useUIStore.getState().show({ view, filter, listing }, false);
+      useTabStore.getState().updateTab(id, { wanted: view });
+    },
     openHex(value: Address) {
       if (offsetOf(value) === null) toast.error('The file does not hold this address. Open Bytes to read the memory there.');
       else seek(value, 'hex');
@@ -157,12 +163,16 @@ function navigation(
       const last = open.trail.places[open.trail.index];
       const engine = addressValue(rizin.getCurrentAddress()) ?? last?.address ?? 0;
       let place: Place = last ?? {
-        view: 'terminal', address: engine, listing: { address: engine, linear: true }, offset: links.offsetOf(engine) ?? 0, filter: '',
+        view: firstView(useSettingsStore.getState().firstView, rizin.analysis?.info as Record<string, unknown> | null, !!rizin.currentFile?.target), address: engine, listing: { address: engine, linear: true }, offset: links.offsetOf(engine) ?? 0, filter: '',
       };
       if (!restarted && addressValue(place.address) !== addressValue(engine)) {
         place = { ...place, address: engine, listing: { address: engine }, offset: links.offsetOf(engine) ?? place.offset };
       }
-      if (open.command) place = { ...place, view: 'terminal', filter: '' };
+      const wanted = open.command ? 'terminal' : open.wanted;
+      if (wanted) {
+        place = { ...place, view: wanted, filter: '' };
+        useTabStore.getState().updateTab(open.id, { wanted: undefined });
+      }
       save(visit(open.trail, place));
       show(rizin, place, true, true);
     },

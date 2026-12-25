@@ -33,7 +33,7 @@ test('separate local clients cannot both commit on the same project head', async
     assert.ok([4, 5].includes((await store.getCurrentRzdb(context.id))[0]));
     assert.ok(!(await readdir(directory)).some(name => name.startsWith('.write-lock')));
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 
@@ -51,6 +51,6 @@ test('a process that exits while holding a lock leaves a recoverable library', a
     assert.equal((await new DiskContextStore(directory).list()).contexts.length, 2);
     assert.ok(!(await readdir(directory)).some(name => name.startsWith('.write-lock')));
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 5 });
   }
 });

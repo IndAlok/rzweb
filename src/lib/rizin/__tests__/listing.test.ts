@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
 import { addressValue } from '../analysisModel';
-import { follow, functionChanges, listingFor, listingLine, needsOwner, readGraph, readListing } from '../listing';
+import { follow, functionChanges, leadsTo, listingFor, listingLine, needsOwner, readGraph, readListing, rowAt, rowsByAddress } from '../listing';
 import { fixture, startSession, withEngine } from './engine';
 
 const functions = [
@@ -17,6 +17,20 @@ it('opens a function at its start and leaves other addresses to the engine', () 
   // the range of a function can hold another one.
   expect(follow(0x101f, functions)).toEqual({ address: 0x101f });
   expect(follow(0x1020, functions)).toEqual({ address: 0x1020 });
+});
+
+it('finds the row that holds an address', () => {
+  const high = addressValue('0xffff800000001000')!;
+  const rows = [
+    { offset: 0x1000, size: 1 }, { offset: 0x1001, size: 3 }, { offset: 0x1001, size: 1 }, { offset: 0x2000, size: 8 }, { offset: high, size: 4 },
+  ] as RzDisasmLine[];
+  const at = (address: number | string) => rowAt(rows, address);
+  expect([0x1000, 0x1001, 0x1003, 0x1004, 0x2007, 0x2008, 0xfff].map(at)).toEqual([0, 1, 1, -1, 3, -1, -1]);
+  expect([high, addressValue('0xffff800000001003')!, addressValue('0xffff800000001004')!].map(at)).toEqual([4, 4, -1]);
+  // two rows with one address, and the first one stands for it.
+  expect(rowsByAddress(rows).get(0x1001)).toBe(1);
+  expect(rowsByAddress(rows)).toBe(rowsByAddress(rows));
+  expect(rowAt([], 0x1000)).toBe(-1);
 });
 
 it('stays on the code on screen when the address is part of it', () => {
@@ -71,6 +85,24 @@ it('finds the line of a function listing that an instruction belongs to', () => 
   expect(listingLine(lines, addressValue('0xffff800000001004')!)).toBe(6);
   expect(listingLine(lines, 0xfff)).toBe(-1);
   expect(listingLine([null], 0x1000)).toBe(-1);
+});
+
+it('leads from a pointer in data to its target', () => {
+  const op = (disasm: string, known: { addr: number; type: string }[] = []) => ({ offset: 0x404020, size: 8, type: 'data', disasm, xrefs_from: known });
+  const refs = (...disasm: ReturnType<typeof op>[]) => readListing({ disasm, updatedAt: 0 }).lines.map(line => line.refs);
+  expect(refs(op('.qword 0x0000000000402012 ; str.north'))).toEqual([[{ addr: 0x402012, type: 'DATA' }]]);
+  expect(refs(op('.qword 0x0000000000402012 ; str.north', [{ addr: 0x402012, type: 'STRN' }]))).toEqual([[{ addr: 0x402012, type: 'STRN' }]]);
+  // a number, a null pointer, a text and code.
+  expect(refs(op('.dword 0x0000002a'), op('.qword 0x0000000000000000 ; segment.ehdr'), op('.string "0x10 ; a" ; len=9'), { ...op('.word 0x1000 ; a'), type: 'mov' })).toEqual([[], [], [], []]);
+});
+
+it('leads to the jump, the data and the other way of a condition', () => {
+  const line = (more: Partial<RzDisasmLine>) => leadsTo({ offset: 0x1000, size: 2, refs: [], ...more } as RzDisasmLine);
+  const data = [{ addr: 0x3000, type: 'DATA' }, { addr: 0x2000, type: 'CODE' }];
+  expect(line({ jump: 0x2000, refs: data, fail: 0x4000 })).toEqual([0x2000, 0x3000, 0x4000]);
+  // the next line needs no link.
+  expect(line({ jump: 0x2000, fail: 0x1002 })).toEqual([0x2000]);
+  expect(line({})).toEqual([]);
 });
 
 it('marks the rows where another function starts, or none', () => {

@@ -40,18 +40,22 @@ class Storage {
   names = (name: string) => [...this.stores.get(name)?.keys() ?? []].sort();
 }
 
-function site(version: string) {
+function site(version: string, base = '/') {
   const files: Record<string, string> = {
-    '/VERSION': version, '/assets/app.js': version + ' app'.repeat(20), '/index.html': version + ' shell',
-    [`/runtime/${version}/rizin.wasm`]: version + ' engine'.repeat(100),
+    [base + 'VERSION']: version, [base + 'assets/app.js']: version + ' app'.repeat(20), [base + 'index.html']: version + ' shell',
+    [`${base}runtime/${version}/rizin.wasm`]: version + ' engine'.repeat(100),
   };
   const resources = Object.fromEntries(Object.entries(files).map(([path, text]) => [path, digest(text)]));
   return {
-    files, resources, release: 'rzweb-offline-' + digest(version),
+    base, files, resources, release: 'rzweb-offline-' + digest(version) + (base === '/' ? '' : base),
     bytes: Object.values(files).reduce((sum, text) => sum + text.length, 0),
   };
 }
 type Site = ReturnType<typeof site>;
+
+// an old browser has a cache for the app and neither Response.json() nor Object.hasOwn().
+class OldResponse extends Response {}
+Object.defineProperty(OldResponse, 'json', { value: undefined });
 
 // one worker script of a release. several can share a storage, like the browser's.
 function worker(app: Site, caches: Storage, options: { server?: (path: string) => Response | Promise<Response>; quota?: number } = {}) {
@@ -59,14 +63,14 @@ function worker(app: Site, caches: Storage, options: { server?: (path: string) =
   const requested: string[] = [];
   const claim = vi.fn();
   const skipWaiting = vi.fn();
-  runInNewContext(readFileSync('scripts/offline-worker.js', 'utf8'), {
-    release: app.release, resources: app.resources, releaseBytes: app.bytes, caches, crypto, URL, Response, Headers,
+  runInNewContext('delete Object.hasOwn;' + readFileSync('scripts/offline-worker.js', 'utf8'), {
+    release: app.release, resources: app.resources, releaseBytes: app.bytes, caches, crypto, URL, Response: OldResponse, Headers,
     setInterval, clearInterval,
     self: {
       clients: { claim }, skipWaiting, addEventListener: (name: string, run: (event: object) => void) => handlers.set(name, run),
       navigator: { storage: { estimate: async () => ({ usage: caches.usage, quota: options.quota ?? Infinity }) } },
     },
-    location: new URL(origin),
+    location: new URL(app.base + 'offline.js', origin),
     fetch: async (target: RequestInfo) => {
       const path = pathOf(target);
       requested.push(path);
@@ -82,8 +86,8 @@ function worker(app: Site, caches: Storage, options: { server?: (path: string) =
   }) as Promise<Response>;
   return {
     requested, claim, skipWaiting, send, get,
-    open: async () => (await get('/analyze', { mode: 'navigate' })).text(),
-    status: async (id?: string) => (await get('/.rzweb/offline-status', {
+    open: async () => (await get(app.base + 'analyze', { mode: 'navigate' })).text(),
+    status: async (id?: string) => (await get(app.base + '.rzweb/offline-status', {
       mode: 'same-origin', headers: new Headers({ 'Content-Type': 'application/json' }),
       ...(id && { method: 'POST', json: async () => ({ id }) }),
     })).json(),
@@ -179,6 +183,24 @@ it('runs the new release when storage is too full to record its activation', asy
   expect(await update.open()).toBe('one shell');
 });
 
+it('keeps an app below a path apart from the one at the root', async () => {
+  const caches = new Storage();
+  const root = await installed(first, caches);
+  const below = await installed(site('below', '/tools/rzweb/'), caches);
+  await installed(second, caches);
+  const update = await installed(site('newer', '/tools/rzweb/'), caches);
+  expect(await below.open()).toBe('below shell');
+  expect(await update.open()).toBe('newer shell');
+  expect((await update.status()).available.map(({ version }: { version: string }) => version)).toEqual(['newer', 'below']);
+  expect((await root.status()).available.map(({ version }: { version: string }) => version)).toEqual(['one', 'two']);
+  // a file outside of its folder is none of its business.
+  const outside = vi.fn();
+  void update.get('/index.html').then(outside);
+  await update.open();
+  expect(outside).not.toHaveBeenCalled();
+  expect((await caches.keys()).filter(name => name.includes('control'))).toEqual([control, control + '/tools/rzweb/']);
+});
+
 it('replaces a damaged file when the engine asks past the cache', async () => {
   const caches = new Storage();
   const active = await installed(first, caches);
@@ -231,7 +253,7 @@ function page(caches: Storage, active: ReturnType<typeof worker>, registered: { 
   vi.stubGlobal('navigator', { serviceWorker: { register, getRegistrations: async () => current ? [current] : [] } });
   const visit = async () => {
     runInNewContext(readFileSync('scripts/register-offline.js', 'utf8'), {
-      navigator, localStorage, console, addEventListener() {},
+      navigator, localStorage, console, addEventListener() {}, URL, document: { currentScript: { src: origin + '/register-offline.js' } },
     });
     await register.mock.results.at(-1)?.value;
   };

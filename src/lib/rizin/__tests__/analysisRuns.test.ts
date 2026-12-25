@@ -63,6 +63,16 @@ parity.for(['stripped', 'optimized', ...cpp])('runs each pass of %s as natively'
   expect(session.snapshot()).toMatchObject({ analysisState: 'partial', analyzed: { depth: 1 } });
 });
 
+parity.for(['stripped', 'libexample.so', 'high.elf', 'i386.o'])('tells how much of the code of %s is in functions', async name => {
+  const { analyze } = await open(name);
+  const [, inside, maps] = reference(resolve(fixtures!, name), ['aa', 'afl+', 'omlj']);
+  const code = (parseNativeJson(maps) as { from: string; to: string; perm: string }[]).filter(map => map.perm.includes('x'))
+    .reduce((sum, map) => sum + Number(BigInt(map.to) - BigInt(map.from)), 0);
+  // the only function of this file fills its section.
+  if (name === 'high.elf') expect(Number(inside)).toBe(code);
+  expect(await analyze({ depth: 1 })).toContain(` ${Math.floor(100 * Number(inside) / code)}% of the code in functions.`);
+});
+
 withEngine('runs the passes that another one needs first and says so', async () => {
   const { session, analyze } = await open('stripped');
   expect(await analyze({ passes: ['aan'] })).toContain('Finished aa, aar, aan. 6 functions, ');
@@ -156,6 +166,22 @@ withEngine('every project keeps the depth that was chosen for it', async () => {
   expect((await getContext(quick.id))!.analysisDepth).toBe(1);
   const again = await open(name, { contextId: quick.id });
   expect(state(again)).toEqual(['complete', 1, 1]);
+});
+
+withEngine('a file without functions is complete after its analysis and stays so', async () => {
+  const file = { name: 'erased', data: new Uint8Array(64).fill(255) };
+  const { id } = await createContext({ ...file, analysisDepth: 2 });
+  for (const before of ['new', 'complete']) {
+    const session = await startSession();
+    onTestFinished(() => session.close());
+    await session.open(file, { contextId: id, deferAnalysis: true });
+    expect(session.snapshot().analysisState).toBe(before);
+    expect(await session.startAnalysisJob()).toMatchObject({ status: 'idle', phase: 'idle' });
+    expect(session.listFunctions().total).toBe(0);
+    expect(session.snapshot().analysisState).toBe('complete');
+    await session.close();
+  }
+  expect((await listRevisionMeta(id)).filter(revision => revision.reason === 'analysis')).toHaveLength(1);
 });
 
 withEngine('marks a finished analysis as the local server does', async () => {

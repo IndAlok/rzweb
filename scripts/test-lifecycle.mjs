@@ -1,4 +1,6 @@
 // Loaded by the loopback test server in a disposable profile, never shipped.
+import { answerQuestions } from '/suite/frame-kit.mjs';
+
 const live = new Map();
 const failures = [];
 let created = 0;
@@ -7,8 +9,8 @@ let requests = 0;
 let rejectNext = false;
 const log = message => fetch('/log?' + encodeURIComponent(message));
 const find = selector => document.querySelector(selector);
-const button = label => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === label);
-const address = () => find('[aria-label="Go to virtual address"]');
+const button = label => [...document.querySelectorAll('button')].find(b => (b.textContent.trim() || b.getAttribute('aria-label')) === label);
+const address = () => find('[aria-label="Go to virtual address"]:enabled');
 const tab = name => [...document.querySelectorAll('button[aria-pressed][title]')].find(node => node.title.split('\n')[0] === name);
 const active = name => tab(name)?.getAttribute('aria-pressed') === 'true' && address();
 
@@ -25,6 +27,7 @@ async function waitFor(check, step) {
 
 window.addEventListener('unhandledrejection', event => failures.push(String(event.reason)));
 window.confirm = message => message.startsWith('Close private tab');
+answerQuestions();
 window.Worker = class extends Worker {
   constructor(url, options) {
     super(url, options);
@@ -71,7 +74,7 @@ try {
     target.dispatchEvent(new Event('change', { bubbles: true }));
   }
   upload(input, 'anchor');
-  await waitFor(() => document.body.innerText.includes('ELF · x86-64 · 64-bit'), 'preview');
+  await waitFor(() => document.body.innerText.includes('ELF, x86-64, 64-bit'), 'preview');
   rejectNext = true;
   (await waitFor(() => button('Analyze'), 'analyze')).click();
   const retry = await waitFor(() => button('Retry opening'), 'failed load');

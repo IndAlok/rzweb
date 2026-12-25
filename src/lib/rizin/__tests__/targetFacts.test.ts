@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
+import { Archive } from '../../../../mcp/src/containers/archive';
+import { finish, whole } from '../../../../mcp/src/containers/container';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { describeProcessor, factRows, listProcessors, readFacts, resourceText, type TargetFacts } from '../../../../mcp/src/targetFacts';
 import type { RawTarget } from '../../../../mcp/src/target';
@@ -121,15 +123,13 @@ parity('lists the processors of the release', async ({ onTestFinished }) => {
 });
 
 it.skipIf(!runtime || !containers)('describes a part of an archive or universal binary', async ({ onTestFinished }) => {
-  const { readFileSync } = await import('node:fs');
-  const { fileMembers } = await import('../fileMembers');
   const session = await startSession();
   onTestFinished(() => session.close());
-  const file = new Blob([readFileSync(resolve(containers!, 'universal'))]);
+  const archive = Archive.open(FileBytes.of(new Uint8Array(readFileSync(resolve(containers!, 'universal')))), 'universal')!;
+  finish(archive.list());
   const parts = [];
-  for (const part of await fileMembers(file)) {
-    const data = new Uint8Array(await file.slice(part.offset, part.offset + part.length).arrayBuffer());
-    const { arch, bits, format } = await session.describeTarget({ data });
+  for (const i of archive.members.keys()) {
+    const { arch, bits, format } = await session.describeTarget({ data: whole(archive.content(i).unpack()) });
     parts.push([format, arch, bits]);
   }
   expect(parts).toEqual([['mach064', 'arm', 64], ['mach064', 'x86', 64]]);
@@ -148,8 +148,8 @@ it('puts the facts of a file next to those of the chosen target', () => {
     maps: [{ from: '0x8000', to: '0x9000', permissions: 'r-x', name: '' }], mapCount: 1,
   };
   expect(factRows(facts, chosen)).toEqual([
-    ['Format', 'elf64 · AMD x86-64 architecture · linux', 'raw'],
-    ['Processor', 'x86 · 64-bit · little endian', 'arm · cortexm · 16-bit · little endian'],
+    ['Format', 'elf64, AMD x86-64 architecture, linux', 'raw'],
+    ['Processor', 'x86, 64-bit, little endian', 'arm, cortexm, 16-bit, little endian'],
     ['Base address', '0x400000', '0x8000'],
     ['Entry point', '0x401060', 'None'],
     ['Mapped', '0x400000 to 0x402000 in 2 parts', '0x8000 to 0x9000'],
@@ -157,7 +157,7 @@ it('puts the facts of a file next to those of the chosen target', () => {
   ]);
   expect(factRows(facts).map(row => row[2])).toEqual(Array(6).fill(undefined));
   expect(factRows({ ...facts, format: null, machine: null, os: null, base: null, entries: [{ address: '0x10', type: 'init' }] }).slice(0, 4)).toEqual([
-    ['Format', 'Not recognized', undefined], ['Processor', 'x86 · 64-bit · little endian', undefined],
+    ['Format', 'Not recognized', undefined], ['Processor', 'x86, 64-bit, little endian', undefined],
     ['Base address', 'None', undefined], ['Entry point', '0x10 (init)', undefined],
   ]);
 });

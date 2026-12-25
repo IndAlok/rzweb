@@ -12,6 +12,9 @@ export function formatAddressShort(addr: number | string | undefined | null): st
   return formatAddress(addr, 0);
 }
 
+// 1 project, 2 projects.
+export const counted = (count: number, one: string, many = one + 's') => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
 export function formatSize(bytes: number): string {
   if (bytes === 0) return '0 B';
   const k = 1024;
@@ -56,6 +59,9 @@ export function textBlocks(text: string, lines: number): string[] {
   }
   return blocks;
 }
+
+// a function of another library, reached through the import table.
+export const isLibrary = (name: string) => /(^|\.)imp\./.test(name);
 
 export { stripAnsi } from '../../../mcp/src/command';
 export { plainText } from '../../../mcp/src/names';

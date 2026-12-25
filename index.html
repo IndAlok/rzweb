@@ -1,24 +1,39 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/rizin-logo.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
-    <meta name="description" content="RzWeb - Browser-based reverse engineering interface for Rizin. Analyze binaries directly in your web browser." />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>RzWeb - Rizin Web Interface</title>
+    <meta name="description" content="Read binaries with Rizin in the browser. The file stays on this device." />
     <meta name="keywords" content="rizin, reverse engineering, binary analysis, disassembler, wasm, webassembly" />
     <meta name="author" content="RizinOrg" />
-    <meta name="theme-color" content="#0c4a6e" />
     <meta property="og:title" content="RzWeb - Rizin Web Interface" />
     <meta property="og:description" content="Browser-based reverse engineering with Rizin" />
     <meta property="og:type" content="website" />
-    <title>RzWeb - Rizin Web Interface</title>
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eceeea" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c1e1b" />
+    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script src="/start.js"></script>
+    <script src="/theme.js"></script>
     <script src="/coi-serviceworker.min.js"></script>
   </head>
   <body>
+    <!-- the words of the start page, until the app takes their place. -->
     <div id="root">
-      <footer class="fixed inset-x-0 bottom-0 pb-3 text-center text-[10px] font-mono text-muted-foreground">
-        <a href="https://www.simafri.com/en/">Hosting sponsored by Simafri (managed VPS)</a>
-      </footer>
+      <div class="app-height flex flex-col bg-sheet text-ink">
+        <main class="flex-1 overflow-y-auto bg-chrome p-7 max-sm:p-4">
+          <h1 class="text-2xl font-semibold">Open a binary</h1>
+          <p class="mt-1 max-w-[46ch] text-ink-2">RzWeb runs the Rizin engine inside this browser. Your files stay on this device.</p>
+          <p id="stopped" role="alert" class="mt-4 max-w-[60ch] font-semibold"></p>
+          <noscript><p class="mt-4">RzWeb needs JavaScript: turn it on for this site.</p></noscript>
+        </main>
+        <footer class="safe-bottom border-t border-rule bg-chrome px-3 py-1 text-xs text-ink-2">
+          <a href="https://www.simafri.com/en/">Hosting sponsored by Simafri (managed VPS)</a>
+        </footer>
+      </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

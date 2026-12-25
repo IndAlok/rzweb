@@ -1,3 +1,4 @@
+import { compiled } from '../compiled';
 import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotation';
 import {
   commandEffect, OutputTooLarge, requireComplete, statements, stripAnsi, type CommandEffect, type TimedCommand,
@@ -47,6 +48,23 @@ const failures: Record<string, string> = {
 
 // why a call of a script failed.
 export const reasonOf = (error: unknown) => error instanceof Error ? error.message + (error instanceof OutputTooLarge ? more : '') : String(error);
+
+// a browser wraps the source in a function, and its first line is the fourth there.
+const HEAD = 3;
+function lineOf(error: unknown): number | undefined {
+  if (!(error instanceof Error)) return undefined;
+  // safari has no place in the stack, only where the error began: a line, and no file when that is the script.
+  const { line, sourceURL } = error as { line?: number; sourceURL?: string };
+  const at = line && !sourceURL ? line : Number(/(?:<anonymous>|> AsyncFunction):(\d+):\d+/.exec(error.stack ?? '')?.[1]);
+  return at > HEAD ? at - HEAD : undefined;
+}
+
+// the first line that starts a command which rizin does not know. the script ended there.
+function lineOfUnknown(source: string, log: string): number | undefined {
+  const name = /^ERROR: Command '(.+)' does not exist\.$/m.exec(log)?.[1];
+  const at = name ? source.split(/\r\n|[\r\n]/).findIndex(line => statements(line).some(command => command.split(/[\s@~|>]/)[0] === name)) : -1;
+  return at < 0 ? undefined : at + 1;
+}
 
 // reads and edits with exact results. an extension only checks its edits here.
 export function typedCalls(
@@ -149,7 +167,7 @@ export class ScriptRunner {
       result.interrupted ? stopped : result.error, result.truncated && 'Script output truncated.' + more,
       result.invalidUtf8 && 'Script output contains invalid UTF-8.',
     ].filter(Boolean).join('\n');
-    return { output: [stripAnsi(result.output).trimEnd(), log].filter(Boolean).join('\n'), error: error || undefined };
+    return { output: [stripAnsi(result.output).trimEnd(), log].filter(Boolean).join('\n'), error: error || undefined, line: lineOfUnknown(source, log) };
   }
 
   private async runJavaScript(source: string): Promise<ScriptResult> {
@@ -168,7 +186,7 @@ export class ScriptRunner {
     try {
       // the user typed this code or picked its file, and nothing remote gets here.
       const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<unknown>;
-      const fn = new AsyncFunction('rz', 'console', `"use strict";\n${source}`);
+      const fn = compiled(() => new AsyncFunction('rz', 'console', `"use strict";\n${source}`), 'JavaScript scripts');
       globalThis.addEventListener?.('error', this.failed);
       globalThis.addEventListener?.('unhandledrejection', this.failed);
       const halted = new Promise<never>((_, reject) => {
@@ -179,7 +197,7 @@ export class ScriptRunner {
       if (returned !== undefined) logs.push(show(returned, 2));
       return { output: logs.join('\n') };
     } catch (error) {
-      return { output: logs.join('\n'), error: reasonOf(error) + (script.ran ? '\nChanges made before this error were kept.' : '') };
+      return { output: logs.join('\n'), error: reasonOf(error) + (script.ran ? '\nChanges made before this error were kept.' : ''), line: lineOf(error) };
     } finally {
       clearTimeout(timer);
       this.halt = null;

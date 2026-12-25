@@ -2,10 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { diskSource } from './diskSource.js';
 import { fileGone, type ByteSource } from './fileBytes.js';
+import { checkFileName, isHeld } from './move.js';
 import { atomicWrite, type FileContents } from './store.js';
 import { ToolError } from './toolError.js';
 
-export type OpenSource = ByteSource & { close(): void };
 
 // a file that a client named.
 export interface ClientFile {
@@ -13,18 +13,7 @@ export interface ClientFile {
   readonly place: string;
   readonly name: string;
   readonly size: number;
-  source(): OpenSource;
-}
-
-export function wholeFile(file: ClientFile) {
-  const source = file.source();
-  try {
-    const data = new Uint8Array(source.size);
-    source.read(0, data);
-    return data;
-  } finally {
-    source.close();
-  }
+  source(): ByteSource;
 }
 
 // the files that clients name in their calls.
@@ -60,9 +49,9 @@ async function resolved(file: string): Promise<string> {
   }
 }
 
-const holds = (folder: string, file: string) => {
-  const way = path.relative(folder, file);
-  return way !== '..' && !way.startsWith('..' + path.sep) && !path.isAbsolute(way);
+export const holds = (folder: string, file: string, { relative, sep, isAbsolute } = path) => {
+  const way = relative(folder, file);
+  return way !== '..' && !way.startsWith('..' + sep) && !isAbsolute(way);
 };
 
 // the path to use for a file that a client named.
@@ -87,10 +76,16 @@ export function diskFiles(folders?: string[]): ClientFiles {
     },
     async save(contents, replace) {
       const taken = () => new ToolError('file-exists', 'That file exists. Choose another path or start with --allow-write.');
-      const places = await Promise.all(Object.entries(contents).map(async ([name, data]) => ({ file: await target(name), data })));
+      const places = await Promise.all(Object.entries(contents).map(async ([name, data]) => {
+        checkFileName(path.basename(name));
+        return { file: await target(name), data };
+      }));
       if (!replace) for (const { file } of places) if (await fs.lstat(file).catch(() => null)) throw taken();
       for (const { file, data } of places) {
-        await atomicWrite(file, data, replace).catch(error => { throw error instanceof Error && 'code' in error && error.code === 'EEXIST' ? taken() : error; });
+        await atomicWrite(file, data, replace).catch(error => {
+          if (isHeld(error)) throw new ToolError('file-unavailable', file + ' could not be written. Another program has it open, or its folder is protected. Close it there or choose another path.');
+          throw error instanceof Error && 'code' in error && error.code === 'EEXIST' ? taken() : error;
+        });
       }
     },
   };

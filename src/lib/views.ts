@@ -15,7 +15,7 @@ export interface View {
 }
 
 // in the order of the tabs.
-export const VIEWS: readonly View[] = [
+const views: readonly View[] = [
   { id: 'terminal', title: 'Terminal', icon: Terminal, digit: 1 },
   { id: 'disasm', title: 'Disasm', alias: 'Disassembly', icon: Code, digit: 2 },
   { id: 'decompiler', title: 'Decompiler', alias: 'Pseudo-disassembly', icon: Braces },
@@ -33,6 +33,20 @@ export const VIEWS: readonly View[] = [
   { id: 'info', title: 'Info', icon: Info, digit: 9 },
 ];
 
+// alt and a digit opens a program of chromeos.
+const chromeos = typeof navigator !== 'undefined' && /\bCrOS\b/.test(navigator.userAgent);
+export const VIEWS = chromeos ? views.map(view => ({ ...view, digit: undefined })) : views;
+
+export type FirstView = 'file' | ActivePanel;
+
+// what a file opens with: its code, or its bytes when nothing says what they are.
+export function firstView(wanted: FirstView, info: Record<string, unknown> | null | undefined, raw: boolean): ActivePanel {
+  const chosen = VIEWS.find(({ id }) => id === wanted);
+  if (chosen) return chosen.id;
+  return raw || (info?.overview as { bin?: unknown } | undefined)?.bin ? 'disasm' : 'hex';
+}
+
+const withPseudo: readonly View[] = VIEWS.map(view => view.id === 'decompiler' ? { ...view, title: view.alias!, alias: view.title } : view);
+
 // an engine without a decompiler shows pseudo-disassembly there.
-export const viewsOf = (decompiles: boolean): readonly View[] => decompiles ? VIEWS
-  : VIEWS.map(view => view.id === 'decompiler' ? { ...view, title: view.alias!, alias: view.title } : view);
+export const viewsOf = (decompiles: boolean): readonly View[] => decompiles ? VIEWS : withPseudo;

@@ -4,8 +4,9 @@ import { expect, it } from 'vitest';
 import { parseNativeJson } from '../nativeJson';
 import { readProject } from '../projectBundle';
 import { analysisStages } from '../../../../mcp/src/stages';
-import { headerStatusPatch } from '../../../../mcp/src/typeWorkspace';
-import { decodeInstructionComment } from '../../../../mcp/src/annotation';
+import { plainSignature } from '../../../../mcp/src/analysisInspection';
+import { hasPatch } from '../../../../mcp/src/runtimeManifest';
+import { decodeInstructionComment, decodeMarkedText } from '../../../../mcp/src/annotation';
 import { address64, type Address } from '../../../../mcp/src/location';
 import { commandOf } from '../records';
 import { containers, fixture, fixtures, native, parity, reference, runtime, startSession, withEngine } from './engine';
@@ -133,7 +134,7 @@ parity(
   'imports layouts and prototypes, reads a mapped struct at zero and rolls back malformed headers',
   async ({ skip }) => {
     const manifest = JSON.parse(readFileSync(resolve(runtime!, 'manifest.json'), 'utf8'));
-    if (!manifest.provenance?.inputs[headerStatusPatch]) skip();
+    if (!hasPatch(manifest, 'header-status')) skip();
     const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const { createContext } = await import('../contextStore');
@@ -358,7 +359,7 @@ parity(
   'matches trace state across deep analysis and repeated isolated opens',
   async ({ skip }) => {
     const manifest = JSON.parse(readFileSync(resolve(runtime!, 'manifest.json'), 'utf8'));
-    if (!manifest.provenance?.inputs['patches/rizin-0.9.1-trace-state.patch']) skip();
+    if (!hasPatch(manifest, 'trace-state')) skip();
     const session = await startSession();
     try {
       for (const name of ['mipsel.o', 'arm.o', 'a64.o', 'mipsel.o']) {
@@ -595,15 +596,15 @@ withEngine('keeps callbacks, constant structures and open argument lists in a pr
   ];
   const { function: edited } = await session.editFunction(area.address,
     { kind: 'prototype', returns: 'char *', parameters, variadic: true });
-  expect((await session.executeCommand('afs @ dbg.area')).trim())
+  expect(plainSignature(await session.executeCommand('afs @ dbg.area')))
     .toBe('char * dbg.area(const struct item *it, int (*pick)(int a, char *text), ...);');
   // a second edit starts from what the first one stored.
   await session.editFunction(area.address, { kind: 'prototype', ...edited!.prototype!, returns: 'int' });
-  expect((await session.executeCommand('afs @ dbg.area')).trim())
+  expect(plainSignature(await session.executeCommand('afs @ dbg.area')))
     .toBe('int dbg.area(const struct item *it, int (*pick)(int a, char *text), ...);');
   const callback = { returns: 'int (*)(char name)', parameters: [{ name: 'which', type: 'int' }] };
   expect((await session.editFunction(area.address, { kind: 'prototype', ...callback })).function?.prototype).toEqual(callback);
-  expect((await session.executeCommand('afs @ dbg.area')).trim()).toBe('int (*dbg.area(int which))(char name);');
+  expect(plainSignature(await session.executeCommand('afs @ dbg.area'))).toBe('int (*dbg.area(int which))(char name);');
   await expect(session.editFunction(area.address, { kind: 'prototype', returns: 'int', parameters: [], variadic: true }))
     .rejects.toThrow('needs a named one first');
   await expect(session.editFunction(area.address, { kind: 'prototype', returns: 'int',
@@ -644,7 +645,7 @@ withEngine('keeps types, fields and signatures through a decoder hint and after 
     });
     const before = await types();
     expect(session.inspectType('type', 'ops').layout?.map(field => [field.name, field.offset])).toEqual([['open', 0], ['refs', 8], ['next', 24], ['mode', 32]]);
-    expect(before.shown.trim()).toBe('union word * dbg.main(const struct ops *ops, int (*each)(ops_t *item, enum mode mode), ...);');
+    expect(plainSignature(before.shown)).toBe('union word * dbg.main(const struct ops *ops, int (*each)(ops_t *item, enum mode mode), ...);');
     await session.editInstruction(last, { kind: 'bits', bits: 32 });
     // rizin switches its architecture to show this function.
     await session.getFunctionDetails(last);
@@ -799,3 +800,6 @@ withEngine('removes a function without the notes of any other', async ({ onTestF
   expect(session.describeFunction('0x1008')?.record.name).toBe('between');
   expect(await session.executeCommand('CClj')).toBe(comments);
 });
+
+it.each([['abc', 'abc'], ['gr\xc3\xb6\xc3\x9f', 'gr\u00f6\u00df'], ['caf\xe9', 'caf\xe9'], ['qpryv\xc3\x9d\xc3', 'qpryv\xdd'], ['', '']])(
+  'reads the bytes %j of a marked string as %j', (bytes, text) => expect(decodeMarkedText(btoa(bytes))).toBe(text));

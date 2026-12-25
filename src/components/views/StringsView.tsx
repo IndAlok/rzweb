@@ -1,12 +1,12 @@
 import type { Address } from '@/lib/rizin/analysisModel';
 import { useMemo, useState } from 'react';
-import { toast } from 'sonner';
-import { Button } from '@/components/ui';
+import { toast } from '@/lib/toast';
+import { Button, Input, Select } from '@/components/ui';
+import { DataTable, type DataColumn, type TableControls } from '@/components/ui/DataTable';
 import { useKept } from '@/hooks';
 import type { RzString } from '@/types/rizin';
-import { fileOffset, tableAddress, type Column } from '@/lib/rizin/tableData';
+import { fileOffset, tableAddress } from '@/lib/rizin/tableData';
 import { longestMinimum, standardScan, stringEncodings, type StringScan } from '../../../mcp/src/stringScan';
-import { NativeTable, type TableControls } from './NativeTable';
 
 interface StringsProps extends TableControls {
   strings: RzString[];
@@ -18,26 +18,24 @@ interface StringsProps extends TableControls {
 function ScanForm({ scan, busy, onScan }: { scan: StringScan; busy: boolean; onScan: (scan: StringScan) => void }) {
   const [minimum, setMinimum] = useState(String(scan.minimum));
   const [encoding, setEncoding] = useState(scan.encoding);
-  return <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
+  return <form className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5" onSubmit={event => {
     event.preventDefault();
     onScan({ minimum: Number(minimum), encoding });
   }}>
-    <label className="flex items-center gap-1">Read strings of
-      <input type="number" aria-label="Shortest string to read" value={minimum} min={1} max={longestMinimum} required
-        className="h-8 w-16 rounded border bg-background px-2" onChange={event => setMinimum(event.target.value)} />
+    <label className="flex items-center gap-1.5">Read strings of
+      <Input type="number" aria-label="Shortest string to read" value={minimum} min={1} max={longestMinimum} required className="sm w-12" onChange={event => setMinimum(event.target.value)} />
       or more characters</label>
-    <label className="flex items-center gap-1">as
-      <select className="h-8 rounded border bg-background px-2" aria-label="Read strings as" value={encoding}
-        onChange={event => setEncoding(event.target.value)}>
+    <label className="flex items-center gap-1.5">as
+      <Select className="sm" aria-label="Read strings as" value={encoding} onChange={event => setEncoding(event.target.value)}>
         {stringEncodings.map(name => <option key={name} value={name}>{name === 'guess' ? 'any encoding' : name}</option>)}
-      </select>
+      </Select>
     </label>
     <Button type="submit" variant="outline" size="sm" disabled={busy}>Read again</Button>
   </form>;
 }
 
 export function StringsView({ strings, imageSize, onReferences, state, onReload, ...controls }: StringsProps) {
-  const [encoding, setEncoding] = useKept('String encoding', '');
+  const [wantedEncoding, setEncoding] = useKept('String encoding', '');
   const [minimum, setMinimum] = useKept('String length', '');
   const [reading, setReading] = useState(false);
   const scan = state?.scan ?? standardScan;
@@ -52,34 +50,34 @@ export function StringsView({ strings, imageSize, onReferences, state, onReload,
     }
   };
   const encodings = useMemo(() => [...new Set(strings.map(item => item.type).filter(Boolean))].sort(), [strings]);
+  // a list that was read in another encoding has none of the chosen one.
+  const encoding = encodings.includes(wantedEncoding) ? wantedEncoding : '';
   const rows = useMemo(() => strings.filter(row => (!encoding || row.type === encoding)
     && (!minimum || row.length >= Number(minimum))), [strings, encoding, minimum]);
-  const columns = useMemo<Column<RzString>[]>(() => [
-    { title: 'String', value: row => row.string },
+  const columns = useMemo<DataColumn<RzString>[]>(() => [
     { title: 'Virtual address', kind: 'address', value: row => row.vaddr },
+    { title: 'String', main: true, tone: 'text-text', value: row => row.string },
     { title: 'File offset', kind: 'file', value: row => fileOffset(row.paddr, imageSize) },
     { title: 'Length', kind: 'number', value: row => row.length },
     { title: 'Bytes', kind: 'number', value: row => row.size },
     { title: 'Encoding', value: row => row.type },
     { title: 'Section', value: row => row.section },
   ], [imageSize]);
-  return <NativeTable title="Strings" rows={rows} columns={columns} copy={row => row.string}
+  return <DataTable title="Strings" noun={['string', 'strings']} rows={rows} columns={columns} empty="This file has no strings of this length."
     options={{ Encoding: encoding, 'Min length': minimum, 'Read strings of': scan.minimum + ' or more characters', 'Read strings as': scan.encoding }}
     state={reading ? { ...state, status: 'loading', message: 'Reading the strings again…' } : state} onReload={onReload}
-    tools={<>
-      <select className="h-8 rounded border bg-background px-2" aria-label="String encoding" value={encoding}
-        onChange={event => setEncoding(event.target.value)}>
-        <option value="">All encodings</option>
-        {encodings.map(value => <option key={value}>{value}</option>)}
-      </select>
-      <label className="flex items-center gap-1">Min length
-        <input type="number" value={minimum} min={0} placeholder="0" className="h-8 w-16 rounded border bg-background px-2"
-          onChange={event => setMinimum(event.target.value)} />
+    tools={<Select className="sm" aria-label="String encoding" value={encoding} onChange={event => setEncoding(event.target.value)}>
+      <option value="">All encodings</option>
+      {encodings.map(value => <option key={value}>{value}</option>)}
+    </Select>}
+    form={<div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+      <label className="flex items-center gap-1.5">Min length
+        <Input type="number" value={minimum} min={0} placeholder="0" className="sm w-12" onChange={event => setMinimum(event.target.value)} />
       </label>
       <ScanForm key={scan.minimum + scan.encoding} scan={scan} busy={reading} onScan={wanted => void read(wanted)} />
-    </>} actions={row => {
-      const exact = tableAddress(row.vaddr);
-      return onReferences && exact &&
-        <button className="underline" onClick={() => onReferences(exact)}>References</button>;
+    </div>}
+    menu={row => {
+      const address = tableAddress(row.vaddr);
+      return onReferences && address ? [{ label: 'References', run: () => onReferences(address) }] : [];
     }} {...controls} />;
 }

@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compare.mjs npm run test:offline
 import {
   page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, store, project, show, entered, launch, resume, add, analyzed, settled, home, history,
-  rename, named, dismiss, select, comment, line, listing, address, view, frame, run,
+  rename, named, dismiss, select, comment, line, address, view, run, runCommand, choice, rowChoice, records, listing, frame, projectChoice,
 } from '/suite/page-kit.mjs';
 import { after, before, elf, expected } from '/suite/known-builds.mjs';
 
@@ -29,7 +29,7 @@ HTMLAnchorElement.prototype.click = async function () {
 };
 async function download(table, format, ...names) {
   names.forEach(name => files.delete(name));
-  (await until(() => find('[aria-label="Export ' + table + ' as ' + format + '"]:not(:disabled)'), format + ' of ' + table)).click();
+  await choice(() => find('[aria-label="Export ' + table + '"]:not(:disabled)'), 'Export ' + table + ' as ' + format);
   return Promise.all(names.map(name => until(() => files.get(name)?.text(), name)));
 }
 const digest = async data => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -45,17 +45,16 @@ const lockProjects = () => new Promise((locked, failed) => store('contexts', 're
 })).catch(failed));
 const labeled = (name, tag) => all('label').find(node => node.textContent.trim().startsWith(name))?.querySelector(tag);
 const option = (list, name) => [...list?.options ?? []].find(node => node.textContent.trim().startsWith(name))?.value;
-const records = title => all('[aria-label="' + title + ' records"] tbody tr').map(row => [...row.cells].map(cell => cell.textContent.trim()));
 const plain = name => name.replace(/^(?:dbg|sym)\./, '');
 // status and names of each function that differs, the name once when both sides have it.
-const functions = () => records('Analysis differences').map(([, , status, a, b]) =>
+const functions = () => records('Analysis differences').map(([, status, a, b]) =>
   [status, ...new Set([a, b].filter(name => name !== '\u2014').map(plain))].join(' ')).sort();
 const row = name => all('[aria-label="Analysis differences records"] tbody tr').find(node => node.textContent.includes(name));
 const warnings = () => all('[aria-label="Before you read this comparison"] li').map(node => node.textContent);
 
 // compares the open project with another one. without a revision, with the original file of it.
 async function compare(baseline, revision = 'analysis ·') {
-  if (!find('[role=dialog]')) find('[aria-label="Compare analysis"]').click();
+  if (!find('[role=dialog]')) await runCommand('Compare analysis');
   const projects = await until(() => labeled('Baseline project', 'select'), 'comparison');
   const id = await until(() => option(projects, baseline + ' ·'), 'project ' + baseline);
   // the dialog keeps its baseline, and a list only reports a change when there is one.
@@ -69,6 +68,8 @@ async function compare(baseline, revision = 'analysis ·') {
 function fits(place) {
   const { scrollWidth, clientWidth } = labeled('Baseline project', 'select').closest('form').parentElement;
   expect(scrollWidth <= clientWidth, 'the comparison is ' + (scrollWidth - clientWidth) + ' px too wide for the ' + place);
+  const list = [...document.querySelectorAll('[role=grid]')].find(node => /differences records$/.test(node.getAttribute('aria-label')));
+  expect(list.clientHeight > 80, 'the list of the ' + place + ' is ' + list.clientHeight + ' px high');
 }
 
 // the two known builds, the newer one in front.
@@ -82,16 +83,33 @@ check('two known builds differ where their source does', async () => {
   await compare('known-before');
   await until(() => records('Analysis differences').length === expected.functions.length, 'the functions');
   same(functions(), [...expected.functions].sort(), 'functions');
-  expect(says('Baseline · ELF64 · x86 · 64-bit · little endian · base 0x400000 · ') && says('This project · ELF64 · x86'), 'what the sides are');
+  expect(says('Baseline · ELF64 · x86, 64-bit, little endian · base 0x400000 · ') && says('This project · ELF64 · x86'), 'what the sides are');
   same(warnings(), [], 'warnings');
   fits('dialog');
-  button('Compare instructions', row('sym.pick')).click();
+  await rowChoice(() => row('sym.pick'), 'Compare instructions');
   await until(() => records('Instruction differences').length, 'the instructions of pick');
-  same(records('Instruction differences').map(cells => cells.slice(1, 4)), [['changed', 'jz 0x40103e  function+14', 'jz 0x401042  function+18']], 'instructions');
-  same(records('Block differences').map(cells => [cells[1], cells.at(-1)]), [['changed', 'jump']], 'blocks');
+  const { top } = find('[aria-label="Instruction differences"]').getBoundingClientRect();
+  expect(top < innerHeight, 'the instructions are at ' + top + ' px of ' + innerHeight + ', below what is on the screen');
+  same(records('Instruction differences').map(cells => cells.slice(0, 3)), [['changed', 'jz 0x40103e  function+14', 'jz 0x401042  function+18']], 'instructions');
+  same(records('Block differences').map(cells => [cells[0], cells.at(-1)]), [['changed', 'jump']], 'blocks');
   button('Open in second pane').click();
   await until(() => !find('[role=dialog]') && records('Instruction differences').length, 'the comparison beside the code');
   fits('second pane');
+  button('Close pane').click();
+});
+
+check('a revision that is saved beside an open comparison can be chosen at once', async () => {
+  await opened('compared-beside', after());
+  await compare('compared-beside');
+  await until(() => says('No differences.'), 'the project against its own analysis');
+  button('Open in second pane').click();
+  const revisions = () => [...labeled('Baseline revision', 'select')?.options ?? []].map(node => node.textContent);
+  await until(() => !find('[role=dialog]') && revisions().length > 1, 'the comparison beside the code');
+  const before = revisions().length;
+  await rename('pick', 'chosen_later');
+  await until(() => says('This project changed after the comparison.'), 'the note that the comparison is old');
+  await runCommand('Snapshot this context');
+  await until(() => revisions().length > before, 'the new revisions');
   button('Close pane').click();
 });
 
@@ -118,7 +136,7 @@ check('an export holds the rows on the screen and says where they come from', as
 
   // the bytes of both builds only when somebody asks for them.
   const instructions = 'Instruction differences';
-  button('Compare instructions', row('sym.pick')).click();
+  await rowChoice(() => row('sym.pick'), 'Compare instructions');
   await until(() => records(instructions).length, 'the instructions of pick');
   const [plainRows] = await download(instructions, 'JSON', 'instruction-differences.json');
   expect(!/"bytes"/.test(plainRows), 'bytes nobody asked for');
@@ -138,7 +156,7 @@ check('any two functions can be compared by hand', async () => {
   await until(() => records('Analysis differences').length === 5, 'the helpers');
   expect(all('[aria-label="Analysis differences records"] tbody tr').filter(node => node.textContent.includes('3 functions share this name')).length === 4, 'marked functions');
   const removed = all('[aria-label="Analysis differences records"] tbody tr').find(node => node.textContent.includes('removed') && node.textContent.includes('0x401020'));
-  button('Compare with…', removed).click();
+  await rowChoice(() => removed, 'Compare with…');
   const other = await until(() => labeled('Compare sym.helper_0x401020 at 0x401020 with a function of this project', 'input'), 'the choice');
   expect(other.value === '0x401020', 'first candidate, not ' + other.value);
   type(other, 'sym.nothing');
@@ -147,13 +165,14 @@ check('any two functions can be compared by hand', async () => {
   type(other, 'sym.helper_0x401030');
   button('Compare the two').click();
   await until(() => records('Instruction differences').length === 1, 'the instructions of both');
-  same(records('Instruction differences')[0].slice(1, 6), ['changed', 'mov eax, 0x02', 'mov eax, 0x06', '0x401020', '0x401030'], 'chosen functions');
+  same(records('Instruction differences')[0].slice(0, 5), ['changed', 'mov eax, 0x02', 'mov eax, 0x06', '0x401020', '0x401030'], 'chosen functions');
 });
 
 check('a comparison says how the two sides were read', async () => {
   await known();
   await compare('known-before', '');
   const found = await until(() => warnings().length && warnings(), 'warnings');
+  fits('dialog with warnings');
   expect(/^The analysis depths differ\. The baseline has no analysis and this project has /.test(found[0]), found[0]);
   same(found.slice(1), ['The baseline has no analyzed functions. Select an analyzed revision to compare functions, variables and references.'], 'warnings');
   expect(says('Not compared: functions, variables, references.'), 'what was left out');
@@ -171,7 +190,7 @@ check('the findings report leads to every place, and its files hold the notes an
   const shownReport = () => find('[role=dialog] section[aria-label="' + table + '"]');
   const report = async () => {
     await view('Explorer');
-    (await until(() => button('Findings report'), 'the report button')).click();
+    await choice(() => button('More', find('main')), 'Findings report');
     return until(shownReport, 'the report');
   };
   expect((await report()).textContent.includes('Nothing here yet.'), 'a new project has findings already');
@@ -195,7 +214,7 @@ check('the findings report leads to every place, and its files hold the notes an
   await dismiss();
 
   await report();
-  const rows = () => records(table).map(cells => cells.slice(1));
+  const rows = () => records(table);
   await until(() => rows().length === 3, 'three findings');
   same(rows().map(([kind, at, text, owner]) => [kind, at, text, owner]), [['Function name', start, 'choose_one', 'choose_one'],
     ['Comment', inside, 'gr\u00f6\u00dfer | \u{1d6fc}', 'choose_one+0x4'], ['Bookmark', marked, 'Summe', 'sym.total']], 'findings');
@@ -209,11 +228,11 @@ check('the findings report leads to every place, and its files hold the notes an
 
   // a report that still waits for the bookmarks shows no rows yet.
   await view('Explorer');
-  const opener = await until(() => button('Findings report'), 'the report button');
+  await until(() => button('More', find('main')), 'the tools of the explorer');
   const unlock = await lockProjects();
   let early;
   try {
-    opener.click();
+    await choice(() => button('More', find('main')), 'Findings report');
     await until(() => find('[role=dialog]'), 'the dialog of the report');
     await settled(engine);
     await frame();
@@ -244,7 +263,7 @@ check('a project exported without its file opens where that file is known', asyn
   const removed = async name => {
     await home();
     page.answer = true;
-    (await until(() => saved(name), name + ' in the library')).parentElement.querySelector('[title="Delete context"]').click();
+    await projectChoice(name, 'Delete context');
     await until(() => !saved(name), 'removed project');
     page.answer = false;
   };

@@ -235,6 +235,14 @@ export class Archive {
     return new Archive(format, name.replace(/^.*\//, ''), source, this.room, { archive: this, index });
   }
 
+  // the file that a member stands for: the one inside when the member only packs it or writes it down.
+  *standing(index: number): Generator<undefined, { archive: Archive; index: number }, void> {
+    yield* this.look(index);
+    const inner = this.kinds[index]?.packs ? this.enter(index) : undefined;
+    const last = inner && (yield* inner.unwrapped());
+    return last?.wraps && !last.members[0].closed ? { archive: last, index: 0 } : { archive: this, index };
+  }
+
   // a packed file that holds a container is opened at once: the tar in a tar.gz.
   *unwrapped(): Generator<undefined, Archive, void> {
     if (!isPacker(this.format) && !this.format.wraps) return this;
@@ -243,3 +251,6 @@ export class Archive {
     return inner ? yield* inner.unwrapped() : this;
   }
 }
+
+export const memberRow = ({ index, name, size, link, closed, kind }: Row) =>
+  ({ index, name, size, link, type: kind?.name, program: kind?.program, container: kind?.container ? true : undefined, closed: closed ?? kind?.damaged });

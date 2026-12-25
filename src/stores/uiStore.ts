@@ -21,7 +21,13 @@ export type ActivePanel =
 
 interface UIState {
   commandPaletteOpen: boolean;
+  // what is typed there when it opens.
+  paletteText: string;
   settingsDialogOpen: boolean;
+  // the page of the settings that is shown first.
+  settingsPage: string;
+  // the id of the control that gets the focus there.
+  settingsRow?: string;
   shortcutsDialogOpen: boolean;
   currentAddress: Address;
   // the code around it, as the last jump asked for it.
@@ -33,28 +39,37 @@ interface UIState {
   viewFilter: string;
   // counts the jumps that the hex view follows to the cursor of its engine.
   hexJumps: number;
+  // how the values of bytes are read. null goes by the file.
+  bigEndian: boolean | null;
 
-  setCommandPaletteOpen: (open: boolean) => void;
-  setSettingsDialogOpen: (open: boolean) => void;
+  openPalette: (text?: string) => void;
+  closePalette: () => void;
+  setSettingsDialogOpen: (open: boolean, page?: string, row?: string) => void;
   setShortcutsDialogOpen: (open: boolean) => void;
+  setBigEndian: (bigEndian: boolean) => void;
   // a place that names no address is only another view of the current one.
   show: (place: { view: ActivePanel; filter: string; listing: ListingTarget; address?: Address }, hexJump: boolean) => void;
 }
 
 export const useUIStore = create<UIState>()((set) => ({
   commandPaletteOpen: false,
+  paletteText: '',
   settingsDialogOpen: false,
+  settingsPage: 'general',
   shortcutsDialogOpen: false,
   currentAddress: 0,
   listing: null,
   seeks: 0,
-  currentView: 'terminal',
+  currentView: 'disasm',
   viewFilter: '',
   hexJumps: 0,
+  bigEndian: null,
 
-  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
-  setSettingsDialogOpen: (settingsDialogOpen) => set({ settingsDialogOpen }),
+  openPalette: (paletteText = '') => set({ commandPaletteOpen: true, paletteText }),
+  closePalette: () => set({ commandPaletteOpen: false }),
+  setSettingsDialogOpen: (settingsDialogOpen, settingsPage = 'general', settingsRow) => set({ settingsDialogOpen, settingsPage, settingsRow }),
   setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),
+  setBigEndian: (bigEndian) => set({ bigEndian }),
   show: ({ view, filter, listing, address }, hexJump) => set(state => ({
     currentView: view, viewFilter: filter, listing, hexJumps: state.hexJumps + Number(hexJump),
     ...(address !== undefined && { currentAddress: address, seeks: state.seeks + 1 }),

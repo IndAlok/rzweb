@@ -1,17 +1,18 @@
 // listings, graphs, references and the decompiler of the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-code.mjs npm run test:offline
 import {
-  find, all, button, says, check, expect, until, type, choose, fixture, address, workspace, view, named, open, line,
-  heading, select, go, unlock, dismiss, pane, listingName, callChain, longFunction, run,
+  find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, settled, view, named, open, line,
+  choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, functions, callChain, longFunction, openPalette, offers, offer,
+  rowChoice, runCommand, mod, stroke, run, page,
 } from '/suite/page-kit.mjs';
+import { closeMenus } from '/suite/frame-kit.mjs';
 
-// a button with this text in the row of an address.
-const link = (at, text) => [...line(at)?.querySelectorAll('button') ?? []].find(node => node.textContent.trim() === text);
-const press = async (at, text) => (await until(() => link(at, text), text + ' at ' + at)).click();
+const link = (at, name) => linkIn(line(at), name);
+const press = async (at, name) => (await until(() => link(at, name), name + ' at ' + at)).click();
 // the first address of the listing.
 const first = () => Number(find('[aria-label="Instructions"] [aria-rowindex="1"]')?.dataset.offset);
 const back = async at => {
-  find('[title="Previous address"]').click();
+  find('[aria-label="Previous address"]').click();
   await until(() => address() === at, at + ' again');
 };
 
@@ -21,7 +22,7 @@ HTMLAnchorElement.prototype.click = async function () {
 };
 const exported = async (kind, name) => {
   files.delete(name);
-  (await until(() => button(kind), kind + ' export')).click();
+  await choice(() => button('Export'), kind);
   return until(() => files.get(name), name);
 };
 const model = async variant => JSON.parse(await exported('JSON', variant + '.json'));
@@ -30,18 +31,25 @@ const drawing = async variant => {
   const [nodes, edges] = ['rect', 'path'].map(shape => xml.querySelectorAll(shape).length - 1);
   return { nodes, edges, title: xml.querySelector('title').textContent, text: [...xml.querySelectorAll('text')].map(node => node.textContent).join('\n') };
 };
+const more = () => button('More for the graph');
 const row = name => all('[aria-label="Graph connections"] article').find(node => node.querySelector('button').textContent === name);
-const graphOf = async (at, name = 'Graph') => {
+// the diagram with everything in its place. it is laid out beside the page.
+const drawn = what => until(() => button('Map') ? find('[data-graph]').getAttribute('aria-busy') === 'false' : button('Diagram')?.click(), what);
+// the row alone says nothing, it can be on the page before.
+const reach = async at => {
   go(at);
-  await until(() => address() === at && line(at), 'code at ' + at);
+  return until(() => address() === at && line(at), 'code at ' + at);
+};
+const graphOf = async (at, name = 'Graph') => {
+  await reach(at);
   await view(name);
-  await until(() => button('Map'), name + ' of ' + at);
+  await drawn(name + ' of ' + at);
 };
 
 check('labels and references of the listing lead somewhere', async () => {
   await workspace('tables', await fixture('tables'));
   const main = await select('main');
-  expect(line(main).textContent.includes('CODE from') || line(main).textContent.includes('DATA from'), 'nothing refers to main');
+  expect(line(main).querySelector('[title^="CODE from"], [title^="DATA from"]'), 'nothing refers to main');
   await press('0x401127', 'DATA 0x404020');
   await until(() => address() === '0x404020' && line('0x404020'), 'the data');
   expect(link('0x404020', 'obj.names:'), 'the data has no label');
@@ -50,14 +58,16 @@ check('labels and references of the listing lead somewhere', async () => {
   await back('0x404020');
 
   // more references than fit in a row. each one shows the instruction behind it.
-  go('0x404040');
-  await press('0x404040', '+5 more');
+  const shown = (await reach('0x404040')).querySelectorAll('[title*=" from 0x"]').length;
+  const more = link('0x404040', 'Show all in Xrefs');
+  expect(more?.textContent === ` and ${8 - shown} more`, `behind ${shown} references stands ` + more?.textContent);
+  more.click();
   const sites = () => all('[aria-label="Cross-references records"] tbody tr').map(row => row.textContent);
   await until(() => sites().length === 8, 'eight references');
   expect(sites().every(text => /(mov|cmp|sub) /.test(text)), 'a reference without its instruction in ' + sites().join(' | '));
   await view('Disasm');
 
-  go('0x402012');
+  await reach('0x402012');
   await press('0x402012', 'str.north:');
   await until(() => find('[aria-label="Filter Flags"]')?.value === '0x402012', 'flags of the address');
   const names = () => all('[aria-label="Flags records"] tbody tr').map(row => row.textContent);
@@ -65,12 +75,16 @@ check('labels and references of the listing lead somewhere', async () => {
   await view('Strings');
   await view('Flags');
   await until(() => find('[aria-label="Filter Flags"]')?.value === '' && names().length > 1, 'all flags again');
+  find('[aria-label="Previous address"]').click();
+  await until(() => find('[aria-label="Filter Strings"]'), 'the strings before them');
+  find('[aria-label="Previous address"]').click();
+  await until(() => find('[aria-label="Filter Flags"]')?.value === '0x402012' && names().length === 1, 'the flags of the address after going back');
 
   await workspace('alpha');
   const caller = await select('main');
-  const inc = named('inc').dataset.functionAddress;
-  const call = all('[data-offset]').find(row => row.textContent.includes('call ' + inc)).dataset.offset;
-  expect(!/fail 0x/.test(line(call).textContent), 'a call shows its return address as a target');
+  const inc = (await until(() => named('inc'), 'inc in the function list')).dataset.functionAddress;
+  const call = all('[data-offset]').find(row => linkIn(row, 'call ' + inc)).dataset.offset;
+  expect(!line(call).querySelector('[title^=fail]'), 'a call shows its return address as a target');
   await press(call, 'call ' + inc);
   await until(() => address() === inc && line(inc), 'the called function');
   await back(caller);
@@ -127,21 +141,21 @@ check('a range marked as data shows as data', async () => {
 });
 
 check('a long function is drawn around the current instruction', async () => {
-  await workspace('long', longFunction(624));
-  const last = '0x' + (0x401000 + 624 * 22 + 3).toString(16);
+  await workspace('long', longFunction(1600));
+  const last = '0x' + (0x401000 + 1600 * 22 + 3).toString(16);
   await graphOf(last);
-  await until(() => says('Showing 200 of 1249 blocks'), 'how much is drawn');
+  await until(() => says('Showing 3000 of 3201 blocks'), 'how much is drawn');
   const { nodes, edges, title, text } = await drawing('cfg');
-  expect(nodes === 200 && text.includes(last) && !text.includes('0x401000'), nodes + ' blocks without the last one');
-  expect(title.includes('Showing 200 of 1249 blocks and ' + edges + ' of 1872 edges'), title);
+  expect(nodes === 3000 && text.includes(last) && !text.includes('0x401000'), nodes + ' blocks without the last one');
+  expect(title.includes('Showing 3000 of 3201 blocks and ' + edges + ' of 4800 edges'), title);
   const complete = await model('cfg');
-  expect(complete.nodes.length === 1249 && complete.edges.length === 1872 && !complete.truncated, 'a cut export');
+  expect(complete.nodes.length === 3201 && complete.edges.length === 4800 && !complete.truncated, 'a cut export');
   button('List and paths').click();
-  await until(() => says('1249 blocks · 1872 edges'), 'the whole list');
+  await until(() => says('3201 blocks, 4800 edges'), 'the whole list');
   type(find('[aria-label="Filter graph nodes"]'), last);
   await until(() => row(last), 'the last block in the list');
   await graphOf('0x401000');
-  await until(() => says('Showing 200 of 1249 blocks'), 'the first blocks');
+  await until(() => says('Showing 3000 of 3201 blocks'), 'the first blocks');
   expect((await drawing('cfg')).text.includes('0x401000'), 'the diagram stayed behind');
 });
 
@@ -151,12 +165,11 @@ check('the diagram follows the filter, the path and the block text', async () =>
   await graphOf(main);
   const whole = await drawing('cfg');
   expect(whole.nodes === 7 && whole.edges === 8 && whole.text.includes('push rbp'), 'graph of main: ' + whole.title);
-  const plain = all('label').find(node => node.textContent.includes('Block text')).querySelector('input');
-  plain.click();
-  await until(() => !plain.checked, 'no block text');
+  await choice(more, 'Block text');
+  await drawn('blocks without text');
   const bare = await drawing('cfg');
   expect(bare.nodes === 7 && bare.text.includes(main) && !bare.text.includes('push rbp'), 'the text stayed');
-  plain.click();
+  await choice(more, 'Block text');
 
   // the file holds what the status says, also when it is asked for at once.
   let early;
@@ -169,7 +182,7 @@ check('the diagram follows the filter, the path and the block text', async () =>
   type(find('[aria-label="Filter graph nodes"]'), 'nothing here');
   await until(() => says('Nothing matches this filter.'), 'an empty result');
   type(find('[aria-label="Filter graph nodes"]'), '');
-  await until(() => says('7 blocks · 8 edges'), 'all blocks');
+  await until(() => says('7 blocks, 8 edges'), 'all blocks');
 
   // the path from the first block to the one that returns.
   button('List and paths').click();
@@ -177,22 +190,29 @@ check('the diagram follows the filter, the path and the block text', async () =>
   await until(() => row(exit), 'the list');
   button('From here', row(entry)).click();
   (await until(() => button('To here', row(exit)), 'a destination')).click();
-  await until(() => says('· 2 edges'), 'the path');
-  button('Diagram').click();
+  await until(() => says(', 2 edges'), 'the path');
+  await drawn('the path as a diagram');
   const path = await drawing('cfg');
   expect(path.nodes === 3 && path.edges === 2, 'the path is drawn as ' + path.title);
 
   // the path belongs to this function.
-  const recent = () => find('[aria-label="Recent graph paths"]');
+  const recent = async () => {
+    more().click();
+    const menu = await until(() => find('[data-menu]'), 'the menu');
+    const item = [...menu.children].find(node => node.dataset.label === 'recent graph paths');
+    item?.click();
+    return item ? until(() => find('[aria-label="Recent graph paths"]')?.querySelectorAll('[role=menuitem]'), 'the paths') : closeMenus();
+  };
   const other = named('sum').dataset.functionAddress;
   await graphOf(other);
-  expect(!button('Clear path') && !recent(), 'a path of another function');
+  expect(!button('Clear path') && !await recent(), 'a path of another function');
   await graphOf(main);
-  expect(!button('Clear path') && recent().options.length === 2, 'the path is lost');
-  choose(recent(), '0');
-  await until(() => says('· 2 edges') && button('Clear path'), 'the path again');
+  const kept = await recent();
+  expect(!button('Clear path') && kept?.length === 1, 'the path is lost');
+  kept[0].click();
+  await until(() => says(', 2 edges') && button('Clear path'), 'the path again');
   button('Clear path').click();
-  await until(() => says('7 blocks · 8 edges'), 'the whole graph');
+  await until(() => says('7 blocks, 8 edges'), 'the whole graph');
 });
 
 check('a jump out of the function leads to a marked block', async () => {
@@ -210,6 +230,8 @@ const functionsIn = async () => (await model('call')).nodes.map(node => '0x' + n
 // clicks a function in the diagram. the map knows where it is.
 async function tap(at) {
   const index = (await model('call')).nodes.findIndex(node => node.offset === Number(at));
+  // the graph learns the size of its pane with the next frame.
+  await painted();
   if (!find('[aria-label="Graph overview"]')) button('Map').click();
   const place = shape => ['x', 'y', 'width', 'height'].map(name => Number(shape?.getAttribute(name)));
   const node = await until(() => {
@@ -217,11 +239,11 @@ async function tap(at) {
     return box[2] && box;
   }, at + ' in the map');
   const view = place(find('[aria-label="Graph overview"] > rect'));
-  const canvas = all('canvas').at(-1);
-  const area = canvas.getBoundingClientRect();
+  const diagram = find('[data-graph]');
+  const area = diagram.getBoundingClientRect();
   const [clientX, clientY] = [[area.left, area.width], [area.top, area.height]]
     .map(([from, length], axis) => from + (node[axis] + node[axis + 2] / 2 - view[axis]) / view[axis + 2] * length);
-  for (const kind of ['mousedown', 'mouseup']) canvas.dispatchEvent(new MouseEvent(kind, { clientX, clientY, bubbles: true, button: 0 }));
+  diagram.dispatchEvent(new MouseEvent('click', { clientX, clientY, bubbles: true, button: 0 }));
 }
 const pressFor = async (at, name) => {
   await tap(at);
@@ -238,19 +260,19 @@ check('a call graph keeps its functions while they are visited', async () => {
   await shows(['10', '20', '30'], 'the neighbours');
   if (!find('[aria-label="Graph overview"]')) button('Map').click();
   const seen = await until(() => Number(find('[aria-label="Graph overview"] > rect')?.getAttribute('width')), 'the map');
-  expect(seen >= all('canvas').at(-1).clientWidth - 1, 'three functions are drawn larger than their size');
+  expect(seen >= find('[data-graph]').clientWidth - 1, 'three functions are drawn larger than their size');
   await pressFor('0x401030', 'Expand neighbors');
   await shows(['10', '20', '30', '40'], 'one more');
   await pressFor('0x401040', 'Expand neighbors');
   await shows(['10', '20', '30', '40', '50'], 'two more');
 
   button('List and paths').click();
-  const caller = all('[aria-label="Graph connections"] article').find(node => node.textContent.includes('0x401030'));
+  const caller = await until(() => all('[aria-label="Graph connections"] article').find(node => node.textContent.includes('0x401030')), 'its row in the list');
   caller.querySelectorAll('details').forEach(node => { node.open = true; });
   (await until(() => button('Site 0x401030', caller), 'a call site')).click();
   await until(() => address() === '0x401030' && line('0x401030'), 'the call');
   await view('Call Graph');
-  await until(() => button('Map'), 'the call graph again');
+  await drawn('the call graph again');
   await shows(['10', '20', '30', '40', '50'], 'the same functions');
 
   // another function gets its own graph.
@@ -273,61 +295,348 @@ check('one component of a call graph is drawn alone', async () => {
   await graphOf('0x1139', 'Call Graph');
   button('Global (capped)').click();
   const parts = await until(() => find('[aria-label="Connected component"]'), 'components');
+  await drawn('the whole program');
   const whole = await drawing('call');
   choose(parts, '1');
   const size = Number(/\((\d+)\)/.exec(parts.selectedOptions[0].textContent)[1]);
   await until(() => says('Showing ' + size + ' of ' + whole.nodes + ' functions'), 'one component');
   const part = await drawing('call');
-  button('Map').click();
+  if (!find('[aria-label="Graph overview"]')) button('Map').click();
   await until(() => all('[aria-label="Graph overview"] g rect').length === size, 'the map of the component');
   expect(part.nodes === size && size < whole.nodes, part.nodes + ' of ' + size + ' functions are drawn');
 });
 
-check('the listing and the assembly beside it follow each other', async () => {
-  // 802 instructions make five pages of lines.
+// what a copy wrote.
+let copied;
+Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { copied = text; } } });
+const copy = async how => {
+  copied = undefined;
+  await how();
+  return until(() => copied, 'a copy');
+};
+const instructions = () => find('[aria-label="Instructions"]');
+const picked = () => all('[aria-label="Instructions"] [aria-selected=true]').map(row => '0x' + Number(row.dataset.offset).toString(16)).join();
+const point = (node, kind, more) => {
+  const { left, top } = node.getBoundingClientRect();
+  node.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, clientX: left + 4, clientY: top + 4, buttons: kind === 'pointermove' ? 1 : 0, ...more }));
+};
+const menuText = () => all('[data-menu] > [role^=menuitem]').map(item => item.dataset.label);
+const menuOf = async (how, step) => {
+  how();
+  await until(() => find('[data-menu]'), 'the menu ' + step);
+  const text = menuText();
+  stroke(find('[data-menu]'), 'Escape');
+  await until(() => !find('[data-menu]'), 'the closed menu');
+  return text;
+};
+
+check('rows are selected as a range and copied in three forms', async () => {
   await workspace('pages', longFunction(100));
   await select('entry0');
-  const search = () => find('[aria-label="Search listing"]');
-  const lines = () => all('[aria-label="Function listing"] [title^="Open instruction at "]');
-  const marked = () => all('[aria-label="Function listing"] [aria-current] button').map(node => node.textContent).join();
+  const click = (at, more) => {
+    point(line(at), 'pointerdown', more);
+    line(at).dispatchEvent(new MouseEvent('click', { bubbles: true, ...more }));
+  };
+  click('0x401003');
+  await until(() => picked() === '0x401003', 'the row of the first click');
+  click('0x401009', { shiftKey: true });
+  await until(() => picked() === '0x401003,0x401006,0x401009', 'the rows between two clicks');
+  const rows = await copy(() => stroke(instructions(), 'c', mod));
+  expect(/^0x0*401003 {2}add eax, \S+\n0x0*401006 {2}add .*\n0x0*401009 {2}add [^\n]*$/.test(rows), 'the copied rows are ' + rows);
+  const bytes = await copy(() => rowChoice(() => line('0x401006'), 'With addresses and bytes'));
+  expect(/^0x0*401003 {2}83c002 {2}add/.test(bytes) && bytes.split('\n').length === 3, 'the copied bytes are ' + bytes);
+  const code = await copy(() => rowChoice(() => line('0x401006'), 'Instructions only'));
+  expect(/^add [^\n]*\nadd [^\n]*\nadd [^\n]*$/.test(code), 'the copied instructions are ' + code);
+  expect(await copy(() => rowChoice(() => line('0x401006'), 'Copy hex')) === '83 c0 02 83 c0 03 83 c0 04', 'the copied range is ' + copied);
+
+  stroke(instructions(), 'ArrowDown', { shiftKey: true });
+  await until(() => picked().endsWith('0x401009,0x40100c'), 'one row more');
+  stroke(instructions(), 'Escape');
+  await until(() => picked() === '0x40100c', 'one row again');
+
+  // a drag that stays in its row selects the text of the row.
+  const capture = Element.prototype.setPointerCapture;
+  Element.prototype.setPointerCapture = () => {};
+  point(line('0x401000'), 'pointerdown');
+  point(line('0x401000'), 'pointermove');
+  await until(() => picked() === '0x401000', 'the pressed row');
+  point(line('0x40100c'), 'pointermove');
+  point(line('0x401006'), 'pointermove');
+  await until(() => picked() === '0x401000,0x401003,0x401006', 'the dragged rows');
+  point(line('0x401006'), 'pointerup');
+  Element.prototype.setPointerCapture = capture;
+  await until(() => address() === '0x401006', 'the address at the end of the drag');
+  // a menu on another row leaves the range and offers the way to it.
+  await rowChoice(() => line('0x401012'), 'Select from 0x401006 to here');
+  await until(() => picked().split(',').length === 5, 'the range from the menu');
+});
+
+check('the menu of a row opens by mouse, key and finger', async () => {
+  await workspace('menus');
+  const main = await select('main');
+  const call = Number(all('[aria-label="Instructions"] [role=row]').find(row => row.querySelector('[title^="call 0x"]')).dataset.offset);
+  const { left, top } = line(call).getBoundingClientRect();
+  const byMouse = await menuOf(() => line(call).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: left + 9, clientY: top + 9 })), 'of the right button');
+  for (const wanted of ['open in second pane', 'references', 'comment', 'rename', 'set type', 'highlight', 'bookmark address', 'show in hex', 'decode overrides', 'copy address', 'copy instruction']) {
+    expect(byMouse.includes(wanted), wanted + ' is not in ' + byMouse);
+  }
+  expect(/^go to 0x/.test(byMouse[0]) && byMouse.some(name => name.startsWith('select from ' + main)), 'the menu has ' + byMouse);
+  expect(Number(address()) === call, 'the menu belongs to another row');
+  const byKey = await menuOf(() => instructions().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })), 'of the menu key');
+  const byButton = await menuOf(() => line(call).querySelector('[data-more]').click(), 'of the button');
+  const byFinger = await menuOf(() => point(line(call), 'pointerdown', { pointerType: 'touch' }), 'of a long press');
+  point(line(call), 'pointerup', { pointerType: 'touch' });
+  // until then, a menu that the browser asks for belongs to the same finger.
+  await pause(400);
+  for (const other of [byKey, byButton, byFinger]) expect(other.join() === byMouse.filter(name => !name.startsWith('select from')).join(), 'another menu: ' + other);
+
+  await rowChoice(() => line(call), 'Yellow');
+  await until(() => line(call).querySelector('.tinted'), 'the highlighted row');
+  await rowChoice(() => line(call), 'No highlight');
+  await until(() => !line(call).querySelector('.tinted'), 'the row without it');
+
+  // the comment stands where it is written, and its lines make the row higher.
+  const high = line(main).offsetHeight;
+  go(main);
+  await until(() => address() === main, 'main');
+  stroke(instructions(), ';');
+  const field = () => find('[aria-label="Instruction comment"]');
+  type(await until(field, 'the field'), 'never kept');
+  stroke(field(), 'Escape');
+  await until(() => !field(), 'the closed field');
+  stroke(instructions(), ';');
+  expect((await until(field, 'the field again')).value === '', 'the text came back');
+  type(field(), 'the first line\nand another');
+  stroke(field(), 'Enter');
+  await until(() => !field() && line(main).textContent.includes('; the first line'), 'the comment');
+  expect(line(main).textContent.includes('and another') && line(main).offsetHeight > high, 'the second line has no row');
+  expect(document.activeElement === instructions(), 'the focus is not on the listing');
+  stroke(instructions(), ';');
+  type(await until(field, 'the field of the comment'), '');
+  button('Clear comment').click();
+  await until(() => !line(main).textContent.includes('the first line') && line(main).offsetHeight === high, 'no comment');
+});
+
+check('a comment that is not saved waits for its function', async () => {
+  const engine = await workspace('unsaved');
+  const field = () => find('[aria-label="Instruction comment"]');
+  const main = await select('main');
+  await comment(main, 'for main');
+  await until(() => document.activeElement === field(), 'the keyboard in the field');
+  const other = functions().map(node => node.dataset.functionName.split('.').pop()).find(name => name !== 'main');
+  const at = await select(other);
+  expect(!field(), 'the field stands in another function');
+  stroke(instructions(), ';');
+  type(await until(field, 'the field of ' + other), 'for the other');
+  await view('Strings');
+  await until(() => !instructions(), 'the strings');
+  await select(other);
+  expect(field()?.value === 'for the other', 'the text is lost with the view');
+  await select('main');
+  expect(field()?.value === 'for main', 'the text is lost with the function');
+  expect(document.activeElement !== field(), 'the field took the keyboard');
+  stroke(instructions(), ';');
+  expect(document.activeElement === field(), 'the letter leads to the field');
+  // it is saved while another view is open.
+  engine.hold('editAnnotation');
+  stroke(field(), 'Enter');
+  await until(() => engine.held, 'the comment on its way');
+  await view('Strings');
+  engine.release();
+  await until(() => engine.done.includes('editAnnotation'), 'the saved comment');
+  await runCommand('Comment');
+  const words = await until(() => find('[role=dialog] textarea'), 'the comment in a dialog');
+  expect(words.value === 'for main', 'the comment is ' + words.value);
+  type(words, 'changed since');
+  words.closest('form').requestSubmit();
+  await select('main');
+  await until(() => line(main).textContent.includes('; changed since'), 'the changed comment');
+  expect(!field(), 'the saved text came back as an open one');
+  await select(other);
+  stroke(field(), 'Escape');
+  await until(() => !field() && !line(at).textContent.includes('for the other'), 'no comment');
+});
+
+check('a saved comment is on its row before the listing is read again', async () => {
+  const engine = await workspace('at once');
+  const field = () => find('[aria-label="Instruction comment"]');
+  const main = await select('main');
+  await settled(engine);
+  engine.hold('getFunctionDetails');
+  await comment(main, 'just saved');
+  stroke(field(), 'Enter');
+  await until(() => !field(), 'the saved comment');
+  await until(() => engine.held, 'the listing on its way');
+  expect(line(main).textContent.includes('; just saved'), 'after it was saved stands ' + line(main).textContent);
+  stroke(instructions(), ';');
+  expect(field().value === 'just saved', 'the field opens with ' + field().value);
+  stroke(field(), 'Escape');
+  engine.release();
+  await until(() => !engine.held, 'the listing');
+  expect(line(main).textContent.includes('; just saved'), 'the listing has another comment');
+});
+
+check('a narrow listing leaves out bytes, arrows and comments', async () => {
+  await workspace('pages', longFunction(100));
+  const noted = await select('entry0');
+  await comment(noted, 'a note');
+  stroke(find('[aria-label="Instruction comment"]'), 'Enter');
+  await until(() => line(noted).textContent.includes('; a note'), 'the comment');
+  const cells = () => all('[aria-label="Instructions"] [role=gridcell]').map(cell => cell.textContent);
+  const has = () => [
+    cells().some(text => /^[\da-f]{2,}\u2026? $/.test(text)) && 'bytes',
+    instructions().querySelector('svg:not(.lucide)') && 'arrows',
+    line(noted).textContent.includes('; a note') && 'comments',
+  ].filter(Boolean).join(' ');
+  const main = find('main');
+  const seen = [has()];
+  for (let width = 900; width >= 220; width -= 20) {
+    main.style.width = width + 'px';
+    await until(() => instructions().offsetWidth === width, 'a listing of ' + width);
+    await painted();
+    if (has() !== seen.at(-1)) seen.push(has());
+  }
+  expect(seen.join(' > ') === 'bytes arrows comments > arrows comments > comments > ', 'the columns go like this: ' + seen.join(' > '));
+  expect(line(noted).querySelector('[title="a note"]'), 'the comment is not in the title');
+  main.style.width = '';
+  await until(() => has() === seen[0], 'all columns');
+  // each column can be hidden.
+  await runCommand('Bytes');
+  await until(() => has() === 'arrows comments', 'no bytes');
+  await runCommand('Bytes');
+  await until(() => has() === seen[0], 'the bytes again');
+});
+
+const lineTitle = '[title^="Open instruction at "]';
+const decompiled = () => find('[aria-label="Function listing"]');
+const lines = () => [...decompiled()?.querySelectorAll(lineTitle) ?? []];
+const search = () => find('[aria-label="Search listing"]');
+
+check('the listing and the assembly beside it follow each other', async () => {
+  // 802 instructions, of which a screen shows a few.
+  const engine = await workspace('pages', longFunction(100));
+  await select('entry0');
+  const marked = () => [...new Set(all('[aria-label="Function listing"] [aria-current] ' + lineTitle).map(node => node.title.split(' ').pop()))].join();
   const visible = (node, frame) => {
     const [inner, outer] = [node, node.closest(frame)].map(element => element.getBoundingClientRect());
     return inner.top >= outer.top && inner.bottom <= outer.bottom;
   };
   // the instruction is selected in the assembly, its line is marked in the listing, and both are on screen.
   const both = at => address() === at && marked() === at && line(at)?.getAttribute('aria-selected') === 'true'
-    && visible(line(at), '[data-radix-scroll-area-viewport]')
+    && visible(line(at), '[data-scroll]')
     && visible(find('[aria-label="Function listing"] [aria-current]'), '[aria-label="Function listing"]');
   await pane('decompiler');
   await until(() => both('0x401000'), 'the listing beside the assembly');
   line('0x401003').click();
   await until(() => both('0x401003'), 'the line of a selected instruction');
   go('0x40152b');
-  await until(() => both('0x40152b'), 'a line on another page');
+  await until(() => both('0x40152b'), 'a line further down');
 
   // the listing in front, the assembly beside it.
   await view(listingName());
   await pane('disasm');
   await until(() => both('0x40152b'), 'the assembly beside the listing');
-  choose(find('[aria-label="Listing engine"]'), 'pseudo');
-  await until(() => both('0x40152b'), 'the listing of the chosen engine');
-  // the jump at 0x4016f4 is the only line with this address.
+  // half of the page has the engines in a menu, when there are several.
+  const several = listingName() === 'Decompiler';
+  if (several) {
+    await choice(() => find('[aria-label="More for the listing"]'), 'Listing engine');
+    (await until(() => find('[data-menu] [data-label="pseudo-disassembly"]'), 'the engines')).click();
+    await until(() => both('0x40152b') && decompiled().getAttribute('aria-busy') === 'false', 'the listing of the chosen engine');
+  }
+  // the jump at 0x4016f4 is the only line with this address. it is found as well while another text comes in.
+  engine.hold('getDecompilation');
+  await comment('0x40152b', 'another text');
+  stroke(find('[aria-label="Instruction comment"]'), 'Enter');
+  await until(() => engine.held, 'the text with the comment');
   type(search(), '0x4016f9');
-  (await until(() => says('1 / 1') && lines().find(node => node.textContent === '0x4016f4'), 'the match')).click();
-  await until(() => both('0x4016f4'), 'the assembly at the pressed line');
+  engine.release();
+  await until(() => decompiled().getAttribute('aria-busy') === 'false' && says('1 / 1') && both('0x4016f4'), 'the match and its instruction');
   expect(search().value === '0x4016f9', 'the search was cleared');
 
-  // a page opened by hand stays until an instruction is selected, also when the listing was closed.
-  button('Next').click();
-  await until(() => !marked() && says('801–803 of 803'), 'the last page');
+  // a place found by scrolling stays until an instruction is selected, also when the listing was closed.
+  const away = () => decompiled()?.scrollTop === 0 && lines()[0]?.title.endsWith('0x401000');
+  decompiled().scrollTop = 0;
+  await until(away, 'the first lines');
   await view('Strings');
   await until(() => !search() && line('0x4016f4'), 'the assembly beside another view');
   await view(listingName());
-  await until(() => lines().length && says('801–803 of 803'), 'the page that was open');
-  expect(search().value === '0x4016f9' && find('[aria-label="Listing engine"]').value === 'pseudo', 'the search or the engine is gone');
+  await until(away, 'the place that was scrolled to');
+  expect(search().value === '0x4016f9', 'the search is gone');
   line('0x4016f4').click();
-  await until(() => both('0x4016f4'), 'the page of the selected instruction');
+  await until(() => both('0x4016f4'), 'the line of the selected instruction');
   await pane('none');
+  if (several) await until(() => find('[aria-label="Listing engine"]')?.value === 'pseudo', 'the chosen engine');
+});
+
+check('the decompiled lines are searched, followed and copied', async () => {
+  await workspace('pages', longFunction(100));
+  const start = await select('entry0');
+  await view(listingName());
+  if (listingName() === 'Decompiler') choose(await until(() => find('[aria-label="Listing engine"]'), 'the engines'), 'pseudo');
+  await until(() => lines().length && decompiled().getAttribute('aria-busy') === 'false', 'the lines');
+  const hit = () => find('[role=search] [role=status]')?.textContent;
+  const current = () => document.getElementById(decompiled().getAttribute('aria-activedescendant'));
+  stroke(decompiled(), 'f', mod);
+  expect(document.activeElement === search(), 'ctrl+f leaves the search alone');
+  type(search(), 'JZ ');
+  await until(() => hit() === '1 / 100' || hit() === '1 / 101', 'the first match, not ' + hit());
+  const first = current().textContent;
+  stroke(search(), 'Enter');
+  await until(() => hit().startsWith('2 / ') && current().textContent !== first, 'the next match');
+  stroke(search(), 'Enter', { shiftKey: true });
+  await until(() => hit().startsWith('1 / '), 'the first match again');
+  stroke(search(), 'Enter', { shiftKey: true });
+  await until(() => /^(\d+) \/ \1$/.test(hit()), 'the last match before the first');
+  type(search(), 'no such line');
+  await until(() => hit() === 'No matches', 'a search without matches');
+  stroke(search(), 'Escape');
+  await until(() => document.activeElement === decompiled() && !search().value, 'the lines after the search');
+
+  // keys move over the lines, and enter goes where the line leads.
+  stroke(decompiled(), 'Home');
+  await until(() => current().getAttribute('aria-rowindex') === '1', 'the first line');
+  while (!current().querySelector('[title^="jump 0x"]')) {
+    stroke(decompiled(), 'ArrowDown');
+    await pause(20);
+  }
+  const target = current().querySelector('[title^="jump 0x"]').dataset.to;
+  stroke(decompiled(), 'Enter');
+  await until(() => Number(address()) === Number(target) && current().querySelector(lineTitle).dataset.to === target, 'the target of the jump');
+  stroke(decompiled(), 'ArrowDown', { shiftKey: true });
+  await until(() => decompiled().querySelectorAll('[aria-selected=true]').length === 2, 'two selected lines');
+  const two = await copy(() => stroke(decompiled(), 'c', mod));
+  expect(two.split('\n').length === 2 && !/0x0*4010/.test(two.split(' ')[0]), 'the copied lines are ' + two);
+  const whole = await copy(() => listed('Copy all'));
+  expect(whole.split('\n').length === Number(decompiled().getAttribute('aria-rowcount')) && whole.includes(two), 'not all lines were copied');
+
+  // the margin goes with the addresses of the listing.
+  await runCommand('Addresses');
+  await until(() => decompiled().querySelector('[role=row]') && !lines().length, 'lines without addresses');
+  await runCommand('Addresses');
+  await until(() => lines().length, 'the addresses again');
+  lines().find(({ dataset }) => Number(dataset.to) === Number(start)).click();
+  await until(() => address() === start && line(start), 'the instruction in the listing');
+});
+
+check('retry finds the function again after the question for it failed', async () => {
+  await workspace('chain', callChain(4));
+  await select('entry0');
+  await view(listingName());
+  await until(() => lines().length && decompiled().getAttribute('aria-busy') === 'false', 'the first function');
+  page.alter = (data, worker) => {
+    if (worker.sent.get(data.id) !== 'describeFunction') return;
+    delete data.result;
+    Object.assign(data, { ok: false, error: 'no answer about the function' });
+  };
+  const other = functions().find(node => Number(node.dataset.functionAddress) !== Number(address()));
+  try {
+    other.querySelector('[aria-label^="Open function "]').click();
+    await until(() => find('[role=alert]')?.textContent.includes('no answer about the function'), 'the reason');
+  } finally {
+    page.alter = null;
+  }
+  [...find('[role=alert]').querySelectorAll('button')].find(node => node.textContent === 'Retry').click();
+  await until(() => !says('no answer about the function') && Number(lines()[0]?.dataset.to) === Number(other.dataset.functionAddress), 'the other function', 15000);
 });
 
 check('the address box takes a name', async () => {
@@ -344,19 +653,24 @@ check('the address box takes a name', async () => {
   go('0x10000000000000000');
   await until(() => says('Use a decimal or 0x unsigned 64-bit address'), 'a number that is no address');
   expect(address() === '0x401106' && box.value === '0x10000000000000000', 'a wrong name moved the page');
-  type(box, '');
+  await dismiss();
 
   await workspace('pie', await fixture('debug-pie'));
-  go('_ITM_deregisterTMCloneTable');
+  // the relocation with this name comes first, because it has an address.
+  type(await openPalette(), '_ITM_deregisterTMCloneTable');
+  await until(() => offers()[0]?.textContent.startsWith('reloc._ITM_deregisterTMCloneTable'), 'the relocation');
+  offer('place').click();
   await until(() => says('“_ITM_deregisterTMCloneTable” has no address in this file'), 'a name without an address');
-  type(find('[aria-label="Go to virtual address"]'), '');
-  // two symbols are called so. the search shows both.
+  await dismiss();
+  // several symbols are called so. the search shows each of them.
   await workspace('rv', await fixture('rv.o'));
   go('$d');
   const places = () => all('[aria-label="Workspace matches records"] tbody tr');
-  await until(() => places().length === 2, 'both places');
-  button('0x8000088', places()[1]).click();
-  await until(() => address() === '0x8000088' && !find('[role=dialog]'), 'the chosen one');
+  await until(() => places().length > 1, 'every place');
+  const second = [...places()[1].querySelectorAll('button')].find(node => /^0x/.test(node.textContent));
+  const place = second.textContent;
+  second.click();
+  await until(() => address() === place && !find('[role=dialog]'), 'the chosen one');
 });
 
 for (const [name, type, last] of [['dwarf', 'Point', 'shape'], ['names', 'P<1u>', '`s 1`']]) check('the types of a function open their records: ' + type, async () => {

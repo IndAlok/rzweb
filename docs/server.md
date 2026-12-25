@@ -2,6 +2,52 @@
 
 the page works without it. everything here is an addition that one can run on a machine of one's own.
 
+## trying it on your own computer
+
+with an engine from `npm run engine` and the packages of `mcp/` installed:
+
+```sh
+npm --prefix mcp run build
+node mcp/dist/host/index.js
+```
+
+it listens on `http://localhost:8790` for programs of this computer only and keeps its files in `~/.rzweb/server`. `--config <file>` gives it settings.
+
+## settings
+
+one json file, on the machine `/etc/rzweb/server.json`. no key is needed, and one that the server does not know stops it with a reason. `systemctl restart rzweb` reads the file again.
+
+| key | default | is |
+| --- | --- | --- |
+| `listen` | 8790 | a port of this computer, or the path of a socket |
+| `address` | the port on localhost | the address that people use |
+| `store` | `~/.rzweb/server` | the folder of the accounts |
+| `visitor_header` | `x-real-ip` behind a socket, else none | where the web server in front writes the address of a visitor |
+| `origins` | `["https://rizin.pages.dev"]` | web pages that may send files and call tools |
+| `engine` | the one of `npm run engine` | `{"folder": "...", "manifest": "<sha-256 of its manifest.json>"}`. the digest can be left out |
+| `operator` | none | `{"name": "...", "contact": "..."}` for the privacy page: who runs this server, and where abuse is reported. **enter it before others use the server** |
+| `machine` | none | `{"name": "...", "backup_days": 7}` for the same page: whose machine it is, and how long copies of its disk are kept |
+| `client_documents` | `false` | `true` lets an app sign in with the address of its own description |
+| `limits` | | the numbers below, and those of the [page](#what-the-page-asks-it-for) |
+
+`install.sh` writes `address`, `listen` and `store` and leaves everything else in the file alone.
+
+| key in `limits` | default | is |
+| --- | --- | --- |
+| `account_mb`, `file_mb` | 256, 100 | everything in one account, and one file |
+| `idle_days` | 14 | days without use before an account is deleted |
+| `disk_reserve_mb` | 2048 | what stays free on the disk. below that nobody can store anything new |
+| `new_accounts_per_day` | 20 | of one network |
+| `engines`, `engines_mb`, `engine_mb` | 10, 3000, 900 | accounts that work at the same time, the memory of all engines, and of one |
+| `engine_idle_s`, `engine_hold_s`, `engine_turn_s` | 300, 2, 60 | seconds that an engine stays after its last call, that it is safe from others after a call, and that it may work while others wait |
+| `call_cpu_s`, `call_wait_s` | 300, 900 | processor time of one call, and how long a call may take in all |
+| `calls_per_account`, `line_s` | 8, 45 | calls of one account at a time, and seconds that a call waits for a free engine |
+| `connections` | 512 | open connections |
+
+a network is one ipv4 address or one /64 of ipv6. all networks of one /48 together get four times as much.
+
+anybody can make an account, so somebody who wants to can fill the disk within days: 20 accounts of 256 mb are 5 gb. nothing of others is lost then, but new files are refused until accounts end. `rzweb state` says so. smaller numbers for `new_accounts_per_day` and `account_mb` make it slower.
+
 ## the machine
 
 ubuntu 24.04 on x86-64, empty. 2 cores, 4 gib of memory and 10 gb of disk are enough, and a container (lxc) will do. the host name has to lead to it on port 80 and 443.
@@ -23,11 +69,35 @@ ubuntu 24.04 on x86-64, empty. 2 cores, 4 gib of memory and 10 gb of disk are en
 | where | what |
 | --- | --- |
 | `/opt/rzweb/<version>` | the program with its engine. `current` and `previous` lead to two of them |
-| `/etc/rzweb` | `server.json` (settings of the server, see above), `install.conf` (answers for the script), and files that the script writes again each time |
+| `/etc/rzweb` | `server.json` ([settings](#settings) of the server), `install.conf` (answers for the script), and files that the script writes again each time |
 | `/var/lib/rzweb` | the encrypted folders of the accounts |
 | `/var/lib/rzweb-mirror`, `/var/lib/rzweb-lab`, `/var/lib/rzweb-acme` | engine files, the build under test, the questions of the certificate authority |
 
 nginx writes no log, because each line would name a visitor. everything else is in the journal (`journalctl -u rzweb`), which keeps 14 days and at most 200 mb.
+
+## what the page asks it for
+
+`online.json` at the root of the repository has the address. nothing of this shows in a build without one. each request needs a click of the person, and only the pages in `origins` can make it.
+
+- **files of an account** (`/files`, `/account`): sent by the page for an app that works with the same key.
+- **analysis** (`/jobs`): `POST /jobs?plan={"depth":2}` takes a project file with its program and answers with an id and a place in the line. `GET /jobs/<id>` tells how it goes, `GET /jobs/<id>/result` is a project of rizin, `DELETE /jobs/<id>` ends it. the program is deleted when the analysis ends, the result after the page has it or has not asked for ten minutes. a restart ends all of them. the page sends nothing when `runtime` in `/health` names another engine than its own, so **bring a new version of the server together with a new `engine.json`**.
+- **shared projects** (`/links`): `POST /links?days=7` (1, 7 or 30) takes what the browser encrypted, `GET /links/<id>` gives it back, `DELETE /links/<id>` needs the word that the first answer had. the key stands behind the `#` of the link and never gets here.
+
+| key in `limits` | default | is |
+| --- | --- | --- |
+| `jobs`, `jobs_waiting` | 2, 20 | analyses at a time, and in the line behind them |
+| `jobs_per_visitor`, `jobs_per_day` | 2, 50 | of one network at a time, and in a day |
+| `job_kept_s` | 600 | seconds that a program or result waits for its page |
+| `link_mb`, `links_mb` | 20, 4000 | the size of one shared project, and of all |
+| `links_per_day` | 20 | new links of one network in a day |
+
+one analysis gets the memory and the processor time of one call (`engine_mb`, `call_cpu_s`). if the time ends after a stage, the page gets the finished ones.
+
+to delete a shared project that somebody reported, take the part between `#share=` and the dot out of its link:
+
+```sh
+rm /var/lib/rzweb/links/$(printf %s <that part> | sha256sum | cut -d' ' -f1)
+```
 
 ## installing
 
@@ -107,6 +177,7 @@ curl https://<host name>/health   # the short answer for a monitor: 200 or 503
 | --- | --- |
 | `the certificate ends in ... days` | `certbot renew` says why. port 80 has to reach the machine, the authority asks there |
 | `the disk is ... % full` | the row `disk` says who has it. the server refuses new files before that and never deletes one early |
+| `the server takes no new files` | the row `disk` says who has the room. the server never deletes an account early, smaller limits help from then on |
 | `engines were ended since the start` | single files needed more memory than one account gets. only a problem when it grows every day |
 | `the engine could not be copied` | the next try comes within the hour. the page does not need the copy |
 

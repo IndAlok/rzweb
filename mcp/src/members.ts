@@ -4,20 +4,16 @@ import type { Archive, Row, Step } from './containers/archive.js';
 import { formatOf } from './containers/formats.js';
 import { Levels } from './containers/levels.js';
 import { CHUNK } from './fileBytes.js';
-import type { ClientFile, OpenSource } from './fileScope.js';
+import type { ByteSource } from './fileBytes.js';
+import type { ClientFile } from './fileScope.js';
 import { ToolError } from './toolError.js';
 
 // takes a step of long work again and again until it is done. it stops by throwing.
 export type Drive = <T>(work: Generator<undefined, T, void>, name: string) => Promise<T>;
 
-// the files inside a file. the one that was asked for last stays open, so that a client can go through its pages.
+// the files inside a file. the one that was asked for last stays known, so that a client can go through its pages.
 export class Members {
-  private known?: { key: string; source: OpenSource; levels: Levels; hash?: string };
-
-  close() {
-    this.known?.source.close();
-    this.known = undefined;
-  }
+  private known?: { key: string; source: ByteSource; levels: Levels; hash?: string };
 
   async hash(file: ClientFile, stopped: () => boolean) {
     const known = await this.read(file);
@@ -38,7 +34,6 @@ export class Members {
     const { size, mtimeMs } = await fs.stat(file.place);
     const key = JSON.stringify([file.place, size, mtimeMs]);
     if (this.known?.key !== key) {
-      this.close();
       const source = file.source();
       this.known = { key, source, levels: new Levels(source, file.name) };
     }
@@ -57,6 +52,3 @@ export class Members {
     return archive;
   }
 }
-
-export const memberRow = ({ index, name, size, link, closed, kind }: Row) =>
-  ({ index, name, size, link, type: kind?.name, program: kind?.program, container: kind?.container ? true : undefined, closed: closed ?? kind?.damaged });

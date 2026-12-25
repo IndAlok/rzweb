@@ -1,19 +1,19 @@
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { createStore, useStore } from 'zustand';
-import { useEngineData } from '@/hooks';
-import { GraphView } from './GraphView';
+import { useEngineData, useMedia } from '@/hooks';
+import { GraphView, type GraphViewProps } from './GraphView';
 import type { CallGraphMode, RizinInstance } from '@/lib/rizin';
 import { emptyGraph, type GraphElements } from '@/lib/rizin/graphs';
 import { tabState } from '@/lib/utils/tabState';
-import { Button } from '@/components/ui';
+import { SMALL } from '@/lib/screens';
+import { cn } from '@/lib/utils';
+import { headWord } from './headLook';
 
-interface CallGraphViewProps {
+interface CallGraphViewProps extends Pick<GraphViewProps, 'functions' | 'names' | 'strings' | 'highlights' | 'menu' | 'onHighlight' | 'onRead' | 'onSelect' | 'onSeek' | 'onListing' | 'onBeside' | 'onRetry'> {
   rizin: RizinInstance;
   revision: number;
   address: Address;
-  onSeek: (address: Address) => void;
-  className?: string;
 }
 
 interface CallGraphState {
@@ -21,12 +21,14 @@ interface CallGraphState {
   center?: Address;
   expanded: Address[];
   graph: GraphElements;
-  // the mode of this graph, and the function that was open when it was read.
+  // the mode and the center of this graph, and the function that was open when it was read.
   drawn: CallGraphMode;
+  around?: Address;
   seen?: Address;
 }
 
 const NONE: Address[] = [];
+const NO_GRAPH = emptyGraph();
 const stateOf = tabState(() => createStore<CallGraphState>(() => (
   { mode: 'neighborhood', expanded: NONE, graph: emptyGraph(), drawn: 'neighborhood' })));
 
@@ -34,19 +36,24 @@ const MODES: [CallGraphMode, string][] = [
   ['neighborhood', 'Neighborhood'], ['callers', 'Callers'], ['callees', 'Callees'], ['global', 'Global (capped)'],
 ];
 
-export function CallGraphView({ rizin, revision, address, onSeek, className }: CallGraphViewProps) {
+export function CallGraphView({ rizin, revision, address, ...page }: CallGraphViewProps) {
   const store = useMemo(() => stateOf(rizin), [rizin]);
-  const { mode, graph, drawn, seen, ...kept } = useStore(store);
-  const owner = useEngineData(rizin, address, revision,
+  const phone = useMedia(SMALL);
+  const { mode, graph, drawn, around, seen, ...kept } = useStore(store);
+  const asked = useEngineData(rizin, address, revision,
     async rz => addressValue((await rz.describeFunction(address))?.address) ?? address);
+  // a function of the graph needs no question.
+  const owner = graph.nodes.some(node => node.offset === address) ? address : asked.value;
   const [reading, setReading] = useState(true);
   const [error, setError] = useState('');
 
   // a graph stays while its functions are visited. another function gets its own one.
-  const stays = owner.value === seen || graph.nodes.some(node => node.offset === owner.value);
-  const center = stays ? kept.center : owner.value;
+  const stays = owner === seen || graph.nodes.some(node => node.offset === owner);
+  const center = stays ? kept.center : owner;
   const expanded = stays ? kept.expanded : NONE;
 
+  const here = useRef(owner);
+  useEffect(() => { here.current = owner; });
   useEffect(() => {
     if (center == null) return;
     let cancelled = false;
@@ -55,7 +62,7 @@ export function CallGraphView({ rizin, revision, address, onSeek, className }: C
     rizin
       .getCallGraph(center, mode, expanded)
       .then((graph) => {
-        if (!cancelled) store.setState({ graph, drawn: mode, center, expanded, seen: owner.value });
+        if (!cancelled) store.setState({ graph, drawn: mode, center, around: center, expanded, seen: here.current });
       })
       .catch((error) => {
         if (!cancelled) setError(error instanceof Error ? error.message : 'Unable to read the call graph.');
@@ -66,43 +73,28 @@ export function CallGraphView({ rizin, revision, address, onSeek, className }: C
     return () => {
       cancelled = true;
     };
-  }, [rizin, store, owner.value, center, mode, expanded, revision]);
+  }, [rizin, store, center, mode, expanded, revision]);
 
-  const failure = owner.error ?? error;
-  const loading = !failure && (owner.loading || reading);
-  if (loading && !(stays && graph.nodes.length)) {
-    return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Building call graph...</div>;
-  }
-
+  const failure = asked.error ?? error;
+  const loading = !failure && (owner === undefined || reading || around !== center);
+  // the graph of the last function never stands below this one.
+  const shown = !failure && (stays || around === center);
   return (
-    <div className="flex h-full w-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-2 py-1 text-xs">
-        {MODES.map(([id, label]) => (
-          <Button key={id} size="sm" variant={mode === id ? 'secondary' : 'ghost'} aria-pressed={mode === id}
-            className="h-7 px-2" onClick={() => store.setState({ mode: id })}>
-            {label}
-          </Button>
-        ))}
-        {mode !== 'global' && expanded.length > 0 &&
-          <button className="underline" onClick={() => store.setState({ expanded: NONE })}>Collapse all</button>}
-        <span role="status">{failure || (loading && 'Loading…')}</span>
-      </div>
-      <div className="min-h-0 flex-1">
-      {!failure && <GraphView
-        key={drawn}
-        rizin={rizin}
-        graph={graph}
-        onExpand={mode === 'global' ? undefined : target => {
-          if (!expanded.includes(target)) store.setState({ expanded: [...expanded, target] });
-        }}
-        onCenter={target => store.setState({ center: target, expanded: NONE, mode: mode === 'global' ? 'neighborhood' : mode })}
-        currentAddress={owner.value}
-        onSeek={onSeek}
-        className={className}
-        variant="call"
-        emptyHint="Select a function to view callers and callees. The global program graph is never dumped in full."
-      />}
-      </div>
-    </div>
+    <GraphView {...page} rizin={rizin} variant="call" graph={shown ? graph : NO_GRAPH} scope={drawn + around} currentAddress={owner} loading={loading}
+      problem={failure} emptyHint="Select a function to view callers and callees. The global program graph is never dumped in full."
+      onExpand={mode === 'global' ? undefined : target => {
+        if (!expanded.includes(target)) store.setState({ expanded: [...expanded, target] });
+      }}
+      onCenter={target => store.setState({ center: target, expanded: NONE, mode: mode === 'global' ? 'neighborhood' : mode })}
+      onCollapse={mode !== 'global' && expanded.length > 0 ? () => store.setState({ expanded: NONE }) : undefined}
+      modes={phone ? (
+        <select aria-label="Kind of call graph" className={cn(headWord, '-ml-2 min-w-0 shrink bg-transparent')} value={mode} onChange={event => store.setState({ mode: event.target.value as CallGraphMode })}>
+          {MODES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      ) : (
+        <span role="group" aria-label="Kind of call graph" className="-ml-3 flex shrink-0">
+          {MODES.map(([id, label]) => <button key={id} type="button" className={cn(headWord, 'first:pl-3')} aria-pressed={mode === id} onClick={() => store.setState({ mode: id })}>{label}</button>)}
+        </span>
+      )} />
   );
 }

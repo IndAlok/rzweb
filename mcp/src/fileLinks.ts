@@ -13,16 +13,28 @@ export function fileLinks(maps: unknown[], files: unknown[], fileSize: number, r
     if (at === null) return [];
     const offset = Number(at);
     const size = Math.min(Number(end - start), fileSize - offset);
-    return size > 0 ? [{ start, offset, size }] : [];
+    return size > 0 ? [{ start, first: Number(start), offset, size }] : [];
   });
+  const wide = stretches.filter(({ first, size }) => first + size > Number.MAX_SAFE_INTEGER);
 
   return {
+    // long lists ask for each row, so plain numbers do what they can.
     offsetOf(address: Address) {
+      const about = Number(address);
+      if (typeof address === 'number') {
+        const here = Number.isSafeInteger(address) && stretches.find(({ first, size }) => address >= first && address < first + size);
+        if (here && !wide.includes(here)) return here.offset + address - here.first;
+        if (!here && !wide.length) return null;
+      } else if (Number.isNaN(about)) return null;
       const literal = address64(address);
       if (!literal) return null;
-      const at = BigInt(literal);
-      const here = stretches.find(({ start, size }) => at >= start && at - start < size);
-      return here ? here.offset + Number(at - here.start) : null;
+      // a number this large can be off by up to 2048.
+      const here = stretches.find(({ start, first, size }) => {
+        if (about < first - 4096 || about > first + size + 4096) return false;
+        const at = BigInt(literal);
+        return at >= start && at - start < size;
+      });
+      return here ? here.offset + Number(BigInt(literal) - here.start) : null;
     },
     addressesOf(byte: number) {
       return stretches.filter(({ offset, size }) => byte >= offset && byte < offset + size)

@@ -34,7 +34,8 @@ export function sharedDatabase(name: string, version: number, upgrade: (db: IDBP
       refusal = undefined;
     });
   };
-  return () => {
+  // a browser that refuses the storage throws at once.
+  return async () => {
     connection ??= connect();
     return refusal ? Promise.race([connection, refusal]) : connection;
   };
@@ -43,6 +44,9 @@ export function sharedDatabase(name: string, version: number, upgrade: (db: IDBP
 type Write<Stores extends string[]> = IDBPTransaction<unknown, Stores, 'readwrite'>;
 
 export const isStorageFull = (error: unknown) => error instanceof Error && error.name === 'QuotaExceededError';
+
+// for an error of the connection: the site may keep nothing here, for example in a private window.
+export const isStorageRefused = (error: unknown) => !globalThis.indexedDB || (error instanceof Error && /^(Security|InvalidState)Error$/.test(error.name));
 
 // IndexedDB aborts failed requests, but a synchronous exception in a later
 // write can leave earlier writes eligible to commit. Always settle tx.done.

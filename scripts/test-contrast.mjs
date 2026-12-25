@@ -1,7 +1,7 @@
 // selections have to show when the browser replaces every colour, as contrast themes of windows do.
 // run it with RZWEB_WORKBENCH=1 RZWEB_CONTRAST=1 RZWEB_SUITE=scripts/test-contrast.mjs npm run test:offline
 import {
-  find, all, check, expect, until, type, fixture, workspace, view, select, named, line, go, pane, add, entered, tab, show, openPalette, dismiss, listingName, run,
+  find, all, check, expect, until, type, fixture, workspace, view, select, named, line, go, pane, add, entered, tab, show, openPalette, dismiss, listingName, run, offers,
 } from '/suite/page-kit.mjs';
 
 const colours = node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color].join(' under ');
@@ -29,23 +29,24 @@ check('what is selected differs from its neighbours', async () => {
   const name = [...row.querySelectorAll('span')].find(node => node.textContent === 'main');
   await differs(row, named('_init'), 'the function');
   await until(() => getComputedStyle(name).color === getComputedStyle(row).color, 'the same colour for the name of the function');
-  // the button over the row must not hide it.
-  await until(() => getComputedStyle(row.querySelector('[aria-pressed=true]')).backgroundColor === 'rgba(0, 0, 0, 0)', 'a button without a colour over the row');
-  const views = all('[role=tab]');
+  // the button in the row must not hide it.
+  const ground = node => getComputedStyle(node).backgroundColor;
+  await until(() => ['rgba(0, 0, 0, 0)', ground(row)].includes(ground(row.querySelector('[aria-pressed=true]'))), 'a button without a colour of its own in the row');
+  const views = all('[role=tablist][aria-label=Views] [role=tab]');
   await differs(views.find(node => node.getAttribute('aria-selected') === 'true'), views.find(node => node.getAttribute('aria-selected') === 'false'), 'the view');
 
   await view('Hex');
   go('file:0x2012');
   const cell = await until(() => all('[role=gridcell][aria-selected=true]')[0], 'the byte');
   await differs(cell, cell.nextElementSibling, 'the byte');
-  go('0x40110d');
+  await go('0x40110d');
   await view(listingName());
-  const marked = await until(() => find('[aria-current=true]'), 'the line of the listing');
+  const marked = await until(() => find('[aria-label="Function listing"] [aria-current]'), 'the line of the listing');
   await differs(marked, marked.nextElementSibling, 'the line of the listing');
 
   type(await openPalette(), 'main');
-  await until(() => all('[cmdk-item]').length > 1, 'offers');
-  await differs(find('[cmdk-item][aria-selected=true]'), find('[cmdk-item][aria-selected=false]'), 'the offer');
+  await until(() => offers().length > 1, 'offers');
+  await differs(offers().find(row => row.ariaSelected === 'true'), offers().find(row => row.ariaSelected === 'false'), 'the offer');
   await dismiss();
 
   add('tables too', await fixture('tables'));

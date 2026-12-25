@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
-import { toast } from 'sonner';
 import { composes } from '@/lib/shortcuts';
+import { toast } from '@/lib/toast';
 import type { RizinInstance } from '@/lib/rizin';
 import { useUIStore } from '@/stores';
 import { changedFirst, findSettings, optionValue, type EngineSetting } from '../../../mcp/src/settings';
 import { Button } from './Button';
 
 const pageSize = 25;
-const field = 'min-w-0 rounded border border-border bg-background px-2 py-1.5 text-xs';
 
 function Control({ id, setting, save }: { id: string; setting: EngineSetting; save: (value: string) => void }) {
   const { type, value, options, multiple } = setting;
@@ -18,13 +17,13 @@ function Control({ id, setting, save }: { id: string; setting: EngineSetting; sa
     setText(value);
   }
   if (type === 'bool') {
-    return <input id={id} type="checkbox" checked={value === 'true'} className="mt-0.5 h-4 w-4 shrink-0 rounded border-border"
+    return <input id={id} type="checkbox" checked={value === 'true'} className="mt-0.5 h-4 w-4 shrink-0"
       onChange={event => save(String(event.target.checked))} />;
   }
   if (options && !multiple) {
     const listed = options.some(option => optionValue(option) === value);
     return (
-      <select id={id} className={field + ' w-44 shrink-0'} value={value} onChange={event => save(event.target.value)}>
+      <select id={id} className="field sm w-44 shrink-0" value={value} onChange={event => save(event.target.value)}>
         {!listed && <option value={value}>{value}</option>}
         {options.map(option => <option key={option} value={optionValue(option)}>{option}</option>)}
       </select>
@@ -33,7 +32,7 @@ function Control({ id, setting, save }: { id: string; setting: EngineSetting; sa
   const submit = ({ currentTarget }: SyntheticEvent<HTMLInputElement>) => {
     if (currentTarget.value !== value) save(currentTarget.value);
   };
-  return <input id={id} className={field + ' w-44 shrink-0 font-mono'} value={text} onChange={event => setText(event.target.value)}
+  return <input id={id} className="field sm w-44 shrink-0 font-mono text-xs" value={text} onChange={event => setText(event.target.value)}
     onBlur={submit} onKeyDown={event => { if (event.key === 'Enter' && !composes(event.nativeEvent)) submit(event); }} />;
 }
 
@@ -79,45 +78,45 @@ export function EngineSettings({ rizin, name }: { rizin: RizinInstance; name: st
   return (
     <section ref={section} className="space-y-3">
       <div>
-        <h4 className="text-sm font-semibold">Settings of Rizin for {name}</h4>
-        <p className="text-xs text-muted-foreground">
+        <h4 className="font-semibold">Settings of Rizin for {name}</h4>
+        <p className="text-ink-2">
           They belong to this project and are saved with it. Analysis settings count from the next analysis on.
         </p>
       </div>
-      {failure && !failure.name && <p role="alert" className="text-xs text-destructive">{failure.message}</p>}
-      {!settings && !failure && <p role="status" className="text-xs text-muted-foreground">
+      {failure && !failure.name && <p role="alert" className="text-danger">{failure.message}</p>}
+      {!settings && !failure && <p role="status" className="text-ink-2">
         {rizin.job?.status === 'analyzing' ? 'Waiting for the analysis…' : 'Reading the settings…'}
       </p>}
       {settings && <>
-        <input type="search" className={field + ' w-full'} value={search} aria-label="Search engine settings"
+        <input type="search" className="field sm w-full" value={search} aria-label="Search engine settings"
           placeholder="Find a setting by name or description"
           onChange={event => { setSearch(event.target.value); setStart(0); }} />
-        <ul className="divide-y divide-border">
+        <ul className="divide-y divide-rule">
           {rows.slice(start, start + pageSize).map(setting => {
             const { name: key, value, opened, options, multiple, description, locked } = setting;
             const id = 'setting-' + key;
             return (
               <li key={key} className="flex items-start justify-between gap-4 py-2">
-                <div className="min-w-0 space-y-0.5 text-[10px] text-muted-foreground">
-                  <label htmlFor={locked ? undefined : id} className="block break-all font-mono text-xs text-foreground">{key}</label>
+                <div className="min-w-0 text-xs text-ink-2">
+                  <label htmlFor={locked ? undefined : id} translate="no" className="block break-all font-mono text-ink">{key}</label>
                   {description && <p>{description}</p>}
                   {multiple && <p>Any of: {options!.join(', ')}</p>}
                   {locked && <p>{locked}</p>}
                   {opened !== undefined && <p>
                     Changed. It was {opened || 'empty'} when the file was opened.{' '}
-                    <Button variant="link" className="h-auto p-0 text-[10px]" aria-label={'Reset ' + key} onClick={() => void save(key, opened)}>Reset</Button>
+                    <Button variant="link" className="h-auto text-xs" aria-label={'Reset ' + key} onClick={() => void save(key, opened)}>Reset</Button>
                   </p>}
                   {saving === key && <p role="status">Saving…</p>}
-                  {failure?.name === key && <p role="alert" className="text-xs text-destructive">{failure.message}</p>}
+                  {failure?.name === key && <p role="alert" className="text-danger">{failure.message}</p>}
                 </div>
-                {locked ? <span className="max-w-44 shrink-0 break-all text-right font-mono text-xs text-muted-foreground">{value}</span>
+                {locked ? <span translate="no" className="max-w-44 shrink-0 break-all text-right font-mono text-xs text-ink-2">{value}</span>
                   : <Control id={id} setting={setting} save={next => void save(key, next)} />}
               </li>
             );
           })}
         </ul>
         <div className="flex flex-wrap items-center justify-between gap-1">
-          <span className="text-xs tabular-nums" role="status">
+          <span className="tabular-nums text-ink-2" role="status">
             {rows.length ? `${start + 1}–${Math.min(start + pageSize, rows.length)} of ${rows.length}` : 'No matches'}
           </span>
           <div className="flex gap-1">

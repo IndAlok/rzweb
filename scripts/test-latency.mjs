@@ -1,12 +1,13 @@
 // how fast the page answers, what it copies between page and worker, and what it stores.
 // run it with RZWEB_LATENCY_RUNS=20 and RZWEB_NATIVE, npm run test:offline
 import {
-  log, find, says, frame, painted, workers, page, expect, until, type, tab, ready, address, launch, add, show, home,
-  settled, view, functions, line, go, prepare, problems,
+  log, all, find, button, says, frame, painted, workers, page, expect, until, type, tab, ready, address, launch, add, show, home,
+  analyzed, settled, view, functions, line, go, longFunction, prepare, problems,
 } from '/suite/page-kit.mjs';
 
 const runs = globalThis.latencyRuns;
-const budgets = { feedback: 100, again: 200 };
+// a frame of a graph that is moved takes 33 ms at most.
+const budgets = { feedback: 100, again: 200, frame: 34 };
 
 // what a structured clone holds. moved buffers count as well: a receiver cannot tell them apart.
 function weigh(value, total) {
@@ -179,9 +180,61 @@ async function weighed(names) {
   return bytes;
 }
 
+// a function of 3,001 blocks: the time until its diagram stands, and between the frames while it is moved.
+async function graph() {
+  await analyzed(await launch('graph', longFunction(1500)));
+  go('0x401000');
+  await until(() => line('0x401000'), 'the long function');
+  const start = performance.now();
+  await view('Graph');
+  const diagram = () => find('[data-graph]');
+  await shown(() => button('Map') && diagram().getAttribute('aria-busy') === 'false', 'the diagram');
+  const stats = { 'openGraph open': summary([performance.now() - start]) };
+  const capture = Element.prototype.setPointerCapture;
+  Element.prototype.setPointerCapture = () => undefined;
+  const { left, top, width, height } = diagram().getBoundingClientRect();
+  const [x, y] = [left + width / 2, top + height / 2];
+  const drag = (kind, step) => diagram().dispatchEvent(new PointerEvent('pointer' + kind, {
+    pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: x + step % 40 * 5, clientY: y - step * 4, button: 0, buttons: kind === 'up' ? 0 : 1, bubbles: true,
+  }));
+  const wheel = (_, step) => diagram().dispatchEvent(new WheelEvent('wheel', { clientX: x, clientY: y, deltaY: step % 40 < 20 ? -60 : 60, bubbles: true, cancelable: true }));
+  for (const [name, title] of [['whole', 'Fit graph'], ['read', 'Actual size']]) for (const [kind, move] of [['drag', drag], ['zoom', wheel]]) {
+    find(`[title="${title}"]`).click();
+    await painted();
+    if (move === drag) drag('down', 0);
+    const gaps = [];
+    await frame();
+    for (let step = 1, last = performance.now(); step <= 80; step++) {
+      move('move', step);
+      await frame();
+      gaps.push(performance.now() - last);
+      last = performance.now();
+    }
+    if (move === drag) drag('up', 80);
+    stats[`${kind}Graph ${name} frame`] = summary(gaps);
+  }
+  Element.prototype.setPointerCapture = capture;
+  return { blocks: 3001, stats };
+}
+
 const running = engine => [...engine.sent.values()].includes('startAnalysis');
 const finished = engine => until(() => engine.count('startAnalysis'), 'finished analysis', 1200000);
 const stored = async () => (await navigator.storage.estimate()).usage;
+
+// other files of the same size, once the engine is loaded: until the workspace stands, and until it shows code.
+async function openings(size, data) {
+  const [open, code] = [[], []];
+  for (let run = 0; run < runs; run++) {
+    await home();
+    const start = performance.now();
+    await launch(`next-${size}-${run}`, data);
+    open.push(performance.now() - start);
+    await shown(() => all('[role=grid][aria-label=Instructions] [role=row]').length > 5, 'code of the next file');
+    code.push(performance.now() - start);
+  }
+  await home();
+  return { 'openNext open': summary(open), 'openNext code': summary(code) };
+}
 
 try {
   await prepare();
@@ -189,6 +242,14 @@ try {
   const sizes = Object.keys(inputs).map(Number).sort((a, b) => a - b);
   const every = Object.keys(actions);
   const result = { schema: 1, browser: navigator.userAgent, concurrency: navigator.hardwareConcurrency, budgets, samples: [], warnings: [] };
+  const keep = async (sample, what) => {
+    result.samples.push(sample);
+    for (const [measure, { p95 }] of Object.entries(sample.stats)) {
+      const limit = budgets[measure.split(' ').at(-1)];
+      if (p95 > limit) result.warnings.push(`${what} ${measure}: p95 ${p95} ms, budget ${limit} ms`);
+    }
+    await log('latency ' + JSON.stringify(sample));
+  };
   const binary = async size => (await fetch('/benchmark/' + size)).blob();
   for (const size of sizes) {
     const name = 'size-' + size;
@@ -230,14 +291,11 @@ try {
     await finished(second);
     await settled(second);
     seen.length = 0;
-    result.samples.push({ sizeMiB: size, bytes: size * 1024 * 1024, stats, traffic: bytes, storedBytes: await stored() - before });
-    for (const [measure, { p95 }] of Object.entries(stats)) {
-      const limit = budgets[measure.split(' ').at(-1)];
-      if (p95 > limit) result.warnings.push(`${size} MiB ${measure}: p95 ${p95} ms, budget ${limit} ms`);
-    }
-    await log('latency ' + JSON.stringify(result.samples.at(-1)));
-    await home();
+    const storedBytes = await stored() - before;
+    Object.assign(stats, await openings(size, await binary(size)));
+    await keep({ sizeMiB: size, bytes: size * 1024 * 1024, stats, traffic: bytes, storedBytes }, size + ' MiB');
   }
+  await keep(await graph(), 'graph');
   expect(!problems.length, problems.join(', '));
   for (const warning of result.warnings) await log('over budget: ' + warning);
   await log('PASS ' + JSON.stringify(result));

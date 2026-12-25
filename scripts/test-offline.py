@@ -1,17 +1,26 @@
 """Run the production offline build in a fresh browser profile on loopback."""
+from errno import ENOBUFS
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from os import environ
-from subprocess import Popen, run, TimeoutExpired
+from subprocess import PIPE, Popen, run, TimeoutExpired
 from secrets import token_hex
 from hashlib import sha256
+from socketserver import TCPServer
 import json
 import platform
+import re
+import tarfile
 from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Event, Thread
+from time import monotonic, sleep
+from urllib.error import HTTPError
 from urllib.parse import unquote
+from urllib.request import Request, urlopen
 
 import benchmark_program
+import pictures
 
 repository = Path(__file__).resolve().parents[1]
 root = Path(environ.get('RZWEB_DIST') or repository / 'dist').resolve()
@@ -23,6 +32,23 @@ bench = int(environ.get('RZWEB_BENCH_RUNS', '0'))
 latency = int(environ.get('RZWEB_LATENCY_RUNS', '0'))
 measured = bench or latency
 workbench = environ.get('RZWEB_WORKBENCH') == '1'
+# the build as chrome87, firefox78 or safari14 sees it.
+old = environ.get('RZWEB_OLD')
+kind = environ.get('RZWEB_BROWSER', 'firefox')
+# the sources from the dev server, with the engine of the build.
+dev = environ.get('RZWEB_DEV') == '1'
+# what a place refuses: isolation (the headers), types (of wasm and json files), policy (what the readme's content policy leaves out),
+# scripts (from memory), secure (https), and the parts that restricted-place.mjs knows.
+refused = [part for part in environ.get('RZWEB_WITHOUT', '').split(',') if part]
+if refused == ['all']:
+    refused = ['isolation', 'types', 'policy', 'scripts', 'secure', 'projects', 'settings', 'clipboard', 'webgl', 'offline', 'windows']
+    if kind == 'webkit':
+        # it cannot be told that another name is this machine.
+        refused.remove('secure')
+elif 'secure' in refused and kind == 'webkit':
+    raise ValueError('Check a page without https in chromium or firefox')
+# the page while the browser translates it, the way chrome does it (fonts) or the others (texts).
+translation = environ.get('RZWEB_TRANSLATE')
 if bench < 0 or latency < 0 or sum(bool(mode) for mode in (recovery, cycles, bench, latency, workbench)) > 1:
     raise ValueError('Run recovery, lifecycle, workbench and benchmarks separately')
 if measured and not environ.get('RZWEB_NATIVE'):
@@ -30,7 +56,7 @@ if measured and not environ.get('RZWEB_NATIVE'):
 if workbench and not (environ.get('RZWEB_FIXTURES') and environ.get('RZWEB_CONTAINERS')):
     raise ValueError('Set RZWEB_FIXTURES and RZWEB_CONTAINERS for the workbench suite')
 suite = ('test-recovery.mjs' if recovery else 'test-lifecycle.mjs' if cycles
-         else 'test-benchmark.mjs' if bench else 'test-latency.mjs' if latency else 'test-workbench.mjs' if workbench else 'test-offline.mjs')
+         else 'test-benchmark.mjs' if bench else 'test-latency.mjs' if latency else 'test-dev.mjs' if dev else 'test-workbench.mjs' if workbench else 'test-offline.mjs')
 probe = Path(environ.get('RZWEB_SUITE') or Path(__file__).with_name(suite)).read_bytes()
 if cycles:
     probe = f'globalThis.lifecycleCycles = {cycles};\n'.encode() + probe
@@ -41,6 +67,14 @@ if latency:
 large = int(environ.get('RZWEB_LARGE_MIB', '0'))
 if large:
     probe = f'globalThis.largeMiB = {large};\n'.encode() + probe
+
+
+def readable(suite):
+    # a suite runs in the page, where an old browser has no at().
+    return re.sub(rb'\.at\(-(\d)\)', rb'.slice(-\1)[0]', suite) if old else suite
+
+
+probe = readable(f'globalThis.refused = {refused};\n'.encode() + probe)
 exchange_token = None
 benchmark_memory = []
 # memory after a number of tab cycles. it settles in the first ten.
@@ -51,9 +85,17 @@ if not cycles and not recovery and not measured and not workbench and environ.ge
         raise RuntimeError('The exchange test requires RZWEB_NATIVE and RZWEB_WASM_DIR')
     exchange_token = token_hex(32)
     probe = f'globalThis.exchangeToken = "{exchange_token}";\n'.encode() + probe
-complete = Event()
+complete, asked = Event(), Event()
 passed = False
+# a png of the page for each failed check, below names that begin like this.
+shots, taken, session = environ.get('RZWEB_PICTURES'), 0, None
+# the content policy that the readme gives to hosts: a line for pages and one for the engine.
+page_policy, engine_policy = re.findall(r'^ +Content-Security-Policy: (.+)$', (repository / 'README.md').read_text(), re.M)
+broken_rules = set()
 offline = False
+# the hosted server beside the page, at the address that the page was built with.
+online = environ.get('RZWEB_ONLINE') == '1'
+online_port = 8790
 
 
 def browser_memory(pid):
@@ -81,6 +123,35 @@ def grows():
     return True
 
 
+def show():
+    global taken
+    if not shots:
+        return
+    taken += 1
+    try:
+        pictures.picture(kind, tmp, session, f'{shots}-{taken}.png')
+        print(f'picture {Path(shots).name}-{taken}.png', flush=True)
+    except Exception as error:
+        print(f'no picture: {error!r}', flush=True)
+
+
+class OnlineServer:
+    def __init__(self, folder, page):
+        self.config = Path(folder) / 'online.json'
+        self.config.write_text(json.dumps(dict(listen=online_port, store=str(Path(folder) / 'online'), origins=[page], limits=dict(disk_reserve_mb=0))))
+        self.start()
+
+    def start(self):
+        self.process = Popen(['node', repository / 'mcp/dist/host/index.js', '--config', self.config], stdout=PIPE, text=True)
+        # it says so when it can be asked.
+        if '"started"' not in self.process.stdout.readline():
+            raise SystemExit('the online server did not start')
+
+    def stop(self):
+        self.process.kill()
+        self.process.communicate()
+
+
 class PeakMemory(Thread):
     """samples the browser once a second. a single reading misses the peak of an analysis."""
 
@@ -98,23 +169,75 @@ class PeakMemory(Thread):
         return max(self.samples, key=lambda text: float(text.split()[0]) if text[0].isdigit() else 0, default='PSS unavailable')
 
 
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # the name of the machine is not needed, and macos opens a question about the network when python looks for it.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
+def from_dev_server(path, accept='text/html'):
+    try:
+        with urlopen(Request(f'http://127.0.0.1:{dev_port}{path}', headers={'Accept': accept})) as answer:
+            return answer.status, answer.read(), answer.headers['Content-Type']
+    except HTTPError as error:
+        return error.code, error.read(), 'text/plain'
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(root), **kwargs)
+
+    def translate_path(self, path):
+        # the build lies in the folder that it was made for.
+        return super().translate_path('/' + path[len(base):] if path.startswith(base) else '/outside')
 
     def log_message(self, *args):
         pass
 
     def end_headers(self):
-        self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
-        self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
+        if 'isolation' not in refused:
+            self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
+            self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
+        if 'policy' in refused or 'scripts' in refused:
+            policy = engine_policy if re.search(r'/assets/rizin\.worker-|/fixture\.worker', self.path) else page_policy
+            if 'scripts' in refused:
+                policy = re.sub('(script|worker)-src [^;]+', lambda rule: re.sub(" (blob:|data:|'unsafe-eval'|'sha256-[^']+')", '', rule[0]), policy) if 'policy' in refused else (
+                    "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'")
+            self.send_header('Content-Security-Policy', policy.replace('script-src', "script-src 'nonce-suite'") + '; report-uri /policy')
         super().end_headers()
 
+    def copyfile(self, source, output):
+        while data := source.read(1 << 16):
+            rest = memoryview(data)
+            while rest:
+                try:
+                    rest = rest[self.connection.send(rest):]
+                except OSError as error:
+                    # macos has no buffer for a moment when the browser is slower.
+                    if error.errno != ENOBUFS:
+                        raise
+                    sleep(0.01)
+
+    def guess_type(self, path):
+        plain = 'types' in refused and str(path).endswith(('.wasm', '.json'))
+        return 'application/octet-stream' if plain else super().guess_type(path)
+
     def do_POST(self):
+        if self.path == '/policy':
+            report = json.loads(self.rfile.read(int(self.headers['Content-Length'])))['csp-report']
+            rule = f"{report.get('effective-directive') or report.get('violated-directive')} {report.get('blocked-uri')}"
+            # where scripts from memory are refused the app tries them first.
+            if rule not in broken_rules and not ('scripts' in refused and rule.startswith(('script-src', 'worker-src'))):
+                broken_rules.add(rule)
+                print('the content policy refused', rule, report.get('source-file', ''), flush=True)
+            self.send_response(204)
+            self.end_headers()
+            return
         # Enable the fixture handoff only for this run of the local test.
         if (not exchange_token or self.path != '/exchange' or
                 self.headers.get('X-RzWeb-Test') != exchange_token or
-                self.headers.get('Origin') != url.rstrip('/')):
+                self.headers.get('Origin') != url[:-len(base)]):
             self.send_error(404)
             return
         length = self.headers.get('Content-Length', '')
@@ -169,14 +292,27 @@ class Handler(SimpleHTTPRequestHandler):
                 result.update(host=platform.platform(), referenceFiles=bench_inputs, memory=benchmark_memory)
                 Path(environ['RZWEB_BENCH_RESULT']).write_text(json.dumps(result, indent=2) + '\n')
             if message.startswith('cached '):
-                offline = True
+                # without a worker that keeps the page its later parts come from here.
+                offline = not {'offline', 'secure'}.intersection(refused)
             elif message == 'server online':
                 offline = False
+            elif message == 'online server gone':
+                hosted.stop()
+            elif message == 'online server back':
+                hosted.start()
+            # the page waits for the answer before it leaves the place.
+            if message.startswith('not ok') or message.startswith('FAIL') and not taken:
+                show()
             if message.startswith(('PASS', 'FAIL')):
-                passed = message.startswith('PASS') and not grows()
+                passed = message.startswith('PASS') and not grows() and not broken_rules
                 complete.set()
             self.send_response(204)
             self.end_headers()
+            return
+        if self.path == '/reload':
+            self.send_response(204)
+            self.end_headers()
+            pictures.reload(kind, tmp)
             return
         if measured and self.path.startswith('/benchmark/'):
             name = self.path.rsplit('/', 1)[-1]
@@ -189,8 +325,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return
         elif workbench and self.path.startswith('/workbench/'):
             name = self.path.rsplit('/', 1)[-1]
-            data = next((path.read_bytes() for kind in ('RZWEB_CONTAINERS', 'RZWEB_FIXTURES')
-                         for path in Path(environ[kind]).iterdir() if path.is_file() and path.name == name), None)
+            tests = Path(__file__).parent.parent / 'mcp/test'
+            folders = environ['RZWEB_CONTAINERS'], environ['RZWEB_FIXTURES'], tests / 'firmware', tests / 'formats'
+            data = next((path.read_bytes() for folder in folders for path in Path(folder).iterdir() if path.is_file() and path.name == name), None)
             if data is None:
                 self.send_error(404)
                 return
@@ -222,8 +359,8 @@ IDBObjectStore.prototype.put = function(...args) {
             self.end_headers()
             self.wfile.write(data)
             return
-        elif (workbench or latency) and self.path in ('/suite/page-kit.mjs', '/suite/known-builds.mjs'):
-            data = Path(__file__).with_name(self.path[7:]).read_bytes()
+        elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs'):
+            data = readable(Path(__file__).with_name(self.path[7:]).read_bytes())
             self.send_response(200)
             self.send_header('Content-Type', 'application/javascript')
             self.send_header('Content-Length', str(len(data)))
@@ -234,35 +371,55 @@ IDBObjectStore.prototype.put = function(...args) {
             data = sample.read_bytes()
         elif self.path in ('/objects.a', '/high.elf', '/tiny.debug'):
             data = (sample.parent / self.path[1:]).read_bytes()
-        elif offline:
+        elif offline and self.path != '/robots.txt':
             self.send_error(503)
             return
-        elif self.path == '/':
+        # hosts answer a reload of the open project with the same page.
+        elif self.path in (base, base + 'analyze'):
+            asked.set()
             # Preserve the exact release index for the service worker.
-            data = (root / 'index.html').read_bytes() + b'<script type="module">' + probe + b'</script>'
+            data = from_dev_server(base)[1] if dev else (root / 'index.html').read_bytes()
+            if translation:
+                script = Path(__file__).with_name('translator.js').read_bytes() + f'translator({json.dumps(translation)});'.encode()
+                data = data.replace(b'<head>', b'<head><script nonce="suite">' + script + b'</script>', 1)
+            data += b'<script type="module" nonce="suite">' + probe + b'</script>'
+        elif dev and not self.path.startswith('/runtime/'):
+            code, data, content = from_dev_server(self.path, self.headers.get('Accept', '*/*'))
+            self.send_response(code)
+            self.send_header('Content-Type', content)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         else:
             super().do_GET()
             return
         self.send_response(200)
         self.send_header('Content-Length', str(len(data)))
-        self.send_header('Content-Type', 'text/html' if self.path == '/' else 'application/octet-stream')
+        self.send_header('Content-Type', 'text/html' if self.path in (base, base + 'analyze') else 'application/octet-stream')
         self.end_headers()
-        self.wfile.write(data)
+        self.copyfile(BytesIO(data), self.wfile)
 
 
 if __name__ == '__main__':
     if not (root / 'offline.js').exists():
         raise SystemExit('Run npm run build:offline first')
-    with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
-        sample = Path(tmp) / 'tiny'
-        run(['cc', '-O0', '-g', '-no-pie', '-x', 'c', '-', '-o', sample], check=True,
-            input=b'#line 1 "fixture.c"\nstatic int inc(int x){return x+1;} int main(void){return inc(2);}')
-        run(['cc', '-ffreestanding', '-fno-pie', '-O0', '-nostdlib', '-no-pie',
-             '-Wl,--build-id=none,-Ttext=0xffff800000001000,-e,main',
-             '-x', 'c', '-', '-o', sample.parent / 'high.elf'],
-            input=b'int main(void) { return 42; }', check=True)
-        run(['ar', 'rcSD', sample.parent / 'objects.a', sample], check=True)
-        run(['objcopy', '--only-keep-debug', sample, sample.parent / 'tiny.debug'], check=True)
+    # on windows a process of the browser can still hold a file.
+    with TemporaryDirectory(ignore_cleanup_errors=True) as tmp, Server(('127.0.0.1', 0), Handler) as server:
+        for script, change in (('restricted-place.mjs', ','.join(refused)), ('old-browser.mjs', old)):
+            if change:
+                built, root = root, Path(tmp) / script
+                run(['node', Path(__file__).with_name(script), built, root, change], check=True)
+        base = re.search(r'src="([^"]*)register-offline\.js"', (root / 'index.html').read_text())[1]
+        if dev:
+            engine, = (root / 'runtime').iterdir()
+            sources = Popen(['node', Path(__file__).with_name('dev-server.mjs'), Path(tmp) / 'vite', f'/runtime/{engine.name}'],
+                            cwd=repository, stdout=PIPE, text=True)
+            dev_port = int(sources.stdout.readline())
+        # the same programs on every system. not every one has a compiler for them.
+        with tarfile.open(repository / '.github/samples.tar.xz') as samples:
+            samples.extractall(tmp, [item for item in samples if item.name.startswith('page/')], filter='data')
+        sample = Path(tmp) / 'page/tiny'
         bench_inputs = {}
         if measured:
             sizes = environ.get('RZWEB_BENCH_SIZES', '1,10,50,100' if bench else '1,10,50').split(',')
@@ -284,45 +441,94 @@ if __name__ == '__main__':
                         digest.update(chunk)
                 bench_inputs[size] = dict(first=first, last=last, sha256=digest.hexdigest(), **contents)
         Thread(target=server.serve_forever, daemon=True).start()
-        url = f'http://127.0.0.1:{server.server_port}/'
-        kind = environ.get('RZWEB_BROWSER', 'firefox')
+        host = 'rzweb.test' if 'secure' in refused else '127.0.0.1'
+        url = f'http://{host}:{server.server_port}{base}'
+        hosted = OnlineServer(tmp, url[:-len(base)]) if online else None
+        # every browser starts with the window of a small laptop.
+        width, height = environ.get('RZWEB_WINDOW', '1280x800').split('x')
+        environ.update(MOZ_HEADLESS_WIDTH=width, MOZ_HEADLESS_HEIGHT=height)
+        # on windows the window of chromium has 24 px of borders around the page.
+        outer = int(width) + 24 * (platform.system() == 'Windows')
         profiles = {
             'firefox': ['firefox', '--headless', '--no-remote', '--profile', tmp],
-            'webkit': ['MiniBrowser', '--profile-dir=' + tmp],
-            'chromium': ['chromium', '--headless', '--no-first-run', '--user-data-dir=' + tmp],
+            'webkit': ['MiniBrowser'],
+            'chromium': ['chromium', '--headless', '--no-first-run', f'--window-size={outer},{height}', '--user-data-dir=' + tmp],
+            'safari': [*pictures.DRIVER],
         }
         command = profiles[kind]
-        if kind == 'firefox' and environ.get('RZWEB_SITE_LIMIT'):
-            # in kib for all sites. one of them gets a fifth.
-            limit = int(environ['RZWEB_SITE_LIMIT']) * 1024 * 5
-            Path(tmp, 'user.js').write_text(f'user_pref("dom.quotaManager.temporaryStorage.fixedLimit", {limit});\n')
+        if kind == 'webkit':
+            # its option for this is newer than many systems.
+            environ.update(XDG_DATA_HOME=tmp, XDG_CACHE_HOME=tmp, XDG_CONFIG_HOME=tmp)
+            # it ignores --geometry, but not a style for the part of the window that holds the page.
+            Path(tmp, 'gtk-3.0').mkdir()
+            Path(tmp, 'gtk-3.0/gtk.css').write_text(f'notebook > stack {{ min-width: {width}px; min-height: {height}px }}\n')
         command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
+        settings = {}
+        if host == 'rzweb.test':
+            if kind == 'firefox':
+                settings['network.dns.localDomains'] = host
+            elif kind != 'safari':
+                # safari takes the name from /etc/hosts.
+                command.append(f'--host-resolver-rules=MAP {host} 127.0.0.1')
+        if environ.get('RZWEB_SITE_LIMIT'):
+            # in kib for all sites. one of them gets a fifth.
+            settings['dom.quotaManager.temporaryStorage.fixedLimit'] = int(environ['RZWEB_SITE_LIMIT']) * 1024 * 5
         if environ.get('RZWEB_PRIVATE') == '1':
             # a private window: a site gets less room there, and webkit keeps no files.
             if kind == 'firefox':
-                Path(tmp, 'user.js').write_text('user_pref("browser.privatebrowsing.autostart", true);\n')
+                settings['browser.privatebrowsing.autostart'] = True
             else:
                 command.append({'webkit': '--private', 'chromium': '--incognito'}[kind])
+        if (shots or b"'/reload'" in probe) and kind in ('chromium', 'firefox'):
+            command.append('--remote-debugging-port=0')
+            # everything else stays as a person has it.
+            settings['remote.prefs.recommended'] = 'false'
+        if b"'/reload'" in probe:
+            # nobody clicks before the suite opens a window.
+            settings['dom.disable_open_during_load'] = False
         if environ.get('RZWEB_CONTRAST') == '1':
             # the browser replaces the colours of the page. webkit has no such mode here.
-            if kind == 'firefox':
-                Path(tmp, 'user.js').write_text('user_pref("browser.display.document_color_use", 2);\n')
-            else:
+            settings['browser.display.document_color_use'] = 2
+            if kind == 'chromium':
                 command.append('--force-high-contrast')
+        if environ.get('RZWEB_TOUCH') == '1':
+            # a finger and no mouse. webkit always has a mouse here.
+            settings.update({'ui.primaryPointerCapabilities': 1, 'ui.allPointerCapabilities': 1, 'dom.w3c_touch_events.enabled': 1})
+            if kind == 'chromium':
+                command += ['--touch-events=enabled', '--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1']
+        if kind == 'firefox' and settings:
+            Path(tmp, 'user.js').write_text(''.join(f'user_pref("{name}", {json.dumps(value)});\n' for name, value in settings.items()))
         if environ.get('RZWEB_ACCESSIBILITY') == '1' and kind == 'chromium':
             # checks can read the role and name that assistive technology gets.
             command += ['--force-renderer-accessibility', '--enable-blink-features=ComputedAccessibilityInfo']
         if exchange_token:
             run(['npm', '--prefix', repository / 'mcp', 'run', 'build'], check=True)
-        with Popen([*command, url]) as browser:
+        with Popen(command if kind == 'safari' else [*command, url]) as browser:
             try:
-                limit = 600 + 45 * cycles + (90 if exchange_token or workbench else 0) + (bench or 2 * latency) * sum(60 + 6 * int(size) for size in bench_inputs) + large
-                if not complete.wait(limit) or not passed:
-                    raise SystemExit('offline smoke failed or timed out')
+                if kind == 'safari':
+                    session = pictures.open_safari(url, int(width), int(height))
+                opened = monotonic()
+                while not asked.wait(1):
+                    # one that does not know an option ends at once.
+                    if browser.poll() or monotonic() > opened + 120:
+                        raise SystemExit('the browser did not open the page')
+                limit = int(environ.get('RZWEB_LIMIT') or 0) or 600 + 45 * cycles + (90 if exchange_token or workbench else 0) + (bench or 2 * latency) * sum(60 + 6 * int(size) for size in bench_inputs) + large
+                if not complete.wait(limit):
+                    show()
+                    raise SystemExit(f'no end after {limit} s')
+                if not passed:
+                    raise SystemExit('offline smoke failed')
             finally:
+                if session:
+                    pictures.close_safari(session)
                 browser.terminate()
                 try:
                     browser.wait(timeout=10)
                 except TimeoutExpired:
                     browser.kill()
+                if hosted:
+                    hosted.stop()
                 server.shutdown()
+                if dev:
+                    sources.terminate()
+                    sources.wait()

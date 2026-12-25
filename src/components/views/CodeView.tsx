@@ -1,45 +1,61 @@
-import { Code } from 'lucide-react';
-import { Button } from '@/components/ui';
-import type { Listing } from '@/hooks';
+import { useRef } from 'react';
+import { Button, type MenuItem } from '@/components/ui';
+import { useWiderThan, type Listing, type SourceNotes } from '@/hooks';
 import type { Address } from '@/lib/rizin/analysisModel';
+import { cn } from '@/lib/utils';
+import { visibleText } from '@/lib/visibleText';
+import { CodeProblem, NoCode } from './CodeProblem';
 import { DisassemblyView, type DisassemblyViewProps } from './DisassemblyView';
+import { HeadActions } from './HeadActions';
+import { headLine } from './headLook';
+import { WaitingRows } from './WaitingRows';
 
 interface CodeViewProps extends Omit<DisassemblyViewProps, 'lines'> {
   code: Listing;
   onPage: (address: Address) => void;
   onInspect?: () => void;
+  sourceLines?: SourceNotes;
+  onRetry: () => void;
 }
 
+// a narrower pane has the actions of the head in a menu.
+const ROOM = 640;
+
 // a function or a page of instructions, with the way to the next page.
-export function CodeView({ code: { fn, whole, reading, lines, report, problem, loading }, onPage, onInspect, ...rows }: CodeViewProps) {
+export function CodeView({ code: { fn, whole, reading, lines, report, problem, loading }, onPage, onInspect, onRetry, ...rows }: CodeViewProps) {
+  const head = useRef<HTMLDivElement>(null);
+  const wide = useWiderThan(head, ROOM);
+  const shown = lines.length > 0;
+  const name = fn ? visibleText(fn.name) : 'Linear';
+  const actions: MenuItem[] = [
+    ...shown ? [{ label: 'Linear from selection', run: () => onPage(rows.address) }] : [],
+    ...shown && whole?.previous != null ? [{ label: 'Previous 64', run: () => onPage(whole.previous!) }] : [],
+    ...shown && whole?.next != null ? [{ label: 'Next 64', run: () => onPage(whole.next!) }] : [],
+    ...onInspect ? [{ label: 'Inspect selection', run: onInspect }] : [],
+  ];
   const { sourceLines } = rows;
-  const inspect = onInspect && <button className="underline" onClick={onInspect}>Inspect selection</button>;
-  if (lines.length > 0) return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-3 border-b px-3 py-1 text-xs">
-        <span title={report}>{fn?.name ?? 'Linear'} · {!whole && 'first '}{lines.length} instructions</span>
-        {inspect}
-        <button className="underline" onClick={() => onPage(rows.address)}>Linear from selection</button>
-        {([['Previous 64', whole?.previous], ['Next 64', whole?.next]] as const).map(([name, start]) => start != null &&
-          <button key={name} className="underline" onClick={() => onPage(start)}>{name}</button>)}
-        {sourceLines && <label><input type="checkbox" checked={sourceLines.on} onChange={event => sourceLines.setOn(event.target.checked)} /> Source lines</label>}
-        {reading && <span className="ml-auto text-muted-foreground">{whole ? 'Updating…' : 'Loading the rest…'}</span>}
-      </div>
-      {problem && <p role="status" className="border-b bg-muted/30 px-3 py-2 text-xs">{problem}</p>}
-      {sourceLines?.problem && <p role="status" className="border-b bg-muted/30 px-3 py-2 text-xs">{sourceLines.problem}</p>}
-      <div className="min-h-0 flex-1"><DisassemblyView lines={lines} {...rows} /></div>
-    </div>
-  );
-  if (loading) return (
-    <div className="flex h-full items-center justify-center text-muted-foreground">
-      Loading disassembly...
-    </div>
-  );
+  const count = `${lines.length.toLocaleString()} ${lines.length === 1 ? 'instruction' : 'instructions'}`;
   return (
-    <div className="flex h-full flex-col items-center justify-center text-muted-foreground gap-4">
-      <Code className="h-12 w-12 opacity-30" />
-      <p role="status">{problem || 'No instructions here. Choose a function or go to another address.'}</p>
-      {onInspect && <Button size="sm" variant="outline" onClick={onInspect}>Inspect selection</Button>}
+    <div className="flex h-full flex-col bg-sheet">
+      <div ref={head} data-head="" className={cn(headLine, 'pl-3')}>
+        <span title={report ?? name} translate={fn ? 'no' : undefined} className="min-w-0 shrink-[99] truncate font-mono text-xs leading-[inherit]">{name}</span>
+        <span className="ml-3 mr-auto min-w-0 truncate pr-3 tabular-nums text-ink-3">
+          {shown ? whole ? count : `first ${count}${reading ? ', loading the rest' : ''}` : loading && 'Loading disassembly'}
+          {shown && whole && reading && <span className="late">, updating</span>}
+        </span>
+        <HeadActions wide={wide} actions={actions} />
+      </div>
+      {problem && shown && <CodeProblem text={problem} onRetry={onRetry} />}
+      {sourceLines?.problem && shown && <div role="status" className="flex shrink-0 items-center gap-3 border-b border-rule px-3 py-1.5">
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{sourceLines.problem}</span>
+        <Button size="sm" variant="outline" onClick={() => sourceLines.setOn(false)}>Hide source lines</Button>
+      </div>}
+      {shown ? <DisassemblyView lines={lines} {...rows} /> : loading ? <WaitingRows /> : (
+        <NoCode failed={!!problem} text={problem || 'No instructions here. Choose a function or go to another address.'}>
+          {problem && <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>}
+          <Button size="sm" variant="outline" onClick={() => onPage(rows.address)}>Linear from here</Button>
+        </NoCode>
+      )}
     </div>
   );
 }

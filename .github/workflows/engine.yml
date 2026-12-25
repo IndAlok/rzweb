@@ -8,6 +8,12 @@ on:
         description: commit of IndAlok/rzwasi
         type: string
         required: true
+    outputs:
+      commit:
+        value: ${{ inputs.commit }}
+      kit:
+        description: key of the cache of ~/kit with engine, older and native
+        value: kit-${{ inputs.commit }}
 
 permissions:
   contents: read
@@ -57,9 +63,15 @@ jobs:
           ./build.sh -o ~/kit/engine
           rm -rf ../older/.git
           mv ../older ~/kit/older
-      - name: Get the native release
+      # a state of rizin's dev branch has no release.
+      - name: Get the native rizin
         if: steps.kit.outputs.cache-hit != 'true'
         run: |
+          if [ -f rzwasi/COMMIT ]; then
+            sudo apt-get install -y musl-tools
+            rzwasi/build.sh --native -o ~/kit/native
+            exit
+          fi
           curl --fail --location --retry 3 -o native.tar.xz https://github.com/rizinorg/rizin/releases/download/v0.9.1/rizin-v0.9.1-static-x86_64.tar.xz
           echo '9102249a9f0b6319c5334a2e5cf8d9cc3f2035e1d3def027c41f6a90f647e8cf  native.tar.xz' | sha256sum -c -
           mkdir ~/kit/native

@@ -1,168 +1,115 @@
-import { useEffect, useState } from 'react';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui';
-import { address64, type MappedPage } from '@/lib/rizin/mappedPage';
-import { parseLocation } from '@/lib/rizin/navigation';
+import { ArrowLeft } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
+import { Button, Dialog, DialogPanel, Input } from '@/components/ui';
+import { useEngineData, useMedia } from '@/hooks';
+import { LETTERS, piecesOf } from '@/lib/hex/looks';
+import { HEX } from '@/lib/hex/text';
 import type { RizinInstance } from '@/lib/rizin';
+import { address64 } from '@/lib/rizin/mappedPage';
+import { parseLocation } from '@/lib/rizin/navigation';
+import { SMALL } from '@/lib/screens';
 import { CopyRange } from './CopyRange';
 
 // one read of memory ends there.
 const MOST_BYTES = 1 << 20;
+const KEPT = 128;
+const PAIRS = HEX.map(pair => pair + ' ');
+// what the engine calls memory that it made itself.
+const origins = { 'mmap.': 'zero-filled, not stored in the file', 'vmap.': 'made by the loader, can differ from the file' };
 
-export function MappedView({
-  instance,
-  start,
-  close,
-  showFile,
-  bookmark,
-}: {
+function Dump({ address, bytes, columns }: { address: string; bytes: Uint8Array; columns: number }) {
+  return (
+    <pre translate="no" aria-label="Mapped byte values" tabIndex={0} className="code max-w-full overflow-x-auto rounded border border-rule bg-sheet px-2 py-1">
+      {Array.from({ length: Math.ceil(bytes.length / columns) }, (_, row) => {
+        const part = bytes.subarray(row * columns, (row + 1) * columns);
+        const start = (BigInt(address) + BigInt(row * columns)).toString(16);
+        return (
+          <span key={row}>
+            <span className="text-ink-3">{'0'.repeat(16 - start.length)}</span><span className="text-ink-2">{start}</span>{'  '}
+            {piecesOf(part, PAIRS).map(({ text, look }, i) => <span key={i} className={look}>{text}</span>)}{' '.repeat((columns - part.length) * 3 + 1)}
+            {piecesOf(part, LETTERS).map(({ text, look }, i) => <span key={i} className={look}>{text}</span>)}{'\n'}
+          </span>
+        );
+      })}
+    </pre>
+  );
+}
+
+// memory at an address, as the program finds it.
+export function MappedView({ instance, start, close, showFile, bookmark }: {
   instance: RizinInstance;
   start: string;
   close: () => void;
-  bookmark: (address: string) => React.ReactNode;
+  bookmark: (address: string) => ReactNode;
   showFile: (offset: number) => void;
 }) {
   const [trail, setTrail] = useState([start]);
-  const [input, setInput] = useState('');
-  const [page, setPage] = useState<MappedPage>();
-  const [error, setError] = useState('');
-  const [size, setSize] = useState('');
   const address = trail[trail.length - 1];
-  const go = (value: string | null) => {
-    if (!value || value === address) return;
-    setTrail((previous) => [...previous.slice(-127), value]);
+  const [input, setInput] = useState('');
+  const [size, setSize] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const columns = useMedia(SMALL) ? 8 : 16;
+  const { value: page, error } = useEngineData(instance, address, 0, engine => engine.mappedPage(address));
+  const go = (next: string | null | undefined) => {
+    if (next && next !== address) setTrail(last => [...last.slice(1 - KEPT), next]);
   };
-  useEffect(() => {
-    let active = true;
-    setPage(undefined);
-    setError('');
-    void instance
-      .mappedPage(address)
-      .then((result) => {
-        if (active) setPage(result);
-      })
-      .catch((reason) => {
-        if (active) setError(String(reason));
-      });
-    return () => {
-      active = false;
-    };
-  }, [address, instance]);
   const offset = page?.fileOffset ? Number(page.fileOffset) : null;
   const length = size.trim() ? parseLocation(size) : page?.bytes.length;
+  const origin = page && offset !== null && offset >= instance.imageSize ? 'the file ends before this address' : page && Object.entries(origins).find(([prefix]) => page.map.name.startsWith(prefix))?.[1];
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <DialogContent className="max-h-[88vh] overflow-auto sm:max-w-3xl">
-        <DialogTitle>Mapped bytes</DialogTitle>
-        <DialogDescription>
-          Virtual address {address}. Reads stay inside one mapping and leave the workspace seek unchanged.
-        </DialogDescription>
-        <form
-          className="flex flex-wrap gap-3 text-xs"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const target = address64(input.trim());
-            if (target) {
-              setInput('');
-              go(target);
-            } else e.currentTarget.querySelector('input')?.reportValidity();
-          }}
-        >
-          <button
-            type="button"
-            className="disabled:opacity-40"
-            disabled={trail.length === 1}
-            onClick={() => setTrail((previous) => previous.slice(0, -1))}
-          >
-            Back
-          </button>
-          <input
-            aria-label="Mapped virtual address"
-            className="rounded border bg-background p-1 font-mono"
-            placeholder={address}
-            value={input}
-            required
-            onChange={(e) => {
-              e.target.setCustomValidity(
-                address64(e.target.value.trim()) ? '' : 'Use an unsigned 64-bit address.',
-              );
-              setInput(e.target.value);
-            }}
-          />
-          <button className="text-primary">Go</button>
+    <Dialog open onOpenChange={open => { if (!open) close(); }}>
+      <DialogPanel width="lg" title="Mapped bytes" text={<>Virtual address <span translate="no" className="font-mono text-ink">{address}</span>. The workspace stays where it is.</>}
+        focusFirst={field} className="grid content-start gap-3">
+        <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
+          event.preventDefault();
+          const target = address64(input.trim());
+          if (!target) return void field.current!.reportValidity();
+          setInput('');
+          go(target);
+        }}>
+          <Button type="button" variant="outline" size="sm" disabled={trail.length === 1} onClick={() => setTrail(last => last.slice(0, -1))}><ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true" />Back</Button>
+          <Input ref={field} aria-label="Mapped virtual address" className="sm w-48 font-mono" placeholder={address} value={input} required autoComplete="off" autoCapitalize="none" spellCheck={false}
+            onChange={({ target }) => {
+              target.setCustomValidity(address64(target.value.trim()) ? '' : 'Use an unsigned 64-bit address.');
+              setInput(target.value);
+            }} />
+          <Button type="submit" size="sm">Go</Button>
           {bookmark(address)}
-          <button
-            type="button"
-            className="disabled:opacity-40"
-            disabled={!page?.previous}
-            onClick={() => go(page?.previous ?? null)}
-          >
-            Previous bytes
-          </button>
-          <button
-            type="button"
-            className="disabled:opacity-40"
-            disabled={!page?.next}
-            onClick={() => go(page?.next ?? null)}
-          >
-            Next bytes
-          </button>
+          <span className="ml-auto" />
+          <Button type="button" variant="ghost" size="sm" disabled={!page?.previous} onClick={() => go(page?.previous)}>Previous bytes</Button>
+          <Button type="button" variant="ghost" size="sm" disabled={!page?.next} onClick={() => go(page?.next)}>Next bytes</Button>
         </form>
-        {error ? (
-          <p role="alert">{error}</p>
-        ) : !page || page.address !== address ? (
-          <p>Reading…</p>
-        ) : (
-          <div className="min-w-0 space-y-3 font-mono text-xs">
-            <div>
-              {page.map.name} · {page.map.perm} · {page.map.from} to {page.map.to} (exclusive)
-              {page.map.name.startsWith('mmap.') && ' · zero-filled, not stored in the file'}
-              {page.map.name.startsWith('vmap.') && ' · made by the loader, can differ from the file'}
-            </div>
-            {offset !== null && Number.isSafeInteger(offset) && offset < instance.imageSize && (
-              <button className="text-primary" onClick={() => showFile(offset)}>
-                File offset {page.fileOffset}
-              </button>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <label>Bytes from here{' '}
-                <input className="w-24 rounded border bg-background p-1" placeholder={String(page.bytes.length)} value={size}
-                  onChange={(e) => setSize(e.target.value)} />
+        {error ? <p role="alert">{error}</p> : !page ? <p className="late text-ink-2">Reading…</p> : (
+          <div className="grid min-w-0 gap-3">
+            <Dump address={address} bytes={page.bytes} columns={columns} />
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 [&>dd]:min-w-0 [&>dd]:font-mono [&>dd]:text-xs [&>dd]:leading-5 [&>dd]:[overflow-wrap:anywhere] [&>dt]:text-ink-2">
+              <dt>Mapping</dt><dd>{page.map.name} <span className="text-ink-2">{page.map.perm}</span></dd>
+              <dt>Range</dt><dd>{page.map.from} to {page.map.to} <span className="font-sans text-ink-2">(exclusive)</span></dd>
+              {origin && <><dt>Contents</dt><dd className="!font-sans">{origin}</dd></>}
+            </dl>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {offset !== null && Number.isSafeInteger(offset) && offset < instance.imageSize
+                && <Button variant="outline" size="sm" onClick={() => showFile(offset)}>File offset {page.fileOffset}</Button>}
+              <label className="flex items-center gap-2">Bytes from here
+                <Input className="sm !w-24 font-mono" placeholder={String(page.bytes.length)} value={size} inputMode="numeric" onChange={({ target }) => setSize(target.value)} />
               </label>
               {length && length <= MOST_BYTES
-                ? <CopyRange length={length} name={'memory-' + address.slice(2)} read={async () => instance.readMemory(address, length)} />
-                : <span role="alert">Enter 1 to {MOST_BYTES.toLocaleString()} bytes.</span>}
+                ? <CopyRange length={length} name={'memory-' + address.slice(2)} read={() => instance.readMemory(address, length)} />
+                : <span role="alert" className="text-danger">Enter 1 to {MOST_BYTES.toLocaleString('en-US')} bytes.</span>}
             </div>
-            <pre aria-label="Mapped byte values" className="overflow-auto rounded border p-2 leading-6">
-              {Array.from({ length: Math.ceil(page.bytes.length / 16) }, (_, i) => {
-                const row = page.bytes.slice(i * 16, i * 16 + 16);
-                const label = (BigInt(address) + BigInt(i * 16)).toString(16).padStart(16, '0');
-                const hex = Array.from(row, (b) => b.toString(16).padStart(2, '0')).join(' ');
-                const text = Array.from(row, (b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : '.')).join(
-                  '',
-                );
-                return label + '  ' + hex.padEnd(47) + '  ' + text;
-              }).join('\n')}
-            </pre>
-            {page.instructions.map((op) => (
-              <div key={op.address} className="flex flex-wrap gap-3">
-                <span className="text-muted-foreground">{op.address}</span>
-                <span>{op.bytes}</span>
-                <span>{op.text}</span>
-                {op.jump && (
-                  <button className="text-primary" onClick={() => go(op.jump)}>
-                    Go to {op.jump}
-                  </button>
-                )}
-              </div>
-            ))}
+            {page.instructions.length > 0 && (
+              <section aria-label="Instructions" translate="no" className="code grid grid-cols-[auto_auto_1fr_auto] items-center gap-x-4 overflow-x-auto border-t border-rule pt-2">
+                {page.instructions.map(({ address: at, bytes, text, jump }) => (
+                  <div key={at} className="contents">
+                    <span className="text-ink-2">{at}</span><span className="text-ink-3">{bytes}</span><span>{text}</span>
+                    {jump ? <Button variant="link" size="sm" onClick={() => go(jump)}>Go to {jump}</Button> : <span />}
+                  </div>
+                ))}
+              </section>
+            )}
           </div>
         )}
-      </DialogContent>
+      </DialogPanel>
     </Dialog>
   );
 }

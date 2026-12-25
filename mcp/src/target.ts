@@ -108,8 +108,7 @@ export function rawAddress({ base, regions }: RawTarget, offset: number) {
 }
 
 export function targetLabel(target: Omit<RawTarget, 'base'>) {
-  const cpu = target.cpu ? ' · ' + target.cpu : '';
-  return target.arch + cpu + ' · ' + target.bits + '-bit · ' + (target.bigEndian ? 'big endian' : 'little endian');
+  return [target.arch, target.cpu, target.bits + '-bit', target.bigEndian ? 'big endian' : 'little endian'].filter(Boolean).join(', ');
 }
 
 // an overlay may lie over other regions. the last one is on top.

@@ -74,6 +74,9 @@ it('names the fields that differ and ignores names built from an address', () =>
     .toEqual([['moved', undefined], ['changed', ['size', 'nargs']]]);
   const signed = (signature: string) => snapshot([fn(0x1000, 'a', { name: 'sym.f', signature })]);
   expect(statuses(signed('int sym.f (int a);'), signed('int sym.f (int a)'))).toEqual(['0x1000 0x1000 unchanged name']);
+  // the return type can hold the letters of a short name.
+  const [plain, short] = [snapshot([fn(0x1000, 'a', { signature: 'int fcn.00001000 (int a);' })]), snapshot([fn(0x1000, 'a', { name: 'i', signature: 'int i (int a);' })])];
+  expect(compareAnalysis(plain, short).rows.filter(row => row.table === 'functions').map(row => row.changes)).toEqual([['name']]);
 });
 
 it('matches a debug build with a release build by name', () => {
@@ -95,7 +98,7 @@ it('pairs code of two processors by name only', () => {
   // reading the instructions of both would only list everything twice.
   expect(unreadCode(report.rows)).toEqual({ baseline: [], current: [] });
   expect(comparisonWarnings(finishComparison(report, [], []), { depth: 1 }, { depth: 1 })).toEqual([
-    'The processors differ. The baseline is for x86 \u00b7 64-bit \u00b7 little endian and this project is for arm \u00b7 32-bit \u00b7 little endian. Records are only matched by name and contents, and code is not compared.',
+    'The processors differ. The baseline is for x86, 64-bit, little endian and this project is for arm, 32-bit, little endian. Records are only matched by name and contents, and code is not compared.',
     'The file formats differ. The baseline is ELF64 and this project is ELF32.',
     'The base addresses differ. The baseline starts at 0x400000 and this project starts at 0x8000000. What only moved with its file is listed as moved.',
   ]);
@@ -115,9 +118,9 @@ it('warns when the sides were read or analyzed in different ways', () => {
   const image = { arch: 'x86', bits: 64, bigEndian: false, base: 0x400000 };
   const raw = (more = {}) => comparedTarget(command => settings[command], null, { ...image, ...more });
   expect(sideLabel(raw({ cpu: 'zen', regions: [{ offset: 0, address: 0x400000, size: 16 }, { offset: 16, address: 0x500000, size: 16 }] })))
-    .toBe('raw image \u00b7 x86 \u00b7 zen \u00b7 64-bit \u00b7 little endian \u00b7 base 0x400000 \u00b7 2 regions');
+    .toBe('raw image \u00b7 x86, zen, 64-bit, little endian \u00b7 base 0x400000 \u00b7 2 regions');
   // a file without a known format, opened without a target.
-  expect(sideLabel(comparedTarget(command => settings[command], null))).toBe('raw image \u00b7 x86 \u00b7 64-bit \u00b7 little endian \u00b7 base 0x0');
+  expect(sideLabel(comparedTarget(command => settings[command], null))).toBe('raw image \u00b7 x86, 64-bit, little endian \u00b7 base 0x0');
   expect(warnings([1, 1], [], raw())).toEqual(['The file formats differ. The baseline is ELF64 and this project is a raw image.']);
   const split = raw({ regions: [{ offset: 0, address: 0x400000, size: 16 }] });
   expect(comparisonWarnings(finish(side(raw()), side(split)), { depth: 1 }, { depth: 1 }))
@@ -236,6 +239,10 @@ it('follows references by the function they start in', () => {
   // the same code at another address.
   const moved = side(0x5000, [[4, 0x40, 'CALL'], [8, 0x18, 'CODE'], [12, 0x280, 'DATA', 'str.old'], [0x44, 0x300, 'DATA']]);
   expect(compareAnalysis(before, moved).rows.filter(row => row.table === 'references').map(row => row.status)).toEqual(Array(4).fill('moved'));
+  // a word can end in letters that are also hex digits. a name built from the address says nothing.
+  const names = (at: number, name: string) => side(0x1000, [[12, at, 'DATA', name]]);
+  expect(statuses(names(0x200, 'str.Added'), names(0x280, 'str.Added'), 'references')).toEqual(['0x100c 0x100c moved position']);
+  expect(shown(names(0x200, 'data.00001200'), names(0x280, 'data.00001280'), 'references')).toHaveLength(1);
   // another target, another type, one less and one more.
   const edited = side(0x1000, [[4, 0x40, 'CODE'], [12, 0x210, 'DATA', 'str.new'], [16, 0x18, 'CODE'], [0x44, 0x300, 'DATA']]);
   expect(shown(before, edited, 'references')).toEqual([
@@ -255,21 +262,21 @@ it('names flags, hints, marks and global variables that differ', () => {
   const flag = (name: string, addr: number, more: Row = {}) => ({ name, addr, size: 1, realname: name, ...more });
   const before = snapshot([fn(0x1000, 'a', { name: 'main' })], {
     flags: [flag('main', 0x1000), flag('banner', 0x1100), flag('old', 0x1200)], hints: [{ addr: 0x1004, jump: 0x1010, type: 'jmp' }],
-    marks: [{ offset: 0x1100, type: 'Cd', name: '4', size: 4 }], globals: [{ name: 'counter', addr: '0x1300', type: 'int', size: 4 }],
+    marks: [{ offset: 0x1100, type: 'Cd', name: '4', size: 4 }, { offset: 0x1180, type: 'Cf', name: 'xx points' }], globals: [{ name: 'counter', addr: '0x1300', type: 'int', size: 4 }],
   });
   const after = snapshot([fn(0x1000, 'a', { name: 'start' })], {
     flags: [flag('start', 0x1000), flag('banner', 0x1108), flag('new', 0x1200)], hints: [{ addr: 0x1004, jump: 0x1018, type: 'jmp' }],
     // rizin names a data mark after the flag at its address.
-    marks: [{ offset: 0x1100, type: 'Cd', name: 'text', size: 4 }, { offset: 0x1200, type: 'Cf', name: 'd count' }],
+    marks: [{ offset: 0x1100, type: 'Cd', name: 'text', size: 4 }, { offset: 0x1200, type: 'Cf', name: 'd count' }, { offset: 0x1188, type: 'Cf', name: 'xx points' }],
     globals: [{ name: 'counter', addr: '0x1300', type: 'long', size: 8 }],
   });
   expect(shown(before, after, 'flags')).toEqual(['moved | banner | banner', 'changed | old | new | name']);
   expect(shown(before, after, 'hints')).toEqual(['changed | Jumps to 0x1010 | Jumps to 0x1018 | name']);
-  expect(shown(before, after, 'marks')).toEqual(['added | Format d count']);
+  expect(shown(before, after, 'marks')).toEqual(['moved | Format xx points | Format xx points', 'added | Format d count']);
   expect(shown(before, after, 'globals')).toEqual(['changed | counter | counter | type,size']);
   const { reports } = finishComparison(compareAnalysis(before, after), [], []);
   expect(Object.fromEntries(reports.map(row => [row.table, row.differences]))).toEqual({ sections: {}, symbols: {}, functions: { changed: 1 }, variables: {}, references: {},
-    comments: {}, flags: { moved: 1, changed: 1 }, hints: { changed: 1 }, marks: { added: 1 }, globals: { changed: 1 }, types: {} });
+    comments: {}, flags: { moved: 1, changed: 1 }, hints: { changed: 1 }, marks: { moved: 1, added: 1 }, globals: { changed: 1 }, types: {} });
 });
 
 const evidence = (rows: [opcode: string, bytes: string, target?: [role: 'jump' | 'pointer' | 'value', name: string, exact?: boolean]][],

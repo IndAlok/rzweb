@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-analysis.mjs npm run test:offline
 import {
   find, all, button, says, check, expect, until, type, choose, give, upload, fixture, entered, analyzed, resume, home, settled, workspace,
-  address, view, select, go, dismiss, run, comment, history, rename, functions, named, listing, program,
+  address, view, select, go, dismiss, run, comment, history, rename, functions, named, listing, program, runCommand, choice, rowChoice, records, details, explorer, reads, recordType,
 } from '/suite/page-kit.mjs';
 
 const dialog = () => find('[role=dialog]');
@@ -53,22 +53,16 @@ check('the prototype form starts from the current signature and changes only wha
 
 async function importTypes(source) {
   await view('Explorer');
-  await press('Import C header', document);
+  await choice(() => button('More', find('main')), 'Import C header');
   type(await until(() => field('C declarations', 'textarea'), 'the header form'), source);
   await press('Import declarations');
   await until(() => !dialog(), 'the imported types');
 }
-async function record(table, name) {
-  await view('Explorer');
-  choose(await until(() => find('[aria-label="Record type"]'), 'explorer'), table);
-  type(find('[aria-label="Filter records"]'), name);
-  const row = await until(() => all('details summary').find(node => node.textContent.startsWith(name + ' ')), name);
-  row.click();
-  return row.parentElement;
-}
 const fields = () => find('[aria-label="Native type record"]')?.textContent;
 async function openType(table, name) {
-  await press('Type details', await record(table, name));
+  await explorer(table, name);
+  const row = () => all('main [aria-label$=" records"] tbody tr').find(row => reads(row).Name === name);
+  await press('Type details', await details(row));
   return until(fields, 'the fields of ' + name);
 }
 async function removeType(table, name) {
@@ -133,6 +127,26 @@ check('a new definition of a type reaches the types that use it', async () => {
   await dismiss();
   await removeType('tsj', 'outer');
   await removeType('tsj', 'inner');
+});
+
+check('a type with a name of 300 characters fits its dialogs', async () => {
+  await workspace('debug-pie', await fixture('debug-pie'));
+  const name = 'long_' + 'x'.repeat(295);
+  await importTypes(`struct ${name} { int a; };`);
+  const wide = [];
+  const look = where => {
+    for (const box of [dialog(), ...dialog().querySelectorAll('div')]) if (box.scrollWidth > box.clientWidth + 1 && box.clientWidth) wide.push(`${where}: ${box.scrollWidth - box.clientWidth} px are cut off`);
+  };
+  await openType('tsj', name);
+  look('details');
+  await press('Edit definition');
+  await until(() => field('Definition of ' + name, 'textarea'), 'the definition');
+  look('definition');
+  await press('Cancel');
+  await until(() => button('Edit definition', dialog()), 'the details again');
+  await dismiss();
+  expect(!wide.length, wide.join());
+  await removeType('tsj', name);
 });
 
 const hex = text => text.match(/../g).map(byte => parseInt(byte, 16));
@@ -215,7 +229,7 @@ check('a number is shown in another form, and the Explorer lists the hint', asyn
   await workspace('calls', program(calls));
   await importTypes('enum mode { SLOW = 1, FAST = 2 };');
   const show = async (kind, name) => {
-    go('0x401035');
+    await go('0x401035');
     await view('Disasm');
     await inspect('Decode overrides');
     choose(await until(() => field('Operation', 'select'), 'the overrides'), kind);
@@ -233,15 +247,15 @@ check('a number is shown in another form, and the Explorer lists the hint', asyn
   await show('number-base', 'binary');
   await until(() => dialog()?.querySelector('dd')?.textContent === 'mov eax, 1b', 'the binary number');
   await leave();
-  const row = await record('ahlj', 'Number as binary');
-  expect(row.textContent.includes('0x401035'), 'the row reads ' + row.textContent);
-  await press('Disassembly', row);
+  const row = await explorer('ahlj', 'Number as binary');
+  expect(reads(row())['Virtual address'] === '0x401035', 'the row reads ' + row().textContent);
+  await press('Disassembly', await details(row));
   await until(() => listing().includes('1b'), 'the instruction');
   await show('number-base', '');
   await until(() => dialog()?.querySelector('dd')?.textContent === 'mov eax, 0x01', 'the usual number');
   await leave();
   await view('Explorer');
-  choose(await until(() => find('[aria-label="Record type"]'), 'explorer'), 'ahlj');
+  await recordType('ahlj');
   await until(() => says('No hints.'), 'an empty list');
   await removeType('tej', 'mode');
 });
@@ -257,7 +271,7 @@ check('an open project goes deeper, searches a range and keeps names and removed
   await until(() => functions().length === 6, 'the functions of the first stage');
   const plan = () => dialog()?.querySelector('form [role=status]')?.textContent;
   const open = async name => {
-    find('[aria-label="Run analysis"]').click();
+    await runCommand('Run analysis');
     (await until(() => field(name), name)).click();
   };
   const finish = async (phrase, count) => {
@@ -325,22 +339,21 @@ check('a corrected function stays corrected in a deep analysis, and the comparis
   await press('Apply override');
   await until(() => says('Analysis override saved'), 'the data mark');
   await leave();
-  find('[aria-label="Run analysis"]').click();
+  await runCommand('Run analysis');
   (await until(() => field('Deep (aaaa)'), 'the depths')).click();
   await press('Run analysis');
   await until(() => !dialog() && says('Analysis complete. 3 functions, 3 references'), 'the deep analysis');
 
-  find('[aria-label="Compare analysis"]').click();
+  await runCommand('Compare analysis');
   const revision = await until(() => [...field('Baseline revision', 'select')?.options ?? []]
     .find(option => option.textContent.includes('Comment at 0x401015')), 'the revision before the edit');
   choose(field('Baseline revision', 'select'), revision.value);
   await press('Compare');
   await until(() => says('Differences and moves: functions 1, references 1, marks 1.'), 'the differences');
-  const rows = title => all(`[aria-label="${title} records"] tbody tr`)
-    .map(row => [...row.cells].slice(1).map(cell => cell.textContent.replace(/0x0+/g, '0x')).join('|'));
+  const rows = title => records(title).map(cells => cells.map(text => text.replace(/0x0+/g, '0x')).join('|'));
   const found = rows('Analysis differences').join('\n');
   expect(/^references\|removed\|CODE entry0\+0x1e \u2192 entry0\+0x22/m.test(found) && /^marks\|added\|—\|Data/m.test(found), 'the rows read ' + found);
-  await press('Compare instructions');
+  await rowChoice(() => all('[aria-label="Analysis differences records"] tbody tr').find(row => row.cells[0].textContent === 'functions'), 'Compare instructions');
   const blocks = await until(() => rows('Block differences').length === 4 && rows('Block differences'), 'four blocks');
   expect(/^changed\|0x401000\|32 bytes, jumps to function\+34\|0x401000\|26 bytes\|jump, size$/.test(blocks[0])
     && blocks.slice(1).every(row => row.startsWith('removed|')), 'the blocks read ' + blocks.join('\n'));

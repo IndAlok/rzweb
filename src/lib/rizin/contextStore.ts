@@ -7,17 +7,17 @@ import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
 import { FileBytes, wholeFileBytes } from '../../../mcp/src/fileBytes';
 import { withoutWork, type ProjectFile } from '../../../mcp/src/projectFiles';
 import { projectName } from '../../../mcp/src/names';
-import { checkRevision, projectBase, untouchedAnalysis, type RevisionOrigin } from '../../../mcp/src/revision';
+import { checkRevision, functionCount, projectBase, untouchedAnalysis, type RevisionOrigin } from '../../../mcp/src/revision';
+import { cardKey, getContext, getDB, listContexts, type ProjectCard, type StoredContext } from './contextList';
+import { heldOf } from './jobLock';
 import { address64 } from './mappedPage';
-import { atomicRemoval, atomicWrite, isStorageFull, sharedDatabase } from './transaction';
+import { atomicRemoval, atomicWrite, isStorageFull } from './transaction';
 import { imageHash, isLarge, packImage, unpackImage, type StoredImage } from '../../../mcp/src/revisionImage';
 import { readRecoverySource, computeFileHash } from './analysisCache';
 import { openBytes } from './blobSource';
 import type { ContextRevision, RevisionReason, RzwebContext, StoredArtifact } from '../context/types';
 
-const DB_NAME = 'rzweb-contexts';
-// earlier builds open version 1. they would drop snapshots and edited bytes that they do not know.
-const DB_VERSION = 2;
+export { getContext, hasArtifact, listContexts, readCards, settleJobs, storageRefused, type ProjectCard } from './contextList';
 
 export interface StorageLimits {
   // automatic snapshots each project keeps.
@@ -85,46 +85,8 @@ async function dropUnneeded(tx: Transaction<'readwrite'>, files: Partial<FileUse
 }
 
 const logKey = (id: string) => 'log:' + id;
-
-interface StoredContext extends Omit<RzwebContext, never> {
-  id: string;
-}
-
-const getDB = sharedDatabase(DB_NAME, DB_VERSION, (db) => {
-  if (!db.objectStoreNames.contains('artifacts')) {
-    db.createObjectStore('artifacts', { keyPath: 'hash' });
-  }
-  if (!db.objectStoreNames.contains('contexts')) {
-    const contexts = db.createObjectStore('contexts', { keyPath: 'id' });
-    contexts.createIndex('artifactHash', 'artifactHash');
-    contexts.createIndex('updatedAt', 'updatedAt');
-  }
-  if (!db.objectStoreNames.contains('revisions')) {
-    const revisions = db.createObjectStore('revisions', { keyPath: 'id' });
-    revisions.createIndex('contextId', 'contextId');
-  }
-  if (!db.objectStoreNames.contains('analysisIndex')) {
-    db.createObjectStore('analysisIndex', { keyPath: 'contextId' });
-  }
-});
-
-// a worker holds this lock while its job runs. a job without it ended with its worker.
-export const jobLock = (jobId: string | undefined) => 'rzweb-job:' + jobId;
-
-export async function settleJobs(contexts: RzwebContext[]): Promise<RzwebContext[]> {
-  if (!navigator.locks || !contexts.some((ctx) => ctx.job === 'analyzing')) return contexts;
-  const running = new Set((await navigator.locks.query()).held?.map((lock) => lock.name));
-  return contexts.map((ctx) => ctx.job !== 'analyzing' || running.has(jobLock(ctx.analysisJobId)) ? ctx : {
-    ...ctx, job: 'failed',
-    jobDetail: `Analysis ended unexpectedly${ctx.jobDetail ? ' during ' + ctx.jobDetail : ''}.`,
-  });
-}
-
-export async function listContexts(): Promise<RzwebContext[]> {
-  const db = await getDB();
-  const all = (await db.getAll('contexts')) as StoredContext[];
-  return settleJobs(all.sort((a, b) => b.updatedAt - a.updatedAt));
-}
+const editsOf = ({ identity, editHistory }: Pick<StoredRevision, 'identity' | 'editHistory'>) =>
+  !identity || identity.workingHash === identity.originalHash ? 0 : editHistory?.index || null;
 
 // The old cache was keyed by file hash, not context. Only an explicit
 // recovery can establish a new owner. Keep prior migration markers intact.
@@ -193,29 +155,40 @@ export async function removeStrayParts() {
   const db = await getDB();
   const keys = await db.getAllKeys('artifacts', partKeys());
   if (!keys.length) return;
-  const held = new Set((await navigator.locks.query()).held?.map((lock) => lock.name));
+  // asked first: a file that is being imported gets its project before its lock goes.
+  const ids = [...new Set(keys.map((key) => String(key).split(':')[1]))];
+  const held = await heldOf(ids.map(partLock));
   const tx = db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts']);
   const used = new Set<string>();
   for (const { hash, size } of await neededFiles(tx)) if (size > wholeFileBytes) used.add((await tx.objectStore('artifacts').get(hash))?.parts);
-  for (const id of new Set(keys.map((key) => String(key).split(':')[1])))
+  for (const id of ids)
     if (!used.has(id) && !held.has(partLock(id))) await atomicRemoval(() => db.transaction('artifacts', 'readwrite'), tx => tx.store.delete(partKeys(id)));
 }
 
-export async function getArtifact(hash: string): Promise<StoredArtifact | undefined> {
+async function readArtifact(hash: string) {
   const db = await getDB();
   const tx = db.transaction('artifacts');
   const row = await tx.store.get(hash);
-  const data = row?.parts ? new Blob((await tx.store.getAll(partKeys(row.parts))).map((part) => part.data)) : row?.data;
+  const data: Uint8Array | Blob | undefined = row?.parts ? new Blob((await tx.store.getAll(partKeys(row.parts))).map((part) => part.data)) : row?.data;
   await tx.done;
+  return { row, data };
+}
+
+// for a picture of the file, so nothing is checked. the browser keeps the bytes of a larger file, not the page.
+export async function storedBytes(hash: string): Promise<Uint8Array | Blob | undefined> {
+  const { data } = await readArtifact(hash);
+  return data instanceof Uint8Array && data.length > 8 << 20 ? new Blob([data as Uint8Array<ArrayBuffer>]) : data;
+}
+
+export async function getArtifact(hash: string): Promise<StoredArtifact | undefined> {
+  const { row, data } = await readArtifact(hash);
   if (!row) return undefined;
   const { fileName, fileSize } = row;
   // nobody else can write to the store, and hashing a large file takes a minute.
-  const intact = data instanceof Blob ? data.size === fileSize : data?.length === fileSize && await computeFileHash(data) === hash;
-  if (row.hash !== hash || !intact) throw new Error('Original artifact hash mismatch.');
+  const intact = data instanceof Blob ? data.size === fileSize : !!data && data.length === fileSize && await computeFileHash(data) === hash;
+  if (!data || row.hash !== hash || !intact) throw new Error('Original artifact hash mismatch.');
   return { hash, fileName, fileSize, data };
 }
-
-export const hasArtifact = async (hash: string) => await (await getDB()).getKey('artifacts', hash) !== undefined;
 
 // the file that a project began with, the way a session reads it.
 export async function openOriginal(hash: string): Promise<FileBytes | undefined> {
@@ -277,6 +250,7 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
   let packed = params.stored;
   if (image && !packed) packed = packImage(hash, params.original ?? await openBytes(data instanceof Uint8Array ? data : kept!.data), image);
   const workingHash = await imageHash(hash, packed, image);
+  const functions = params.rzdb && functionCount(params.rzdb);
   const now = Date.now();
   const listed = params.rzdb?.length ? readRecord(params.rzdb).files : params.files ?? [];
   const paths = new Map(listed.map(({ sha256, path }) => [sha256, path]));
@@ -325,6 +299,8 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
         notes, tags, searches, bookmarks, text, editedFrom, seek: params.seek ?? seek, origin: { kind: 'fork', name: source.name },
       });
       const index = tx.objectStore('analysisIndex');
+      const { format, kinds, levels } = await index.get(cardKey(source.id)) ?? {};
+      if (levels) await index.put({ contextId: cardKey(id), format, kinds, levels });
       const debug = await index.get('debug:' + source.id);
       if (debug?.artifactHash === hash) await index.put({ ...debug, contextId: 'debug:' + id });
       const revision: StoredRevision | undefined = params.derivedFrom &&
@@ -362,7 +338,9 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
         },
       };
       await tx.objectStore('revisions').add(initial);
-      await tx.objectStore('analysisIndex').put({ contextId: id, history: [revisionMeta(initial)] });
+      const index = tx.objectStore('analysisIndex');
+      await index.put({ contextId: id, history: [revisionMeta(initial)] });
+      await index.put({ ...await index.get(cardKey(id)), functions, edits: editsOf(initial), contextId: cardKey(id) });
     }
     await tx.objectStore('contexts').add(context);
     return context;
@@ -372,11 +350,6 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
 export async function listContextsForHash(hash: string): Promise<RzwebContext[]> {
   const all = await listContexts();
   return all.filter((ctx) => ctx.artifactHash === hash);
-}
-
-export async function getContext(id: string): Promise<RzwebContext | undefined> {
-  const db = await getDB();
-  return db.get('contexts', id) as Promise<RzwebContext | undefined>;
 }
 
 export async function updateContext(
@@ -449,7 +422,7 @@ export async function deleteContext(id: string): Promise<void> {
     const attached = ctx ? await attachedTo([ctx], tx) : [];
     const revisions = tx.objectStore('revisions');
     for (const key of await revisions.index('contextId').getAllKeys(id)) await revisions.delete(key);
-    for (const key of [id, 'debug:' + id, logKey(id)]) await index.delete(key);
+    for (const key of [id, 'debug:' + id, logKey(id), cardKey(id)]) await index.delete(key);
     await contexts.delete(id);
     if (ctx) await dropUnneeded(tx, [{ hash: ctx.artifactHash, size: ctx.fileSize }, ...attached]);
   });
@@ -475,6 +448,8 @@ export async function commitRevision(
     original?: FileBytes;
     // the bytes are those of the expected head, so its stored copy can be reused.
     sameImage?: boolean;
+    // nobody changes the bytes of the project later, so they need no copy.
+    lasting?: boolean;
     loadBase?: string;
     // the bytes of files that were attached since the expected head.
     attached?: StoredArtifact[];
@@ -488,7 +463,7 @@ export async function commitRevision(
     ? await db.get('revisions', options.expectedHead) : undefined;
   const kept = head?.image && head.identity ? { image: head.image, ...head.identity } : undefined;
   // never await non-IDB work in the write transaction.
-  const database = rzdb.slice();
+  const database = options.lasting ? rzdb : rzdb.slice();
   const image = kept ? undefined : options.image;
   let packed = kept?.image ?? options.stored;
   if (image && !packed) {
@@ -500,6 +475,7 @@ export async function commitRevision(
     computeFileHash(database), kept?.workingHash ?? imageHash(context.artifactHash, packed, image),
   ]);
   const workingBytes = kept?.workingBytes ?? image?.size ?? context.fileSize;
+  const functions = functionCount(database);
   return atomicWrite(() => db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readwrite'), async tx => {
     const contexts = tx.objectStore('contexts');
     const revisions = tx.objectStore('revisions');
@@ -559,6 +535,7 @@ export async function commitRevision(
       }
     }
     await metadata.put({ contextId, history: retained });
+    await metadata.put({ ...await metadata.get(cardKey(contextId)), functions, edits: editsOf(revision), contextId: cardKey(contextId) });
     await dropUnneeded(tx, released);
     return revision;
   });
@@ -666,7 +643,7 @@ export async function restoreRevision(
   const rev = await getRevision(revisionId);
   if (!rev || rev.contextId !== contextId) return null;
   return commitRevision(contextId, rev.rzdb, 'restore', {
-    ...rev, expectedHead: ctx.currentRevisionId, runtimeKey: rev.identity?.runtimeKey, changes: [restoreChange(rev)],
+    ...rev, loadBase: baseOf(ctx, rev), expectedHead: ctx.currentRevisionId, runtimeKey: rev.identity?.runtimeKey, changes: [restoreChange(rev)],
     derivedFrom: { kind: 'restore', contextId, revisionId },
   });
 }
@@ -713,6 +690,10 @@ export async function getCurrentRzdb(contextId: string): Promise<Uint8Array | un
   return rev.rzdb;
 }
 
+// the base that a project has with one of its revisions.
+const baseOf = ({ target, loadBase, currentRevisionId }: RzwebContext, { id, rzdb }: ContextRevision) =>
+  target || id === currentRevisionId ? loadBase : projectBase(rzdb);
+
 // a null revision starts again from the original bytes.
 export async function forkContext(sourceId: string, name?: string, revisionId?: string | null): Promise<RzwebContext | null> {
   const source = await getContext(sourceId);
@@ -729,7 +710,7 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
     data: { hash: source.artifactHash, size: source.fileSize },
     analysisDepth: source.analysisDepth,
     target: source.target,
-    loadBase: !head || selected === source.currentRevisionId || source.target ? source.loadBase : projectBase(head.rzdb),
+    loadBase: head ? baseOf(source, head) : source.loadBase,
     source: sourceId,
     files: current ? withoutWork(readRecord(current).files) : source.files,
     work: revisionId === null ? undefined : source.work,
@@ -770,6 +751,20 @@ export async function saveNotes(id: string, notes: string, seen: string): Promis
     if ((ctx.notes ?? '') !== seen) throw new Error('These notes were changed in another tab. Copy your text, then open them again.');
     await tx.store.put({ ...ctx, notes, updatedAt: Math.max(Date.now(), ctx.updatedAt + 1) });
   });
+}
+
+export async function saveCard(id: string, change: ProjectCard) {
+  const db = await getDB();
+  return atomicWrite(() => db.transaction(['analysisIndex', 'contexts'], 'readwrite'), async tx => {
+    const index = tx.objectStore('analysisIndex');
+    if (await tx.objectStore('contexts').getKey(id) !== undefined) await index.put({ ...await index.get(cardKey(id)), ...change, contextId: cardKey(id) });
+  });
+}
+
+// the parts of a card that say how far a project is, for one that was saved before there were cards.
+export async function savedCounts(revisionId: string): Promise<ProjectCard> {
+  const saved: StoredRevision | undefined = await (await getDB()).get('revisions', revisionId);
+  return saved ? { functions: functionCount(saved.rzdb), edits: editsOf(saved) } : {};
 }
 
 // Count typed payloads only. IndexedDB encoding and filesystem overhead vary by browser.

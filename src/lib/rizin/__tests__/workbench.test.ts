@@ -81,6 +81,7 @@ it('scans overlapping, masked and aligned patterns with an exclusive upper bound
   expect(
     (await scanBytes(data, pattern.needle, false, { mask: pattern.mask, start: 1, end: 4 })).matches,
   ).toEqual([1, 2]);
+  expect(parsePattern('４？ ?1')).toEqual(pattern);
   expect(parsePattern('aa?')).toBeNull();
   expect(parsePattern('gg')).toBeNull();
   await expect(scanBytes(data, data, false, { alignment: 0 })).rejects.toThrow();
@@ -95,6 +96,17 @@ it('paginates without losing counts and stops scanning on cancellation', async (
   await expect(scanBytes(new Uint8Array(600000), Uint8Array.of(0), false, {}, () => true)).rejects.toThrow(
     'cancelled',
   );
+});
+
+it('says how far it is, from either end', async () => {
+  const data = new Uint8Array(300_000);
+  for (const reverse of [false, true]) {
+    const steps: number[] = [];
+    await scanBytes(data, Uint8Array.of(1), false, { reverse }, undefined, done => { steps.push(done); });
+    expect(steps.length).toBeGreaterThan(3);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(steps.every(done => done >= 0 && done <= data.length)).toBe(true);
+  }
 });
 
 it('finds what a plain comparison finds, and repeated data costs no more', async () => {
@@ -131,7 +143,8 @@ it('tells how much of a file a search has gone through', async () => {
     const told: number[][] = [];
     await scanBytes(new Uint8Array(size + 9), Uint8Array.of(1), false, { start: 4, end: size + 4, reverse }, undefined,
       (done, all) => { told.push([done, all]); });
-    expect(told).toEqual([[2 ** 20, size], [2 ** 21, size]]);
+    expect(told).toEqual(expect.arrayContaining([[2 ** 20, size], [2 ** 21, size]]));
+    expect(told.every(([done, all], i) => all === size && done < size && (!i || done > told[i - 1][0]))).toBe(true);
   }
 });
 
@@ -315,6 +328,23 @@ it('maps physical and virtual positions only where the file is read', () => {
   expect(fileLinks([map, { ...map, from: 8192, to: 8224 }], [], 60).addressesOf(16)).toEqual(['0x1000', '0x2000']);
 });
 
+it('finds the byte of an address of any width exactly', () => {
+  const at = (from: bigint, size: number, delta: number) => ({ delta, from: String(from), to: String(from + BigInt(size)), fd: 3, name: 'fmap.a' });
+  const edge = BigInt(Number.MAX_SAFE_INTEGER);
+  const starts = [0x1000n, edge - 64n, 0xffffffff81000000n, 0xffffffffffff0000n];
+  const { offsetOf } = fileLinks(starts.map((from, i) => at(from, 128, 0x100 * (i + 1))), [], 0x1000);
+  for (const [i, from] of starts.entries()) {
+    for (const by of [-4097n, -1n, 0n, 1n, 63n, 64n, 65n, 127n, 128n, 4096n]) {
+      const place = from + by;
+      const expected = by >= 0n && by < 128n ? 0x100 * (i + 1) + Number(by) : null;
+      expect(offsetOf('0x' + place.toString(16)), from + '+' + by).toBe(expected);
+      expect(offsetOf(String(place))).toBe(expected);
+      if (place <= edge) expect(offsetOf(Number(place))).toBe(expected);
+    }
+  }
+  for (const wrong of [-1, 1.5, 2 ** 60, NaN, '', 'main', '0x', '-0x1000', ' 4096', '0x10000000000001000']) expect(offsetOf(wrong)).toBeNull();
+});
+
 it('checks the changing end of a file on both sides of saved edit history', () => {
   const history = new EditHistory(6);
   const a = file(1, 2);
@@ -410,7 +440,7 @@ parity('names section, function and offset of an address', async ({ onTestFinish
     const around = addresses.map(address => session.describeAddress(address));
     const answers = reference(process.env.RZWEB_FIXTURES + '/' + file,
       ['aa', ...addresses.flatMap(address => ['iS.j', 'afij', 'fdj'].map(report => `${report} @ ${address}`))]).slice(1)
-      .map(answer => (answer ? [parseNativeJson(answer)].flat() : []).map(row => ({ name: row.name, address: addressValue(row.vaddr ?? row.offset) }))[0] ?? null);
+      .map(answer => (answer ? [parseNativeJson(answer)].flat() : []).map(row => ({ name: row.name, address: addressValue(row.vaddr ?? row.offset) })).find(row => row.address !== null) ?? null);
     expect(around.flatMap(({ section, fn, flag }) => [section, fn, flag])).toEqual(answers);
     return addresses.map((address, index) => {
       const path = locationPath(address, around[index], fileLinks(maps, files, data.length));
@@ -423,9 +453,19 @@ parity('names section, function and offset of an address', async ({ onTestFinish
     '.text main', '.text main +0x4', '.text entry0 +0x2a', '.rodata str.north +0x1', '.rodata', '.bss +0x5', 'segment.LOAD0 +0x10',
   ]);
   // nothing is there. the closest flag is a mark at 0, or the end of the program far below.
-  expect(await names('tables', [0x10, 0x500000, '18446744073709551360'])).toEqual(['0x10', '0x500000', '0xffffffffffffff00']);
+  expect(await names('tables', [0x10, 0, 0x500000, '18446744073709551360'])).toEqual(['0x10', '0x0', '0x500000', '0xffffffffffffff00']);
+  // the first section of an elf file has no address, and rizin finds it at 0.
+  expect(await names('debug-pie', [0])).toEqual(['segment.LOAD0']);
   expect(await names('high.elf', ['18446603336221200388', '18446603336221208576'])).toEqual(['.text entry0 +0x4', '0xffff800000003000']);
   expect(await names('raw.bin', [0, 0x3])).toEqual(['fcn.00000000', 'fcn.00000000 +0x3']);
+});
+
+it('an address in a file without a header has a place but no section', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  await session.open({ name: 'raw.bin', data: Uint8Array.of(0x90, 0xc3), target: { arch: 'x86', bits: 64, bigEndian: false, base: 0x1000 } },
+    { deferAnalysis: true, enableCache: false });
+  expect(session.describeAddress('0x1001')).toEqual({ section: null, fn: null, flag: null });
 });
 
 it('finds the types with a record in a declaration', () => {

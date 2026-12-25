@@ -29,13 +29,22 @@ export function mappedRange(run: ReadCommand, first: string, bytes: number, perm
 
 type Range = NonNullable<ReturnType<typeof readableMapping>>;
 
+// where the file behind a map has its last byte. the maps of a cut file go on, rizin reads ff there.
+export function storedEnds(command: ReadCommand) {
+  const sizes = new Map((arrayReport('olj', command) as { fd: number; size: number }[]).map(({ fd, size }) => [fd, BigInt(size)]));
+  return ({ map, end }: Pick<Range, 'map' | 'end'>) => {
+    const size = sizes.get(map.fd);
+    return size === undefined ? end : less(end, BigInt(map.from) + size - BigInt(map.delta ?? 0));
+  };
+}
+
 type Op = Record<string, unknown> & { offset: Address; size: number };
 
 const place = (at: bigint) => requireAddress(String(at));
 const less = (a: bigint, b: bigint) => a < b ? a : b;
 
 // one line for each address and nothing around it.
-const bareLines = '@e:scr.color=0,' + ['offset', 'bytes', 'lines', 'xrefs', 'flags', 'comments', 'functions', 'var']
+const bareLines = '@e:scr.color=0,asm.tabs=0,' + ['offset', 'bytes', 'lines', 'xrefs', 'flags', 'comments', 'functions', 'var']
   .map(name => `asm.${name}=false`).join();
 // strings, formats and hidden ranges name their size only in the text.
 const printedSize = /^ *(?:\.string .*; len=(\d+)|pf .*# size=(\d+)|\((\d+) bytes hidden\))$/m;
@@ -48,7 +57,7 @@ function dataRow(at: bigint, size: number, printed: string): Op {
 
 // pdj says nothing else about data and undecodable bytes. long data shows its first 256 bytes.
 function describeBare(rows: Op[], command: ReadCommand) {
-  const bare = rows.filter(row => row.type === 'data' || row.opcode === 'invalid');
+  const bare = rows.filter(row => !row.bytes || row.opcode === 'invalid');
   if (!bare.length) return;
   const at = bare.map(row => requireAddress(row.offset));
   const bytes = command('p8 @@@= ' + bare.map((row, i) => at[i] + ' ' + Math.min(row.size, 256)).join(' ')).trim().split('\n');
@@ -77,7 +86,7 @@ function variables(command: ReadCommand, project?: () => string) {
 // the instructions and the data between two addresses, as records of pdj. pdj itself reads through every mark, so the
 // printed listing tells where a row starts and which of them are data.
 // it goes on too early behind a variable with padding, so the rows end there.
-function listedPart(start: bigint, end: bigint, count: number, command: ReadCommand, globals: ReturnType<typeof variables>) {
+function listedPart(start: bigint, end: bigint, stored: bigint, count: number, command: ReadCommand, globals: ReturnType<typeof variables>) {
   const lines = arrayReport(`pdJ ${count + 1} @! ${end - start} @ ${place(start)} ${bareLines}`, command)
     .map(({ offset, text }) => ({ at: BigInt(requireAddress(offset)), text: String(text) }));
   const marks = reportsAt(command, 'C.j', lines.map(({ at }) => place(at)));
@@ -85,11 +94,11 @@ function listedPart(start: bigint, end: bigint, count: number, command: ReadComm
   let next = start;
 
   const code = new Map<bigint, Op>();
-  // pdj decodes one block, 256 bytes unless told otherwise, and prints nothing when the block leaves its map.
+  // pdj decodes one block, 256 bytes unless told otherwise, and prints nothing when the block leaves its map or the file.
   // so give it one that fits, and never show what it lists behind it.
   const decode = (from: bigint) => {
     const left = count - rows.length;
-    const size = less(end - from, BigInt(left * 32));
+    const size = less(less(end, stored) - from, BigInt(left * 32));
     for (const row of arrayReport(`pdj ${left} @! ${size} @ ${place(from)}`, command)) {
       const offset = addressValue(row?.offset);
       // rows behind the block.
@@ -126,11 +135,15 @@ function listedPart(start: bigint, end: bigint, count: number, command: ReadComm
     const { length } = addGlobals(at);
     if (rows.length === count || padded) break;
     const marked = printedSize.exec(text)?.slice(1).find(Boolean) ?? marks[i].find(({ type }) => type === 'Cd')?.size;
+    const following = lines[i + 1]?.at;
     if (marked) rows.push(dataRow(at, Number(marked), text.slice(length)));
+    else if ((following ?? end) > stored) rows.push({ ...dataRow(at, Number((following ?? end) - at), text.slice(length)), type: undefined });
     else {
       if (!code.has(at)) decode(at);
       const op = code.get(at);
       if (!op) break;
+      // with some processors the printed listing goes on inside of the word.
+      if (op.opcode === 'invalid' && following !== undefined && following < at + BigInt(op.size)) op.size = Number(following - at);
       rows.push(op);
     }
     next = at + BigInt(rows[rows.length - 1].size);
@@ -139,12 +152,12 @@ function listedPart(start: bigint, end: bigint, count: number, command: ReadComm
   return { rows, next, padded };
 }
 
-function listedRows(start: bigint, end: bigint, count: number, command: ReadCommand, project?: () => string) {
+function listedRows(start: bigint, end: bigint, stored: bigint, count: number, command: ReadCommand, project?: () => string) {
   const globals = variables(command, project);
   const rows: Op[] = [];
   let next = start;
   for (let more = true; more && next < end && rows.length < count;) {
-    const part = listedPart(next, end, count - rows.length, command, globals);
+    const part = listedPart(next, end, stored, count - rows.length, command, globals);
     rows.push(...part.rows);
     next = part.next;
     more = part.padded;
@@ -153,20 +166,24 @@ function listedRows(start: bigint, end: bigint, count: number, command: ReadComm
   return { rows, next };
 }
 
-export function mappedInstructions({ at, remaining, address }: Range, count: number, command: ReadCommand, project?: () => string, byteLimit = 65536) {
+export function mappedInstructions(range: Range, count: number, command: ReadCommand, project?: () => string, byteLimit = 65536) {
+  const { at, remaining, address } = range;
   const size = less(remaining, BigInt(byteLimit));
-  const { rows, next } = listedRows(at, at + size, count, command, project);
+  const { rows, next } = listedRows(at, at + size, storedEnds(command)(range), count, command, project);
   return { instructions: rows, next, report: `pdj ${count} @! ${less(size, BigInt(count * 32))} @ ${address}` };
 }
 
 // what a listing shows at each of these addresses: an instruction, or marked data.
 export function listedAt(addresses: string[], command: ReadCommand) {
   const maps = arrayReport('omlj', command);
+  const storedEnd = storedEnds(command);
   const marks = reportsAt(command, 'C.j', addresses);
   const places = addresses.flatMap((at, i) => {
     const found = visibleMapping(maps, at);
     const data = marks[i].some(({ type }) => type === 'Cd' || type === 'Cs' || type === 'Cf');
-    return found && (data || found.map.perm.includes('x')) ? [{ at, data, size: less(found.end - BigInt(at), 256n) }] : [];
+    if (!found || !(data || found.map.perm.includes('x'))) return [];
+    const left = storedEnd(found) - BigInt(at);
+    return left > 0n ? [{ at, data, size: less(left, 256n) }] : [];
   });
   const read = (report: string, data: boolean) => {
     const wanted = places.filter(place => place.data === data);

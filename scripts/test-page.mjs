@@ -5,7 +5,7 @@ import {
   project, type, choose, give, fixture, tab, active, address, ready, upload, saved, question, entered, launch, add,
   resume, show, home, settled, analyzed, workspace, view, listingName, functions, named, open, line, listing, heading,
   graph, byteAtCursor, select, go, pane, command, rename, comment, unlock, history, shortcut, openPalette, dismiss,
-  longFunction, run,
+  callChain, longFunction, run, runCommand, searching, choice, projectChoice, rowChoice, listed,
 } from '/suite/page-kit.mjs';
 
 check('every open view follows a rename', async () => {
@@ -45,7 +45,7 @@ check('listing, graph and hex show each edit, undo, redo and restore', async () 
   const missed = [];
   const see = async (what, probe) => until(probe, what).catch(() => missed.push(what));
   await pane('terminal');
-  find('[title="Snapshot this context"]').click();
+  await runCommand('Snapshot this context');
   await until(() => says('Snapshot saved'), 'saved snapshot');
   await unlock();
   // the listing asked for after the comment arrives when the rename is already queued.
@@ -56,7 +56,7 @@ check('listing, graph and hex show each edit, undo, redo and restore', async () 
   engine.release();
   await see('comment typed in the terminal', () => line(main)?.textContent.includes('held_note'));
   await see('name given in the function list', () => listing().includes('held_name'));
-  button('Inspect selection').click();
+  await listed('Inspect selection');
   (await until(() => button('Decode overrides'), 'inspector')).click();
   const control = index => until(() => all('[role=dialog] form select')[index], 'override form');
   choose(await control(0), 'bits');
@@ -73,12 +73,12 @@ check('listing, graph and hex show each edit, undo, redo and restore', async () 
   await see('patched instruction in the graph', () => graph().includes('nop') && graph().includes('held_name'));
   await view('Disasm');
   await pane('hex');
-  (await until(() => button('undo'), 'undo')).click();
+  await runCommand('Undo byte edit');
   await see('undone patch', () => line(main)?.textContent.includes('push'));
-  (await until(() => button('redo'), 'redo')).click();
+  await runCommand('Redo byte edit');
   await see('patch done again', () => line(main)?.textContent.includes('nop'));
   await pane('terminal');
-  line(main).querySelector('[title="Show in hex"]').click();
+  await rowChoice(() => line(main), 'Show in hex');
   await until(() => byteAtCursor() === '90', 'patched byte in hex');
   await command(engine, 'wx cc @ ' + main);
   await see('typed byte in the open hex view', () => byteAtCursor() === 'cc');
@@ -100,9 +100,10 @@ check('open forms survive a refresh', async () => {
   const main = await select('main');
   await pane('terminal');
   await view('Flags');
+  // its row can lie below the first screen.
+  type(await until(() => find('[aria-label="Filter Flags"]'), 'filter'), main);
   await until(() => find('[aria-label="Flags records"]')?.textContent.includes(main), 'flags');
   type(find('[aria-label="Flag or space name"]'), 'half_typed');
-  type(find('[aria-label="Filter Flags"]'), main);
   await command(engine, 'f+ follow_me @ ' + main);
   await until(() => find('[aria-label="Flags records"]').textContent.includes('follow_me'), 'new flag in the open view');
   expect(find('[aria-label="Flag or space name"]').value === 'half_typed', 'the flag form was cleared');
@@ -115,7 +116,7 @@ check('open forms survive a refresh', async () => {
   await command(engine, 'CC- @ ' + main);
   await view('Graph');
   (await until(() => button('Map'), 'graph')).click();
-  const mapped = () => until(() => find('[aria-label="Graph overview"] > rect')?.hasAttribute('width'), 'graph map');
+  const mapped = () => until(() => Number(find('[aria-label="Graph overview"] > rect')?.getAttribute('width')), 'graph map');
   await mapped();
   // the height follows the window, which a new notice can shorten.
   const frame = () => [...find('[aria-label="Graph overview"] > rect').attributes]
@@ -128,6 +129,7 @@ check('open forms survive a refresh', async () => {
   const { functionName, functionAddress } = functions().find(row => /inc$|^step_/.test(row.dataset.functionName)).dataset;
   await command(engine, 'afn seen_zoomed @ ' + functionAddress);
   await until(() => graph().includes('seen_zoomed'), 'new name in the graph');
+  button('Diagram').click();
   await mapped();
   expect(frame() === zoomed, 'the graph moved from ' + zoomed + ' to ' + frame());
   await command(engine, 'afn ' + functionName + ' @ ' + functionAddress);
@@ -200,7 +202,7 @@ check('a late listing is dropped when the address has moved on', async () => {
   inc.querySelector('[aria-label^="Open function "]').click();
   await until(() => engine.held?.length, 'a slow listing');
   await view('Strings');
-  (await until(() => button('References'), 'a string with an address')).click();
+  await rowChoice(() => all('[aria-label="Strings records"] tbody tr').find(row => row.querySelector('[aria-label^="Virtual address "]')), 'References');
   const target = await until(() => address() !== inc.dataset.functionAddress && address(), 'the string address');
   engine.release();
   await settled(engine);
@@ -223,7 +225,7 @@ check('a jump opens the function that owns the address', async () => {
   go(rows[1]);
   await until(() => line(rows[1]) && heading(), 'listing at ' + rows[1]);
   expect(heading().includes('main'), 'an address in main opens ' + heading());
-  button('Linear from selection').click();
+  await listed('Linear from selection');
   await until(() => heading().startsWith('Linear'), 'linear page');
   await view('Graph');
   await until(() => /mov\s+edi/.test(graph()), 'graph of main');
@@ -244,7 +246,7 @@ check('each tab keeps its own input, view, commands and lock', async () => {
   const beta = await analyzed(await entered('beta'));
   await show('alpha');
   await view('Disasm');
-  named('main').querySelector('[title="Rename"]').click();
+  await choice(() => named('main').querySelector('[title=More]'), 'Rename');
   type(await until(() => find('[aria-label="New function name"]'), 'rename box'), 'typed_in_alpha');
   await show('beta');
   if (find('[aria-label="New function name"]')) wrong.push('the rename box moved to the other tab');
@@ -266,15 +268,15 @@ check('each tab keeps its own input, view, commands and lock', async () => {
   gamma.hold('open');
   await until(() => gamma.held, 'slow opening', 60000);
   const palette = await openPalette();
-  type(palette, '> ?e typed_for_gamma');
+  type(palette, '> echo typed_for_gamma');
   await pause(100);
   palette.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await until(() => !find('[cmdk-input]'), 'sent palette command');
+  await until(() => !searching(), 'sent palette command');
   await show('alpha');
   await view('Terminal');
   await pause(900);
   // the page reads with commands of its own.
-  const typed = engine => engine.commands.includes('?e typed_for_gamma');
+  const typed = engine => engine.commands.includes('echo typed_for_gamma');
   if (typed(alpha)) wrong.push('the command ran in the other tab');
   gamma.release();
   engines.set('gamma', gamma);
@@ -287,20 +289,21 @@ check('each tab keeps its own input, view, commands and lock', async () => {
 
 check('each tab keeps the filter and the place of its function list', async () => {
   await workspace('alpha');
-  await add('pie', await fixture('debug-pie'));
+  await add('pie', callChain(60));
   await analyzed(await entered('pie'));
   const search = () => find('[aria-label="Search functions"]');
-  const list = () => functions()[0].parentElement.parentElement;
+  const list = () => functions()[0].closest('[role=list]').parentElement;
   const wrong = [];
   list().scrollTop = 90;
   await pause(100);
+  expect(list().scrollTop === 90, 'the list cannot scroll');
   await show('alpha');
   if (list().scrollTop) wrong.push('the place moved to the other tab');
   type(search(), 'main');
   await until(() => functions().length === 1, 'filtered functions');
   await show('pie');
   if (search().value) wrong.push('the filter moved to the other tab');
-  if (list().scrollTop !== 90) wrong.push('the place was lost');
+  await until(() => list().scrollTop === 90, 'the place', 3000).catch(() => wrong.push('the place was lost'));
   await show('alpha');
   if (search().value !== 'main' || functions().length !== 1) wrong.push('the filter was lost');
   expect(!wrong.length, wrong.join(', '));
@@ -345,12 +348,13 @@ check('a removed function stays away after reopening and after another analysis'
   await until(() => says('Project changes pending'), 'pending save', 5000).catch(() => undefined);
   await until(() => !says('Project changes pending'), 'saved project');
   await home();
+  const told = announced('Restored context');
   const reopened = await resume('removed');
   await pause(1500);
   await settled(reopened);
   expect(!reopened.count('startAnalysis'), 'analysis started by itself');
   expect(named('main') && !named('inc'), 'the removed function is back');
-  expect(says('Restored context'), 'no word about the restored project');
+  expect(announced('Restored context') > told, 'no word about the restored project');
   expect(says('has been edited') && says('What you named, marked or removed stays as it is.'), 'no word about a new analysis');
   (await until(() => button('Continue analysis'), 'a control to analyze again')).click();
   await analyzed(reopened);
@@ -406,7 +410,7 @@ check('a failed analysis is marked, kept in view and announced once', async () =
   engine.release();
   await analyzed(engine);
   await until(() => tab('broken').textContent.includes('Analysis failed'), 'a mark on the background tab');
-  expect(tab('broken').title === 'broken' && tab('broken').innerText.startsWith(plain), 'the tab lost its name');
+  expect(tab('broken').title.split('\n')[0] === 'broken' && tab('broken').innerText.startsWith(plain), 'the tab lost its name');
   const earlier = announced(reason);
   await show('broken');
   await until(() => says(reason), 'the reason after returning');
@@ -496,7 +500,7 @@ check('a save that finishes in time needs no question', async () => {
   await until(upload, 'home page after browser back');
   await resume('alpha');
   await select('main');
-  expect(listing().includes('kept_note'), 'the change made just before leaving is lost');
+  await until(() => listing().includes('kept_note'), 'the change made just before leaving');
   // an idle engine has nothing to lose, so nobody waits for it.
   await settled(engines.get('alpha'));
   engines.get('alpha').hold();
@@ -514,6 +518,11 @@ check('private tabs are asked about once on every way out', async () => {
   const engine = await launch('secret');
   await analyzed(engine);
   const start = asked.length;
+  window.location.hash = 'here';
+  await pause(300);
+  window.history.back();
+  await pause(300);
+  expect(!upload() && !window.location.hash && asked.length === start, 'another hash of the same page counts as a way out');
   window.history.back();
   await pause(600);
   expect(!upload(), 'browser back dropped the private tab');
@@ -592,7 +601,7 @@ check('a project that cannot open offers its history and its original', async ()
   expect(panel.textContent.includes('damaged'), 'the panel does not name the project');
   (await until(() => button('Context history', panel), 'history in the error panel')).click();
   const revision = await until(() => all('[role=dialog] article')
-    .find(row => button('Fork', row) && !row.querySelector('strong').textContent.includes('Current')), 'older revisions');
+    .find(row => button('Fork', row) && !row.querySelector('strong').textContent.includes('current')), 'older revisions');
   expect([...revision.querySelectorAll('button')].find(node => node.textContent === 'Restore').disabled, 'restore is offered');
   button('Fork', revision).click();
   await until(() => named('older_name'), 'the older revision in the workspace', 60000);
@@ -619,7 +628,7 @@ check('history marks the current revision, not the newest date', async () => {
     await request(rows.put(entry));
   });
   await history();
-  const marked = all('[role=dialog] article').filter(row => row.querySelector('strong').textContent.includes('Current'));
+  const marked = all('[role=dialog] article').filter(row => row.querySelector('strong').textContent.includes('current'));
   const shown = marked.map(row => row.querySelector('dd').textContent);
   await dismiss();
   expect(shown.length === 1 && shown[0] === currentRevisionId, 'current is ' + currentRevisionId + ', marked ' + shown);
@@ -637,14 +646,15 @@ check('binary info badges and long lists', async () => {
   await analyzed(await launch('pie', await fixture('debug-pie')));
   page.alter = null;
   await view('Info');
-  const badge = name => all('div.rounded').find(node => node.textContent.trim().startsWith(name) && node.querySelector('svg'));
-  await until(() => badge('NX'), 'security badges');
+  const fact = name => all('[aria-label="Binary info"] dt').find(node => node.textContent === name)?.nextElementSibling;
+  await until(() => fact('NX'), 'protections');
   const wrong = [];
-  if (!badge('PIE')?.textContent.endsWith('on')) wrong.push('PIE is shown as off');
-  if (!/partial|full/i.test(badge('RELRO')?.textContent ?? '')) wrong.push('RELRO does not say which kind');
-  const list = () => all('section').find(node => node.querySelector('h4')?.textContent === 'Relocations');
+  if (fact('PIE')?.textContent !== 'on') wrong.push('PIE is shown as off');
+  if (!/^(partial|full)$/.test(fact('RELRO')?.textContent)) wrong.push('RELRO does not say which kind');
+  if (!/cannot be executed/.test(fact('NX').parentElement.title)) wrong.push('nothing says what NX means');
+  const list = () => all('section').find(node => node.querySelector('h3')?.textContent === 'Relocations');
   if (!/\d of 100 items/.test(list().innerText)) wrong.push('the list does not say that it is cut');
-  if (!/3 more fields/.test(list().innerText)) wrong.push('hidden fields are not mentioned');
+  if (!list().textContent.includes('value-0-10')) wrong.push('the last field is missing');
   for (let step = 0; step < 6 && !list().textContent.includes('value-99-0'); step++) {
     [...list().querySelectorAll('button')].find(node => /^Show \d+ more$/.test(node.textContent.trim()))?.click();
     await pause(100);
@@ -653,8 +663,8 @@ check('binary info badges and long lists', async () => {
   await add('windows', await fixture('pe64.exe'));
   await entered('windows');
   await view('Info');
-  await until(() => badge('NX'), 'security badges');
-  if (badge('RELRO')) wrong.push('RELRO is shown for a file that has none');
+  await until(() => fact('Class')?.textContent === 'PE32+' && fact('NX'), 'protections');
+  if (fact('RELRO')) wrong.push('RELRO is shown for a file that has none');
   expect(!wrong.length, wrong.join(', '));
 });
 
@@ -678,20 +688,12 @@ check('home page: empty file, link name and recent files', async () => {
     .then(() => wrong.push('the empty file opened in the workspace'), () => undefined);
   await dismiss();
   await home();
-  await until(() => saved('deleted') && says('RECENT:'), 'recent files');
-  const recent = () => all('p').find(node => node.textContent.trim() === 'RECENT:')?.closest('.rounded')?.textContent ?? '';
-  expect(recent().includes('deleted'), 'missing recent file');
   page.answer = true;
-  saved('deleted').parentElement.querySelector('[title="Delete context"]').click();
+  await projectChoice('deleted', 'Delete context');
   await until(() => !saved('deleted'), 'deleted project');
   page.answer = false;
-  if (recent().includes('deleted')) wrong.push('the deleted project is still under recent files');
-  if (!recent().includes('kept')) wrong.push('the other recent file is gone');
-  const clear = find('[aria-label="Clear recent files"]');
-  if (!clear) wrong.push('recent files cannot be cleared');
-  clear?.click();
-  await pause(100);
-  if (says('RECENT:')) wrong.push('recent files stayed');
+  if (!saved('kept')) wrong.push('the other project is gone');
+  if (localStorage.getItem('rzweb-files')) wrong.push('the names of opened files are kept beside the library');
   expect(!wrong.length, wrong.join(', '));
 });
 
@@ -731,12 +733,16 @@ check('project storage names leftovers, debug files and known recoveries', async
 
 check('every view scrolls in one place, in the colours of the theme', async () => {
   const engine = await workspace('pie', await fixture('debug-pie'));
+  const titles = ['Disasm', 'Graph', listingName(), 'Hex', 'Strings', 'Imports', 'Exports', 'Sections', 'Flags', 'Explorer', 'Xrefs', 'Call Graph', 'Info', 'Terminal', 'Scripts'];
   const wrong = [];
-  if (getComputedStyle(find('#primary')).colorScheme !== 'dark') wrong.push('light controls in a dark theme');
-  for (const name of all('[role=tab]').map(node => node.textContent.trim())) {
+  for (const [theme, scheme] of [['Rizin Light', 'light'], ['Rizin Dark', 'dark']]) {
+    await runCommand(theme);
+    await until(() => getComputedStyle(find('main')).colorScheme === scheme, scheme + ' controls').catch(error => wrong.push(error.message));
+  }
+  for (const name of titles) {
     await view(name);
     await settled(engine);
-    for (let node = find('#primary'); node; node = node.firstElementChild) {
+    for (let node = find('main'); node; node = node.firstElementChild) {
       const moves = /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight;
       if (moves && node.querySelector('.overflow-auto, .overflow-y-auto')) wrong.push(name + ' scrolls twice');
     }
@@ -763,7 +769,7 @@ check('names and values for assistive technology', async () => {
   const parts = () => all('header, h1, main, aside, footer, nav').filter(node => !/HEADER|FOOTER/.test(node.tagName) || !node.closest('main, aside'))
     .map(node => (node.tagName.toLowerCase() + ' ' + (node.getAttribute('aria-label') ?? (node.tagName === 'H1' ? node.textContent : ''))).trim()).join(', ');
   await view('Strings');
-  await until(() => parts() === 'header, h1 named, aside Functions, main Strings, footer, nav Location', 'landmarks').catch(() => expect(false, 'the landmarks are ' + parts()));
+  await until(() => parts() === 'h1 named, header, aside Functions, main Strings, aside Inspector, footer Status, nav Location', 'landmarks').catch(() => expect(false, 'the landmarks are ' + parts()));
 });
 
 check('dialogs have names, close one at a time and give the focus back', async () => {
@@ -788,9 +794,9 @@ check('dialogs have names, close one at a time and give the focus back', async (
 
   field.focus();
   const palette = await openPalette();
-  if (palette.closest('[role=dialog]')?.getAttribute('aria-label') !== 'Command palette') wrong.push('the palette is not a named dialog');
+  if (palette.closest('[role=search]')?.getAttribute('aria-label') !== 'Go to') wrong.push('the palette is not a named search');
   await focused(palette, 'the palette has no focus');
-  await closes('[cmdk-input]', 'closed palette');
+  await closes('[role=search] [role=listbox]', 'closed palette');
   await focused(field, 'the palette kept the focus');
 
   field.focus();
@@ -805,22 +811,37 @@ check('dialogs have names, close one at a time and give the focus back', async (
   }
   if (nameless.length) wrong.push(nameless.length + ' settings without a name');
 
-  [...settings().querySelectorAll('[role=tab]')].find(tab => tab.textContent.includes('Terminal'))
-    .dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  const list = await until(() => settings().querySelector('[role=combobox]'), 'setting with a list');
-  list.focus();
-  list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await until(() => find('[role=listbox]'), 'open list');
-  await closes('[role=listbox]', 'closed list');
-  if (!settings()) wrong.push('a closed list also closed the settings');
-
-  if (!settings()) await openSettings();
-  await openPalette();
-  await closes('[cmdk-input]', 'closed palette over the settings');
-  if (!settings()) wrong.push('the palette also closed the settings');
-  else await closes('[role=dialog]', 'closed settings');
+  // the page behind a dialog takes no keys.
+  shortcut('k', 'KeyK');
+  await pause(100);
+  if (searching() || !settings()) wrong.push('the palette opened behind the settings');
+  await closes('[role=dialog]', 'closed settings');
   await focused(field, 'the settings kept the focus');
   expect(!wrong.length, wrong.join(', '));
+});
+
+// five times what a quiet machine is allowed, so this finds a slow page and not a busy machine.
+check('code and views that were open before come back in time', async () => {
+  await workspace('tiny');
+  const times = {};
+  const measure = async (kind, act, there) => {
+    const start = performance.now();
+    act();
+    await until(there, kind);
+    await painted();
+    (times[kind] ??= []).push(performance.now() - start);
+  };
+  for (let run = 0; run < 6; run++) {
+    const target = run % 2 ? '0x401115' : '0x40110d';
+    await measure('an address', () => go(target), () => line(target) && address() === target);
+    await view('Strings');
+    await until(() => find('[aria-label="Strings records"]'), 'the strings');
+    await measure('a view', () => void view('Disasm'), () => line(target));
+  }
+  for (const [kind, values] of Object.entries(times)) {
+    const middle = values.sort((a, b) => a - b)[values.length >> 1];
+    expect(middle < 1000, `${kind} took ${Math.round(middle)} ms`);
+  }
 });
 
 check('a function of 5,000 instructions', async () => {

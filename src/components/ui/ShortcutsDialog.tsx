@@ -1,58 +1,58 @@
-import { Dialog, DialogContent, DialogHeader, DialogTitle, Button } from '@/components/ui';
-import { useUIStore } from '@/stores';
-import { Keyboard } from 'lucide-react';
-import { GLOBAL_SHORTCUTS, PANEL_SHORTCUTS, ALT_KEY } from '@/lib/shortcuts';
+import { useState } from 'react';
+import { Dialog, DialogPanel, Input, Kbd } from '@/components/ui';
+import { GLOBAL_SHORTCUTS, keyText, PANEL_SHORTCUTS, TABLE_SHORTCUTS, ALT_KEY } from '@/lib/shortcuts';
 import { VIEWS } from '@/lib/views';
+import { useUIStore } from '@/stores';
 
-export function ShortcutsDialog() {
-  const { shortcutsDialogOpen, setShortcutsDialogOpen } = useUIStore();
+const viewShortcuts = VIEWS.flatMap(({ title, digit }) => digit ? [{ keys: [ALT_KEY, String(digit)], description: `Go to ${title}` }] : []);
+const allGroups = [
+  { title: 'General', items: GLOBAL_SHORTCUTS },
+  { title: 'Views', items: viewShortcuts },
+  { title: 'Tables', items: TABLE_SHORTCUTS },
+  ...PANEL_SHORTCUTS.map(({ view, items }) => ({ title: VIEWS.find(({ id }) => id === view)!.title, items })),
+];
 
-  const viewShortcuts = VIEWS.flatMap(({ title, digit }) => digit ? [{ keys: [ALT_KEY, String(digit)], description: `Go to ${title}` }] : []);
+function Shortcuts() {
+  const [query, setQuery] = useState('');
+  const words = query.toLowerCase().split(/[\s+]+/).filter(Boolean);
+  const groups = allGroups.map(({ title, items }) => ({
+    title,
+    items: items.filter(({ keys, description }) => {
+      const text = `${title} ${description} ${keyText(keys)}`.toLowerCase();
+      return keyText(keys) && words.every(word => text.includes(word));
+    }),
+  })).filter(({ items }) => items.length);
+  const count = groups.reduce((sum, { items }) => sum + items.length, 0);
 
-  const groups = [
-    { title: 'General', items: GLOBAL_SHORTCUTS },
-    { title: 'Views', items: viewShortcuts },
-    ...PANEL_SHORTCUTS.map(({ view, items }) => ({ title: VIEWS.find(({ id }) => id === view)!.title, items })),
-  ];
-
-  return (
-    <Dialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Keyboard className="h-5 w-5 text-primary" />
-            Keyboard Shortcuts
-          </DialogTitle>
-        </DialogHeader>
-
-        <div tabIndex={0} role="region" aria-label="All shortcuts" className="mt-4 max-h-[min(440px,45dvh)] overflow-y-auto scrollbar-thin">
-          <div className="space-y-5">
-            {groups.map((group) => (
-              <div key={group.title}>
-                <p className="px-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{group.title}</p>
-                <div className="space-y-1">
-                  {group.items.map((s, i) => (
-                    <div key={i} className="flex items-center justify-between py-2 border-b border-border/40 last:border-0 px-2">
-                      <span className="text-sm font-medium">{s.description}</span>
-                      <div className="flex gap-1">
-                        {s.keys.map((k, j) => (
-                          <kbd key={j} className="h-6 min-w-[24px] flex items-center justify-center px-1.5 rounded border border-border bg-muted text-[10px] font-mono shadow-sm">
-                            {k}
-                          </kbd>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+  return <>
+    <div className="sticky -top-1 z-10 -mx-5 flex items-center gap-3 bg-raised px-5 pb-2 pt-1">
+      <Input className="sm max-w-[280px]" type="search" aria-label="Search shortcuts" placeholder="Search by key or by what it does" value={query} onChange={event => setQuery(event.target.value)} />
+      <span role="status" className="text-xs text-ink-2">{words.length ? count === 1 ? '1 shortcut' : `${count} shortcuts` : ''}</span>
+    </div>
+    <div className="gap-8 sm:columns-2">
+      {groups.map(({ title, items }) => (
+        <section key={title} className="mb-4 break-inside-avoid">
+          <h3 className="border-b border-rule pb-1 font-semibold">{title}</h3>
+          <dl>
+            {items.map(({ keys, description }) => (
+              <div key={keyText(keys) + description} className="flex items-center justify-between gap-4 py-0.5">
+                <dt>{description}</dt>
+                <dd><Kbd keys={keys} /></dd>
               </div>
             ))}
-          </div>
-        </div>
+          </dl>
+        </section>
+      ))}
+    </div>
+  </>;
+}
 
-        <div className="mt-6 flex justify-end">
-          <Button onClick={() => setShortcutsDialogOpen(false)}>Close</Button>
-        </div>
-      </DialogContent>
+export function ShortcutsDialog() {
+  const open = useUIStore(state => state.shortcutsDialogOpen);
+  const { setShortcutsDialogOpen } = useUIStore.getState();
+  return (
+    <Dialog open={open} onOpenChange={setShortcutsDialogOpen}>
+      <DialogPanel title="Keyboard shortcuts" width="lg" tall><Shortcuts /></DialogPanel>
     </Dialog>
   );
 }

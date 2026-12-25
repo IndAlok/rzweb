@@ -104,13 +104,15 @@ function decodeListedComment(listed: string) {
   }
 }
 
+// what rizin writes by itself, with the name of the section.
+export const nativeComment = /^(?:\[\d+\] \S+ (?:section|segment) size \d+ named (.*)|switch table \(\d+ cases\) at 0x[0-9a-f]+)$/;
+
 // tells which comments of CClj rizin wrote itself: at the start of each section and segment, and at each switch.
 // with more text behind it, it is somebody's own. raw is set for a file without a header, which has no sections.
 export function nativeComments(run: Run, raw: boolean) {
   const names = new Set((raw ? [] : ['iSj', 'iSSj']).flatMap(report => (parseNativeJson(run(report)) as { name: string }[]).map(row => row.name)));
   return (listed: string) => {
-    const [found, section] = /^(?:\[\d+\] \S+ (?:section|segment) size \d+ named (.*)|switch table \(\d+ cases\) at 0x[0-9a-f]+)$/
-      .exec(decodeListedComment(listed)) ?? [];
+    const [found, section] = nativeComment.exec(decodeListedComment(listed)) ?? [];
     return found !== undefined && (section === undefined || names.has(section));
   };
 }
@@ -139,7 +141,9 @@ export function decodeInstructionComment(input?: string) {
 export function decodeMarkedText(input: string) {
   const bytes = atob(input);
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(byteArray(bytes));
+    // rizin can cut a long text inside its last letter. a last byte after plain ascii is a letter of an 8-bit text.
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(byteArray(bytes), { stream: true });
+    return /[^\u0000-\u007f]/.test(text) || text.length === bytes.length ? text : bytes;
   } catch {
     // one letter for each byte of an 8-bit text.
     return bytes;

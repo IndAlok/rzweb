@@ -45,6 +45,10 @@ it('pins a normal build to the engine that engine.json names', async () => {
   });
   expect(await pinEngine({}, { url, manifest: digest, mirror: 'https://second.test/engine' }, request))
     .toMatchObject({ VITE_WASM_BASE_URL: `${url}/${id}`, VITE_WASM_MIRROR_URL: `https://second.test/engine/${id}` });
+  const dev = JSON.stringify({ ...JSON.parse(manifest), version: '0.10.0', sourceDate: '2026-12-23' });
+  const pinned = createHash('sha256').update(dev).digest('hex');
+  expect(await pinEngine({}, { url, manifest: pinned }, serve(dev)))
+    .toMatchObject({ VITE_RIZIN_VERSION: `0.10.0 dev 2026-12-23 stock (${pinned.slice(0, 16)})` });
   // the second place may be away while the site is built.
   expect(new Set(request.mock.calls.map(([target]) => target))).toEqual(new Set([`${url}/${id}/manifest.json`]));
 });

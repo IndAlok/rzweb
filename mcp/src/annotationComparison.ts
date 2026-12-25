@@ -13,14 +13,14 @@ interface Variable extends Row {
   storage: { type: string; reg?: string; stack?: number };
 }
 
-function place({ type, reg, stack }: Variable['storage']) {
+export function variablePlace({ type, reg, stack }: Variable['storage']) {
   if (type === 'reg' && reg) return reg;
   return type === 'stack' && typeof stack === 'number' ? 'stack' + (stack < 0 ? '-0x' : '+0x') + Math.abs(stack).toString(16) : type;
 }
 
 export function variableRows(functions: Row[]): Row[] {
   return functions.flatMap(fn => (functionVariables(fn as FunctionLike) as Variable[]).map(({ name, type, arg, storage }) =>
-    ({ function: fn.offset, in: fn.name, name, type, kind: arg ? 'argument' : 'local', place: place(storage) })));
+    ({ function: fn.offset, in: fn.name, name, type, kind: arg ? 'argument' : 'local', place: variablePlace(storage) })));
 }
 
 export interface VariablePair {

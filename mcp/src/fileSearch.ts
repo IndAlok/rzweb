@@ -1,4 +1,5 @@
 import { CHUNK, type FileBytes } from './fileBytes.js';
+import { halfWidth } from './location.js';
 import { ToolError } from './toolError.js';
 
 export const textEncodings = {
@@ -22,7 +23,7 @@ export interface SearchOptions {
 export const PAGE_HITS = 10000;
 
 export function parsePattern(input: string) {
-  const pattern = input.replace(/\s+/g, '').toLowerCase();
+  const pattern = halfWidth(input).replace(/\s+/g, '').toLowerCase();
   if (!/^[a-f0-9?]+$/.test(pattern) || pattern.length % 2 !== 0) return null;
   const needle = new Uint8Array(pattern.length / 2);
   const mask = new Uint8Array(needle.length);
@@ -87,10 +88,12 @@ export async function scanBytes(
   for (let done = 0; done < end - start; done += part.length) {
     const size = Math.min(part.length, end - start - done);
     const first = reverse ? end - done - size : start + done;
-    if (done) progress?.(done, end - start);
     file.read(first, part.subarray(0, size));
     for (let left = size, at = reverse ? size - 1 : 0; left > 0; left--, at += step) {
-      if ((left & 65535) === 0) await rest();
+      if ((left & 65535) === 0) {
+        await rest();
+        progress?.(done + size - left, end - start);
+      }
       const row = part[at];
       let carry = begun >>> 31;
       begun = ((begun << 1) | 1) & fits[row];
@@ -195,7 +198,7 @@ export function bytePattern(query: ByteQuery): BytePattern | null {
     if (encoding === 'ascii' && /[^\x00-\x7f]/.test(text)) return null;
     return { needle: encodeText(text, encoding), caseInsensitive, encoding };
   }
-  const input = text.trim();
+  const input = halfWidth(text).trim();
   if (kind === 'int' && /^-?(0x[0-9a-f]+|\d+)$/i.test(input)) {
     const limit = (1n << BigInt(intWidth * 8)) - 1n;
     const value = input.startsWith('-') ? -BigInt(input.slice(1)) : BigInt(input);

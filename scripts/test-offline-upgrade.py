@@ -5,7 +5,9 @@ from json import dumps
 from os import environ
 from pathlib import Path
 import re
-from subprocess import Popen, TimeoutExpired, run
+from subprocess import DEVNULL, Popen, TimeoutExpired, run
+from sys import platform
+import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from urllib.parse import unquote
@@ -114,8 +116,10 @@ test_path = '/.rzweb/test-upgrade'
 with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirectory() as folder,
       ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server,
       ThreadingHTTPServer(('127.0.0.1', 0), Transition) as redirect):
-    sample = Path(folder) / 'tiny'
-    run(['cc', '-O0', '-no-pie', '-x', 'c', '-', '-o', sample], check=True, input=b'int main(void) { return 42; }')
+    # the same program on every system. not every one has a compiler for it.
+    with tarfile.open(Path(__file__).resolve().parent.parent / '.github/samples.tar.xz') as samples:
+        samples.extract('page/tiny', folder, filter='data')
+    sample = Path(folder) / 'page/tiny'
     url = f'http://127.0.0.1:{server.server_port}' + test_path
     transition = f'http://127.0.0.1:{redirect.server_port}/'
     Thread(target=server.serve_forever, daemon=True).start()
@@ -123,20 +127,31 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
     kind = environ.get('RZWEB_BROWSER', 'firefox')
     command = {
         'firefox': ['firefox', '--headless', '--no-remote', '--profile', profile],
-        'webkit': ['MiniBrowser', '--profile-dir=' + profile],
+        'webkit': ['MiniBrowser'],
         'chromium': ['chromium', '--headless', '--no-first-run', '--user-data-dir=' + profile],
+        # a session of safaridriver forgets its storage, so this is the safari of the person who runs it.
+        'safari': ['open', '-W', '-a', 'Safari'],
     }[kind]
-    command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
+    if kind == 'safari' and run(['pgrep', '-x', 'Safari'], stdout=DEVNULL).returncode == 0:
+        raise SystemExit('quit safari first, this test starts and stops it')
+    if kind != 'safari':
+        command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
     # the resumed update continues in the activate phase.
     for phase in ('install', 'resume', 'cold'):
         step.clear()
-        with Popen([*command, url + '?' + phase]) as browser:
+        with Popen([*command, url + '?' + phase], env=environ | {'XDG_DATA_HOME': profile, 'XDG_CACHE_HOME': profile}) as browser:
             try:
                 if not step.wait(300) or (result and not result.startswith('PASS ')):
                     raise SystemExit(f'offline upgrade failed in {phase}: {result}')
             finally:
                 # half way through an update nothing gets a chance to finish.
-                (browser.kill if phase == 'install' else browser.terminate)()
+                if kind == 'safari':
+                    run(['pkill', '-KILL' if phase == 'install' else '-TERM', '-x', 'Safari'])
+                elif platform == 'win32':
+                    # the other processes of a browser would keep its profile.
+                    run(['taskkill', '/F', '/T', '/PID', str(browser.pid)], stdout=DEVNULL)
+                else:
+                    (browser.kill if phase == 'install' else browser.terminate)()
                 try:
                     browser.wait(timeout=10)
                 except TimeoutExpired:

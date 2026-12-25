@@ -1,5 +1,5 @@
-import { useLayoutEffect, useReducer, useState, type FormEvent } from 'react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
+import { useLayoutEffect, useReducer, useState } from 'react';
+import { Button, Check, Dialog, DialogPanel, Field, Input } from '@/components/ui';
 import type { RizinInstance } from '@/lib/rizin';
 import { useSettingsStore } from '@/stores';
 import { address64 } from '../../../mcp/src/location';
@@ -55,8 +55,7 @@ export function AnalysisDialog({ instance, start, report, close }: Props) {
   }
   const ready = plan && !running;
 
-  function run(event: FormEvent) {
-    event.preventDefault();
+  function run() {
     if (!plan) return;
     setRefusal('');
     let started = false;
@@ -73,73 +72,44 @@ export function AnalysisDialog({ instance, start, report, close }: Props) {
   }
 
   // the dialog focuses the first control that tab can reach, which has to be the chosen one.
-  const option = (value: number) => ({ type: 'radio', name: 'analysis', checked: choice === value,
+  const option = (value: number) => ({ type: 'radio' as const, name: 'analysis', checked: choice === value,
     tabIndex: choice === value ? 0 : -1, onChange: () => setChoice(value) });
 
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Run analysis</DialogTitle>
-          <DialogDescription>
-            {latest ? `The last analysis found ${countText(latest)}. ` : ''}Names, comments and marks stay, and functions you removed stay away.
-          </DialogDescription>
-        </DialogHeader>
-        <form className="space-y-3 text-sm" onSubmit={run}>
-          <fieldset className="space-y-2">
-            <legend className="sr-only">What to run</legend>
-            {stages.map((id, i) => (
-              <label key={id} className="flex items-baseline gap-2">
-                <input {...option(i + 1)} />
-                <span>
-                  <span className="font-medium">{depths[id].name} ({id})</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {depths[id].cost} {i ? 'Adds' : 'Finds'} {depths[id].adds}. {runs[id] ? lastRun(runs[id]) : i < depth ? '' : 'Not run yet.'}
-                  </span>
-                </span>
-              </label>
+      <DialogPanel title="Run analysis" className="grid content-start gap-4" submit={run}
+        text={`${latest ? `The last analysis found ${countText(latest)}. ` : ''}Names, comments and marks stay, and functions you removed stay away.`}
+        actions={<>
+          <p role="status" className="mr-auto min-w-0 flex-1 text-xs max-sm:basis-full text-ink-2">{running ? 'An analysis is running.' : text}</p>
+          <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+          <Button type="submit" disabled={!ready}>Run analysis</Button>
+        </>}>
+        <fieldset className="grid gap-2">
+          <legend className="sr-only">What to run</legend>
+          {stages.map((id, i) => (
+            <Check key={id} {...option(i + 1)} label={`${depths[id].name} (${id})`}
+              hint={`${depths[id].cost} ${i ? 'Adds' : 'Finds'} ${depths[id].adds}. ${runs[id] ? lastRun(runs[id]) : i < depth ? '' : 'Not run yet.'}`} />
+          ))}
+          <Check {...option(0)} label="Single passes" hint="Only the parts you choose, on the whole file or in a range." />
+        </fieldset>
+        {alone && <>
+          <fieldset className="grid gap-2 border-t border-rule pt-3">
+            <legend className="sr-only">Passes</legend>
+            {passIds.map(id => (
+              <Check key={id} label={`${passes[id].name} (${id})`} hint={<>{passes[id].adds} {runs[id] && lastRun(runs[id])}</>} checked={chosen.includes(id)}
+                onChange={event => setChosen(event.target.checked ? [...chosen, id] : chosen.filter(other => other !== id))} />
             ))}
-            <label className="flex items-baseline gap-2">
-              <input {...option(0)} />
-              <span>
-                <span className="font-medium">Single passes</span>
-                <span className="block text-xs text-muted-foreground">Only the parts you choose, on the whole file or in a range.</span>
-              </span>
-            </label>
           </fieldset>
-          {alone && <>
-            <fieldset className="space-y-1.5 rounded border border-border p-3">
-              <legend className="sr-only">Passes</legend>
-              {passIds.map(id => (
-                <label key={id} className="flex items-baseline gap-2">
-                  <input type="checkbox" checked={chosen.includes(id)} onChange={event =>
-                    setChosen(event.target.checked ? [...chosen, id] : chosen.filter(other => other !== id))} />
-                  <span>
-                    {passes[id].name} ({id})
-                    <span className="block text-xs text-muted-foreground">{passes[id].adds} {runs[id] && lastRun(runs[id])}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-            <div className="flex flex-wrap items-end gap-2 text-xs">
-              <label>From address
-                <Input className="h-8 w-40 font-mono" value={from} onChange={event => setFrom(event.target.value)} />
-              </label>
-              <label>To address (exclusive)
-                <Input className="h-8 w-40 font-mono" value={to} onChange={event => setTo(event.target.value)} />
-              </label>
-              <p className="basis-full text-muted-foreground">
-                A range limits {passIds.filter(id => passes[id].range).join(', ')}. Functions that its code calls can start outside. Leave it empty for the whole file.
-              </p>
-            </div>
-          </>}
-          {refusal && <p role="alert" className="text-destructive">{refusal}</p>}
-          <div className="flex flex-wrap items-center gap-3">
-            <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">{running ? 'An analysis is running.' : text}</p>
-            <Button size="sm" type="submit" disabled={!ready}>Run analysis</Button>
+          <div className="grid gap-x-3 gap-y-1 border-t border-rule pt-3 sm:grid-cols-2">
+            <Field label="From address">{props => <Input className="font-mono" autoComplete="off" autoCapitalize="none" spellCheck={false} value={from} onChange={event => setFrom(event.target.value)} {...props} />}</Field>
+            <Field label="To address (exclusive)">{props => <Input className="font-mono" autoComplete="off" autoCapitalize="none" spellCheck={false} value={to} onChange={event => setTo(event.target.value)} {...props} />}</Field>
+            <p className="text-xs text-ink-2 sm:col-span-2">
+              A range limits {passIds.filter(id => passes[id].range).join(', ')}. Functions that its code calls can start outside. Leave it empty for the whole file.
+            </p>
           </div>
-        </form>
-      </DialogContent>
+        </>}
+        {refusal && <p role="alert" className="text-danger">{refusal}</p>}
+      </DialogPanel>
     </Dialog>
   );
 }

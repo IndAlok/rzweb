@@ -206,8 +206,9 @@ function contents(value: unknown, texts: string[] = [], addresses: string[] = []
 }
 
 // file names and empty segments such as GNU_STACK are listed at zero, but lie nowhere.
-export function hasPlace(row: Record<string, unknown>, table: Table) {
-  return table === 'isj' ? row.type !== 'FILE' : table !== 'iSSj' || row.size !== 0 || row.vsize !== 0;
+// a variable of a thread has its offset in the block of the thread as its address.
+export function hasPlace(row: { type?: unknown; size?: unknown; vsize?: unknown }, table: Table) {
+  return table === 'isj' || table === 'iEj' ? row.type !== 'FILE' && row.type !== 'TLS' : table !== 'iSSj' || row.size !== 0 || row.vsize !== 0;
 }
 
 // the slots that receive the address of each import, or the places that use it in an object file.
@@ -286,9 +287,15 @@ export function describe(value: unknown, table: Table, offsetIn?: ReturnType<typ
     fields.ret ?? fields.machine ?? fields.value ?? fields.file_name ?? '');
   const exact = exactAddress(location);
   const destination = exactAddress(goal(fields, table));
+  return { value, address, exact, destination, target, physical, source, line, name, detail, placed };
+}
+
+export type Described = ReturnType<typeof describe>;
+
+// everything of a record that a filter looks through.
+export function searchedIn({ value, name, placed }: Described) {
   const { texts, addresses } = contents(value, [name]);
-  return { value, address, exact, destination, target, physical, source, line, name, detail,
-    searchable: texts.join('\n').toLowerCase(), addresses: placed ? addresses : [] };
+  return { text: texts.join('\n').toLowerCase(), addresses: placed ? addresses : [] };
 }
 
 // all rows of a table with their exact places. read gives the rows of rizin.
@@ -299,7 +306,7 @@ export function rowsOf(read: (table: Table) => unknown[], table: Table, imageSiz
 }
 
 // a row as scripts and mcp clients get it.
-export function recordRow({ value, exact, destination, physical }: ReturnType<typeof describe>, table: Table) {
+export function recordRow({ value, exact, destination, physical }: Described, table: Table) {
   const members = membersOf(value, table);
   return { record: value, address: exact, destination, file_offset: physical, ...(members.length && { members }) };
 }
@@ -324,9 +331,12 @@ export function selectFunctions<T extends { name: string; address: string }>(row
   return rows.filter(row => matches(row.name.toLowerCase(), [row.address]));
 }
 
-export function selectRecords(rows: ReturnType<typeof describe>[], query = '', order: RecordSort = 'native') {
+export function selectRecords(rows: Described[], query = '', order: RecordSort = 'native') {
   const matches = matcher(query);
-  const result = rows.filter(row => matches(row.searchable, row.addresses));
+  const result = query.trim() ? rows.filter(row => {
+    const { text, addresses } = searchedIn(row);
+    return matches(text, addresses);
+  }) : [...rows];
   if (order === 'name') result.sort((a, b) => nameOrder.compare(a.name, b.name));
   if (order === 'address') result.sort((a, b) => compareAddresses(a.exact, b.exact));
   if (order === 'physical') result.sort((a, b) => (a.physical ?? Infinity) - (b.physical ?? Infinity));
@@ -337,7 +347,7 @@ const orders: Partial<Record<RecordSort, string>> = { name: 'Name', address: 'Vi
 export const sortedBy = (order: RecordSort) => orders[order] ? { column: orders[order], descending: false } : undefined;
 
 // the records as rizin has them, and as the list shows them.
-export const recordContent = (rows: ReturnType<typeof describe>[]) => ({
+export const recordContent = (rows: Described[]) => ({
   records: rows.map(row => row.value), titles: ['Name', 'Detail', 'Virtual address', 'Destination', 'File offset'],
   cells: rows.map(({ name, detail, exact, destination, physical }) =>
     [name, detail || null, exact, destination, physical === null ? null : '0x' + physical.toString(16)]),

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { askText, confirmed } from '@/lib/ask';
+import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui';
 import { FreeSpace } from '@/components/file/FreeSpace';
 import type { RizinInstance } from '@/lib/rizin';
 import { getContext, listRevisionMeta } from '@/lib/rizin/contextStore';
-import { reasonOf } from '@/lib/rizin/library';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import type { SaveIssue } from '@/lib/rizin/rizinProtocol';
 
 interface RecoveryProps {
@@ -70,7 +71,7 @@ export function SaveRecovery({ instance, id, name, exportProject, fork, reload }
     }
   }
   async function saveCopy() {
-    const newName = window.prompt('Name the copy of this window’s work', name + ' (copy)')?.trim();
+    const newName = (await askText('Name the copy of this window’s work', { value: name + ' (copy)' }))?.trim();
     if (newName) await fork(newName);
   }
   async function retry() {
@@ -84,10 +85,10 @@ export function SaveRecovery({ instance, id, name, exportProject, fork, reload }
     setNeeded(Math.max(last?.payloadBytes ?? 0, instance.imageSize));
   }
   return (
-    <section className="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-4 py-2 text-xs" aria-label="Save recovery">
-      <div role="alert" className="min-w-48 flex-1">
-        <strong>{problem.message}</strong>
-        <p>Keep this window open until you have saved or exported your work.</p>
+    <section className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rule bg-sheet py-2 pl-3 pr-2" aria-label="Save recovery">
+      <div role="alert" className="min-w-48 flex-1 [overflow-wrap:anywhere]">
+        <p className="font-semibold text-danger">{problem.message}</p>
+        <p className="text-ink-2">Keep this window open until you have saved or exported your work.</p>
       </div>
       <Button disabled={busy} size="sm" onClick={() => void run(saveCopy)}>Save as new project</Button>
       <Button disabled={busy} size="sm" variant="outline" onClick={() => void run(exportProject)}>Export this copy</Button>
@@ -96,9 +97,9 @@ export function SaveRecovery({ instance, id, name, exportProject, fork, reload }
       {(problem.kind === 'quota' || problem.kind === 'storage') &&
         <Button disabled={busy} size="sm" variant="outline" onClick={() => void run(async () => { await retry(); })}>Retry save</Button>}
       {problem.kind !== 'missing' &&
-        <Button disabled={busy} size="sm" variant="outline" onClick={() => {
-          if (window.confirm('Discard changes in this window and reopen the latest saved revision?')) reload();
-        }}>Reload saved revision</Button>}
+        <Button disabled={busy} size="sm" variant="outline" onClick={() => void run(async () => {
+          if (await confirmed('Reopen the latest saved revision?', { accept: 'Discard changes', danger: true, text: 'The changes in this window are lost.' })) reload();
+        })}>Reload saved revision</Button>}
       {needed !== null && <FreeSpace needed={needed} retry={retry} exportCopy={exportProject} onClose={() => setNeeded(null)} />}
     </section>
   );

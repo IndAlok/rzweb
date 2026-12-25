@@ -97,6 +97,19 @@ parity('makes room for a mark in the data that the full analysis found', async c
   }
 });
 
+parity('a record inside of another one is cleared alone', async context => {
+  const { session, ask, reopen } = await opened({ name: 'debug-pie', data: fixture('debug-pie') }, context);
+  const outer = 'Cf 12 xxx @ 0x2004';
+  await session.executeCommand(outer);
+  await session.executeCommand('Cf 2 w @ 0x2008');
+  await session.editInstruction('0x2008', { kind: 'clear-data' });
+  const [marks] = reference(resolve(fixtures!, 'debug-pie'), ['aa;' + outer + ';' + lists]);
+  for (let round = 0; round < 2; round++) {
+    expect(await ask(lists)).toBe(marks);
+    await reopen();
+  }
+});
+
 withEngine('marked bytes neither jump nor call', async context => {
   const { session, ask } = await opened({ name: 'tables', data: fixture('tables') }, context);
   await ask('axC 0x401106 @ 0x402013;axc 0x401106 @ 0x402048;axC 0x401106 @ 0x402052;axd 0x402060 @ 0x402044;axC 0x401106 @ 0x40205a');
@@ -119,7 +132,7 @@ const wide = (text: string, bytes: 2 | 4, bigEndian: boolean) => {
 };
 
 // both files have room for texts there.
-for (const [name, offset, start, bigEndian] of [['tables', 0x2050, 0x402050, false], ['ppc.o', 0x60, 0x8000060, true]] as const) {
+for (const [name, offset, start, bigEndian] of [['tables', 0x2050, 0x402050, false], ['ppc.o', 0x1cc, 0x80001cc, true]] as const) {
   parity('marks wide text in the byte order of ' + name, async context => {
     const data = fixture(name);
     const texts = [wide('😀 ab\0', 4, bigEndian), wide('grüße я\0', 2, bigEndian)];

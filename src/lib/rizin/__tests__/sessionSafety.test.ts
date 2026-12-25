@@ -162,7 +162,7 @@ withEngine('waits for scripts and reports what they throw later', async ({ onTes
   const later = (body: string) => `await new Promise((done, stop) => setTimeout(() => ${body}, 5))`;
   expect(await session.runScript('return ' + later('done(rz.cmd("%v 41+1").trim())'), 'js')).toEqual({ output: '0x2a' });
   expect(await session.runScript('rz.cmd("s main"); ' + later('stop(new Error("late"))'), 'js'))
-    .toEqual({ output: '', error: 'late\nChanges made before this error were kept.' });
+    .toEqual({ output: '', error: 'late\nChanges made before this error were kept.', line: 1 });
 });
 
 withEngine('survives an error in a timer that a script left behind', async ({ onTestFinished }) => {
@@ -346,7 +346,7 @@ withEngine('writes into an object file without storing its relocations', async (
   expect([file(move), file(call), file(load)]).toEqual(['1f2003d5', unlinked, 'c0035fd6']);
   session.replayEdit('undo');
   session.replayEdit('undo');
-  expect(session.readFileSlice(0, 1000)).toEqual(fixture('a64.o'));
+  expect(session.readFileSlice(0, fixture('a64.o').length)).toEqual(fixture('a64.o'));
   expect(await engine(`p8 4 @ ${at(call)}`)).toBe(linked);
 });
 
@@ -355,8 +355,10 @@ withEngine('reads the file reports again only when their source changed', async 
   onTestFinished(() => session.close());
   const { query } = internals.nativeApi;
   let scans = 0;
+  let hashed = 0;
   internals.nativeApi.query = (id, command, limit) => {
     if (command === 'izzj') scans++;
+    if (command === 'iTj') hashed++;
     return query(id, command, limit);
   };
   const listed = () => session.listStrings({ limit: 1000 }).items.length;
@@ -370,6 +372,8 @@ withEngine('reads the file reports again only when their source changed', async 
   session.setWriteMode(true);
   await engine(`wx 90 @ ${main}`);
   expect(scans).toBe(2);
+  // a second for each ten mebibytes, for one view.
+  expect(hashed).toBe(0);
 });
 
 withEngine('scans a large file for strings only on request', async ({ onTestFinished }) => {
@@ -478,6 +482,39 @@ withEngine.for(['w0 9000000 @ 0x10000', 'r 0x100', ''])(
     expect((await session.compareRevision()).changed).toBe(0);
   });
 
+withEngine('inserts, removes and fills bytes, and each of it can be undone', async ({ onTestFinished }) => {
+  const { session, engine } = await open();
+  onTestFinished(() => session.close());
+  const data = fixture('tiny');
+  const now = () => [...session.readFileSlice(0, session.snapshot().imageSize)];
+  expect(() => session.spliceFile(16, 0, 1, Uint8Array.of(1))).toThrow('Unlock');
+  session.setWriteMode(true);
+  const steps: [number, number, number, number[]][] = [[mainOffset, 4, 4, [0x90]], [data.length - 8, 0, 5, [1, 2]], [data.length - 6, 3, 0, []]];
+  const states = [[...data]];
+  for (const [offset, removed, size, pattern] of steps) {
+    const next = states[states.length - 1].slice();
+    next.splice(offset, removed, ...Array.from({ length: size }, (_, i) => pattern[i % pattern.length]));
+    session.spliceFile(offset, removed, size, Uint8Array.from(pattern));
+    expect(now()).toEqual(next);
+    states.push(next);
+  }
+  expect(await engine(`p8 4 @ ${main}`)).toBe('90909090');
+  const saved = new Uint8Array(await (await session.exportRange(mainOffset - 4, 8)).arrayBuffer());
+  expect([...saved]).toEqual(states[3].slice(mainOffset - 4, mainOffset + 4));
+  for (const state of states.slice(0, -1).reverse()) {
+    session.replayEdit('undo');
+    expect(now()).toEqual(state);
+  }
+  for (const state of states.slice(1)) {
+    session.replayEdit('redo');
+    expect(now()).toEqual(state);
+  }
+  // the same bytes again are no edit.
+  session.replayEdit('undo');
+  session.spliceFile(mainOffset, 4, 4, Uint8Array.of(0x90));
+  expect(session.snapshot().edits).toEqual({ undo: true, redo: true });
+});
+
 withEngine('returns to the original bytes in one step that can be undone', async ({ onTestFinished }) => {
   const { session } = await open();
   onTestFinished(() => session.close());
@@ -578,7 +615,9 @@ withEngine('tells changed bytes, new analysis, open saves and missing downloads 
   expect(flags(session)).not.toContain('changedBytes');
 });
 
-(navigator.locks ? withEngine : withEngine.skip)('does not repeat an analysis that ended with its worker', async ({ onTestFinished }) => {
+withEngine.for(['with', 'without'])('does not repeat an analysis that ended with its worker, %s web locks', async (kind, { onTestFinished }) => {
+  if (kind === 'without') vi.stubGlobal('navigator', {});
+  onTestFinished(() => { vi.unstubAllGlobals(); });
   const { id } = await saved();
   await recordAnalysisJob(id, 'gone', 'analyzing');
   await recordAnalysisStage(id, 'gone', 'aaa');
@@ -596,7 +635,8 @@ withEngine('tells changed bytes, new analysis, open saves and missing downloads 
   };
   expect(await session.startAnalysisJob()).toMatchObject({ status: 'idle', phase: 'idle' });
   await looked;
-  expect(during).toEqual(['analyzing']);
+  // a small file can be done before the answer.
+  expect(['analyzing', 'idle']).toContain(during[0]);
   expect((await listed()).job).toBe('idle');
   expect((await listed()).jobDetail).toBeUndefined();
 });

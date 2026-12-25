@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, onTestFinished } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { createContext } from '../contextStore';
 import { parseNativeJson } from '../nativeJson';
+import type { RizinModule } from '../RizinLoader';
 import type { RizinSession } from '../rizinSession';
-import type { InstructionEdit } from '../../../../mcp/src/analysisInspection';
+import { describeFunction, type InstructionEdit } from '../../../../mcp/src/analysisInspection';
 import { compareFunctionEvidence, type FunctionEvidence } from '../../../../mcp/src/functionComparison';
 import { address64 } from '../../../../mcp/src/location';
 import { compareAnalysis } from '../../../../mcp/src/semanticComparison';
@@ -54,6 +55,17 @@ const startOf = async (session: RizinSession, name: string) => address64(
   parseNativeJson(await session.executeCommand('aflj')).find((fn: { name: string }) => fn.name === name)?.offset);
 const shapes = (address: string) => ['afbj @ ' + address, 'axlj'];
 
+test('reads an unknown return type from both forms of the engine', () => {
+  const returns = [{}, { ret: '' }, { ret: 'int' }].map(known => {
+    const answers: Record<string, string> = {
+      'e asm.bits': '64', 'afij @ 0x1000': '[{"offset":4096,"name":"sym.Item"}]', 'afbj @ 0x1000': '[]',
+      tfj: JSON.stringify({ name: 'sym.Item', ...known, args: [] }),
+    };
+    return describeFunction(command => answers[command] ?? answers[command.split(' ')[0]] ?? '', '0x1000')?.prototype?.returns;
+  });
+  expect(returns).toEqual(['void', 'void', 'int']);
+});
+
 parity('moves the end of a function in both directions', async () => {
   const { native, file } = sample(calls);
   const { session, sent } = await recorded(file);
@@ -92,10 +104,11 @@ parity('moves the end of a function in both directions', async () => {
 parity('moves the end of a function on arm, thumb, aarch64 and mips', async () => {
   // af counts the instruction in a delay slot of mips twice.
   const counted = ({ blocks, refs }: ReturnType<typeof parsed>) => ({ refs, blocks: blocks.map((block: object) => ({ ...block, ninstr: 0 })) });
-  for (const [name, bytes] of [['arm.o', 12], ['thumb.o', 8], ['a64.o', 12], ['mips.o', 12]] as const) {
+  for (const [name, bytes] of [['arm.o', 12], ['thumb.o', 8], ['a64.o', 12], ['mips.o', 4]] as const) {
     const { session, sent } = await recorded({ name, data: fixture(name) }, { analysisDepth: 1 });
     await session.startAnalysisJob();
-    const address = (await startOf(session, 'sym.main'))!;
+    // rizin reads the calls of mips.o as branches, so its main holds the start of others.
+    const address = (await startOf(session, name === 'mips.o' ? 'sym.inc' : 'sym.main'))!;
     const found = await shape(session, address);
     const native = () => parsed(reference(resolve(fixtures!, name), ['aa', ...sent, ...shapes(address)]).slice(-2));
     expect(found, name).toEqual(native());
@@ -237,6 +250,16 @@ parity('adds and removes single blocks', async () => {
   expect(await shape(session, '0x1000')).toEqual(before);
 });
 
+withEngine('a project that was saved or restored leaves no file in the memory of the engine', async () => {
+  const { session } = await recorded(sample(calls).file);
+  const { module, workDir } = session as unknown as { module: RizinModule; workDir: string };
+  const files = () => module.FS.readdir(workDir).filter(name => name.endsWith('.rzdb'));
+  const project = await session.exportProject('raw');
+  expect(files()).toEqual([]);
+  await session.importProject(project);
+  expect(files()).toEqual([]);
+});
+
 parity('follows an indirect jump to the target from a hint', async () => {
   const { native, file } = sample(indirect);
   const { session, sent } = await recorded(file);
@@ -312,4 +335,41 @@ withEngine('bytes marked as data or a record have no jumps in later runs', async
   }
   await session.startAnalysisJob({ passes: ['aar'] });
   expect(await jumps()).toEqual([0x100e, 0x1015, 0x101e]);
+});
+
+withEngine('a prototype does not take the name whose signature another function shows', async () => {
+  const { session } = await recorded({ name: 'debug-pie', data: fixture('debug-pie') });
+  await session.startAnalysisJob({ depth: 2 });
+  const { items } = session.listFunctions({ query: 'dbg.' });
+  const [main, sum] = ['dbg.main', 'dbg.sum'].map(name => items.find(fn => fn.name === name)!.addr);
+  const prototype = { kind: 'prototype' as const, returns: 'char *', parameters: [{ name: 'x', type: 'char *' }] };
+  const before = await session.describeFunction(sum);
+  await expect(session.editFunction(main, { ...prototype, name: 'sum' })).rejects.toThrow('dbg.sum shows the signature named sum. Choose another name.');
+  expect(await session.describeFunction(sum)).toEqual(before);
+  expect((await session.editFunction(main, { ...prototype, name: 'start' })).function!.record.name).toBe('start');
+});
+
+parity('a function can end between two blocks', async () => {
+  const { session } = await recorded({ name: 'libexample.so', data: fixture('libexample.so') }, { analysisDepth: 1 });
+  await session.startAnalysisJob();
+  const [name, end] = ['sym.register_tm_clones', '0x10a8'];
+  const blocks = 'afbj @ ' + name;
+  const [native] = reference(resolve(fixtures!, 'libexample.so'), ['aa;afu ' + end + ' @ ' + name + ';' + blocks]);
+  const cut = await session.editFunction((await startOf(session, name))!, { kind: 'resize', end });
+  expect(cut).toMatchObject({ changed: true, delta: { beforeBlocks: 4, afterBlocks: 3, beforeBytes: 57, afterBytes: 50 } });
+  expect(parseNativeJson(await session.executeCommand(blocks))).toEqual(parseNativeJson(native));
+});
+
+withEngine('arguments that the code never reads stay when the variables are found again', async () => {
+  for (const [name, fn, place] of [['mac.o', 'main', { type: 'reg', reg: 'x1' }], ['i386.o', 'sym.main', { type: 'stack', stack: 8 }]] as const) {
+    const { session } = await recorded({ name, data: fixture(name) }, { analysisDepth: 1 });
+    await session.startAnalysisJob();
+    const at = (await startOf(session, fn))!;
+    const parameters = [{ name: 'a', type: 'int' }, { name: 'names', type: 'char *[4]' }];
+    const typed = await session.editFunction(at, { kind: 'prototype', returns: 'int', parameters });
+    const found = await session.editFunction(at, { kind: 'recover-variables' });
+    expect(found.function!.variables).toEqual(typed.function!.variables);
+    expect(found.function!.variables).toContainEqual({ name: 'names', type: expect.stringMatching(/^char \*/), arg: true, storage: place });
+    session.close();
+  }
 });

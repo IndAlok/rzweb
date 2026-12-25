@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { diskFiles } from '../dist/fileScope.js';
@@ -181,8 +182,8 @@ test('a long search says how far it is and can be stopped', { skip, timeout: 300
 });
 
 test('an import that is stopped or has no room leaves nothing in the library', { timeout: 120000 }, async t => {
-  const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-import-'));
-  t.after(() => fs.rm(root, { recursive: true }));
+  const root = await fs.mkdtemp(join(tmpdir(), 'rzweb-import-'));
+  t.after(() => fs.rm(root, { recursive: true, maxRetries: 5 }));
   const path = await largeFile(join(root, 'firmware.bin'));
   const store = new DiskContextStore(root);
   const all = { offset: 0, size };
@@ -212,8 +213,8 @@ test('an import that is stopped or has no room leaves nothing in the library', {
 });
 
 test('a stored file is hashed again only after it was written, says how far it is, and a changed one is refused', { timeout: 120000 }, async t => {
-  const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-stored-'));
-  t.after(() => fs.rm(root, { recursive: true }));
+  const root = await fs.mkdtemp(join(tmpdir(), 'rzweb-stored-'));
+  t.after(() => fs.rm(root, { recursive: true, maxRetries: 5 }));
   const path = await largeFile(join(root, 'firmware.bin'));
   const store = new DiskContextStore(root);
   const made = await store.importFile(path, { offset: 0, size }, async () => {}, data => store.createContext({ name: 'firmware', data }));
@@ -241,12 +242,11 @@ test('a stored file is hashed again only after it was written, says how far it i
 });
 
 test('a file of the client that is cut while it is read is named', async t => {
-  const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-cut-'));
+  const root = await fs.mkdtemp(join(tmpdir(), 'rzweb-cut-'));
   t.after(() => fs.rm(root, { recursive: true }));
   const path = join(root, 'app.rzwebprj');
   await fs.writeFile(path, 'RZWEBPRJ and more');
   const source = (await diskFiles().open(path)).source();
-  t.after(() => source.close());
   await fs.truncate(path, 8);
   assert.throws(() => source.read(0, new Uint8Array(17)), {
     code: 'file-unavailable', message: 'app.rzwebprj was changed, moved or deleted while it was open. Open it again.',
@@ -254,7 +254,7 @@ test('a file of the client that is cut while it is read is named', async t => {
 });
 
 test('an export to a new place needs its room only once, and never replaces a file', async t => {
-  const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-export-'));
+  const root = await fs.mkdtemp(join(tmpdir(), 'rzweb-export-'));
   t.after(() => fs.rm(root, { recursive: true }));
   const copies = t.mock.method(fs, 'copyFile');
   const place = join(root, 'out.bin');

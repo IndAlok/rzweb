@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 let stored: Map<string, string>;
 let full: boolean;
@@ -41,8 +41,8 @@ it('applies a setting that the browser cannot save and says so once', async () =
   store.getState().setTerminalFontSize(20);
   store.getState().setTerminalHistory('shared');
   expect(store.getState()).toMatchObject({ terminalFontSize: 20, terminalHistory: 'shared' });
-  const { toast: shown } = await import('sonner');
-  expect(shown.getToasts()).toMatchObject([{ type: 'error', title: 'Settings not saved' }]);
+  const { useMessages } = await import('@/lib/toast');
+  expect(useMessages.getState().notices).toMatchObject([{ kind: 'error', title: 'Settings not saved' }]);
   full = false;
   store.getState().setTerminalFontSize(16);
   expect((await openWindow()).getState()).toMatchObject({ terminalFontSize: 16, terminalHistory: 'shared' });

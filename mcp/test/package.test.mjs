@@ -26,7 +26,7 @@ test('hands the original, undo list, notes, bookmarks and records of the debug f
   }));
   t.after(async () => {
     await client.close();
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
   const call = async (name, args) => {
     const answer = await client.callTool({ name, arguments: args });

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { noTrail, type Trail } from '@/lib/rizin/navigation';
 import type { LoadedFile } from './fileStore';
+import type { ActivePanel } from './uiStore';
 
 export type Companion = 'none' | 'terminal' | 'hex' | 'graph' | 'disasm' | 'decompiler' | 'comparison';
 
@@ -16,14 +17,22 @@ export interface AnalysisTab {
   draft?: string;
   // text for the script editor, until that takes it.
   script?: string;
+  // what the explorer shows next, until it takes it.
+  explore?: { table: 'tj' } | { debug: File };
   // the stage of its analysis while that runs.
   phase?: string;
   // what went wrong while another tab was open.
   trouble?: string;
+  // it has changes that are not stored yet.
+  unsaved?: boolean;
+  // the view that was chosen while the file was still opening.
+  wanted?: ActivePanel;
   // its engine was ended during analysis, so the next run is up to the user.
   stopped?: boolean;
   id: string;
   file: LoadedFile;
+  // tells it from the open files with the same name.
+  copy?: number;
   // where it was, and at its index what it shows.
   trail: Trail;
 }
@@ -43,6 +52,16 @@ interface TabState {
   reset: () => void;
 }
 
+export const tabName = ({ file, copy }: Pick<AnalysisTab, 'file' | 'copy'>) => copy ? `${file.name} (${copy})` : file.name;
+
+// the lowest number that no other open file with this name has. the first has none.
+function copyNumber(name: string, others: readonly AnalysisTab[]) {
+  const taken = new Set(others.filter(tab => tab.file.name === name).map(({ copy }) => copy ?? 1));
+  let copy = 1;
+  while (taken.has(copy)) copy++;
+  return copy === 1 ? undefined : copy;
+}
+
 export const useTabStore = create<TabState>((set, get) => ({
   tabs: [],
   activeTabId: null,
@@ -51,14 +70,14 @@ export const useTabStore = create<TabState>((set, get) => ({
     const id = file.id;
     const exists = get().tabs.some((t) => t.id === id);
     if (!exists) {
-      set((state) => ({ tabs: [...state.tabs, { id, file, trail: noTrail }] }));
+      set((state) => ({ tabs: [...state.tabs, { id, file, copy: copyNumber(file.name, state.tabs), trail: noTrail }] }));
     }
     set({ activeTabId: id });
     return id;
   },
 
   replaceProject: (id, file) => set(state => ({
-    tabs: state.tabs.map(tab => tab.id === id ? { ...tab, id: file.id, file } : tab),
+    tabs: state.tabs.map(tab => tab.id === id ? { ...tab, id: file.id, file, copy: copyNumber(file.name, state.tabs.filter(other => other !== tab)) } : tab),
     activeTabId: state.activeTabId === id ? file.id : state.activeTabId,
   })),
 

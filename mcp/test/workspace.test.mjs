@@ -136,7 +136,7 @@ test('rejects changed runtime files and a mismatched pin before loading glue', a
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
   process.env.RZWEB_WASM_DIR = root;
   const asset = { bytes: 1, sha256: 'a'.repeat(64) };
@@ -323,7 +323,7 @@ test('SDK searches the native report with exact pagination and optional checks',
 test('two disk clients cannot commit different successors to the same expected head', async (t) => {
   const { store } = await workspace(t);
   const path = await mkdtemp(join(tmpdir(), 'rzweb-multi-'));
-  t.after(() => rm(path, { recursive: true, force: true }));
+  t.after(() => rm(path, { recursive: true, force: true, maxRetries: 5 }));
   const a = new DiskContextStore(path);
   const b = new DiskContextStore(path);
   const ctx = await a.createContext({ name: 'original', data: Uint8Array.of(1) });
@@ -1174,6 +1174,16 @@ test('ARM and Thumb functions of one file are read in their own mode', { skip },
   const { summary, xrefs } = await call('function_briefing', { context_id, address: '0x8020' });
   assert.equal(summary.address, '0x8014');
   assert.deepEqual(xrefs.to.filter(ref => ref.type === 'CALL'), [{ from: 0x8008, to: 0x8014, type: 'CALL', name: 'fcn.00008000', address: '0x8008' }]);
+});
+
+test('only plain characters are shown as text, the other bytes of a structure as numbers', { skip }, async t => {
+  const { call } = await workspace(t, true);
+  const { context_id } = await call('context_create', { path: process.env.RZWEB_TEST_ELF });
+  await call('edit_type', { context_id, change: { kind: 'import', source: 'struct mixed { char letter; unsigned char number; uint8_t high; int8_t low;'
+    + ' unsigned char bits : 4; char part : 7; unsigned char all[3]; };' } });
+  const { values } = await call('inspect_type', { context_id, category: 'type', name: 'mixed', address: '0x401106' });
+  assert.deepEqual(values.map(({ name, value }) => [name, value]),
+    [['letter', '"U"'], ['number', '72'], ['high', '137'], ['low', '-27'], ['bits', '9'], ['part', '-3'], ['all', '[252, 139, 69]']]);
 });
 
 test('members lie where a compiler puts them', {

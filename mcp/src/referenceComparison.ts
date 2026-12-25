@@ -28,8 +28,8 @@ interface Reference {
 }
 
 const signed = (n: bigint) => (n < 0n ? '-0x' : '+0x') + (n < 0n ? -n : n).toString(16);
-// a name that repeats an address says nothing about the contents.
-const plain = (name: string) => !/(?:^|[._])(?:0x)?[0-9a-f]{4,16}(?:\.\d+)?$/i.test(name);
+// a name that repeats an address says nothing about the contents. words such as added have no digit.
+const plain = (name: string) => !/(?:^|[._])(?:0x|(?=[a-f]*\d))[0-9a-f]{4,16}(?:\.\d+)?$/i.test(name);
 
 function placeReader({ functions, pairs, relative }: ReferenceSide, side: string) {
   const ranges = functions.flatMap(row => {

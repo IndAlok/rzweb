@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { StoreApi } from 'zustand';
 import { duration, editScript, readHeader, runExtension, type Extension, type TitledResult } from '@/lib/extensions';
 import type { RizinInstance } from '@/lib/rizin';

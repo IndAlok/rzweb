@@ -28,7 +28,10 @@ import {
   setStorageLimits,
   readWorkspace,
   putArtifact,
+  readCards,
   removeUnusedOriginal,
+  saveCard,
+  savedCounts,
 } from '../contextStore';
 import { fillDisk } from './fullDisk';
 
@@ -517,4 +520,35 @@ it('keeps a line for every edit, also when its revision is gone', async () => {
   await deleteContext(ctx.id);
   expect(await log(ctx.id)).toBeUndefined();
   expect(await log(fork.id)).toHaveLength(11);
+});
+
+it('keeps what the library shows of a project beside it', async () => {
+  const database = (functions: number) => new TextEncoder().encode(
+    '/core/analysis\nnote=/core/analysis/functions\n\n/core/analysis/functions\n' + Array.from({ length: functions }, (_, i) => `0x${i}={"name":"f${i}"}\n`).join('') + '\n/core/analysis/hints\n0x1={}\n');
+  const { id, currentRevisionId } = await createContext({ name: 'card', data: bytes([31, 32]), rzdb: database(3) });
+  const card = async (of = id) => (await readCards()).get(of);
+  expect(await card()).toEqual({ functions: 3, edits: 0 });
+  expect(await savedCounts(currentRevisionId!)).toEqual({ functions: 3, edits: 0 });
+  await saveCard(id, { opened: 5, format: ['ELF'], levels: bytes([1]), kinds: bytes([2]) });
+  await commitRevision(id, database(4), 'edits', { image: file([31, 33]) });
+  expect(await card()).toMatchObject({ functions: 4, edits: null, opened: 5, format: ['ELF'] });
+  const fork = await forkContext(id);
+  expect(await card(fork!.id)).toMatchObject({ functions: 4, format: ['ELF'], kinds: bytes([2]) });
+  expect(await card(fork!.id)).not.toHaveProperty('opened');
+  await deleteContext(id);
+  await saveCard(id, { opened: 6 });
+  expect(await card()).toBeUndefined();
+  expect(await card(fork!.id)).toBeDefined();
+});
+
+it('a restored revision keeps the base that it was saved at', async () => {
+  const at = (base: string) => new TextEncoder().encode(`/core/config\nbin.baddr=${base}\n`);
+  const moved = await createContext({ name: 'moved', data: bytes([1, 2, 7]), rzdb: at('0x500000'), loadBase: '0x500000' });
+  const first = (await getContext(moved.id))!.currentRevisionId!;
+  await commitRevision(moved.id, at('0x500000'), 'manual', { loadBase: '0x500000' });
+  await restoreRevision(moved.id, first);
+  expect((await getContext(moved.id))!.loadBase).toBe('0x500000');
+  await commitRevision(moved.id, at('0xffffffffffffffff'), 'manual', {});
+  await restoreRevision(moved.id, first);
+  expect((await getContext(moved.id))!.loadBase).toBe('0x500000');
 });

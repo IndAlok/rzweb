@@ -71,6 +71,10 @@ it('gives no address to file names and segments that have no place', () => {
   expect(describe(code, 'isj')).toMatchObject({ address: 0, exact: '0x0', physical: 232 });
   expect(describe(loaded, 'iSSj')).toMatchObject({ address: 0, exact: '0x0', physical: 0 });
   expect(describe(bss, 'iSSj')).toMatchObject({ exact: '0x1000', physical: null });
+  // a variable of a thread is listed with its offset in the block of that thread.
+  const local = { name: 'errno', type: 'TLS', size: 4, vaddr: 4, paddr: 4 };
+  expect(describe(local, 'isj')).toMatchObject(none);
+  expect(describe(local, 'iEj')).toMatchObject(none);
   const symbols = [file, code].map(row => describe(row, 'isj'));
   expect(selectRecords(symbols, '0x0').map(row => row.name)).toEqual(['main']);
   const register = { name: 'PPU_STATUS', type: 'MMIO', size: 1, vaddr: 8194, paddr: 8194 };

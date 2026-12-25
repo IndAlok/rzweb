@@ -11,6 +11,8 @@ import { readProject, type ProjectBundle } from './projectBundle';
 import { createContext, getArtifact, hasArtifact, recoverCachedProject, type StoredFile } from './contextStore';
 import { RizinInstance } from './RizinInstance';
 import { createRizinWorker } from './RizinLoader';
+import type { LoadedFile } from '@/stores/fileStore';
+import { readRecord } from '../../../mcp/src/analysisRecord';
 import { requireRoom } from './storageSpace';
 
 // a project that was exported without its file gets it from the library.
@@ -95,6 +97,18 @@ export async function importProjectContext(
   if (binary) return add(original.whole());
   const { originalHash, fileSize } = metadata!;
   return bundle.original ? storeFile(bundle.original, originalHash!, name, options, add) : add({ hash: originalHash!, size: fileSize! });
+}
+
+// a project where the browser keeps nothing. its byte edits are part of the file then.
+export async function memoryFile(bundle: ProjectBundle, analysisDepth: number): Promise<LoadedFile> {
+  const { name, rzdb, metadata } = bundle;
+  const { image, attached = [] } = await unpackProject(bundle);
+  const paths = new Map(readRecord(rzdb).files.map(({ sha256, path }) => [sha256, path]));
+  return {
+    id: crypto.randomUUID(), name, target: metadata?.target, data: isLarge(image) ? new File([toBlob(image)], name) : image.whole(), tab: {}, size: image.size,
+    loadedAt: Date.now(), temporary: true, analysisDepth: metadata?.analysisDepth ?? analysisDepth, projectData: rzdb,
+    start: { attached: attached.map(({ hash, data }) => ({ hash, data, fileName: paths.get(hash)!, fileSize: data.length })) },
+  };
 }
 
 export function recoverLegacyContext(hash: string, timestamp: number, name: string, original?: Uint8Array) {

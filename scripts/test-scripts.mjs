@@ -1,8 +1,8 @@
 // scripts and extensions in the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-scripts.mjs npm run test:offline
 import {
-  find, all, button, says, check, expect, until, page, asked, tab, active, address, upload, question, functions, named, view, give, choose, unlock,
-  launch, entered, resume, ready, settled, analyzed, workspace, workers, engines, home, dismiss, painted, run,
+  find, all, button, choice, says, check, expect, until, page, asked, tab, active, address, upload, question, functions, named, view, give, choose, unlock,
+  launch, entered, resume, settled, analyzed, workspace, home, dismiss, openSettings, run, ready, workers, engines, painted,
 } from '/suite/page-kit.mjs';
 
 const editor = () => find('[aria-label="Script"]');
@@ -24,7 +24,7 @@ async function play(engine, name, source) {
   return output();
 }
 async function write(source) {
-  await until(editor, 'the editor');
+  await until(() => editor()?.offsetParent, 'the editor');
   editor().focus();
   document.execCommand('selectAll');
   document.execCommand('insertText', false, source);
@@ -54,6 +54,21 @@ check('a script that stops early says so, and one step takes back what it did', 
   await until(() => says('Script changes undone.') && !button('Undo script changes'), 'the word about the undo');
   expect(await play(engine, 'reads.rz', '%v 0x5550+5') === '0x5555', 'the answer is ' + output());
   expect(!button('Undo script changes') && !says('This script changed'), 'a reading script counts as a change');
+});
+
+check('the line that failed can be opened from the output', async () => {
+  const engine = await workspace('alpha');
+  const chosen = () => String(getSelection());
+  for (const [name, source, line] of [
+    ['unknown.rz', 'afl\n\nnosuchcommand x\n%v 1', 3], ['throws.js', 'rz.log(1);\n\nthrow Error("no");', 3], ['broken.js', 'rz.log(1);\nrz.log(;\nrz.log(3);', 2],
+  ]) {
+    await play(engine, name, source);
+    await press('Go to line ' + line);
+    await until(() => chosen() === source.split('\n')[line - 1], 'the failed line of ' + name);
+    expect(document.activeElement === editor(), 'the editor has no focus');
+  }
+  await play(engine, 'fine.rz', '%v 1');
+  expect(!all('button').some(node => node.textContent.startsWith('Go to line')), 'a script that ended well has a failed line');
 });
 
 check('a script that unlocks editing says so, and undo locks it again', async () => {
@@ -92,7 +107,7 @@ check('undo in a private tab keeps the edits made before the script', async () =
 
 check('a script that prints without an end is stopped, and a long output shows without a pause', async () => {
   const engine = await workspace('alpha');
-  const inside = part => part.getBoundingClientRect().right <= part.closest('[data-radix-scroll-area-viewport]').getBoundingClientRect().right + 1;
+  const inside = part => part.getBoundingClientRect().right <= part.closest('[data-scroll]').getBoundingClientRect().right + 1;
   await play(engine, 'json.js', 'return rz.cmd("aflj")');
   expect(output().startsWith('[{') && inside(find('[aria-label="Script output"]')), 'a long line leaves the pane');
   await load('endless.js', 'for (;;) rz.log("x")');
@@ -106,7 +121,7 @@ check('a script that prints without an end is stopped, and a long output shows w
   beat();
   clearInterval(beats);
   expect(longest < 8000, 'the page stood still for ' + Math.round(longest) + ' ms');
-  const pane = find('[aria-label="Script output"]').closest('[data-radix-scroll-area-viewport]');
+  const pane = find('[aria-label="Script output"]').closest('[data-scroll]');
   await until(() => {
     pane.scrollTop = pane.scrollHeight;
     const { bottom } = find('[aria-label="Script output"] > :last-child').getBoundingClientRect();
@@ -125,14 +140,14 @@ check('the api part lists the calls that a script has, and completion knows them
   const rows = await until(() => all('[aria-label="Script API"] tbody tr').length && all('[aria-label="Script API"] tbody tr'), 'the table');
   expect(rows.map(row => row.cells[0].textContent.split('(')[0]).join() === names.join(), 'it lists ' + rows.map(row => row.cells[0].textContent));
   // on a phone the words wrap and the table can be moved sideways.
-  const app = find('#root');
-  app.style.width = '390px';
+  const app = find('main');
+  app.style.maxWidth = '390px';
   const part = find('[aria-label="Script API"]').closest('[role=region]');
   const edge = part?.getBoundingClientRect().right;
   expect(edge <= app.getBoundingClientRect().right + 1 && [...part.querySelectorAll('p')].every(words => words.getBoundingClientRect().right <= edge), 'its text runs out of a narrow window');
   part.scrollLeft = 1000;
   expect(rows[0].cells[3].getBoundingClientRect().right <= edge && getComputedStyle(part).overflowX === 'auto', 'its examples cannot be reached in a narrow window');
-  app.style.width = '';
+  app.style.maxWidth = '';
   await write('rz.re');
   const offered = await until(() => all('.cm-tooltip-autocomplete li').length && all('.cm-tooltip-autocomplete li'), 'completions');
   const best = offered.map(row => row.textContent.split('(')[0]).slice(0, 3);
@@ -140,6 +155,27 @@ check('the api part lists the calls that a script has, and completion knows them
   page.answer = true;
   expect(await play(engine, 'names.js', 'return 1') === '1', 'a run does not show its output');
   page.answer = false;
+});
+
+check('a narrow view shows one part, and the keyboard goes on when its part goes away', async () => {
+  await load('narrow.rz', 'afl');
+  const box = editor().closest('main');
+  const parts = () => all('[aria-label="Part of this view"] button');
+  editor().focus();
+  box.style.maxWidth = '420px';
+  try {
+    await until(() => parts().length === 4, 'the parts');
+    expect(document.activeElement === editor(), 'the editor lost the keyboard to ' + document.activeElement.outerHTML.slice(0, 120));
+    parts().find(node => node.textContent === 'Output').click();
+    await until(() => !editor()?.offsetParent && parts().includes(document.activeElement) && document.activeElement.textContent === 'Output', 'the keyboard on the open part');
+    parts().find(node => node.textContent === 'Saved').click();
+    await until(() => find('[title="New script"]')?.offsetParent && !find('[aria-label="Script output"]')?.offsetParent, 'only the list');
+    parts().find(node => node.textContent === 'Script').click();
+    await until(() => editor()?.offsetParent && text() === 'afl', 'the text again');
+  } finally {
+    box.style.maxWidth = '';
+  }
+  await until(() => !parts().length && editor()?.offsetParent, 'all parts');
 });
 
 check('unsaved script text is asked about on every way out', async () => {
@@ -229,7 +265,7 @@ check('an extension asks once for its text, then shows a table that leads into t
   expect(!ran('Largest functions') && button('Run'), 'it ran without permission');
   await start(true);
   const table = await until(() => ran('Largest functions'), 'the table');
-  const file = await saved(() => table.querySelector('[aria-label$=" as JSON"]').click());
+  const file = await saved(() => choice(() => table.querySelector('[aria-label="Export Largest functions"]:enabled'), 'Export Largest functions as JSON'));
   const { manifest, rows } = JSON.parse(file.text);
   expect(file.name === 'largest-functions.json' && manifest.options?.Extension === 'Largest functions 1.0' && manifest.project.name === 'alpha'
     && rows.length === manifest.rows, 'its export says ' + JSON.stringify(manifest));
@@ -289,7 +325,7 @@ rows.push(['help', (await rz.help('afl')).name], ['version', rz.apiVersion]);
 return { columns: ['way', 'answer'], rows };`));
   expect((await start(true)).includes('It reads nothing of this project.'), 'the question names an access');
   const table = await until(() => ran('Curious'), 'the table');
-  const answers = new Map([...table.querySelectorAll('tbody tr')].map(row => [row.cells[1].textContent, row.cells[2].textContent]));
+  const answers = new Map([...table.querySelectorAll('tbody tr')].map(row => [row.cells[0].textContent, row.cells[1].textContent]));
   expect(answers.get('bytes') === 'This extension has no access to bytes. Add it to the line with @access.', 'bytes: ' + answers.get('bytes'));
   expect(answers.get('cmd') === 'Extensions have no rz.cmd. Use the calls that return records.', 'cmd: ' + answers.get('cmd'));
   expect(answers.get('rename').includes('no access to edits') && answers.get('list').includes('no access to records'), 'it got ' + JSON.stringify([...answers]));
@@ -379,7 +415,7 @@ check('what a private tab allows is not stored', async () => {
 check('extensions can be turned off in settings, one or all', async () => {
   await workspace('alpha');
   const settings = async change => {
-    find('[title="Settings"]').click();
+    await openSettings();
     const part = await until(() => find('[role=dialog] [aria-label="Extensions"]'), 'the extensions in the settings');
     change(part);
     await dismiss();
