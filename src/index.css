@@ -155,13 +155,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* not zero, because dialogs wait for the end of their animation. */
+  /* an animation is not zero, because dialogs wait for its end. a transition is, or everything gets one,
+     and a menu that is still hidden for that moment does not take the focus. */
   *,
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
 }
