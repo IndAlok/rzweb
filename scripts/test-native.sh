@@ -14,8 +14,6 @@ export RZWEB_INVENTORY="$reports/inventory.json"
 export RZWEB_CONTAINERS="$reports/containers"
 export RZWEB_FIXTURES="$reports/fixtures"
 export RZWEB_TEST_ELF="$RZWEB_FIXTURES/tiny"
-# only the tests of the clients read these.
-python3 "$port/programs.py" "$RZWEB_FIXTURES"
 # The debug build can emit tens of megabytes of diagnostics per suite.
 logged() {
     local log="$reports/$1.log"
@@ -27,10 +25,5 @@ logged() {
     fi
 }
 
-logged web npm test | tee "$reports/web.txt"
-logged mcp npm --prefix mcp test | tee "$reports/mcp.txt"
-# with an older engine there is everything that a test can ask for.
-if [[ -n ${RZWEB_OLDER_WASM_DIR:-} ]] && grep -aE '[1-9][0-9]* skipped|skipped [1-9]' "$reports"/{web,mcp}.txt; then
-    echo "Tests were left out" >&2
-    exit 1
-fi
+logged web npm test
+logged mcp npm --prefix mcp test

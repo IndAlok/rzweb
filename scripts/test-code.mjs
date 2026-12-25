@@ -3,7 +3,7 @@
 import {
   find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, view, named, open, line,
   choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, callChain, longFunction, openPalette, offers, offer,
-  rowChoice, runCommand, mod, stroke, run,
+  rowChoice, runCommand, stroke, run,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -335,7 +335,7 @@ check('rows are selected as a range and copied in three forms', async () => {
   await until(() => picked() === '0x401003', 'the row of the first click');
   click('0x401009', { shiftKey: true });
   await until(() => picked() === '0x401003,0x401006,0x401009', 'the rows between two clicks');
-  const rows = await copy(() => stroke(instructions(), 'c', mod));
+  const rows = await copy(() => stroke(instructions(), 'c', { ctrlKey: true }));
   expect(/^0x0*401003 {2}add eax, \S+\n0x0*401006 {2}add .*\n0x0*401009 {2}add [^\n]*$/.test(rows), 'the copied rows are ' + rows);
   const bytes = await copy(() => rowChoice(() => line('0x401006'), 'With addresses and bytes'));
   expect(/^0x0*401003 {2}83c002 {2}add/.test(bytes) && bytes.split('\n').length === 3, 'the copied bytes are ' + bytes);
@@ -511,7 +511,7 @@ check('the decompiled lines are searched, followed and copied', async () => {
   await until(() => lines().length && decompiled().getAttribute('aria-busy') === 'false', 'the lines');
   const hit = () => find('[role=search] [role=status]')?.textContent;
   const current = () => document.getElementById(decompiled().getAttribute('aria-activedescendant'));
-  stroke(decompiled(), 'f', mod);
+  stroke(decompiled(), 'f', { ctrlKey: true });
   expect(document.activeElement === search(), 'ctrl+f leaves the search alone');
   type(search(), 'JZ ');
   await until(() => hit() === '1 / 100' || hit() === '1 / 101', 'the first match, not ' + hit());
@@ -539,7 +539,7 @@ check('the decompiled lines are searched, followed and copied', async () => {
   await until(() => Number(address()) === Number(target) && current().querySelector(lineTitle).dataset.to === target, 'the target of the jump');
   stroke(decompiled(), 'ArrowDown', { shiftKey: true });
   await until(() => decompiled().querySelectorAll('[aria-selected=true]').length === 2, 'two selected lines');
-  const two = await copy(() => stroke(decompiled(), 'c', mod));
+  const two = await copy(() => stroke(decompiled(), 'c', { ctrlKey: true }));
   expect(two.split('\n').length === 2 && !/0x0*4010/.test(two.split(' ')[0]), 'the copied lines are ' + two);
   const whole = await copy(() => listed('Copy all'));
   expect(whole.split('\n').length === Number(decompiled().getAttribute('aria-rowcount')) && whole.includes(two), 'not all lines were copied');

@@ -3,7 +3,7 @@
 import {
   page, find, all, button, says, pause, check, expect, until, type, choose, give, fixture, tab, ready, upload, show, entered, workspace, add,
   home, settled, analyzed, view, line, address, bytesAt, byteAtCursor, byteCommand, pane, submit, command, named, unlock, dismiss, openPalette, run, runCommand,
-  blocked, choice, rowChoice, offer, stroke, records, explorer, details, reads, frame, savedProject, mod,
+  blocked, choice, rowChoice, offer, stroke, records, explorer, details, reads, frame, savedProject,
 } from '/suite/page-kit.mjs';
 
 const files = new Map();
@@ -286,7 +286,7 @@ check('a table is one stop for the keyboard, and its keys select, open, copy and
   expect(details.textContent.includes(start) && details.querySelector('pre').textContent.includes('"vsize"'), 'the details are ' + details.textContent);
   stroke(details.querySelector('button'), 'Escape');
   await until(() => !find('[aria-label="Details of .text"]') && document.activeElement === rows, 'closed details');
-  stroke(rows, 'c', mod);
+  stroke(rows, 'c', { ctrlKey: true });
   await until(() => copied === '.text', 'the copied name');
   stroke(rows, 'Enter');
   await until(() => address() === start && line(start), 'the start of the section');

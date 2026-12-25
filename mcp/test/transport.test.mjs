@@ -21,7 +21,7 @@ async function serve(t) {
   t.after(async () => {
     child.kill();
     if (child.exitCode === null) await once(child, 'exit');
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+    await rm(root, { recursive: true, force: true });
   });
   let text = '';
   for await (const chunk of child.stderr) {
@@ -68,7 +68,7 @@ test('an unusable http port is an error, not a silent stdio server', async () =>
 
 test('a lock left by a reused pid is reclaimed and a foreign one is explained', async t => {
   const root = await mkdtemp(join(tmpdir(), 'rzweb-lock-'));
-  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => rm(root, { recursive: true, force: true }));
   const lock = join(root, '.write-lock');
   const plant = async owner => {
     await mkdir(lock);

@@ -48,6 +48,9 @@ it('gives the page and every worker first what their browser lacks', async () =>
   const scripts = ['main.tsx', ...(await readdir(source, { recursive: true })).filter(name => name.endsWith('.worker.ts'))];
   expect(scripts.length).toBeGreaterThan(3);
   for (const name of scripts) expect.soft(await readFile(join(source, name), 'utf8'), name).toMatch(/^import '\.\.?\/(lib\/)?compat';/);
+  // the build drops an import without names unless it is listed here.
+  const { sideEffects } = JSON.parse(await readFile(resolve(source, '../package.json'), 'utf8'));
+  expect(sideEffects).toContain('src/lib/compat.ts');
 });
 
 const flat = (text: string) => text.replace(/\s+/g, ' ').replace(/ ?([{}]) ?/g, '$1');

@@ -1,3 +1,5 @@
+import { Sha256 } from '../../mcp/src/sha256';
+
 // what the app and its packages call and the oldest browsers lack. page and workers load it before everything else.
 function add(owner: object, name: string, value: unknown) {
   if (!(name in owner)) Object.defineProperty(owner, name, { value, configurable: true, writable: true });
@@ -22,8 +24,8 @@ add(Crypto.prototype, 'randomUUID', function (this: Crypto) {
 
 // a page without https has no web crypto. what the app needs of it is one hash.
 add(Crypto.prototype, 'subtle', {
+  // imported above, the workers of old browsers have no import().
   async digest(_: 'SHA-256', data: Uint8Array | ArrayBuffer) {
-    const { Sha256 } = await import('../../mcp/src/sha256');
     const hash = new Sha256().update(data instanceof ArrayBuffer ? new Uint8Array(data) : data).digest();
     return Uint8Array.from(hash.match(/../g)!, pair => parseInt(pair, 16)).buffer;
   },

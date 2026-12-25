@@ -45,7 +45,7 @@ function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime
       return crypto.subtle.digest(name, data);
     } }, getRandomValues: crypto.getRandomValues.bind(crypto) },
     TextDecoder, TextEncoder, Response, performance, setTimeout, clearTimeout, queueMicrotask, structuredClone,
-    WebAssembly, ArrayBuffer, Uint8Array, atob, btoa,
+    WebAssembly, ArrayBuffer, Uint8Array, atob, btoa, Crypto, AbortController, AbortSignal, DOMException,
     location: { href: 'https://site.test/assets/worker.js', origin: 'https://site.test' },
     Blob: class {
       bytes: Uint8Array;

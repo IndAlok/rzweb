@@ -136,7 +136,7 @@ test('rejects changed runtime files and a mismatched pin before loading glue', a
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+    await rm(root, { recursive: true, force: true });
   });
   process.env.RZWEB_WASM_DIR = root;
   const asset = { bytes: 1, sha256: 'a'.repeat(64) };
@@ -323,7 +323,7 @@ test('SDK searches the native report with exact pagination and optional checks',
 test('two disk clients cannot commit different successors to the same expected head', async (t) => {
   const { store } = await workspace(t);
   const path = await mkdtemp(join(tmpdir(), 'rzweb-multi-'));
-  t.after(() => rm(path, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => rm(path, { recursive: true, force: true }));
   const a = new DiskContextStore(path);
   const b = new DiskContextStore(path);
   const ctx = await a.createContext({ name: 'original', data: Uint8Array.of(1) });

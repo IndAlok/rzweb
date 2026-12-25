@@ -19,7 +19,7 @@ async function folder(run) {
   } finally {
     mock.restoreAll();
     as(platform);
-    await fs.rm(directory, { recursive: true, force: true, maxRetries: 5 });
+    await fs.rm(directory, { recursive: true, force: true });
   }
 }
 

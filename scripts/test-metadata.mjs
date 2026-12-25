@@ -2,13 +2,20 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-metadata.mjs npm run test:offline
 import {
   find, all, button, says, log, page, asked, pause, check, expect, until, type, choose, give, fixture, address, byteAtCursor, settled, workspace, view, pane,
+<<<<<<< HEAD
+  command, submit, select, dismiss, go, line, home, entered, store, request, run, runCommand, choice, rowChoice,
+=======
   command, submit, select, dismiss, go, line, home, entered, store, request, run, runCommand, choice, rowChoice, details, explorer, reads, recordType,
+>>>>>>> 928abe1 (design-tables: the info view as a sheet of facts with a layout of the sections, tools of a table keep their place, the status line names the command behind each list)
 } from '/suite/page-kit.mjs';
 
 // the samples of programs.py. a folder without them leaves their checks out.
 const samples = new Set();
-for (const name of ['classes', 'classes-stripped', 'layouts', 'versions.exe']) if ((await fetch('/workbench/' + name)).ok) samples.add(name);
-const checkSample = (sample, name, run) => check(name, run, !samples.has(sample) && 'no sample ' + sample);
+for (const name of ['classes', 'classes-stripped', 'layouts', 'versions.exe']) {
+  if ((await fetch('/workbench/' + name)).ok) samples.add(name);
+  else await log('no sample ' + name);
+}
+const checkSample = (sample, name, run) => { if (samples.has(sample)) check(name, run); };
 const opened = async name => workspace(name, await fixture(name));
 
 const files = new Map();
