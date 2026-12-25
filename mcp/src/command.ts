@@ -19,19 +19,22 @@ export type CheckedCommand = (id: number, command: string, limit: number) => Com
 
 const encoder = new TextEncoder();
 
+// newer engines color declarations and signatures too.
 const styling = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 
 export function stripAnsi(text: string): string {
   return text.replace(styling, '');
 }
 
+// the first line of the log says why a command failed, often with the words of the error. rizin clears the line before it.
+export function withReason<Report extends { error?: string; log?: string }>(report: Report): Report {
+  const reason = report.log?.split('\n')[0].replace(/^(?:\x1b\[2K\r)?ERROR: /, '') ?? '';
+  return report.error && !report.error.includes(reason) ? { ...report, error: report.error + ': ' + reason } : report;
+}
+
 // text as one argument. inside double quotes rizin runs `...` and $(...), and names come from the file.
 // a line break would end the command, so a name that has one is not found.
 export const literal = (text: string) => "'" + text.replace(/[\0\n]/g, '?').replace(/[\\']/g, '\\$&') + "'";
-
-const colorCodes = new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g');
-// newer engines color declarations and signatures too.
-export const displayText = (text: string) => text.replace(colorCodes, '');
 
 export function byteLimit(limit: number) {
   if (!Number.isSafeInteger(limit) || limit < 0 || limit > 0x7fffffff) {

@@ -1,6 +1,6 @@
 import { engineFolder } from './engineFolder.js';
 import { ToolError } from './toolError.js';
-import { commandBridge, guardCalls, requireComplete, type CheckedCommand } from './command.js';
+import { commandBridge, guardCalls, requireComplete, withReason, type CheckedCommand } from './command.js';
 import { emptyRecord, hasWork, readRecord, writeRecord } from './analysisRecord.js';
 import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
@@ -347,8 +347,7 @@ export class WasmEngine {
     const report = this.commandResult(command, 'query', this.reportLimit);
     // a stopped command has read only a part.
     if (report.interrupted) throw new Error('Stopped.');
-    if (report.error && report.log) report.error += ': ' + report.log.split('\n')[0];
-    return report;
+    return withReason(report);
   }
 
   commandResult(command: string, call: 'command' | 'query' = 'command', limit = 16 * 1024 * 1024) {

@@ -324,6 +324,10 @@ check('an open project goes deeper, searches a range and keeps names and removed
   button('Run analysis', dialog()).click();
   await finish('A function that you removed was found again and removed.', 8);
   expect(named('start_here') && !named('00001165'), 'the edits did not survive');
+  // what the engine answers now comes after all that was asked before.
+  await inspect('Instruction');
+  await until(() => find('[role=dialog] article'), 'the instruction');
+  await dismiss();
   await history();
   expect(all('[aria-label="All edits"] li').filter(row => row.textContent.includes('8 functions, ')).length === 1, 'one click more ran it twice');
   expect(/Analysis: aa, aaa, aaaa\. 8 functions, \d+ references, \d+% of the code in functions\. Took /.test(find('[role=dialog] article').innerText),

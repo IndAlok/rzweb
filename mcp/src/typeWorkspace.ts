@@ -1,4 +1,4 @@
-import { displayText, literal } from './command.js';
+import { literal, stripAnsi } from './command.js';
 import { blankComments, joinHeaders, type HeaderFile } from './headerText.js';
 import { ToolError } from './toolError.js';
 import { requireAddress, requireMapped, type Address } from './location.js';
@@ -88,13 +88,11 @@ function identifier(value: string) {
   return value;
 }
 
-// a type for a variable or an argument. arrays may follow it, but no function gives one back.
-export function typeArgument(value: string, arrays = false) {
+// a type for a variable or an argument.
+export function typeArgument(value: string) {
   const type = value.trim();
-  if (type.length > 128 || !/^[a-zA-Z_]\w*(?:[ \t]+\w+|[ \t]*\*)*$/.test(arrays ? type.replace(/(?:[ \t]*\[[1-9]\d{0,6}\])+$/, '') : type)) {
-    throw new ToolError('invalid-argument', arrays
-      ? 'Enter a named C type, optionally with qualifiers, pointer levels or array sizes, such as char [16].'
-      : 'Enter a named C type, optionally with qualifiers or pointer levels.');
+  if (type.length > 128 || !/^[a-zA-Z_]\w*(?:[ \t]+\w+|[ \t]*\*)*$/.test(type.replace(/(?:[ \t]*\[[1-9]\d{0,6}\])+$/, ''))) {
+    throw new ToolError('invalid-argument', 'Enter a named C type, optionally with qualifiers, pointer levels or array sizes, such as char [16].');
   }
   return JSON.stringify(type);
 }
@@ -157,7 +155,7 @@ export function inspectType(run: Command, category: TypeCategory, name: string, 
   const placed = reader.layoutOf(name);
   const target = record.kind === 'typedef' ? String(readObject(run, 'ttj ' + argument).type) : undefined;
   // tc prints only the name of a typedef, and ttc puts it behind the sizes of an array.
-  const declaration = record.kind === 'atomic' ? undefined : displayText(run((target ? 'ttc ' : 'tc ') + argument))
+  const declaration = record.kind === 'atomic' ? undefined : stripAnsi(run((target ? 'ttc ' : 'tc ') + argument))
     .replace(/^typedef (.*?) ?((?:\[\d+\])+) (\w+);$/m, 'typedef $1 $3$2;');
   const type: TypeInfo = {
     category, name, command, record, members, layout: placed?.members, size: placed?.size, align: placed?.align,
@@ -176,14 +174,15 @@ export function inspectType(run: Command, category: TypeCategory, name: string, 
     return { ...type, address, values: reader.values(name, Uint8Array.from(bytes, byte => parseInt(byte, 16))) };
   }
   // the address argument of tp takes zero for the name of a variable, a seek does not.
-  const overlay = displayText(run('tp ' + argument + ' @ ' + address));
+  const overlay = stripAnsi(run('tp ' + argument + ' @ ' + address));
   if (!overlay.trim()) throw new Error('Rizin returned no formatted data for this type.');
   return { ...type, address, overlay };
 }
 
 function headerBytes(source: string) {
   const code = blankComments(source);
-  if (!code.trim() || source.includes('\0')) throw new Error('Enter C declarations without NUL.');
+  if (!code.trim()) throw new Error('Enter at least one C declaration.');
+  if (source.includes('\0')) throw new Error('The declarations contain NUL characters. Save them as UTF-8 text and load them again.');
   const encoder = new TextEncoder();
   const bytes = encoder.encode(source);
   if (bytes.length > headerByteLimit) throw new Error('The C header exceeds 64 KiB.');

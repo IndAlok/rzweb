@@ -308,6 +308,15 @@ withEngine('a cut output says how to get all of it', async () => {
   expect(printed).toEqual({ output: Array(512).fill('x').join('\n'), error: 'The script was stopped. It printed more than 1 KB. ' + advice, line: 1 });
 });
 
+withEngine('a timer that fires after the end of its script changes nothing', async () => {
+  const { session, engine } = await open();
+  const late = (call: string) => `setTimeout(() => { try { ${call} } catch {} }, 20);`;
+  const { error } = await session.runScript(late(`rz.comment('${main}', 'late')`) + late(`rz.cmd('CC later @ ${main}')`), 'js');
+  expect(error).toBeUndefined();
+  await new Promise(done => setTimeout(done, 100));
+  expect(await engine('CCl')).not.toContain('late');
+});
+
 it('lists the same calls in the readme', () => {
   const rows = [...readme().matchAll(/^\| `(.+?)` \| (.+?) \| (\w+) \| `(.+)` \|$/gm)].map(([, call, gives, access, example]) => ({ call, gives, access, example }));
   expect(rows).toEqual(apiNames.map(name => ({ ...scriptApi[name] })));
@@ -392,6 +401,17 @@ withEngine('shows integers of any size and refuses what it cannot read', async (
     ['disassemble(1, 0)', 'Read between 1 and 256 instructions at once.'], ['rename("0x99999999", "x")', 'Select the start of an analyzed function.'],
     ['rename("0x401115", "x; wx 90")', 'Use 1 to 255 letters'], ['cmd("nosuch")', "'nosuch' does not exist"],
   ]) expect((await run('rz.' + call)).error, call).toContain(message);
+});
+
+parity('a script reaches a 64-bit address as a BigInt, and a rounded number is refused', async () => {
+  const { session } = await open({}, 'high.elf');
+  const run = (source: string) => session.runScript(source, 'js');
+  const [bytes] = reference(resolve(fixtures!, 'high.elf'), ['p8 4 @ 0xffff800000001000']);
+  for (const call of ["rz.bytes(at, 4)", "rz.cmdAt('p8 4', at).trim()", 'rz.disassemble(at, 2).map(row => row.bytes).join("")']) {
+    expect((await run(`const at = 0xffff800000000fffn + 1n; return ${call}`)).output, call).toBe(bytes);
+    expect((await run(`const at = Number('0xffff800000001000'); return ${call}`)).error, call).toContain('18446603336221200000 is not an exact address.');
+  }
+  expect((await run('return rz.bytes(-1n, 4)')).error).toContain('"-1" is not an address');
 });
 
 withEngine('keeps bytes that a command wrote before it locked the file again', async () => {

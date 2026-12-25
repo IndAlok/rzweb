@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { addressDigits, filterExamples, fitColumns, nameColumn, rowFile, rowPlaces, rowText, sampleRows, textPlaces, type DataColumn } from '../tableLayout';
+import { addressDigits, filterExamples, fitColumns, nameColumn, rowFile, rowPlaces, rowText, sampleRows, textPlaces, widestValue, type DataColumn } from '../tableLayout';
 
-interface Row { at?: number | string | (number | string)[]; name?: string; offset?: number; size?: number; note?: string }
+interface Row { at?: number | string | (number | string)[]; name?: string; offset?: number | string; size?: number; note?: string }
 const columns: DataColumn<Row>[] = [
   { title: 'Address', kind: 'address', value: row => row.at },
   { title: 'Name', main: true, value: row => row.name },
@@ -18,10 +18,16 @@ it('gives numbers and addresses the room they need and texts at least a part of 
   expect(size.least).toBe(7);
   expect(name).toEqual({ least: 20, most: 300 });
   expect(note.most).toBeLessThan(10);
+  // three addresses with a space between them, and how many more there are.
+  expect(fit([{ at: [16, 32, 48, 64, 80] }])[0].least).toBe(3 * 8 + 2 + 11);
 });
 
 it('keeps a width that somebody chose', () => {
   expect(fit([{ name: 'x'.repeat(300) }], { Name: 12 })[1]).toEqual({ least: 12, most: 12 });
+});
+
+it('shows a whole value up to 400 characters', () => {
+  expect([50, 900].map(length => widestValue(columns[1], [{ name: 'x'.repeat(length) }], 0))).toEqual([50, 400]);
 });
 
 it('looks at the first and the last of many rows, and at some between them', () => {
@@ -47,6 +53,7 @@ it('finds where a row leads, and copies it with tabs between the cells', () => {
   expect(rowPlaces(columns, row)).toEqual(['0x20', '0x10']);
   expect(rowPlaces(columns, row, () => 16)).toEqual(['0x10', '0x20']);
   expect(rowFile(columns, row)).toBe('0x5');
+  expect(rowFile(columns, { ...row, offset: '0xffff800000001000' })).toBeUndefined();
   expect(rowText(columns, row)).toBe('0x20 0x10\ttwo\\tplaces\t0x5\t\t');
 });
 

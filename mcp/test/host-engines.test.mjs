@@ -39,7 +39,7 @@ async function working(t, host, { rights, file = sample, from } = {}) {
 const commented = async ({ call, context_id }, text) => (await call('search_records', { context_id, domain: 'comments', query: text })).total > 0;
 
 // more work than any limit allows.
-const endless = Array(20_000).fill('aaa').join(';');
+const endless = Array(200_000).fill('aaa').join(';');
 
 test('a call that needs too much time or memory ends, and nobody else feels it', { skip }, async t => {
   const host = await startHost(t, { limits: { call_cpu_s: 4 } });

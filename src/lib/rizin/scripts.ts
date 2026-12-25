@@ -15,7 +15,7 @@ import type { RizinSession, StopSignal } from './rizinSession';
 import { apiVersion, show, type ApiName, type ScriptLanguage, type ScriptResult } from './scriptApi';
 
 // an address, or the name of a function or flag.
-type Place = number | string;
+type Place = number | bigint | string;
 type Call = (...args: never[]) => unknown;
 export type TypedCalls = ReturnType<typeof typedCalls>;
 
@@ -66,6 +66,14 @@ function lineOfUnknown(source: string, log: string): number | undefined {
   return at < 0 ? undefined : at + 1;
 }
 
+// a double above 2^53 is printed rounded, which is another address.
+function placeText(place: unknown): string {
+  if (typeof place === 'number' && !Number.isSafeInteger(place)) {
+    throw new Error(`${place} is not an exact address. Give a large one as text such as '0xffff800000001000', or as a BigInt.`);
+  }
+  return String(place);
+}
+
 // reads and edits with exact results. an extension only checks its edits here.
 export function typedCalls(
   session: RizinSession, report: (command: string) => TimedCommand, project: () => string, renew: (list: 'functions' | 'strings') => void,
@@ -73,7 +81,10 @@ export function typedCalls(
 ) {
   const run = (command: string) => requireComplete(report(command));
   // `%v name` is 0x0 for an unknown name, a seek refuses it.
-  const locate = (place: Place) => requireAddress(/^[A-Za-z_][\w.:]*$/.test(String(place)) ? run('%v $$ @ ' + place).trim() : place);
+  const locate = (place: Place) => {
+    const text = placeText(place);
+    return requireAddress(/^[A-Za-z_][\w.:]*$/.test(text) ? run('%v $$ @ ' + text).trim() : text);
+  };
   const edit = (kind: AnnotationEdit['kind'], place: Place, value: string) => {
     const { receipt, apply } = prepareAnnotation(run, { kind, address: locate(place), value });
     if (edits === 'made') apply();
@@ -254,7 +265,7 @@ export class ScriptRunner {
       }) });
     }
     return {
-      apiVersion, cmd, cmdAt: (command: unknown, address: unknown) => cmd(`${command} @ ${address}`), cmdj, call: cmd, callj: cmdj, result,
+      apiVersion, cmd, cmdAt: (command: unknown, address: unknown) => cmd(`${command} @ ${placeText(address)}`), cmdj, call: cmd, callj: cmdj, result,
       log: (...values: unknown[]) => print(values.map(value => show(value)).join(' ')),
       ...typed,
     } satisfies Record<ApiName, unknown>;

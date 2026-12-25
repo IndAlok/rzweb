@@ -254,7 +254,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
           {fn.variables.length > 0 && <table aria-label="Function variables" className="w-full text-left">
             <thead><tr>{['Name', 'Type', 'Kind', 'Storage'].map(name => <th key={name} scope="col" className={head}>{name}</th>)}</tr></thead>
             <tbody translate="no" className="font-mono text-xs leading-5">{fn.variables.map(item => <tr key={item.name}>
-              <td className={cell}>{item.name}</td><td className={cell}><Declaration text={item.type} types={types} open={openType} /></td><td className={cell}>{item.arg ? 'Argument' : 'Local'}</td>
+              <td className={cell}>{item.name}</td><td className={cell}><Declaration text={item.type} types={types} open={openType} /></td><td className={cn(cell, 'whitespace-nowrap')}>{item.arg ? 'Argument' : 'Local'}</td>
               <td className={cell}>{variablePlace(item.storage as Parameters<typeof variablePlace>[0])}</td>
             </tr>)}</tbody>
           </table>}

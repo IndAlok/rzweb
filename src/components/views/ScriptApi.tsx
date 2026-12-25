@@ -5,8 +5,8 @@ export function ScriptApi() {
     // as wide as the pane. a table that needs more moves sideways.
     <div tabIndex={0} role="region" aria-label="Script API" className="w-0 min-w-full space-y-2 overflow-x-auto px-3 py-2 focus-visible:-outline-offset-2">
       <p className="max-w-prose">
-        A script whose name ends in .js has the object rz. An address is a number, text like 0x401000, or the name of a function
-        or flag. A script can wait for up to 60 seconds. What it changed before an error stays, and Undo script changes takes it back.
+        A script whose name ends in .js has the object rz. An address is a number, a BigInt, text like 0x401000, or the name of a
+        function or flag. A script can wait for up to 60 seconds. What it changed before an error stays, and Undo script changes takes it back.
       </p>
       <p className="max-w-prose">
         With the comment lines @extension, @version, @api and @kind at its start it is an extension. That runs apart from the page, has no commands,

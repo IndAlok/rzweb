@@ -1,7 +1,7 @@
 import { address64, addressValue, requireAddress, visibleMapping, type Address } from './location.js';
 import { functionAt, functionVariables, type FunctionLike } from './analysisModel.js';
 import { byteArray, checkFunctionName, escapedBytes } from './annotation.js';
-import { displayText, literal } from './command.js';
+import { literal, stripAnsi } from './command.js';
 import { editMarks, endDataAt, marksInRange, type DataMark, type MarkEdit } from './dataMarks.js';
 import { addBlock, blocksOf, countAnalysis, dropLostBlocks, everyBlock, findReferences, markNoReturn, moveEnd, ownersOf, rebuildFunctions, removeBlock,
   type NewBlock, type ProjectText } from './functionBlocks.js';
@@ -181,7 +181,7 @@ export function describeInstruction(run: Run, address: Address) {
 }
 
 // newer engines color it and say where each argument is, as in `int main(int argc @ rdi)`.
-export const plainSignature = (text: string) => displayText(text).trim().replace(/ @ (?:stack [+-] 0x[\da-f]+|\w+)(?=[,)])/g, '');
+export const plainSignature = (text: string) => stripAnsi(text).trim().replace(/ @ (?:stack [+-] 0x[\da-f]+|\w+)(?=[,)])/g, '');
 
 // afsj loses the types of functions with debug information and saves a prototype while it reads.
 function readPrototype(run: Run, fn: FunctionRecord): Prototype | null {
@@ -191,13 +191,13 @@ function readPrototype(run: Run, fn: FunctionRecord): Prototype | null {
     const record = text.trim() ? parseNativeJson(text) as { ret?: string; args: Prototype['parameters'] } : null;
     // a returned callback has no name of its own. an unknown type is missing or empty.
     return record && { returns: (record.ret || 'void').replace(inside, '$1$2'), parameters: record.args.map(({ name, type }) => ({ name, type: type.trim() })),
-      ...(/\.\.\.\);?\s*$/.test(displayText(run('tf ' + literal(name)))) && { variadic: true }) };
+      ...(/\.\.\.\);?\s*$/.test(stripAnsi(run('tf ' + literal(name)))) && { variadic: true }) };
   };
   const debugName = /^dbg\.(.+)$/.exec(fn.name)?.[1];
   const exact = stored(fn.name) ?? (debugName ? stored(debugName) : null);
   if (exact) return exact;
   const short = fn.name.split('.').pop()!;
-  if (/^\w+$/.test(short) && displayText(run('tf ' + short)).trim() === shown) return stored(short);
+  if (/^\w+$/.test(short) && stripAnsi(run('tf ' + short)).trim() === shown) return stored(short);
   // rizin made this one from the variables. the text has them in order.
   const start = shown.indexOf(fn.name + '(');
   if (start < 0) return null;
@@ -209,7 +209,7 @@ function readPrototype(run: Run, fn: FunctionRecord): Prototype | null {
 
 // a signature set by hand is stored under the full name. the record keeps the one of the debug information.
 export function signatureOf(run: Run, { name = '', signature }: FunctionLike) {
-  return (name && displayText(run('tf ' + literal(name))).trim()) || signature;
+  return (name && stripAnsi(run('tf ' + literal(name))).trim()) || signature;
 }
 
 export function describeFunction(run: Run, address: Address) {
@@ -272,9 +272,10 @@ function symbol(input: string) {
 // a pointer to a function or an array has its name inside: int (*name)(char *), int (*name)[3].
 const inside = /^([\w\s*]+\(\s*\*\s*)\w*(\s*\)\s*(?:\([\w\s*,.()[\]]*\)|(?:\[\d+\]\s*)+))$/;
 
-// one spelling for types that are the same. rizin names the arguments of a callback that have none.
+// one spelling for types that are the same. rizin names the arguments of a callback that have none, and forgets a lone void.
 function canonicalType(type: string) {
-  return type.trim().replace(/\s+/g, ' ').replace(/ *([*[,]) */g, '$1').replace(inside, '$1$2').replace(/ ?\barg\d+(?=[,)])/g, '');
+  return type.trim().replace(/\s+/g, ' ').replace(/ *([*[,]) */g, '$1').replace(inside, '$1$2').replace(/ ?\barg\d+(?=[,)])/g, '')
+    .replace(/\( ?void ?\)/g, '()');
 }
 
 // rizin drops const from names that a typedef made, and adds the struct that a name was typed without.
@@ -291,11 +292,11 @@ const namedInside = (type: string) => type.length <= 512 && inside.test(type.tri
 function declare(type: string, name: string) {
   const text = type.trim().replace(/\s+/g, ' ');
   if (namedInside(type)) return text.replace(inside, '$1' + name + '$2');
-  typeArgument(text, true);
+  typeArgument(text);
   return text.replace(/ ?((?:\[\d+\] ?)*)$/, ' ' + name + '$1');
 }
 
-export const variableType = (type: string, name: string) => namedInside(type) ? JSON.stringify(declare(type, name)) : typeArgument(type, true);
+export const variableType = (type: string, name: string) => namedInside(type) ? JSON.stringify(declare(type, name)) : typeArgument(type);
 
 function samePrototype(a: Prototype | null, b: Prototype, exact = false) {
   const plain = ({ returns, parameters, variadic }: Prototype) => JSON.stringify([Boolean(variadic),
@@ -471,6 +472,7 @@ async function editFunctionAt(run: Run, project: ProjectText, at: string, change
         fn.name.split('.').pop() === name && !run('tf ' + literal(fn.name)).trim());
       if (other) throw new Error(other.name + ' shows the signature named ' + name + '. Choose another name.');
     }
+    if (change.returns.trim().endsWith(']') && !namedInside(change.returns)) throw new Error('A function returns no array. Use a pointer, such as char *.');
     const names = new Set<string>();
     const params = change.parameters.map(param => {
       const arg = symbol(param.name);

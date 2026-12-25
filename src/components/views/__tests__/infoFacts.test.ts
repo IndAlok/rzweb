@@ -61,17 +61,35 @@ describe('infoSheet', () => {
     ]);
     const moved = sheetOf({ entries: [{ ...start, baddr: 0x10000 }] }, 0x2000).entries;
     expect(read(moved)[0].Baddr).toBe('0x0000000000010000');
+    expect(sheetOf({ mainAddress: { vaddr: '18446744073709551615', paddr: 0 } }).entries.rows).toEqual([]);
   });
   it('puts the versions that the file needs beside their library', () => {
     const { libraries, defined } = sheetOf({
       libraries: ['libc.so.6', 'libm.so.6'],
       versionInfo: {
-        verneed: [{ entries: [{ file_name: 'libc.so.6', vernaux: [{ name: 'GLIBC_2.34', version: 3 }] }] }],
+        verneed: [{ entries: [{ file_name: 'libc.so.6', vernaux: [{ name: 'GLIBC_2.34', version: 3 }] }, { file_name: 'libdl.so.2', vernaux: [{ name: 'GLIBC_2.2.5', version: 4 }] }] }],
         versym: [{ entries: [{ idx: 0, value: '0 (LOCAL)' }, { idx: 1, value: '3 (GLIBC_2.34)' }, { idx: 2, value: '2 (OWN_1)' }] }],
       },
     });
-    expect(libraries).toEqual([{ name: 'libc.so.6', versions: ['GLIBC_2.34'] }, { name: 'libm.so.6', versions: [] }]);
+    expect(libraries).toEqual([{ name: 'libc.so.6', versions: ['GLIBC_2.34'] }, { name: 'libm.so.6', versions: [] }, { name: 'libdl.so.2', versions: ['GLIBC_2.2.5'] }]);
     expect(defined).toEqual(['OWN_1']);
+  });
+  it('leaves the address of a header field out where it is the file offset', () => {
+    const titles = (headerFields: object[]) => sheetOf({ headerFields }).tables[0].columns.map(({ title }) => title);
+    expect(titles([{ name: 'ELF', vaddr: 0, paddr: 0, comment: 'x' }])).toEqual(['Name', 'Value', 'File offset']);
+    expect(titles([{ name: 'ELF', vaddr: 0x400000, paddr: 0, comment: 'x' }])).toEqual(['Name', 'Value', 'File offset', 'Vaddr']);
+  });
+  it('reads the rarer forms of a field', () => {
+    expect(group('Protections', { binaryInfo: { NX: true, relro: 'no' } })).toEqual({ NX: 'on', RELRO: 'off' });
+    expect(group('Processor', { binaryInfo: { minopsz: 4 } })).toEqual({ 'Instruction length': '4 bytes' });
+    const [relocations] = sheetOf({ relocations: [{ name: 'a', vaddr: 16, sym_va: 0 }, { name: 'b', vaddr: 32, sym_va: 48 }] }).tables;
+    expect(read(relocations).map(row => row['Symbol address'])).toEqual([null, '0x30']);
+  });
+  it('shows the value of a note, or how long it is', () => {
+    const notes = [{ owner: 'GNU', type: 'Build ID', size: 20, value: 'ab12' }, { owner: 'Own', type: '7', size: 1 }];
+    expect(sheetOf({ notes: { notes } }).more).toEqual([{ title: 'Notes', facts: [
+      { name: 'GNU Build ID', text: 'ab12', note: '20 bytes' }, { name: 'Own 7', text: '1 byte' },
+    ] }]);
   });
   it('says once that no relocation is for an indirect function', () => {
     const plain = { name: 'puts', type: 'ADD_64', vaddr: 0x4000, paddr: 0x3000, is_ifunc: false };

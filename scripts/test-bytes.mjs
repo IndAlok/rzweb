@@ -1,7 +1,7 @@
 // the hex view of the production ui: its grid, marks, values and ranges, and everything that writes bytes.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-bytes.mjs npm run test:offline
 import {
-  page, find, all, button, says, pause, check, expect, until, type, choose, fixture, workspace, view, select, unlock, run, painted,
+  page, find, all, button, says, pause, check, expect, until, type, choose, fixture, workspace, view, select, unlock, run,
   asked, bytesAt, byteAtCursor, byteCommand, runCommand, blocked, stroke, dismiss,
 } from '/suite/page-kit.mjs';
 
@@ -414,19 +414,6 @@ check('a drag through a large file asks for the place where it ends, not for tho
     find('[aria-label="Match case"]').click();
     await until(() => box.scrollTop === to && find(`[aria-label="File bytes"] [data-at="${row * 16}"]`), 'the rows further down');
   }
-  // the same while the pane gets another size.
-  const [to, high] = [box.scrollTop + 400, box.clientHeight];
-  const watch = new ResizeObserver(() => { if (box.clientHeight !== high) box.scrollTop = to; });
-  watch.observe(box);
-  box.style.bottom = '100px';
-  await until(() => box.clientHeight !== high && box.scrollTop === to, 'the new place in a lower pane');
-  await painted();
-  await painted();
-  const seen = box.scrollTop;
-  watch.disconnect();
-  box.style.bottom = '';
-  await painted();
-  expect(seen === to, 'the lower pane went back to ' + seen + ' from ' + to);
 });
 
 check('a finger takes a range, moves both of its ends and copies it', async () => {

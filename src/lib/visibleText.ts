@@ -26,7 +26,7 @@ export const turnsLine = (text: string) => /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\u
 // letters that take two places in a font of fixed width.
 const wide = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/gu;
 
-export const placesOf = (text: string) => text.length + (/^[ -~]*$/.test(text) ? 0 : text.match(wide)?.length ?? 0);
+export const placesOf = (text: string) => /^[ -~]*$/.test(text) ? text.length : Array.from(text).length + (text.match(wide)?.length ?? 0);
 
 // the letters that fit into so many places.
 export function fitting(text: string, places: number) {

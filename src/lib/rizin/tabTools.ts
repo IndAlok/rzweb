@@ -1,4 +1,4 @@
-import { requireComplete } from '../../../mcp/src/command';
+import { requireComplete, withReason } from '../../../mcp/src/command';
 import { emptyRecord } from '../../../mcp/src/analysisRecord';
 import { FileBytes } from '../../../mcp/src/fileBytes';
 import type { EditSnapshot } from '../../../mcp/src/editHistory';
@@ -114,8 +114,7 @@ export class TabEngine implements ToolEngine {
   readReport(command: string) {
     const report = this.commandResult(command, 'query', this.reportLimit);
     if (report.interrupted) throw new Error('Stopped.');
-    if (report.error && report.log) report.error += ': ' + report.log.split('\n')[0];
-    return report;
+    return withReason(report);
   }
 
   cmd(command: string) {

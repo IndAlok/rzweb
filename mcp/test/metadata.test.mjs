@@ -111,6 +111,8 @@ test('variables take arrays and callbacks, and headers can include each other', 
   assert.match((await load({ files: [shape] }, true)).detail, /Choose these files too.*point\.h \(shape\.h:2\)/);
   assert.match((await load({ files: [{ name: 'a.h', text: 'int a;\n#if X > 2\n#endif' }] }, true)).detail, /^a\.h:2: /);
   assert.match((await load({}, true)).detail, /as source or as files/);
+  assert.equal((await load({ source: 'struct a { int x; ' }, true)).detail, 'Invalid C declaration on line 1');
+  assert.equal((await load({ source: '/* later */' }, true)).detail, 'Enter at least one C declaration.');
   assert.equal((await call('list_records', { ...context, table: 'tsj', query: 'point' })).total, 0);
   const receipt = await load({ files: [shape, point] });
   assert.deepEqual([receipt.types, receipt.left_out], [['point', 'shape'], ['<stddef.h> (shape.h:1)']]);

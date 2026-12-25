@@ -99,6 +99,8 @@ export function prepareSetting(run: Run, project: ProjectText, scope: SettingSco
   if (setting.locked) throw new ToolError('not-permitted', `${name} cannot be changed here. ${setting.locked}`);
   checkValue(setting, value, scope.opened.get(name));
   return async set => {
+    // rizin stays with x86.as when it is told to use x86, but not after another one.
+    if (name === 'asm.arch' && setting.value.startsWith(value + '.')) set('e asm.arch=null');
     const log = set(`e ${name}=${/^[\w.,:+-]*$/.test(value) ? value : `'${value.replace(/'/g, "\\'")}'`}`).trim();
     let kept = settingValues(run).get(name)!;
     // rizin only replaces a platform. a project without one has none.

@@ -11,6 +11,8 @@ function wire() {
   return { sent, pass: <T extends object>(whole: T) => {
     const { parts, message } = sender.cut(whole);
     sent.push(parts.length);
+    // no long list goes a second time inside of its message.
+    expect(JSON.stringify(message).length).toBeLessThan(2 ** 16);
     for (const part of parts) receiver.add(structuredClone(part));
     return receiver.join(structuredClone(message));
   } };

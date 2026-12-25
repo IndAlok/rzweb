@@ -77,14 +77,18 @@ describe('floorPlan', () => {
     const { memory } = floorPlan(high, 32, 16);
     expect(memory.cuts).toHaveLength(1);
     expect(memory.blocks[1].from).toBeGreaterThan(memory.blocks[0].to);
+    // a number of the page does not hold these addresses.
+    const near = planParts([{ name: 'a', size: 16, paddr: 0, vaddr: '18446744073699065857' }, { name: 'b', size: 16, paddr: 16, vaddr: '18446744073699065873' }], 32);
+    expect(floorPlan(near, 32, 16)).toMatchObject({ base: '0xffffffffff600001', memory: { bytes: 32, empty: 0 }, overlaps: [] });
   });
   it('names the largest of many parts and draws no more than the pixels can show', () => {
     const many = planParts(Array.from({ length: 5000 }, (_, i) => ({ name: 's' + i, size: i % 7 + 1, paddr: i * 8, vaddr: 0x1000 })), 40_000);
-    const { rows, unnamed, memory, file, overlapping } = floorPlan(many, 40_000, 16);
-    expect(rows.filter(({ part }) => part !== undefined)).toHaveLength(40);
+    const { rows, unnamed, memory, file, overlaps, overlapping } = floorPlan(many, 40_000, 16);
+    expect(rows.flatMap(({ part }) => part === undefined ? [] : many[part].memory)).toEqual(Array(40).fill(7));
     expect(unnamed).toBe(4960);
     expect(memory.blocks.length + file.blocks.length).toBeLessThan(1500);
     expect(overlapping).toBeGreaterThan(1000);
+    expect(overlaps).toHaveLength(20);
   });
   it('cuts only the longest of many gaps', () => {
     const far = planParts(Array.from({ length: 3000 }, (_, i) => ({ name: 's' + i, size: 16, paddr: i * 16, vaddr: 0x100000 * (i + (i > 1500 ? 9 : 0)) })), 48_000);
@@ -97,7 +101,7 @@ describe('floorPlan', () => {
   });
   it('has a drawing for a file without a single byte in memory, and for none at all', () => {
     expect(floorPlan(planParts([{ name: 'note', size: 8, paddr: 0, vaddr: -1 }], 8), 8, 16)).toMatchObject({ base: null, memory: { blocks: [], bytes: 0 } });
-    expect(floorPlan([], 0, 16)).toMatchObject({ rows: [], unnamed: 0 });
+    expect(floorPlan([], 0, 16)).toMatchObject({ rows: [], unnamed: 0, memory: { end: 0 }, file: { end: 0 } });
   });
 });
 

@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { parseNativeJson } from '../nativeJson';
 import { readProject } from '../projectBundle';
 import { analysisStages } from '../../../../mcp/src/stages';
-import { plainSignature } from '../../../../mcp/src/analysisInspection';
+import { plainSignature, type FunctionEdit } from '../../../../mcp/src/analysisInspection';
 import { hasPatch } from '../../../../mcp/src/runtimeManifest';
 import { decodeInstructionComment, decodeMarkedText } from '../../../../mcp/src/annotation';
 import { address64, type Address } from '../../../../mcp/src/location';
@@ -609,6 +609,26 @@ withEngine('keeps callbacks, constant structures and open argument lists in a pr
     .rejects.toThrow('needs a named one first');
   await expect(session.editFunction(area.address, { kind: 'prototype', returns: 'int',
     parameters: [{ name: 'a', type: 'int (*)(int); x' }] })).rejects.toThrow('Enter a named C type');
+  await expect(session.editFunction(area.address, { kind: 'prototype', returns: 'int [4]', parameters: [] })).rejects.toThrow('A function returns no array');
+});
+
+// rizin forgets the void between the brackets.
+withEngine('takes a callback without arguments for an argument, a variable and an address', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  await session.open({ name: 'debug-pie', data: fixture('debug-pie') }, { deferAnalysis: true, analysisDepth: 1 });
+  await session.startAnalysisJob();
+  const main = session.describeFunction(parseNativeJson(await session.executeCommand('afij @ main'))[0].offset)!;
+  const prototype: FunctionEdit = { kind: 'prototype', returns: 'int', parameters: [{ name: 'done', type: 'void (*)(void)' }] };
+  await session.editFunction(main.address, prototype);
+  expect(plainSignature(await session.executeCommand('afs @ main'))).toMatch(/^int (?:dbg\.)?main\(void \(\*done\)\(\)\);$/);
+  expect(await session.editFunction(main.address, prototype)).toMatchObject({ changed: false });
+  const [local] = session.describeFunction(main.address)!.variables.filter(({ arg }) => !arg);
+  const { function: edited } = await session.editFunction(main.address, { kind: 'variable-type', name: local.name, type: 'int (*)( void )' });
+  expect(edited!.variables.find(({ name }) => name === local.name)!.type).toBe(`int (*${local.name})()`);
+  const [{ vaddr }] = (parseNativeJson(await session.executeCommand('iSj')) as { name: string; vaddr: number }[]).filter(({ name }) => name === '.eh_frame');
+  expect(await session.editTypedAddress('0x' + vaddr.toString(16), { kind: 'set', type: 'int (*)(void)', name: 'hook' }))
+    .toMatchObject({ changed: true, after: { name: 'hook', type: 'int (*hook)()' } });
 });
 
 withEngine('keeps types, fields and signatures through a decoder hint and after reopening', async ({ onTestFinished }) => {

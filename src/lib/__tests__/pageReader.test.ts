@@ -76,6 +76,16 @@ it('goes on by itself, but reads first what is looked at', async () => {
   expect(told).toHaveBeenCalledTimes(2);
 });
 
+it('shows a page that was read ahead as soon as someone looks at it', async () => {
+  const { reader, told, answer } = setUp(true);
+  reader.start();
+  await answer(3);
+  expect(told).not.toHaveBeenCalled();
+  reader.want([2]);
+  expect(told).toHaveBeenCalledTimes(1);
+  expect(reader.here().get(2)).toEqual(page(2));
+});
+
 it('stops when it is told to, and when a page cannot be read', async () => {
   const { reader, asked, answers, answer } = setUp();
   const first = reader.all();

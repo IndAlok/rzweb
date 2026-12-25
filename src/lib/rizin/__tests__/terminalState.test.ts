@@ -308,6 +308,18 @@ parity('finds the place of a typed number, name, sum or byte of the file, and re
   expect(sent).toEqual([]);
 });
 
+withEngine('another decoder of the same processor can be left again', async ({ onTestFinished }) => {
+  const { session, engine } = await openTiny();
+  onTestFinished(() => session.close());
+  const listing = await engine('pi 4 @ main');
+  for (const variant of ['x86.as', 'x86.nz']) {
+    await session.editSetting('asm.arch', variant);
+    expect(await session.editSetting('asm.arch', 'x86')).toEqual({ name: 'asm.arch', previous: variant, value: 'x86', changed: true });
+    expect(session.settings().filter(row => row.opened !== undefined).map(row => row.name)).toEqual([]);
+    expect(await engine('pi 4 @ main')).toBe(listing);
+  }
+});
+
 withEngine('clears a setting that was empty, also one that rizin only replaces', async ({ onTestFinished }) => {
   const context = await createContext({ name: 'arm.o', data: fixture('arm.o') });
   const session = await startSession();

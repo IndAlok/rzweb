@@ -147,7 +147,7 @@ s main
 
 The terminal also takes it as one line with `;` between the commands. A stage counts only after the one before it, in the order `aa`, `aaa`, `aaaa`.
 
-In JavaScript, `rz` has these calls. `rz.apiVersion` goes up when one of them changes. An address is a number, text like `0x401000`, or the name of a function or flag.
+In JavaScript, `rz` has these calls. `rz.apiVersion` goes up when one of them changes. An address is a number, a BigInt, text like `0x401000`, or the name of a function or flag. Above 2^53 a number is not exact and is refused.
 
 | Call | Returns | Access | Example |
 | --- | --- | --- | --- |

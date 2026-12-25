@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { turnsLine, visibleLine, visibleLines, visibleParts, visibleText } from '../visibleText';
+import { cutText, placesOf, turnsLine, visibleLine, visibleLines, visibleParts, visibleText } from '../visibleText';
 
 it.each([
   ['line\nbreak\ttab\r\0nul', String.raw`line\nbreak\ttab\r\0nul`],
@@ -26,6 +26,12 @@ it('takes the tabs of a line for space, and leaves an empty one empty', () => {
 
 it('keeps the lines of a message', () => {
   expect(visibleLines('one\r\n\ntwo \u202e')).toBe('one\n\ntwo ' + String.raw`\u202e`);
+});
+
+it('cuts a text to its places, where a wide letter takes two', () => {
+  expect(['mov', '\u6f22\u5b57', 'a\u{1f600}', '\u{1d400}'].map(placesOf)).toEqual([3, 4, 3, 1]);
+  expect(cutText('\u6f22\u5b57\u6f22', 6)).toBe('\u6f22\u5b57\u6f22');
+  expect([5, 4, 3].map(most => cutText('\u6f22\u5b57\u6f22', most))).toEqual(['\u6f22\u5b57\u2026', '\u6f22\u2026', '\u6f22\u2026']);
 });
 
 it.each([['\u05e9\u05dc\u05d5\u05dd', true], ['\u0627\u0628', true], ['\u{1e900}', true], ['caf\u00e9 \u6f22 \u{1f600}', false]])('knows whether %j is read from right to left', (text, turned) => {

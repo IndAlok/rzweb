@@ -88,10 +88,10 @@ it('quotes line breaks, delimiters, embedded quotes and spreadsheet expressions'
 });
 
 it('orders names by value, without regard to case, accents or leading zeros', () => {
-  const rows = ['b', 'item2', 'Item10', 'é', 'A', 'item010', 'f', 'item9007199254740993', 'item9007199254740992', '7z']
+  const rows = ['b', 'item2', 'Item10', 'é', 'A', 'item010', 'f', 'item003', 'item9007199254740993', 'item9007199254740992', '7z']
     .map(name => ({ name }));
   expect(tableRows(rows, columns)('', { column: 0, descending: false }).map(row => row.name))
-    .toEqual(['7z', 'A', 'b', 'é', 'f', 'item2', 'Item10', 'item010', 'item9007199254740992', 'item9007199254740993']);
+    .toEqual(['7z', 'A', 'b', 'é', 'f', 'item2', 'item003', 'Item10', 'item010', 'item9007199254740992', 'item9007199254740993']);
 });
 
 it('does not match a query across two columns', () => {
