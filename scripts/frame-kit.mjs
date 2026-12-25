@@ -134,6 +134,13 @@ export async function rowChoice(row, name, doc = document) {
   item.click();
 }
 
+// a saved project on the start page: its row, the button that opens it, and what its menu offers.
+const organize = (name, doc) => doc.querySelector(`[aria-label="Organize ${name}"]`);
+export const projectRow = (name, doc = document) => organize(name, doc)?.closest('li, tr');
+export const savedProject = (name, doc = document) => projectRow(name, doc)?.querySelector('button');
+export const projectChoice = (name, action, doc = document) => choice(() => organize(name, doc), action, doc);
+export const libraryChoice = (action, doc = document) => choice(() => doc.querySelector('[aria-label="More for the library"]'), action, doc);
+
 // a view by its tab, or from the menu when the tab has no room.
 export async function openView(name, doc = document) {
   const tabs = () => [...doc.querySelectorAll('[role=tablist][aria-label=Views] [role=tab]')];

@@ -38,6 +38,11 @@
     padding: 0;
   }
 
+  th,
+  td {
+    padding: 0;
+  }
+
   button,
   input,
   select,
@@ -310,6 +315,15 @@
   /* a sign of work that shows only when the work takes a moment. */
   .late {
     animation: late 0s 0.2s backwards;
+  }
+
+  /* a line where text goes on above or below. the first two lie on it as long as there is nothing. */
+  .scroll-edges {
+    background:
+      linear-gradient(rgb(var(--raised)), rgb(var(--raised))) 0 0 / 100% 1px local no-repeat,
+      linear-gradient(rgb(var(--raised)), rgb(var(--raised))) 0 100% / 100% 1px local no-repeat,
+      linear-gradient(rgb(var(--rule)), rgb(var(--rule))) 0 0 / 100% 1px scroll no-repeat,
+      linear-gradient(rgb(var(--rule)), rgb(var(--rule))) 0 100% / 100% 1px scroll no-repeat;
   }
 
   .mono {

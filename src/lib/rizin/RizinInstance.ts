@@ -690,7 +690,7 @@ export class RizinInstance {
   private handleEvent(event: RizinWorkerEvent): void {
     switch (event.event) {
       case 'progress':
-        if (event.phase === 'error') this.workerFailed(new Error(event.message));
+        if (event.message) this.workerFailed(new Error(event.message));
         break;
       case 'persistence':
         if (event.issue && event.issue.kind !== this.saveIssue?.kind) noteFailure('save-' + event.issue.kind, event.issue.message);

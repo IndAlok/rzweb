@@ -1,4 +1,4 @@
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui';
+import { Button, Dialog, DialogPanel } from '@/components/ui';
 
 interface PasteDialogProps {
   commands: string[];
@@ -15,19 +15,15 @@ export function PasteDialog({ commands, run, insert, openScript, close }: PasteD
   };
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Paste {commands.length} commands</DialogTitle>
-          <DialogDescription>Nothing has run yet. They run one after the other, and the first that fails ends the rest.</DialogDescription>
-        </DialogHeader>
-        <pre tabIndex={0} role="region" aria-label="Pasted commands"
-          className="max-h-[40vh] overflow-auto rounded border bg-muted/30 p-3 font-mono text-xs">{commands.join('\n')}</pre>
-        <DialogFooter className="gap-2 sm:space-x-0">
+      <DialogPanel title={`Paste ${commands.length} commands`}
+        text="Nothing has run yet. They run one after the other, and the first that fails ends the rest."
+        actions={<>
           <Button variant="outline" onClick={closeAnd(openScript)}>Open in Scripts</Button>
           <Button variant="outline" onClick={closeAnd(insert)}>Insert as one line</Button>
           <Button onClick={closeAnd(run)}>Run {commands.length} commands</Button>
-        </DialogFooter>
-      </DialogContent>
+        </>}>
+        <pre tabIndex={0} role="region" aria-label="Pasted commands" className="mono whitespace-pre-wrap [overflow-wrap:anywhere]">{commands.join('\n')}</pre>
+      </DialogPanel>
     </Dialog>
   );
 }

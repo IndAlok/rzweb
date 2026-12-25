@@ -9,6 +9,7 @@ import { checkSessionExports, type RuntimeManifest } from '../../../mcp/src/runt
 import { RizinSession } from './rizinSession';
 import type { RizinModule } from './RizinLoader';
 import type {
+  LoadedBytes,
   LoadedRuntime,
   RizinInbound,
   RizinLoadPhase,
@@ -45,8 +46,12 @@ function emit(event: RizinWorkerEvent): void {
   post(event);
 }
 
-function notifyProgress(phase: RizinLoadPhase, progress: number, message: string): void {
-  emit({ event: 'progress', phase, progress, message });
+function notifyProgress(phase: RizinLoadPhase, loaded?: LoadedBytes): void {
+  emit({ event: 'progress', phase, loaded });
+}
+
+function notifyFailure(message: string): void {
+  emit({ event: 'progress', phase: 'error', message });
 }
 
 let runtimeManifest: RuntimeManifest | undefined;
@@ -114,33 +119,33 @@ function createModuleConfig(): Record<string, unknown> {
     onRuntimeInitialized: () => {
       try {
         if (runtimeManifest) checkSessionExports(ctx.Module as Record<string, unknown>, runtimeManifest);
-        guardCalls(ctx.Module as RizinModule, error => notifyProgress('error', 0, error.message));
+        guardCalls(ctx.Module as RizinModule, error => notifyFailure(error.message));
         session = new RizinSession(ctx.Module as RizinModule, emit);
         session.stop = {
           requested: () => stopFlag !== null && Atomics.load(stopFlag, running % stopFlag.length) === running,
           clear: () => { begin(running); },
         };
       } catch (error) {
-        notifyProgress('error', 0, String(error));
+        notifyFailure(String(error));
         return;
       }
-      notifyProgress('ready', 100, 'Rizin ready');
+      notifyProgress('ready');
       emit({ event: 'ready' });
     },
     onAbort: (msg: string) => {
-      notifyProgress('error', 0, `Rizin module aborted: ${msg}`);
+      notifyFailure(`Rizin module aborted: ${msg}`);
     },
   };
 }
 
 function init(runtime?: LoadedRuntime): void {
   if (ctx.Module) return;
-  notifyProgress('initializing', 5, 'Loading Rizin module...');
+  notifyProgress('initializing');
   ctx.Module = createModuleConfig();
   void (runtime ? startRuntime(runtime) : loadRuntime())
-    .then(() => { if (!session) notifyProgress('processing', 50, 'Initializing Rizin...'); })
+    .then(() => { if (!session) notifyProgress('processing'); })
     .catch((error) => {
-      notifyProgress('error', 0, `Failed to load rizin.js: ${error instanceof Error ? error.message : String(error)}`);
+      notifyFailure(`Rizin could not be loaded. ${error instanceof Error ? error.message : String(error)}`);
     });
 }
 
@@ -152,15 +157,14 @@ function downloadProgress() {
     received += bytes;
     if (performance.now() - announced < 250) return;
     announced = performance.now();
-    notifyProgress('downloading', total ? 20 + Math.round(30 * Math.min(1, received / total)) : 20,
-      `Downloading Rizin, ${Math.round(received / 1048576)} MB received`);
+    notifyProgress('downloading', { received, total });
   };
 }
 
 const pin = import.meta.env.VITE_RIZIN_MANIFEST_SHA256;
 
 async function loadRuntime(): Promise<void> {
-  notifyProgress('downloading', 20, 'Downloading Rizin...');
+  notifyProgress('downloading');
   const received = downloadProgress();
   const compile = async (glue: ArrayBuffer, wasm: ArrayBuffer) =>
     ({ script: new Blob([glue], { type: 'text/javascript' }), module: await WebAssembly.compile(wasm) });
@@ -183,7 +187,7 @@ async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'm
   const mod = ctx.Module as RizinModule & Record<string, unknown>;
   mod.instantiateWasm = (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
     WebAssembly.instantiate(module, imports).then(instance => done(instance, module))
-      .catch(error => notifyProgress('error', 0, `Could not start Rizin. ${error}`));
+      .catch(error => notifyFailure(`Could not start Rizin. ${error}`));
     return {};
   };
   if (manifest) {

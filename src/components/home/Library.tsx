@@ -1,0 +1,154 @@
+import { Ellipsis, Search } from 'lucide-react';
+import { Suspense, useMemo, useState, type RefObject } from 'react';
+import { ProjectStorage } from '@/components/file/ProjectStorage';
+import { Button, MenuButton, type MenuEntry } from '@/components/ui';
+import { lazyView } from '@/components/ui/lazyView';
+import { askText, confirmed } from '@/lib/ask';
+import type { RzwebContext } from '@/lib/context/types';
+import { deleteContext, forkContext, updateContext, type ProjectCard } from '@/lib/rizin/contextStore';
+import { filterProjects, originalOf, parseTags, reasonOf } from '@/lib/rizin/projectInfo';
+import { toast } from '@/lib/toast';
+import { counted, formatSize } from '@/lib/utils/format';
+import { useSettingsStore, type SortKey } from '@/stores/settingsStore';
+import { forgetProjectSession } from '@/stores/sessionStore';
+import { useTabStore } from '@/stores/tabStore';
+import { SOURCE } from './homeMenus';
+import { ProjectTable } from './ProjectTable';
+import { formatOf, sortProjects } from './projectText';
+
+const ProjectDialog = lazyView(() => import('./ProjectDialog').then(m => m.ProjectDialog));
+
+const SAMPLE_SOURCE = SOURCE + '/blob/main/samples/harbour.c';
+const SORTS: [SortKey, string, boolean][] = [
+  ['opened', 'Last opened', true], ['name', 'Name', false], ['format', 'Format', false], ['functions', 'Functions', true], ['size', 'Size', true],
+];
+
+interface Props {
+  projects?: RzwebContext[];
+  cards: Map<string, ProjectCard>;
+  problem: string;
+  refresh: () => void;
+  // the project that is being read.
+  opening: string | null;
+  exporting: boolean;
+  storage: RefObject<HTMLDetailsElement | null>;
+  onOpen: (project: RzwebContext) => void;
+  onExport: (projects: RzwebContext[]) => void;
+  onAgain: (question: { file: File; source: RzwebContext }) => void;
+  onSample: () => void;
+}
+
+export function Library({ projects, cards, problem, refresh, opening, exporting, storage, onOpen, onExport, onAgain, onSample }: Props) {
+  const sort = useSettingsStore(settings => settings.librarySort);
+  const setSort = useSettingsStore(settings => settings.setLibrarySort);
+  const [filter, setFilter] = useState('');
+  const [archived, setArchived] = useState(false);
+  const [looking, setLooking] = useState<RzwebContext | null>(null);
+  const all = projects ?? [];
+  const chosen = useMemo(() => filterProjects(projects ?? [], filter, archived, project => formatOf(project, cards.get(project.id)).join(' ') + ' ' + (project.notes ?? '')),
+    [projects, cards, filter, archived]);
+  const shown = useMemo(() => sortProjects(chosen, cards, sort), [chosen, cards, sort]);
+  const away = all.filter(project => project.archived).length;
+  const here = archived ? away : all.length - away;
+
+  // changes a project and reads the list again. the reason of a failure follows what was tried.
+  const change = async (what: string, act: () => Promise<unknown>) => {
+    try {
+      await act();
+      refresh();
+    } catch (error) {
+      toast.error([what, reasonOf(error)].filter(Boolean).join(' '));
+    }
+  };
+  const rename = async (project: RzwebContext) => {
+    const name = (await askText('Project name', { accept: 'Rename', value: project.name }))?.trim();
+    if (name) await change('Unable to rename project.', () => updateContext(project.id, { name }));
+  };
+  const fork = (project: RzwebContext) => change('Unable to fork project.', async () => {
+    if (!await forkContext(project.id)) throw new Error('The project or its original file is no longer stored.');
+  });
+  const editTags = async ({ id, tags }: RzwebContext) => {
+    const text = await askText('Tags separated by commas', { value: tags?.join(', ') ?? '' });
+    if (text !== null) await change('', () => updateContext(id, { tags: parseTags(text) }));
+  };
+  const remove = async ({ id }: RzwebContext) => {
+    if (!await confirmed('Delete this context and its snapshots?', { accept: 'Delete', danger: true, text: 'The binary stays if another context still uses it.' })) return;
+    await change('Unable to delete that context.', async () => {
+      await deleteContext(id);
+      forgetProjectSession(id);
+      useTabStore.getState().closeTab(id);
+    });
+  };
+  const entries = (project: RzwebContext): MenuEntry[] => [
+    { label: 'Open', keys: 'Enter', run: () => onOpen(project) },
+    { label: 'Open in another way', run: () => void originalOf(project).then(file => onAgain({ file, source: project }), error => toast.error(reasonOf(error))) },
+    null,
+    { label: project.pinned ? 'Unpin' : 'Pin', run: () => void change('', () => updateContext(project.id, { pinned: !project.pinned })) },
+    { label: 'Rename', run: () => void rename(project) },
+    { label: 'Edit tags', run: () => void editTags(project) },
+    { label: 'Notes and history', run: () => setLooking(project) },
+    null,
+    { label: 'Fork', run: () => void fork(project) },
+    { label: 'Export', run: () => onExport([project]), blocked: exporting ? 'Another export is running.' : undefined },
+    { label: project.archived ? 'Unarchive' : 'Archive', run: () => void change('', () => updateContext(project.id, { archived: !project.archived })) },
+    null,
+    { label: 'Delete context', run: () => void remove(project), danger: true },
+  ];
+  const more = (): MenuEntry[] => [
+    { label: 'Sort by', items: () => SORTS.map(([by, label, descending]) => ({ label, choice: true, checked: sort.by === by, run: () => setSort({ by, descending }) })) },
+    { label: archived ? 'Show active' : 'Show archived', hint: String(archived ? all.length - away : away), run: () => setArchived(!archived) },
+    null,
+    { label: 'Export matches', run: () => onExport(shown), blocked: exporting ? 'Another export is running.' : shown.length ? undefined : 'No project is shown.' },
+  ];
+
+  const size = useMemo(() => [...new Map((projects ?? []).map(({ artifactHash, fileSize }) => [artifactHash, fileSize])).values()].reduce((sum, bytes) => sum + bytes, 0), [projects]);
+  return (
+    <section aria-labelledby="library-title" data-pane="" aria-busy={!projects && !problem} className="relative min-w-0 px-7 py-6 max-sm:px-4 max-sm:py-5 md:overflow-y-auto md:pr-[18px] md:[scrollbar-gutter:stable]">
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h2 id="library-title" className="text-lg font-semibold">Library</h2>
+        {!!all.length && <>
+          <p role="status" className="min-w-0 flex-1 text-ink-3 max-md:basis-[180px]">
+            {filter.trim() ? `${shown.length} of ${counted(here, 'project')}` : archived ? counted(here, 'project') + ' in the archive' : `${counted(here, 'project')}, ${formatSize(size)} of files`}
+            {exporting && ', packing…'}
+          </p>
+          <label className="flex h-control w-[200px] items-center gap-2 rounded border border-edge bg-sheet pl-2 text-ink-3 focus-within:outline focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-ink max-xl:order-1 max-xl:w-full max-sm:h-11">
+            <Search size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
+            <input type="search" aria-label="Search projects" placeholder="Name, format, tag or hash" className="h-full min-w-0 flex-1 bg-transparent text-ink outline-0 max-sm:text-base"
+              value={filter} onChange={event => setFilter(event.target.value)} />
+          </label>
+          <MenuButton label="Library" entries={more}>
+            {props => <Button size="icon-sm" variant="ghost" className="pointer-coarse:h-11 pointer-coarse:w-11" {...props} title="More" aria-label="More for the library"><Ellipsis size={16} strokeWidth={1.75} aria-hidden="true" /></Button>}
+          </MenuButton>
+        </>}
+      </div>
+      {problem && (
+        <div role="alert" className="flex items-center justify-between gap-3 border-y border-rule py-2">
+          <span className="text-danger">{problem}</span>
+          <Button size="sm" variant="outline" onClick={refresh}>Retry</Button>
+        </div>
+      )}
+      {!projects && !problem && (
+        <div aria-hidden="true" className="late border-t border-rule">
+          {[0, 1, 2].map(row => <div key={row} className="flex h-[39px] items-center gap-4 border-b border-rule"><span className="h-4 w-[13%] bg-line" /><span className="h-2 w-1/4 bg-line" /></div>)}
+        </div>
+      )}
+      {projects?.length === 0 && !problem && (
+        <div className="grid gap-1 border-t border-rule pt-3 text-ink-2">
+          <p>Every file that you open becomes a project in this list.</p>
+          <p>A project keeps names, comments, edits and the finished analysis.</p>
+          <p>No file at hand? <button type="button" className="text-ink underline underline-offset-2 hover:decoration-2" onClick={onSample}>Open the sample</button>, a small program with its <a href={SAMPLE_SOURCE} target="_blank" rel="noreferrer" className="text-ink underline underline-offset-2 hover:decoration-2">source</a>.</p>
+        </div>
+      )}
+      {!!shown.length && <ProjectTable projects={shown} cards={cards} sort={sort} opening={opening} onOpen={onOpen} entries={entries}
+        onSort={by => setSort({ by, descending: sort.by === by ? !sort.descending : SORTS.find(([key]) => key === by)![2] })} />}
+      {!!all.length && !shown.length && (
+        <div className="flex items-center gap-3 border-t border-rule py-3">
+          <p className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{filter.trim() ? `No ${archived ? 'archived ' : ''}project matches “${filter.trim()}”.` : archived ? 'No project is archived.' : 'Every project is archived.'}</p>
+          <Button size="sm" variant="outline" className="shrink-0" onClick={() => filter.trim() ? setFilter('') : setArchived(!archived)}>{filter.trim() ? 'Clear filter' : archived ? 'Show active' : 'Show archived'}</Button>
+        </div>
+      )}
+      <ProjectStorage box={storage} onChange={refresh} />
+      {looking && <Suspense fallback={null}><ProjectDialog project={looking} close={() => { setLooking(null); refresh(); }} /></Suspense>}
+    </section>
+  );
+}

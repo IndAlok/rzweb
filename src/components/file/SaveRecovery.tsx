@@ -5,7 +5,7 @@ import { Button } from '@/components/ui';
 import { FreeSpace } from '@/components/file/FreeSpace';
 import type { RizinInstance } from '@/lib/rizin';
 import { getContext, listRevisionMeta } from '@/lib/rizin/contextStore';
-import { reasonOf } from '@/lib/rizin/library';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import type { SaveIssue } from '@/lib/rizin/rizinProtocol';
 
 interface RecoveryProps {

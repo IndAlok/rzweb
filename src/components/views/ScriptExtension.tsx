@@ -1,6 +1,4 @@
-import {
-  Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui';
+import { Button, Dialog, DialogPanel } from '@/components/ui';
 import { DataTable, type TableControls } from '@/components/ui/DataTable';
 import type { ExtensionQuestion } from '@/hooks';
 import { duration, type TitledResult } from '@/lib/extensions';
@@ -12,29 +10,23 @@ export function ExtensionDialog({ extension, before, allow, close }: ExtensionQu
   const { name, version, kind, access, seconds, megabytes } = extension;
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent role="alertdialog">
-        <DialogHeader>
-          <DialogTitle className="break-words">Run the extension “{name}”?</DialogTitle>
-          <DialogDescription asChild>
-            <div className="space-y-2">
-              {before && <p>Its text is not the one that you allowed before.</p>}
-              <p>Version {version}. {kind === 'panel' ? 'It shows a table.' : 'It makes a file that you can download.'}</p>
-              <p>{access.length ? 'In this project it can' : 'It reads nothing of this project.'}</p>
-              {access.length > 0 && (
-                <ul className="list-disc pl-5">
-                  {access.map(item => <li key={item}>{accessNames[item]}{before && !before.access.includes(item) && ' (new)'}</li>)}
-                </ul>
-              )}
-              <p>It cannot reach the network, other projects or your files. It is stopped after {duration(seconds)}, or when its
-                output is larger than {megabytes} MB.</p>
-            </div>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
+      <DialogPanel role="alertdialog" width="sm" title={`Run the extension “${name}”?`}
+        text={<div className="grid gap-2">
+          {before && <p className="text-ink">Its text is not the one that you allowed before.</p>}
+          <p>Version {version}. {kind === 'panel' ? 'It shows a table.' : 'It makes a file that you can download.'}</p>
+          <p>{access.length ? 'In this project it can' : 'It reads nothing of this project.'}</p>
+          {access.length > 0 && (
+            <ul className="list-disc pl-5 text-ink">
+              {access.map(item => <li key={item}>{accessNames[item]}{before && !before.access.includes(item) && ' (new)'}</li>)}
+            </ul>
+          )}
+          <p>It cannot reach the network, other projects or your files. It is stopped after {duration(seconds)}, or when its
+            output is larger than {megabytes} MB.</p>
+        </div>}
+        actions={<>
           <Button variant="outline" onClick={close}>Cancel</Button>
           <Button onClick={() => { close(); allow(); }}>Allow and run</Button>
-        </DialogFooter>
-      </DialogContent>
+        </>} />
     </Dialog>
   );
 }

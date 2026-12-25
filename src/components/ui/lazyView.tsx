@@ -2,47 +2,45 @@ import { lazy, useState, type ComponentType } from 'react';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { noteFailure } from '@/lib/failures';
 import { Button } from './Button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './Dialog';
+import { Dialog, DialogPanel } from './Dialog';
 
 function ViewError({ error, resetErrorBoundary, close }: FallbackProps & { close?: () => void }) {
   const title = 'Could not open this view';
   const reason = error instanceof Error ? error.message : String(error);
   const advice = 'The rest of the workspace is still open. Try again. If that fails, save your work and reload the page.';
-  const retry = <Button className="self-center" onClick={resetErrorBoundary}>Try again</Button>;
+  const retry = <Button onClick={resetErrorBoundary}>Try again</Button>;
   if (close) return (
     <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription className="break-words">{reason}</DialogDescription>
-        </DialogHeader>
-        <p role="alert" className="text-sm">{advice}</p>
-        {retry}
-      </DialogContent>
+      <DialogPanel width="sm" title={title} text={reason} actions={<><Button variant="outline" onClick={close}>Close</Button>{retry}</>}>
+        <p role="alert">{advice}</p>
+      </DialogPanel>
     </Dialog>
   );
   return (
-    <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 bg-background p-4 text-center">
-      <h2 className="font-semibold">{title}</h2>
-      <p className="max-w-md break-words text-sm text-muted-foreground">{reason}</p>
-      <p className="max-w-md text-sm">{advice}</p>
+    <div role="alert" className="grid max-w-prose justify-items-start gap-2 p-5">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      <p className="text-ink-2 [overflow-wrap:anywhere]">{reason}</p>
+      <p className="mb-1">{advice}</p>
       {retry}
     </div>
   );
 }
 
-// a view that fails to load must not take the open tabs down with it.
-export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>) {
+// a view that fails to load must not take the open tabs down with it. what was loaded before shows at once.
+export function lazyView<P extends object>(fetch: () => Promise<ComponentType<P>>) {
+  let loaded: ComponentType<P> | undefined;
+  const load = async () => loaded = await fetch();
   const attempt = (): ComponentType<P> => lazy(async () => ({ default: await load() }));
   // react keeps a rejected import, so a shown failure prepares a fresh one.
   let next = attempt();
-  return function LazyView(props: P & { close?: () => void }) {
-    const [View, setView] = useState(() => next);
+  function LazyView(props: P & { close?: () => void }) {
+    const [View, setView] = useState(() => loaded ?? next);
     return (
       <ErrorBoundary onError={error => { noteFailure('view', error); next = attempt(); }} onReset={() => setView(() => next)}
         fallbackRender={(failure) => <ViewError {...failure} close={props.close} />}>
         <View {...props} />
       </ErrorBoundary>
     );
-  };
+  }
+  return Object.assign(LazyView, { load });
 }

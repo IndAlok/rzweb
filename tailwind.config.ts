@@ -9,7 +9,7 @@ const config: Config = {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     screens: {
-      sm: '700px', md: '900px', lg: '1100px', xl: '1280px', '2xl': '1536px', 'max-xl': { max: '1279.98px' }, 'max-lg': { max: '1099.98px' }, 'max-md': { max: '899.98px' }, 'max-sm': { max: '699.98px' }, 'pointer-coarse': { raw: '(pointer: coarse)' }, short: { raw: '(max-height: 479.98px)' },
+      sm: '700px', md: '900px', lg: '1100px', xl: '1280px', '2xl': '1536px', 'max-xl': { max: '1279.98px' }, 'max-lg': { max: '1099.98px' }, 'max-md': { max: '899.98px' }, 'max-sm': { max: '699.98px' }, 'pointer-coarse': { raw: '(pointer: coarse)' }, short: { raw: '(max-height: 479.98px)' }, low: { raw: '(max-height: 319.98px)' },
     },
     borderRadius: { none: '0', sm: '2px', DEFAULT: '3px', md: '3px', lg: '4px', xl: '4px', '2xl': '4px', full: '9999px' },
     boxShadow: {
@@ -76,7 +76,7 @@ const config: Config = {
       fontWeight: { medium: '400', semibold: '600', bold: '600' },
       height: { row: 'var(--row)', control: 'var(--control)', field: 'var(--field)' },
       minHeight: { row: 'var(--row)', control: 'var(--control)' },
-      width: { control: 'var(--control)' },
+      width: { control: 'var(--control)', field: 'var(--field)' },
       keyframes: {
         'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
         'fade-out': { from: { opacity: '1' }, to: { opacity: '0' } },

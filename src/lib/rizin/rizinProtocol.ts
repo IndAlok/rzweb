@@ -114,6 +114,11 @@ export type CallGraphNode = GraphNode;
 export type CallGraphEdge = GraphEdge;
 export type CallGraphResult = GraphElements;
 
+export interface LoadedBytes {
+  received: number;
+  total?: number;
+}
+
 export type RizinLoadPhase =
   | 'initializing'
   | 'downloading'
@@ -311,7 +316,8 @@ export interface LoadedRuntime {
 export type RizinWorkerEvent =
   | { event: 'ready' }
   | { event: 'runtime'; runtime: LoadedRuntime }
-  | { event: 'progress'; phase: RizinLoadPhase; progress: number; message: string }
+  // the message says why it failed.
+  | { event: 'progress'; phase: RizinLoadPhase; loaded?: LoadedBytes; message?: string }
   | { event: 'persistence'; issue: SaveIssue | null; head: string | null; pending: boolean }
   | { event: 'notice'; notice: RizinNotice }
   | { event: 'analysisChanged'; analysis: AnalysisData | null; state: RizinStateSnapshot }
