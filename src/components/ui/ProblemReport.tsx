@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { problemReport } from '@/lib/problemReport';
 import { downloadBytes } from '@/lib/utils/download';
 import { Button } from './Button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from './Dialog';
+import { Dialog, DialogPanel } from './Dialog';
+import { Check } from './Field';
 
 export function ProblemReport() {
   const [details, setDetails] = useState(false);
@@ -19,10 +20,7 @@ export function ProblemReport() {
       </p>
       <pre tabIndex={0} aria-label="Problem report"
         className="max-h-48 overflow-auto rounded border border-edge bg-sheet p-2 font-mono text-xs">{text}</pre>
-      <label className="flex items-center gap-2">
-        <input type="checkbox" checked={details} onChange={event => setDetails(event.target.checked)} />
-        Include the file name, the address and the failure messages
-      </label>
+      <Check label="Include the file name, the address and the failure messages" checked={details} onChange={event => setDetails(event.target.checked)} />
       <Button size="sm" variant="outline" disabled={!text}
         onClick={() => downloadBytes(new TextEncoder().encode(text), 'rzweb-report.json')}>Save report</Button>
     </div>
@@ -32,10 +30,7 @@ export function ProblemReport() {
 export function ProblemDialog({ close }: { close: () => void }) {
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent aria-describedby={undefined}>
-        <DialogHeader><DialogTitle>Report a problem</DialogTitle></DialogHeader>
-        <ProblemReport />
-      </DialogContent>
+      <DialogPanel title="Report a problem"><ProblemReport /></DialogPanel>
     </Dialog>
   );
 }

@@ -6,6 +6,8 @@ it('keeps uint64 boundaries and rejects rounded or malformed locations', () => {
   for (const bad of ['18446744073709551616', '-1', '0x1 ', '1.2', 2 ** 53, NaN]) {
     expect(address64(bad)).toBeNull();
   }
+  // as an input method for chinese or japanese writes them.
+  expect(['\uff10\uff58\uff14\uff10\uff11\uff21', '\uff11\uff16'].map(address64)).toEqual(['0x401a', '0x10']);
   expect(compareAddresses('0x20000000000001', '9007199254740992')).toBe(1);
   expect(compareAddresses('0x0', '0')).toBe(0);
 });

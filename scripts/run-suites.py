@@ -14,11 +14,13 @@ from time import monotonic
 
 root = Path(__file__).resolve().parent.parent
 # parts that stay below ten minutes on a slow machine.
-PARTS = dict(offline=1, workbench=1, recovery=1, lifecycle=1, compare=1, home=1, contrast=1, frame=2, console=2, data=2,
-             metadata=2, analysis=2, scripts=2, graphs=2, navigation=3, page=3, code=3, library=3, panels=4)
+PARTS = dict(offline=1, workbench=1, recovery=1, lifecycle=1, home=1, compare=1, contrast=1, compat=1, restricted=1, install=1, translate=1,
+             zoom=1, frame=2, console=2, data=2, metadata=2, analysis=2, scripts=2, graphs=2, navigation=3, page=3, code=3, library=3, panels=4)
 # these are started by a switch of the launcher, the others are files with named checks.
 SWITCHES = dict(offline={}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'},
                 contrast={'RZWEB_WORKBENCH': '1', 'RZWEB_CONTRAST': '1', 'RZWEB_SUITE': 'scripts/test-contrast.mjs'})
+# what a file with checks is meant for.
+PLACES = dict(restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'})
 # a check can also stand behind a condition or in a loop.
 CHECK = re.compile(r"""\bcheck(?:Sample)?\((?!name, run\b)(?:(?:'[^']*', )?(?:'([^']+)'|`([^`]+)`|"([^"]+)")|)""")
 
@@ -45,7 +47,7 @@ def checks(name, part, count):
 def start(job):
     name, part, count = job
     log = logs / f'{name}-{part}.log'
-    env = {**environ, 'RZWEB_BROWSER': options.browser, 'RZWEB_LIMIT': str(options.limit), 'RZWEB_PICTURES': str(log.with_suffix('')), **SWITCHES.get(name, {})}
+    env = {**PLACES.get(name, {}), **environ, 'RZWEB_BROWSER': options.browser, 'RZWEB_LIMIT': str(options.limit), 'RZWEB_PICTURES': str(log.with_suffix('')), **SWITCHES.get(name, {})}
     names = []
     if name not in SWITCHES:
         suite = logs / f'{name}-{part}.mjs'

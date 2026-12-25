@@ -1,6 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { toast } from '@/lib/toast';
 import { getStorageLimits, setStorageLimits } from '@/lib/rizin/contextStore';
+import { setting } from '@/lib/settingNames';
 import { Button } from './Button';
 import { Input } from './Input';
 import { SettingRow } from './SettingRow';
@@ -42,11 +43,11 @@ export function StorageLimits() {
 
   return (
     <form onSubmit={event => void save(event)}>
-      <SettingRow id="kept-autosaves" label="Autosaves per project"
+      <SettingRow {...setting('kept-autosaves')}
         hint="Older ones are removed. Snapshots, pinned revisions, the initial project and the analysis before the first change stay.">
         <div className="shrink-0"><Input {...amount('autosaves', 'kept-autosaves')} max={100} required /></div>
       </SettingRow>
-      <SettingRow id="storage-limit" label="Storage limit (MB)"
+      <SettingRow {...setting('storage-limit')}
         hint="Above it, the oldest autosaves of all projects that are not pinned go first. Empty means no limit.">
         <div className="shrink-0"><Input {...amount('limit', 'storage-limit')} step="any" placeholder="None" /></div>
       </SettingRow>

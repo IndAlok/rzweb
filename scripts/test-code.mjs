@@ -59,7 +59,9 @@ check('labels and references of the listing lead somewhere', async () => {
 
   // more references than fit in a row. each one shows the instruction behind it.
   const shown = (await reach('0x404040')).querySelectorAll('[title*=" from 0x"]').length;
-  await press('0x404040', ` and ${8 - shown} more`);
+  const more = link('0x404040', 'Show all in Xrefs');
+  expect(more?.textContent === ` and ${8 - shown} more`, `behind ${shown} references stands ` + more?.textContent);
+  more.click();
   const sites = () => all('[aria-label="Cross-references records"] tbody tr').map(row => row.textContent);
   await until(() => sites().length === 8, 'eight references');
   expect(sites().every(text => /(mov|cmp|sub) /.test(text)), 'a reference without its instruction in ' + sites().join(' | '));
@@ -447,7 +449,7 @@ const search = () => find('[aria-label="Search listing"]');
 
 check('the listing and the assembly beside it follow each other', async () => {
   // 802 instructions, of which a screen shows a few.
-  await workspace('pages', longFunction(100));
+  const engine = await workspace('pages', longFunction(100));
   await select('entry0');
   const marked = () => [...new Set(all('[aria-label="Function listing"] [aria-current] ' + lineTitle).map(node => node.title.split(' ').pop()))].join();
   const visible = (node, frame) => {
@@ -469,13 +471,21 @@ check('the listing and the assembly beside it follow each other', async () => {
   await view(listingName());
   await pane('disasm');
   await until(() => both('0x40152b'), 'the assembly beside the listing');
-  // half of the page has the engines in a menu.
-  await choice(() => find('[aria-label="More for the listing"]'), 'Listing engine');
-  (await until(() => find('[data-menu] [data-label="pseudo-disassembly"]'), 'the engines')).click();
-  await until(() => both('0x40152b') && decompiled().getAttribute('aria-busy') === 'false', 'the listing of the chosen engine');
-  // the jump at 0x4016f4 is the only line with this address.
+  // half of the page has the engines in a menu, when there are several.
+  const several = listingName() === 'Decompiler';
+  if (several) {
+    await choice(() => find('[aria-label="More for the listing"]'), 'Listing engine');
+    (await until(() => find('[data-menu] [data-label="pseudo-disassembly"]'), 'the engines')).click();
+    await until(() => both('0x40152b') && decompiled().getAttribute('aria-busy') === 'false', 'the listing of the chosen engine');
+  }
+  // the jump at 0x4016f4 is the only line with this address. it is found as well while another text comes in.
+  engine.hold('getDecompilation');
+  await comment('0x401003', 'another text');
+  stroke(find('[aria-label="Instruction comment"]'), 'Enter');
+  await until(() => engine.held, 'the text with the comment');
   type(search(), '0x4016f9');
-  await until(() => says('1 / 1') && both('0x4016f4'), 'the match and its instruction');
+  engine.release();
+  await until(() => decompiled().getAttribute('aria-busy') === 'false' && says('1 / 1') && both('0x4016f4'), 'the match and its instruction');
   expect(search().value === '0x4016f9', 'the search was cleared');
 
   // a place found by scrolling stays until an instruction is selected, also when the listing was closed.
@@ -490,14 +500,14 @@ check('the listing and the assembly beside it follow each other', async () => {
   line('0x4016f4').click();
   await until(() => both('0x4016f4'), 'the line of the selected instruction');
   await pane('none');
-  await until(() => find('[aria-label="Listing engine"]')?.value === 'pseudo', 'the chosen engine');
+  if (several) await until(() => find('[aria-label="Listing engine"]')?.value === 'pseudo', 'the chosen engine');
 });
 
 check('the decompiled lines are searched, followed and copied', async () => {
   await workspace('pages', longFunction(100));
   const start = await select('entry0');
   await view(listingName());
-  choose(await until(() => find('[aria-label="Listing engine"]'), 'the engines'), 'pseudo');
+  if (listingName() === 'Decompiler') choose(await until(() => find('[aria-label="Listing engine"]'), 'the engines'), 'pseudo');
   await until(() => lines().length && decompiled().getAttribute('aria-busy') === 'false', 'the lines');
   const hit = () => find('[role=search] [role=status]')?.textContent;
   const current = () => document.getElementById(decompiled().getAttribute('aria-activedescendant'));

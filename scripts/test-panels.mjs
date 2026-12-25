@@ -854,13 +854,16 @@ try {
   Object.assign(frame.style, { position: 'fixed', inset: '0', width: '640px', height: '400px', zIndex: 999 });
   // mac keyboards type [ and | with option and a digit.
   async function openWindow() {
+    const pretend = () => Object.defineProperty(frame.contentWindow.Navigator.prototype, 'platform', { configurable: true, get: () => 'MacIntel' });
     for (let tries = 0; tries < 20; tries++) {
       frame.src = '/';
       if (!frame.isConnected) document.body.append(frame);
       const old = frame.contentWindow.document;
-      if (tries) frame.contentWindow.location.reload();
+      // the first page of a frame gets the window of the empty one, so this is there before its scripts.
+      if (!tries) pretend();
+      else frame.contentWindow.location.reload();
       await until(() => frame.contentWindow.document !== old && frame.contentWindow.location.href !== 'about:blank', 'second window');
-      Object.defineProperty(frame.contentWindow.Navigator.prototype, 'platform', { get: () => 'MacIntel' });
+      if (tries) pretend();
       const picker = await until(() => one('[aria-label="File upload"]', frame.contentDocument), 'file picker in the second window');
       if (frame.contentWindow.navigator.platform === 'MacIntel') return picker;
     }

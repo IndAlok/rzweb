@@ -2,20 +2,13 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-console.mjs npm run test:offline
 import {
   find, all, button, says, pause, check, expect, until, page, program, tab, active, workspace, launch, add, entered, show, home,
-  settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer, offers, mod, stroke, openSettings,
+  settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer,
+  offers, stroke, openSettings, readTerminal, screen, mod,
 } from '/suite/page-kit.mjs';
 
 // some webkit builds have no shared memory even on an isolated page, so only a restart ends a command there.
 const asks = globalThis.crossOriginIsolated && !!globalThis.SharedArrayBuffer;
-// the checks read the rows of the terminal, which has none with a graphics card. swiftshader stays: the app has to avoid it.
-const { getContext } = HTMLCanvasElement.prototype;
-HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
-  const context = getContext.call(this, kind, ...rest);
-  if (kind !== 'webgl2' || !context) return context;
-  const { UNMASKED_RENDERER_WEBGL } = context.getExtension('WEBGL_debug_renderer_info') ?? {};
-  return /swiftshader/i.test(context.getParameter(UNMASKED_RENDERER_WEBGL)) ? context : null;
-};
-const screen = () => all('.xterm-rows > div').map(row => row.textContent.replaceAll('\xa0', ' ').trimEnd()).join('\n');
+readTerminal();
 // a sentence goes on in the next row of a narrow terminal.
 const prints = text => screen().replace(/\s/g, '').includes(text.replace(/\s/g, ''));
 const terminalInput = () => find('.xterm-helper-textarea');
@@ -260,7 +253,7 @@ check('ctrl-c copies selected output and ctrl-v pastes', async () => {
     // firefox takes an object of its own instead of the given one.
     return event.clipboardData.getData('text/plain');
   };
-  const row = all('.xterm-rows > div').findLast(node => node.textContent.includes('draft'));
+  const row = all('.xterm-rows > div').filter(node => node.textContent.includes('draft')).pop();
   const { left, top, width, height } = row.getBoundingClientRect();
   const mouse = (name, x, more) => (name === 'mousedown' ? row : document).dispatchEvent(new MouseEvent(name, {
     bubbles: true, cancelable: true, view: window, clientX: x, clientY: top + height / 2, button: 0, buttons: 1, detail: 1, ...more,
@@ -352,7 +345,8 @@ check('help finds a command by what it does and types it without running it', as
   expect(offers().every(node => node.dataset.value.startsWith('help-')), 'other results in the help');
   type(box, '?e');
   await until(() => find('[aria-label="Help for e"]')?.textContent.includes('e asm.bytes=true Set config variable'), 'the examples of the marked command');
-  type(box, '?afn');
+  // the sign of an input method.
+  type(box, '？afn');
   await until(() => offers().find(node => node.getAttribute('aria-selected') === 'true')?.textContent.startsWith('afn '), 'the marked command');
   stroke(box, 'Enter');
   await until(() => terminalInput() && lastLine().endsWith('> afn'), 'the command on the line');

@@ -6,6 +6,9 @@ const statusPath = '/.rzweb/offline-status';
 const contentsPath = '/.rzweb/offline-contents';
 const failurePath = '/.rzweb/offline-failure';
 
+const json = (value, status = 200) =>
+  new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+
 async function sha256(bytes) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
@@ -31,7 +34,7 @@ async function recorded(path) {
 
 async function record(path, value) {
   const control = await caches.open(controlName);
-  await control.put(path, Response.json(value));
+  await control.put(path, json(value));
 }
 
 // a full store can refuse the record of an activation, but the worker that runs is always the newer one.
@@ -85,7 +88,7 @@ async function installRelease() {
       throw new Error(`It needs ${megabytes(needed)} of site storage and this browser offers ${megabytes(Math.max(0, quota - usage))}.`);
     for (const path of missing) await store(path, await verifiedResponse(path, resources[path]));
     // A cache is eligible for recovery only after every digest was checked.
-    await store(contentsPath, Response.json(resources));
+    await store(contentsPath, json(resources));
     if (!(await manifest(release))) throw new Error('Its files were removed while it ran.');
   } catch (error) {
     if (!existing) await caches.delete(release);
@@ -142,9 +145,9 @@ async function offlineStatus(request) {
       await record(selectionPath, state);
     }
     const selected = available.find(candidate => candidate.id === state.selected)?.id ?? current?.id;
-    return Response.json({ current: current?.id, selected, available });
+    return json({ current: current?.id, selected, available });
   } catch (error) {
-    return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 400 });
+    return json({ error: error instanceof Error ? error.message : String(error) }, 400);
   }
 }
 
@@ -162,7 +165,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const route = request.mode === 'navigate' && ['/', '/analyze', '/analyze/'].includes(url.pathname);
   const path = route ? '/index.html' : url.pathname;
-  if (!Object.hasOwn(resources, path) && !/^\/(?:assets|runtime)\//.test(path)) return;
+  if (!(path in resources) && !/^\/(?:assets|runtime)\//.test(path)) return;
   event.respondWith((async () => {
     const state = await selection();
     const preferred = route && state.selected !== release && !(await completeRelease(state.selected))
@@ -177,7 +180,7 @@ self.addEventListener('fetch', event => {
     }
     for (const name of new Set(candidates)) {
       const packaged = name === release ? resources : await manifest(name);
-      if (!packaged || !Object.hasOwn(packaged, path)) continue;
+      if (!packaged || !(path in packaged)) continue;
       // after a removal the server may have a newer app, and the engine checks its own files.
       if (!path.startsWith('/assets/') && !(await caches.has(name))) continue;
       const response = await verifiedResponse(path, packaged[path]);

@@ -287,6 +287,8 @@ parity('finds the place of a typed number, name, sum or byte of the file, and re
   for (const text of typed) found.push(await find(text));
   expect(found).toEqual(seeks.trim().split('\n').map(at => ({ address: addressValue(at) })));
 
+  // as an input method for chinese or japanese writes it.
+  expect(await find('\uff4d\uff41\uff49\uff4e\uff0b\uff14')).toEqual(await find('main+4'));
   expect(await find('0xffff800000001001')).toEqual({ address: '18446603336221200385' });
   expect(await find('file:0x1115')).toEqual({ address: Number(main), offset: mainOffset });
   expect(await find(`file:${mainOffset - 5}+5`)).toEqual({ address: Number(main), offset: mainOffset });

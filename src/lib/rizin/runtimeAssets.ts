@@ -6,34 +6,34 @@ export async function sha256(data: BufferSource) {
   return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// announces each chunk, so a slow download can be told from a stalled one.
-export async function download(url: string, request = fetch, received: (bytes: number) => void = () => {}, init?: RequestInit) {
+// announces each chunk, so a slow download can be told from a stalled one. a known size saves a second copy in memory.
+export async function download(url: string, request = fetch, received: (bytes: number) => void = () => {}, init?: RequestInit, size = 0) {
   const response = await request(url, init);
   if (!response.ok) throw new Error('HTTP ' + response.status + ' fetching ' + url.slice(url.lastIndexOf('/') + 1));
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  let bytes = new Uint8Array(size);
+  let done = 0;
   const reader = response.body?.getReader();
   for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) {
-    chunks.push(part.value);
-    size += part.value.length;
+    const end = done + part.value.length;
+    if (end > bytes.length) {
+      const larger = new Uint8Array(Math.max(end, 2 * bytes.length));
+      larger.set(bytes.subarray(0, done));
+      bytes = larger;
+    }
+    bytes.set(part.value, done);
+    done = end;
     received(part.value.length);
   }
-  const bytes = new Uint8Array(size);
-  size = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, size);
-    size += chunk.length;
-  }
-  return bytes.buffer;
+  return done === bytes.length ? bytes.buffer : bytes.slice(0, done).buffer;
 }
 
 // a mismatch can come from a damaged cached copy. ask the server once before giving up.
 async function readAsset(
   base: string, name: string, request: typeof fetch,
-  check: (size: number, digest: string) => void, received?: (bytes: number) => void,
+  check: (size: number, digest: string) => void, received?: (bytes: number) => void, size?: number,
 ) {
   async function read(cache?: RequestCache) {
-    const bytes = await download(base + '/' + name, request, received, { redirect: 'error', cache });
+    const bytes = await download(base + '/' + name, request, received, { redirect: 'error', cache }, size);
     const digest = await sha256(bytes);
     return { bytes, verify: () => check(bytes.byteLength, digest) };
   }
@@ -77,7 +77,7 @@ export async function verifiedRuntime(
   const { manifest } = await verifiedManifest(base, pin, request);
   const total = manifest.assets['rizin.js'].bytes + manifest.assets['rizin.wasm'].bytes;
   const asset = (name: RuntimeFile) => readAsset(base, name, request,
-    (size, digest) => checkAsset(manifest, name, size, digest), bytes => received?.(bytes, total));
+    (size, digest) => checkAsset(manifest, name, size, digest), bytes => received?.(bytes, total), manifest.assets[name].bytes);
   const [glue, wasm] = await Promise.all([asset('rizin.js'), asset('rizin.wasm')]);
   return { glue, wasm, manifest };
 }

@@ -37,7 +37,7 @@ export function Check({ type = 'checkbox', label, hint, className, ...props }: C
   const id = useId();
   return (
     <div className={cn('min-w-0', className)}>
-      <label className={cn('flex items-start gap-2 pointer-coarse:py-2', props.disabled && 'text-ink-3')}>
+      <label className={cn('flex items-start gap-2 py-0.5 pointer-coarse:py-3', props.disabled && 'text-ink-3')}>
         <input type={type} aria-describedby={hint ? id : undefined} className="mt-[3px] h-3.5 w-3.5 shrink-0 pointer-coarse:mt-0 pointer-coarse:h-5 pointer-coarse:w-5" {...props} />
         <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
       </label>

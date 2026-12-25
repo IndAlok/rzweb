@@ -1,3 +1,4 @@
+import '../compat';
 import type { Archive } from '../../../mcp/src/containers/archive';
 import { grows } from '../../../mcp/src/containers/container';
 import { Levels } from '../../../mcp/src/containers/levels';

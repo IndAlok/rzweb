@@ -24,7 +24,7 @@ export function FactTable({ detected, opened }: { detected?: TargetFacts; opened
         {rows.map(([label, found, chosen]) => (
           <tr key={label} className={cn('align-top', label === 'Resources' && 'h-10')}>
             <th scope="row" className="pr-3 font-normal text-ink-2">{label}</th>
-            <td className="pr-3">{found}</td>
+            <td translate="no" className="pr-3">{found}</td>
             {opened && <td className={chosen === undefined ? 'text-ink-3' : ''}>{chosen ?? 'As detected'}</td>}
           </tr>
         ))}
@@ -80,7 +80,7 @@ export function TargetChoice({ draft, onChange, preview, ownBase, length, disabl
         </Field>}
         {other && <>
           <Field label="Processor" problem={problem}>
-            {about => <Select {...about} aria-label="Processor" value={arch} onChange={event => onChange({ arch: event.target.value, cpu: '', bits: 0 })}>
+            {about => <Select {...about} aria-label="Processor" translate="no" value={arch} onChange={event => onChange({ arch: event.target.value, cpu: '', bits: 0 })}>
               <option value="">{processors ? 'Choose' : 'Loading…'}</option>
               {processors?.value?.map(processor => (
                 <option key={processor.arch} value={processor.arch}>{processor.arch}: {processor.description}</option>
@@ -93,7 +93,7 @@ export function TargetChoice({ draft, onChange, preview, ownBase, length, disabl
             </Select>}
           </Field>}
           {!!found?.cpus.length && <Field label="CPU">
-            {about => <Select {...about} aria-label="CPU" value={cpu} onChange={event => onChange({ cpu: event.target.value })}>
+            {about => <Select {...about} aria-label="CPU" translate="no" value={cpu} onChange={event => onChange({ cpu: event.target.value })}>
               <option value="">Default</option>
               {found.cpus.map(name => <option key={name} value={name}>{name}</option>)}
             </Select>}

@@ -33,7 +33,7 @@ export function CommentField({ value, saving, top, left, room, rowHeight, onChan
     style.height = Math.min(MOST_ROWS * rowHeight, field.current!.scrollHeight) + 2 + 'px';
   }, [value, room, left, rowHeight]);
   return (
-    <div role="gridcell" data-field="" className="absolute flex items-start bg-sheet" style={{ top, left: left + 'ch', width: Math.min(90, room - left - 1) + 'ch' }}>
+    <div role="gridcell" translate="yes" data-field="" className="absolute flex items-start bg-sheet" style={{ top, left: left + 'ch', width: Math.min(90, room - left - 1) + 'ch' }}>
       <textarea ref={field} aria-label="Instruction comment" readOnly={saving} value={value} spellCheck={false} rows={1}
         placeholder="Shift+Enter for a new line. Leave empty to clear."
         className="code -mt-px block min-w-0 flex-1 resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap border border-edge bg-raised px-[1ch] py-0 text-ink outline-none [overflow-wrap:anywhere] focus:border-ink"

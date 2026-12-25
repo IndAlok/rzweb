@@ -59,6 +59,7 @@ import type {
   RizinNotice,
   RizinStateSnapshot,
   SaveIssue,
+  SentAnalysis,
   RizinWorkerEvent,
   TargetQuestion,
   XrefScope,
@@ -74,8 +75,9 @@ import { filterByQuery, paginate } from '../context/pagination';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RevisionReason } from '../context/types';
 import {
   ProjectConflict, createContext, commitRevision, getContext, getProjectData, getRevision, listRevisionMeta, openOriginal, readWorkspace,
-  enforceStorageLimit, isSnapshot, jobLock, recordAnalysisJob, recordAnalysisStage, rememberBase, rememberDownload, rememberSeek, settleJobs,
+  enforceStorageLimit, isSnapshot, recordAnalysisJob, recordAnalysisStage, rememberBase, rememberDownload, rememberSeek, settleJobs,
 } from './contextStore';
+import { holdJob } from './jobLock';
 import { checkProjectFile, fileLayout, savedHere } from '../../../mcp/src/foreignProject';
 import { readBase, saveAtBase } from '../../../mcp/src/loadBase';
 import { placeStrings } from '../../../mcp/src/records';
@@ -416,6 +418,7 @@ export class RizinSession {
   private _isOpen = false;
   private workDir = '/work';
   private analysisData: AnalysisData | null = null;
+  private sentStrings?: unknown[];
   private reportsRead: { image: FileBytes | null; source: string } | null = null;
   private filePath = '';
   private analysisCompleted = false;
@@ -921,6 +924,7 @@ export class RizinSession {
     if (this.nativeApi.applyProject) {
       dropChangedVariables(this.annotationCommand, projectData);
       const applied = this.nativeApi.applyProject(this.nativeSessionId, this.projectPath);
+      this.dropProjectFile();
       if (applied) {
         this.record = record;
         this.applyDisplayDefaults();
@@ -943,6 +947,7 @@ export class RizinSession {
       detail: 'Rebuild rzwasi with rzweb_apply_project and point VITE_WASM_BASE_URL at that dist.',
     });
     const loaded = this.nativeApi.loadProject(this.nativeSessionId, this.projectPath, 1);
+    this.dropProjectFile();
     if (loaded) {
       this.record = record;
       this.applyDisplayDefaults();
@@ -958,12 +963,19 @@ export class RizinSession {
 
     this.followBase();
     const { nativeApi: api, nativeSessionId: id, projectPath: path } = this;
-    if (!saveAtBase(this.readView, this.loadBase ?? this.ownBase, () => api.saveProject(id, path, 0))) {
-      return null;
-    }
-
-    const project = readFsBytes(this.module, this.projectPath);
+    const done = saveAtBase(this.readView, this.loadBase ?? this.ownBase, () => api.saveProject(id, path, 0));
+    const project = done ? readFsBytes(this.module, path) : null;
+    this.dropProjectFile();
     return project && writeRecord(project, this.record);
+  }
+
+  // it can take twice the memory of the program, and the engine is through with it.
+  private dropProjectFile(): void {
+    try {
+      this.module.FS.unlink(this.projectPath);
+    } catch {
+      // there is none.
+    }
   }
 
   async exportProject(format: ProjectFormat = 'bundle'): Promise<Uint8Array> {
@@ -1673,18 +1685,12 @@ export class RizinSession {
 
   // The facade renders the lists, status and info, so heavy per-function detail
   // is omitted here and fetched on demand through getFunctionDetails.
-  snapshotAnalysis(): AnalysisData | null {
+  snapshotAnalysis(): SentAnalysis | null {
+    const { strings, ...rest } = this.analysisData ?? {};
+    const known = strings === this.sentStrings;
+    this.sentStrings = strings;
     if (!this.analysisData) return null;
-    return {
-      functions: this.analysisData.functions,
-      strings: this.analysisData.strings,
-      imports: this.analysisData.imports,
-      reports: this.analysisData.reports,
-      exports: this.analysisData.exports,
-      sections: this.analysisData.sections,
-      info: this.analysisData.info,
-      functionDetails: {},
-    };
+    return { ...rest as Omit<AnalysisData, 'strings'>, functionDetails: {}, ...!known && { strings } };
   }
 
   private emitNotice(notice: Omit<RizinNotice, 'id'>): void {
@@ -2471,6 +2477,7 @@ export class RizinSession {
         return true;
       }
       const rev = await commitRevision(contextId, projectData, reason, {
+        lasting: true,
         expectedHead: this.head,
         analysisJobId: job?.id,
         jobContinues: job?.continues,
@@ -3235,8 +3242,8 @@ export class RizinSession {
       message: 'Starting analysis',
       status: 'analyzing',
     });
-    if (!this.runtimeConfig.contextId || !navigator.locks) return this.runAnalysisJob(jobId, steps, plan);
-    return navigator.locks.request(jobLock(jobId), () => this.runAnalysisJob(jobId, steps, plan));
+    const run = () => this.runAnalysisJob(jobId, steps, plan);
+    return this.runtimeConfig.contextId ? holdJob(jobId, run) : run();
   }
 
   private async runAnalysisJob(jobId: string, steps: StepId[], { passes, range }: AnalysisPlan): Promise<AnalysisJob> {
@@ -3504,13 +3511,7 @@ export class RizinSession {
         }
       }
 
-      if (this.projectPath && this.module?.FS) {
-        try {
-          this.module.FS.unlink(this.projectPath);
-        } catch {
-          // The project file may not exist yet in the in-memory FS.
-        }
-      }
+      this.dropProjectFile();
 
       this.file = null;
       this.analysisData = null;

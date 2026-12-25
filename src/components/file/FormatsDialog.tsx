@@ -31,7 +31,7 @@ export function FormatsDialog({ close }: { close: () => void }) {
               {rows.map(([name, more]) => (
                 <li key={more} className="flex items-baseline gap-3 border-b border-rule py-1">
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{name}</span>
-                  <span className="max-w-[55%] text-right font-mono text-xs text-ink-3">{more}</span>
+                  <span translate="no" className="max-w-[55%] text-right font-mono text-xs text-ink-3">{more}</span>
                 </li>
               ))}
             </ul>

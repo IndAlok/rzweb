@@ -126,14 +126,15 @@ export const rowText = <T>(columns: Column<T>[], row: T) => columns.map(column =
 
 // what can be typed into the filter, with values out of the table.
 export function filterExamples<T>(columns: Column<T>[], rows: readonly T[]): [about: string, text: string][] {
-  const value = (fits: (column: Column<T>) => boolean) => {
-    for (const row of rows) for (const column of columns) {
-      const text = fits(column) && displayCell(column, row)?.split(' ')[0];
-      if (text && text !== '0x0') return text.slice(0, 30);
+  const first = (fits: (column: Column<T>) => boolean, reads: RegExp) => {
+    for (const column of columns.filter(fits)) for (const row of rows) {
+      const text = displayCell(column, row)?.match(reads)?.[0];
+      if (text && text !== '0x0') return text;
     }
   };
-  const text = value(column => !isNumeric(column));
-  const address = value(({ kind }) => kind === 'address' || kind === 'file');
+  const isText = (column: Column<T>) => !isNumeric(column);
+  const text = first(isText, /[A-Za-z_]\w{3,29}/) ?? first(isText, /\S{1,30}/);
+  const address = first(({ kind }) => kind === 'address' || kind === 'file', /^\S+/);
   return [
     ...text ? [['Text in any column', text] as [string, string]] : [],
     ...address ? [['An address, or a part of it', address], ['The same in decimal', String(BigInt(address))]] as [string, string][] : [],

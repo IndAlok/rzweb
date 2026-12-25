@@ -90,7 +90,7 @@ export function paintBand(parts: BandParts, from: number, to: number, columns: n
 }
 
 const SAMPLE = 256;
-const AT_ONCE = 64;
+const AT_ONCE = 32;
 const LOG = Float32Array.from({ length: SAMPLE + 1 }, (_, n) => n ? n * Math.log2(n) : 0);
 
 // 0 for zeros, 1 for bytes without any order. the entropy of a sample.
@@ -105,42 +105,41 @@ function fullness(bytes: Uint8Array, counts: Uint16Array): number {
   return Math.min(1, bits / Math.min(7.2, Math.log2(bytes.length) || 1));
 }
 
-export const reader = (bytes: Uint8Array | Blob) => bytes instanceof Uint8Array
-  ? async (at: number, length: number) => bytes.subarray(at, at + length)
-  : async (at: number, length: number) => new Uint8Array(await bytes.slice(at, at + length).arrayBuffer());
-
-// how long the page waits for the values at most, in milliseconds.
-const TURN = 4;
-
 // one value for each column. long files are sampled.
-export async function bandProfile(
-  read: (at: number, length: number) => Promise<Uint8Array>, from: number, to: number, columns: number, signal?: AbortSignal,
-): Promise<Float32Array> {
+export function* bandProfile(read: (at: number, length: number) => Uint8Array, { from, to }: BandView, columns: number): Work<Float32Array> {
   const values = new Float32Array(columns);
   const counts = new Uint16Array(256);
   const step = (to - from) / columns;
-  let started = performance.now();
-  for (let done = 0; done < columns; done += AT_ONCE) {
-    await Promise.all(Array.from({ length: Math.min(AT_ONCE, columns - done) }, async (_, i) => {
-      const at = Math.floor(from + (done + i) * step);
-      // a few bytes say little, so narrow columns look at their neighbours too.
-      const length = Math.min(SAMPLE, Math.max(32, Math.ceil(step)), to - at);
-      values[done + i] = fullness(await read(at, length), counts);
-    }));
-    if (performance.now() - started > TURN) {
-      await new Promise(resolve => setTimeout(resolve));
-      started = performance.now();
-    }
-    if (signal?.aborted) throw new DOMException('Nobody waits any more.', 'AbortError');
+  for (let x = 0; x < columns; x++) {
+    const at = Math.floor(from + x * step);
+    // a few bytes say little, so narrow columns look at their neighbours too.
+    values[x] = fullness(read(at, Math.min(SAMPLE, Math.max(32, Math.ceil(step)), to - at)), counts);
+    if (x % AT_ONCE === AT_ONCE - 1) yield;
   }
   return values;
 }
 
+// a slice of a file costs much more than its bytes, so places close to each other are read in one.
+const CLOSE = 2 ** 15;
+const BLOCK = 2 ** 22;
+
+export function blockReader(load: (from: number, to: number) => Uint8Array, step: number) {
+  let start = 0;
+  let block: Uint8Array = new Uint8Array();
+  return (at: number, length: number) => {
+    if (at < start || at + length > start + block.length) {
+      block = load(at, at + (step < CLOSE ? BLOCK : length));
+      start = at;
+    }
+    return block.subarray(at - start, at - start + length);
+  };
+}
+
 // the values of another view until its own are there. what was outside of it stays unknown.
-export function shifted(values: Float32Array, from: BandView, to: BandView): Float32Array {
-  const [columns, scale] = [values.length, (to.to - to.from) / (from.to - from.from)];
-  const start = ((to.from - from.from) / (from.to - from.from)) * columns;
-  return values.map((_, x) => values[Math.floor(start + (x + 0.5) * scale)] ?? 0.5);
+export function shifted(values: Float32Array, from: BandView, to: BandView, columns: number): Float32Array {
+  const scale = values.length / (from.to - from.from);
+  const step = (to.to - to.from) / columns;
+  return Float32Array.from({ length: columns }, (_, x) => values[Math.floor((to.from + (x + 0.5) * step - from.from) * scale)] ?? 0.5);
 }
 
 // what is marked below the band, as columns. one for each pixel is enough.

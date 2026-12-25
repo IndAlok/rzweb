@@ -1,3 +1,4 @@
+import './lib/compat';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider, createBrowserRouter } from 'react-router-dom';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -6,6 +7,9 @@ import { ThemeProvider, ToastProvider } from '@/providers';
 import HomePage from '@/pages/HomePage';
 import { ErrorFallback, RouteError } from '@/components/ErrorFallback';
 import { noteFailure } from '@/lib/failures';
+import { watchInstall } from '@/lib/installed';
+import { watchKeys } from '@/lib/keys';
+import { watchTranslation } from '@/lib/translation';
 
 import './index.css';
 
@@ -28,6 +32,9 @@ const router = createBrowserRouter([
 const container = document.getElementById('root');
 if (!container) throw new Error('Root element not found');
 
+watchKeys();
+watchTranslation();
+watchInstall();
 createRoot(container).render(
   <ErrorBoundary FallbackComponent={ErrorFallback} onError={error => noteFailure('page', error)}>
     <ThemeProvider>

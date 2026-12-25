@@ -62,7 +62,10 @@ export function InstallationSettings(props: Props) {
   if (!PROD) return null;
   return (
     <>
-      {VITE_RZWEB_OFFLINE && <OfflineState {...props} />}
+      {VITE_RZWEB_OFFLINE && ('serviceWorker' in navigator ? <OfflineState {...props} /> : (
+        <SettingRow label="Offline installation" hint={(window.isSecureContext
+          ? 'Not possible here, for example because the window is private.' : 'Not possible without HTTPS.') + ' The app needs its server to open.'}>{null}</SettingRow>
+      ))}
       <p className="border-t border-rule py-2.5 text-xs text-ink-2">
         Licenses of <a className="underline" href={BASE_URL + 'licenses.txt'} target="_blank" rel="noopener">the app</a>
         {engine && (

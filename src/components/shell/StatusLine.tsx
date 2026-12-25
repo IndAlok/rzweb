@@ -42,7 +42,7 @@ export const Location = memo(function Location({ instance, address, revision, li
   const access = sections.find(({ name }) => name === last.current[0]?.name)?.perm;
   return <>
     <button type="button" title="Copy address" onClick={() => copy(address64(address)!)} className="h-full shrink-0 pl-3 text-ink hover:underline focus-visible:-outline-offset-2 max-lg:hidden max-sm:block max-sm:h-11 max-sm:pl-0">{formatAddressShort(address)}</button>
-    <nav aria-label="Location" className={cn('flex h-full min-w-0 shrink items-center overflow-hidden border-r border-rule px-3', !value && !error && 'invisible transition-[visibility] delay-200', className)}>
+    <nav aria-label="Location" translate={error ? undefined : 'no'} className={cn('flex h-full min-w-0 shrink items-center overflow-hidden border-r border-rule px-3', !value && !error && 'invisible transition-[visibility] delay-200', className)}>
       {error ? <p role="status" title={error} className="truncate">Section and function not read: {error}</p> : last.current.map(({ name, address: at }, index) => (
         <button key={index} type="button" title={address64(at)!} onClick={() => open(at)}
           className={cn('truncate hover:text-ink hover:underline max-sm:h-full', index === 1 && 'text-ink', index && !/^[+-]0x/.test(name) && 'ml-3', name.length < 12 && 'shrink-0')}>
@@ -94,7 +94,7 @@ export const CommandChip = memo(function CommandChip({ instance, view, copy, run
     <MenuButton label="Command of this view" entries={entries}>
       {props => (
         <button type="button" {...props} title="What Rizin ran for this view" className={cn(part, 'min-w-0 shrink gap-3 text-ink-3 hover:bg-line focus-visible:-outline-offset-2 aria-expanded:bg-line', className ?? 'max-lg:hidden')}>
-          <span className="min-w-0 truncate"><span aria-hidden="true">$ </span><span className="text-ink">{command}</span></span>
+          <span className="min-w-0 truncate"><span aria-hidden="true">$ </span><span translate="no" className="text-ink">{command}</span></span>
           <span className="shrink-0 tabular-nums">{duration(ms)}</span>
           <span className="shrink-0 tabular-nums max-xl:hidden">{amount(size)}</span>
         </button>

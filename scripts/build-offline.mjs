@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { build, runnerImport } from 'vite';
+import { checkSyntax } from './check-syntax.mjs';
 
 // importing through vite would otherwise leave it at development for the build below.
 process.env.NODE_ENV ??= 'production';
@@ -59,12 +60,9 @@ await writeFile(resolve(dist, 'VERSION'), process.env.VITE_RIZIN_VERSION);
 // A single worker owns the origin. The offline host supplies COOP and COEP.
 const html = await readFile(resolve(dist, 'index.html'), 'utf8');
 await writeFile(resolve(dist, 'index.html'), html.replace('<script src="/coi-serviceworker.min.js"></script>',
-  '<link rel="manifest" href="/manifest.webmanifest"><script defer src="/register-offline.js"></script>'));
-await writeFile(resolve(dist, 'manifest.webmanifest'), JSON.stringify({
-  name: 'RzWeb Offline', short_name: 'RzWeb', start_url: '/', display: 'standalone',
-  icons: ['192', '512'].flatMap(size => ['any', 'maskable'].map(purpose => (
-    { src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose }))),
-}));
+  '<script defer src="/register-offline.js"></script>'));
+const installed = JSON.parse(await readFile(resolve(dist, 'manifest.webmanifest'), 'utf8'));
+await writeFile(resolve(dist, 'manifest.webmanifest'), JSON.stringify({ ...installed, name: 'RzWeb Offline' }));
 for (const name of ['register-offline.js', 'offline-recovery.html', 'offline-recovery.js']) {
   await writeFile(resolve(dist, name), await readFile(resolve('scripts', name)));
 }
@@ -78,8 +76,9 @@ for (const name of (await readdir(dist, { recursive: true })).sort()) {
   resources['/' + path] = createHash('sha256').update(data).digest('hex');
   bytes += data.length;
 }
-const worker = `const releaseBytes = ${bytes};\n${await readFile('scripts/offline-worker.js', 'utf8')}`;
+const worker = `const releaseBytes = ${bytes};\n${await readFile('public/share.js', 'utf8')}\n${await readFile('scripts/offline-worker.js', 'utf8')}`;
 const release = createHash('sha256').update(JSON.stringify(resources)).update(worker).digest('hex');
 await writeFile(resolve(dist, 'offline.js'), `const release = "rzweb-offline-${release}";
 const resources = ${JSON.stringify(resources)};
 ${worker}`);
+await checkSyntax(dist, /^(?!assets\/).*\.(js|html)$/);

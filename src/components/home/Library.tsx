@@ -27,6 +27,8 @@ interface Props {
   projects?: RzwebContext[];
   cards: Map<string, ProjectCard>;
   problem: string;
+  // the browser keeps nothing for this site.
+  refused: boolean;
   refresh: () => void;
   // the project that is being read.
   opening: string | null;
@@ -38,7 +40,7 @@ interface Props {
   onSample: () => void;
 }
 
-export function Library({ projects, cards, problem, refresh, opening, exporting, storage, onOpen, onExport, onAgain, onSample }: Props) {
+export function Library({ projects, cards, problem, refused, refresh, opening, exporting, storage, onOpen, onExport, onAgain, onSample }: Props) {
   const sort = useSettingsStore(settings => settings.librarySort);
   const setSort = useSettingsStore(settings => settings.setLibrarySort);
   const [filter, setFilter] = useState('');
@@ -103,7 +105,7 @@ export function Library({ projects, cards, problem, refresh, opening, exporting,
 
   const size = useMemo(() => [...new Map((projects ?? []).map(({ artifactHash, fileSize }) => [artifactHash, fileSize])).values()].reduce((sum, bytes) => sum + bytes, 0), [projects]);
   return (
-    <section aria-labelledby="library-title" data-pane="" aria-busy={!projects && !problem} className="relative min-w-0 px-7 py-6 max-sm:px-4 max-sm:py-5 md:overflow-y-auto md:pr-[18px] md:[scrollbar-gutter:stable]">
+    <section aria-labelledby="library-title" data-pane="" aria-busy={!projects && !problem && !refused} className="relative min-w-0 px-7 py-6 max-sm:px-4 max-sm:py-5 md:overflow-y-auto md:pr-[18px] md:[scrollbar-gutter:stable]">
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 id="library-title" className="text-lg font-semibold">Library</h2>
         {!!all.length && <>
@@ -127,7 +129,8 @@ export function Library({ projects, cards, problem, refresh, opening, exporting,
           <Button size="sm" variant="outline" onClick={refresh}>Retry</Button>
         </div>
       )}
-      {!projects && !problem && (
+      {refused && <p className="border-t border-rule pt-3 text-ink-2">There is no library here, because this browser saves nothing for this site. A project that you exported opens with Open Project.</p>}
+      {!projects && !problem && !refused && (
         <div aria-hidden="true" className="late border-t border-rule">
           {[0, 1, 2].map(row => <div key={row} className="flex h-[39px] items-center gap-4 border-b border-rule"><span className="h-4 w-[13%] bg-line" /><span className="h-2 w-1/4 bg-line" /></div>)}
         </div>
@@ -147,7 +150,7 @@ export function Library({ projects, cards, problem, refresh, opening, exporting,
           <Button size="sm" variant="outline" className="shrink-0" onClick={() => filter.trim() ? setFilter('') : setArchived(!archived)}>{filter.trim() ? 'Clear filter' : archived ? 'Show active' : 'Show archived'}</Button>
         </div>
       )}
-      <ProjectStorage box={storage} onChange={refresh} />
+      {!refused && <ProjectStorage box={storage} onChange={refresh} />}
       {looking && <Suspense fallback={null}><ProjectDialog project={looking} close={() => { setLooking(null); refresh(); }} /></Suspense>}
     </section>
   );
