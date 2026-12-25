@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: suites-${{ github.run_id }}
+  group: suites-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -20,6 +20,110 @@ jobs:
     with:
       commit: a2867e19d4e4a20a6836253f1150cc35706740b9
 
+  page:
+    name: Offline page
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci
+      - run: RZWEB_WASM_DIR=~/kit/engine npm run build:offline
+      - uses: actions/upload-artifact@v7
+        with:
+          name: page
+          path: dist/
+          retention-days: 1
+      - name: Build another version to upgrade from
+        run: |
+          echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
+          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
+      - uses: actions/upload-artifact@v7
+        with:
+          name: earlier
+          path: dist/
+          retention-days: 1
+
+  suites:
+    name: ${{ matrix.old || matrix.browser }} ${{ matrix.share }}
+    needs: page
+    runs-on: ${{ matrix.browser == 'Safari' && 'macos-15-intel' || contains(matrix.browser, 'Windows') && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Chromium", "Firefox", "WebKit", "Edge on Windows", "Firefox on Windows", "Safari"]') }}
+        share: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+        # without everything that the oldest versions lack.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[]' || '[{"browser":"Chromium","old":"chrome87","share":"1/1"},{"browser":"Firefox","old":"firefox78","share":"1/1"},{"browser":"WebKit","old":"safari14","share":"1/1"}]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - name: Install what the old versions are made with
+        if: matrix.old
+        run: npm ci
+      - name: Install WebKitGTK
+        if: matrix.browser == 'WebKit'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
+      - name: Run
+        shell: bash
+        env:
+          RZWEB_OLD: ${{ matrix.old }}
+          PYTHONUTF8: 1
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
+          start=(python3)
+          case '${{ matrix.browser }}' in
+            Chromium) kind=chromium RZWEB_BROWSER_BIN=google-chrome ;;
+            Firefox) kind=firefox RZWEB_BROWSER_BIN=firefox ;;
+            WebKit) kind=webkit RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+            Edge*) kind=chromium start=(python) RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
+            Firefox*) kind=firefox start=(python) RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe' ;;
+            Safari) kind=safari RZWEB_BROWSER_BIN=safaridriver; sudo safaridriver --enable ;;
+          esac
+          export RZWEB_BROWSER_BIN
+          printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
+          # safari has one window for its driver.
+          "${start[@]}" scripts/run-suites.py $kind ${{ matrix.old && 'compat workbench code data library console recovery' }} --share ${{ matrix.share }} --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
+      - uses: actions/download-artifact@v8
+        if: ${{ !cancelled() && matrix.share == '1/6' }}
+        with:
+          name: earlier
+          path: earlier
+      - name: Upgrade an open page
+        if: ${{ !cancelled() && matrix.share == '1/6' }}
+        shell: bash
+        env:
+          PYTHONUTF8: 1
+          RZWEB_OFFLINE_UPGRADE_FROM: earlier
+        run: |
+          start=()
+          if [ "$RZWEB_BROWSER" = webkit ]; then start=(xvfb-run -a); fi
+          "${start[@]}" "$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)" scripts/test-offline-upgrade.py
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-${{ strategy.job-index }}
+          path: |
+            suite-logs/*.log
+            suite-logs/*.png
+          retention-days: 7
+
   online:
     name: Page with the online server, ${{ matrix.browser }}
     if: github.event_name != 'pull_request'
@@ -29,7 +133,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [webkit]
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -65,18 +169,6 @@ jobs:
           export RZWEB_BROWSER_BIN
           npm run build:offline
           python3 scripts/run-suites.py ${{ matrix.browser }} online --limit 300
-      - name: Pages of the server itself
-        if: ${{ !cancelled() }}
-        env:
-          RZWEB_BROWSER: ${{ matrix.browser }}
-        run: |
-          case ${{ matrix.browser }} in
-            chromium) start=() RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) start=() RZWEB_BROWSER_BIN=firefox ;;
-            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN RZWEB_WASM_DIR=~/kit/engine RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny RZWEB_FIXTURES=$PWD/suite-samples/files
-          "${start[@]}" node --test mcp/test/host-pages.test.mjs
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -86,6 +178,35 @@ jobs:
             suite-logs/*.png
           retention-days: 7
 
+  tests:
+    name: Tests with the engine ${{ matrix.share }}
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ['1/4', '2/4', '3/4', '4/4']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci
+      - name: Test
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older RZWEB_NATIVE=~/kit/native/bin/rizin
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny
+          npx vitest run --shard=${{ matrix.share }} 2> engine.log || { tail -40 engine.log; exit 1; }
+
   server:
     name: Local server on ${{ matrix.system }}, node ${{ matrix.node }}
     needs: engine
@@ -94,10 +215,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-
-
-          - { system: windows-latest, node: '22' }
+        system: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-26.04-arm", "windows-latest", "macos-latest"]') }}
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22"]' || '["20", "22", "24"]') }}
     defaults:
       run:
         shell: bash
@@ -149,8 +268,7 @@ jobs:
           path: rzwasi
       - uses: actions/setup-node@v7
         with:
-          # node 24 ends when a blob has more than four gibibytes.
-          node-version: '26'
+          node-version: '24'
           cache: npm
           cache-dependency-path: |
             package-lock.json
@@ -167,7 +285,7 @@ jobs:
           sudo apt-get install -y libllvm19 musl-tools
           CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
           export RZWASI_DIR=rzwasi RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older
-          TMPDIR=$RUNNER_TEMP RZWEB_BROWSER_BIN=google-chrome npm run test:native
+          TMPDIR=$RUNNER_TEMP npm run test:native
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

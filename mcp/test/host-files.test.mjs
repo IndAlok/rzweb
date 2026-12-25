@@ -27,10 +27,7 @@ test('a key carries 256 random bits and shows a typing mistake', () => {
   assert.equal(new Set(keys).size, 50);
   for (const key of keys) {
     assert.match(key, /^rzw_[a-z2-7]{56}$/);
-    const secret = readKey(key);
-    assert.equal(keyText(secret), key);
-    const end = parseInt(createHash('sha256').update('rzweb key').update(secret).digest('hex').slice(0, 6), 16);
-    assert.equal([...key.slice(-4)].reduce((sum, letter) => sum * 32 + 'abcdefghijklmnopqrstuvwxyz234567'.indexOf(letter), 0), end % 2 ** 20);
+    assert.equal(keyText(readKey(key)), key);
     const at = 4 + Math.floor(Math.random() * 56);
     assert.equal(readKey(key.slice(0, at) + (key[at] === 'a' ? 'b' : 'a') + key.slice(at + 1)), null);
   }

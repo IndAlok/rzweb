@@ -877,16 +877,17 @@ export default function AnalysisPage() {
     return !atTabLimit;
   }, [atTabLimit, maxTabs]);
   const handleAddBinary = useCallback(() => { if (roomForTab()) addInputRef.current?.click(); }, [roomForTab]);
-  // a browser would leave the page and every open tab for it.
-  useFileTaking(file => {
-    if (file.name.endsWith('.rzwebprj')) void projectFiles.read(file);
+  const take = (file: File) => {
+    if (/\.rzwebprj$/i.test(file.name)) void projectFiles.read(file);
     else if (roomForTab()) setOpening({ file });
-  });
+  };
+  // a browser would leave the page and every open tab for it.
+  useFileTaking(take);
 
   const handleAddFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (file) setOpening({ file });
+    if (file) take(file);
   };
 
   const openAnotherWay = async () => {
@@ -1070,9 +1071,16 @@ export default function AnalysisPage() {
     const name = (await askText('Bookmark name', { value: at }))?.trim();
     if (name) await setBookmark(address, name).catch(report);
   };
+  // the engine can be slow. a question belongs to the last key and to the file on screen.
+  const lastAsked = useRef(0);
+  const asksFor = (rizin: RizinInstance) => {
+    const mine = ++lastAsked.current;
+    return () => mine === lastAsked.current && shown.current.instance === rizin;
+  };
   const renameAt = async (at: Address) => {
     if (!activeInstance) return;
     const rizin = activeInstance;
+    const wanted = asksFor(rizin);
     const known = functionsByStart.get(at);
     if (known) {
       const name = (await askText('New function name', { accept: 'Rename', value: known.name, code: true }))?.trim();
@@ -1081,7 +1089,7 @@ export default function AnalysisPage() {
     }
     const address = address64(at)!;
     const { flag } = await rizin.describeAddress(at);
-    if (shown.current.instance !== rizin) return;
+    if (!wanted()) return;
     const old = flag && addressValue(flag.address) === at ? flag.name : '';
     const name = (await askText('Name of ' + address, { accept: old ? 'Rename' : 'Save', value: old, code: true, hint: 'Letters, digits, dots, colons, dashes and underscores.' }))?.trim();
     if (!name || name === old) return;
@@ -1091,9 +1099,9 @@ export default function AnalysisPage() {
   const commentAt = async (at: Address) => {
     if (!activeInstance) return;
     const address = address64(at)!;
+    const wanted = asksFor(activeInstance);
     const value = await activeInstance.readComment(at);
-    // the engine can be slow, and a question belongs to the file on screen.
-    if (shown.current.instance !== activeInstance) return;
+    if (!wanted()) return;
     const next = await askText('Comment at ' + address, { value, lines: true, hint: 'An empty text removes the comment.' });
     if (next !== null && next !== value) await handleSetComment(at, next);
   };
@@ -1269,10 +1277,12 @@ export default function AnalysisPage() {
     ...codeKeys, graph: () => pinned ? navigation.seek(here, 'graph') : turnPane('graph'),
     decompiler: () => turnPane('decompiler'), back: () => pane ? navigation.stepBeside(-1) : navigation.step(-1),
   };
+  // the browser's own answer to these keys is held back, so they never do nothing.
+  const sayOr = (why: string | undefined, run: () => void) => { if (why) toast.info(why); else run(); };
   useKeyboardShortcuts({
     page: {
       search: () => { if (useUIStore.getState().commandPaletteOpen) closePalette(); else openPalette(); },
-      open: act.open, save: () => { if (activeInstance && !savingProject) act.saveProject(); }, workspace: () => { if (activeInstance) act.workspace(); },
+      open: act.open, save: () => sayOr(page.closed ?? (savingProject ? 'The project is being saved.' : undefined), act.saveProject), workspace: () => sayOr(page.closed, act.workspace),
       functions: () => togglePart('functions'), inspector: () => togglePart('inspector'), drawer: () => togglePart('drawer'),
       settings: () => act.settings(), shortcuts: act.shortcuts,
     },

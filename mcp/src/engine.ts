@@ -6,6 +6,7 @@ import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
 import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } from './fileMaps.js';
 import { readBase, saveAtBase } from './loadBase.js';
+import { programPath } from './names.js';
 import { projectBase } from './revision.js';
 import { settingValues, textListing } from './settings.js';
 import { runtimeKey } from './stages.js';
@@ -94,10 +95,6 @@ export function distribution(dir: string, pin?: string) {
   const manifest = parseManifest(raw.toString('utf8'));
   return { build, manifest, pinned: Boolean(pin) };
 }
-
-export const programPath = (contextId: string, hash?: string, ending = '.bin') => `/work/${hash ? hash.slice(0, 16) + '-' : ''}${contextId}${ending}`;
-// rizin knows these files by the ending of their name alone.
-export const endingOf = (name: string) => /\.(bf|mdt)$/i.exec(name)?.[0].toLowerCase();
 
 export class WasmEngine {
   runtimeKey?: string;
@@ -422,15 +419,4 @@ export class WasmEngine {
     this.target = this.loadBase = this.ownBase = undefined;
     this.record = emptyRecord();
   }
-}
-
-export function paginate<T>(items: T[], offset = 0, limit = 100): { items: T[]; total: number; offset: number; limit: number } {
-  const safeOffset = Math.max(0, Math.floor(offset) || 0);
-  const safeLimit = Math.min(1000, Math.max(1, Math.floor(limit) || 100));
-  return {
-    items: items.slice(safeOffset, safeOffset + safeLimit),
-    total: items.length,
-    offset: safeOffset,
-    limit: safeLimit,
-  };
 }

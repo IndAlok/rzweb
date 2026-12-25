@@ -50,7 +50,7 @@ jobs:
       - name: Check offline packaging
         if: matrix.node == '22'
         run: |
-          python3 -m unittest scripts/test_*.py
+          python3 -m unittest scripts.test_package_offline scripts.test_benchmark_program
           node --test scripts/compare-benchmark.test.mjs
 
       - name: Build

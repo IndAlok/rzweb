@@ -97,6 +97,8 @@ test('a project name keeps its letters and loses what hides or reorders text', a
   assert.equal((await call('context_get', { context_id: id })).name, '名前');
   await call('context_update', { context_id: id, name: '\u202e' }, true);
   assert.equal((await call('context_fork', { context_id: id, name: 'copy\u202e' })).name, 'copy');
+  await call('context_fork', { context_id: id, name: ' \u202e' }, true);
+  assert.equal((await call('context_fork', { context_id: id })).name, '名前 (fork)');
 });
 
 test('the library is searched, organised and cleaned up through tools', async t => {

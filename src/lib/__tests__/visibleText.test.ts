@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { turnsLine, visibleLine, visibleParts, visibleText } from '../visibleText';
+import { turnsLine, visibleLine, visibleLines, visibleParts, visibleText } from '../visibleText';
 
 it.each([
   ['line\nbreak\ttab\r\0nul', String.raw`line\nbreak\ttab\r\0nul`],
@@ -22,6 +22,10 @@ it('tells the escapes from the text', () => {
 
 it('takes the tabs of a line for space, and leaves an empty one empty', () => {
   expect([visibleLine('mov\teax, \x07'), visibleLine(' \t '), visibleLine('')]).toEqual([String.raw`mov eax, \x07`, '', '']);
+});
+
+it('keeps the lines of a message', () => {
+  expect(visibleLines('one\r\n\ntwo \u202e')).toBe('one\n\ntwo ' + String.raw`\u202e`);
 });
 
 it.each([['\u05e9\u05dc\u05d5\u05dd', true], ['\u0627\u0628', true], ['\u{1e900}', true], ['caf\u00e9 \u6f22 \u{1f600}', false]])('knows whether %j is read from right to left', (text, turned) => {

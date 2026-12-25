@@ -242,7 +242,7 @@ test('a stored file is hashed again only after it was written, says how far it i
 });
 
 test('a file of the client that is cut while it is read is named', async t => {
-  const root = await fs.mkdtemp(join(tmpdir(), 'rzweb-cut-'));
+  const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-cut-'));
   t.after(() => fs.rm(root, { recursive: true }));
   const path = join(root, 'app.rzwebprj');
   await fs.writeFile(path, 'RZWEBPRJ and more');
@@ -254,7 +254,7 @@ test('a file of the client that is cut while it is read is named', async t => {
 });
 
 test('an export to a new place needs its room only once, and never replaces a file', async t => {
-  const root = await fs.mkdtemp(join(tmpdir(), 'rzweb-export-'));
+  const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-export-'));
   t.after(() => fs.rm(root, { recursive: true }));
   const copies = t.mock.method(fs, 'copyFile');
   const place = join(root, 'out.bin');

@@ -17,5 +17,8 @@ export const visibleText = (text: string) => visibleParts(text).join('');
 // a line of code or of a comment. its tabs are only space.
 export const visibleLine = (line: string) => line.trim() && visibleText(line.replace(/\t/g, ' '));
 
+// a message of several lines.
+export const visibleLines = (text: string) => text.split(/\r?\n/).map(visibleLine).join('\n');
+
 // letters that are read from right to left turn numbers and signs behind them around.
 export const turnsLine = (text: string) => /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/.test(text);
