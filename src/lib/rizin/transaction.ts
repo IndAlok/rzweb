@@ -48,11 +48,24 @@ export const isStorageFull = (error: unknown) => error instanceof Error && error
 // for an error of the connection: the site may keep nothing here, for example in a private window.
 export const isStorageRefused = (error: unknown) => !globalThis.indexedDB || (error instanceof Error && /^(Security|InvalidState)Error$/.test(error.name));
 
+// webkit undoes a new row in a private window but keeps its key, without a value. a list of all rows then has a hole.
+async function dropEmptyRows(db: IDBPDatabase, written: [store: string, key: string][]) {
+  for (const [store, key] of written) {
+    if (await db.getKey(store, key) !== undefined && await db.get(store, key) === undefined) await db.delete(store, key);
+  }
+}
+
 // IndexedDB aborts failed requests, but a synchronous exception in a later
 // write can leave earlier writes eligible to commit. Always settle tx.done.
 async function settle<Stores extends string[], Result>(tx: Write<Stores>, write: (tx: Write<Stores>) => Promise<Result>): Promise<Result> {
   let failed = false;
   tx.addEventListener('error', () => { failed = true; }, true);
+  // a write answers with its key.
+  const written: [store: string, key: string][] = [];
+  tx.addEventListener('success', ({ target }) => {
+    const { source, result } = target as IDBRequest;
+    if (source instanceof IDBObjectStore && typeof result === 'string') written.push([source.name, result]);
+  }, true);
   const ended = new Promise(resolve => {
     for (const end of ['complete', 'abort'] as const) tx.addEventListener(end, resolve);
   });
@@ -71,6 +84,7 @@ async function settle<Stores extends string[], Result>(tx: Write<Stores>, write:
     }
     await tx.done.catch(() => undefined);
     await ended;
+    await dropEmptyRows(tx.db as unknown as IDBPDatabase, written).catch(() => undefined);
     // webkit gives no reason when the disk has no room at all, not even for a removal.
     throw (error as Error)?.name === 'AbortError'
       ? new Error('The browser could not write to its storage. The disk may be full.') : error;

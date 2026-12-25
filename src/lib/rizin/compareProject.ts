@@ -25,9 +25,9 @@ async function withBaseline<R>({ contextId, revisionId, signal }: ComparisonSour
   if (revisionId && (!revision || revision.contextId !== context.id)) {
     throw new Error('The selected revision no longer belongs to the baseline project.');
   }
-  const { artifactHash: original, name, target, loadBase } = context;
+  const { artifactHash: original, name, ending, target, loadBase } = context;
   const hash = await imageHash(original, revision?.stored, revision?.image);
-  return readCopy({ name, data: revision?.image ? toBlob(revision.image) : artifact.data, target, loadBase }, instance => read(instance, {
+  return readCopy({ name, ending, data: revision?.image ? toBlob(revision.image) : artifact.data, target, loadBase }, instance => read(instance, {
     ...hashFields(hash), ...(hash !== original && { original }),
     revision: revisionId, depth: revision?.achievedDepth ?? 0, savedBy: revision?.identity?.runtimeKey,
   }), signal, revision?.rzdb);

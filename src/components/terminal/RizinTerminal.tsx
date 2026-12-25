@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { downloadBytes } from '@/lib/utils/download';
-import { FitAddon } from '@xterm/addon-fit';
+import type { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -21,6 +21,7 @@ import { engineWords } from '@/lib/rizin/projectCard';
 import { headLine } from '@/components/views/headLook';
 import { PasteDialog } from './PasteDialog';
 import { pastedCommands } from './pastedCommands';
+import { SteadyFit } from './fit';
 import { TerminalSession } from './session';
 
 // Builds an xterm theme from the active CSS theme variables so the terminal
@@ -232,7 +233,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         });
         term = opened;
 
-        const fitAddon = new FitAddon();
+        const fitAddon = new SteadyFit();
         const searchAddon = new SearchAddon();
         opened.loadAddon(fitAddon);
         opened.loadAddon(searchAddon);

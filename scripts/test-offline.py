@@ -194,9 +194,6 @@ class PeakMemory(Thread):
 
 
 class Server(ThreadingHTTPServer):
-    # windows refuses what does not fit, and a page with its worker asks for more than the usual five at once.
-    request_queue_size = 128
-
     def server_bind(self):
         # the name of the machine is not needed, and macos opens a question about the network when python looks for it.
         TCPServer.server_bind(self)
@@ -485,6 +482,16 @@ if __name__ == '__main__':
         url = f'http://{host}:{server.server_port}{base}'
         hosted = OnlineServer(tmp, url[:-len(base)]) if online else None
         clients = link_clients(url) if link else None
+        symbols = None
+        if b'symbolServer' in probe:
+            # a pretend symbol server for the suite that asks one.
+            symbols = Popen(['node', repository / 'mcp/test/symbol-server.mjs', environ['RZWEB_CONTAINERS']], stdout=PIPE, text=True)
+            symbol_server = symbols.stdout.readline().strip()
+            if not symbol_server:
+                raise SystemExit('the symbol server did not start')
+            probe = f'globalThis.symbolServer = "{symbol_server}";\n'.encode() + probe
+            # a site names the servers that its page may ask.
+            page_policy = page_policy.replace('connect-src', 'connect-src ' + symbol_server)
         # every browser starts with the window of a small laptop.
         width, height = environ.get('RZWEB_WINDOW', '1280x800').split('x')
         environ.update(MOZ_HEADLESS_WIDTH=width, MOZ_HEADLESS_HEIGHT=height)
@@ -548,8 +555,6 @@ if __name__ == '__main__':
         if most:
             # like a small computer: when the browser needs more the system ends all of it.
             command = ['systemd-run', '--user', '--scope', '--quiet', '-p', 'OOMPolicy=stop', '-p', 'MemoryMax=' + most, '-p', 'MemorySwapMax=0', *command]
-        net = Path(tmp).with_suffix('.net.json')
-        command.append(f'--log-net-log={net}')
         with Popen(command if kind == 'safari' else [*command, url]) as browser:
             try:
                 if kind == 'safari':
@@ -573,30 +578,15 @@ if __name__ == '__main__':
                 if session:
                     pictures.close_safari(session)
                 browser.terminate()
-                if not passed:
-                    sleep(3)
-                    lines = net.read_text(errors='replace').splitlines()
-                    constants = json.loads(re.match(r'\{"constants":(.*),?$', lines[0].rstrip().rstrip(','))[1])
-                    kinds = {number: name for name, number in constants['logEventTypes'].items()}
-                    errors = {number: name for name, number in constants['netError'].items()}
-                    addresses = {}
-                    for line in lines[1:]:
-                        try:
-                            event = json.loads(line.rstrip().rstrip(','))
-                        except ValueError:
-                            continue
-                        what, params, source = kinds.get(event.get('type')), event.get('params') or {}, event.get('source', {}).get('id')
-                        if 'url' in params:
-                            addresses[source] = params['url']
-                        code = params.get('net_error', 0)
-                        if code < 0 and code not in (-1, -2, -3, -400) and '127.0.0.1' in addresses.get(source, '127.0.0.1') or 'NETWORK' in what and 'CHANGED' in what:
-                            print('net', event.get('time'), what, errors.get(code, code), addresses.get(source, ''), json.dumps(params)[:200], flush=True)
                 try:
                     browser.wait(timeout=10)
                 except TimeoutExpired:
                     browser.kill()
                 if hosted:
                     hosted.stop()
+                if symbols:
+                    symbols.terminate()
+                    symbols.communicate()
                 if clients:
                     clients.terminate()
                     clients.communicate()

@@ -1,7 +1,7 @@
 // the page on a small screen that is worked with a finger. test-devices.py runs it on phones, where a real finger does the touching. run it with
 // RZWEB_WINDOW=390x844 RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-phone.mjs npm run test:offline
 import {
-  address, all, button, check, choose, expect, find, fixture, give, insert, line, log, page, pause, project, projectRow, readTerminal, run, savedProject, screen, submit, type, until, upload, workers,
+  address, all, button, check, choose, expect, find, fixture, give, insert, line, log, openSettings, page, pause, pretendModel, project, projectRow, readTerminal, run, savedProject, screen, submit, type, until, upload, workers,
 } from '/suite/page-kit.mjs';
 import { choice, menuItem } from '/suite/frame-kit.mjs';
 
@@ -234,10 +234,28 @@ check('the assistant and its settings fit', async () => {
   choose(provider, 'openrouter');
   await until(() => find('a[href^="https://openrouter.ai/auth?"]') && find('#assistant-model-hint, [for=assistant-model]'), 'the rows of a provider');
   fits('the settings of the assistant');
-  choose(provider, '');
-  await tap('Close');
-  await until(() => !find('[role=dialog]'), 'no settings');
-  fits('the assistant');
+  const { heard, end } = await pretendModel(['set_comment', { address: address(), text: 'a comment that is long enough to need more than one line on a phone' }], 'As you like.');
+  try {
+    await tap('Close');
+    await until(() => !find('[role=dialog]'), 'no settings');
+    fits('the assistant');
+    page.answer = true;
+    type(await until(() => find('textarea[placeholder="Ask about this program"]'), 'the field'), 'document it');
+    await touch(await until(() => button('Ask')?.disabled === false && button('Ask'), 'a question that can be sent'));
+    const skip = await until(() => find('[aria-label="Proposed change"]') && button('Skip'), 'a proposal');
+    fits('a proposal');
+    await touch(skip);
+    await until(() => find('article[data-end=done]'), 'the answer');
+    expect(JSON.stringify(heard.at(-1).messages).includes('did not want this'), 'the model reads ' + JSON.stringify(heard.at(-1).messages));
+    fits('the answer');
+    await openSettings('Assistant');
+    choose(await until(() => find('#assistant-provider'), 'the settings'), '');
+    await tap('Close');
+    await until(() => !find('[role=dialog]'), 'no settings');
+  } finally {
+    page.answer = false;
+    end();
+  }
 });
 
 check('a project is removed from the start page', async () => {

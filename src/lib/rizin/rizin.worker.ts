@@ -274,11 +274,15 @@ function aside(ask: Aside, signal?: AbortSignal): Promise<AsideResult> {
   }).finally(() => asides.delete(id));
 }
 
-const isTool = (request: RizinRequest): request is ToolRequest => request.method === 'callTool' || request.method === 'readTool';
+const isTool = (request: RizinRequest): request is ToolRequest => request.method === 'callTool' || request.method === 'readTool' || request.method === 'changeTool';
 
-async function callTool(active: RizinSession, { id, name, args, script }: ToolRequest) {
+async function callTool(active: RizinSession, request: ToolRequest) {
+  const { id, name, args, script } = request;
   const table = await loadTools(active, script);
-  return table.call(name, args, { requestId: id, signal: calls.get(id)!.signal });
+  const extra = { requestId: id, signal: calls.get(id)!.signal };
+  if (request.method !== 'changeTool') return table.call(name, args, extra);
+  if (request.dry) return table.change(name, args, { ...extra, dry: true });
+  return active.forQuestion(request.question, () => table.change(name, args, extra));
 }
 
 async function dispatch(active: RizinSession, request: RizinRequest): Promise<RizinResult> {
@@ -444,6 +448,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return active.matchDebugFile(request.data);
     case 'debugNote':
       return { note: active.debugNote() };
+    case 'debugQuery':
+      return { query: active.debugQuery() };
     case 'runScript':
       return active.runScriptAndRefresh(request.source, request.language);
     case 'scriptCall':
@@ -471,6 +477,7 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return { tools: (await loadTools(active, request.script)).list };
     case 'readTool':
     case 'callTool':
+    case 'changeTool':
       return callTool(active, request);
     case 'close':
       await active.close();

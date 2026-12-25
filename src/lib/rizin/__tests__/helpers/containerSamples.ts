@@ -167,7 +167,7 @@ const cabSum = (bytes: Uint8Array, sum: number) => {
   return sum ^ bytes.subarray(whole).reduce((rest, byte) => rest << 8 | byte, 0);
 };
 
-export function cabinet(files: Files, kind: 'none' | 'mszip' | 'lzx', { window = 16, reserved = 0 } = {}) {
+export function cabinet(files: Files, kind: 'none' | 'mszip' | 'lzx', { window = 16, reserved = 0, continued = false } = {}) {
   const data = join(...Object.values(files));
   const blocks: Uint8Array[] = [];
   const lzx = kind === 'lzx' ? new LzxWriter(data, window) : undefined;
@@ -178,18 +178,24 @@ export function cabinet(files: Files, kind: 'none' | 'mszip' | 'lzx', { window =
     const head = join(numbers([2, packed.length], [2, plain.length]), zeros(reserved));
     blocks.push(numbers([4, cabSum(head, cabSum(packed, 0)) >>> 0]), head, packed);
   }
+  // the first part of a block. the rest of it and of its file are in the next cabinet.
+  if (continued) {
+    const packed = join(text('CK'), zeros(98));
+    const head = join(numbers([2, packed.length], [2, 0]), zeros(reserved));
+    blocks.push(numbers([4, cabSum(head, cabSum(packed, 0)) >>> 0]), head, packed);
+  }
   let at = 0;
-  const list = Object.entries(files).map(([name, { length }]) => {
+  const list = Object.entries({ ...files, ...continued && { 'goes on': zeros(4096) } }).map(([name, { length }]) => {
     const bytes = new Uint8Array(Buffer.from(name.replace(/\//g, '\\')));
-    const entry = join(numbers([4, length], [4, at], [2, 0], [2, 0x5a21], [2, 0x6000], [2, bytes.some((byte) => byte > 127) ? 0xa0 : 0x20]), bytes, zeros(1));
+    const entry = join(numbers([4, length], [4, at], [2, at < data.length || !continued ? 0 : 0xfffe], [2, 0x5a21], [2, 0x6000], [2, bytes.some((byte) => byte > 127) ? 0xa0 : 0x20]), bytes, zeros(1));
     at += length;
     return entry;
   });
   const names = join(...list);
-  const extra = reserved ? join(numbers([2, 4], [1, 0], [1, reserved]), zeros(4)) : zeros(0);
+  const extra = join(reserved ? join(numbers([2, 4], [1, 0], [1, reserved]), zeros(4)) : zeros(0), text(continued ? 'two.cab\0disk 2\0' : ''));
   const first = 36 + extra.length + 8;
   const body = join(...blocks);
-  return join(text('MSCF'), numbers([4, 0], [4, first + names.length + body.length], [4, 0], [4, first], [4, 0], [1, 3], [1, 1], [2, 1], [2, list.length], [2, reserved ? 4 : 0], [2, 7], [2, 0]),
+  return join(text('MSCF'), numbers([4, 0], [4, first + names.length + body.length], [4, 0], [4, first], [4, 0], [1, 3], [1, 1], [2, 1], [2, list.length], [2, (reserved ? 4 : 0) + (continued ? 2 : 0)], [2, 7], [2, 0]),
     extra, numbers([4, first + names.length], [2, blocks.length / 3], [2, kind === 'none' ? 0 : kind === 'mszip' ? 1 : 3 | window << 8]), names, body);
 }
 
@@ -332,18 +338,22 @@ class LzxWriter {
   }
 }
 
-// rpm.
+// rpm. files that share their bytes are one file with several names, and a name that ends with / is a folder.
 
 export function rpm(files: Files, payload: Uint8Array, { bare = false } = {}) {
-  const names = Object.keys(files);
+  const names = Object.keys(files).map((name) => name.replace(/\/$/, ''));
+  const isFolder = Object.keys(files).map((name) => name.endsWith('/'));
+  const data = Object.values(files);
   const entries: [tag: number, type: number, count: number, bytes: Uint8Array][] = [];
   const texts = (values: string[]) => join(...values.map((value) => join(new Uint8Array(Buffer.from(value)), zeros(1))));
   const folders = [...new Set(names.map((name) => '/' + name.replace(/[^/]*$/, '')))];
   entries.push([1000, 6, 1, texts(['sample'])]);
-  entries.push([1028, 4, names.length, numbers(...names.map((name): [number, number] => [-4, files[name].length]))]);
-  entries.push([1030, 3, names.length, numbers(...names.map((): [number, number] => [-2, 0x81a4]))]);
-  entries.push([1035, 8, names.length, texts(names.map((name) => createHash('sha256').update(files[name]).digest('hex')))]);
+  entries.push([1028, 4, names.length, numbers(...data.map(({ length }): [number, number] => [-4, length]))]);
+  entries.push([1030, 3, names.length, numbers(...isFolder.map((yes): [number, number] => [-2, yes ? 0x41ed : 0x81a4]))]);
+  entries.push([1035, 8, names.length, texts(data.map((bytes, i) => isFolder[i] ? '' : createHash('sha256').update(bytes).digest('hex')))]);
   entries.push([1036, 8, names.length, texts(names.map(() => ''))]);
+  entries.push([1095, 4, names.length, numbers(...names.map((): [number, number] => [-4, 1]))]);
+  entries.push([1096, 4, names.length, numbers(...data.map((bytes): [number, number] => [-4, data.indexOf(bytes) + 1]))]);
   entries.push([1116, 4, names.length, numbers(...names.map((name): [number, number] => [-4, folders.indexOf('/' + name.replace(/[^/]*$/, ''))]))]);
   entries.push([1117, 8, names.length, texts(names.map((name) => name.replace(/^.*\//, '')))]);
   entries.push([1118, 8, folders.length, texts(folders)]);
@@ -359,7 +369,7 @@ export function rpm(files: Files, payload: Uint8Array, { bare = false } = {}) {
     return join(numbers([-4, 0x8eade801], [4, 0], [-4, list.length], [-4, store.length]), ...table, store);
   };
   const lead = join(numbers([-4, 0xedabeedb], [1, 3], [1, 0], [-2, 0], [-2, 1]), pad(text('sample-1-1'), 66).slice(0, 66), numbers([-2, 1], [-2, 5]), zeros(16));
-  const packed = bare ? join(...names.map((name, i) => pad(join(text('07070X' + i.toString(16).padStart(8, '0')), zeros(2), files[name]), 4)), text('07070X') && cpioEnd()) : payload;
+  const packed = bare ? join(...names.map((_, i) => pad(join(text('07070X' + i.toString(16).padStart(8, '0')), zeros(2), isFolder[i] || data.lastIndexOf(data[i]) !== i ? zeros(0) : data[i]), 4)), text('07070X') && cpioEnd()) : payload;
   const body = join(header(entries), new Uint8Array(zlib.gzipSync(packed)));
   return join(lead, pad(header([[1000, 4, 1, numbers([-4, body.length])]]), 8), body);
 }
@@ -368,7 +378,7 @@ const cpioEnd = () => pad(text('070701' + '0'.repeat(88) + '0000000b' + '0000000
 
 // squashfs.
 
-export function squashfs(files: Files, packer: 1 | 4 | 5 | 6 | 2, pack: (data: Uint8Array) => Uint8Array, { blockSize = 1 << 17, links = {} as Record<string, string> } = {}) {
+export function squashfs(files: Files, packer: 1 | 4 | 5 | 6 | 2, pack: (data: Uint8Array) => Uint8Array, { blockSize = 1 << 17, links = {} as Record<string, string>, empty = [] as string[] } = {}) {
   const parts: Uint8Array[] = [zeros(96)];
   let size = 96;
   const add = (bytes: Uint8Array) => {
@@ -440,7 +450,7 @@ export function squashfs(files: Files, packer: 1 | 4 | 5 | 6 | 2, pack: (data: U
   let number = 0;
   type Place = { place: [number, number]; type: number; number: number };
   const folder = (path: string): Place => {
-    const inside = new Set([...Object.keys(files), ...Object.keys(links)].filter((name) => name.startsWith(path)).map((name) => name.slice(path.length).split('/')[0]));
+    const inside = new Set([...Object.keys(files), ...Object.keys(links), ...empty].filter((name) => name.startsWith(path) && name !== path).map((name) => name.slice(path.length).split('/')[0]));
     const made = [...inside].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))).map((name): [string, Place] => {
       const full = path + name;
       const id = () => ++number;
@@ -477,7 +487,8 @@ export function squashfs(files: Files, packer: 1 | 4 | 5 | 6 | 2, pack: (data: U
       listing += bytes.length;
     }
     const own = ++number;
-    const [block, offset] = at ?? [0, 0];
+    // a folder without files points at the listing of the next one.
+    const [block, offset] = at ?? folders.put(zeros(0));
     return { place: inodes.put(numbers([2, 1], [2, 0o755], [2, 0], [2, 0], [4, 0], [4, own], [4, block], [4, 2], [2, listing], [2, offset], [4, 0])), type: 1, number: own };
   };
   const root = folder('');

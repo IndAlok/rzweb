@@ -41,6 +41,9 @@ test('an address is named by its section, its function or the closest flag, and 
   }
 });
 
+// the tables that the server words differently. their rules are in records.test.ts.
+const reworked = ['CClj', 'ahlj', 'ecHj', 'Cslj', 'omlj', 'ihj'];
+
 for (const file of ['tiny', 'pe64.exe', 'arm.o', 'libexample.so']) {
   test('every report of ' + file + ' equals the native one', { skip, timeout: 300000 }, async t => {
     const { call } = await workspace(t);
@@ -76,6 +79,8 @@ for (const file of ['tiny', 'pe64.exe', 'arm.o', 'libexample.so']) {
       // the server adds the slots to an import.
       if (table === 'iij') for (const record of have) delete record.relocations;
       assert.deepEqual(have, JSON.parse(JSON.stringify(want)), table);
+      const plain = answers[table].trim().startsWith('[') && !reworked.includes(table);
+      if (plain) assert.deepEqual(have, JSON.parse(JSON.stringify(report(table))), table);
       rows += have.length;
     }
     assert.ok(rows > 40, rows + ' rows');

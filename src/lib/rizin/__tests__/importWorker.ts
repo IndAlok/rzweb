@@ -1,6 +1,6 @@
 import { openDB } from 'idb';
 import { vi } from 'vitest';
-import { runJob, type Job } from '../fileImport';
+import { answerJob, type Job } from '../fileImport';
 import { FileReaderSync } from './fileReaderSync';
 
 // runs the work of the import worker beside the test.
@@ -8,8 +8,7 @@ class ImportWorker {
   onmessage?: (event: { data: unknown }) => void;
   stopped = false;
   postMessage(job: Job) {
-    const post = (data: unknown) => { if (!this.stopped) this.onmessage?.({ data }); };
-    runJob(job, (done) => post({ done })).then((answer) => post({ answer }), (error) => post({ error }));
+    void answerJob(job, (data) => { if (!this.stopped) this.onmessage?.({ data: structuredClone(data) }); });
   }
   terminate() {
     this.stopped = true;

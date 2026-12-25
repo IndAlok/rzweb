@@ -46,6 +46,8 @@ interface ExplorerProps {
   onPhysical: (offset: number) => void;
   // asks for a debug file.
   onDebug: () => void;
+  // asks a symbol server for it.
+  onFindDebug: () => void;
   onOpen: (file: File) => void;
   onLibrary: (file: ListedFile) => void;
   onAnalyzeAgain: () => void;
@@ -96,7 +98,7 @@ function searchText(row: Described) {
 const recordOf = (row: Described) => row.value;
 
 export function ExplorerView({
-  wanted, onWantedTaken, rizin, revision, projectId, currentAddress, inspect, onSeek, onBeside, onHex, onPhysical, onDebug, onOpen, onLibrary, onAnalyzeAgain, state: headers, onReload,
+  wanted, onWantedTaken, rizin, revision, projectId, currentAddress, inspect, onSeek, onBeside, onHex, onPhysical, onDebug, onFindDebug, onOpen, onLibrary, onAnalyzeAgain, state: headers, onReload,
 }: ExplorerProps) {
   // undefined until it is known whether there are any.
   const [companion, setCompanion] = useState<CompanionRecords | null>();
@@ -214,7 +216,10 @@ export function ExplorerView({
   const others: MenuItem[] = [
     ...rizin.hasApplyProject ? [{ label: 'Import C header', run: () => setTypeSelection('import') }] : [],
     { label: 'Findings report', run: () => setReport(true) },
-    ...rizin.currentFile?.target ? [] : [{ label: debug ? 'Attach another debug file' : 'Attach debug file', blocked: attaching.busy || undefined, run: onDebug }],
+    ...rizin.currentFile?.target ? [] : [
+      { label: debug ? 'Attach another debug file' : 'Attach debug file', blocked: attaching.busy || undefined, run: onDebug },
+      { label: 'Find debug file', blocked: attaching.busy || undefined, run: onFindDebug },
+    ],
   ];
   const tools = <>
     <Button variant={small ? 'outline' : 'ghost'} size={small ? 'sm' : 'icon-sm'} aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => setRefresh(count => count + 1)}>
@@ -238,7 +243,7 @@ export function ExplorerView({
             </Select>
           </div>}
           <AttachedFiles rizin={rizin} projectId={projectId} files={files} attaching={attaching} companion={companion ?? null} companionError={companionError}
-            withRecords={useCompanion} onWithRecords={setUseCompanion} onDebug={onDebug} onForget={() => void forgetRecords()} onSeek={onSeek} onOpen={onOpen} onAnalyzeAgain={onAnalyzeAgain} />
+            withRecords={useCompanion} onWithRecords={setUseCompanion} onDebug={onDebug} onFindDebug={onFindDebug} onForget={() => void forgetRecords()} onSeek={onSeek} onOpen={onOpen} onAnalyzeAgain={onAnalyzeAgain} />
           <DataTable key={table + '/' + filter} className="min-h-0 flex-1" title={tables[table]} noun={['record', 'records']} rows={rows} columns={columns} search={searchText} forExport={recordOf}
             origin={debugRows ? 'Debug companion ' + companion!.fileName : tableSources[table]} filter={filter} filterName="Filter records"
             source={async () => ({ project: await rizin.exportedProject() })} state={state} onReload={outdated ? onReload : async () => setRefresh(count => count + 1)}

@@ -1,3 +1,5 @@
+import { ToolError } from './toolError.js';
+
 // RzCmdStatus is an enum, not a Boolean. A silent command can succeed.
 const statuses = ['ok', 'wrong-arguments', 'error', 'invalid', 'unknown', 'exit'] as const;
 export type CommandStatus = (typeof statuses)[number] | 'unchecked';
@@ -26,9 +28,12 @@ export function stripAnsi(text: string): string {
   return text.replace(styling, '');
 }
 
-// the first line of the log says why a command failed, often with the words of the error. rizin clears the line before it.
+// the first line of a log says why a command failed. rizin clears the terminal line before it.
+export const firstReason = (log: string) => log.split('\n')[0].replace(/^(?:\x1b\[2K\r)*ERROR: /, '');
+
+// often the log repeats the words of the error.
 export function withReason<Report extends { error?: string; log?: string }>(report: Report): Report {
-  const reason = report.log?.split('\n')[0].replace(/^(?:\x1b\[2K\r)?ERROR: /, '') ?? '';
+  const reason = firstReason(report.log ?? '');
   return report.error && !report.error.includes(reason) ? { ...report, error: report.error + ': ' + reason } : report;
 }
 
@@ -101,8 +106,8 @@ export function guardCalls(mod: Pick<Module, 'cwrap'> & { HEAPU8?: Uint8Array },
 const maxCommand = 1024 * 1024;
 
 function checkCommand(command: string) {
-  if (command.includes('\0')) throw new Error('Commands cannot contain NUL.');
-  if (command.length > maxCommand) throw new Error('A command is limited to 1 MiB. Run longer input as a script.');
+  if (command.includes('\0')) throw new ToolError('invalid-argument', 'Commands cannot contain NUL.');
+  if (command.length > maxCommand) throw new ToolError('invalid-argument', 'A command is limited to 1 MiB. Run longer input as a script.');
 }
 
 // rzweb_query puts back the decoder settings that a read can switch. older runtimes only have the plain call.

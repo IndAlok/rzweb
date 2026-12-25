@@ -431,6 +431,25 @@ export async function openSettings(section) {
   await until(() => find('[role=dialog] [role=tablist]'), 'settings');
   if (section) await dialogTab(section);
 }
+// a model that never leaves the page. it gives these answers one after another: text, or a tool with its arguments.
+export async function pretendModel(...answers) {
+  const real = globalThis.fetch, host = 'https://models.test/v1', heard = [];
+  const said = (delta, finish_reason) => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\ndata: [DONE]\n\n`;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input?.url ?? input);
+    if (!url.startsWith(host)) return real(input, init);
+    if (url.endsWith('/models')) return Response.json({ data: [{ id: 'pretend' }] });
+    heard.push(JSON.parse(init.body));
+    const next = answers.shift();
+    return new Response(typeof next === 'string' ? said({ content: next }, 'stop')
+      : said({ tool_calls: [{ index: 0, id: 'call_' + heard.length, type: 'function', function: { name: next[0], arguments: JSON.stringify(next[1]) } }] }, 'tool_calls'), { headers: { 'content-type': 'text/event-stream' } });
+  };
+  choose(await until(() => find('#assistant-provider'), 'the settings of the assistant'), 'other');
+  type(await until(() => find('#assistant-address'), 'the address'), host);
+  (await until(() => button('Read models')?.disabled === false && button('Read models'), 'an address')).click();
+  choose(await until(() => find('select#assistant-model'), 'the models'), 'pretend');
+  return { heard, end: () => { globalThis.fetch = real; } };
+}
 export const shortcut = (key, code) =>
   document.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, ...mod }));
 // the address field finds everything else as well.
@@ -468,13 +487,34 @@ async function recover() {
   page.answer = false;
 }
 
+async function stored() {
+  let count = 0;
+  for (const name of await caches.keys())
+    if (name.startsWith('rzweb-offline-')) count += (await (await caches.open(name)).keys()).length;
+  return count;
+}
+
+// far from the server a hundred files take longer than a minute. it goes on as long as more of them arrive.
+async function controlled() {
+  for (let had = await stored(); ;) {
+    try {
+      return await until(() => navigator.serviceWorker.controller, 'offline cache');
+    } catch (error) {
+      const has = await stored();
+      if (has <= had) throw Error(error.message + ': ' + await uncached());
+      had = has;
+      await log('the offline cache holds ' + has + ' files');
+    }
+  }
+}
+
 // what the worker noted, how far it is, or why the browser refuses it.
 async function uncached() {
   const base = new URL('./', document.querySelector('script[src$="register-offline.js"]').src).pathname;
   const noted = await (await caches.match(base + '.rzweb/offline-failure'))?.json();
   const found = await navigator.serviceWorker.getRegistration();
   const step = found && ['installing', 'waiting', 'active'].find(step => found[step]);
-  return noted?.message ?? step
+  return noted?.message ?? (step && step + ', ' + await stored() + ' files are there')
     ?? navigator.serviceWorker.register(base + 'offline.js').then(() => 'the first registration was lost', error => error.message);
 }
 
@@ -482,8 +522,7 @@ export async function prepare() {
   await until(upload, 'home page');
   // the dev server and a place without service workers install nothing.
   const installs = Boolean(navigator.serviceWorker && document.querySelector('script[src$="register-offline.js"]'));
-  if (installs && !page.uncontrolled) await until(() => navigator.serviceWorker.controller, 'offline cache')
-    .catch(async error => { throw Error(error.message + ': ' + await uncached()); });
+  if (installs && !page.uncontrolled) await controlled();
   page.tiny = await (await fetch('/tiny')).blob();
   // then the server has to stay.
   await log(installs && !page.uncontrolled ? 'cached page fixtures' : 'page fixtures');

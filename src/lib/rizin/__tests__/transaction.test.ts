@@ -44,6 +44,19 @@ it.each([atomicWrite, atomicRemoval])('says what an abort without a reason can m
     .rejects.toThrow('The browser could not write to its storage. The disk may be full.');
 });
 
+it('leaves no key without a value where the browser undoes only the value of a new row', async () => {
+  const db = await sharedDatabase('undone', 1, rows => { rows.createObjectStore('rows'); })();
+  await db.put('rows', 'before', 'old');
+  await expect(atomicWrite(() => db.transaction('rows', 'readwrite'), async tx => {
+    // what webkit does in a private window.
+    tx.addEventListener('abort', () => { void db.put('rows', undefined, 'new'); });
+    await tx.store.put('after', 'old');
+    await tx.store.put('after', 'new');
+    throw new Error('refused');
+  })).rejects.toThrow('refused');
+  expect([await db.getAllKeys('rows'), await db.getAll('rows')]).toEqual([['old'], ['before']]);
+});
+
 it.each([
   ['blocks the data of this site', () => { throw new DOMException('The operation is insecure.', 'SecurityError'); }, true],
   ['has no storage in a private window', () => {

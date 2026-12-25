@@ -261,6 +261,7 @@ test('a file that rizin knows by the ending of its name keeps it, in an archive,
   ]);
   await writeFile(join(root, 'letter.BF'), letter);
   await writeFile(join(root, 'modem.mdt'), modem);
+  await writeFile(join(root, 'plain.txt'), 'nothing but words');
   await writeFile(join(root, 'both.zip'), zip([['a/letter.bf', letter], ['a/modem.mdt', modem]]));
   await writeFile(join(root, 'letter.bf.gz'), zlib.gzipSync(letter));
   const format = async context_id => JSON.parse((await call('command', { context_id, command: 'ij' })).output).core.format;
@@ -276,6 +277,13 @@ test('a file that rizin knows by the ending of its name keeps it, in an archive,
   const { id: copy } = await call('context_fork', { context_id: first, name: 'copy' });
   const { context_id: again } = await call('context_start_again', { context_id: first });
   for (const id of [first, copy, again]) assert.equal(await format(id), 'bf');
+  const [plain] = await open('plain.txt', { name: 'plain' });
+  await call('context_update', { context_id: plain, name: 'plain.bf' });
+  for (const [context_id, right] of [[first, 'bf'], [plain, 'any']]) {
+    const path = join(root, right + '.rzwebprj');
+    await call('context_export_bundle', { context_id, path });
+    assert.equal(await format((await call('context_import', { path })).context_id), right);
+  }
 });
 
 // a small file for each format that rizin reads and other tests do not open. kinds.py and formats.py of rzwasi write them.

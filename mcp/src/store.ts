@@ -618,7 +618,7 @@ export class DiskContextStore {
       if (options.analysisJobId !== undefined && ctx.analysisJobId !== options.analysisJobId)
         throw new ToolError('conflict', 'A newer analysis job replaced this job.');
       if (options.expectedHead !== undefined && ctx.currentRevisionId !== options.expectedHead)
-        throw new ToolError('conflict', 'Project changed in another client. Reopen it before saving.');
+        throw new ToolError('conflict', 'The project was changed by another client in between. Repeat the call to work on its present state.');
       return this.saveRevision(ctx, rzdb, reason, achievedDepth, analysisKey, options);
     });
   }

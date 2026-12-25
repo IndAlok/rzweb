@@ -187,6 +187,16 @@ for (const [width, height] of [[320, 256], [640, 400]]) {
       if (name === 'Terminal') await until(() => q('.xterm-helper-textarea')?.style.left, 'its prompt');
       await pause(500);
       await look(name);
+      if (name !== 'Hex') continue;
+      const values = async () => {
+        await press('More for these bytes');
+        await press('Data inspector');
+      };
+      await values();
+      const numbers = await until(() => each('[aria-label=Inspector] tr').filter(row => !/^utf/.test(row.cells[0].textContent)), 'the values');
+      for (const { cells: [kind, value] } of numbers) if ([value, ...value.children].some(node => node.scrollWidth > node.clientWidth && node.clientWidth)) wrong.push(`${name}: ${kind.textContent} is cut off`);
+      await look('the values of the bytes');
+      await values();
     }
     await view('Disasm', doc());
     await functionList(doc());

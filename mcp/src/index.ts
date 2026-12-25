@@ -1,13 +1,11 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { chosenFolders } from './fileScope.js';
+import { serverAddress, usualServers } from './symbolServers.js';
 import { serveInThread, type ThreadOptions } from './engineThread.js';
+import { isLoopback, serveHttp } from './localHttp.js';
 import { openPort } from './tabPort.js';
 import { openRelay } from './tabRelay.js';
 import { serveTab } from './tabServer.js';
@@ -37,18 +35,10 @@ function httpPort(): number | null {
   return port;
 }
 
-function isLoopback(url: string): boolean {
-  try {
-    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
-  } catch {
-    return false;
-  }
-}
-
 // the page whose tabs may link, without anything behind its path.
 function tabPage(): string | null {
   if (!flag('--tab')) return null;
-  const without = ['--files', '--allow-write', '--allow-raw', '--keep-revisions', '--storage-budget'].filter(flag);
+  const without = ['--files', '--allow-write', '--allow-raw', '--keep-revisions', '--storage-budget', '--allow-network', '--debuginfod', '--pdb-server'].filter(flag);
   if (without.length) throw new Error(`${without.join(', ')} cannot be used with --tab. The page asks for changes and keeps the project.`);
   const value = argValue('--tab');
   if (!value || !/^https?:\/\//.test(value) || !URL.canParse(value)) throw new Error('--tab needs the address of the RzWeb page, such as https://rzweb.example/.');
@@ -64,6 +54,22 @@ function relayAddress(): string | null {
   return value;
 }
 
+// where find_debug_file may ask.
+function symbolServers() {
+  const allowed = flag('--allow-network') || process.env.RZWEB_ALLOW_NETWORK === '1';
+  const server = (name: string, usual: string) => {
+    if (!flag(name)) return usual;
+    if (!allowed) throw new Error(`${name} needs --allow-network.`);
+    try {
+      return serverAddress(argValue(name) ?? '');
+    } catch (error) {
+      throw new Error(`${name}: ${(error as Error).message}`);
+    }
+  };
+  const servers = { elf: server('--debuginfod', usualServers.elf), pdb: server('--pdb-server', usualServers.pdb) };
+  return allowed ? servers : undefined;
+}
+
 async function main(): Promise<void> {
   const page = tabPage();
   const relay = relayAddress();
@@ -76,7 +82,7 @@ async function main(): Promise<void> {
   const limits = { autosaves: count('--keep-revisions', 100), budget: megabytes && megabytes * 2 ** 20 };
   const named = process.argv.flatMap((arg, i, all) => arg === '--files' ? [all[i + 1]] : []);
   const files = await chosenFolders(named.length ? named : process.env.RZWEB_FILES?.split(path.delimiter).filter(Boolean) ?? []);
-  const options: ThreadOptions = { rights, files, limits };
+  const options: ThreadOptions = { rights, files, limits, symbols: symbolServers() };
 
   let end: ((reason: string) => Promise<void>) | undefined;
   const serve = async (transport: Transport) => {
@@ -90,23 +96,7 @@ async function main(): Promise<void> {
   }
 
   if (port !== null) {
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() });
-    await serve(transport);
-    const http = createServer(async (req, res) => {
-      const { host, origin } = req.headers;
-      // a website can reach this port through the user's browser, so both names must be local.
-      if (!isLoopback('http://' + host) || (origin && !isLoopback(origin))) {
-        res.writeHead(403).end('forbidden');
-      } else if (req.url?.split('?')[0] !== '/mcp') {
-        res.writeHead(404).end('not found');
-      } else {
-        await transport.handleRequest(req, res);
-      }
-    });
-    http.listen(port, '127.0.0.1', () => {
-      const { port } = http.address() as AddressInfo;
-      console.error(`rzweb-mcp http://127.0.0.1:${port}/mcp`);
-    });
+    console.error('rzweb-mcp ' + await serveHttp(port, rights, serve));
     return;
   }
 

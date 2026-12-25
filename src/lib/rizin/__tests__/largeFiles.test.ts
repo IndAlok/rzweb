@@ -89,7 +89,9 @@ describe('a file that is too large for the memory', () => {
     const refused = importFile(file, {}, async () => { throw new Error('No project was made'); });
     await expect(refused).rejects.toThrow('No project was made');
     const changed = { name: 'gone.img', size: file.size, slice: (from: number, to: number) => from ? new Blob([]) : file.slice(from, to) } as File;
-    await expect(open(changed)).rejects.toThrow('gone.img was changed, moved or deleted while it was open. Open it again.');
+    await expect(open(changed)).rejects.toMatchObject({
+      code: 'file-unavailable', message: 'gone.img was changed, moved or deleted while it was open. Open it again.',
+    });
     expect(await storedFiles()).toEqual([]);
     expect(await listContexts()).toEqual([]);
   }, 180_000);

@@ -359,6 +359,25 @@ check('a terminal that gets narrow and wide again keeps its text', async () => {
   key('c', { ctrlKey: true });
 });
 
+check('a box holds the same columns after a narrow and after a wide one', async () => {
+  await workspace('alpha');
+  await pane('terminal');
+  await until(atPrompt, 'prompt');
+  const box = find('.terminal-container');
+  const columns = () => find('.xterm-screen').clientWidth;
+  const from = async width => {
+    box.style.width = width + 'px';
+    await until(() => columns() < width && columns() > width - 60, width + ' px in use');
+    box.style.width = '443px';
+    await until(() => columns() < 443 && columns() > 443 - 60, '443 px in use');
+    await pause(100);
+    return columns();
+  };
+  const [narrow, wide] = [await from(222), await from(700)];
+  box.style.width = '';
+  expect(narrow === wide, narrow + ' px of text after the narrow box, ' + wide + ' px after the wide one');
+});
+
 check('the find command of the menu searches the terminal and counts what it finds', async () => {
   const engine = await workspace('alpha');
   await view('Terminal');

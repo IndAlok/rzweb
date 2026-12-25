@@ -56,11 +56,14 @@ export const holds = (folder: string, file: string, { relative, sep, isAbsolute 
 
 // the path to use for a file that a client named.
 async function permittedPath(file: string, folders?: string[]): Promise<string> {
+  if (file.includes('\0')) throw new ToolError('invalid-path', 'A path cannot contain NUL.');
   if (!folders) return file;
   const target = await resolved(path.resolve(file));
   if (folders.some(folder => holds(folder, target))) return target;
   throw new ToolError('not-permitted', 'This server only uses files in ' + folders.join(' and ') + '.');
 }
+
+const failedWith = (error: unknown, ...codes: string[]) => error instanceof Error && 'code' in error && codes.includes(String(error.code));
 
 export function diskFiles(folders?: string[]): ClientFiles {
   const target = (name: string) => permittedPath(name, folders);
@@ -69,7 +72,9 @@ export function diskFiles(folders?: string[]): ClientFiles {
     target,
     async open(name) {
       const place = await target(name);
-      const stat = await fs.stat(place);
+      const stat = await fs.stat(place).catch(error => {
+        throw failedWith(error, 'ENOENT', 'ENOTDIR') ? new ToolError('file-unavailable', `There is no file "${name}". Check the path.`) : error;
+      });
       if (!stat.isFile()) throw new ToolError('invalid-path', 'Choose a file.');
       const file = path.basename(name);
       return { place, name: file, size: stat.size, source: () => diskSource(place, () => fileGone(file)) };
@@ -83,8 +88,9 @@ export function diskFiles(folders?: string[]): ClientFiles {
       if (!replace) for (const { file } of places) if (await fs.lstat(file).catch(() => null)) throw taken();
       for (const { file, data } of places) {
         await atomicWrite(file, data, replace).catch(error => {
-          if (isHeld(error)) throw new ToolError('file-unavailable', file + ' could not be written. Another program has it open, or its folder is protected. Close it there or choose another path.');
-          throw error instanceof Error && 'code' in error && error.code === 'EEXIST' ? taken() : error;
+          if (isHeld(error) || failedWith(error, 'EACCES', 'EROFS')) throw new ToolError('file-unavailable', file + ' could not be written. Another program has it open, or its folder is protected. Close it there or choose another path.');
+          if (failedWith(error, 'ENOENT', 'ENOTDIR')) throw new ToolError('file-unavailable', `There is no folder "${path.dirname(file)}". Create it or choose another path.`);
+          throw failedWith(error, 'EEXIST') ? taken() : error;
         });
       }
     },

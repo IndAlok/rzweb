@@ -1,16 +1,21 @@
 import { create } from 'zustand';
 import type { ToolAnswer } from '../../../mcp/src/reply';
 import { useTabStore } from '@/stores/tabStore';
-import type { ListedTool } from '../rizin/toolHost';
+import type { Changed, ListedTool } from '../rizin/toolHost';
 import type { Pause } from './ask';
 import { removeTalk, saveTalk, talksOf } from './kept';
-import { answer, newTalk, settled, withQuestion, type Talk } from './talk';
+import { answer, goingOn, newTalk, settled, withoutChanges, withQuestion, type Decision, type Need, type Talk } from './talk';
 import type { Setup } from './types';
 
 // the engine of an open tab.
-export interface Program {
+export interface Tools {
   listTools(): Promise<ListedTool[]>;
   callTool(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolAnswer>;
+}
+export interface Program extends Tools {
+  changeTool(name: string, args: Record<string, unknown>, how: { question: string; dry?: boolean }, signal: AbortSignal): Promise<Changed>;
+  // takes back the changes of the question that undoQuestion names.
+  undoScript(): Promise<void>;
 }
 
 export interface Talks {
@@ -19,6 +24,8 @@ export interface Talks {
   // none for a conversation that has not begun.
   current?: string;
   running?: { id?: string; stop(): void; waiting: Pause | null };
+  // what the person has allowed in each conversation. a reload asks again.
+  allowed?: Record<string, Partial<Record<Need, boolean>> | undefined>;
   // why the conversations could not be read or saved.
   error?: string;
 }
@@ -31,6 +38,8 @@ const put = (project: string, change: Partial<Talks>) => useTalks.setState(all =
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 const runs = new Map<string, Promise<void>>();
+// who waits for the answer to a proposal.
+const held = new Map<string, (decision: Decision) => void>();
 // words arrive faster than a page can draw them.
 const DRAW = 50;
 
@@ -45,7 +54,27 @@ export async function openTalks(project: string, temporary: boolean): Promise<vo
   }
 }
 
-async function run(project: string, start: Talk, setup: Setup, program: Program, temporary: boolean, signal: AbortSignal): Promise<void> {
+export const questionKey = (talk: Talk, at: number) => `${talk.id} ${at}`;
+export const allow = (project: string, talk: string, need: Need, on: boolean) =>
+  put(project, { allowed: { ...of(project).allowed, [talk]: { ...of(project).allowed?.[talk], [need]: on } } });
+export const decide = (project: string, decision: Decision) => held.get(project)?.(decision);
+
+const decision = (project: string, signal: AbortSignal) => new Promise<Decision>((resolve, reject) => {
+  signal.throwIfAborted();
+  signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  held.set(project, resolve);
+}).finally(() => held.delete(project));
+
+// also tells the model with the next question.
+export async function takeBack(project: string, id: string, at: number, program: Program, temporary: boolean): Promise<void> {
+  await program.undoScript();
+  const list = of(project).list?.map(talk => talk.id === id ? withoutChanges(talk, at) : talk);
+  put(project, { list });
+  const talk = list?.find(entry => entry.id === id);
+  if (talk && !temporary) await saveTalk(project, talk);
+}
+
+async function run(project: string, start: Talk, setup: Setup, program: Program, listed: ListedTool[], temporary: boolean, signal: AbortSignal): Promise<void> {
   let latest = start, saves = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined;
   const draw = () => {
     clearTimeout(timer);
@@ -62,7 +91,9 @@ async function run(project: string, start: Talk, setup: Setup, program: Program,
   save();
   try {
     await answer(start, {
-      setup, signal, call: (name, args) => program.callTool(name, args, signal),
+      setup, signal, effects: new Map(listed.map(({ name, effect }) => [name, effect])), call: (name, args) => program.callTool(name, args, signal),
+      change: (name, args, dry) => program.changeTool(name, args, { question: questionKey(start, start.questions.length - 1), dry }, signal),
+      allowed: need => !!of(project).allowed?.[start.id]?.[need], decide: () => decision(project, signal),
       waiting: waiting => { const { running } = of(project); if (running) put(project, { running: { ...running, waiting } }); },
       update: talk => {
         const before = lastOf(latest), now = lastOf(talk);
@@ -87,10 +118,10 @@ function begin(project: string, setup: Setup, program: Program, temporary: boole
   const running = (async () => {
     try {
       // also tells the tab which tools only read.
-      const talk = next(await program.listTools());
+      const listed = await program.listTools(), talk = next(listed);
       const { list = [], running: mine } = of(project);
       put(project, { current: talk.id, running: mine && { ...mine, id: talk.id }, list: list.some(({ id }) => id === talk.id) ? list : [talk, ...list] });
-      await run(project, talk, setup, program, temporary, control.signal);
+      await run(project, talk, setup, program, listed, temporary, control.signal);
     } finally {
       runs.delete(project);
       put(project, { running: undefined });
@@ -106,7 +137,7 @@ export const ask = (project: string, text: string, setup: Setup, program: Progra
 // asks the last question again, or lets it go on after a stop or many rounds.
 export function goOn(project: string, setup: Setup, program: Program, temporary: boolean): Promise<void> {
   const talk = currentOf(of(project));
-  return talk ? begin(project, setup, program, temporary, () => talk) : Promise.resolve();
+  return talk ? begin(project, setup, program, temporary, () => goingOn(talk)) : Promise.resolve();
 }
 
 export const stop = (project: string) => of(project).running?.stop();
