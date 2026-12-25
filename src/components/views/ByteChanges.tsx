@@ -4,6 +4,7 @@ import { useEngineData } from '@/hooks';
 import { listContexts, listRevisionMeta, type RizinInstance } from '@/lib/rizin';
 import { DIFF_PAGE } from '@/lib/rizin/changes';
 import { reasonOf } from '@/lib/rizin/library';
+import { Reading } from '@/components/file/Reading';
 import { toast } from '@/lib/toast';
 import { downloadBytes } from '@/lib/utils/download';
 import { formatSize } from '@/lib/utils/format';
@@ -93,6 +94,7 @@ export const ByteChanges = memo(function ByteChanges({ rizin, seek, revision, ed
         <span role="status" className="mx-1.5 tabular-nums">
           {error ?? (diff ? `${diff.changed} changed bytes in ${diff.count} ranges` : <span className="late text-ink-2">Comparing…</span>)}
         </span>
+        {((!diff && !error) || busy === 'save') && <Reading instance={rizin} />}
         <span className="ml-auto" />
         {diff?.truncated && <>
           <Button variant="ghost" size="sm" disabled={!page} onClick={() => setAsked({ other, page: page - 1 })}>Earlier ranges</Button>

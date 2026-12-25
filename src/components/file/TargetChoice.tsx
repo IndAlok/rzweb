@@ -2,7 +2,9 @@ import { useEffect, type ReactNode } from 'react';
 import { RawRegions } from '@/components/file/RawRegions';
 import { Field, Input, Select } from '@/components/ui';
 import { useAnswer } from '@/hooks';
-import { automatic, otherProcessor, type OpeningDraft } from '@/lib/rizin/rawMapping';
+import type { RzwebContext } from '@/lib/rizin';
+import { placeText } from '@/lib/rizin/projectInfo';
+import { automatic, otherProcessor, wayOf, type OpeningDraft } from '@/lib/rizin/rawMapping';
 import type { TargetPreview } from '@/lib/rizin/targetPreview';
 import { cn } from '@/lib/utils';
 import { factLabels, factRows, type TargetFacts } from '../../../mcp/src/targetFacts';
@@ -39,13 +41,15 @@ interface Props {
   preview: TargetPreview | null;
   // null for a file without one, nothing until it is known.
   ownBase?: string | null;
+  // projects with a raw target.
+  mapped: RzwebContext[];
   length: number;
   disabled: boolean;
   // stands beside the loader.
   children?: ReactNode;
 }
 
-export function TargetChoice({ draft, onChange, preview, ownBase, length, disabled, children }: Props) {
+export function TargetChoice({ draft, onChange, preview, ownBase, mapped, length, disabled, children }: Props) {
   const { loader, arch, cpu, bits, bigEndian, base, regions, loadBase } = draft;
   const other = loader === otherProcessor;
   const processors = useAnswer(preview, other ? 'all' : null, engine => engine.listProcessors());
@@ -105,6 +109,12 @@ export function TargetChoice({ draft, onChange, preview, ownBase, length, disabl
           </Field>}
         </>}
         {children}
+        {mapped.length > 0 && <Field label="Use mapping from">
+          {about => <Select {...about} aria-label="Use mapping from" value="" onChange={event => onChange(wayOf(mapped.find(({ id }) => id === event.target.value)))}>
+            <option value="">Choose a project</option>
+            {mapped.map(project => <option key={project.id} value={project.id}>{project.name}, {placeText(project)}</option>)}
+          </Select>}
+        </Field>}
       </div>
       {loader !== automatic && <RawRegions rows={regions} base={base} length={length} disabled={disabled}
         onChange={rows => onChange({ regions: rows })} />}

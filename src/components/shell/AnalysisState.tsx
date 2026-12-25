@@ -5,6 +5,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import { noteOf } from '@/lib/rizin/analysisNote';
 import { describeRequest } from '@/lib/rizin/closing';
 import { cn } from '@/lib/utils';
+import { formatPosition } from '@/lib/utils/format';
 
 interface AnalysisStateProps {
   instance: RizinInstance | null;
@@ -24,13 +25,13 @@ const stateOf = (instance: RizinInstance | null, stopped: boolean) => {
   const left = instance && noteOf(instance, stopped);
   return {
     status: job?.status, message: job?.message ?? '', progress: job?.progress ?? 0,
-    cancelling: !!instance?.cancelling, step: instance?.stopStep() ?? 'restart', left: left?.text, detail: left?.detail,
+    cancelling: !!instance?.cancelling, read: instance?.reading ? formatPosition(instance.reading) + ' read. ' : '', step: instance?.stopStep() ?? 'restart', left: left?.text, detail: left?.detail,
   };
 };
 
 // the running work and what can be done about it, or else the last message. nothing moves when it changes.
 export const AnalysisState = memo(function AnalysisState({ instance, stopped, strip, onStart, onCancel, onRestart }: AnalysisStateProps) {
-  const { status, message, progress, cancelling, step, left, detail } = useEngineState(instance, rz => stateOf(rz, stopped));
+  const { status, message, progress, cancelling, read, step, left, detail } = useEngineState(instance, rz => stateOf(rz, stopped));
   const [slow, setSlow] = useState('');
   const about = useId();
 
@@ -52,7 +53,7 @@ export const AnalysisState = memo(function AnalysisState({ instance, stopped, st
       detail: (step === 'restart' ? 'Cancel takes effect after the current stage.'
         : 'Cancel undoes the unfinished stage and keeps the finished ones.') + restart,
     }
-    : slow ? { text: 'Rizin is still working on ' + slow + '.', detail: 'Everything else in this tab waits for it.' + restart }
+    : slow ? { text: 'Rizin is still working on ' + slow + '.', detail: read + 'Everything else in this tab waits for it.' + restart }
     : left === undefined ? null : { text: left, detail };
   const failed = !running && !slow && status === 'failed';
   const button = strip ? 'shrink-0' : 'h-5 shrink-0';

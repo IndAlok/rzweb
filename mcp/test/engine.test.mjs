@@ -36,9 +36,9 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
   t.after(() => Promise.all([host.close(), rm(home, { recursive: true, force: true, maxRetries: 5 })]));
   const url = `http://127.0.0.1:${host.address().port}/engine`;
   const env = { ...process.env, HOME: home, USERPROFILE: home };
-  const fetchEngine = async (manifest, error) => {
+  const fetchEngine = async (manifest, error, mirror) => {
     const pin = join(home, 'engine.json');
-    await writeFile(pin, JSON.stringify({ url, manifest }));
+    await writeFile(pin, JSON.stringify({ url, manifest, mirror }));
     const { code, text } = await new Promise(resolve => execFile(process.execPath, [script, pin], { env },
       (failure, out, err) => resolve({ code: failure?.code ?? 0, text: out + err })));
     assert.equal(code, error ? 1 : 0, text);
@@ -90,6 +90,20 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
 
   const newer = publish(next);
   await fetchEngine(newer);
+  // the second place has the same files, and they are checked too.
+  const third = publish({ 'manifest.json': Buffer.concat([next['manifest.json'], Buffer.from('\n')]) });
+  for (const name of names) {
+    const path = `/engine/${third.slice(0, 16)}/${name}`;
+    site['/second' + path] = site[path];
+    if (name === 'rizin.js') site[path] = Buffer.from('moved');
+    else delete site[path];
+  }
+  await fetchEngine(third, /404/);
+  site[`/second/engine/${third.slice(0, 16)}/rizin.wasm`] = damaged;
+  await fetchEngine(third, /404/, url.replace('/engine', '/second/engine'));
+  site[`/second/engine/${third.slice(0, 16)}/rizin.wasm`] = files['rizin.wasm'];
+  await fetchEngine(third, undefined, url.replace('/engine', '/second/engine'));
+  await fetchEngine(newer);
   assert.equal((await (await serve()).call('runtime_info')).build, newer);
-  assert.deepEqual(await kept(), [digest, newer].map(name => name.slice(0, 16)).concat('current.json').sort());
+  assert.deepEqual(await kept(), [digest, newer, third].map(name => name.slice(0, 16)).concat('current.json').sort());
 });

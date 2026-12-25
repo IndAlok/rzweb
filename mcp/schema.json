@@ -9,9 +9,9 @@
       "type": "object",
       "required": ["format", "originalHash", "workingHash", "databaseHash", "workingBytes", "databaseBytes"],
       "properties": {
-        "format": { "const": 2 },
+        "format": { "enum": [2, 3] },
         "originalHash": { "$ref": "#/$defs/hash" },
-        "workingHash": { "$ref": "#/$defs/hash" },
+        "workingHash": { "type": "string", "pattern": "^(changed-blocks:)?[0-9a-f]{64}$" },
         "databaseHash": { "$ref": "#/$defs/hash" },
         "workingBytes": { "type": "integer" },
         "databaseBytes": { "type": "integer" },
@@ -47,7 +47,8 @@
             "properties": {
               "offset": { "type": "integer" },
               "address": { "type": ["integer", "string"] },
-              "size": { "type": "integer" }
+              "size": { "type": "integer" },
+              "overlay": { "const": true }
             }
           }
         }
@@ -138,7 +139,7 @@
             "export-failed", "failed", "file-exists", "file-unavailable", "import-failed", "invalid-annotation",
             "invalid-argument", "invalid-base", "invalid-bundle", "invalid-comparison", "invalid-debug-file",
             "invalid-name", "invalid-path", "invalid-pattern", "invalid-project", "library-locked", "name-mismatch",
-            "no-runtime", "not-found", "not-permitted", "open-failed", "park-failed", "restore-failed",
+            "no-runtime", "not-found", "not-permitted", "open-failed", "over-limit", "park-failed", "restore-failed",
             "runtime-mismatch", "storage-full", "too-large", "type-in-use", "unavailable", "unsupported"
           ]
         },

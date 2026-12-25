@@ -2,6 +2,7 @@ import type { BarMenu, MenuEntry, MenuItem } from '@/components/ui/Menu';
 import { densities, type Appearance } from '@/lib/appearance';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
+import { onlineServer } from '@/lib/server/client';
 import { allSettings, settingsPages } from '@/lib/settingNames';
 import { ALT_KEY, KEYS, keyText, MOD_KEY } from '@/lib/shortcuts';
 import { THEMES } from '@/lib/themes';
@@ -52,16 +53,16 @@ export interface Page {
   analysis: { running: boolean; cancelling: boolean; unfinished: boolean; stuck: boolean };
   appearance: Pick<Appearance, 'theme' | 'density'>;
   // the columns of the listing.
-  columns: { addresses: boolean; bytes: boolean };
+  columns: { addresses: boolean; bytes: boolean; source: boolean };
   act: {
     open: Act; openProject: Act; openAnotherWay: Act; saveProject: (format?: 'without-file' | 'legacy' | 'raw') => void; saveBinary: Act;
     snapshot: Act; history: Act; closeTab: Act; home: Act;
     replay: (direction: 'undo' | 'redo') => void; lock: Act; rename: Act; comment: Act; type: Act; copyAddress: Act; copyBytes: Act; find: Act; references: Act; bytes: Act;
     view: (id: ActivePanel) => void; splitWith: (pane: Companion) => void; toggle: (part: 'functions' | 'inspector' | 'drawer') => void;
-    appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes') => void; resetLayout: Act; hideHits: Act;
+    appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes' | 'source') => void; resetLayout: Act; hideHits: Act;
     step: (by: -1 | 1) => void; search: (text?: string) => void; goTo: (address: Bookmark['address']) => void; revisit: (index: number) => void;
     entry: Act; start: Act; neighbour: (by: -1 | 1) => void; bookmark: Act; workspace: Act;
-    analyze: Act; resume: Act; cancel: Act; restart: Act; compare: Act; inspect: Act; evaluate: Act; types: Act; strings: Act; debug: Act; typeList: Act;
+    analyze: Act; resume: Act; cancel: Act; restart: Act; analyzeOnline: Act; send: Act; share: Act; compare: Act; inspect: Act; evaluate: Act; types: Act; strings: Act; debug: Act; typeList: Act;
     log: Act; memory: Act; settings: (section?: string, row?: string) => void; shortcuts: Act; formats: Act; problem: Act; licenses: Act;
   };
 }
@@ -96,6 +97,7 @@ export const appearanceEntries = ({ theme, density }: Page['appearance'], change
 
 export function menusOf(page: Page): BarMenu[] {
   const { act, closed, busy, shown } = page;
+  const online = !!onlineServer();
   const kept = closed ?? (page.temporary ? 'A private tab is never stored.' : undefined);
   const saving = closed ?? (busy.saving ? 'The project is being saved.' : undefined);
   const item = (label: string, run: Act, blocked?: string, more: Partial<MenuItem> = {}): MenuItem => ({ label, run, blocked, ...more });
@@ -116,6 +118,7 @@ export function menusOf(page: Page): BarMenu[] {
         item('Export v1', () => act.saveProject('legacy'), saving ?? page.placed, { hint: 'for older RzWeb' }),
         item('Export .rzdb', () => act.saveProject('raw'), saving, { hint: 'for Rizin' }),
       ] },
+      ...online ? [item('Share a link', act.share, kept), item('Send to the online server', act.send, kept)] : [],
       line,
       item('Snapshot this context', act.snapshot, kept ?? (busy.snapshot ? 'The snapshot is being saved.' : undefined)),
       item('Context history', act.history, page.failed && !page.temporary ? undefined : kept),
@@ -152,6 +155,7 @@ export function menusOf(page: Page): BarMenu[] {
       { label: 'Columns of the listing', items: () => [
         item('Addresses', () => act.column('addresses'), undefined, { checked: page.columns.addresses }),
         item('Bytes', () => act.column('bytes'), undefined, { checked: page.columns.bytes }),
+        item('Source lines', () => act.column('source'), page.bare && 'Only a file with its detected processor names source lines.', { checked: page.columns.source }),
       ] },
       item('Hide search hits', act.hideHits, closed ?? (page.hits ? undefined : 'The band shows none.')),
       item('Reset layout', act.resetLayout),
@@ -182,6 +186,7 @@ export function menusOf(page: Page): BarMenu[] {
       page.analysis.running
         ? item('Cancel analysis', act.cancel, page.analysis.cancelling ? 'It stops after this step.' : undefined)
         : item('Continue analysis', act.resume, closed ?? (page.analysis.unfinished ? undefined : 'Every stage has finished.')),
+      ...online ? [item('Analyze on the online server', act.analyzeOnline, kept ?? working)] : [],
       item('Restart engine', act.restart, closed ?? (page.analysis.stuck ? undefined : 'The engine is not busy.')),
       line,
       item('Analysis at this address', act.inspect, closed),

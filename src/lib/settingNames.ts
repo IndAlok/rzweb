@@ -1,5 +1,7 @@
+import { onlineServer } from '@/lib/server/client';
+
 export const settingsPages = {
-  general: 'General', terminal: 'Terminal', analysis: 'Analysis', io: 'I/O & Storage', runtime: 'Runtime', engine: 'Engine',
+  general: 'General', terminal: 'Terminal', analysis: 'Analysis', io: 'I/O & Storage', ...onlineServer() && { online: 'Online server' }, runtime: 'Runtime', engine: 'Engine',
 };
 
 // the settings by the id of their control: the page they are on and the name there.
@@ -12,6 +14,7 @@ const names = {
   'line-numbers': ['general', 'Addresses in the listing'],
   'letter-keys': ['general', 'Shortcuts of a single letter'],
   'listing-bytes': ['general', 'Bytes in the listing'],
+  'source-lines': ['general', 'Source lines in the listing'],
   'reset-preferences': ['general', 'Reset preferences'],
   'terminal-font-size': ['terminal', 'Text size'],
   'terminal-scrollback': ['terminal', 'Lines kept for scrolling back'],

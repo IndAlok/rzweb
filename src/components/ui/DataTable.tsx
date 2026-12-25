@@ -39,6 +39,8 @@ export interface TableControls {
   className?: string;
   state?: ReportState;
   onReload?: () => Promise<unknown>;
+  // how far the report is while it is read again.
+  progress?: ReactNode;
   onNavigate?: (address: string) => void;
   // opens an address in the second pane.
   onBeside?: (address: string) => void;
@@ -107,7 +109,7 @@ function together<T>({ here, size }: Pages<T>) {
 }
 
 export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allColumns, search, origin, state, tools, form, menu, target, details, filter = '', filterName = 'Filter ' + title,
-  about = '', options, leftOut, empty = 'No records for this file.', source, forExport, part, onReload, onNavigate, onBeside, onFile, className }: DataTableProps<T>) {
+  about = '', options, leftOut, empty = 'No records for this file.', source, forExport, part, onReload, progress, onNavigate, onBeside, onFile, className }: DataTableProps<T>) {
   // a table that is opened with a filter was asked for that, and not for how it was left.
   const kept = (name: string) => filter ? null : [title, about, name].join('/');
   const [query, setQuery] = useKept(kept('query'), filter);
@@ -497,7 +499,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
             {amount && <span className="tabular-nums">{brief ? <>{numbers}<span className="sr-only"> {nouns}</span></> : amount}</span>}
             {/* one line high: what does not fit beside the rest is not there at all. */}
             <span className={cn('flex h-5 min-w-0 flex-1 flex-wrap gap-x-3 overflow-hidden text-ink-2', amount && 'max-sm:hidden')} title={note ? undefined : origin}>
-              {note ? <span className="min-w-0 truncate">{note}</span> : <>
+              {note ? <><span className="min-w-0 truncate">{note}</span>{(reloading || loading) && progress}</> : <>
                 {state?.command && <span translate="no" className="font-mono text-xs leading-5 text-ink-3">{state.command}</span>}
                 {origin && <span className="min-w-0 flex-[1_1_16ch] truncate">{origin}</span>}
               </>}

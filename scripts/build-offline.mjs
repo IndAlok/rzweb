@@ -50,6 +50,7 @@ const directory = `runtime/${id}`;
 process.env.VITE_WASM_BASE_URL = '/' + directory;
 process.env.VITE_RIZIN_VERSION = `${manifest.version} ${manifest.variant} (${id})`;
 process.env.VITE_RZWEB_OFFLINE = '1';
+process.env.VITE_ONLINE_SERVER_URL ??= '';
 // the package leaves source maps out.
 await build({ build: { outDir: dist, emptyOutDir: true, sourcemap: false } });
 await mkdir(resolve(dist, directory), { recursive: true });
