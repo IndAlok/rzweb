@@ -19,7 +19,7 @@ export async function start(t, flags, env) {
   }));
   t.after(async () => {
     await client.close();
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
   const called = new Set();
   const call = async (name, args = {}, code) => {

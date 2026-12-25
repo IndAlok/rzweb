@@ -79,7 +79,7 @@ test('a large file is copied into the library, edited, restored, copied and expo
 
 test('an import that is stopped or has no room leaves nothing in the library', { timeout: 120000 }, async t => {
   const root = await fs.mkdtemp(join(tmpdir(), 'rzweb-import-'));
-  t.after(() => fs.rm(root, { recursive: true }));
+  t.after(() => fs.rm(root, { recursive: true, maxRetries: 5 }));
   const path = await largeFile(join(root, 'firmware.bin'));
   const store = new DiskContextStore(root);
   const all = { offset: 0, size };
@@ -110,7 +110,7 @@ test('an import that is stopped or has no room leaves nothing in the library', {
 
 test('a stored file is hashed again only after it was written, and a changed one is refused', { timeout: 120000 }, async t => {
   const root = await fs.mkdtemp(join(tmpdir(), 'rzweb-stored-'));
-  t.after(() => fs.rm(root, { recursive: true }));
+  t.after(() => fs.rm(root, { recursive: true, maxRetries: 5 }));
   const path = await largeFile(join(root, 'firmware.bin'));
   const store = new DiskContextStore(root);
   const made = await store.importFile(path, { offset: 0, size }, async () => {}, data => store.createContext({ name: 'firmware', data }));
