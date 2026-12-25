@@ -15,7 +15,7 @@ export interface View {
 }
 
 // in the order of the tabs.
-export const VIEWS: readonly View[] = [
+const views: readonly View[] = [
   { id: 'terminal', title: 'Terminal', icon: Terminal, digit: 1 },
   { id: 'disasm', title: 'Disasm', alias: 'Disassembly', icon: Code, digit: 2 },
   { id: 'decompiler', title: 'Decompiler', alias: 'Pseudo-disassembly', icon: Braces },
@@ -32,6 +32,10 @@ export const VIEWS: readonly View[] = [
   { id: 'sections', title: 'Sections', icon: Layers, digit: 8 },
   { id: 'info', title: 'Info', icon: Info, digit: 9 },
 ];
+
+// alt and a digit opens a program of chromeos.
+const chromeos = typeof navigator !== 'undefined' && /\bCrOS\b/.test(navigator.userAgent);
+export const VIEWS = chromeos ? views.map(view => ({ ...view, digit: undefined })) : views;
 
 export type FirstView = 'file' | ActivePanel;
 

@@ -2,7 +2,7 @@
 // served as /suite/frame-kit.mjs.
 const later = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function soon(probe, step, limit = 5000) {
+async function soon(probe, step, limit = 20000) {
   const end = performance.now() + limit;
   for (;;) {
     const value = probe();

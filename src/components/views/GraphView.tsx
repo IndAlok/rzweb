@@ -12,7 +12,7 @@ import { CALL_GRAPH_NODE_CAP, type Address } from '@/lib/rizin/analysisModel';
 import type { FlowGraph } from '@/lib/rizin/flowGraph';
 import { chooseGraph, graphShare, type GraphChoice } from '@/lib/rizin/graphIndex';
 import { cutGraph, graphSelection, type GraphElements } from '@/lib/rizin/graphs';
-import { targetsOf } from '@/lib/rizin/listing';
+import { leadsTo } from '@/lib/rizin/listing';
 import { listingText, type RowText } from '@/lib/rizin/listingText';
 import type { Known } from '@/lib/rizin/operands';
 import { copyText } from '@/lib/copy';
@@ -182,7 +182,7 @@ export function GraphView({
   const targetsAt = (spot: Spot): Address[] => {
     const { node } = picture!.blocks[spot.block];
     const line = lineAt(spot);
-    return line ? targetsOf(line) : (node.external || calls) && node.offset != null ? [node.offset] : [];
+    return line ? leadsTo(line) : (node.external || calls) && node.offset != null ? [node.offset] : [];
   };
   const describe = ({ block, row }: Spot, entered: boolean) => {
     const { node, name, address, rows: own } = picture!.blocks[block];

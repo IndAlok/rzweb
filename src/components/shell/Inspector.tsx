@@ -9,7 +9,8 @@ import { formatAddressShort, plainText } from '@/lib/utils/format';
 import { cn } from '@/lib/utils';
 import type { RzSection } from '@/types/rizin';
 import { variablePlace } from '../../../mcp/src/annotationComparison';
-import { bitsOf, formsOf, operandValues, pointsInto, signedHex } from './facts';
+import type { InstructionEffects } from '../../../mcp/src/instructionEffects';
+import { bitsOf, effectWords, formsOf, operandValues, pointsInto, signedHex } from './facts';
 
 interface InspectorProps {
   instance: RizinInstance;
@@ -46,7 +47,7 @@ function Fact({ name, value, copy, wide, children }: { name: string; value: stri
   return (
     <div className={cn('group/fact flex min-h-5 items-start gap-x-2', wide && 'flex-wrap pb-1')}>
       <dt className={cn('text-ink-2', wide ? 'flex-1' : 'w-[92px] shrink-0')}>{name}</dt>
-      <dd className={cn('min-w-0 select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]', wide ? 'order-last basis-full' : 'flex-1')}>{children ?? value}</dd>
+      <dd translate="no" className={cn('min-w-0 select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]', wide ? 'order-last basis-full' : 'flex-1')}>{children ?? value}</dd>
       <button type="button" aria-label={`Copy ${name.toLowerCase()}`} title="Copy" onClick={() => copy(value)}
         className="grid h-5 w-5 shrink-0 place-items-center rounded-sm text-ink-3 opacity-0 hover:bg-line hover:text-ink focus-visible:opacity-100 group-hover/fact:opacity-100 pointer-coarse:opacity-100">
         <Copy size={12} strokeWidth={1.5} aria-hidden="true" />
@@ -66,11 +67,21 @@ function Bits({ bytes, mask }: { bytes: string; mask: string }) {
           <span className="flex gap-0.5">{row.map(({ on, fixed }, bit) => (
             <i key={bit} className={cn('h-[11px] w-[11px] border', fixed ? 'border-ink-3' : 'border-fill-data', on && (fixed ? 'bg-ink-2' : 'bg-fill-data'))} />
           ))}</span>
-          <span className="font-mono text-2xs text-ink-3">{bytes.slice(i * 2, i * 2 + 2)}</span>
+          <span translate="no" className="font-mono text-2xs text-ink-3">{bytes.slice(i * 2, i * 2 + 2)}</span>
         </span>
       ))}
     </div>
   );
+}
+
+function Effects({ effects, copy }: { effects: InstructionEffects; copy: (text: string) => void }) {
+  const { reads, changes, stack } = effectWords(effects);
+  const withMemory = (registers: string, kind: 'read' | 'write') => [registers, effects.memory.includes(kind) && 'memory'].filter(Boolean).join(', ');
+  return <>
+    <Fact name="Reads" value={withMemory(reads, 'read') || 'nothing'} copy={copy} />
+    <Fact name="Changes" value={withMemory(changes, 'write') || 'nothing'} copy={copy} />
+    {effects.stack !== 0 && <Fact name="Stack pointer" value={stack} copy={copy} />}
+  </>;
 }
 
 const text = (value: unknown) => value === undefined || value === null || value === '' ? '' : typeof value === 'number' ? value.toLocaleString('en-US').replace(/,/g, '\u202f') : String(value);
@@ -94,7 +105,7 @@ function References({ title, rows, open, more }: {
   return (
     <Part title={rows.length ? `${title} (${rows.length.toLocaleString()})` : title} action={rows.length > MOST && <Button variant="link" size="sm" className="h-5 text-ink-2" onClick={more}>Show all</Button>}>
       {rows.length ? (
-        <ul className="font-mono text-xs leading-5 pointer-coarse:leading-[30px]">
+        <ul translate="no" className="font-mono text-xs leading-5 pointer-coarse:leading-[30px]">
           {rows.slice(0, MOST).map(({ addr, name, opcode, type }, i) => (
             <li key={i} className="relative flex gap-3" title={[type, name, opcode].filter(Boolean).join('  ')}>
               <button type="button" className="shrink-0 text-ink-3 after:absolute after:inset-0 hover:text-ink hover:underline" onClick={() => open(addr)}>{formatAddressShort(addr)}</button>
@@ -117,20 +128,21 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
   const { value: comment, loading: reading } = useEngineData(instance, at, revision, rz => rz.readComment(at));
   const record = instruction.value?.record as Record<string, unknown> | undefined;
   const about = facts.value?.record as Record<string, unknown> | undefined;
+  const effects = instruction.value?.effects;
   const waiting = at !== address || instruction.loading;
 
   return (
     <aside aria-label="Inspector" aria-busy={waiting} className="flex h-full min-h-0 flex-col bg-sheet">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-rule pl-3.5 pr-2 max-sm:h-11 max-sm:pr-0.5">
         <h2 className="font-semibold">Inspector</h2>
-        <p className="min-w-0 flex-1 truncate text-right font-mono text-xs text-ink-3">{address64(address)}</p>
+        <p translate="no" className="min-w-0 flex-1 truncate text-right font-mono text-xs text-ink-3">{address64(address)}</p>
         <Button variant="ghost" size="sm" className="h-6 px-2 max-sm:min-w-11" title="Edit the analysis at this address" onClick={edit}>Edit</Button>
         {close && <Button variant="ghost" size="icon-sm" aria-label="Close inspector" onClick={close}><X size={16} strokeWidth={1.5} aria-hidden="true" /></Button>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <Part title="Instruction">
           {record ? <>
-            <p className="select-text font-mono text-[13px] leading-5">{String(record.disasm ?? record.opcode ?? '')}</p>
+            <p translate="no" className="select-text font-mono text-[13px] leading-5">{String(record.disasm ?? record.opcode ?? '')}</p>
             {!!record.description && <p className="text-ink-2">{String(record.description)}</p>}
             <Bits bytes={String(record.bytes ?? '')} mask={String(record.mask ?? '')} />
             <dl>
@@ -149,8 +161,10 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
                 );
               })}
               {!!record.type && record.type !== 'null' && <Fact name="Kind" value={[record.type, record.family !== 'cpu' && record.family].filter(Boolean).join(', ')} copy={copy} />}
+              {effects && 'reads' in effects && <Effects effects={effects} copy={copy} />}
               {!!record.esil && <Fact name="ESIL" value={String(record.esil)} copy={copy} />}
             </dl>
+            {effects?.missing && <p className="mt-1 text-xs text-ink-2">{'reads' in effects ? effects.missing : 'What it reads and changes: ' + effects.missing}</p>}
           </> : <p className="text-ink-2">{instruction.error ?? (waiting ? 'Reading…' : 'There is no instruction at this address.')}</p>}
         </Part>
         {about && start !== null && (
@@ -172,7 +186,7 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
         )}
         {!!facts.value?.variables.length && start !== null && (
           <Part title="Arguments and variables">
-            <ul className="font-mono text-xs leading-5">
+            <ul translate="no" className="font-mono text-xs leading-5">
               {facts.value.variables.map(({ name, type, arg, storage }) => (
                 <li key={name} className="flex gap-3" title={`${type} ${name}, ${arg ? 'argument' : 'variable'}`}>
                   <p className="min-w-0 flex-1 select-text truncate"><span className="text-ink-2">{type}</span> <span className={cn(arg && 'font-semibold')}>{name}</span></p>

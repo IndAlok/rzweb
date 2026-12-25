@@ -34,7 +34,7 @@ function Size({ of, children }: { of: string; children: ReactNode }) {
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details>
-      <summary className="w-fit cursor-pointer pointer-coarse:py-3">{title}</summary>
+      <summary className="w-fit cursor-pointer py-0.5 pointer-coarse:py-3">{title}</summary>
       <div className="mt-2 grid grid-cols-1 gap-3">{children}</div>
     </details>
   );
@@ -195,7 +195,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
               {plan.remaining > budget && <p>Protected data exceeds this target.</p>}
               {plan.groups.length > 0 && <ul className={cn(list, 'max-h-40 overflow-auto')}>
                 {plan.groups.map(group => <li key={group.contextId} className={row}>
-                  <span className="min-w-0 flex-1 truncate font-mono">{projectName(report.projects.find(item => item.id === group.contextId)?.name ?? '')}</span>
+                  <span translate="no" className="min-w-0 flex-1 truncate font-mono">{projectName(report.projects.find(item => item.id === group.contextId)?.name ?? '')}</span>
                   <span className="font-mono text-xs text-ink-3">{group.contextId.slice(0, 6)}</span>
                   <span>{counted(group.ids.length, 'autosave')}</span>
                 </li>)}
@@ -206,7 +206,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
               {report.projects.map(project => (
                 <li key={project.id} className={row}>
                   <span className="min-w-40 flex-1">
-                    <span className="block truncate font-mono" title={projectName(project.name)}>{projectName(project.name)}</span>
+                    <span translate="no" className="block truncate font-mono" title={projectName(project.name)}>{projectName(project.name)}</span>
                     <span className="block text-xs text-ink-3">
                       {[counted(project.count, 'revision'), project.debugBytes > 0 && formatSize(project.debugBytes) + ' of debug files',
                         project.owners > 1 && `original shared by ${project.owners} projects`, project.protectedProject && 'protected'].filter(Boolean).join(', ')}
@@ -230,7 +230,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
               <ul className={cn(list, 'max-h-72 overflow-auto')}>
                 {report.unused.map(file => (
                   <li key={file.hash} className={row}>
-                    <span className="min-w-40 flex-1 truncate font-mono" title={projectName(file.fileName)}>{projectName(file.fileName)}</span>
+                    <span translate="no" className="min-w-40 flex-1 truncate font-mono" title={projectName(file.fileName)}>{projectName(file.fileName)}</span>
                     <span className="font-mono text-xs text-ink-3">{file.hash.slice(0, 12)}</span>
                     <span className="font-mono text-xs">{formatSize(file.fileSize)}</span>
                     <Button size="sm" variant="outline" disabled={busy} aria-label={'Remove ' + file.fileName} onClick={() => void removeOriginal(file)}>Remove</Button>
@@ -253,7 +253,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
                       void recover(entry, String(new FormData(event.currentTarget).get('name') ?? ''));
                     }}>
                     <span className="min-w-40 flex-1">
-                      <span className="block truncate font-mono" title={projectName(entry.fileName)}>{projectName(entry.fileName)}</span>
+                      <span translate="no" className="block truncate font-mono" title={projectName(entry.fileName)}>{projectName(entry.fileName)}</span>
                       <span className="block text-xs text-ink-3">{entry.hash.slice(0, 12)}, {formatSize(entry.fileSize)}</span>
                       {known.length > 0 && <span className="block text-xs text-ink-2 [overflow-wrap:anywhere]">Already in the library as {known.join(', ')}</span>}
                       {!entry.hasOriginal && <span className="block text-xs text-ink-2">The cache has lost the file itself</span>}

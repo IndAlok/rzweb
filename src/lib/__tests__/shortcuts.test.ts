@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { codeCommand, composes, copiesOrPastes, findKey, historyKey, pageCommand, typesSymbol, viewDigit } from '../shortcuts';
+import { useSettingsStore } from '@/stores';
+import { codeCommand, composes, copiesOrPastes, findKey, historyKey, KEYS, keyText, pageCommand, typesSymbol, viewDigit } from '../shortcuts';
 
 const press = (key: string, tagName: string, mac = true) =>
   typesSymbol({ key, target: { tagName } as unknown as EventTarget }, mac);
@@ -54,6 +55,16 @@ it('gives single letters a meaning in views of code only, and never while text i
   const inside = (name: string) => ({ tagName: 'BUTTON', closest: (wanted: string) => wanted.includes(name) || null });
   expect(pressed('x', 'disasm', inside('[role=dialog]'))).toBeNull();
   expect([pressed(' ', 'disasm', inside('button')), pressed('x', 'disasm', inside('button'))]).toEqual([null, 'references']);
+});
+
+it('takes no single letter from someone who switched them off, and shows none in the menus', () => {
+  const pressed = (key: string) => codeCommand({ key, code: '', target: null, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, isComposing: false }, 'disasm');
+  expect([keyText(KEYS.rename), keyText(KEYS.graph)]).toEqual(['N', 'Space']);
+  useSettingsStore.getState().setLetterKeys(false);
+  expect(['n', ';', ' ', 'Escape'].map(pressed)).toEqual([null, null, null, 'back']);
+  expect([keyText(KEYS.rename), keyText(KEYS.graph), keyText(KEYS.search)]).toEqual(['', '', 'Ctrl+K']);
+  useSettingsStore.getState().resetSettings();
+  expect(pressed('n')).toBe('rename');
 });
 
 it('leaves the key that ends a composition alone, which safari sends after it', () => {

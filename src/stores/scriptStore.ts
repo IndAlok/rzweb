@@ -1,5 +1,6 @@
 import { create, createStore, type StateCreator } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { siteStorage } from './siteStorage';
 
 export interface SavedScript {
   id: string;
@@ -148,6 +149,7 @@ export const useScriptStore = create<ScriptState>()(
     },
     {
       name: STORAGE_KEY,
+      storage: siteStorage(error => { throw error; }),
       partialize: (state) => ({ scripts: state.scripts }),
     }
   )

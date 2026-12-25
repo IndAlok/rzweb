@@ -1,6 +1,6 @@
 import type { FlagPage } from '../../../mcp/src/flags';
 import type { fileLinks } from '../../../mcp/src/fileLinks';
-import { address64, addressValue, type Address } from '../../../mcp/src/location';
+import { address64, addressValue, halfWidth, type Address } from '../../../mcp/src/location';
 import type { RecordSearch, SearchResult } from '../../../mcp/src/workspaceSearch';
 import type { ActivePanel } from '@/stores/uiStore';
 import type { ListingTarget } from './listing';
@@ -84,7 +84,9 @@ const sum = /^(.*\S)\s*([+-])\s*(0x[0-9a-f]+|\d+)$/i;
 export async function locate(
   rizin: Names, input: string, functions: { name: string; offset: Address }[], links: ReturnType<typeof fileLinks>, fileSize: number,
 ): Promise<Located> {
-  const text = input.trim();
+  const typed = input.trim();
+  const half = halfWidth(typed);
+  const text = number.test(half) || sum.test(half) ? half : typed;
   if (!text || /^0x$/i.test(text) || (/^(?:0x[0-9a-f]+|\d+)$/i.test(text) && addressValue(address64(text)) === null)) {
     throw new Error('Use a decimal or 0x unsigned 64-bit address.');
   }

@@ -57,6 +57,10 @@
     letter-spacing: inherit;
   }
 
+  input[type='file'] {
+    max-width: 100%;
+  }
+
   /* no wait for a second tap. */
   a,
   button,

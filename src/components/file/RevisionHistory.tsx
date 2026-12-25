@@ -106,7 +106,7 @@ export function RevisionHistory({ contextId, disabled, restore, openFork }: Prop
                 <strong className="font-semibold">{labels[rev.reason]}{head && ', current'}{rev.pinned && ', pinned'}</strong>
                 <time dateTime={new Date(rev.createdAt).toISOString()} className="ml-auto text-ink-2">{new Date(rev.createdAt).toLocaleString()}</time>
               </div>
-              {rev.change && <p className="[overflow-wrap:anywhere]">{rev.change}</p>}
+              {rev.change && <p className="[overflow-wrap:anywhere]">{plainText(rev.change)}</p>}
               {origin && <p className="[overflow-wrap:anywhere]">{sourceOf(origin)}</p>}
               <p className="text-ink-2">
                 {formatSize(rev.payloadBytes)} stored, analysis depth {rev.achievedDepth ?? 'unknown'}
@@ -134,7 +134,7 @@ export function RevisionHistory({ contextId, disabled, restore, openFork }: Prop
                 }}>Delete</Button>}
               </div>
               <details>
-                <summary className="w-fit cursor-pointer text-ink-2 pointer-coarse:py-2">Revision details</summary>
+                <summary className="w-fit cursor-pointer py-0.5 text-ink-2 pointer-coarse:py-3">Revision details</summary>
                 <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-xs [&>dd]:font-mono [&>dt]:text-ink-2 [overflow-wrap:anywhere]">
                   <dt>ID</dt><dd>{rev.id}</dd>
                   {rev.parentId && <><dt>Parent</dt><dd>{rev.parentId}</dd></>}
@@ -152,12 +152,12 @@ export function RevisionHistory({ contextId, disabled, restore, openFork }: Prop
         })}
       </div>
       {log.length > 0 && <details>
-        <summary className="w-fit cursor-pointer pointer-coarse:py-2">All edits ({log.length})</summary>
+        <summary className="w-fit cursor-pointer py-0.5 pointer-coarse:py-3">All edits ({log.length})</summary>
         <ol aria-label="All edits" className="mt-1 border-t border-rule">
           {log.map(({ at, text }, i) => (
             <li key={i} className="flex gap-4 border-b border-rule py-1">
               <span className="shrink-0 text-ink-2">{new Date(at).toLocaleString()}</span>
-              <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{plainText(text)}</span>
             </li>
           ))}
         </ol>

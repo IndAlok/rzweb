@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { useSettingsStore } from '@/stores';
-import { applyAppearance, resolveTheme } from '@/lib/appearance';
+import { applyAppearance, resolveTheme, themeQueries } from '@/lib/appearance';
 import { getThemeMeta, type ThemeId } from '@/lib/themes';
 import { cssVarHex } from '@/lib/utils/colors';
 import { ThemeContext } from './theme-context';
@@ -24,8 +24,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       document.querySelectorAll('meta[name=theme-color]').forEach(meta => meta.setAttribute('content', cssVarHex('--chrome')));
     };
     apply();
-    if (theme !== 'system') return;
-    const lists = ['(prefers-color-scheme: dark)', '(prefers-contrast: more)'].map(query => window.matchMedia(query));
+    const lists = themeQueries.map(query => window.matchMedia(query));
     for (const list of lists) list.addEventListener('change', apply);
     return () => {
       for (const list of lists) list.removeEventListener('change', apply);

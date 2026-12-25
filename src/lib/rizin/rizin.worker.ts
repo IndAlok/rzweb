@@ -1,3 +1,4 @@
+import '../compat';
 import { guardCalls } from '../../../mcp/src/command';
 import { headerStatusPatch } from '../../../mcp/src/typeWorkspace';
 import { runtimeKey } from '../../../mcp/src/stages';
@@ -55,7 +56,9 @@ function notifyProgress(phase: RizinLoadPhase, loaded?: LoadedBytes): void {
   emit({ event: 'progress', phase, loaded });
 }
 
+let failed = false;
 function notifyFailure(message: string): void {
+  failed = true;
   emit({ event: 'progress', phase: 'error', message });
 }
 
@@ -148,7 +151,7 @@ function init(runtime?: LoadedRuntime): void {
   notifyProgress('initializing');
   ctx.Module = createModuleConfig();
   void (runtime ? startRuntime(runtime) : loadRuntime())
-    .then(() => { if (!session) notifyProgress('processing'); })
+    .then(() => { if (!session && !failed) notifyProgress('processing'); })
     .catch((error) => {
       notifyFailure(`Rizin could not be loaded. ${error instanceof Error ? error.message : String(error)}`);
     });
@@ -188,6 +191,31 @@ async function loadRuntime(): Promise<void> {
 // production build) use importScripts. Vite dev module workers cannot, so the
 // classic glue runs in global scope with importScripts shimmed so Emscripten
 // still detects a worker.
+async function runGlue(script: Blob): Promise<void> {
+  if (import.meta.env.PROD && ctx.importScripts) {
+    const url = URL.createObjectURL(script);
+    try {
+      return ctx.importScripts(url);
+    } catch (error) {
+      // the content policy of a site can refuse scripts from memory. an error of the glue itself is none of the browser.
+      if (!(error instanceof DOMException)) throw error;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } else {
+    ctx.importScripts = () => {};
+  }
+  const glue = await script.text();
+  try {
+    (0, eval)(glue);
+  } catch (error) {
+    // the last way takes the file from the server once more, so it has to be the server of the app.
+    const file = new URL(`${WASM_BASE_URL}/rizin.js`, location.href);
+    if (!(error instanceof EvalError) || file.origin !== location.origin) throw error;
+    ctx.importScripts!(file.href);
+  }
+}
+
 async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'manifest'> & Partial<LoadedRuntime>): Promise<void> {
   const mod = ctx.Module as RizinModule & Record<string, unknown>;
   mod.instantiateWasm = (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
@@ -202,18 +230,7 @@ async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'm
     mod.hasHeaderImport = Boolean(manifest.provenance?.inputs[headerStatusPatch]);
     mod.databases = manifest.databases;
   }
-  if (import.meta.env.PROD && ctx.importScripts) {
-    const url = URL.createObjectURL(script);
-    try {
-      ctx.importScripts(url);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  } else {
-    const glue = await script.text();
-    ctx.importScripts = () => {};
-    (0, eval)(glue);
-  }
+  return runGlue(script);
 }
 
 async function dispatch(active: RizinSession, request: RizinRequest): Promise<RizinResult> {

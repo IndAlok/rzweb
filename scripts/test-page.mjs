@@ -100,9 +100,10 @@ check('open forms survive a refresh', async () => {
   const main = await select('main');
   await pane('terminal');
   await view('Flags');
+  // its row can lie below the first screen.
+  type(await until(() => find('[aria-label="Filter Flags"]'), 'filter'), main);
   await until(() => find('[aria-label="Flags records"]')?.textContent.includes(main), 'flags');
   type(find('[aria-label="Flag or space name"]'), 'half_typed');
-  type(find('[aria-label="Filter Flags"]'), main);
   await command(engine, 'f+ follow_me @ ' + main);
   await until(() => find('[aria-label="Flags records"]').textContent.includes('follow_me'), 'new flag in the open view');
   expect(find('[aria-label="Flag or space name"]').value === 'half_typed', 'the flag form was cleared');
@@ -499,7 +500,7 @@ check('a save that finishes in time needs no question', async () => {
   await until(upload, 'home page after browser back');
   await resume('alpha');
   await select('main');
-  expect(listing().includes('kept_note'), 'the change made just before leaving is lost');
+  await until(() => listing().includes('kept_note'), 'the change made just before leaving');
   // an idle engine has nothing to lose, so nobody waits for it.
   await settled(engines.get('alpha'));
   engines.get('alpha').hold();

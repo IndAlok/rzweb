@@ -23,6 +23,8 @@ export interface MenuItem {
   // a colour that the label names.
   swatch?: string;
   danger?: boolean;
+  // what holds a name or an address, which nobody translates.
+  code?: 'all' | 'hint';
   items?: () => MenuEntry[];
 }
 
@@ -186,12 +188,12 @@ function Popup({ id, label, entries, place, focus, close, step, press }: {
             {item.checked && (item.choice ? <span className="h-1.5 w-1.5 bg-current" /> : <Check size={14} strokeWidth={1.75} />)}
           </span>
           {item.swatch && <span aria-hidden="true" className="h-3 w-3 shrink-0 border border-edge" style={{ background: item.swatch }} />}
-          <span className={cn('min-w-0 flex-1', sheet ? '[overflow-wrap:anywhere]' : 'truncate')}>
+          <span translate={item.code === 'all' ? 'no' : undefined} className={cn('min-w-0 flex-1', sheet ? '[overflow-wrap:anywhere]' : 'truncate')}>
             {item.label}
             {sheet && item.blocked && <span className="block text-sm" aria-hidden="true">{item.blocked}</span>}
           </span>
           {item.blocked && <span hidden id={`${id}-why-${index}`}>{item.blocked}</span>}
-          {(sheet ? item.hint : item.keys ?? item.hint) && <span className={cn('ml-4 max-w-[50%] shrink-0 truncate text-xs text-ink-3 group-focus:text-current', item.keys && !sheet && 'font-mono')}>{sheet ? item.hint : item.keys ?? item.hint}</span>}
+          {(sheet ? item.hint : item.keys ?? item.hint) && <span translate={item.keys || item.code ? 'no' : undefined} className={cn('ml-4 max-w-[50%] shrink-0 truncate text-xs text-ink-3 group-focus:text-current', item.keys && !sheet && 'font-mono')}>{sheet ? item.hint : item.keys ?? item.hint}</span>}
           {item.items && <ChevronRight size={14} strokeWidth={1.5} className="-mr-1 ml-4 shrink-0" aria-hidden="true" />}
         </div>
       ))}
@@ -257,6 +259,14 @@ function below(element: HTMLElement): Place {
   return { x, y, width, height: height + 2, side: 'below' };
 }
 
+// chrome 92, firefox 129 and safari 18.2 are the first whose click says what pressed. the others remember the press.
+let pressed: string | undefined;
+function byMouse(event: MouseEvent) {
+  const type = (event.nativeEvent as globalThis.PointerEvent).pointerType ?? pressed;
+  pressed = undefined;
+  return event.detail > 0 && type === 'mouse';
+}
+
 // a button that opens a menu. the render function gets everything the button needs.
 export function MenuButton({ label, entries, children }: {
   label: string;
@@ -283,13 +293,14 @@ export function MenuButton({ label, entries, children }: {
         'aria-expanded': opened !== undefined,
         'aria-controls': opened && id,
         onPointerDown: event => {
+          pressed = event.pointerType;
           if (event.button !== 0 || event.pointerType !== 'mouse') return;
           event.preventDefault();
           if (opened) setOpened(undefined);
           else open('menu', true);
         },
         // touch, pen and assistive technology.
-        onClick: event => { if (event.detail === 0 || (event.nativeEvent as globalThis.PointerEvent).pointerType !== 'mouse') open(event.detail ? 'menu' : 'first'); },
+        onClick: event => { if (!byMouse(event)) open(event.detail ? 'menu' : 'first'); },
         onKeyDown: event => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
           event.preventDefault();
@@ -334,13 +345,14 @@ export const MenuBar = memo(function MenuBar({ label, menus, className }: { labe
           className="h-control rounded px-2 text-ink-2 hover:bg-line hover:text-ink aria-expanded:bg-ink aria-expanded:text-sheet"
           onFocus={() => setCurrent(index)}
           onPointerDown={event => {
+            pressed = event.pointerType;
             if (event.button !== 0 || event.pointerType !== 'mouse') return;
             event.preventDefault();
             if (opened?.index === index) setOpened(undefined);
             else open(index, 'menu', true);
           }}
           onPointerEnter={event => { if (opened && opened.index !== index && event.pointerType === 'mouse') open(index, 'menu', opened.press); }}
-          onClick={event => { if (event.detail === 0 || (event.nativeEvent as globalThis.PointerEvent).pointerType !== 'mouse') open(index, event.detail ? 'menu' : 'first'); }}
+          onClick={event => { if (!byMouse(event)) open(index, event.detail ? 'menu' : 'first'); }}
           onKeyDown={event => {
             if (event.key === 'ArrowRight') buttons()[move(index + 1)].focus();
             else if (event.key === 'ArrowLeft') buttons()[move(index - 1)].focus();

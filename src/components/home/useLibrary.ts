@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useStorageRefused } from '@/hooks/useStorageRefused';
 import type { RzwebContext } from '@/lib/context/types';
 import { listContexts, readCards, type ProjectCard } from '@/lib/rizin/contextStore';
 import { reasonOf } from '@/lib/rizin/projectInfo';
@@ -10,6 +11,7 @@ export function useLibrary() {
   const [projects, setProjects] = useState<RzwebContext[]>();
   const [cards, setCards] = useState(() => new Map<string, ProjectCard>());
   const [problem, setProblem] = useState('');
+  const refused = useStorageRefused();
   const requests = useRef(0);
 
   const refresh = useCallback(() => {
@@ -31,10 +33,10 @@ export function useLibrary() {
   useEffect(refresh, [refresh]);
   // the window that holds the storage can be closed at any time.
   useEffect(() => {
-    if (!problem) return;
+    if (!problem || refused) return;
     const timer = setInterval(() => { if (!requests.current) refresh(); }, 3000);
     return () => clearInterval(timer);
-  }, [problem, refresh]);
+  }, [problem, refused, refresh]);
 
   // the projects that were saved before there were cards, or came from a file.
   useEffect(() => {
@@ -47,5 +49,5 @@ export function useLibrary() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects]);
 
-  return { projects, cards, problem, refresh };
+  return { projects, cards, problem: refused ? '' : problem, refused, refresh };
 }
