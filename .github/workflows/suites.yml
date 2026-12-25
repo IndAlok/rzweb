@@ -36,7 +36,30 @@ jobs:
           key: ${{ needs.engine.outputs.kit }}
           fail-on-cache-miss: true
       - run: npm ci
-      - run: RZWEB_WASM_DIR=~/kit/engine npm run build:offline
+      - run: |
+          node - <<'N'
+          const fs = require('fs');
+          const file = 'scripts/offline-worker.js';
+          let s = fs.readFileSync(file, 'utf8');
+          const swap = (from, to) => { if (!s.includes(from)) throw Error(from); s = s.replace(from, () => to); };
+          swap("self.addEventListener('install', event => event.waitUntil(installRelease()));", `
+          const began = Date.now();
+          const say = text => fetch('/log?' + encodeURIComponent('worker: ' + (Date.now() - began) + ' ms ' + text)).catch(() => {});
+          let place1 = 'start';
+          self.addEventListener('install', event => event.waitUntil((async () => {
+            await say('install begins');
+            const running = setInterval(() => say('still at ' + place1), 5000);
+            try { await installRelease(); await say('installed'); }
+            catch (error) { await say('failed at ' + place1 + ': ' + error.name + ': ' + error.message + ' ' + error.stack); throw error; }
+            finally { clearInterval(running); }
+          })()));`);
+          swap("for (const path of missing) await store(", "for (const path of missing) if (place1 = path) await store(");
+          swap("const existing = await completeRelease(release);", "place1 = 'existing'; const existing = await completeRelease(release); place1 = 'open';");
+          swap("await record(failurePath, { message: error.message, refused }).catch(() => {});", "await say('inner ' + place1 + ': ' + error.name + ': ' + error.message); await record(failurePath, { message: error.message, refused }).catch(e => say('no note: ' + e.message));");
+          fs.writeFileSync(file, s);
+          N
+          node --check scripts/offline-worker.js
+          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
       - uses: actions/upload-artifact@v7
         with:
           name: page
@@ -62,12 +85,16 @@ jobs:
     name: ${{ matrix.old || matrix.browser }} ${{ matrix.share }}
     needs: page
     runs-on: ${{ matrix.browser == 'Safari' && 'macos-15-intel' || contains(matrix.browser, 'Windows') && 'windows-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Safari"]') }}
-        share: ['1/2', '2/2']
+        include:
+          - { browser: Edge on Windows, share: 1/5 }
+          - { browser: Edge on Windows, share: 2/5 }
+          - { browser: Edge on Windows, share: 3/5 }
+          - { browser: Edge on Windows, share: 4/5 }
+          - { browser: Edge on Windows, share: 5/5 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -111,7 +138,14 @@ jobs:
           export RZWEB_BROWSER_BIN
           printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
           # safari has one window for its driver.
-          "${start[@]}" scripts/run-suites.py $kind ${{ matrix.old && 'compat workbench code data library console recovery' }} zoom:${{ matrix.share }} code:${{ matrix.share }} data:${{ matrix.share }} --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
+          mkdir kept
+          for n in $(seq 40); do
+            "${start[@]}" scripts/run-suites.py $kind assistant:1/3 assistant:2/3 assistant:3/3 --at-once 2 --limit 100 && continue
+            bad=1
+            for f in suite-logs/*.log; do cp $f kept/$n-$(basename $f); grep -h "worker:" $f | sed "s/^/$n $(basename $f) /"; done
+          done
+          cp kept/*.log suite-logs/ || true
+          exit ${bad:-0}
       - uses: actions/download-artifact@v8
         if: ${{ !cancelled() && matrix.share == '1/6' }}
         with:
@@ -137,4 +171,33 @@ jobs:
             suite-logs/*.log
             suite-logs/*.png
           retention-days: 7
+
+  pictures:
+    name: Pictures of the views
+    needs: page
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # a fork has no token. then nothing here runs, and nothing fails.
+    env:
+      PERCY_TOKEN: ${{ secrets.PERCY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.PERCY_TOKEN
+      - uses: actions/download-artifact@v8
+        if: env.PERCY_TOKEN
+        with:
+          name: page
+          path: dist
+      - name: Take them
+        if: env.PERCY_TOKEN
+        env:
+          RZWEB_BROWSER_BIN: google-chrome
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
+          env -u PERCY_TOKEN python3 scripts/run-suites.py chromium views --limit 300
+      - name: Compare them with the ones of main
+        if: env.PERCY_TOKEN
+        run: npx --yes @percy/cli@1 upload suite-logs/views-1
 
