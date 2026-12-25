@@ -27,7 +27,6 @@ import type { DecompilerChoice, FunctionListing } from '../../../mcp/src/decompi
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
 import type { DebugIdentity } from '../../../mcp/src/debugMatch';
-import type { DebugQuery } from '../../../mcp/src/symbolServers';
 import type { EditDirection } from '../../../mcp/src/editHistory';
 import type { ComparedFile, Comparison, ImageDiff } from './changes';
 import type { OwnWork, Start } from '../../../mcp/src/ownWork';
@@ -41,15 +40,13 @@ import type { ChecksumRange, checksumAlgorithms, checksums } from '../../../mcp/
 import type { FilesChange, ListedFile } from './sessionFiles';
 import type { ErrorCode } from '../../../mcp/src/toolError';
 import type { ToolAnswer } from '../../../mcp/src/reply';
-import type { Aside, AsideResult, Changed, ListedTool } from './toolHost';
+import type { Aside, AsideResult, ListedTool } from './toolHost';
 import type { FilePart } from '../../../mcp/src/fileBytes';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
 
 export interface RizinFile {
   target?: import('../../../mcp/src/target').RawTarget;
   loadBase?: string;
-  // when it is not the one of the name.
-  ending?: string;
   name: string;
   // of a file without a saved project. a project reads its own from the store.
   data?: Uint8Array | Blob;
@@ -188,8 +185,6 @@ export interface RizinStateSnapshot {
   writeMode: boolean;
   edits: Record<EditDirection, boolean>;
   canUndoScript: boolean;
-  // the question whose changes can be taken back.
-  undoQuestion?: string;
   isDirty: boolean;
   // the working bytes differ from the original file.
   changedBytes: boolean;
@@ -218,9 +213,7 @@ interface ToolCall {
   atOnce?: boolean;
 }
 
-export type ToolRequest = { method: 'readTool' } & ToolCall | { method: 'callTool' } & ToolCall
-  // the changes of one question are taken back together. dry changes nothing.
-  | { method: 'changeTool'; question: string; dry?: boolean } & ToolCall;
+export type ToolRequest = { method: 'readTool' } & ToolCall | { method: 'callTool' } & ToolCall;
 
 export type RizinRequest =
   | { id: number; method: 'open'; file: RizinFile; config?: RizinInstanceConfig; restoreProjectData?: Uint8Array }
@@ -288,7 +281,6 @@ export type RizinRequest =
   | { id: number; method: 'takeAnalysis'; data: Uint8Array; depth: number; wanted: number }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'debugNote' }
-  | { id: number; method: 'debugQuery' }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
   | { id: number; method: 'scriptCall'; name: ApiName; args: unknown[] }
   | { id: number; method: 'undoScript' }
@@ -380,7 +372,6 @@ export interface RizinResultMap {
   takeAnalysis: RizinResultMap['importProject'];
   matchDebugFile: { identity: DebugIdentity; data: Uint8Array };
   debugNote: { note: string | null };
-  debugQuery: { query: DebugQuery };
   runScript: ScriptResult;
   scriptCall: { value: unknown };
   undoScript: Record<string, never>;
@@ -393,7 +384,6 @@ export interface RizinResultMap {
   listTools: { tools: ListedTool[] };
   readTool: ToolAnswer;
   callTool: ToolAnswer;
-  changeTool: Changed;
   flush: { ok: boolean };
   checkpoint: { ok: boolean };
   close: Record<string, never>;

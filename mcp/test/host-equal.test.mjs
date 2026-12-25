@@ -86,8 +86,8 @@ const refused = [
   ['command', { command: 'thereisnosuchcommand' }], ['command', { command: '!ls' }], ['command', { command: 'o /etc/passwd' }], ['binary_info', { more: 1 }], ['no_such_tool'],
   ['context_delete', { name: 'wrong' }], ['source_lines', at], ['detach_file', { path: 'nothing' }], ['link_library', { library: 'nothing', project_id: unknown }],
 ];
-// these tell about the server itself, or only the local one has them.
-const about = ['runtime_info', 'runtime_inventory', 'storage_report', 'find_debug_file'];
+// these tell about the server itself.
+const about = ['runtime_info', 'runtime_inventory', 'storage_report'];
 
 test('every tool answers what the local server answers', { skip, timeout: 900_000 }, async t => {
   const host = await startHost(t);
@@ -133,7 +133,6 @@ test('every tool answers what the local server answers', { skip, timeout: 900_00
   const names = async client => (await client.listTools()).tools.map(({ name }) => name);
   const [here, there] = await Promise.all([names(local.client), names(hosted.client)]);
   assert.deepEqual(there.filter(name => !here.includes(name)), ['file_list', 'file_upload_link', 'file_download_link', 'file_delete', 'account_delete']);
-  // a shared server asks no other one.
-  assert.deepEqual(here.filter(name => !there.includes(name)), ['find_debug_file']);
+  assert.deepEqual(here.filter(name => !there.includes(name)), []);
   assert.deepEqual(here.filter(name => !used.has(name)), [], 'these tools need a step above');
 });

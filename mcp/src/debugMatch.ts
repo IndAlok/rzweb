@@ -1,5 +1,3 @@
-import { cab } from './containers/cab.js';
-import { finish, Room, whole } from './containers/container.js';
 import { companionByteLimit, matchElfCompanion, readElfDebugIdentity, splitNote } from './elfCompanion.js';
 import { hexOf, isElf } from './elfNotes.js';
 import { FileBytes } from './fileBytes.js';
@@ -66,20 +64,6 @@ const windowsDebug = (program: FileBytes) => read(program, 'This program', view 
 });
 
 const pdbStart = 'Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0';
-
-// symbol servers can keep a pdb in a cabinet, with the ending .pd_.
-function unpackedPdb(data: Uint8Array) {
-  const source = FileBytes.of(data);
-  if (!cab.matches(data, source)) return data;
-  const room = new Room();
-  const cabinet = cab.open(source, { hold: content => room.hold(content), unwrap: () => undefined });
-  const member = finish((function* () {
-    for (const member of cabinet.members()) if (member && /\.pdb$/i.test(member.name)) return member;
-  })());
-  if (!member) throw new Error('This cabinet holds no PDB file.');
-  if (member.closed) throw new Error('The PDB file in this cabinet cannot be read. ' + member.closed);
-  return whole(cabinet.open(member).unpack(), companionByteLimit);
-}
 
 // a pdb is a file system of its own: numbered streams in blocks, found through a directory.
 function pdbId(data: Uint8Array) {
@@ -162,10 +146,9 @@ export function matchDebugFile(program: FileBytes, data: Uint8Array): { identity
   const { id, name } = wantedDebug(program);
   if (!id) throw new Error(`This program has no ${windows ? 'PDB GUID' : 'UUID'}, so a debug file cannot be checked against it.`);
   if (windows) {
-    const pdb = unpackedPdb(data);
-    const found = pdbId(pdb);
+    const found = pdbId(data);
     if (found !== id) throw new Error(`This PDB file belongs to another build. The program needs ${name ?? 'the one'} with the GUID and age ${id}, this one has ${found}.`);
-    return { identity: { source: 'PDB GUID and age', expectedName: name, buildId: id }, data: pdb };
+    return { identity: { source: 'PDB GUID and age', expectedName: name, buildId: id }, data };
   }
   const part = applePart(data, id);
   if (!part) throw new Error(`This debug file belongs to another build. The program needs the one with the UUID ${id}.`);

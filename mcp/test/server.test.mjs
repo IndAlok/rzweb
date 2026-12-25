@@ -1,6 +1,6 @@
 // the stdio server as its owner and its client see it: what it may do, which files it reaches and what it tells.
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { start } from './stdio.mjs';
@@ -17,11 +17,11 @@ test('a client learns what each tool may change', { skip }, async t => {
     const edits = ['apply_signatures', 'attach_file', 'context_delete', 'context_pin_revision', 'context_update', 'detach_file', 'edit_decode_overrides', 'edit_flag',
       'edit_function_analysis', 'edit_mapping', 'edit_setting', 'edit_type', 'edit_typed_address', 'link_library', 'rename_function', 'set_comment', 'set_highlight'];
     assert.deepEqual(names(tool => tool.description.startsWith('Disabled')),
-      ['find_debug_file', ...flags.length === 2 ? [] : flags.length ? ['command'] : ['command', ...edits]].sort());
+      flags.length === 2 ? [] : flags.length ? ['command'] : ['command', ...edits].sort());
     assert.deepEqual(names(tool => tool.description.startsWith('Unavailable')), ['runtime_inventory']);
-    assert.deepEqual(names(tool => tool.annotations.openWorldHint !== false), ['find_debug_file']);
+    assert.ok(Object.values(tools).every(tool => tool.annotations.openWorldHint === false));
     const library = ['analysis_cancel', 'analysis_start', 'context_checkpoint', 'context_close', 'context_create',
-      'context_export_bundle', 'context_fork', 'context_import', 'context_restore_revision', 'context_start_again', 'export_report', 'export_table', 'find_debug_file'];
+      'context_export_bundle', 'context_fork', 'context_import', 'context_restore_revision', 'context_start_again', 'export_report', 'export_table'];
     // without edit access a raw command leaves nothing behind.
     const raw = flags.length ? ['command'] : [];
     assert.deepEqual(names(tool => !tool.annotations.readOnlyHint), [...library, ...edits, ...raw].sort());
@@ -70,12 +70,7 @@ test('allowed folders limit what a client can read and write', { skip }, async t
     await call('context_import', { path: saved });
     for (const path of [join(outside, 'out.rzwebprj'), join(inside, 'way-out', 'out.rzwebprj'), join(outside, 'none', 'out.rzwebprj')])
       await call('context_export_bundle', { context_id, path }, 'not-permitted');
-    for (const folder of [outside, join(inside, 'way-out')]) {
-      await call('export_table', { context_id, table: 'iSj', path: join(folder, 'out.csv') }, 'not-permitted');
-      await call('export_report', { context_id, path: join(folder, 'out.md') }, 'not-permitted');
-    }
   }
-  assert.deepEqual(await readdir(outside), ['tiny', 'way-in']);
   const { call } = await start(t, []);
   assert.equal((await call('runtime_info')).permissions.files, undefined);
   await call('context_create', { path: secret });

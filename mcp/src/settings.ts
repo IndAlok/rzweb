@@ -1,4 +1,3 @@
-import { firstReason } from './command.js';
 import type { ProjectText } from './functionBlocks.js';
 import { parseNativeJson } from './nativeJson.js';
 import { editSection } from './revision.js';
@@ -111,7 +110,7 @@ export function prepareSetting(run: Run, project: ProjectText, scope: SettingSco
     }
     const number = (text: string) => BigInt.asUintN(64, BigInt(text));
     if (setting.type === 'integer' ? number(kept) !== number(value) : kept !== value) {
-      throw new ToolError('invalid-argument', `Rizin does not take ${value ? `"${value}"` : 'an empty text'} for ${name}.${log && ' ' + firstReason(log)}`);
+      throw new ToolError('invalid-argument', `Rizin does not take ${value ? `"${value}"` : 'an empty text'} for ${name}.${log && ' ' + log.split('\n')[0].replace(/^ERROR: /, '')}`);
     }
     if (name === 'asm.sub.reg') run(textListing);
     return { name, previous: setting.value, value: kept, changed: kept !== setting.value };

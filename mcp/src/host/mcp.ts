@@ -1,10 +1,7 @@
-import {
-  LATEST_PROTOCOL_VERSION, McpError, SUPPORTED_PROTOCOL_VERSIONS, type CallToolResult, type GetPromptResult, type Prompt, type Tool,
-} from '@modelcontextprotocol/sdk/types.js';
+import { LATEST_PROTOCOL_VERSION, McpError, SUPPORTED_PROTOCOL_VERSIONS, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Rights } from '../server.js';
-import type { HostCallOptions, Question } from './tools.js';
+import type { Caller, HostCallOptions, HostTools } from './tools.js';
 
 // two generations of the protocol share one address. today's one knows no sessions: every request says what it needs and is
 // answered on its own connection. the older one begins with initialize.
@@ -24,19 +21,6 @@ interface Message {
   id?: unknown;
   method?: unknown;
   params?: Record<string, unknown> & { _meta?: Record<string, unknown> };
-}
-
-// who calls. a session belongs to its id.
-interface McpCaller {
-  id: string;
-  rights: Rights;
-}
-
-export interface McpTools<Caller extends McpCaller> {
-  tools(rights: Rights): Promise<Tool[]>;
-  prompts(rights: Rights): Promise<Prompt[]>;
-  prompt(rights: Rights, name: string, input?: Record<string, string>): Promise<GetPromptResult>;
-  call(caller: Caller, name: string, input: Record<string, unknown> | undefined, options: HostCallOptions): Promise<CallToolResult | Question>;
 }
 
 class ProtocolError extends Error {
@@ -92,12 +76,12 @@ function sendJson(res: ServerResponse, status: number, body: object) {
 
 const problem = (id: Id | undefined, code: number, message: string, data?: unknown) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message, data } });
 
-export class McpEndpoint<Caller extends McpCaller> {
+export class McpEndpoint {
   // calls of older clients, so that a later message can cancel them.
   private readonly open = new Map<string, AbortController>();
 
   constructor(
-    private readonly tools: McpTools<Caller>, private readonly instructions: () => string, private readonly mark: (use: string, text: string) => string,
+    private readonly tools: HostTools, private readonly instructions: () => string, private readonly mark: (use: string, text: string) => string,
   ) {}
 
   async handle(req: IncomingMessage, res: ServerResponse, caller: Caller, text: string, begin: HostCallOptions['begin']) {

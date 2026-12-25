@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-formats.mjs npm run test:offline
 import {
   page, find, all, button, says, check, expect, until, type, choose, give, fixture, project, address, upload, entered, tab, resume, home, settled,
-  analyzed, functions, view, history, workspace, saved, projectChoice, readDownloads, line, unlock, runCommand, menuItem, rowChoice, request, store, fillDisk, go, stroke, dismiss, pause, run,
+  analyzed, functions, view, line, unlock, runCommand, menuItem, rowChoice, request, store, fillDisk, go, stroke, dismiss, pause, run,
 } from '/suite/page-kit.mjs';
 
 const field = (name, root = document) => root.querySelector('[aria-label="' + name + '"]');
@@ -383,56 +383,6 @@ check('a packed file that is known by the ending of its name is recognized', asy
   await rowChoice(() => row('fw/modem.mdt.gz'), 'Open with options');
   await until(() => kind() === 'mdt', 'the format of the packed file in an archive');
   await dismiss();
-});
-
-check('a project keeps the format that the ending of its file gave it, as a copy, as a project file and under a new name', async () => {
-  const closed = async name => {
-    find(`[aria-label="Close ${name}"]`).click();
-    await until(() => !tab(name), name + ' to close');
-    await home();
-  };
-  const loaded = async (name, plugin) => {
-    await view('Info');
-    const shown = () => find('[aria-label="Binary info"]')?.textContent.match(/Plugin(bf|mdt|any)/)?.[1];
-    await until(shown, 'the facts of ' + name);
-    expect(shown() === plugin, `${name} opened as ${shown()}, not ${plugin}`);
-    await closed(name);
-  };
-  const renamed = async (from, to) => {
-    const { prompt } = window;
-    window.prompt = () => to;
-    await projectChoice(from, 'Rename');
-    await until(() => saved(to), to + ' in the library');
-    window.prompt = prompt;
-  };
-  await workspace('modem.mdt', await fixture('modem.mdt'));
-  await home();
-  await projectChoice('modem.mdt', 'Fork');
-  await until(() => saved('modem.mdt (fork)'), 'the copy');
-  await resume('modem.mdt (fork)');
-  await loaded('modem.mdt (fork)', 'mdt');
-
-  await renamed('modem.mdt', 'modem');
-  await resume('modem');
-  await history();
-  const download = readDownloads();
-  await pressed('Export project', find('[role=dialog]'));
-  const file = await download('modem.rzwebprj');
-  await dismiss();
-  await closed('modem');
-  await resume('modem');
-  await loaded('modem', 'mdt');
-  give(find('input[accept*=".rzwebprj"]'), new Blob([file]), 'modem.rzwebprj');
-  await until(() => says('modem is already in the library'), 'the question');
-  await pressed('Keep both');
-  await entered('modem');
-  await loaded('modem', 'mdt');
-
-  await workspace('words.txt', text('nothing but words'));
-  await closed('words.txt');
-  await renamed('words.txt', 'words.bf');
-  await resume('words.bf');
-  await loaded('words.bf', 'any');
 });
 
 check('a damaged archive says so and still opens as raw bytes', async () => {

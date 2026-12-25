@@ -385,29 +385,6 @@ it('changes go back to the last snapshot, or to the analysis before the first on
   expect(beforeChanges(await listRevisionMeta(other.id))?.id).toBe(snapshot.id);
 });
 
-it('keeps the ending that rizin knows a file by when the project gets another name', async () => {
-  const made = async (name: string) => (await createContext({ name, data: bytes([73, name.length]) })).id;
-  const ending = async (id: string) => (await getContext(id))!.ending;
-  const modem = await made('modem.MDT');
-  expect((await forkContext(modem))!.ending).toBe('.mdt');
-  await updateContext(modem, { name: 'modem' });
-  expect([await ending(modem), (await forkContext(modem))!.ending]).toEqual(['.mdt', '.mdt']);
-  const plain = await made('plain');
-  await updateContext(plain, { name: 'plain.bf' });
-  expect([await ending(plain), (await forkContext(plain))!.ending]).toEqual(['', '']);
-
-  // a project of an earlier version has only its name.
-  const old = await made('old.bf');
-  const db = await openDB('rzweb-contexts');
-  const row = await db.get('contexts', old);
-  delete row.ending;
-  await db.put('contexts', row);
-  db.close();
-  expect((await forkContext(old))!.ending).toBe('.bf');
-  await updateContext(old, { name: 'old' });
-  expect(await ending(old)).toBe('.bf');
-});
-
 it('keeps the letters of a name and drops characters that hide or reorder text', async () => {
   const ctx = await createContext({ name: 'größe 名前\u202egnp\u2069.exe\u0007\r\n', data: bytes([72]), origin: { kind: 'member', name: 'a\u200fb.a' } });
   expect([ctx.name, ctx.origin?.name]).toEqual(['größe 名前gnp.exe', 'ab.a']);

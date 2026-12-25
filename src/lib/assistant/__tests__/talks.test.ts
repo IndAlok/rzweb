@@ -9,7 +9,7 @@ import { chatText, plain, setup } from './streams';
 
 const from = setup('openrouter');
 const listed = [{ name: 'disasm', description: '', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false as const }, effect: 'reads' as const }];
-const program: Program = { listTools: vi.fn(async () => listed), callTool: vi.fn(async () => ({ content: [{ type: 'text' as const, text: '{}' }] })), changeTool: vi.fn(), undoScript: vi.fn() };
+const program: Program = { listTools: vi.fn(async () => listed), callTool: vi.fn(async () => ({ content: [{ type: 'text' as const, text: '{}' }] })) };
 const calling = plain({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c', function: { name: 'disasm', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] });
 const stream = (text: string) => new Response(text);
 const forever = (_: string, { signal }: RequestInit) => new Promise<Response>((_done, fail) => signal!.addEventListener('abort', () => fail(new DOMException('x', 'AbortError'))));

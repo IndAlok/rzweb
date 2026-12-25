@@ -6,7 +6,7 @@ import { placesOf } from '@/lib/assistant/answerText';
 import { called, hostOf, smallContext } from '@/lib/assistant/providers';
 import { setupOf, useSetup } from '@/lib/assistant/setupStore';
 import { noteOf, sumOf, usedText } from '@/lib/assistant/talk';
-import { allow, ask, choose, decide, goOn, openTalks, questionKey, remove, stop, takeBack, useTalks, type Program } from '@/lib/assistant/talks';
+import { ask, choose, goOn, openTalks, remove, stop, useTalks, type Program } from '@/lib/assistant/talks';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { useKept, useNotes } from '@/hooks';
 import { composes } from '@/lib/shortcuts';
@@ -20,8 +20,6 @@ export interface AssistantProps {
   // a private tab. its conversations are never stored.
   temporary: boolean;
   program: Program;
-  // the question whose changes can be taken back.
-  undoQuestion?: string;
   functions: Parameters<typeof placesOf>[0]['functions'];
   sections: Parameters<typeof placesOf>[0]['sections'];
   offsetOf: (address: Address) => number | null;
@@ -39,8 +37,8 @@ const outcomes = { done: 'The answer is complete.', empty: 'The model has answer
 const sizeOf = (node: Element) => `${node.clientWidth} ${node.clientHeight}`;
 const Notice = ({ children }: { children: ReactNode }) => <p className="shrink-0 border-b border-rule px-3 py-2 text-xs text-ink-2">{children}</p>;
 
-export function AssistantView({ project, temporary, program, undoQuestion, functions, sections, offsetOf, open, settings, question, onQuestionTaken }: AssistantProps) {
-  const { list, current, running, allowed, error } = useTalks(all => all[project]) ?? {};
+export function AssistantView({ project, temporary, program, functions, sections, offsetOf, open, settings, question, onQuestionTaken }: AssistantProps) {
+  const { list, current, running, error } = useTalks(all => all[project]) ?? {};
   const state = useSetup(), setup = useMemo(() => setupOf(state), [state]);
   const [text, setText] = useKept('assistant-question', '');
   const notes = useNotes(project, temporary);
@@ -108,12 +106,6 @@ export function AssistantView({ project, temporary, program, undoQuestion, funct
     if (talk && await confirmed('Delete this conversation?', { text: 'It cannot be brought back.', accept: 'Delete', danger: true })) await remove(project, talk.id).catch(failed);
   };
   const mine = running && running.id === current;
-  const permission = talk && {
-    decide: (decision: Parameters<typeof decide>[1]) => { toLog(); decide(project, decision); },
-    allow: (need: Parameters<typeof allow>[2]) => { toLog(); allow(project, talk.id, need, true); decide(project, 'apply'); },
-  };
-  const proposed = !!mine && !!last?.steps.some(({ state }) => state === 'asks');
-  const permit = (need: Parameters<typeof allow>[2], label: string): MenuEntry[] => talk ? [{ label, checked: !!allowed?.[talk.id]?.[need], run: () => allow(project, talk.id, need, !allowed?.[talk.id]?.[need]) }] : [];
   const note = talk && [notes.text?.trimEnd(), noteOf(talk)].filter(Boolean).join('\n\n');
   const addNote = async () => { if (note && await notes.change(note)) toast.success('The conversation stands in the project notes.'); };
   const entries = (): MenuEntry[] => [
@@ -121,7 +113,6 @@ export function AssistantView({ project, temporary, program, undoQuestion, funct
     { label: 'Delete conversation', run: () => void drop(), blocked: talk ? undefined : 'Nothing was asked yet.' },
     { label: 'Add to project notes', run: () => void addNote(), blocked: !note ? 'Nothing was asked yet.' : !last?.end ? 'The answer is still being written.'
       : notes.text === undefined ? notes.error || 'The notes are being read.' : note.length > notesLimit ? 'The notes have no room for this conversation.' : undefined },
-    ...permit('changes', 'Allow changes in this conversation'), ...permit('commands', 'Allow commands in this conversation'),
     { label: 'Assistant settings', run: settings },
     ...(list ?? []).map(({ id, questions: [first] }) => ({ label: cutText(first.text.split('\n')[0], 60), run: () => choose(project, id), checked: id === current, choice: true as const })),
   ];
@@ -147,12 +138,10 @@ export function AssistantView({ project, temporary, program, undoQuestion, funct
         onScroll={({ currentTarget: node }) => { if (sizeOf(node) === size.current) atEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight < 40; }}>
         {talk ? talk.questions.map((asked, at) => (
           <QuestionLog key={at} question={asked} places={places} open={open} running={!!mine && asked === last} pause={mine && asked === last ? running.waiting : null}
-            permission={mine && asked === last ? permission : undefined}
-            takeBack={!running && undoQuestion === questionKey(talk, at) ? () => { toLog(); takeBack(project, talk.id, at, program, temporary).catch(failed); } : undefined}
             again={asked === last && !running ? again : undefined} fresh={fresh} settings={settings} />
         )) : list && <p className="p-3 text-ink-2">{temporary ? 'This tab is private. Its conversations end with it.' : 'Conversations stay with the project in this browser until you delete them. An export leaves them out, unless you add one to the project notes.'}</p>}
       </div>
-      <p role="status" className="sr-only">{proposed ? 'A proposal waits for you.' : mine ? `${called(setup)} works on it.` : last?.end ? outcomes[last.end] : ''}</p>
+      <p role="status" className="sr-only">{mine ? `${called(setup)} works on it.` : last?.end ? outcomes[last.end] : ''}</p>
       <form className="flex shrink-0 items-end gap-2 border-t border-rule p-2" onSubmit={event => { event.preventDefault(); void send(); }}>
         <label htmlFor={label} className="sr-only">Question</label>
         <textarea id={label} ref={field} data-first="" rows={Math.min(8, Math.max(2, text.split('\n').length))} value={text} placeholder="Ask about this program" className="field min-w-0 flex-1 resize-none"

@@ -38,9 +38,9 @@ export async function startAgain(rizin: RizinInstance, file: LoadedFile, bookmar
   if (!source) {
     return { ...file, id: crypto.randomUUID(), tab: {}, loadedAt: Date.now(), loadBase, analysisDepth: rizin.analyzed.wanted, start, projectData: undefined };
   }
-  const { notes, tags, searches, text, ending, editedFrom, analysisDepth } = source;
+  const { notes, tags, searches, text, editedFrom, analysisDepth } = source;
   return savedFile(await createContext({
-    name: source.name, ending, data: { hash: source.artifactHash, size: source.fileSize }, target, loadBase, analysisDepth: analysisDepth || 2, notes, tags, searches, text, editedFrom,
+    name: source.name, data: { hash: source.artifactHash, size: source.fileSize }, target, loadBase, analysisDepth: analysisDepth || 2, notes, tags, searches, text, editedFrom,
     origin: { kind: 'fork', name: source.name }, ...start,
   }));
 }

@@ -108,7 +108,6 @@ An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MC
 - C headers, also several that include each other, as types and prototypes. Types for functions, their variables and data at an address, with arrays and callbacks
 - Disassembly, decompiler, xrefs, CFG, hex, strings, imports, exports, sections, bin info with library versions, Windows version strings and ELF notes
 - [Scripts](#scripts) of Rizin commands or JavaScript, with one step that undoes a run
-- An assistant for people with a key of their own (Anthropic, OpenAI, OpenRouter, Google or a compatible address) or a model on their computer. Nothing is sent before the first question, then the question and what the tools return go to that provider. Each change is shown with before and after and waits for **Apply**, commands are off until they are allowed, and one step undoes the changes of a question
 - Themes. Terminal and graph follow the active one
 - Palette (`Ctrl`/`Cmd`+`K`), view shortcuts (`Alt`+`1`..`9`), back and forward (`Alt`+`Left` and `Alt`+`Right`)
 - Snapshot, history, and `RZWEBPRJ` export that embeds the binary
@@ -331,7 +330,6 @@ nothing in RzWeb needs a content policy. a site that sets one needs at least thi
 - a normal build loads the engine from another host: add that host to `connect-src` in both lines. an offline build brings its own.
 - the parts for the [online server](docs/server.md) need the host in `online.json` in `connect-src` of the first line.
 - the assistant asks its provider from the page: add the address of each provider that people may use to `connect-src` of the first line, for example `https://openrouter.ai`.
-- **Find debug file** asks a symbol server from the page: add `https://debuginfod.elfutils.org`, or the address of your own, to `connect-src` of the first line.
 - an [AI client that works on a tab](mcp/README.md#a-file-in-a-browser-tab) needs `http://127.0.0.1:*` in `connect-src` of the first line, and with a [relay](docs/relay.md) its `wss://` address.
 
 `RZWEB_WITHOUT=policy` serves the offline build with these lines and fails when a browser reports anything against them.
@@ -549,7 +547,7 @@ chrome, edge and other chromium browsers can install the page. it then has a win
 - Strings lists text from four characters on, in the encodings that Rizin recognizes. Choose another length or encoding there and press **Read again**.
 - In Flags, **Edit** changes the address, size, original name, comment or space of one flag. Other flags at its address stay as they are.
 - Imports lists the stub of each name and the relocation that fills in its address. Click either one to follow it.
-- Explorer lists the files that belong to a project, such as libraries, sources and a debug file. a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. source lines are there at once, names and types after **Analyze again with this debug file**. Rizin reads no lines from a PDB. **Find debug file** looks for the file on a symbol server, by the build ID of an ELF file or by the PDB name with GUID and age: it shows which address gets what, asks only when you press **Look up**, and tells the size before the download. the servers of Microsoft and Debian do not answer web pages, for those there is a link, or the tool `find_debug_file` of the [local server](mcp/README.md). project files name attached files with their SHA-256 and carry their bytes when you ask for it in **Context history**.
+- Explorer lists the files that belong to a project, such as libraries, sources and a debug file. a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. source lines are there at once, names and types after **Analyze again with this debug file**. Rizin reads no lines from a PDB. project files name attached files with their SHA-256 and carry their bytes when you ask for it in **Context history**.
 - a signature file (`.sig`, `.pat`) or a pack of them, added in the same place, names the functions with the same code: **Apply signatures** lists each match. a pack says its license and the release of Rizin it is for, and one with changed files is refused. nothing is downloaded.
 - **Read as a format** under Tools reads a file header or another record at an address, with the descriptions of Rizin or a format file (`pfn` lines) that you added.
 - **Checksums** in the menu of the hex view covers the selection or the whole file. `=` in the search field calculates (`=main+0x10*4`), assembles (`=mov eax, 1`) and disassembles (`=90c3`).

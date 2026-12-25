@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ToolRow } from '@/components/assistant/ToolRow';
 import { SOURCE } from '@/components/home/homeMenus';
 import { Button, Check, Dialog, DialogPanel, Field, Input } from '@/components/ui';
-import type { Tools } from '@/lib/assistant/talks';
+import type { Program } from '@/lib/assistant/talks';
 import { copyText } from '@/lib/copy';
 import { answered, useInvite } from '@/lib/link/invite';
 import { allow, endLink, forget, startLink, useLinks, type Link } from '@/lib/link/links';
@@ -15,7 +15,7 @@ import { LinkQuestions } from './LinkQuestions';
 interface Props {
   tab: string;
   name: string;
-  program: Tools;
+  program: Program;
   close: () => void;
 }
 

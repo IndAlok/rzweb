@@ -43,12 +43,6 @@ it('reads a name without the characters that hide or reorder text', async () => 
   expect(decodeProjectBundle(encodeProjectBundle(...args))!.name).toBe('fdpexe.größe');
 });
 
-it('carries the ending of a renamed file and refuses any other text', async () => {
-  const written = (ending?: string) => writeProject('x', Uint8Array.of(1), Uint8Array.of(2), { runtime: 'test', achievedDepth: 0, ending });
-  for (const ending of ['.bf', '.mdt', '', undefined]) expect((await readProject(await written(ending)))!.metadata!.ending).toBe(ending);
-  for (const ending of ['.BF', '.exe', '/../x.bf', 'bf']) await expect(written(ending)).rejects.toThrow('Invalid ending');
-});
-
 it('verifies the header, metadata and both payloads and still opens v1', async () => {
   const metadata = { runtime: 'test', achievedDepth: 2 };
   const args = ['тест.bin', Uint8Array.of(1, 2), Uint8Array.of(3, 4)] as const;

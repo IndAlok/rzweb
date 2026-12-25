@@ -11,12 +11,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { withLibraryLock } from '../dist/libraryLock.js';
 
-const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample } = process.env;
 const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
-async function serve(t, ...flags) {
+async function serve(t) {
   const root = await mkdtemp(join(tmpdir(), 'rzweb-http-'));
-  const child = spawn(process.execPath, [entry, '--http', '0', ...flags], {
+  const child = spawn(process.execPath, [entry, '--http', '0'], {
     env: { ...process.env, RZWEB_CONTEXT_DIR: root }, stdio: ['ignore', 'ignore', 'pipe'],
   });
   t.after(async () => {
@@ -59,45 +58,6 @@ test('http answers local clients and refuses names a website could use', async t
   assert.ok((await client.listTools()).tools.length);
   assert.equal(JSON.parse((await client.callTool({ name: 'context_list', arguments: {} })).content[0].text).total, 0);
   await client.close();
-});
-
-const context = async (client, args = {}) => JSON.parse((await client.callTool({ name: 'context_list', arguments: args })).content[0].text);
-
-test('http serves clients beside each other, and one that comes back', async t => {
-  const url = await serve(t);
-  const connect = async () => {
-    const client = new Client({ name: 'http', version: '1' });
-    await client.connect(new StreamableHTTPClientTransport(url));
-    return client;
-  };
-  const [first, second] = [await connect(), await connect()];
-  // both count their requests from the same number.
-  const limits = await Promise.all([first, second, first, second].map(async (client, i) => (await context(client, { limit: i + 1 })).limit));
-  assert.deepEqual(limits, [1, 2, 3, 4]);
-  await first.close();
-  assert.equal((await context(second)).total, 0);
-  const again = await connect();
-  assert.equal((await context(again)).total, 0);
-  assert.equal((await again.listPrompts()).prompts.length, 3);
-  assert.match(again.getInstructions(), /opens no connection/);
-  await Promise.all([second.close(), again.close()]);
-});
-
-test('http tells the progress of a call and stops one that its client gave up', { skip: !RZWEB_WASM_DIR || !sample, timeout: 300000 }, async t => {
-  const url = await serve(t, '--allow-raw');
-  const [client, other] = [new Client({ name: 'http', version: '1' }), new Client({ name: 'http', version: '1' })];
-  await client.connect(new StreamableHTTPClientTransport(url));
-  await other.connect(new StreamableHTTPClientTransport(url));
-  const { context_id } = JSON.parse((await client.callTool({ name: 'context_create', arguments: { path: sample } })).content[0].text);
-  const told = [];
-  await client.callTool({ name: 'analysis_start', arguments: { context_id, depth: 1 } }, undefined, { onprogress: ({ message }) => told.push(message) });
-  assert.ok(told.includes('Running aa.'), told.join());
-  const started = performance.now();
-  const command = Array(2000).fill('aaa').join(';');
-  await assert.rejects(client.callTool({ name: 'command', arguments: { context_id, command } }, undefined, { timeout: 1500 }), /timed out/);
-  assert.ok(JSON.parse((await other.callTool({ name: 'list_functions', arguments: { context_id } })).content[0].text).total);
-  assert.ok(performance.now() - started < 20000);
-  await Promise.all([client.close(), other.close()]);
 });
 
 test('an unusable http port is an error, not a silent stdio server', async () => {

@@ -4,7 +4,6 @@ import { toast } from '@/lib/toast';
 import type { Appearance, Density } from '@/lib/appearance';
 import type { ColumnChoice } from '@/lib/hex/shape';
 import type { FirstView } from '@/lib/views';
-import type { SymbolServers } from '../../mcp/src/symbolServers';
 import { keepsSettings, siteStorage } from './siteStorage';
 
 export type Theme = Appearance['theme'];
@@ -36,8 +35,6 @@ interface SettingsState extends Appearance {
   hexText: boolean | null;
   cacheVersions: boolean;
   noAnalysis: boolean;
-  // where someone looks for debug files instead of the usual servers.
-  symbolServers: Partial<SymbolServers>;
   sidebarOpen: boolean;
   // unset until someone opens or closes it. then it depends on the room.
   inspectorOpen?: boolean;
@@ -72,8 +69,6 @@ interface SettingsState extends Appearance {
   setHexText: (show: boolean) => void;
   setCacheVersions: (cache: boolean) => void;
   setNoAnalysis: (enabled: boolean) => void;
-  // without an address it is the usual one again.
-  setSymbolServer: (kind: keyof SymbolServers, address?: string) => void;
   toggleSidebar: () => void;
   setInspectorOpen: (open: boolean) => void;
   setDrawerOpen: (open: boolean) => void;
@@ -110,7 +105,6 @@ export const defaultSettings = {
   hexText: null as boolean | null,
   cacheVersions: true,
   noAnalysis: false,
-  symbolServers: {} as Partial<SymbolServers>,
 };
 
 export const defaultDocks: Docks = { functions: 272, inspector: 312, drawer: 200 };
@@ -164,7 +158,6 @@ export const useSettingsStore = create<SettingsState>()(
       setHexText: (hexText) => set({ hexText }),
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),
       setNoAnalysis: (noAnalysis) => set({ noAnalysis }),
-      setSymbolServer: (kind, address) => set(({ symbolServers }) => ({ symbolServers: { ...symbolServers, [kind]: address } })),
       toggleSidebar: () => set(({ sidebarOpen }) => ({ sidebarOpen: !sidebarOpen })),
       setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
       setDrawerOpen: (drawerOpen) => set({ drawerOpen }),

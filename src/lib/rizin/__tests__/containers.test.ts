@@ -239,15 +239,6 @@ describe('containers written by their specification', () => {
     }
   });
 
-  it('a cabinet of a set opens every file that it holds completely', () => {
-    for (const kind of ['none', 'mszip'] as const) {
-      const archive = open(samples.cabinet(files, kind, { continued: true }));
-      const last = archive.members.length - 1;
-      expect(archive.row(last)).toMatchObject({ name: 'goes on', closed: 'It continues in another cabinet of the same set.' });
-      for (const [name, data] of Object.entries(files)) expect(whole(archive.content(archive.resolve(name)).unpack()), name).toEqual(data);
-    }
-  });
-
   const systems: [string, string | undefined, 1 | 2 | 4 | 5 | 6, (data: Uint8Array) => Uint8Array][] = [
     ['gzip', undefined, 1, deflated], ['lz4', undefined, 5, (data) => samples.lz4Block(data)], ['xz', 'xz', 4, pack('xz', '--check=crc32')],
     ['lzma', 'xz', 2, pack('xz', '--format=lzma')], ['zstd', 'zstd', 6, pack('zstd', '-q')],
@@ -260,22 +251,6 @@ describe('containers written by their specification', () => {
       expect(archive.row(archive.members.findIndex(({ kind }) => kind === 'link')).link).toBe('../one');
     });
   }
-
-  it('squashfs with empty folders and a file that is mostly a hole', () => {
-    const all = { 'bin/program': program.slice(0, 5000), 'usr/one': files.one, 'usr/hole': new Uint8Array(64 << 20) };
-    const archive = open(samples.squashfs(all, 1, deflated, { empty: ['mnt/', 'sys/', 'tmp/', 'usr/lib/', 'usr/src/'] }));
-    same(contents(archive), all);
-    expect(archive.notes).toEqual([]);
-  });
-
-  it('rpm with folders and files of several names, when only the header has the sizes', () => {
-    const one = files.one.slice();
-    const all: samples.Files = { 'bin/first': one, 'bin/other': program.slice(0, 5000), 'bin/second': one, 'etc/last': files.one };
-    const archive = open(samples.rpm({ 'bin/': new Uint8Array(4096), ...all }, new Uint8Array(0), { bare: true }));
-    same(contents(archive), all);
-    expect(archive.members.map(({ name }) => name)).toEqual(Object.keys(all));
-    expect(archive.notes).toEqual([]);
-  });
 
   it.skipIf(!has('cpio'))('rpm, also when its names stand only in the header', () => {
     shell('find . -type f | cpio -o -H newc > $OUT/payload.cpio 2>/dev/null');

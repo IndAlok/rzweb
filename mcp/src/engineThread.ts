@@ -12,7 +12,6 @@ export interface ThreadOptions {
   rights: Rights;
   files?: string[];
   limits: StoreLimits;
-  symbols?: ServerOptions['symbols'];
 }
 
 // what runs in the thread at the moment. stop makes the engine give up at the next place where it asks.
@@ -135,6 +134,6 @@ export async function answerInThread(
 }
 
 if (!isMainThread && workerData?.options) {
-  const { rights, files, limits, symbols } = (workerData as { options: ThreadOptions }).options;
-  await answerInThread({ store: new DiskContextStore(undefined, limits), engine: new WasmEngine(), rights, files: diskFiles(files), symbols });
+  const { rights, files, limits } = (workerData as { options: ThreadOptions }).options;
+  await answerInThread({ store: new DiskContextStore(undefined, limits), engine: new WasmEngine(), rights, files: diskFiles(files) });
 }

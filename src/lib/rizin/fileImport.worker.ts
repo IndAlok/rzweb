@@ -1,6 +1,6 @@
 import '../compat';
-import { answerJob, type Job } from './fileImport';
+import { runJob, type Job } from './fileImport';
 
 self.onmessage = ({ data }: MessageEvent<Job>) => {
-  void answerJob(data, (message) => self.postMessage(message));
+  runJob(data, (done) => self.postMessage({ done })).then((answer) => self.postMessage({ answer }), (error) => self.postMessage({ error }));
 };

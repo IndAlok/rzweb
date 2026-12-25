@@ -10,7 +10,7 @@ import { computeFileHash } from './analysisCache';
 import { joinParts, toBlob } from './blobSource';
 import { createContext, getArtifact, getRevision, hasArtifact, listContextsForHash, listRevisionMeta, openOriginal, putArtifact, readWorkspace } from './contextStore';
 import { inWorker, type ReadOptions } from './fileImport';
-import { checkEnding, checkOrigin, encodeProjectBundle, isDepth, type ProjectBundle } from './projectBundle';
+import { checkOrigin, encodeProjectBundle, isDepth, type ProjectBundle } from './projectBundle';
 import { importProjectContext, openProject, storeFile, unpackProject } from './projectImport';
 import { placeText, reasonOf } from './projectInfo';
 import { collectBytes } from './sessionFiles';
@@ -49,7 +49,7 @@ async function packSaved(ctx: RzwebContext, legacy: boolean) {
     name: ctx.name, rzdb: rev.rzdb, original, image, stored: rev.stored, extras: { ...workspace, edits: rev.editHistory, attached },
     metadata: {
       runtime: 'saved revision', runtimeKey: rev.identity?.runtimeKey, originalHash: ctx.artifactHash, editedFrom: ctx.editedFrom,
-      origin: ctx.origin, ending: ctx.ending, target: ctx.target, analysisKey: rev.analysisKey, achievedDepth: rev.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth,
+      origin: ctx.origin, target: ctx.target, analysisKey: rev.analysisKey, achievedDepth: rev.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth,
     },
   }));
   return { file, extension: '.rzwebprj', workspace: { tags: workspace.tags, bookmarks: workspace.bookmarks } };
@@ -77,8 +77,8 @@ export async function exportLibrary(contexts: RzwebContext[], { legacy = false, 
   const skipped: SkippedProject[] = [];
   for (const ctx of contexts) {
     signal?.throwIfAborted();
-    const { name, ending, origin, target, loadBase, analysisDepth, pinned, archived, seek, artifactHash: originalHash, currentRevisionId: revision } = ctx;
-    const entry = { name, ending, origin, target, loadBase, analysisDepth, pinned, archived, seek, originalHash, revision };
+    const { name, origin, target, loadBase, analysisDepth, pinned, archived, seek, artifactHash: originalHash, currentRevisionId: revision } = ctx;
+    const entry = { name, origin, target, loadBase, analysisDepth, pinned, archived, seek, originalHash, revision };
     let packed;
     try {
       packed = await packSaved(ctx, legacy);
@@ -164,7 +164,7 @@ async function addProject(row: any, file: Blob, analysisDepth: number, options: 
   if (copy) return known(copy);
   const added = await storeFile(file, String(row.originalHash), row.name, options, async data => createContext({
     ...data instanceof Uint8Array ? checkWorkspace(row, FileBytes.of(data)) : await inWorker('workspace', { workspace: row, original: file }),
-    ...place, name: row.name, ending: checkEnding(row.ending), data, target: row.target,
+    ...place, name: row.name, data, target: row.target,
     analysisDepth: isDepth(row.analysisDepth) ? row.analysisDepth : analysisDepth,
     loadBase, origin: checkOrigin(row.origin),
   }));

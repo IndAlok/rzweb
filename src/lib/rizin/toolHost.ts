@@ -24,30 +24,14 @@ export interface ListedTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean };
+  annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: false };
   // raw runs any command of rizin.
   effect: 'reads' | 'changes' | 'raw';
-}
-
-export interface Change {
-  // the line that the history gets.
-  text: string;
-  // the lines that differ. missing when there is nothing to compare.
-  before?: string;
-  after?: string;
-}
-
-// without a change nothing was changed, and the answer says why.
-export interface Changed {
-  answer?: ToolAnswer;
-  change?: Change;
 }
 
 export interface TabTools {
   readonly list: ListedTool[];
   call(name: string, args: Record<string, unknown>, call: { requestId: number; signal: AbortSignal }): Promise<ToolAnswer>;
-  // with dry it tells what would change, and nothing stays.
-  change(name: string, args: Record<string, unknown>, call: { requestId: number; signal: AbortSignal; dry?: boolean }): Promise<Changed>;
 }
 
 // what a second engine reads in the file.

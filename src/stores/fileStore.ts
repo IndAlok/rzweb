@@ -4,7 +4,6 @@ import type { RzwebContext } from '@/lib/context/types';
 export interface LoadedFile {
   target?: import('../../mcp/src/target').RawTarget;
   loadBase?: string;
-  ending?: string;
   // of a private file. a saved project knows its own.
   analysisDepth?: number;
   id: string;
@@ -27,8 +26,8 @@ export interface LoadedFile {
   projectData?: Uint8Array;
 }
 
-export const savedFile = ({ id, name, artifactHash, target, loadBase, ending, fileSize, text }: RzwebContext, picked?: File): LoadedFile =>
-  ({ id, name, picked, artifactHash, target, loadBase, ending, text, size: fileSize, tab: {}, loadedAt: Date.now() });
+export const savedFile = ({ id, name, artifactHash, target, loadBase, fileSize, text }: RzwebContext, picked?: File): LoadedFile =>
+  ({ id, name, picked, artifactHash, target, loadBase, text, size: fileSize, tab: {}, loadedAt: Date.now() });
 
 // earlier versions kept the names of the last files here. the library has all of them.
 try {

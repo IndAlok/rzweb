@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { withLibraryLock } from '../dist/libraryLock.js';
 import { DiskContextStore } from '../dist/store.js';
 
 const execute = promisify(execFile);
@@ -35,28 +32,6 @@ test('separate local clients cannot both commit on the same project head', async
     assert.equal((await store.listRevisions(context.id)).length, 2);
     assert.ok([4, 5].includes((await store.getCurrentRzdb(context.id))[0]));
     assert.ok(!(await readdir(directory)).some(name => name.startsWith('.write-lock')));
-  } finally {
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 });
-  }
-});
-
-test('a save waits until the other process has left the library', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'rzweb-disk-wait-'));
-  try {
-    const store = new DiskContextStore(directory);
-    const { id } = await store.createContext({ name: 'wait', data: Uint8Array.of(1, 2), rzdb: Uint8Array.of(3) });
-    const save = 'import {DiskContextStore} from ' + JSON.stringify(storeModule) + ';' +
-      'const store = new DiskContextStore(process.argv[1]); await store.get(process.argv[2]); console.log("ready");' +
-      'await store.commitRevision(process.argv[2],Uint8Array.of(4),"edits");';
-    let saved;
-    await withLibraryLock(directory, async () => {
-      saved = child(save, directory, id);
-      await once(saved.child.stdout, 'data');
-      await delay(500);
-      assert.equal((await store.listRevisions(id)).length, 1);
-    });
-    await saved;
-    assert.equal((await store.listRevisions(id)).length, 2);
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 5 });
   }

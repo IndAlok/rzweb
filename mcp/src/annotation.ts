@@ -43,7 +43,7 @@ export function checkFunctionName(name: string) {
   return name;
 }
 
-export function functionName(run: Run, address: string) {
+function functionName(run: Run, address: string) {
   const rows = parseNativeJson(run('afij @ ' + address));
   if (!Array.isArray(rows)) throw new Error('Could not read the function.');
   const row = rows.find((item) => address64(item?.offset) === address);
