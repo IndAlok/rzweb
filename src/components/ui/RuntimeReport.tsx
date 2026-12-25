@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { runtimeReport } from '@/lib/rizin/runtimeAssets';
 import { downloadBytes } from '@/lib/utils/download';
 import { Button } from './Button';
 import { ProblemReport } from './ProblemReport';
+import { installedData } from '../../../mcp/src/referenceData';
 import {
   dispositions, filterInventory, type Disposition, type RuntimeInventory,
 } from '../../../mcp/src/runtimeInventory';
@@ -118,6 +119,9 @@ function PinnedReport() {
           <dt>Built with</dt><dd>Emscripten {build.compiler.version}, Meson {build.meson}</dd>
           <dt>Subprojects</dt><dd>{Object.keys(build.subprojects).length}</dd>
         </>}
+        {installedData(m.databases)?.map(({ name, files, ...rest }) => <Fragment key={name}>
+          <dt>{name}</dt><dd>{files ? files.toLocaleString('en') + (files === 1 ? ' file' : ' files') : 'None'}{'note' in rest && <span className="block text-ink-2">{rest.note}</span>}</dd>
+        </Fragment>)}
         {inventory && <><dt>Fixtures</dt><dd>{Object.keys(inventory.fixtures).length}</dd></>}
       </dl>
       <div className="flex flex-wrap gap-2">

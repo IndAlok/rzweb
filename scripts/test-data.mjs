@@ -112,7 +112,7 @@ const layout = () => find('[role=grid][aria-label="Sections in memory and in the
 check('the layout of the sections is one stop, and leads to memory and into the file', async () => {
   await opened('fixture.nes');
   await view('Info');
-  await until(() => layout() && says('ROM and ROM_MIRROR share 16,384 bytes of the file.'), 'what lies on top of each other');
+  await until(() => layout() && says(`ROM and ROM_MIRROR share ${16384..toLocaleString()} bytes of the file.`), 'what lies on top of each other');
   await opened('debug-pie');
   await view('Info');
   await until(layout, 'the layout');
@@ -253,6 +253,15 @@ check('strings can be read from another length and in another encoding', async (
   await pane('terminal');
   submit('e str.encoding=guess');
   await until(() => rowOf('Strings', 'crt1.o') && find('[aria-label="Read strings as"]').value === 'guess', 'the usual list');
+  const only = find('[aria-label="String encoding"]');
+  const other = [...only.options].map(option => option.value).find(name => name && name !== 'ascii');
+  filter('');
+  choose(only, other);
+  await until(() => column('Strings', 'Encoding').every(name => name === other), 'the strings in ' + other);
+  read('4', 'ascii');
+  filter('crt1.o');
+  await until(() => rowOf('Strings', 'crt1.o') && column('Strings', 'Encoding').every(name => name === 'ascii'), 'the list without ' + other);
+  expect(find('[aria-label="String encoding"]').value === '', 'a choice that the list does not have');
 });
 
 // the row of the cursor, and the place of a row among all of them.
@@ -727,7 +736,7 @@ check('the export of all changes turns the original into the edited file', async
 });
 
 check('one flag gets another size, comment and space, and the flag beside it stays', async () => {
-  await opened('tiny');
+  const engine = await opened('tiny');
   await view('Flags');
   const free = () => find('[aria-label="Flag space"]:not(:disabled)');
   const create = async (kind, name, at) => {
@@ -764,6 +773,12 @@ check('one flag gets another size, comment and space, and the flag beside it sta
   expect(texts('other').join() === beside, 'the other flag changed to ' + texts('other'));
   choose(free(), 'marks');
   await until(() => rowOf('Flags', 'point') && texts('point').join() === '0x401000,16,the point,starts here', 'the flag in its new space');
+  await view('Sections');
+  await view('Flags');
+  await until(() => free()?.value === 'marks' && rowOf('Flags', 'point'), 'the space that was chosen before');
+  await pane('terminal');
+  await command(engine, 'fss+ marks; fsr places; fss-');
+  await until(() => says('Flag space marks not read') && free()?.value === '*' && rowOf('Flags', 'point'), 'all flags after the space got another name');
 });
 
 check('a number and a text are found, read in both byte orders, changed, undone and exported', async () => {

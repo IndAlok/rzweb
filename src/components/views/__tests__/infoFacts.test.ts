@@ -22,6 +22,8 @@ describe('infoSheet', () => {
       Architecture: 'x86', 'Word size': '64 bits', 'Byte order': 'little endian', 'Instruction length': '1 to 16 bytes', 'Instruction start': 'every 4 bytes',
     });
     expect(group('Protections')).toEqual({ Canary: 'on', NX: 'on', PIE: 'off', RELRO: 'partial' });
+    const links = sheetOf({}).groups[1].facts.filter(({ address }) => address).map(({ name }) => name);
+    expect([group('Format')['Load address'], links]).toEqual(['0x0', ['Base address']]);
   });
   it('shows what it does not know, with the name that rizin gave it', () => {
     const { 'Some new Flag': flag, Pic: pic } = group('Format', { binaryInfo: { ...binaryInfo, some_newFlag: true } });

@@ -31,7 +31,12 @@ import type { EditDirection } from '../../../mcp/src/editHistory';
 import type { ComparedFile, Comparison, ImageDiff } from './changes';
 import type { OwnWork, Start } from '../../../mcp/src/ownWork';
 import type { ProjectFile } from '../../../mcp/src/projectFiles';
-import type { MapEdit, OpenMap } from '../../../mcp/src/fileMaps';
+import type { MapChanges, MapEdit, OpenMap } from '../../../mcp/src/fileMaps';
+import type { DataFile } from '../../../mcp/src/referenceData';
+import type { SignatureReceipt } from '../../../mcp/src/signatures';
+import type { FormatQuery, readFormats } from '../../../mcp/src/formatDescriptions';
+import type { Calculation } from '../../../mcp/src/calculator';
+import type { ChecksumRange, checksumAlgorithms, checksums } from '../../../mcp/src/checksum';
 import type { FilesChange, ListedFile } from './sessionFiles';
 import type { FilePart } from '../../../mcp/src/fileBytes';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
@@ -228,6 +233,11 @@ export type RizinRequest =
   | { id: number; method: 'exportProject'; format?: import('./projectBundle').ProjectFormat; attached?: boolean; fileHash?: string }
   | { id: number; method: 'projectFiles'; change?: FilesChange }
   | { id: number; method: 'projectFile'; hash: string }
+  | { id: number; method: 'applySignatures'; path: string }
+  | { id: number; method: 'formatSources' }
+  | { id: number; method: 'readFormats'; own: DataFile[]; query: FormatQuery; maps?: MapChanges }
+  | { id: number; method: 'checksums'; range?: ChecksumRange; algorithms?: string[] }
+  | { id: number; method: 'calculate'; text: string; expression?: string; address: Address }
   | { id: number; method: 'fileMaps'; change?: MapEdit }
   | { id: number; method: 'ownWork'; bookmarks: RzwebContext['bookmarks'] }
   | { id: number; method: 'importProject'; data: Uint8Array; revisionId?: string }
@@ -247,7 +257,7 @@ export type RizinRequest =
   | { id: number; method: 'exportRange'; offset: number; length: number }
   | { id: number; method: 'copyProject' }
   | { id: number; method: 'exportForAnalysis' }
-  | { id: number; method: 'takeAnalysis'; data: Uint8Array; depth: number }
+  | { id: number; method: 'takeAnalysis'; data: Uint8Array; depth: number; wanted: number }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'debugNote' }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
@@ -330,6 +340,11 @@ export interface RizinResultMap {
   exportBinary: { data: Blob; name: string };
   exportRange: { data: Blob };
   copyProject: { file: RizinFile; project: Uint8Array };
+  applySignatures: { receipt: SignatureReceipt };
+  formatSources: { file: RizinFile; own: DataFile[]; maps?: MapChanges };
+  readFormats: { formats: ReturnType<typeof readFormats> };
+  calculate: { found: Calculation };
+  checksums: { known: ReturnType<typeof checksumAlgorithms>; found?: ReturnType<typeof checksums> };
   exportForAnalysis: { data: Blob; runtimeKey?: string };
   takeAnalysis: RizinResultMap['importProject'];
   matchDebugFile: { identity: DebugIdentity; data: Uint8Array };

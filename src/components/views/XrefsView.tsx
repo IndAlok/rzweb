@@ -26,7 +26,7 @@ const columns: DataColumn<Row>[] = [
   { title: 'Instruction', value: row => row.unread ? 'Not read' : row.opcode },
 ];
 
-const commands: Record<XrefSource, string> = { aflj: 'afij', afx: 'afxj', instruction: 'axtj / axfj', empty: 'afij' };
+const commands: Record<XrefSource, string> = { aflj: 'afij / axtj', afx: 'afxj / axtj', instruction: 'axtj / axfj', empty: 'afij' };
 
 export function XrefsView({ rizin, revision, address, onSeek, onBeside, className }: XrefsViewProps) {
   const [scope, setScope] = useKept<XrefScope>('Reference scope', 'auto');

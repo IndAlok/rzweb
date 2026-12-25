@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
 import type { FunctionEdit, InstructionEdit } from '../../../mcp/src/analysisInspection';
@@ -11,7 +11,9 @@ import { formatAddressShort, stripAnsi } from '@/lib/utils/format';
 import type { RizinInstance } from '@/lib/rizin';
 import { splitTypes, type TypeRow } from '@/lib/rizin/navigation';
 import { readTable } from '@/lib/rizin/records';
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
+import { asTyped } from '@/lib/asTyped';
+import { cn } from '@/lib/utils';
+import { Button, Check, Dialog, DialogPanel, Field, Input, Select } from '@/components/ui';
 import { downloadBytes } from '@/lib/utils/download';
 import { effectWords } from '@/components/shell/facts';
 import { CodeEvaluation } from './CodeEvaluation';
@@ -68,7 +70,7 @@ interface Props {
 function Declaration({ text, types, open }: { text: string; types: TypeRow[]; open: (name: string) => void }) {
   const parts = useMemo(() => splitTypes(text, types), [text, types]);
   return parts.map((part, i) => i % 2 === 0 ? part
-    : <button key={i} type="button" className="text-left text-primary hover:underline" title={'Open ' + part} onClick={() => open(part)}>{part}</button>);
+    : <button key={i} type="button" className="text-left text-func hover:underline" title={'Open ' + part} onClick={() => open(part)}>{part}</button>);
 }
 
 function Effects({ effects }: Pick<NonNullable<InstructionInfo>, 'effects'>) {
@@ -76,13 +78,29 @@ function Effects({ effects }: Pick<NonNullable<InstructionInfo>, 'effects'>) {
   const { reads, changes, memory, stack } = effectWords(effects);
   const rows = [['Registers read', reads], ['Registers changed', changes], ['Memory', memory], ['Stack pointer', stack]];
   return <div className="space-y-1">
-    <table aria-label="Effects" className="w-full text-left text-xs">
-      <tbody>{rows.map(([title, value]) => <tr key={title} className="border-t first:border-0">
-        <th scope="row" className="w-40 py-1 font-normal text-muted-foreground">{title}</th><td className="break-words font-mono">{value || 'none'}</td>
+    <table aria-label="Effects" className="w-full text-left">
+      <tbody>{rows.map(([title, value]) => <tr key={title}>
+        <th scope="row" className="w-40 py-0.5 pr-3 align-top font-normal text-ink-2">{title}</th><td className="py-0.5 font-mono text-xs leading-5 [overflow-wrap:anywhere]">{value || 'none'}</td>
       </tr>)}</tbody>
     </table>
-    {effects.missing && <p className="text-xs text-muted-foreground">{effects.missing}</p>}
+    {effects.missing && <p className="text-xs text-ink-2">{effects.missing}</p>}
   </div>;
+}
+
+const code = 'whitespace-pre-wrap font-mono text-xs leading-5 [overflow-wrap:anywhere]';
+const head = 'pb-1 pr-3 font-normal text-ink-2';
+const cell = 'py-0.5 pr-3 align-top [overflow-wrap:anywhere]';
+const form = 'grid items-start gap-3 border-t border-rule pt-3 sm:grid-cols-2';
+const all = 'sm:col-span-2';
+
+// a part of the record that opens.
+function Part({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
+  return (
+    <details className="border-t border-rule pt-2" open={open}>
+      <summary className="cursor-pointer py-1 pointer-coarse:py-3">{title}</summary>
+      <div tabIndex={0} role="region" aria-label={title} className="scroll-edges mt-1 max-h-64 overflow-auto low:max-h-none">{children}</div>
+    </details>
+  );
 }
 
 export function AnalysisInspector({ instance, address, open, close, revision, part = 'instruction' }: Props) {
@@ -190,73 +208,67 @@ export function AnalysisInspector({ instance, address, open, close, revision, pa
   const op = instruction?.record;
   return (
     <Dialog open={open} onOpenChange={next => { if (!next && !busy) close(); }}>
-      <DialogContent focusFirst={first} className="max-h-[85dvh] w-[96vw] max-w-3xl overflow-auto">
-        <DialogHeader>
-          <DialogTitle>Analysis at {formatAddressShort(address)}</DialogTitle>
-          <DialogDescription>Inspect the instruction, its overrides or the containing function, or run the code from here on test values.</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-wrap gap-2">
+      <DialogPanel focusFirst={first} title={'Analysis at ' + formatAddressShort(address)} width="lg" tall className="space-y-3"
+        text="Inspect the instruction, its overrides or the containing function, or run the code from here on test values.">
+        <div className="sticky -top-1 z-10 -mt-1 flex flex-wrap items-center border-b border-rule bg-raised pt-1 low:static">
           {(Object.keys(parts) as InspectorPart[]).map(id => (
-            <Button key={id} ref={id === part ? first : undefined} size="sm" variant="outline" aria-pressed={tab === id} disabled={busy} onClick={() => setTab(id)}>{parts[id]}</Button>
+            <button key={id} ref={id === part ? first : undefined} type="button" aria-pressed={tab === id} disabled={busy} onClick={() => setTab(id)}
+              className={cn('h-field border-b-2 px-2.5 focus-visible:-outline-offset-2 disabled:text-ink-3', tab === id ? 'border-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink')}>{parts[id]}</button>
           ))}
-          {(tab === 'instruction' || tab === 'function') && info && <Button size="sm" variant="outline" onClick={() => downloadBytes(
+          {(tab === 'instruction' || tab === 'function') && info && <Button size="sm" variant="outline" className="mb-1 ml-auto" onClick={() => downloadBytes(
             new TextEncoder().encode(JSON.stringify(info, null, 2)), tab + '-' + info.address + '.json')}>Export JSON</Button>}
         </div>
         {tab === 'overrides'
           ? <DecodeOverrides instance={instance} address={address} revision={revision} busy={busy} setBusy={setBusy} />
           : tab === 'evaluate' ? <CodeEvaluation instance={instance} address={address} revision={revision} />
-          : error ? <p role="alert" className="text-sm text-destructive">{error}</p> : info === undefined
-            ? <p role="status" className="text-sm">Reading Rizin analysis…</p>
-            : info === null && <p className="text-sm">No {tab} record at this address.</p>}
-        {tab === 'instruction' && op && <article className="space-y-3 text-sm">
-          <div className="space-y-1 rounded border p-3 font-mono">
+          : error ? <p role="alert" className="text-danger [overflow-wrap:anywhere]">{error}</p> : info === undefined
+            ? <p role="status">Reading Rizin analysis…</p>
+            : info === null && <p>No {tab} record at this address.</p>}
+        {tab === 'instruction' && op && <article className="space-y-3">
+          <div translate="no" className="space-y-1 font-mono [overflow-wrap:anywhere]">
             <p>{stripAnsi(String(op.disasm ?? op.opcode ?? ''))}</p>
-            <p className="break-all text-xs text-muted-foreground">{String(op.bytes)} · {byteCount(Number(op.size))} · {String(op.type)}</p>
+            <p className="text-xs text-ink-2">{String(op.bytes)} · {byteCount(Number(op.size))} · {String(op.type)}</p>
           </div>
           {op.description != null && <p>{String(op.description)}</p>}
           <Effects effects={instruction.effects} />
           {[['Operands', op.opex], ['ESIL', op.esil], ['RzIL', op.rzil], ['Native instruction record', op]].map(([title, value]) =>
-            <details key={String(title)} className="rounded border p-2" open={title === 'Operands'}>
-              <summary className="cursor-pointer">{String(title)}</summary>
-              {value ? <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">
-                {typeof value === 'string' ? value : JSON.stringify(value, null, 2)}
-              </pre> : <p className="text-xs text-muted-foreground">The decoder returned no data for this field.</p>}
-            </details>)}
+            <Part key={String(title)} title={String(title)} open={title === 'Operands'}>
+              {value ? <pre translate="no" className={code}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>
+                : <p className="text-ink-2">The decoder returned no data for this field.</p>}
+            </Part>)}
         </article>}
-        {tab === 'function' && fn && <article className="space-y-3 text-sm">
-          <div className="rounded border p-3">
-            <div className="break-words font-mono"><Declaration text={fn.signature || fn.record.name} types={types} open={openType} /></div>
-            <p className="mt-1 text-xs text-muted-foreground">{fn.address} · {byteCount(fn.record.size)} · {fn.record.calltype || 'Unknown calling convention'}</p>
+        {tab === 'function' && fn && <article className="space-y-3">
+          <div className="space-y-1">
+            <div translate="no" className="font-mono [overflow-wrap:anywhere]"><Declaration text={fn.signature || fn.record.name} types={types} open={openType} /></div>
+            <p className="text-xs text-ink-2">{fn.address} · {byteCount(fn.record.size)} · {fn.record.calltype || 'Unknown calling convention'}</p>
           </div>
-          {fn.variables.length > 0 && <table aria-label="Function variables" className="w-full text-left text-xs">
-            <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Kind</th><th scope="col">Storage</th></tr></thead>
-            <tbody>{fn.variables.map(item => <tr key={item.name} className="border-t font-mono">
-              <td className="py-1">{item.name}</td><td><Declaration text={item.type} types={types} open={openType} /></td><td>{item.arg ? 'Argument' : 'Local'}</td>
-              <td>{String(item.storage?.reg ?? item.storage?.stack ?? '')}</td>
+          {fn.variables.length > 0 && <table aria-label="Function variables" className="w-full text-left">
+            <thead><tr>{['Name', 'Type', 'Kind', 'Storage'].map(name => <th key={name} scope="col" className={head}>{name}</th>)}</tr></thead>
+            <tbody translate="no" className="font-mono text-xs leading-5">{fn.variables.map(item => <tr key={item.name}>
+              <td className={cell}>{item.name}</td><td className={cell}><Declaration text={item.type} types={types} open={openType} /></td><td className={cell}>{item.arg ? 'Argument' : 'Local'}</td>
+              <td className={cell}>{String(item.storage?.reg ?? item.storage?.stack ?? '')}</td>
             </tr>)}</tbody>
           </table>}
-          <details className="rounded border p-2">
-            <summary className="cursor-pointer">Blocks ({fn.blocks.length})</summary>
-            <ul aria-label="Function blocks" className="max-h-64 overflow-auto text-xs">{fn.blocks.map(item =>
-              <li key={item.address} className="flex flex-wrap items-center gap-x-3 border-t py-1 first:border-0">
-                <span className="font-mono">{formatAddressShort(item.address)}</span>
+          <Part title={'Blocks (' + fn.blocks.length + ')'}>
+            <ul aria-label="Function blocks">{fn.blocks.map(item =>
+              <li key={item.address} className="flex flex-wrap items-center gap-x-3 py-0.5">
+                <span className="font-mono text-xs">{formatAddressShort(item.address)}</span>
                 <span>{byteCount(item.size)}</span>
-                {item.jump && <span>jumps to <span className="font-mono">{formatAddressShort(item.jump)}</span></span>}
-                {item.fail && <span>or continues at <span className="font-mono">{formatAddressShort(item.fail)}</span></span>}
+                {item.jump && <span>jumps to <span className="font-mono text-xs">{formatAddressShort(item.jump)}</span></span>}
+                {item.fail && <span>or continues at <span className="font-mono text-xs">{formatAddressShort(item.fail)}</span></span>}
                 {instance.hasApplyProject && item.address !== fn.address && <Button size="sm" variant="outline" className="ml-auto" disabled={busy}
                   aria-label={'Remove the block at ' + formatAddressShort(item.address)}
                   onClick={() => void apply({ kind: 'remove-block', address: item.address })}>Remove</Button>}
               </li>)}</ul>
-          </details>
-          <details className="rounded border p-2">
-            <summary className="cursor-pointer">Native function record</summary>
-            <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(fn.record, null, 2)}</pre>
-          </details>
+          </Part>
+          <Part title="Native function record">
+            <pre translate="no" className={code}>{JSON.stringify(fn.record, null, 2)}</pre>
+          </Part>
         </article>}
         {tab === 'function' && fn !== undefined && !error && instance.hasApplyProject &&
-          <form className="space-y-2 rounded border p-3" onSubmit={submit}>
-            <label className="block text-xs">Function edit{' '}
-              <select className="rounded border bg-background px-1 py-1" value={action} disabled={busy}
+          <form className={form} onSubmit={submit}>
+            <Field label="Function edit">
+              {props => <Select {...props} value={action} disabled={busy}
                 onChange={event => {
                   const change = event.target.value as Action;
                   setAction(change);
@@ -273,75 +285,74 @@ export function AnalysisInspector({ instance, address, open, close, revision, pa
                   disabled={(item.id === 'rename-variable' || item.id === 'variable-type') && !fn.variables.length}>
                   {item.id === 'no-return' && fn.record.noreturn ? 'Mark as returning' : item.name}</option>)
                   : <option value="create">Analyze new function</option>}
-              </select>
-            </label>
-            {(action === 'rename-variable' || action === 'variable-type') && <label className="block text-xs">Variable{' '}
-              <select required className="rounded border bg-background p-1" value={variable} disabled={busy} onChange={event => {
+              </Select>}
+            </Field>
+            {(action === 'rename-variable' || action === 'variable-type') && <Field label="Variable">
+              {props => <Select {...props} required value={variable} disabled={busy} onChange={event => {
                 setVariable(event.target.value);
                 if (action === 'variable-type') setValue(fn?.variables.find(item => item.name === event.target.value)?.type ?? '');
               }}>
                 <option value="">Choose a variable</option>
                 {fn?.variables.map(item => <option key={item.name}>{item.name}</option>)}
-              </select>
-            </label>}
-            {label && <label className="block text-xs">{label}
-              <Input className="h-8" value={value} onChange={event => setValue(event.target.value)} disabled={busy} required maxLength={action === 'variable-type' ? 512 : 255} />
-            </label>}
+              </Select>}
+            </Field>}
+            {label && <Field label={label} className={action === 'rename-variable' || action === 'variable-type' ? all : undefined}>
+              {props => <Input {...props} {...asTyped} className="font-mono" value={value} onChange={event => setValue(event.target.value)} disabled={busy} required maxLength={action === 'variable-type' ? 512 : 255} />}
+            </Field>}
             {action === 'add-block' && <>
-              <label className="block text-xs">Block bytes
-                <Input className="h-8" type="number" min={1} max={65536} value={block.size} disabled={busy} required
-                  onChange={event => setBlock({ ...block, size: event.target.value })} />
-              </label>
-              <label className="block text-xs">Jump target (blank uses the last instruction)
-                <Input className="h-8" value={block.jump} disabled={busy} maxLength={18}
-                  onChange={event => setBlock({ ...block, jump: event.target.value })} />
-              </label>
-              <label className="block text-xs">Next block without the jump (blank uses the last instruction)
-                <Input className="h-8" value={block.fail} disabled={busy} maxLength={18}
-                  onChange={event => setBlock({ ...block, fail: event.target.value })} />
-              </label>
+              <Field label="Block bytes" className={all}>
+                {props => <Input {...props} type="number" min={1} max={65536} value={block.size} disabled={busy} required
+                  onChange={event => setBlock({ ...block, size: event.target.value })} />}
+              </Field>
+              <Field label="Jump target" hint="Blank uses the last instruction.">
+                {props => <Input {...props} {...asTyped} className="font-mono" value={block.jump} disabled={busy} maxLength={18}
+                  onChange={event => setBlock({ ...block, jump: event.target.value })} />}
+              </Field>
+              <Field label="Next block without the jump" hint="Blank uses the last instruction.">
+                {props => <Input {...props} {...asTyped} className="font-mono" value={block.fail} disabled={busy} maxLength={18}
+                  onChange={event => setBlock({ ...block, fail: event.target.value })} />}
+              </Field>
             </>}
-            {note && <p className="text-xs text-muted-foreground">{note}</p>}
+            {note && <p className={cn(all, 'text-ink-2')}>{note}</p>}
             {action === 'prototype' && <>
-              <label className="block text-xs">Return type
-                <Input className="h-8" value={returns} onChange={event => setReturns(event.target.value)} disabled={busy} required maxLength={128} />
-              </label>
-              {parameters.map((param, index) => <div key={index} className="flex flex-wrap items-end gap-1">
-                <label className="min-w-24 flex-1 text-xs">Argument {index + 1} name
-                  <Input className="h-8" value={param.name} disabled={busy} required maxLength={120}
-                    onChange={event => setParameters(items => items.map((item, i) => i === index ? { ...item, name: event.target.value } : item))} />
-                </label>
-                <label className="min-w-24 flex-1 text-xs">Argument {index + 1} type
-                  <Input className="h-8" value={param.type} disabled={busy} required maxLength={512}
-                    onChange={event => setParameters(items => items.map((item, i) => i === index ? { ...item, type: event.target.value } : item))} />
-                </label>
-                <Button size="sm" variant="outline" type="button" disabled={busy}
+              <Field label="Return type" className={all}>
+                {props => <Input {...props} {...asTyped} className="font-mono" value={returns} onChange={event => setReturns(event.target.value)} disabled={busy} required maxLength={128} />}
+              </Field>
+              {parameters.map((param, index) => <div key={index} className={cn(all, 'flex flex-wrap items-end gap-2')}>
+                <Field label={'Argument ' + (index + 1) + ' name'} className="min-w-24 flex-1">
+                  {props => <Input {...props} {...asTyped} className="font-mono" value={param.name} disabled={busy} required maxLength={120}
+                    onChange={event => setParameters(items => items.map((item, i) => i === index ? { ...item, name: event.target.value } : item))} />}
+                </Field>
+                <Field label={'Argument ' + (index + 1) + ' type'} className="min-w-24 flex-1">
+                  {props => <Input {...props} {...asTyped} className="font-mono" value={param.type} disabled={busy} required maxLength={512}
+                    onChange={event => setParameters(items => items.map((item, i) => i === index ? { ...item, type: event.target.value } : item))} />}
+                </Field>
+                <Button variant="outline" type="button" disabled={busy}
                   onClick={() => setParameters(items => items.filter((_, i) => i !== index))}>Remove argument {index + 1}</Button>
               </div>)}
-              <Button type="button" size="sm" variant="outline" disabled={busy || parameters.length >= 16}
-                onClick={() => setParameters(items => [...items, { name: '', type: '' }])}>Add argument</Button>
-              <label className="flex items-center gap-2 text-xs">
-                <input type="checkbox" checked={variadic} disabled={busy} onChange={event => setVariadic(event.target.checked)} />
-                Takes more arguments (...)
-              </label>
+              <div className={cn(all, 'flex flex-wrap items-center gap-x-4 gap-y-1')}>
+                <Button type="button" size="sm" variant="outline" disabled={busy || parameters.length >= 16}
+                  onClick={() => setParameters(items => [...items, { name: '', type: '' }])}>Add argument</Button>
+                <Check label="Takes more arguments (...)" checked={variadic} disabled={busy} onChange={event => setVariadic(event.target.checked)} />
+              </div>
             </>}
-            {action && <Button size="sm" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Apply edit'}</Button>}
+            {action && <Button type="submit" className={cn(all, 'justify-self-start')} disabled={busy}>{busy ? 'Saving…' : 'Apply edit'}</Button>}
           </form>}
         {type && type !== 'import' && <TypeWorkspace key={type.name} rizin={instance} selection={type} address={address}
           close={() => setType(undefined)} onEdit={setType} />}
-      </DialogContent>
+      </DialogPanel>
     </Dialog>
   );
 }
 
 // the number that each operation takes.
-const amounts: Partial<Record<InstructionEdit['kind'], string>> = {
-  size: 'Instruction bytes (blank clears hint)',
-  'mark-data': 'Data bytes',
-  'mark-items': 'How many numbers',
-  'mark-string': 'Text bytes (blank ends at the first zero)',
-  'mark-format': 'Record bytes (blank takes the size of the format)',
-  'clear-data': 'Bytes (blank clears the mark that starts here)',
+const amounts: Partial<Record<InstructionEdit['kind'], { label: string; hint?: string }>> = {
+  size: { label: 'Instruction bytes', hint: 'Blank clears the hint.' },
+  'mark-data': { label: 'Data bytes' },
+  'mark-items': { label: 'How many numbers' },
+  'mark-string': { label: 'Text bytes', hint: 'Blank ends at the first zero.' },
+  'mark-format': { label: 'Record bytes', hint: 'Blank takes the size of the format.' },
+  'clear-data': { label: 'Bytes', hint: 'Blank clears the mark that starts here.' },
 };
 
 function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Props, 'instance' | 'address' | 'revision'> & {
@@ -419,23 +430,23 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
   const wide = action === 'mark-string' && (encoding === 'utf16' || encoding === 'utf32');
   const amount = wide ? undefined : amounts[action];
   return (
-    <section className="space-y-3 text-sm">
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+    <section className="space-y-3">
+      {error && <p role="alert" className="text-danger [overflow-wrap:anywhere]">{error}</p>}
       {overrides ? <>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded border p-3">
-          <dt>Shown as</dt><dd className="break-words font-mono">{overrides.instruction}</dd>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 [&>dt]:text-ink-2">
+          <dt>Shown as</dt><dd translate="no" className="font-mono text-xs leading-5 [overflow-wrap:anywhere]">{overrides.instruction}</dd>
           <dt>Instruction size hint</dt><dd>{String(hint?.size ?? 'Automatic')}</dd>
           <dt>Decoder bits hint</dt><dd>{String(hint?.bits ?? 'Automatic')}</dd>
           <dt>Branch target</dt><dd>{hint?.jump == null ? 'Automatic'
             : (hint.type === 'call' ? 'Calls ' : 'Jumps to ') + formatAddressShort(hint.jump as Address)}</dd>
-          <dt>Number or offset</dt><dd className="break-words">{operandText(hint).replace(/^./, first => first.toUpperCase()) || 'Automatic'}</dd>
-          <dt>Marks</dt><dd className="break-words">{overrides.data.length ? overrides.data.map(mark =>
+          <dt>Number or offset</dt><dd className="[overflow-wrap:anywhere]">{operandText(hint).replace(/^./, first => first.toUpperCase()) || 'Automatic'}</dd>
+          <dt>Marks</dt><dd className="[overflow-wrap:anywhere]">{overrides.data.length ? overrides.data.map(mark =>
             formatAddressShort(mark.offset) + ' · ' + { Cd: 'data', Cs: 'text "' + mark.name + '"', Cf: 'record ' + mark.name }[mark.type]
               + ' · ' + byteCount(mark.size)).join(', ') : 'None'}</dd>
         </dl>
-        {instance.hasApplyProject && <form className="space-y-2 rounded border p-3" onSubmit={apply}>
-          <label className="block text-xs">Operation
-            <select value={action} disabled={busy} className="ml-2 rounded border bg-background p-1"
+        {instance.hasApplyProject && <form className={form} onSubmit={apply}>
+          <Field label="Operation">
+            {props => <Select {...props} value={action} disabled={busy}
               onChange={event => { setAction(event.target.value as InstructionEdit['kind']); setValue(''); setPlace(0); }}>
               <option value="size">Set or clear instruction size</option>
               <option value="bits">Set or clear decoder bits</option>
@@ -448,71 +459,61 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
               <option value="mark-string">Mark text</option>
               <option value="mark-format">Mark a formatted record</option>
               <option value="clear-data">Clear marks</option>
-            </select>
-          </label>
-          {action === 'bits' ? <label className="block text-xs">Bits
-            <select value={value} disabled={busy} className="ml-2 rounded border bg-background p-1"
-              onChange={event => setValue(event.target.value)}>
+            </Select>}
+          </Field>
+          {action === 'bits' ? <Field label="Bits" hint="Applies from this address through the next bits hint.">
+            {props => <Select {...props} value={value} disabled={busy} onChange={event => setValue(event.target.value)}>
               <option value="">Clear hint</option>
               <option value="16">16</option><option value="32">32</option><option value="64">64</option>
-            </select>
-            <span className="block pt-1 text-muted-foreground">Applies from this address through the next bits hint.</span>
-          </label> : action === 'target' ? <>
-            <label className="block text-xs">Instruction
-              <select value={branch} disabled={busy} className="ml-2 rounded border bg-background p-1"
-                onChange={event => setBranch(event.target.value as typeof branch)}>
+            </Select>}
+          </Field> : action === 'target' ? <>
+            <Field label="Instruction">
+              {props => <Select {...props} value={branch} disabled={busy} onChange={event => setBranch(event.target.value as typeof branch)}>
                 <option value="jump">Jumps to the target</option>
                 <option value="call">Calls the target</option>
-              </select>
-            </label>
-            <label className="block text-xs">Target address (blank clears it)
-              <Input className="h-8" value={value} disabled={busy} maxLength={18} onChange={event => setValue(event.target.value)} />
-              <span className="block pt-1 text-muted-foreground">The function around this instruction is analyzed again.</span>
-            </label>
+              </Select>}
+            </Field>
+            <Field label="Target address" hint="Blank clears it. The function around this instruction is analyzed again." className={all}>
+              {props => <Input {...props} {...asTyped} className="font-mono" value={value} disabled={busy} maxLength={18} onChange={event => setValue(event.target.value)} />}
+            </Field>
           </> : shown ? <>
-            {action === 'number-base' ? <label className="block text-xs">Base
-              <select value={value} disabled={busy} className="ml-2 rounded border bg-background p-1"
-                onChange={event => setValue(event.target.value)}>
+            {action === 'number-base' ? <Field label="Base">
+              {props => <Select {...props} value={value} disabled={busy} onChange={event => setValue(event.target.value)}>
                 <option value="">Clear hint</option>
                 {numberBases.map(base => <option key={base} value={base}>{baseLabels[base]}</option>)}
-              </select>
-            </label> : <label className="block text-xs">
-              {action === 'enum' ? 'Enum (blank clears it)' : 'Structure or member (blank clears it)'}
-              <Input className="h-8 font-mono" list="operand-names" value={value} disabled={busy} maxLength={128}
-                placeholder={action === 'member' ? 'point or point.y' : undefined} onChange={event => setValue(event.target.value)} />
-              <datalist id="operand-names">{names.map(name => <option key={name} value={name} />)}</datalist>
-              {action === 'member' && <span className="block pt-1 text-muted-foreground">With only the name of a structure, Rizin shows its member at the offset.</span>}
-            </label>}
-            <label className="block text-xs">Applies to the
-              <select value={place} disabled={busy} className="mx-2 rounded border bg-background p-1"
-                onChange={event => setPlace(Number(event.target.value))}>
-                <option value={0}>first</option><option value={1}>second</option><option value={2}>third</option>
-              </select>
-              number of the instruction
-            </label>
+              </Select>}
+            </Field> : <Field label={action === 'enum' ? 'Enum' : 'Structure or member'}
+              hint={action === 'enum' ? 'Blank clears it.' : 'Blank clears it. With only the name of a structure, Rizin shows its member at the offset.'}>
+              {props => <Input {...props} {...asTyped} className="font-mono" list="operand-names" value={value} disabled={busy} maxLength={128}
+                placeholder={action === 'member' ? 'point or point.y' : undefined} onChange={event => setValue(event.target.value)} />}
+            </Field>}
+            <datalist id="operand-names">{names.map(name => <option key={name} value={name} />)}</datalist>
+            <Field label="Applies to">
+              {props => <Select {...props} value={place} disabled={busy} onChange={event => setPlace(Number(event.target.value))}>
+                <option value={0}>First number of the instruction</option><option value={1}>Second number</option><option value={2}>Third number</option>
+              </Select>}
+            </Field>
           </> : <>
-            {action === 'mark-items' && <label className="block text-xs">Bytes of a number
-              <select value={itemSize} disabled={busy} className="ml-2 rounded border bg-background p-1"
-                onChange={event => setItemSize(Number(event.target.value) as typeof itemSize)}>
+            {action === 'mark-items' && <Field label="Bytes of a number">
+              {props => <Select {...props} value={itemSize} disabled={busy} onChange={event => setItemSize(Number(event.target.value) as typeof itemSize)}>
                 <option>1</option><option>2</option><option>4</option><option>8</option>
-              </select>
-            </label>}
-            {action === 'mark-string' && <label className="block text-xs">Encoding
-              <select value={encoding} disabled={busy} className="ml-2 rounded border bg-background p-1"
-                onChange={event => setEncoding(event.target.value as TextEncoding)}>
+              </Select>}
+            </Field>}
+            {action === 'mark-string' && <Field label="Encoding" hint={wide ? 'The text ends at its first zero.' : undefined}>
+              {props => <Select {...props} value={encoding} disabled={busy} onChange={event => setEncoding(event.target.value as TextEncoding)}>
                 <option value="utf8">UTF-8</option><option value="8bit">ASCII or other 8-bit</option>
                 <option value="utf16">UTF-16</option><option value="utf32">UTF-32</option>
-              </select>
-            </label>}
-            {action === 'mark-format' && <label className="block text-xs">Format, such as x4d2 id count
-              <Input className="h-8 font-mono" value={format} disabled={busy} required maxLength={512} onChange={event => setFormat(event.target.value)} />
-            </label>}
-            {amount && <label className="block text-xs">{amount}
-              <Input type="number" min={1} max={action === 'size' ? 32 : action === 'mark-items' ? 4096 : 65536} required={action === 'mark-data' || action === 'mark-items'}
-                value={value} disabled={busy} onChange={event => setValue(event.target.value)} />
-            </label>}
+              </Select>}
+            </Field>}
+            {action === 'mark-format' && <Field label="Format" hint="Such as x4d2 id count">
+              {props => <Input {...props} {...asTyped} className="font-mono" value={format} disabled={busy} required maxLength={512} onChange={event => setFormat(event.target.value)} />}
+            </Field>}
+            {amount && <Field label={amount.label} hint={amount.hint}>
+              {props => <Input {...props} type="number" min={1} max={action === 'size' ? 32 : action === 'mark-items' ? 4096 : 65536} required={action === 'mark-data' || action === 'mark-items'}
+                value={value} disabled={busy} onChange={event => setValue(event.target.value)} />}
+            </Field>}
           </>}
-          <Button size="sm" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Apply override'}</Button>
+          <Button type="submit" className={cn(all, 'justify-self-start')} disabled={busy}>{busy ? 'Saving…' : 'Apply override'}</Button>
         </form>}
       </> : !error && <p role="status">Reading decode overrides…</p>}
     </section>

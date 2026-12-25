@@ -168,3 +168,21 @@ test('typed bytes show at once, and what was read before them does not come back
   await asked[2].answer({ bytes: new Uint8Array(BLOCK).fill(5) });
   expect(blocks.piece(2, 3)).toEqual({ bytes: Uint8Array.of(5) });
 });
+
+test('what is held stays and is read again, wherever the view is', async () => {
+  const { blocks, asked, places } = file();
+  const answerAll = async () => { for (let i = 0; i < asked.length; i++) await asked[i].answer(); };
+  blocks.show(0, 700);
+  blocks.hold(8, 24);
+  await answerAll();
+  for (let place = 2; place < 90; place += 2) {
+    blocks.show(place * BLOCK, place * BLOCK + 700);
+    await answerAll();
+  }
+  expect(blocks.piece(8, 24)).not.toBeNull();
+  expect(blocks.piece(4 * BLOCK, 4 * BLOCK + 1)).toBeNull();
+  asked.length = 0;
+  blocks.renew(size);
+  await answerAll();
+  expect(places()).toEqual([[88, 1], [89, 1], [87, 1], [0, 1]]);
+});

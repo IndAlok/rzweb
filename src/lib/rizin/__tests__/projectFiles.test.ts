@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { expect, it } from 'vitest';
 import { readRecord, writeRecord } from '../../../../mcp/src/analysisRecord';
 import { filesChange } from '../../../../mcp/src/changeLog';
+import { findProvider, libraryFile, readExports, readVersions } from '../../../../mcp/src/libraries';
 import { addFiles, projectPath, removeFile, type ProjectFile } from '../../../../mcp/src/projectFiles';
 import {
   applyStorageCleanup, commitRevision, computeFileHash, createContext, deleteContext, deleteRevision, forkContext, getArtifact, getContext,
@@ -43,6 +44,32 @@ it('replaces a file with the same path and removes one', () => {
   expect(filesChange({ added: [entry('src/util.c', { role: 'source' })] })).toBe('Source file src/util.c attached');
   expect(filesChange({ added: many })).toBe('2,001 files attached: f0, f1, f2 and 1,998 more');
   expect(filesChange({ removed: entry('libgreet.so', { role: 'library' }) })).toBe('Library libgreet.so removed from the project');
+});
+
+it('lists a file that comes twice once, and refuses two under one name', () => {
+  // the debug information of one header can name it through two folders.
+  const twice = addFiles([], ['/build/../src/util.h', '/src/util.h'].map(path => entry(projectPath(path), { role: 'source' })));
+  expect(readRecord(writeRecord(text(''), { removed: [], runs: {}, files: twice })).files).toEqual([entry('src/util.h', { role: 'source' })]);
+  expect(() => addFiles([], [entry('util.c'), entry('util.c', { sha256: 'b'.repeat(64) })])).toThrow('Two of these files are called util.c.');
+  expect(() => addFiles([], [entry('app.debug', { role: 'debug' }), entry('app', { role: 'debug' })])).toThrow('app.debug and app are both debug files of this program.');
+});
+
+const answers = (base: number, exports: [string, number, string][]) => (command: string) => JSON.stringify(command === 'iIj' ? { baddr: base }
+  : command === 'iEj' ? exports.map(([name, vaddr], i) => ({ name, vaddr, ordinal: i + 1 }))
+    : { versym: [{ entries: [{ idx: 0, value: '0 (*local*)' }, ...exports.map(([, , version], i) => ({ idx: i + 1, value: `${i + 2} (${version})` }))] }] });
+
+it('follows an import to the version of the function that the program was built with', () => {
+  const file = entry('libc.so.6', { role: 'library' });
+  const libc = { file, ...readExports(answers(0, [['realpath', 0x41180, 'GLIBC_2.3'], ['realpath', 0x15fc00, 'GLIBC_2.2.5'], ['puts', 0x5000, 'GLIBC_2.2.5']])) };
+  const versions = readVersions(answers(0, [['realpath', 0, 'GLIBC_2.3'], ['realpath', 0, 'GLIBC_2.2.5'], ['realpath', 0, 'GLIBC_2.99'], ['puts', 0, 'GLIBC_2.99']]));
+  const at = (name: string, ordinal: number) => findProvider({ name, ordinal }, [libc], versions)?.address;
+  expect([at('realpath', 1), at('realpath', 2), at('realpath', 3), at('puts', 4)]).toEqual(['0x41180', '0x15fc00', undefined, '0x5000']);
+});
+
+it('takes the library that was linked under the wanted name before another one with this file name', () => {
+  const [attached, linked] = [entry('usr/lib/libgreet.so', { role: 'library' }), entry('libgreet.so', { role: 'library', projectId: 'p1' })];
+  expect(libraryFile([attached, linked], 'libgreet.so')).toBe(linked);
+  expect(libraryFile([attached], 'libgreet.so')).toBe(attached);
 });
 
 async function stored(value: number, size = 1000) {

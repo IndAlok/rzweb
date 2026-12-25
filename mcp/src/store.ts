@@ -30,6 +30,8 @@ export interface StoredContext {
   loadBase?: string;
   id: string;
   name: string;
+  // of the file's own name, where rizin goes by it.
+  ending?: string;
   artifactHash: string;
   // the original of a file that was already edited when it was imported without it.
   editedFrom?: string;
@@ -439,6 +441,7 @@ export class DiskContextStore {
     analysisKey?: string;
     achievedDepth?: number;
     name: string;
+    ending?: string;
     data: Uint8Array | FileBytes;
     analysisDepth?: number;
     rzdb?: Uint8Array;
@@ -465,6 +468,7 @@ export class DiskContextStore {
       const ctx: StoredContext = {
         id: params.id ?? randomUUID(),
         name: projectName(params.name),
+        ending: params.ending,
         target: params.target,
         analysisKey: params.analysisKey,
         achievedDepth: params.achievedDepth ?? 0,
@@ -848,6 +852,7 @@ export class DiskContextStore {
     if (selected && !revision) throw new Error('Missing project revision.');
     return this.createContext({
       name: name ?? source.name + ' (fork)',
+      ending: source.ending,
       data: artifact.data,
       editedFrom: source.editedFrom,
       origin: { kind: 'fork', name: source.name },

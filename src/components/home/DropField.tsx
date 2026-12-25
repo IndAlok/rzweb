@@ -26,6 +26,9 @@ interface Head {
   problem?: string;
 }
 
+// the engine takes longer to arrive than a person to choose. one who needs it hears why it did not.
+const prepare = () => void import('@/lib/rizin/RizinLoader').then(({ prepareEngine }) => prepareEngine()).catch(() => undefined);
+
 // a file is dropped or pasted anywhere on the page. the field shows how it begins and says what it is.
 export function DropField({ input, file, onFile, onClear }: Props) {
   const over = useFileTaking(onFile);
@@ -33,6 +36,7 @@ export function DropField({ input, file, onFile, onClear }: Props) {
   const head = read && read.file === file ? read : undefined;
   const marks = useMemo(() => head?.bytes && marksOf(head.bytes), [head]);
 
+  useEffect(() => { if (over) prepare(); }, [over]);
   useEffect(() => {
     if (!file) return;
     let active = true;
@@ -47,7 +51,7 @@ export function DropField({ input, file, onFile, onClear }: Props) {
   return (
     <div className="relative">
       <label className={cn('block cursor-pointer rounded border bg-sheet px-4 py-3.5 max-sm:px-3', over ? 'border-ink outline outline-1 outline-ink' : 'border-edge hover:border-ink-3')}>
-        <input ref={input} type="file" aria-label="File upload" tabIndex={-1} className="sr-only"
+        <input ref={input} type="file" aria-label="File upload" tabIndex={-1} className="sr-only" onClick={prepare}
           onChange={event => {
             const [chosen] = event.target.files ?? [];
             if (chosen) onFile(chosen);
@@ -72,7 +76,7 @@ export function DropField({ input, file, onFile, onClear }: Props) {
         <span className="mt-3 flex items-baseline gap-3 pr-7">
           {file ? <>
             <span translate="no" className="min-w-0 flex-1 truncate font-mono font-semibold" title={projectName(file.name)}>{projectName(file.name)}</span>
-            <span className="shrink-0 font-mono text-xs text-ink-3">{formatSize(file.size)}</span>
+            <span translate="no" className="shrink-0 font-mono text-xs text-ink-3">{formatSize(file.size)}</span>
           </> : over ? <b className="font-semibold">Let it go to look inside</b> : <>
             <span className="pointer-coarse:hidden"><b className="font-semibold">Drop a file here</b><span className="text-ink-2">, or paste it</span></span>
             <b className="hidden font-semibold pointer-coarse:inline">Tap to choose a file</b>

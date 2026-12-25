@@ -80,6 +80,7 @@ export interface OpenOptions {
   loadBase?: string;
   // of the original file. it becomes part of the path that a project remembers.
   hash?: string;
+  ending?: string;
   // read by rizin together with the program.
   debugFile?: StagedFile;
 }
@@ -94,7 +95,9 @@ export function distribution(dir: string, pin?: string) {
   return { build, manifest, pinned: Boolean(pin) };
 }
 
-export const programPath = (contextId: string, hash?: string) => `/work/${hash ? hash.slice(0, 16) + '-' : ''}${contextId}.bin`;
+export const programPath = (contextId: string, hash?: string, ending = '.bin') => `/work/${hash ? hash.slice(0, 16) + '-' : ''}${contextId}${ending}`;
+// rizin knows these files by the ending of their name alone.
+export const endingOf = (name: string) => /\.(bf|mdt)$/i.exec(name)?.[0].toLowerCase();
 
 export class WasmEngine {
   runtimeKey?: string;
@@ -229,7 +232,7 @@ export class WasmEngine {
     } catch { /* exists */ }
   }
 
-  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash, debugFile }: OpenOptions = {}): Promise<void> {
+  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash, ending, debugFile }: OpenOptions = {}): Promise<void> {
     await this.ensureModule();
     this.close();
     const api = this.api!;
@@ -238,7 +241,7 @@ export class WasmEngine {
     if (!id) throw new Error(api.getLastError(0) || 'rzweb_create_session failed');
     this.sessionId = id;
     this.target = target;
-    this.filePath = programPath(contextId, hash);
+    this.filePath = programPath(contextId, hash, ending);
     this.projectPath = `/work/${contextId}.rzdb`;
     mod.breakRequested = () => this.stopRequested();
     // opening the file resets the core, and a project brings the settings of its session.

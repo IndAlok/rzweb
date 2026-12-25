@@ -121,7 +121,11 @@ def said():
 
 def hear(*lines):
     for words in lines if reader else ():
-        wait(f'the reader says {words!r}', lambda _: any(words in line for line in said()), list)
+        try:
+            wait(f'the reader says {words!r}', lambda _: any(words in line for line in said()), list)
+        except SystemExit:
+            print('it said', *map(repr, said()[-8:]), sep='\n')
+            raise
 
 
 def focus(role, name, *lines):
@@ -164,7 +168,7 @@ try:
     focus('grid', 'Instructions', 'Instructions.', '0x00401020 xor ebp, ebp')
     press('tab', 'Hex', 'Hex page tab.')
     wait('the bytes', named('grid', 'File bytes'))
-    press('menuitem', 'Analysis', 'Analysis menu item')
+    press('menuitem', 'Analysis', 'Analysis collapsed.', 'opens menu')
     # orca names no dialog that opens on a tab, as the settings do.
     press('menuitem', 'Run analysis', 'Run analysis')
     wait('the dialog', named('dialog', 'Run analysis'))

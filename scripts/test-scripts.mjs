@@ -157,6 +157,27 @@ check('the api part lists the calls that a script has, and completion knows them
   page.answer = false;
 });
 
+check('a narrow view shows one part, and the keyboard goes on when its part goes away', async () => {
+  await load('narrow.rz', 'afl');
+  const box = editor().closest('main');
+  const parts = () => all('[aria-label="Part of this view"] button');
+  editor().focus();
+  box.style.maxWidth = '420px';
+  try {
+    await until(() => parts().length === 4, 'the parts');
+    expect(document.activeElement === editor(), 'the editor lost the keyboard to ' + document.activeElement.outerHTML.slice(0, 120));
+    parts().find(node => node.textContent === 'Output').click();
+    await until(() => !editor()?.offsetParent && parts().includes(document.activeElement) && document.activeElement.textContent === 'Output', 'the keyboard on the open part');
+    parts().find(node => node.textContent === 'Saved').click();
+    await until(() => find('[title="New script"]')?.offsetParent && !find('[aria-label="Script output"]')?.offsetParent, 'only the list');
+    parts().find(node => node.textContent === 'Script').click();
+    await until(() => editor()?.offsetParent && text() === 'afl', 'the text again');
+  } finally {
+    box.style.maxWidth = '';
+  }
+  await until(() => !parts().length && editor()?.offsetParent, 'all parts');
+});
+
 check('unsaved script text is asked about on every way out', async () => {
   await workspace('alpha');
   await load('draft.rz', 'i');

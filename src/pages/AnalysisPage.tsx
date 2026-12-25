@@ -92,8 +92,12 @@ const WorkspaceSearch = lazyView(() => import('@/components/views/WorkspaceSearc
 const ProjectComparison = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ProjectComparison));
 const ComparisonDialog = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ComparisonDialog));
 const AnalysisDialog = lazyView(() => import('@/components/views/AnalysisDialog').then(m => m.AnalysisDialog));
+const OnlineAnalysis = lazyView(() => import('@/components/online/OnlineAnalysis').then(m => m.OnlineAnalysis));
+const SendDialog = lazyView(() => import('@/components/online/SendDialog').then(m => m.SendDialog));
+const ShareDialog = lazyView(() => import('@/components/online/ShareDialog').then(m => m.ShareDialog));
 const AnalysisInspector = lazyView(() => import('@/components/views/AnalysisInspector').then(m => m.AnalysisInspector));
 const FormatsDialog = lazyView(() => import('@/components/file/FormatsDialog').then(m => m.FormatsDialog));
+const FormatReader = lazyView(() => import('@/components/views/FormatReader').then(m => m.FormatReader));
 const EngineLogDialog = lazyView(() => import('@/components/shell/EngineLogDialog').then(m => m.EngineLogDialog));
 const TypeWorkspace = lazyView(() => import('@/components/views/TypeWorkspace').then(m => m.TypeWorkspace));
 const ExplorerView = lazyView(() => import('@/components/views/ExplorerView').then(m => m.ExplorerView));
@@ -201,6 +205,7 @@ export default function AnalysisPage() {
   // a tab that was just selected never sees the engine of the previous one.
   const activeInstance = attached && attached.id === activeTabId ? attached.instance : null;
   const [analysisReady, setAnalysisReady] = useState(false);
+  const [beginning, setBeginning] = useState<{ id: string; entry: TabRuntime } | null>(null);
   const [analysisRevision, setAnalysisRevision] = useState(0);
   const [alerts, setAlerts] = useState<RizinNotice[]>([]);
   const [searchOpen, setSearchOpen] = useState<boolean | WorkspaceQuery>(false);
@@ -210,6 +215,7 @@ export default function AnalysisPage() {
   const [inspector, setInspector] = useState<{ address?: Address; part?: InspectorPart } | null>(null);
   const [declaring, setDeclaring] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [readingFormat, setReadingFormat] = useState(false);
   const [formatsOpen, setFormatsOpen] = useState(false);
   const [problemOpen, setProblemOpen] = useState(false);
   // for what is no state of the page: a byte without an address, the time of a save, a closed note.
@@ -367,6 +373,16 @@ export default function AnalysisPage() {
     void instance.startAnalysis().catch(error => reportFailure(instance, error));
   }, [reportFailure]);
 
+  // the engine answers nothing else while it analyzes, so the page shows its code first.
+  const listed = analysisReady && !code.loading;
+  useEffect(() => {
+    if (!beginning) return;
+    const { id, entry } = beginning;
+    if (activeInstance === entry.instance && !listed) return;
+    setBeginning(null);
+    if (instancesRef.current.get(id) === entry && !tabById(id)?.stopped) analyze(entry.instance);
+  }, [beginning, activeInstance, listed, analyze]);
+
   // each engine is followed as long as it runs, also behind another tab.
   const watch = useCallback((entry: TabRuntime) => {
     const { instance } = entry;
@@ -454,12 +470,15 @@ export default function AnalysisPage() {
     setInspector(null);
     setDeclaring(false);
     setLogOpen(false);
+    setReadingFormat(false);
     setOver(null);
     setStatusOpen(false);
     setComparison(false);
     setAnalysisOpen(false);
     setSearchOpen(false);
     setHistoryOpen(false);
+    setWithFiles(false);
+    setSourceAt(null);
     const tabId = currentFile.id;
     const file = currentFile;
     const loadingWorker = new AbortController();
@@ -510,7 +529,7 @@ export default function AnalysisPage() {
           }).catch(() => undefined);
           // anything that was analyzed or edited before stays as it was saved.
           const fresh = rz.analysisState === 'new';
-          if (fresh && rz.analyzed.wanted && !tabById(tabId)?.stopped && instancesRef.current.get(tabId) === opened) analyze(rz);
+          if (fresh && rz.analyzed.wanted) setBeginning({ id: tabId, entry: opened });
           if (!cancelled) {
             toast.success(fresh ? 'Binary opened' : 'Restored context');
           }
@@ -975,6 +994,13 @@ export default function AnalysisPage() {
     await handleRestoreRevision(saved.id, saved.rzdb);
   };
 
+  const [serverDialog, setServerDialog] = useState<'analysis' | 'send' | 'share' | null>(null);
+  const takenOnline = (instance: RizinInstance) => () => {
+    if (activeTabId) updateTab(activeTabId, { stopped: undefined });
+    setAnalysisRevision(v => v + 1);
+    succeeded(instance, 'Analysis taken over');
+  };
+
   const handleCancelJob = useCallback(() => {
     if (activeInstance) void activeInstance.cancelAnalysis().catch(error => reportFailure(activeInstance, error));
   }, [activeInstance, reportFailure]);
@@ -1002,7 +1028,7 @@ export default function AnalysisPage() {
   });
   const rowActions = { functions: functionsByStart, names: functionNames, strings: stringTexts, highlights, ...onRow };
   const written = { sourceLines: currentFile?.target ? undefined : sourceLines, onSource: setSourceAt };
-  const disassembly = <CodeView key={activeTabId} code={code} address={currentAddress} jump={seeks} {...rowActions}
+  const disassembly = <CodeView key={activeTabId} code={code} address={currentAddress} jump={seeks} keepAs="Disasm/comments" {...rowActions}
     onSelect={navigation.select} onNavigate={navigation.openCode} onBeside={navigation.openBeside}
     onPage={navigation.openPage} onInspect={() => setInspector({})} {...written} />;
   const graphs = { ...rowActions, onListing: navigation.openCode, onBeside: navigation.openBeside };
@@ -1123,7 +1149,8 @@ export default function AnalysisPage() {
     closeTab: () => { if (activeTabId) void handleCloseTab(activeTabId); }, home: () => void handleGoHome(),
     replay: direction => void activeInstance?.replayEdit(direction).then(edit => {
       succeeded(activeInstance, direction === 'undo' ? 'Byte edit undone' : 'Byte edit restored');
-      if (edit && shown.current.instance === activeInstance) goToByte(edit.offset);
+      // an end that is gone again has no place, the last byte stands for it.
+      if (edit && shown.current.instance === activeInstance) goToByte(Math.max(0, Math.min(edit.offset, activeInstance.imageSize - 1)));
     }).catch(report),
     lock: () => void handleToggleWriteMode(), rename: () => void renameAt(here).catch(report), comment: () => void commentAt(here).catch(report),
     type: () => typeAt(here), copyAddress: () => void copyText(addressText), references: () => openReferences(), bytes: () => navigation.openHex(here),
@@ -1142,7 +1169,8 @@ export default function AnalysisPage() {
     analyze: () => setAnalysisOpen(true), resume: handleStartAnalysis, cancel: handleCancelJob, restart: restartEngine, compare,
     inspect: () => setInspector({}), evaluate: () => setInspector({ part: 'evaluate' }), types: () => setDeclaring(true),
     strings: () => void activeInstance?.reloadReport('strings').then(() => succeeded(activeInstance, 'Strings read')).catch(report),
-    debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), problem: () => setProblemOpen(true),
+    debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), readFormat: () => setReadingFormat(true), problem: () => setProblemOpen(true),
+    analyzeOnline: () => setServerDialog('analysis'), send: () => setServerDialog('send'), share: () => setServerDialog('share'),
     log: () => setLogOpen(true), memory: () => setMappedAddress(addressText),
     settings: (section, row) => setSettingsDialogOpen(true, section, row), shortcuts: () => setShortcutsDialogOpen(true), formats: () => setFormatsOpen(true),
     licenses: () => openText('licenses.txt'),
@@ -1349,7 +1377,7 @@ export default function AnalysisPage() {
             onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" />
           : decompiled)}
         {companion === 'comparison' && <Suspense fallback={null}>
-          <div className="grid h-full grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-auto p-3"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
+          <div className="flex h-full flex-col gap-3 overflow-auto p-3 text-sm"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
         </Suspense>}
         {companion === 'hex' && (linkedOffset == null
           ? <p className="p-3 text-ink-2">The file does not hold this address. Inspect mapped bytes to read the memory there.</p>
@@ -1364,7 +1392,7 @@ export default function AnalysisPage() {
   const analysisState = <AnalysisState instance={activeInstance} stopped={!!activeTab?.stopped} strip={small} onStart={handleStartAnalysis} onCancel={handleCancelJob} onRestart={restartEngine} />;
   // on a small screen they are lists, which an action closes.
   const saveState = (leaveList?: () => void) => <SaveState changes={changes} pending={pendingSave && !currentFile?.temporary} history={currentFile?.temporary ? undefined : act.history}
-    text={currentFile?.temporary ? currentFile.data instanceof Blob ? 'private, read from the disk' : 'private, in memory only' : savedAt ? 'saved ' + new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+    text={currentFile?.temporary ? currentFile.data instanceof Blob ? 'private, read from disk' : 'private, in memory only' : savedAt ? 'saved ' + new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
     steps={{
       Bytes: { label: 'Save binary', run: act.saveBinary, blocked: exportingBinary ? 'The binary is being saved.' : undefined },
       ...currentFile?.temporary ? {} : { 'Analysis and notes': { label: 'Snapshot', run: act.snapshot, blocked: snapshotting ? 'The snapshot is being saved.' : undefined } },
@@ -1456,7 +1484,7 @@ export default function AnalysisPage() {
         <Sheet title="Status" open={statusOpen} close={closeStatus}>
           {located && analysisReady && <StatusRow name="Address">
             <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections}
-              copy={on.copy} open={address => { closeStatus(); navigation.openCode(address); }} className="h-11 border-0 px-0 font-mono" />
+              copy={on.copy} open={address => { closeStatus(); navigation.openCode(address); }} className="h-auto min-h-11 flex-wrap border-0 px-0 font-mono" />
           </StatusRow>}
           {located && analysisReady && activeInstance.hasApplyProject && <RangeChoice rizin={activeInstance} revision={analysisRevision} address={here} row />}
           {activeInstance && <Selected instance={activeInstance} row />}
@@ -1518,6 +1546,12 @@ export default function AnalysisPage() {
           report={error => reportFailure(activeInstance, error)} close={() => setAnalysisOpen(false)} />
       </Suspense>}
 
+      {serverDialog && activeInstance && activeTabId && currentFile && <Suspense fallback={null}>
+        {serverDialog === 'analysis' && <OnlineAnalysis key={activeTabId} instance={activeInstance} onTaken={takenOnline(activeInstance)} close={() => setServerDialog(null)} />}
+        {serverDialog === 'send' && <SendDialog key={activeTabId} instance={activeInstance} name={currentFile.name} close={() => setServerDialog(null)} />}
+        {serverDialog === 'share' && <ShareDialog key={activeTabId} instance={activeInstance} name={currentFile.name} close={() => setServerDialog(null)} />}
+      </Suspense>}
+
       {inspector && activeInstance && <Suspense fallback={null}>
         <ViewMemory value={keptViews(activeInstance)}>
           <AnalysisInspector key={activeTabId} instance={activeInstance} open revision={analysisRevision}
@@ -1528,6 +1562,10 @@ export default function AnalysisPage() {
       {declaring && activeInstance && <Suspense fallback={null}>
         <TypeWorkspace key={activeTabId} rizin={activeInstance} selection="import" address={here} close={() => setDeclaring(false)}
           onEdit={next => { if (!next) setDeclaring(false); }} />
+      </Suspense>}
+
+      {readingFormat && activeInstance && <Suspense fallback={null}>
+        <FormatReader key={activeTabId} rizin={activeInstance} address={here} close={() => setReadingFormat(false)} />
       </Suspense>}
 
       {logOpen && activeInstance && <Suspense fallback={null}>

@@ -35,6 +35,7 @@ export async function startSession(folder = runtime!) {
   mod.runtimeKey = runtimeKey(manifest);
   mod.hasHeaderImport = hasPatch(manifest, 'header-status');
   mod.databases = manifest.databases;
+  mod.profile = { version: manifest.version, variant: manifest.variant, build: '' };
   return new RizinSession(mod, () => {});
 }
 

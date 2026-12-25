@@ -158,6 +158,22 @@ withEngine('every project keeps the depth that was chosen for it', async () => {
   expect(state(again)).toEqual(['complete', 1, 1]);
 });
 
+withEngine('a file without functions is complete after its analysis and stays so', async () => {
+  const file = { name: 'erased', data: new Uint8Array(64).fill(255) };
+  const { id } = await createContext({ ...file, analysisDepth: 2 });
+  for (const before of ['new', 'complete']) {
+    const session = await startSession();
+    onTestFinished(() => session.close());
+    await session.open(file, { contextId: id, deferAnalysis: true });
+    expect(session.snapshot().analysisState).toBe(before);
+    expect(await session.startAnalysisJob()).toMatchObject({ status: 'idle', phase: 'idle' });
+    expect(session.listFunctions().total).toBe(0);
+    expect(session.snapshot().analysisState).toBe('complete');
+    await session.close();
+  }
+  expect((await listRevisionMeta(id)).filter(revision => revision.reason === 'analysis')).toHaveLength(1);
+});
+
 withEngine('marks a finished analysis as the local server does', async () => {
   // the page starts its engine with settings for the output.
   const { session, analyze } = await open('stripped', { analysisDepth: 1, extraArgs: ['-e', 'scr.color=0'] });

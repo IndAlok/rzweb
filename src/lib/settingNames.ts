@@ -1,5 +1,7 @@
+import { onlineServer } from '@/lib/server/client';
+
 export const settingsPages = {
-  general: 'General', terminal: 'Terminal', analysis: 'Analysis', io: 'I/O & Storage', runtime: 'Runtime', engine: 'Engine',
+  general: 'General', terminal: 'Terminal', analysis: 'Analysis', io: 'I/O & Storage', ...onlineServer() && { online: 'Online server' }, runtime: 'Runtime', engine: 'Engine',
 };
 
 // the settings by the id of their control: the page they are on, the name there and what it says about them.

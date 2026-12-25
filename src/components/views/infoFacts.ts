@@ -67,7 +67,7 @@ function address(value: unknown): Shown {
 
 const format: Field[] = [
   ['class', 'Class'], ['bintype', 'Type'], ['os', 'System'], ['subsys', 'Subsystem'], ['intrp', 'Interpreter'], ['rpath', 'Library path', value => value === 'NONE' ? 'none' : String(value)],
-  ['baddr', 'Base address', address], ['laddr', 'Load address', address], ['binsz', 'Binary size', bytes],
+  ['baddr', 'Base address', address], ['laddr', 'Load address', value => value ? address(value) : '0x0'], ['binsz', 'Binary size', bytes],
   ['va', 'Virtual addresses', yes], ['havecode', 'Contains code', yes], ['overlay', 'Overlay', yes],
   ['hdr.csum', 'Checksum'], ['cmp.csum', 'Checksum, calculated'],
 ];

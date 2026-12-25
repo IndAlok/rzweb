@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { resetLayout, useSettingsStore, useUIStore } from '@/stores';
 import { defaultSettings as usual } from '@/stores/settingsStore';
 import { keepsSettings } from '@/stores/siteStorage';
+import { OnlineSettings } from '@/components/online/OnlineSettings';
 import { depths } from '../../../mcp/src/passes';
 import { stages } from '../../../mcp/src/stages';
 import { EngineSettings } from './EngineSettings';
@@ -94,7 +95,7 @@ function ThemePicker() {
         {tiles.map(({ id, name, sample }) => (
           <label key={id} className={cn('relative block cursor-default overflow-hidden rounded border border-edge hover:border-ink',
             'focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink', theme === id && 'border-ink')}>
-            <input type="radio" id={theme === id ? 'theme' : undefined} name="theme" value={id} checked={theme === id} onChange={() => setTheme(id)} className="sr-only" />
+            <input type="radio" id={theme === id ? 'theme' : undefined} name="theme" value={id} checked={theme === id} onChange={() => setTheme(id)} className="sr-only left-2 top-2" />
             {sample}
             <span data-selected={theme === id || undefined} className={cn('block border-t border-rule px-2 py-0.5 text-xs', theme === id && 'bg-ink text-sheet')}>{name}</span>
           </label>
@@ -266,7 +267,7 @@ function OpenSettings({ project }: SettingsProps) {
                 checked={settings.ioCache} usual={usual.ioCache} onChange={settings.setIoCache} />
               {versions.length > 0 && (
                 <SettingRow label="Offline installation" hint={versions.join(', ')}>
-                  <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                  <div className="flex flex-wrap justify-end gap-2">
                     {import.meta.env.VITE_RIZIN_MANIFEST_SHA256 && (
                       <Button size="sm" variant="outline" asChild><a href="/offline-recovery.html" target="_blank" rel="noopener">Offline recovery</a></Button>
                     )}
@@ -278,6 +279,7 @@ function OpenSettings({ project }: SettingsProps) {
               <StorageLimits />
               <LegacyCache />
             </>)}
+            {settingsPages.online && pane('online', <OnlineSettings />)}
             {pane('runtime', <RuntimeReport />)}
             {pane('engine', project ? <EngineSettings {...project} />
               : <p className="text-ink-2">Open a file to see the settings that Rizin uses for it.</p>)}

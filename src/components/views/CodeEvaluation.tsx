@@ -84,7 +84,7 @@ export function CodeEvaluation({ instance, address, revision }: { instance: Rizi
           {props => <Input {...props} type="number" min={1} max={mostSteps} required value={steps} disabled={busy} onChange={event => setSteps(event.target.value)} />}
         </Field>
         <Button type="submit" disabled={busy}>{busy ? 'Evaluating…' : 'Evaluate'}</Button>
-        {busy && <Button variant="outline" onClick={stop}>Stop</Button>}
+        {busy && <Button type="button" variant="outline" onClick={stop}>Stop</Button>}
       </div>
     </form>
     {error && <p role="alert" className="text-danger [overflow-wrap:anywhere]">{error}</p>}

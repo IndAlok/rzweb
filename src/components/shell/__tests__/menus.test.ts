@@ -147,3 +147,17 @@ it('gives every view one place of a small screen, which opens what it showed las
   expect(placeOf('hex').id).toBe('code');
   expect([viewIn('data', {}), viewIn('data', { data: 'sections' }), viewIn('terminal', { data: 'sections' })]).toEqual(['strings', 'sections', 'terminal']);
 });
+
+it('offers the online server only where there is one', () => {
+  const names = ['Share a link', 'Send to the online server', 'Analyze on the online server'];
+  vi.stubEnv('VITE_ONLINE_SERVER_URL', '');
+  expect(names.map(name => find(name))).toEqual([undefined, undefined, undefined]);
+  vi.stubEnv('VITE_ONLINE_SERVER_URL', 'https://server.test');
+  for (const name of names) {
+    expect(find(name).blocked).toBeUndefined();
+    expect(find(name, { temporary: true }).blocked).toBe('A private tab is never stored.');
+    expect(find(name, { closed: 'The file is still opening.' }).blocked).toBe('The file is still opening.');
+  }
+  expect(find(names[2], { analysis: { running: true, cancelling: false, unfinished: true, stuck: false } }).blocked).toBe('The analysis is still running.');
+  vi.unstubAllEnvs();
+});

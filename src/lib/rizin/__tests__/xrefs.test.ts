@@ -85,6 +85,16 @@ it('never reports a malformed or failed reference query as an empty result', () 
   expect(() => queryXrefs(() => [], '0xffffffffffffffff')).toThrow('invalid native address');
 });
 
+it('counts the data that points at a function without a known type', () => {
+  const call = { from: 0x30, to: 8, type: 'CALL' };
+  const pointer = { from: 0x40, to: 8, type: 'UNKNOWN' };
+  const read = (command: string) => command.startsWith('af') ? [{ offset: 8, name: 'main', size: 20, codexrefs: [call] }]
+    : command.startsWith('axtj') ? [call, pointer] : [];
+  for (const scope of ['auto', 'function'] as const) {
+    expect(queryXrefs(read, 8, scope).to.map(({ from, type }) => [from, type])).toEqual([[0x30, 'CALL'], [0x40, 'UNKNOWN']]);
+  }
+});
+
 it('names thousands of references without scanning the function list for each', () => {
   const count = 10_000;
   const functions = Array.from({ length: count }, (_, i) => ({ offset: 0x40 * i, size: 0x40, name: 'fn' + i }));
