@@ -1,11 +1,18 @@
 // a conversation in the page, before and after a reload. the providers are played by the page itself.
 // this file runs a second time after it. run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-assistant.mjs npm run test:offline
-import { add, all, analyzed, announced, asked, button, check, choice, dialogTab, expect, find, launch, listing, log, named, openSettings, page, project, request, resume, run, show, store, type, choose, until, workers } from '/suite/page-kit.mjs';
+import { add, all, analyzed, announced, asked, button, check, choice, dialogTab, expect, find, launch, listing, log, named, history, openSettings, page, project, readDownloads, request, resume, run, runCommand, show, store, type, choose, until, workers } from '/suite/page-kit.mjs';
 
 const reloaded = sessionStorage.getItem('reloaded') === '1';
 // providers that never leave the page: one speaks the chat dialect, the other that of anthropic.
 const HOST = 'https://models.test/v1', OTHER = 'https://api.anthropic.com', KEY = 'sk-pretend-1234', heard = [], real = globalThis.fetch;
-let answers = [];
+let answers = [], listed = true;
+// openrouter gives a key for a code that came back.
+const SIGN_IN = 'https://openrouter.ai', GIVEN = 'sk-or-given-5678', codes = [];
+const saved = readDownloads(), printed = [];
+for (const kind of ['log', 'info', 'debug', 'warn', 'error']) {
+  const print = console[kind];
+  console[kind] = (...words) => { printed.push(words.map(word => word?.stack ?? (typeof word === 'object' ? JSON.stringify(word) : String(word))).join(' ')); print.apply(console, words); };
+}
 const lines = (...events) => events.map(event => `${event.type ? `event: ${event.type}\n` : ''}data: ${JSON.stringify(event)}\n\n`).join('');
 const said = (delta, finish_reason = null) => lines({ id: 'c', object: 'chat.completion.chunk', model: 'pretend', choices: [{ index: 0, delta, finish_reason }] });
 const words = text => said({ role: 'assistant', content: text }) + said({}, 'stop') + 'data: [DONE]\n\n';
@@ -21,8 +28,12 @@ const begun = text => signal => new ReadableStream({ start(control) {
 } });
 globalThis.fetch = async (input, init) => {
   const url = String(input?.url ?? input);
+  if (url === SIGN_IN + '/api/v1/auth/keys') {
+    codes.push(JSON.parse(init.body));
+    return Response.json(codes.at(-1).code === 'code-1' ? { key: GIVEN } : { error: 'used' }, { status: codes.at(-1).code === 'code-1' ? 200 : 403 });
+  }
   if (![HOST, OTHER].some(host => url.startsWith(host))) return real(input, init);
-  if (/\/models(\?|$)/.test(url)) return Response.json({ data: [{ id: 'pretend' }] });
+  if (/\/models(\?|$)/.test(url)) return listed ? Response.json({ data: [{ id: 'pretend' }] }) : new Response('', { status: 404 });
   heard.push({ ...JSON.parse(init.body), headers: new Headers(init.headers) });
   const next = answers.shift();
   if (next instanceof Response) return next;
@@ -160,6 +171,128 @@ check('anthropic gets the key of its own, and its tools run too', async () => {
   choose(await until(() => find('#assistant-provider'), 'the settings'), '');
   find('[role=dialog] [aria-label="Close"]').click();
   await until(() => button('Set up a provider'), 'the view without a provider');
+});
+
+const closeSettings = async () => {
+  find('[role=dialog] [aria-label="Close"]').click();
+  await until(() => !find('[role=dialog]'), 'the closed settings');
+};
+const dialogSays = (words, what) => until(() => words.test(find('[role=dialog]')?.textContent ?? ''), what)
+  .catch(error => { throw new Error(error.message + ': ' + find('[role=dialog]')?.textContent.slice(-400)); });
+// everything that the site has stored, as text.
+async function allStored() {
+  const text = new TextDecoder('latin1');
+  const words = async value => {
+    if (value instanceof Blob) return words(await value.arrayBuffer());
+    if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return text.decode(value.buffer ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice() : value);
+    if (value && typeof value === 'object') return (await Promise.all((value instanceof Map || value instanceof Set ? [...value].flat() : Object.entries(value).flat()).map(words))).join(' ');
+    return String(value);
+  };
+  const found = {};
+  for (const { name } of await indexedDB.databases()) {
+    const db = await request(indexedDB.open(name));
+    const stores = [...db.objectStoreNames];
+    db.close();
+    for (const each of stores) found[`${name} ${each}`] = await words(await store(each, 'readonly', rows => request(rows.getAll()), name));
+  }
+  return found;
+}
+
+check('a server without a list takes the name of a model', async () => {
+  page.answer = true;
+  await openSettings('Assistant');
+  choose(await until(() => find('#assistant-provider'), 'the settings'), 'other');
+  type(await until(() => find('#assistant-address'), 'the address'), HOST);
+  listed = false;
+  (await until(() => button('Read models')?.disabled === false && button('Read models'), 'an address')).click();
+  await dialogSays(/models\.test\/v1 has no list of models\. [^]*type the name/, 'the server without a list');
+  type(await until(() => find('input#assistant-model'), 'the field for a name'), 'typed');
+  answers = [words('Ready.')];
+  (await until(() => button('Try the model')?.disabled === false && button('Try the model'), 'the try button')).click();
+  await dialogSays(/typed answers after/, 'the answer of the typed model');
+  expect(heard.at(-1).model === 'typed', 'asked for ' + heard.at(-1).model);
+  listed = true;
+  await closeSettings();
+});
+
+check('a kept key is in no project, export, log, address or report', async () => {
+  page.answer = true;
+  await openSettings('Assistant');
+  type(await until(() => find('#assistant-key'), 'the key'), KEY);
+  (await until(() => find('#assistant-keep'), 'the choice to keep it')).click();
+  await until(() => localStorage.getItem('rzweb-assistant').includes(KEY), 'the kept key');
+  await closeSettings();
+  await conversations('New conversation');
+  await ask('what is this?', Response.json({ error: { message: 'Incorrect API key provided: ' + KEY } }, { status: 401 }));
+  await ended(1, 'problem');
+  await history();
+  button('Export project', find('[role=dialog]')).click();
+  const file = new TextDecoder('latin1').decode(await saved());
+  expect(file.includes('tiny'), 'the export does not name its file');
+  await until(() => !button('Export project', find('[role=dialog]'))?.disabled, 'the end of the export');
+  find('[role=dialog] [aria-label="Close"]').click();
+  await until(() => !find('[role=dialog]'), 'the closed history');
+  await runCommand('Report a problem');
+  const report = await until(() => find('[aria-label="Problem report"]')?.textContent, 'the report');
+  find('[role=dialog] input[type=checkbox]').click();
+  const details = await until(() => find('[aria-label="Problem report"]').textContent !== report && find('[aria-label="Problem report"]').textContent, 'the details');
+  find('[role=dialog] [aria-label="Close"]').click();
+  await until(() => !find('[role=dialog]'), 'the closed report');
+  const places = { ...await allStored(), file, report, details, printed: printed.join('\n'), address: location.href, title: document.title, page: document.body.innerText,
+    session: JSON.stringify({ ...sessionStorage }), past: JSON.stringify(window.history.state) };
+  expect(Object.keys(places).some(name => name.startsWith('rzweb-contexts')) && places['rzweb-assistant talks'].includes('what is this?'), 'not everything was read: ' + Object.keys(places));
+  for (const name of Object.keys(localStorage)) if (name !== 'rzweb-assistant') places[name] = localStorage.getItem(name);
+  const leaks = Object.keys(places).filter(name => places[name].includes(KEY));
+  expect(!leaks.length, 'the key is in ' + leaks);
+  await openSettings('Assistant');
+  (await until(() => find('#assistant-keep:checked'), 'the choice to keep it')).click();
+  await until(() => !localStorage.getItem('rzweb-assistant').includes(KEY), 'the forgotten key');
+  await closeSettings();
+});
+
+check('a sign-in at openrouter gives a key that is never stored', async () => {
+  await openSettings('Assistant');
+  choose(await until(() => find('#assistant-provider'), 'the settings'), 'openrouter');
+  const link = () => find('[role=dialog] a[href^="https://openrouter.ai/auth?"]');
+  const query = () => new URL(link().href).searchParams;
+  // what openrouter does after the person agreed, in a frame instead of a tab.
+  const back = async answer => {
+    const frame = document.createElement('iframe');
+    frame.src = query().get('callback_url') + '?' + new URLSearchParams(answer);
+    document.body.append(frame);
+    await until(() => frame.contentDocument?.getElementById('status'), 'the page after the sign-in');
+    return { frame, says: words => until(() => words.test(frame.contentDocument.getElementById('status').textContent), 'the words ' + words) };
+  };
+  await until(link, 'the way to openrouter');
+  const stay = event => { if (event.target.closest('a')) event.preventDefault(); };
+  addEventListener('click', stay, true);
+  link().click();
+  removeEventListener('click', stay, true);
+  await dialogSays(/Go on in the tab of OpenRouter/, 'what to do next');
+  const first = query().get('state');
+  expect(query().get('code_challenge_method') === 'S256' && first, 'the address of the sign-in: ' + link().href);
+
+  const foreign = await back({ code: 'code-0', state: 'of-another-tab' });
+  await foreign.says(/did not answer yet/);
+  expect(!codes.length, 'the code of another sign-in was taken');
+  foreign.frame.remove();
+
+  const { frame, says } = await back({ code: 'code-1', state: first });
+  await says(/You can close this tab/);
+  expect(!frame.contentWindow.location.search, 'the code stays in the address');
+  frame.remove();
+  await dialogSays(/Signed in to OpenRouter/, 'the end of the sign-in');
+  expect(codes.length === 1 && codes[0].code === 'code-1' && codes[0].code_verifier.length > 40, 'the request for the key: ' + JSON.stringify(codes));
+  expect(find('#assistant-key').value === GIVEN && find('#assistant-keep').disabled && !find('#assistant-keep').checked, 'the key can be kept');
+  expect(![...Object.values({ ...localStorage }), ...Object.values(await allStored())].some(text => text.includes(GIVEN)), 'the key was stored');
+
+  await until(() => link() && query().get('state') !== first, 'the next sign-in');
+  const none = await back({ state: query().get('state') });
+  await dialogSays(/OpenRouter did not finish the sign-in/, 'the refusal');
+  none.frame.remove();
+  expect(find('#assistant-key').value === GIVEN, 'a refusal took the key away');
+  choose(find('#assistant-provider'), '');
+  await closeSettings();
 });
 
 await run('assistant');

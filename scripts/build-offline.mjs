@@ -75,7 +75,7 @@ const resources = {};
 let bytes = 0;
 for (const name of (await readdir(dist, { recursive: true })).sort()) {
   const path = name.replaceAll('\\', '/');
-  if (!/^(assets\/|runtime\/|index\.html$|VERSION$|licenses\.txt$|manifest\.webmanifest$|register-offline\.js$|offline-recovery\.(html|js)$|rizin-logo\.svg$|mark\.svg$|icon-\d+\.png$|(theme|start)\.js$)/.test(path)
+  if (!/^(assets\/|runtime\/|index\.html$|VERSION$|licenses\.txt$|manifest\.webmanifest$|register-offline\.js$|offline-recovery\.(html|js)$|signed-in\.(html|js)$|rizin-logo\.svg$|mark\.svg$|icon-\d+\.png$|(theme|start)\.js$)/.test(path)
       || path.endsWith('.map') || path === directory) continue;
   const data = await readFile(resolve(dist, name));
   resources[base + path] = createHash('sha256').update(data).digest('hex');
