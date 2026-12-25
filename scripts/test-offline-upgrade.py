@@ -154,12 +154,14 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
     }[kind]
     if kind == 'safari' and run(['pgrep', '-x', 'Safari'], stdout=DEVNULL).returncode == 0:
         raise SystemExit('quit safari first, this test starts and stops it')
+    # after a kill safari would open the page of the phase before too, and a release waits until every page is closed.
+    more = ['--args', '-ApplePersistenceIgnoreState', 'YES'] if kind == 'safari' else []
     if kind != 'safari':
         command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
     # the resumed update continues in the activate phase.
     for phase in ('install', 'resume', 'cold'):
         step.clear()
-        with Popen([*command, url + '?' + phase], env=environ | {'XDG_DATA_HOME': profile, 'XDG_CACHE_HOME': profile}) as browser:
+        with Popen([*command, url + '?' + phase, *more], env=environ | {'XDG_DATA_HOME': profile, 'XDG_CACHE_HOME': profile}) as browser:
             try:
                 if not step.wait(300) or (result and not result.startswith('PASS ')):
                     raise SystemExit(f'offline upgrade failed in {phase}: {result}')
