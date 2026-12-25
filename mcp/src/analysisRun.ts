@@ -43,9 +43,23 @@ export function stillRemoved(run: Run, removed: string[]) {
   return removed.filter(at => !starts?.has(at));
 }
 
+// the names and types of a pdb have to be there before the first functions.
+function loadPdb(run: Run, path: string) {
+  try {
+    run('idp ' + path);
+  } catch (error) {
+    const problem = error instanceof Error ? error.message : String(error);
+    const name = path.slice(path.lastIndexOf('/') + 1).replace('.pdb', '');
+    // rizin reports a failure also when it has read the file. then its names are there.
+    if (problem.includes('Command failed') && Number(run(`fl @F:symbols~pdb.${name}.?`))) return;
+    throw new Error(`Rizin could not read the PDB file (${problem}). Remove it from the project to analyze without it.`);
+  }
+}
+
 // one stage or pass. functions that were removed by hand stay away.
-export function takeStep(run: Run, id: StepId, removed: string[], range?: Range): Step {
+export function takeStep(run: Run, id: StepId, removed: string[], range?: Range, pdb?: string): Step {
   const started = performance.now();
+  if (pdb && id === 'aa') loadPdb(run, pdb);
   if (range) runInRange(run, id, range);
   else run(id);
   if (id === 'aaa' || id === 'aaaa' || id === 'aar') dropDataBranches(run);

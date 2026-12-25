@@ -1,0 +1,227 @@
+// reference data: lookups of rizin, format descriptions, signatures and packs, compared with the native release.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { crc32 } from 'node:zlib';
+import { parseNativeJson } from '../dist/nativeJson.js';
+import { workspace } from './client.mjs';
+
+const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE } = process.env;
+const skip = !RZWEB_WASM_DIR || !fixtures || !RZWEB_NATIVE;
+const timeout = 300000;
+const sample = name => join(fixtures, name);
+
+function native(file, ...commands) {
+  const text = execFileSync(RZWEB_NATIVE, ['-N', '-qq', '-e', 'scr.color=0', '-e', 'flirt.sigdb.load.system=false',
+    ...commands.flatMap(command => ['-c', 'echo __MARK__', '-c', command]), file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return text.split('__MARK__\n').slice(1);
+}
+
+// a zip file with stored members.
+function zip(files) {
+  const parts = [];
+  const directory = [];
+  let at = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const [path, data] = [Buffer.from(name), Buffer.from(content)];
+    const fields = Buffer.alloc(26);
+    fields.writeUInt16LE(20, 0);
+    fields.writeUInt32LE(crc32(data), 10);
+    fields.writeUInt32LE(data.length, 14);
+    fields.writeUInt32LE(data.length, 18);
+    fields.writeUInt16LE(path.length, 22);
+    const tail = Buffer.alloc(14);
+    tail.writeUInt32LE(at, 10);
+    directory.push(Buffer.from('PK\x01\x02\x14\0', 'latin1'), fields, tail, path);
+    parts.push(Buffer.from('PK\x03\x04', 'latin1'), fields, path, data);
+    at += 30 + path.length + data.length;
+  }
+  const entries = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.write('PK\x05\x06', 'latin1');
+  end.writeUInt16LE(Object.keys(files).length, 8);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(entries.length, 12);
+  end.writeUInt32LE(at, 16);
+  return Buffer.concat([...parts, entries, end]);
+}
+
+const listed = files => Object.fromEntries(Object.entries(files).map(([name, data]) =>
+  [name, { bytes: Buffer.byteLength(data), sha256: createHash('sha256').update(data).digest('hex') }]));
+const pack = (files, changes = {}) => zip({
+  'manifest.json': JSON.stringify({ format: 'rzweb-data', schema: 1, name: 'authored', version: '1.2', engine: '0.9.1', license: 'CC0-1.0', files: listed(files), ...changes }),
+  ...files,
+});
+
+// signatures of a program that has its symbols, for one that lost them.
+async function signatures(root) {
+  const paths = ['own.sig', 'own.pat'].map(name => join(root, name));
+  native(sample('optimized'), 'aa', ...paths.map(path => 'Fc ' + path));
+  return Promise.all(paths.map(path => readFile(path)));
+}
+const names = items => items.map(row => [row.name, row.size]);
+
+test('the lookups of a target equal the native ones and are empty where rizin has none', { skip, timeout }, async t => {
+  const { call } = await workspace(t);
+  for (const file of ['mips.o', 'ppc.o', 'constant.wasm']) {
+    const { context_id } = await call('context_create', { path: sample(file) });
+    const [calls, registers, words] = native(sample(file), 'aslj', 'arpj', 'aoda');
+    const read = async table => (await call('list_records', { context_id, table, limit: 250 }));
+    const systemCalls = await read('aslj');
+    assert.deepEqual(systemCalls.items.map(row => row.record), parseNativeJson(calls));
+    assert.deepEqual((await read('arpj')).items.map(({ record }) => [record.name, record.size, record.bit_offset]),
+      parseNativeJson(registers).reg_info.map(row => [row.name, row.size, row.offset]));
+    assert.equal((await read('aoda')).total, words.split('\n').filter(Boolean).length);
+    if (file !== 'mips.o') assert.equal(systemCalls.total, 0);
+  }
+});
+
+test('a format description reads a header like native and leaves the project alone', { skip, timeout }, async t => {
+  const { call, engine, root } = await workspace(t, true);
+  const on = { context_id: (await call('context_create', { path: sample('tiny') })).context_id };
+  const before = engine.cmd('tej;pfn');
+  const { sources } = await call('read_format', on);
+  assert.deepEqual(sources.map(({ source }) => source), ['elf32', 'elf64', 'mz', 'pe32', 'zip']);
+  assert.deepEqual(sources[1].formats.map(({ name }) => name), ['elf_header', 'elf_ident', 'elf_phdr', 'elf_shdr']);
+
+  const [fields, text] = native(sample('tiny'), 'pfo elf64;pf.j elf_header @ 0x400000', 'pf. elf_header @ 0x400000');
+  const header = await call('read_format', { ...on, source: 'elf64', name: 'elf_header', address: '0x400000' });
+  assert.deepEqual(header.fields, parseNativeJson(fields));
+  assert.equal(header.text, text.trimEnd());
+  assert.match(header.text, /EM_X86_64/);
+  assert.equal(header.size, 64);
+  assert.equal(engine.cmd('tej;pfn'), before);
+
+  const failed = async (args, code, message) => {
+    const answer = await call('read_format', { ...on, ...args }, true);
+    assert.equal(answer.code, code);
+    assert.match(answer.message, message);
+  };
+  await failed({ name: 'elf_header', address: '0x400000' }, 'invalid-argument', /elf32 and elf64/);
+  await failed({ name: 'nosuch', address: '0x400000' }, 'not-found', /no format nosuch/);
+  await failed({ source: 'dll' }, 'not-found', /elf32, elf64/);
+  await failed({ name: 'dos_header' }, 'invalid-argument', /address/);
+  await failed({ name: 'dos_header', address: '0x10' }, 'invalid-argument', /readable mappings/);
+
+  const windows = { context_id: (await call('context_create', { path: sample('pe32.exe') })).context_id };
+  for (const [source, name, address] of [['mz', 'dos_header', '0x400000'], ['pe32', 'pe_nt_image_headers32', '0x400080']]) {
+    const [want] = native(sample('pe32.exe'), `pfo ${source};pf.j ${name} @ ${address}`);
+    assert.deepEqual((await call('read_format', { ...windows, name, address })).fields, parseNativeJson(want));
+  }
+
+  // a description of the project, under a name with a space.
+  const own = join(root, 'my formats');
+  await writeFile(own, '# start of a file\npfn start "[4]cx1 magic class"\n');
+  assert.equal((await call('attach_file', { ...on, path: own })).file.role, 'data');
+  const start = await call('read_format', { ...on, name: 'start', address: '0x400000' });
+  assert.deepEqual([start.source, start.fields.length], ['my formats', 2]);
+  await writeFile(own, 'pfn start "x1 a"\n!ls\n');
+  const refused = await call('attach_file', { ...on, path: own, role: 'data' }, true);
+  assert.deepEqual([refused.code, /Line 2/.test(refused.message)], ['invalid-pack', true]);
+});
+
+test('signatures name functions like native, in one revision that can be taken back', { skip, timeout }, async t => {
+  const { call, root } = await workspace(t, true);
+  const [sig, pat] = await signatures(root);
+  const on = { context_id: (await call('context_create', { path: sample('stripped') })).context_id };
+  const functions = async () => names((await call('list_functions', { ...on, limit: 500 })).items);
+  const attached = await call('attach_file', { ...on, path: join(root, 'own.sig') });
+  assert.equal(attached.file.role, 'data');
+  assert.match(JSON.stringify(await call('apply_signatures', { ...on, path: 'own.sig' }, true)), /Analyze the file first/);
+
+  await call('analysis_start', { ...on, depth: 1 });
+  const before = await functions();
+  const { currentRevisionId: revision_id } = await call('context_get', on);
+  const applied = await call('apply_signatures', { ...on, path: 'own.sig' });
+  const want = native(sample('stripped'), 'aa', 'Fs ' + join(root, 'own.sig'), 'aflj')[2];
+  assert.deepEqual(await functions(), names(parseNativeJson(want)));
+  assert.equal(applied.matched, 4);
+  assert.deepEqual(applied.matches.find(row => row.previous.startsWith('fcn.')),
+    { address: '0x1080', signature: 'deregister_tm_clones', name: 'flirt.deregister_tm_clones', previous: 'fcn.00001080' });
+  assert.equal((await call('project_files', on)).items[0].matched, 4);
+  assert.match((await call('context_get', on)).log.items[0].text, /Signatures of own\.sig applied: 4 matched/);
+  const again = await call('apply_signatures', { ...on, path: 'own.sig' });
+  assert.deepEqual([again.changed, again.matched], [false, 0]);
+
+  await call('context_restore_revision', { ...on, revision_id });
+  assert.deepEqual(await functions(), before);
+  assert.equal((await call('project_files', on)).items[0].matched, undefined);
+
+  // a name that a person chose stays, also after the project was opened again.
+  await call('rename_function', { ...on, address: '0x1080', name: 'mine' });
+  await call('context_close', on);
+  const pattern = join(root, 'text.pat');
+  await writeFile(pattern, pat);
+  await call('attach_file', { ...on, path: pattern });
+  await call('apply_signatures', { ...on, path: 'text.pat' });
+  assert.ok((await functions()).some(([name]) => name === 'mine'));
+  assert.ok((await functions()).some(([name]) => name === 'flirt.entry0'));
+
+  // a damaged file changes nothing.
+  await writeFile(join(root, 'bad.sig'), 'garbage');
+  await call('attach_file', { ...on, path: join(root, 'bad.sig') });
+  const kept = await functions();
+  const failure = await call('apply_signatures', { ...on, path: 'bad.sig' }, true);
+  assert.equal(failure.code, 'invalid-pack');
+  assert.match(JSON.stringify(failure), /invalid sig magic/);
+  assert.deepEqual(await functions(), kept);
+  assert.ok(sig.length);
+});
+
+test('a pack is checked against its manifest and applies what fits the file', { skip, timeout }, async t => {
+  const { call, root } = await workspace(t, true);
+  const [sig] = await signatures(root);
+  const on = { context_id: (await call('context_create', { path: sample('stripped') })).context_id };
+  await call('analysis_start', { ...on, depth: 1 });
+  const add = async (data, failure) => {
+    const path = join(root, 'pack.zip');
+    await writeFile(path, data);
+    return call('attach_file', { ...on, path, ...(failure && { role: 'data' }) }, failure);
+  };
+  const files = { 'sigdb/elf/x86/64/own.sig': sig, 'sigdb/pe/x86/64/own.sig': sig, 'format/start': 'pfn start "x4 magic"\n' };
+  const wrong = [
+    [pack(files, { engine: '0.8.0' }), /made for Rizin 0\.8\.0, and this engine is Rizin 0\.9\.1/],
+    [pack(files, { license: '' }), /license/],
+    [pack(files, { schema: 2 }), /newer version/],
+    [pack(files, { files: listed({ ...files, 'format/start': 'pfn start "x8 magic"\n' }) }), /format\/start is not the file that the manifest describes/],
+    [pack(files, { files: listed({ 'format/start': files['format/start'] }) }), /does not list sigdb/],
+    [pack({ 'format/run': 'pfn a "x1 b"\n!ls\n' }), /Line 2/],
+    [pack({ 'etc/own.sig': sig }), /wrong place/],
+    [zip(files), /no signature file/],
+  ];
+  for (const [data, reason] of wrong) {
+    const answer = await add(data, true);
+    assert.equal(answer.code, 'invalid-pack');
+    assert.match(answer.message, reason);
+  }
+  assert.equal((await call('project_files', on)).total, 0);
+
+  const { file } = await add(pack(files));
+  assert.deepEqual([file.role, file.pack], ['data', { name: 'authored', version: '1.2', engine: '0.9.1', license: 'CC0-1.0' }]);
+  assert.equal((await call('read_format', { ...on, name: 'start', address: '0x0' })).source, 'pack.zip/format/start');
+  const folder = join(root, 'sigdb', 'elf', 'x86', '64');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'own.sig'), sig);
+  const want = native(sample('stripped'), 'aa', 'e flirt.sigdb.path=' + join(root, 'sigdb'), 'Fa', 'aflj')[3];
+  assert.equal((await call('apply_signatures', { ...on, path: 'pack.zip' })).matched, 4);
+  assert.deepEqual(names((await call('list_functions', { ...on, limit: 500 })).items), names(parseNativeJson(want)));
+  assert.equal((await call('list_settings', { ...on, query: 'flirt.sigdb.path' })).items.find(row => row.name === 'flirt.sigdb.path').value, '');
+
+  const arm = { context_id: (await call('context_create', { path: sample('arm.o') })).context_id };
+  await call('analysis_start', { ...arm, depth: 1 });
+  await call('attach_file', { ...arm, path: join(root, 'pack.zip') });
+  const none = await call('apply_signatures', { ...arm, path: 'pack.zip' });
+  assert.deepEqual([none.changed, none.targets], [false, ['elf x86 64', 'pe x86 64']]);
+});
+
+test('the engine says which reference data it has', { skip, timeout }, async t => {
+  const { call } = await workspace(t);
+  const { data } = await call('runtime_info', {});
+  assert.ok(data.find(row => row.name === 'System calls').files > 0);
+  const signatures = data.find(row => row.name === 'Function signatures');
+  assert.equal(signatures.files, 0);
+  assert.match(signatures.note, /Not in this build/);
+});

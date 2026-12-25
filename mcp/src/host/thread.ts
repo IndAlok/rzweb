@@ -1,0 +1,46 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { workerData } from 'node:worker_threads';
+import { WasmEngine } from '../engine.js';
+import { answerInThread } from '../engineThread.js';
+import { workAlone } from '../libraryLock.js';
+import type { Rights } from '../server.js';
+import { rightsKey, type WorkerStart } from './messages.js';
+import { AccountFiles, SealedStore } from './space.js';
+import { hostedWording } from './wording.js';
+
+const { start: { space, address, idleDays, engineMemory } } = workerData as { start: WorkerStart };
+
+// past its limit the engine hears that there is no more memory.
+const { grow } = WebAssembly.Memory.prototype;
+WebAssembly.Memory.prototype.grow = function (this: WebAssembly.Memory, pages: number) {
+  if (this.buffer.byteLength + pages * 65536 > engineMemory) throw new RangeError('This account has no more memory.');
+  return grow.call(this, pages);
+};
+
+class HostedEngine extends WasmEngine {
+  private collected = false;
+
+  // loading leaves copies of the 50 mb of code behind.
+  override async ensureModule() {
+    await super.ensureModule();
+    if (!this.collected) globalThis.gc?.();
+    this.collected = true;
+  }
+}
+
+// the front process starts no second engine for an account.
+workAlone();
+
+// clients of one account can have different rights. they come with each call.
+const calls = new AsyncLocalStorage<Rights>();
+const rights: Rights = {
+  get write() { return calls.getStore()?.write === true; },
+  get raw() { return calls.getStore()?.raw === true; },
+};
+
+await answerInThread({
+  store: new SealedStore(space), engine: new HostedEngine(), files: new AccountFiles(space), rights, transport: 'hosted', wording: hostedWording(address, idleDays),
+}, (message, receive) => {
+  const { _meta } = ('params' in message && message.params || {}) as { _meta?: Record<string, unknown> };
+  calls.run((_meta?.[rightsKey] ?? { write: false, raw: false }) as Rights, receive);
+});

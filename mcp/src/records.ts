@@ -17,8 +17,12 @@ export const tables = {
   flj: 'Flags', fslj: 'Flag spaces', CClj: 'Comments', ecHj: 'Highlights', ahlj: 'Analysis hints', Cdlj: 'Data marks',
   Cslj: 'Text marks', Cflj: 'Record marks', izzj: 'All strings',
   izj: 'Strings', iEj: 'Exports', iij: 'Imports', axlj: 'All references',
+  aslj: 'System calls', arpj: 'Registers', aoda: 'Instruction descriptions',
 };
 export type Table = keyof typeof tables;
+
+// rizin leaves the folders of source files out by default, so two with the same name look like one.
+export const commandOf = (table: Table) => table === 'ixj' ? 'ixj @e:asm.debuginfo.abspath=true' : table;
 
 const fromFile = 'Read from the file';
 const fromTypes = 'Rizin type database, debug information and your own types';
@@ -40,6 +44,8 @@ export const tableSources: Record<Table, string> = {
   CClj: 'Written by you or by the analysis', ecHj: 'Set by you for single instructions', ahlj: setLater, Cdlj: setLater, Cslj: setLater, Cflj: setLater,
   izzj: fromBytes, izj: fromBytes, iEj: fromFile, iij: fromFile,
   axlj: 'Found by analysis',
+  aslj: 'Rizin database for the system and processor of this file', arpj: 'Rizin register profile for this processor',
+  aoda: 'Rizin database for this processor',
 };
 
 // rizin gives the strings of a raw file no address, only their offset twice.
@@ -48,11 +54,15 @@ export function placeStrings<Row extends object>(rows: Row[], target?: RawTarget
   return rows.map(row => ({ ...row, vaddr: 'paddr' in row && typeof row.paddr === 'number' ? rawAddress(target, row.paddr) : null }));
 }
 
-// the offset in the file, for the maps that read it.
+// the offset in the file, for the maps that read it, and whether others lie over a map.
 function placeMaps(rows: Record<string, unknown>[], raw: boolean) {
-  return rows.map(row => {
-    const map = mappingOf(row);
-    return { ...row, paddr: map && addressValue(fileOffsetOf({ map, rows, at: BigInt(map.from) }, raw)) };
+  const maps = rows.map(mappingOf);
+  const visible = maps.map(() => 0n);
+  for (const { height, start, end } of visibleSpans(rows)) visible[height] += end - start;
+  return rows.map((row, i) => {
+    const map = maps[i];
+    const covered = map && visible[i] < BigInt(map.to) - BigInt(map.from) ? visible[i] ? 'partly' : 'all' : undefined;
+    return { ...row, paddr: map && addressValue(fileOffsetOf({ map, rows, at: BigInt(map.from) }, raw)), covered };
   });
 }
 
@@ -122,8 +132,28 @@ export function readTable(table: Table, report: CommandReport, target?: RawTarge
   return parseRecords(table, stripAnsi(requireComplete(report)), target);
 }
 
+interface RegisterProfile {
+  alias_info: { role_str: string; reg: string }[];
+  reg_info: { name: string; type_str: string; size: number; offset: number }[];
+}
+
+// the registers with the roles they have. the offset is the bit where one starts in the profile.
+function registerRows({ alias_info: aliases, reg_info: registers }: RegisterProfile) {
+  return registers.map(({ name, type_str: type, size, offset }) => {
+    const roles = aliases.filter(({ reg }) => reg === name).map(({ role_str: role }) => role);
+    return { name, type, size, bit_offset: offset, ...(roles.length && { roles }) };
+  });
+}
+
 export function parseRecords(table: Table, output: string, target?: RawTarget): unknown[] {
   const text = output.trim();
+  if (table === 'aoda') {
+    return text.split('\n').filter(Boolean).map(line => {
+      const at = line.indexOf('=');
+      if (at < 1) throw new Error('Unexpected table format');
+      return { name: line.slice(0, at), description: line.slice(at + 1) };
+    });
+  }
   if ((table === 'ixj' || table === 'ixfj') && /^No source info available\.?$/.test(text)) return [];
   // a blank line stands for a format without versions.
   if (table === 'iVj' && !text) return [];
@@ -143,6 +173,7 @@ export function parseRecords(table: Table, output: string, target?: RawTarget): 
     if (table === 'iMj' || table === 'iIj') return [result];
     if (table === 'iTj') return namedValues(result);
     if (table === 'iVj') return versionRows(result);
+    if (table === 'arpj') return registerRows(result as RegisterProfile);
   }
   throw new Error('Unexpected table format');
 }
@@ -249,7 +280,9 @@ export function describe(value: unknown, table: Table, offsetIn?: ReturnType<typ
     : table === 'ecHj' ? fields.color : fields.name) ?? fields.string ?? fields.classname ??
     fields.arch ?? fields.type ?? fields.kind ?? (typeof value === 'string' ? value : tables[table]));
   const bases = isClass(table) ? basesOf(fields).map(({ name }) => name).join(', ') : '';
-  const detail = bases ? ': ' + bases : table === 'Cdlj' ? fields.size + ' bytes' : String(table === 'ihj' ? fields.comment ?? '' : table === 'avglj' ? fields.type : table === 'Cslj' ? fields.enc : fields.kind ?? fields.bind ?? fields.perm ??
+  const detail = bases ? ': ' + bases : table === 'Cdlj' ? fields.size + ' bytes'
+    : table === 'arpj' ? [fields.type, fields.size + (fields.size === 1 ? ' bit' : ' bits'), ...(fields.roles as string[] ?? [])].join(', ')
+    : String(table === 'aslj' ? fields.num : table === 'aoda' ? fields.description : table === 'ihj' ? fields.comment ?? '' : table === 'avglj' ? fields.type : table === 'Cslj' ? fields.enc : fields.kind ?? fields.bind ?? fields.perm ??
     fields.ret ?? fields.machine ?? fields.value ?? fields.file_name ?? '');
   const exact = exactAddress(location);
   const destination = exactAddress(goal(fields, table));

@@ -30,6 +30,8 @@ export { useNotes } from './useNotes';
 export { readBookmarks, useBookmarks, type Bookmark } from './useBookmarks';
 export { useKept, ViewMemory } from './useKept';
 export { useKeptFocus } from './useKeptFocus';
+export { useReading } from './useReading';
+export { useSourceLines, type SourceNotes } from './useSourceLines';
 export { useListing, type CodeSource, type Listing } from './useListing';
 export { useWiderThan } from './useWiderThan';
 export { useExtension, type ExtensionQuestion } from './useExtension';

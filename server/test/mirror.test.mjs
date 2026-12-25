@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const digest = data => createHash('sha256').update(data).digest('hex');
+const unpack = { plain: data => data, gzip: zlib.gunzipSync, br: zlib.brotliDecompressSync, zstd: zlib.zstdDecompressSync };
+
+test('the copy follows the pinned engine, in every encoding', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'mirror-'));
+  const site = {};
+  const host = createServer((request, response) => {
+    const body = site[request.url];
+    response.writeHead(body === undefined ? 404 : 200).end(body);
+  }).listen(0, '127.0.0.1');
+  await once(host, 'listening');
+  t.after(async () => { host.close(); await rm(home, { recursive: true, force: true }); });
+  const address = `http://127.0.0.1:${host.address().port}`;
+
+  // the release that the program belongs to.
+  await mkdir(path.join(home, 'server'));
+  await cp(path.join(root, 'server/mirror.mjs'), path.join(home, 'server/mirror.mjs'));
+  await symlink(path.join(root, 'mcp'), path.join(home, 'mcp'));
+  await writeFile(path.join(home, 'engine.json'), JSON.stringify({ url: address + '/engine', manifest: '' }));
+
+  const folder = path.join(home, 'copy');
+  await mkdir(folder);
+  const run = () => new Promise(resolve => execFile(process.execPath, [path.join(home, 'server/mirror.mjs'), folder],
+    { env: { ...process.env, MIRROR_PIN: address + '/engine.json' } },
+    (error, out, err) => resolve({ code: error?.code ?? 0, text: (out + err).trim() })));
+  const publish = number => {
+    const files = { 'rizin.js': `runtime(${number})`, 'rizin.wasm': 'module '.repeat(1e5) + number };
+    const assets = Object.fromEntries(Object.entries(files).map(([name, data]) => [name, { bytes: data.length, sha256: digest(data) }]));
+    files['manifest.json'] = JSON.stringify({ version: '1', source: '0'.repeat(40), variant: 'stock', assets });
+    files['LICENSES.txt'] = 'terms';
+    const manifest = digest(files['manifest.json']), id = manifest.slice(0, 16);
+    for (const [name, data] of Object.entries(files)) site[`/engine/${id}/${name}`] = data;
+    site['/engine.json'] = JSON.stringify({ url: 'http://elsewhere.test', manifest });
+    return { id, files };
+  };
+  const kept = async (encoding = 'plain') => (await readdir(path.join(folder, encoding, 'engine')).catch(() => [])).sort();
+
+  assert.deepEqual(await run(), { code: 0, text: 'the site pins no engine yet.' });
+  site['/engine.json'] = '{"manifest":""}';
+  assert.deepEqual(await run(), { code: 0, text: 'the site pins no engine yet.' });
+  assert.deepEqual(await readdir(folder), []);
+
+  const { id, files } = publish(1);
+  await mkdir(path.join(folder, '.work-old/br'), { recursive: true });
+  assert.match((await run()).text, new RegExp(`^new engine ${id}: plain .* MiB, gzip .* MiB, br .* MiB, zstd .* MiB$`));
+  assert.deepEqual((await readdir(folder)).sort(), Object.keys(unpack).sort());
+  for (const [encoding, open] of Object.entries(unpack)) {
+    for (const [name, data] of Object.entries(files)) {
+      assert.equal(open(await readFile(path.join(folder, encoding, 'engine', id, name))).toString(), data, encoding + ' ' + name);
+    }
+  }
+  assert.deepEqual(await run(), { code: 0, text: '' });
+
+  const broken = publish(2);
+  site[`/engine/${broken.id}/rizin.wasm`] = 'module '.repeat(1e5) + 3;
+  const failed = await run();
+  assert.equal(failed.code, 1);
+  assert.equal(failed.text, 'the engine could not be copied: Runtime asset mismatch: rizin.wasm');
+  assert.deepEqual([await kept(), (await readdir(folder)).filter(name => name.startsWith('.'))], [[id], []]);
+  site['/engine.json'] = 'nonsense';
+  assert.match((await run()).text, /^the engine could not be copied: .*JSON/);
+
+  const later = [];
+  for (let number = 3; number < 8; number++) {
+    later.push(publish(number).id);
+    assert.equal((await run()).code, 0);
+  }
+  for (const encoding of Object.keys(unpack)) assert.deepEqual(await kept(encoding), [...later].sort());
+});

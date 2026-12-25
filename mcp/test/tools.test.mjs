@@ -24,6 +24,11 @@ const editTools = main => ({
   edit_typed_address: { address: main, change: { kind: 'set', type: 'int' } },
   edit_function_analysis: { address: main, change: { kind: 'convention', name: 'ms' } },
   edit_decode_overrides: { address: main, change: { kind: 'size', bytes: 2 } },
+  attach_file: { path: sample, as: 'copy' },
+  apply_signatures: { path: 'own.pat' },
+  link_library: { library: 'libc.so.6' },
+  detach_file: { path: 'copy' },
+  edit_mapping: { change: { kind: 'add', offset: 0, address: '0x10000000', size: 16 } },
   context_pin_revision: { pinned: true },
   edit_setting: { name: 'asm.syntax', value: 'att' },
   command: { command: 's' },
@@ -101,6 +106,11 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     const debug = await call('context_create', { path: join(RZWEB_CONTAINERS, 'shapes-stripped') });
     assert.ok((await call('debug_companion_records', { context_id: debug.context_id,
       path: join(RZWEB_CONTAINERS, 'shapes.debug') })).total);
+    assert.equal((await call('project_files', on)).total, 0);
+    await call('source_lines', { ...on, address: main }, 'not-found');
+    assert.notEqual((await call('context_start_again', on)).context_id, context_id);
+
+    assert.equal((await call('read_format', { ...on, source: 'elf64', name: 'elf_header', address: '0x400000' })).size, 64);
 
     const revision_id = (await call('context_checkpoint', on)).id;
     const fork = await call('context_fork', on);
@@ -112,8 +122,13 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     await call('context_restore_revision', { ...on, revision_id });
 
     const before = (await call('context_get', on)).currentRevisionId;
+    if (flags.length) {
+      const pattern = join(root, 'own.pat');
+      await writeFile(pattern, '4883EC084883C408C3' + '.'.repeat(46) + ' 00 0000 0009 :0000 _fini \n');
+      await call('attach_file', { ...on, path: pattern });
+    }
     for (const [name, args] of Object.entries(editTools(main))) {
-      const input = { ...on, ...args, ...(name === 'context_pin_revision' && { revision_id }) };
+      const input = { ...on, ...args, ...(name === 'context_pin_revision' && { revision_id }), ...(name === 'link_library' && { project_id: context_id }) };
       if (!flags.length) await call(name, input, 'not-permitted');
       else if (name === 'edit_type') {
         await client.callTool({ name, arguments: { ...on, change: { kind: 'import', source: 'struct pair { int a; int b; };' } } });
@@ -191,10 +206,10 @@ test('every failure has a listed code', { skip: !RZWEB_WASM_DIR || !sample, time
   assert.deepEqual(properties.error.properties.code.enum, [...errorCodes]);
   const address = '0x401000', path = join(root, 'missing.rzwebprj');
   const values = { address, path, name: 'main', text: 'a', command: 's', query: 'main', length: 4, space: 'file', kind: 'hex', color: 'red',
-    table: 'iSj', value: 'att', category: 'type', domain: 'functions', pinned: true, revision_id: 'none', baseline_id: 'none' };
+    table: 'iSj', value: 'att', category: 'type', domain: 'functions', pinned: true, revision_id: 'none', baseline_id: 'none', project_id: 'none', library: 'libc' };
   const kinds = { describe_location: 'function', edit_flag: { kind: 'remove-space' }, edit_type: { kind: 'remove', name: 'int' },
     edit_typed_address: { kind: 'remove' }, edit_function_analysis: { kind: 'remove' }, edit_decode_overrides: { kind: 'clear-data' },
-    context_update: { name: 'b' } };
+    edit_mapping: { kind: 'remove', id: 1 }, context_update: { name: 'b' } };
   let count = 0;
   for (const { name, inputSchema } of (await client.listTools()).tools) {
     if (!inputSchema.required?.includes('context_id')) continue;

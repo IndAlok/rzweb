@@ -7,6 +7,7 @@ import { analysisStages } from '../../../../mcp/src/stages';
 import { headerStatusPatch } from '../../../../mcp/src/typeWorkspace';
 import { decodeInstructionComment } from '../../../../mcp/src/annotation';
 import { address64, type Address } from '../../../../mcp/src/location';
+import { commandOf } from '../records';
 import { containers, fixture, fixtures, native, parity, reference, runtime, startSession, withEngine } from './engine';
 
 parity(
@@ -482,11 +483,13 @@ it.skipIf(!runtime || !native || !containers)(
     const session = await startSession();
     try {
       await session.open({ name: 'companion.elf', data }, { noAnalysis: true, enableCache: false });
-      const commands = ['ixfj', 'ixj', 'isj'] as const;
-      const output = await Promise.all(commands.map(cmd => session.executeCommand(cmd)));
-      expect(readDebugRecords(cmd => output[commands.indexOf(cmd as typeof commands[number])])).toEqual({
-        ixfj: parseNativeJson(files), ixj: parseNativeJson(lines), isj: parseNativeJson(symbols),
-      });
+      const output = new Map<string, string>();
+      for (const table of ['ixfj', 'ixj', 'isj'] as const) output.set(commandOf(table), await session.executeCommand(commandOf(table)));
+      const read = readDebugRecords(command => output.get(command)!, match);
+      // native has only the last part of a path in its lines.
+      const rows = (read.ixj as { file?: string }[]).map(({ file, ...line }) => file ? { ...line, file: file.replace(/^.*\//, '') } : line);
+      expect({ ...read, ixj: rows }).toEqual({ ixfj: parseNativeJson(files), ixj: parseNativeJson(lines), isj: parseNativeJson(symbols) });
+      expect(read.ixj.some(line => (line as { file?: string }).file === '/fixture/shapes.c')).toBe(true);
       expect(parseNativeJson(lines).some((line: {file: string}) => line.file === 'shapes.c')).toBe(true);
     } finally {
       await session.close();

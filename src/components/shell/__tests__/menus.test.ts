@@ -11,7 +11,7 @@ const page = (change: Partial<Page> = {}): Page => ({
   busy: { locking: false, saving: false, exporting: false, snapshot: false }, binary: 'as in the original file', hits: 0, finds: true, edits: { undo: true, redo: false },
   views: VIEWS, view: 'disasm', pane: 'none', shown: { functions: true, inspector: false, drawer: false }, steps: { back: true, forward: false },
   address: '0x1000', marked: false, marks: [{ name: 'start', address: 0x1000 }], recent: [{ index: 3, name: 'main', where: '0x1000' }], entry: '0x1000',
-  analysis: { running: false, cancelling: false, unfinished: true, stuck: false }, appearance: { theme: 'system', density: 'normal' }, columns: { addresses: true, bytes: false }, act, ...change,
+  analysis: { running: false, cancelling: false, unfinished: true, stuck: false }, appearance: { theme: 'system', density: 'normal' }, columns: { addresses: true, bytes: false, source: false }, act, ...change,
 });
 const all = (change?: Partial<Page>) => commandsOf(menusOf(page(change)));
 const find = (label: string, change?: Partial<Page>) => all(change).find(command => command.label === label) as MenuItem;
@@ -40,7 +40,7 @@ it('says why a command cannot be used', () => {
   const stillThere = all({ closed }).filter(({ blocked }) => blocked === undefined).map(({ label }) => label);
   expect(stillThere).toEqual(['Open another binary', 'Open project file', 'Close tab', 'Back to Home', ...VIEW_GROUPS.flat().map(id => VIEWS.find(view => view.id === id)!.title),
     'Function list', 'Inspector', 'Follow the system', 'Rizin Dark', 'Midnight', 'Nord', 'Dracula', 'Carbon', 'High Contrast Dark', 'Rizin Light', 'Solarized Light', 'High Contrast Light',
-    'Compact', 'Normal', 'Large', 'Addresses', 'Bytes', 'Reset layout', 'Address or name', 'Settings', 'Keyboard shortcuts', 'Formats and processors', 'Engine report', 'Report a problem', 'Licenses']);
+    'Compact', 'Normal', 'Large', 'Addresses', 'Bytes', 'Source lines', 'Reset layout', 'Address or name', 'Settings', 'Keyboard shortcuts', 'Formats and processors', 'Engine report', 'Report a problem', 'Licenses']);
   expect(find('Save project', { closed }).blocked).toBe(closed);
   expect(find('Open another binary', { tabs: { open: 3, most: 3 } }).blocked).toBe('Up to 3 binaries can be open at once.');
   expect(find('Context history', { closed, failed: true }).blocked).toBeUndefined();
@@ -54,6 +54,7 @@ it('says why a command cannot be used', () => {
   expect([find('Find in this view').blocked, find('Find in this view', { finds: false }).blocked]).toEqual([undefined, 'This view has no search of its own.']);
   expect([find('Hide search hits').blocked, find('Hide search hits', { hits: 3 }).blocked]).toEqual(['The band shows none.', undefined]);
   expect([find('Attach debug file').blocked, find('Attach debug file', { bare: 'raw' }).blocked]).toEqual([undefined, 'raw']);
+  expect(find('Source lines', { bare: 'raw' }).blocked).toContain('detected processor');
 });
 
 it('offers the step that fits the analysis', () => {

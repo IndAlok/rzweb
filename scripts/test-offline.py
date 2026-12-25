@@ -300,10 +300,8 @@ IDBObjectStore.prototype.put = function(...args) {
             return
         elif self.path == '/tiny':
             data = sample.read_bytes()
-        elif self.path == '/objects.a':
-            data = (sample.parent / 'objects.a').read_bytes()
-        elif self.path == '/high.elf':
-            data = (sample.parent / 'high.elf').read_bytes()
+        elif self.path in ('/objects.a', '/high.elf', '/tiny.debug'):
+            data = (sample.parent / self.path[1:]).read_bytes()
         elif offline:
             self.send_error(503)
             return
@@ -388,6 +386,12 @@ if __name__ == '__main__':
         if environ.get('RZWEB_SITE_LIMIT'):
             # in kib for all sites. one of them gets a fifth.
             settings['dom.quotaManager.temporaryStorage.fixedLimit'] = int(environ['RZWEB_SITE_LIMIT']) * 1024 * 5
+        if environ.get('RZWEB_PRIVATE') == '1':
+            # a private window: a site gets less room there, and webkit keeps no files.
+            if kind == 'firefox':
+                Path(tmp, 'user.js').write_text('user_pref("browser.privatebrowsing.autostart", true);\n')
+            else:
+                command.append({'webkit': '--private', 'chromium': '--incognito'}[kind])
         if shots and kind in ('chromium', 'firefox'):
             command.append('--remote-debugging-port=0')
             # everything else stays as a person has it.

@@ -1,0 +1,139 @@
+import { whole } from './containers/container.js';
+import { openZip, zip } from './containers/zip.js';
+import { FileBytes } from './fileBytes.js';
+import { sha256 } from './sha256.js';
+import { ToolError } from './toolError.js';
+
+// what the manifest of a pack says about it.
+export interface PackInfo {
+  name: string;
+  version: string;
+  // the release of rizin that its files were made for.
+  engine: string;
+  license: string;
+  source?: string;
+}
+
+export interface DataFile {
+  path: string;
+  data: Uint8Array;
+}
+
+// signatures of a pack lie in sigdb/<format>/<processor>/<bits>, the way rizin keeps its own. formats are scripts that define records.
+export interface ReferenceData {
+  pack?: PackInfo;
+  signatures: DataFile[];
+  formats: DataFile[];
+}
+
+const packId = 'rzweb-data';
+const manifestName = 'manifest.json';
+const manifestLimit = 1 << 20;
+const formatLimit = 1 << 20;
+const packFiles = 1000;
+const packBytes = 1 << 28;
+const signatureFile = /\.(?:sig|pat)$/i;
+const signaturePath = /^sigdb\/\w[\w.-]*\/\w[\w.-]*\/\d{1,3}\/\w[\w.+-]*\.(?:sig|pat)$/;
+const formatPath = /^format\/\w[\w.+-]*$/;
+
+const invalid = (reason: string) => new ToolError('invalid-pack', reason);
+const isText = (value: unknown): value is string => typeof value === 'string' && !!value.trim() && value.length <= 1000;
+
+export function checkPackInfo({ name, version, engine, license, source }: PackInfo): PackInfo {
+  if (![name, version, engine, license].every(isText) || (source !== undefined && !isText(source))) {
+    throw invalid('The manifest of a pack needs its name, version, engine and license.');
+  }
+  return { name, version, engine, license, ...(source !== undefined && { source }) };
+}
+
+function openPack(data: Uint8Array) {
+  const { source } = FileBytes.of(data);
+  if (!zip.matches(data.subarray(0, 64), source)) return;
+  const pack = openZip(source);
+  const members = new Map([...pack.members()].flatMap(member => member && !member.kind ? [[member.name, member] as const] : []));
+  const member = members.get(manifestName);
+  if (!member || (member.size ?? 0) > manifestLimit) return;
+  let manifest;
+  try {
+    manifest = JSON.parse(new TextDecoder().decode(whole(pack.open(member).unpack(), manifestLimit)));
+  } catch {
+    return;
+  }
+  return manifest?.format === packId ? { pack, members, manifest } : undefined;
+}
+
+// a format file is a script of rizin. only definitions are let through, so that it cannot run anything else.
+const definition = /^(?:pfn [\w.]+ "[^"`\\]*"|td "[^"`\\]*"|pfo [\w-]+)$/;
+
+function readDefinitions(data: Uint8Array) {
+  if (data.length > formatLimit) return 'It is larger than 1 MiB.';
+  const lines = new TextDecoder().decode(data).split(/\r?\n/);
+  const wrong = lines.findIndex(line => line.trim() && !line.startsWith('#') && !definition.test(line.trimEnd()));
+  if (wrong >= 0) return `Line ${wrong + 1} is no definition. Only pfn, td and pfo with a name are allowed, one on each line.`;
+  return lines.some(line => line.startsWith('pfn ')) ? undefined : 'It defines no format with pfn.';
+}
+
+export function isReferenceData(path: string, data: Uint8Array) {
+  if (signatureFile.test(path) || !readDefinitions(data)) return true;
+  try {
+    return !!openPack(data);
+  } catch {
+    // a damaged zip is a file like any other.
+    return false;
+  }
+}
+
+// reads a pack, a signature file or a format file. engine is the release of rizin that is going to use it.
+export async function readReferenceData(path: string, data: Uint8Array, engine?: string): Promise<ReferenceData> {
+  const [ending] = signatureFile.exec(path) ?? [];
+  if (ending) return { signatures: [{ path: 'signatures' + ending.toLowerCase(), data }], formats: [] };
+  const opened = openPack(data);
+  if (!opened) {
+    const wrong = readDefinitions(data);
+    if (wrong) throw invalid(path + ' is no signature file (.sig, .pat), pack or format file. ' + wrong);
+    return { signatures: [], formats: [{ path, data }] };
+  }
+  const { pack, members, manifest } = opened;
+  if (manifest.schema !== 1) throw invalid('This pack was made for a newer version of RzWeb.');
+  const info = checkPackInfo(manifest);
+  if (info.engine !== engine) {
+    throw invalid(`${info.name} ${info.version} was made for Rizin ${info.engine}, and this engine is ${engine ? 'Rizin ' + engine : 'of an unknown version'}.`);
+  }
+  const listed = Object.entries(manifest.files ?? {}) as [string, { bytes?: unknown; sha256?: unknown }][];
+  if (!listed.length || listed.length > packFiles) throw invalid(`A pack holds between 1 and ${packFiles} files.`);
+  const named = new Set(listed.map(([name]) => name));
+  const extra = [...members.keys()].find(name => name !== manifestName && !named.has(name));
+  if (extra) throw invalid('The manifest does not list ' + extra + '.');
+  if (listed.reduce((sum, [name]) => sum + (members.get(name)?.size ?? 0), 0) > packBytes) throw invalid('This pack has more than 256 MiB of files.');
+  const found: ReferenceData = { pack: info, signatures: [], formats: [] };
+  for (const [name, { bytes, sha256: expected }] of listed) {
+    const member = members.get(name);
+    if (!member) throw invalid('The pack lacks ' + name + '.');
+    const isSignature = signaturePath.test(name);
+    if (!isSignature && !formatPath.test(name)) {
+      throw invalid(name + ' is in the wrong place. Signatures belong in sigdb/<format>/<processor>/<bits>, format files in format.');
+    }
+    const content = member.size === bytes ? whole(pack.open(member).unpack(), packBytes) : undefined;
+    if (!content || await sha256(content) !== expected) throw invalid(name + ' is not the file that the manifest describes. The pack is damaged or was changed.');
+    const wrong = isSignature ? undefined : readDefinitions(content);
+    if (wrong) throw invalid(name + ' cannot be used. ' + wrong);
+    (isSignature ? found.signatures : found.formats).push({ path: name, data: content });
+  }
+  return found;
+}
+
+const groups = [
+  ['Calling conventions and types', 'types'], ['System calls', 'syscall'], ['Instruction descriptions', 'opcodes'],
+  ['Format descriptions', 'format'], ['Processors and platforms', 'asm', 'arch', 'reg'], ['File signatures (magic)', 'magic'],
+] as const;
+
+// what the build brings along. databases are the files that its manifest lists.
+export function installedData(databases?: readonly string[]) {
+  if (!databases) return;
+  const count = (...folders: readonly string[]) => databases.filter(path => folders.includes(path.slice(0, path.indexOf('/')))).length;
+  return [
+    ...groups.map(([name, ...folders]) => ({ name, files: count(...folders) })),
+    { name: 'Function signatures', files: count('sigdb'), ...(!count('sigdb') && {
+      note: 'Not in this build. Library functions of stripped programs keep names such as fcn.00401000 until you add a signature file or pack.' }) },
+  ];
+}

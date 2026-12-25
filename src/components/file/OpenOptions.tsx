@@ -9,13 +9,14 @@ import { FactTable, TargetChoice } from '@/components/file/TargetChoice';
 import { TargetProposals } from '@/components/file/TargetProposals';
 import { useAnswer, useMembers, useTabLimit } from '@/hooks';
 import { codeSize, memoryNote } from '@/lib/deviceMemory';
-import { computeFileHash, createContext, listContextsForHash, type RzwebContext } from '@/lib/rizin';
+import { computeFileHash, createContext, listContexts, listContextsForHash, type RzwebContext } from '@/lib/rizin';
 import type { Member, Row } from '@/lib/rizin/containers';
 import { storageRefused, type StoredFile } from '@/lib/rizin/contextStore';
 import { fileHeader } from '@/lib/rizin/fileHeader';
-import { importFile } from '@/lib/rizin/fileImport';
+import { importFile, storedAlike } from '@/lib/rizin/fileImport';
 import { placeText, reasonOf } from '@/lib/rizin/projectInfo';
-import { automatic, draftOf, emptyDraft, otherProcessor, readDraft, type OpeningDraft } from '@/lib/rizin/rawMapping';
+import { automatic, draftOf, emptyDraft, otherProcessor, readDraft, wayOf, type OpeningDraft } from '@/lib/rizin/rawMapping';
+import { type Beginning, startOf } from '@/lib/rizin/startAgain';
 import { freeSpace } from '@/lib/rizin/storageSpace';
 import { TargetPreview } from '@/lib/rizin/targetPreview';
 import { isStorageFull } from '@/lib/rizin/transaction';
@@ -58,6 +59,8 @@ interface Props {
   onTemporary: (temporary: boolean) => void;
   // the project whose file is opened in another way.
   source?: RzwebContext;
+  // what comes along from it.
+  beginning?: Beginning;
   onOpen: (file: LoadedFile) => void;
   openButton?: RefObject<HTMLButtonElement | null>;
   // more buttons beside the main one of a dialog.
@@ -68,18 +71,19 @@ interface Props {
   direct?: boolean;
 }
 
-export function OpenOptions({ file: picked, temporary, onTemporary, source, onOpen, openButton, children, frame, direct }: Props) {
+export function OpenOptions({ file: picked, temporary, onTemporary, source, beginning, onOpen, openButton, children, frame, direct }: Props) {
   const usualDepth = useSettingsStore(({ noAnalysis, analysisDepth }) => noAnalysis ? 0 : analysisDepth);
   const tabs = useTabStore(state => state.tabs);
   const [chosenDepth, setDepth] = useState<number>();
   const depth = chosenDepth ?? source?.analysisDepth ?? usualDepth;
-  const [draft, setDraft] = useState(emptyDraft);
+  const [draft, setDraft] = useState(() => wayOf(source));
   // a container or a proposal filled in the form. it knows only its own file.
   const [filled, setFilled] = useState(false);
   const members = useMembers(picked, !!source);
   const { view, browser, list, member, taking } = members;
   const limit = useTabLimit();
   const [header, setHeader] = useState<string[]>();
+  const [mapped, setMapped] = useState<RzwebContext[]>([]);
   const [looking, setLooking] = useState<{ file: File; engine: TargetPreview } | null>(null);
   // what stands in the way of a file: projects that it has already, how much room is missing, or why it could not become a project.
   const [question, setQuestion] = useState<{ file: File; matches?: RzwebContext[]; full?: number; unsaved?: string }>();
@@ -112,7 +116,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
   if (shownFile !== file) {
     setShownFile(file);
     // another file keeps the chosen target, but not what belongs to its own bytes.
-    setDraft(current => ({ ...current, ...filled ? emptyDraft : { regions: [], entry: '', loadBase: '' } }));
+    if (!source) setDraft(current => ({ ...current, ...filled ? emptyDraft : { regions: [], entry: '', loadBase: '' } }));
     setFilled(false);
     setHeader(undefined);
   }
@@ -129,6 +133,12 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
     setFilled(true);
     change(next);
   }, [change]);
+
+  useEffect(() => {
+    let active = true;
+    listContexts().then(all => { if (active) setMapped(all.filter(({ id, target }) => target && id !== source?.id)); }, () => undefined);
+    return () => { active = false; };
+  }, [source?.id]);
 
   useEffect(() => {
     if (!file) return;
@@ -196,9 +206,11 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
     const analysisDepth = skip ? 0 : depth;
     setSkipping(skip);
     checkFileSize(size);
+    const start = beginning && startOf(beginning, { base: choice.loadBase, target: choice.target });
     if (inMemory || await storageRefused()) {
       const data = large ? file : new Uint8Array(await file.arrayBuffer());
-      return { id: crypto.randomUUID(), name: projectName(file.name), data, tab: {}, size, loadedAt: Date.now(), temporary: true, analysisDepth, text, ...choice };
+      return { id: crypto.randomUUID(), name: projectName(file.name), data, tab: {}, size, loadedAt: Date.now(), temporary: true,
+        artifactHash: data instanceof Uint8Array ? await computeFileHash(data) : undefined, analysisDepth, text, start, ...choice };
     }
     const add = async (data: Uint8Array | StoredFile) => {
       const found = again ? [] : await listContextsForHash(data instanceof Uint8Array ? await computeFileHash(data) : data.hash);
@@ -212,13 +224,13 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
       const origin = member?.origin ?? (source && { kind: 'fork' as const, name: source.name });
       return savedFile(await createContext({
         name: file.name, data, analysisDepth, origin, text, ...choice,
-        notes: source?.notes, tags: source?.tags, searches: source?.searches, editedFrom: source?.editedFrom,
+        notes: source?.notes, tags: source?.tags, searches: source?.searches, editedFrom: source?.editedFrom, ...start,
       }));
     };
     // a file that is saved already needs room only for its new project.
     const needed = known ? 2 ** 20 : size;
     // a small one is just tried, the browser's numbers are too rough for it.
-    let missing = large && !known ? size - await freeSpace() : 0;
+    let missing = large && !known && !await storedAlike(file) ? size - await freeSpace() : 0;
     if (missing <= 0) {
       try {
         return await (known ? add({ hash: known.artifactHash, size }) : read(file, add));
@@ -353,7 +365,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
     )}
     {look && !place && <TargetProposals preview={preview} look={look} draft={draft} disabled={busy} onChoose={fillIn} />}
     <div ref={ways} className="grid gap-1">
-      <TargetChoice draft={draft} onChange={change} preview={preview} ownBase={detected ? ownBase ?? null : undefined} length={size} disabled={busy}>
+      <TargetChoice draft={draft} onChange={change} preview={preview} ownBase={detected ? ownBase ?? null : undefined} mapped={mapped} length={size} disabled={busy}>
         <Field label="Analysis depth">
           {about => <Select {...about} value={depth} disabled={busy} onChange={event => setDepth(Number(event.target.value))}>
             <option value={0}>Skip automatic analysis</option>

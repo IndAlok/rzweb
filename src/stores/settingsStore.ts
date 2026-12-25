@@ -29,6 +29,7 @@ interface SettingsState extends Appearance {
   maxOutputSizeMb: number;
   showLineNumbers: boolean;
   showBytes: boolean;
+  showSourceLines: boolean;
   // zero chooses by the width of the pane.
   hexColumns: ColumnChoice;
   // until it was switched, a small screen shows the text only where it has room.
@@ -65,6 +66,7 @@ interface SettingsState extends Appearance {
   setMaxOutputSizeMb: (size: number) => void;
   setShowLineNumbers: (show: boolean) => void;
   setShowBytes: (show: boolean) => void;
+  setShowSourceLines: (show: boolean) => void;
   setHexColumns: (columns: ColumnChoice) => void;
   setHexText: (show: boolean) => void;
   setCacheVersions: (cache: boolean) => void;
@@ -101,6 +103,7 @@ const defaultSettings = {
   maxOutputSizeMb: 16,
   showLineNumbers: true,
   showBytes: true,
+  showSourceLines: false,
   hexColumns: 0 as ColumnChoice,
   hexText: null as boolean | null,
   cacheVersions: true,
@@ -154,6 +157,7 @@ export const useSettingsStore = create<SettingsState>()(
       setMaxOutputSizeMb: (maxOutputSizeMb) => set({ maxOutputSizeMb }),
       setShowLineNumbers: (showLineNumbers) => set({ showLineNumbers }),
       setShowBytes: (showBytes) => set({ showBytes }),
+      setShowSourceLines: (showSourceLines) => set({ showSourceLines }),
       setHexColumns: (hexColumns) => set({ hexColumns }),
       setHexText: (hexText) => set({ hexText }),
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),

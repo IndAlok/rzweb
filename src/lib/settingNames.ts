@@ -12,6 +12,7 @@ const names = {
   'line-numbers': ['general', 'Addresses in the listing'],
   'letter-keys': ['general', 'Shortcuts of a single letter'],
   'listing-bytes': ['general', 'Bytes in the listing'],
+  'source-lines': ['general', 'Source lines in the listing'],
   'reset-preferences': ['general', 'Reset preferences'],
   'terminal-font-size': ['terminal', 'Text size'],
   'terminal-scrollback': ['terminal', 'Lines kept for scrolling back'],

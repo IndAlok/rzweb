@@ -1,9 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import { decodeExtras, encodeExtras, type ProjectExtras } from '../../../../mcp/src/projectExtras';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { writeRecord } from '../../../../mcp/src/analysisRecord';
+import { decodeExtras, encodeExtras, packProject, type ProjectExtras } from '../../../../mcp/src/projectExtras';
 import { computeFileHash } from '../analysisCache';
+import { openBytes } from '../blobSource';
 import { EditHistory } from '../../../../mcp/src/editHistory';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { decodeProjectBundle, encodeProjectBundle, isProjectBundle, readProject, writeProject } from '../projectBundle';
+import { FileReaderSync, largeFile } from './fileReaderSync';
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('projectBundle', () => {
   it('round-trips name, binary, and rzdb', () => {
@@ -71,14 +76,14 @@ const workspace = {
 
 type Extras = Omit<ProjectExtras, 'original'> & { original?: Uint8Array };
 
-async function pack(image: Uint8Array, { original = image, ...extras }: Extras, change?: (section: Uint8Array) => Uint8Array) {
+async function pack(image: Uint8Array, { original = image, ...extras }: Omit<Extras, 'image'>, change?: (section: Uint8Array) => Uint8Array) {
   const section = encodeExtras({ ...extras, original: FileBytes.of(original) }, FileBytes.of(image));
   const metadata = { runtime: 'test', achievedDepth: 0, originalHash: await computeFileHash(original) };
   return writeProject('a.bin', image, Uint8Array.of(1), metadata, section && change ? change(section) : section);
 }
 const unpack = async (file: Uint8Array): Promise<Extras> => {
   const bundle = (await readProject(file))!;
-  const { original, ...extras } = await decodeExtras(bundle, FileBytes.of(bundle.binary));
+  const { original, ...extras } = await decodeExtras(bundle, FileBytes.of(bundle.binary!));
   return original ? { ...extras, original: original.whole() } : extras;
 };
 
@@ -106,7 +111,7 @@ it('stays on the second version while there is nothing else to carry', async () 
   expect(file[8]).toBe(2);
   expect(await unpack(file)).toEqual({});
   const newer = file.slice();
-  newer[8] = 5;
+  newer[8] = 6;
   await expect(readProject(newer)).rejects.toThrow('newer version');
 });
 
@@ -157,4 +162,82 @@ it('refuses workspace data that is cut off, inconsistent or of the wrong type', 
     { debug: { fileName: 'x', reports: {}, identity: {} } }, { log: [{ at: 'now', text: 'x' }] }, { log: [{ at: 1 }] },
   ];
   for (const extras of wrong) await expect(unpack(await pack(image, extras as Extras))).rejects.toThrow();
+});
+
+it('carries the bytes of attached files on request and checks each one', async () => {
+  const program = Uint8Array.of(1, 2, 3);
+  const image = FileBytes.of(program);
+  const [one, two] = await Promise.all([[5, 6], [7]].map(async bytes => {
+    const data = Uint8Array.from(bytes);
+    return { hash: await computeFileHash(data), data };
+  }));
+  const files = [one, two].map(({ hash, data }, i) => ({ path: 'f' + i, role: 'other' as const, sha256: hash, size: data.length, addedAt: 1 }));
+  const rzdb = writeRecord(new TextEncoder().encode('; rizin\n/core\n'), { removed: [], runs: {}, files });
+  const packed = async (attached: { hash: string; data: Uint8Array }[], database = rzdb) => {
+    const metadata = { runtime: 'test', achievedDepth: 0, originalHash: await computeFileHash(program) };
+    return decodeExtras((await readProject(await writeProject('a.bin', program, database, metadata, encodeExtras({ attached }, image))))!, image);
+  };
+  expect((await packed([one, two])).attached).toEqual([one, two]);
+  expect((await packed([two])).attached).toEqual([two]);
+  expect(await packed([])).toEqual({});
+  await expect(packed([{ hash: one.hash, data: two.data }])).rejects.toThrow('An attached file in the project does not match its hash.');
+  await expect(packed([one], new TextEncoder().encode('; rizin\n'))).rejects.toThrow('invalid workspace');
+  await expect(packed([one, one])).rejects.toThrow('invalid workspace');
+  const large = { hash: one.hash, data: new Uint8Array(60 * 1024 * 1024) };
+  expect(() => encodeExtras({ attached: [large, large] }, image)).toThrow('The attached files have 120 MiB together. A project file can hold 100 MiB of them.');
+});
+
+it('ends the project of a large file with its original and holds the changes in front of it', async () => {
+  vi.stubGlobal('FileReaderSync', FileReaderSync);
+  const MiB = 2 ** 20;
+  const disk = largeFile(101 * MiB + 5);
+  const original = await openBytes(disk);
+  const image = original.copy().write(MiB, Uint8Array.of(1, 2, 3)).resize(102 * MiB);
+  const history = new EditHistory();
+  history.record(original, image);
+  const metadata = { runtime: 'test', achievedDepth: 1, originalHash: 'a'.repeat(64) };
+  const project = { name: 'диск.img', rzdb: Uint8Array.of(3, 4), original, image, metadata, extras: { ...workspace, edits: history.snapshot() } };
+  const [head, tail] = await packProject(project) as [Uint8Array<ArrayBuffer>, FileBytes];
+  expect([head[8], tail]).toEqual([5, original]);
+  expect(head.length).toBeLessThan(20000);
+
+  const file = new Blob([head, disk]);
+  const bundle = (await readProject(file))!;
+  expect(bundle).toMatchObject({
+    name: 'диск.img', rzdb: project.rzdb,
+    metadata: { ...metadata, fileSize: disk.size, workingHash: expect.stringMatching(/^changed-blocks:[0-9a-f]{64}$/) },
+  });
+  expect([bundle.binary, bundle.original!.size]).toEqual([undefined, disk.size]);
+  const read = await decodeExtras(bundle, await openBytes(bundle.original!));
+  expect(read).toMatchObject({ ...workspace, edits: project.extras.edits, original: undefined });
+  expect([...read.image!.slice(MiB - 1, MiB + 5)]).toEqual([0x90, 1, 2, 3, 0, 0x90]);
+  expect(read.image!.size).toBe(102 * MiB);
+  new EditHistory().restore(read.edits, read.image!);
+
+  // the head is checked before anything of the file is read.
+  const parts = (change: (head: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer>) => new Blob([change(head.slice()), disk]);
+  for (const at of [9, 13, 40, head.length - 40, head.length - 1])
+    await expect(readProject(parts(bytes => { bytes[at] ^= 1; return bytes; }))).rejects.toThrow();
+  for (const end of [20, head.length, file.size - 1])
+    await expect(readProject(file.slice(0, end))).rejects.toThrow('This project file is incomplete. Copy or download it again.');
+});
+
+it('names a large file that was left out, and takes it from the library without reading it', async () => {
+  vi.stubGlobal('FileReaderSync', FileReaderSync);
+  const original = await openBytes(largeFile(101 * 2 ** 20));
+  const metadata = { runtime: 'test', achievedDepth: 1, originalHash: 'b'.repeat(64) };
+  const project = { name: 'disk.img', rzdb: Uint8Array.of(3, 4), original, image: original, metadata, extras: { notes: 'left out' } };
+  const [bare, tail] = await packProject(project, false) as Uint8Array[];
+  expect([bare[8], tail]).toEqual([4, undefined]);
+  await expect(readProject(bare)).rejects.toThrow('The file has 105,906,176 bytes and the SHA-256 ' + metadata.originalHash + '.');
+  const found = (await readProject(bare, async () => original))!;
+  expect([found.name, found.binary, found.original, found.metadata!.fileSize]).toEqual(['disk.img', undefined, undefined, original.size]);
+  const image = original.copy().write(5, Uint8Array.of(1));
+  await expect(packProject({ ...project, image }, false)).rejects.toThrow('This project has changed bytes');
+});
+
+it('refuses a project of an earlier version that is larger than any of them could be', async () => {
+  const small = await writeProject('a', Uint8Array.of(1), Uint8Array.of(2), { runtime: 'test', achievedDepth: 0 });
+  const file = new Blob([small as Uint8Array<ArrayBuffer>, largeFile(300 * 2 ** 20)]);
+  await expect(readProject(file)).rejects.toThrow('A project file of this version can have up to 300 MiB.');
 });
