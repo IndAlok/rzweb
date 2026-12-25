@@ -42,6 +42,7 @@ import {
 import { changedRanges } from './changes.js';
 import { editFlags, readFlags } from './flags.js';
 import { numberBases } from './operandHints.js';
+import { parseNativeJson } from './nativeJson.js';
 import { longestMinimum, stringEncodings, withScan } from './stringScan.js';
 import { highlightColors, prepareAnnotation, type AnnotationEdit } from './annotation.js';
 import { errorResult, failure, jsonResult, lineSize, replyLimit, textSize, type ToolAnswer } from './reply.js';
@@ -398,10 +399,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   const saveEdit = async (id: string, edit: AnnotationEdit) => {
     const ctx = await ensureLive(id);
     let prepared;
+    // until the edit is applied, which keeps the last save as the way back.
+    engine.onlyReads = true;
     try {
       prepared = prepareAnnotation(cmd => engine.cmd(cmd), edit);
     } catch (error) {
       return errorResult('invalid-annotation', 'Cannot edit this annotation.', String(error));
+    } finally {
+      engine.onlyReads = false;
     }
     if (!prepared.receipt.changed) return jsonResult({ ...prepared.receipt, revision_id: live!.head });
     return commitAnnotation(ctx, () => {
@@ -474,14 +479,21 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   };
 
   const run = (command: string) => engine.cmd(command);
-  const records = (table: Table, target?: RawTarget) => {
+  // the rows of a report that the engine gives again for each page.
+  const rowsOfReport = new WeakMap<CommandReport, unknown>();
+  const once = <Rows>(report: CommandReport, make: (report: CommandReport) => Rows) => {
+    if (!rowsOfReport.has(report)) rowsOfReport.set(report, make(report));
+    return rowsOfReport.get(report) as Rows;
+  };
+  const listed = <Rows>(table: Table, rows: (report: CommandReport) => Rows) => {
     try {
-      return readTable(table, engine.readReport(commandOf(table)), target);
+      return rows(engine.readReport(commandOf(table)));
     } catch (error) {
       if (error instanceof OutputTooLarge) throw error;
       throw new ToolError('unavailable', `Could not read the list "${tables[table]}".`, reasonOf(error));
     }
   };
+  const records = (table: Table, target?: RawTarget) => listed(table, report => readTable(table, report, target));
   // an entry gets the exact address of its other end and the name of the function there.
   const named = (refs: XrefsResult) => {
     const { to, from, ...rest } = enrichXrefNames(refs, run);
@@ -1472,12 +1484,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     exclusive(async ({ context_id, offset, limit, query }) => {
       await ensureLive(context_id);
-      const raw = engine.cmdj('aflj');
-      if (!Array.isArray(raw)) return errorResult('unavailable', 'No function report received.');
-      const mapped = raw.map((fn) => {
-        const at = location(fn.offset);
-        return { ...at, name: fn.name ?? 'fcn.' + at.address.slice(2), size: fn.size ?? 0, nbb: fn.nbbs ?? 0 };
+      const mapped = once(engine.readReport('aflj'), report => {
+        const raw: unknown = parseNativeJson(requireComplete(report).trim() || 'null');
+        return Array.isArray(raw) ? raw.map((fn) => {
+          const at = location(fn.offset);
+          return { ...at, name: fn.name ?? 'fcn.' + at.address.slice(2), size: fn.size ?? 0, nbb: fn.nbbs ?? 0 };
+        }) : null;
       });
+      if (!mapped) return errorResult('unavailable', 'No function report received.');
       return jsonResult(paginate(selectFunctions(mapped, query), offset, limit));
     })
   );
@@ -1493,10 +1507,10 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     exclusive(async ({ context_id, offset, limit, contains, min_length: minimum, encoding }) => {
       const { target } = await ensureLive(context_id);
-      const raw = withScan(run, { minimum, encoding }, () => records('izzj', target)) as
-        { vaddr: unknown; paddr?: number; string?: string; length?: number; type?: string; section?: string }[];
-      const mapped = raw.map(({ vaddr, paddr, string = '', length, type, section }) => (
-        { ...(addressValue(vaddr) === null ? { address: null } : location(vaddr)), string, length, encoding: type, section, file_offset: paddr }));
+      const mapped = withScan(run, { minimum, encoding }, () => listed('izzj', kept => once(kept, report => (readTable('izzj', report, target) as
+        { vaddr: unknown; paddr?: number; string?: string; length?: number; type?: string; section?: string }[]
+      ).map(({ vaddr, paddr, string = '', length, type, section }) => (
+        { ...(addressValue(vaddr) === null ? { address: null } : location(vaddr)), string, length, encoding: type, section, file_offset: paddr })))));
       const needle = contains?.trim().toLowerCase();
       const filtered = needle ? mapped.filter((item) => item.string.toLowerCase().includes(needle)) : mapped;
       return jsonResult(paginate(filtered, offset, limit));
