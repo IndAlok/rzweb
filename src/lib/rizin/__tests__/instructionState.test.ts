@@ -6,7 +6,7 @@ import { evaluateInstructions, type StartState } from '../../../../mcp/src/instr
 import { readStart } from '../evaluate';
 import { parseNativeJson } from '../nativeJson';
 import type { RizinFile } from '../rizinProtocol';
-import { fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
+import { fixture, fixtures, later, parity, reference, startSession, withEngine } from './engine';
 
 async function opened(file: RizinFile) {
   const session = await startSession();
@@ -119,9 +119,6 @@ const wrong: Result[] = [
   ['8d040b', { rbx: '0xffffffff', rcx: '2' }, 'ar rax', '0x1'], // lea eax, [rbx + rcx]
   ['67488d4304', { rbx: '0x100000000' }, 'ar rax', '0x4'], // lea rax, [ebx + 4]
   ['0f44c3', { rax: '0x1100000000' }, 'ar rax', '0x0'], // cmove eax, ebx
-  ['f7f1', { rax: '0x10000000', rcx: '7' }, 'ar rax', '0x2492492'], // div ecx
-  ['6698', { rax: '0x80' }, 'ar rax', '0xff80'], // cbw
-  ['d1d0', { rax: '0x80000000' }, 'ar rax', '0x0'], // rcl eax, 1
   ['d3e0', { cf: '1' }, 'ar cf', '0x1'], // shl eax, cl
   ['c9', { rbp: '0x70800' }, 'ar rbp', '0x1234'], // leave
 ];
@@ -135,8 +132,18 @@ const right: Result[] = [
   ['f7f1', { rax: '100', rcx: '7' }, 'ar rax', '0xe'], // div ecx
   ['d3e0', { rax: '3', rcx: '33' }, 'ar rax', '0x6'], // shl eax, cl
 ];
+// rizin 0.10 has the numbers of the processor.
+const repaired: Result[] = [
+  ['f7f1', { rax: '0x10000000', rcx: '7' }, 'ar rax', '0x2492492'], // div ecx
+  ['6698', { rax: '0x80' }, 'ar rax', '0xff80'], // cbw
+  ['d1d0', { rax: '0x80000000' }, 'ar rax', '0x0'], // rcl eax, 1
+  ['d1d8', { rax: '2', cf: '1' }, 'ar rax', '0x80000001'], // rcr eax, 1
+  ['48f7f9', { rax: '0xffffffffc46535f9', rdx: '0xffffffffffffffff', rcx: '1000' }, 'ar rax', '0xfffffffffff0bdc0'], // idiv rcx
+];
+(later ? right : wrong).push(...repaired);
 const stops: [code: string, registers: Record<string, string>, reason: string][] = [
-  ['f7f1', {}, 'div divides by zero.'],
+  ['f7f1', {}, 'div divides by zero, or its result is too large for the register.'],
+  ['f7f1', { rdx: '1', rcx: '1' }, later ? 'div divides by zero, or its result is too large for the register.' : 'Rizin computes a wrong result for div.'],
   ['d9e8', {}, 'Rizin computes wrong results for x87 instructions such as fld1.'],
   ['64488b042528000000', {}, 'Rizin does not know where the segment fs starts.'],
   ['f7d8', {}, 'Rizin does not describe everything that neg does.'],

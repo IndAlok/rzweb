@@ -324,6 +324,10 @@ export default function AnalysisPage() {
   const bytePane = front && showCompanion && companion === 'hex' && linkedOffset !== null ? 'second' : !beside && currentView === 'hex' ? 'main' : null;
   const byteCursor = () => activeInstance?.[bytePane === 'second' ? 'paneCursor' : 'hexCursor'] ?? 0;
   const reports = activeInstance?.analysis?.reports;
+  const headers = {
+    state: activeInstance?.currentFile?.target ? undefined : reports?.sections,
+    onReload: async () => activeInstance?.reloadReport('sections'),
+  };
 
   const known = !/unavailable|failed/.test(reports?.functions?.status ?? '');
   const source = useMemo(() => ({
@@ -1346,7 +1350,7 @@ export default function AnalysisPage() {
       {currentView === 'explorer' && activeInstance && <Suspense fallback={<Opening>Loading Explorer…</Opening>}>
         <ExplorerView projectId={activeTabId!} currentAddress={currentAddress} inspect={setMappedAddress} key={activeTabId} rizin={activeInstance} revision={analysisRevision}
           wanted={activeTab?.explore} onWantedTaken={exploreTaken} onPhysical={navigation.openFile} onSeek={navigation.openCode} onBeside={navigation.openBeside} onHex={navigation.openHex}
-          onDebug={act.debug} onOpen={file => setOpening({ file })} onLibrary={file => void openLibrary(file)} onAnalyzeAgain={() => void analyzeAgain()} />
+          onDebug={act.debug} onOpen={file => setOpening({ file })} onLibrary={file => void openLibrary(file)} onAnalyzeAgain={() => void analyzeAgain()} {...headers} />
       </Suspense>}
       {currentView === 'flags' && activeInstance && <FlagsView key={activeTabId + viewFilter} rizin={activeInstance} revision={analysisRevision} filter={viewFilter} onSeek={navigation.openCode} onBeside={navigation.openBeside} />}
       {currentView === 'callgraph' && activeInstance && <Suspense fallback={<Opening>Loading the graph…</Opening>}><CallGraphView key={activeTabId} {...graphs} rizin={activeInstance} revision={analysisRevision} address={currentAddress}
@@ -1357,9 +1361,8 @@ export default function AnalysisPage() {
       {currentView === 'imports' && activeInstance && <ImportsView key={activeTabId} imports={imports} relocations={infoPayload?.relocations} rizin={activeInstance} revision={analysisRevision}
         onLibrary={({ file, address }) => void openLibrary(file, address)} source={tableControls.source} state={reports?.imports} onReload={async () => activeInstance?.reloadReport('imports')} onNavigate={navigation.openCode} onBeside={navigation.openBeside} />}
       {currentView === 'exports' && <ExportsView key={activeTabId} exports={exports} state={reports?.exports} onReload={async () => activeInstance?.reloadReport('exports')} {...tableControls} />}
-      {currentView === 'sections' && <SectionsView key={activeTabId} sections={sections} {...tableControls}
-        state={activeInstance?.currentFile?.target ? undefined : reports?.sections} onReload={async () => activeInstance?.reloadReport('sections')} />}
-      {currentView === 'info' && <HeaderInfoPanel key={activeTabId} rizin={activeInstance} revision={analysisRevision} info={infoPayload} fileSize={imageSize} sections={sections} onNavigate={navigation.openCode} onBeside={navigation.openBeside} onFile={navigation.openFile} onView={navigation.openView} />}
+      {currentView === 'sections' && <SectionsView key={activeTabId} sections={sections} {...tableControls} {...headers} />}
+      {currentView === 'info' && <HeaderInfoPanel key={activeTabId} rizin={activeInstance} revision={analysisRevision} info={infoPayload} fileSize={imageSize} sections={sections} {...headers} onNavigate={navigation.openCode} onBeside={navigation.openBeside} onFile={navigation.openFile} onView={navigation.openView} />}
     </main>
   );
 

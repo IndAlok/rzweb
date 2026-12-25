@@ -8,7 +8,7 @@ import { createContext, getContext, listRevisionMeta, readLog } from '../context
 import { parseNativeJson } from '../nativeJson';
 import { readProject } from '../projectBundle';
 import type { RizinInstanceConfig } from '../rizinProtocol';
-import { fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
+import { fixture, fixtures, later, parity, reference, startSession, withEngine } from './engine';
 
 async function open(name: string, config: RizinInstanceConfig = {}) {
   const session = await startSession();
@@ -195,17 +195,18 @@ withEngine('marks a finished analysis as the local server does', async () => {
 withEngine('goes deeper and runs again on a finished project', async () => {
   const { id } = await createContext({ name: 'stripped', data: fixture('stripped') });
   const { session, starts, analyze } = await open('stripped', { contextId: id, analysisDepth: 1 });
-  expect(await analyze()).toMatch(/^Analysis complete\. 6 functions, 17 references, \d+% of the code in functions\. Took /);
+  expect(await analyze()).toMatch(new RegExp(`^Analysis complete\\. 6 functions, ${later ? 19 : 17} references, \\d+% of the code in functions\\. Took `));
   await session.editAnnotation({ kind: 'function', address: '0x1080', value: 'start_here' });
-  expect(await analyze({ depth: 3 })).toMatch(/^Analysis complete\. 9 functions \(3 more\), 31 references \(14 more\), /);
+  expect(await analyze({ depth: 3 })).toMatch(later ? /^Analysis complete\. 9 functions \(3 more\), 30 references \(11 more\), /
+    : /^Analysis complete\. 9 functions \(3 more\), 31 references \(14 more\), /);
   expect(session.snapshot()).toMatchObject({ analysisState: 'complete', analyzed: { depth: 3, wanted: 3 } });
   const last = (await readLog(id))!.at(-1)!.text;
-  expect(last).toMatch(/^Analysis: aaa, aaaa\. 9 functions, 31 references, \d+% of the code in functions\. Took /);
+  expect(last).toMatch(new RegExp(`^Analysis: aaa, aaaa\\. 9 functions, ${later ? 30 : 31} references, \\d+% of the code in functions\\. Took `));
   expect((await listRevisionMeta(id))[0].change).toBe(last);
   const found = await starts();
   // nothing is left to do, so only an explicit repeat runs the stages.
   expect(await analyze()).toBe('Analysis complete.');
-  expect(await analyze({ depth: 2, again: true })).toMatch(/^Analysis complete\. 9 functions, 31 references, /);
+  expect(await analyze({ depth: 2, again: true })).toMatch(new RegExp(`^Analysis complete\\. 9 functions, ${later ? 30 : 31} references, `));
   expect((await readLog(id))!.at(-1)!.text).toContain('Analysis: aa, aaa. ');
   expect(await starts()).toEqual(found);
   expect(session.listFunctions({ query: 'start_here' }).total).toBe(1);

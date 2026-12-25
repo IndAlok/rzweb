@@ -100,6 +100,37 @@ check('the info panel writes wide addresses in hexadecimal', async () => {
   expect(!decimal, 'decimal addresses: ' + decimal);
 });
 
+check('views of the headers say that the file changed, and read it again on request', async () => {
+  const engine = await workspace('patched', await fixture('tiny'));
+  await unlock();
+  const entry = async byte => {
+    await view('Terminal');
+    await until(() => find('.xterm-helper-textarea'), 'the terminal');
+    await command(engine, `e io.va=false;wx ${byte} @ 0x18;e io.va=true`);
+  };
+  const old = () => all('main [role=status]').find(node => node.textContent.includes('The file changed after this report was read.') && node.getClientRects().length);
+  const again = async (what, shown) => {
+    await until(old, 'the note in ' + what);
+    button('Reload', old().parentElement).click();
+    await until(() => !old() && shown(), 'the changed ' + what);
+  };
+  await entry('30');
+  await view('Info');
+  const shown = at => find('main').textContent.includes(at);
+  await until(() => shown('0x401020'), 'the entry point from before');
+  await again('info', () => shown('0x401030'));
+  await view('Sections');
+  await until(() => find('[aria-label="Sections records"] tbody tr'), 'sections');
+  expect(!old(), 'the sections are still called old');
+  await entry('40');
+  const first = await explorer('iej');
+  await until(() => first()?.textContent.includes('401030'), 'the entry point from before');
+  await again('entry points', () => first()?.textContent.includes('401040'));
+  expect(!shown('0x401030'), 'the entry point from before is still listed');
+  await explorer('tj');
+  expect(!old(), 'types are not read from the headers');
+});
+
 // the page has a moment between the parts of a click, as with a real mouse.
 const clickOn = async node => {
   for (const kind of ['mousedown', 'mouseup', 'click']) {

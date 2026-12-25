@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
-import { workspace } from './client.mjs';
+import { later, workspace } from './client.mjs';
 
 const fixtures = process.env.RZWEB_FIXTURES;
 const skip = !process.env.RZWEB_WASM_DIR || !fixtures;
@@ -25,17 +25,17 @@ test('an analysis says what each step took and found', { skip }, async t => {
   const { call, analyze } = await project(t);
   const first = await analyze({ depth: 1 });
   const [aa] = first.steps;
-  assert.deepEqual([aa.id, aa.functions, aa.references], ['aa', 6, 17]);
+  assert.deepEqual([aa.id, aa.functions, aa.references], ['aa', 6, later ? 19 : 17]);
   assert.ok(Number.isInteger(aa.milliseconds) && aa.coverage > 0 && aa.coverage < 100);
   assert.deepEqual([first.before.functions, first.functions, first.missing], [0, 6, undefined]);
   const deeper = await analyze({ depth: 3 });
-  assert.deepEqual([deeper.phases, deeper.before.functions, deeper.functions, deeper.references], [['aaa', 'aaaa'], 6, 9, 31]);
+  assert.deepEqual([deeper.phases, deeper.before.functions, deeper.functions, deeper.references], [['aaa', 'aaaa'], 6, 9, later ? 30 : 31]);
   assert.deepEqual(deeper.steps.map(step => step.functions), [7, 9]);
   assert.deepEqual((await analyze({ depth: 3 })).phases, []);
   const again = await analyze({ depth: 2, again: true });
   assert.deepEqual([again.phases, again.depth, again.functions], [['aa', 'aaa'], 3, 9]);
   const { log, revisions } = await call('context_get');
-  assert.match(log.items.at(-2).text, /^Analysis: aaa, aaaa\. 9 functions, 31 references, \d+% of the code in functions\. Took /);
+  assert.match(log.items.at(-2).text, new RegExp(`^Analysis: aaa, aaaa\\. 9 functions, ${later ? 30 : 31} references, \\d+% of the code in functions\\. Took `));
   assert.equal(revisions.at(-1).change, log.items.at(-1).text);
 });
 

@@ -193,6 +193,8 @@ const reportCommands: Record<ReportName, [string[], string]> = {
   functions: [['aflj'], 'Functions'], strings: [['izzj', 'izj'], 'Strings'], imports: [['iij'], 'Imports'],
   exports: [['iEj'], 'Exports'], sections: [['iSj'], 'Sections'],
 };
+const headerReports: ReportName[] = ['imports', 'exports', 'sections'];
+const fileChanged = 'The file changed after this report was read.';
 const PERSIST_THROTTLE_MS = 1500;
 
 interface Moment {
@@ -236,6 +238,10 @@ export interface StopSignal {
   clear(): void;
 }
 const stopped = 'Stopped before it finished.';
+
+// rizin 0.9 says nothing about a write that a locked file refused, 0.10 only that it failed.
+const lockedReason = ({ error, stderr }: TimedCommand) =>
+  !error || /\bwrite\b/i.test(error + stderr) ? [error, 'Unlock editing first.'].filter(Boolean).join('\n') : error;
 
 interface StageJob {
   id: string;
@@ -445,6 +451,8 @@ export class RizinSession {
   private sentStrings?: unknown[];
   private listed?: { from: unknown[]; rows: unknown[] };
   private reportsRead: { image: FileBytes | null; source?: string } | null = null;
+  // rizin reads the headers only when it opens a file.
+  private headersOutdated = false;
   private filePath = '';
   private analysisCompleted = false;
   private _fileHash = '';
@@ -847,7 +855,10 @@ export class RizinSession {
 
   private openDescriptor(api: NativeSessionApi, id: number, writeMode: boolean) {
     const opened = this.openFileIn(api, id, writeMode);
-    if (opened) this.openedMaps = knownMaps(this.mapCommand);
+    if (opened) {
+      this.openedMaps = knownMaps(this.mapCommand);
+      this.headersOutdated = false;
+    }
     return opened;
   }
 
@@ -1516,13 +1527,14 @@ export class RizinSession {
     this.scriptUndo = null;
     this.dirty = true;
     this.imageChanged = true;
+    this.headersOutdated = true;
     this.achievedDepth = 0;
     this.analysisCompleted = false;
     if (this.analysisData) {
       this.analysisData.functionDetails = {};
       // other objects, because the page is sent only those.
       this.analysisData.reports = Object.fromEntries(Object.entries(this.analysisData.reports ?? {}).map(([name, report]) => [name,
-        report.status === 'ready' || report.status === 'partial' ? { ...report, status: 'stale', message: 'The file changed after this report was read.' } : report]));
+        report.status === 'ready' || report.status === 'partial' ? { ...report, status: 'stale', message: fileChanged } : report]));
     }
     this.schedulePersist();
     this.emitAnalysisChanged();
@@ -1696,7 +1708,7 @@ export class RizinSession {
     const { script } = this;
     const writes = writesBytes(source);
     if (writes && this.lock.unlocked) result.error = [result.error, this.commitWrites()].filter(Boolean).join('\n') || undefined;
-    else if (writes && !this.engineFile?.written) result.error ??= 'Unlock editing first.';
+    else if (writes && !this.engineFile?.written) result.error = lockedReason(result);
     if (!script) return;
     script.writes ||= writes;
     if (!result.error) script.depth = depthAfter(script.depth, source, result.stderr);
@@ -2249,7 +2261,7 @@ export class RizinSession {
     let state: ReportState;
     if (valid) {
       this.analysisData[key] = value;
-      state = command === commands[0] ? { status: 'ready', command } : {
+      state = command === commands[0] ? this.headersOutdated && headerReports.includes(key) ? { status: 'stale', command, message: fileChanged } : { status: 'ready', command } : {
         status: 'partial', command,
         message: commands[0] + (truncated ? ` is above the ${formatBytes(this.runtimeConfig.maxOutputBytes)} output limit.`
           : ' was unavailable.' + because) + ' Showing ' + command + ' with narrower coverage.',
@@ -2527,6 +2539,16 @@ export class RizinSession {
 
   reloadReport(name: ReportName, scan?: StringScan): ReportState {
     if (!this._isOpen || !this.analysisData) throw new Error('No file loaded');
+    if (this.headersOutdated && headerReports.includes(name)) {
+      if (!this.reopenProject(this.projectText.save())) {
+        this._isOpen = false;
+        throw new Error('Rizin could not open the changed file. Reopen the last saved revision.');
+      }
+      for (const key of headerReports) this.loadArrayIntoAnalysis(key, ...reportCommands[key]);
+      this.loadInfoIntoAnalysis();
+      this.emitAnalysisChanged();
+      return this.analysisData.reports![name]!;
+    }
     const before = scan && setScan(this.readPlain, scan);
     const [commands, label] = reportCommands[name];
     try {
@@ -3070,7 +3092,7 @@ export class RizinSession {
         const { fileImage: before, achievedDepth: depth } = this;
         this.syncWrites();
         const written = this.fileImage !== before;
-        if (!result.error && !this.writeMode && !written && writesBytes(originalCmd)) result.error = 'Unlock editing first.';
+        if (!this.writeMode && !written && writesBytes(originalCmd)) result.error = lockedReason(result);
         const effect = written ? 'file' : commandEffect(originalCmd, result);
         if (!result.error) this.countStages(depthAfter(depth, originalCmd, result.stderr), written && !writesBytes(originalCmd));
 
@@ -3258,7 +3280,7 @@ export class RizinSession {
   }
 
   evaluate(start: StartState) {
-    return evaluateInstructions(this.annotationCommand, start);
+    return evaluateInstructions(this.annotationCommand, start, this.module.profile?.version);
   }
 
   describeFunction(address: Address) {
@@ -3515,7 +3537,8 @@ export class RizinSession {
     const apply = prepareSetting(this.settingCommand, this.projectText, this.settingScope, name, value);
     return this.commitAnnotation(() => apply(command => {
       const result = this.runSessionCommand(command, { context: 'command', commandLabel: 'Setting', suppressNotice: true, returnFailure: true, direct: true });
-      requireComplete(result);
+      // rizin 0.10 fails when it refuses a value. the value that is left says so too, with the name of the setting.
+      if (result.status !== 'error') requireComplete(result);
       return result.stderr;
     }), settingChange, 'file');
   }

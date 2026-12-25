@@ -6,7 +6,7 @@ import type { InstructionEdit } from '../../../../mcp/src/analysisInspection';
 import { stripAnsi } from '../../utils/format';
 import { requireAddress } from '../analysisModel';
 import { readListing } from '../listing';
-import { fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
+import { fixture, fixtures, later, parity, reference, startSession, withEngine } from './engine';
 
 type File = Parameters<Awaited<ReturnType<typeof startSession>>['open']>[0] & { data: Uint8Array };
 
@@ -73,14 +73,14 @@ parity('marks data, numbers, text and records like the release does, also after 
 
 parity('makes room for a mark in the data that the full analysis found', async context => {
   const { session, ask, reopen } = await opened({ name: 'tables', data: fixture('tables') }, context, 2);
-  // it marks everything from one address in use to the next.
-  expect(session.describeDecodeOverrides('0x403e38').data).toMatchObject([{ offset: 0x402008, size: 8216 }, { offset: 0x403e38, size: 8 }]);
+  // it marks everything from one address in use to the next, rizin 0.10 only up to the end of the segment.
+  expect(session.describeDecodeOverrides('0x403e38').data).toMatchObject([...later ? [] : [{ offset: 0x402008, size: 8216 }], { offset: 0x403e38, size: 8 }]);
   await expect(session.editInstruction('0x402018', { kind: 'mark-string', encoding: '8bit' })).resolves.toMatchObject({ changed: false });
   await expect(session.editInstruction('0x402020', { kind: 'clear-data' })).rejects
     .toThrow('0x402020 is inside of the text "east" at 0x40201e');
   await expect(session.editInstruction('0x403e5c', { kind: 'mark-data', bytes: 12 })).rejects.toThrow('overlaps data at 0x403e58');
   const edits: [string, InstructionEdit, string][] = [
-    ['0x403e38', { kind: 'clear-data' }, 'Cd- @ 0x403e38;Cd 8216 @ 0x402008'],
+    ['0x403e38', { kind: 'clear-data' }, 'Cd- @ 0x403e38' + (later ? '' : ';Cd 8216 @ 0x402008')],
     ['0x402012', { kind: 'clear-data' }, 'Cs- @ 0x402012'],
     ['0x402012', { kind: 'mark-string', encoding: '8bit', bytes: 4 }, 'Cd 10 @ 0x402008;Csb 4 @ 0x402012'],
     ['0x403e58', { kind: 'mark-format', format: 'x8x8 tag value' }, "Cd- @@= 0x403e58 0x403e60;Cf 16 'x8x8 tag value' @ 0x403e58"],

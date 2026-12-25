@@ -227,3 +227,17 @@ test('marks and highlights belong to the revision that made them', without('tabl
     'Restored: an earlier revision', 'Highlight at 0x401107: green', 'Record marked at 0x402050: x4d2 id count',
     '2 numbers of 4 bytes marked at 0x402040', 'Text marked at 0x402012: nort', 'Mark removed at 0x402012']);
 });
+
+test('a changed header is in the tables and the file info of the next question', without('tiny'), async t => {
+  const { call } = await workspace(t, true, true);
+  const { context_id } = await call('context_create', { path: sample('tiny') });
+  const entry = async () => (await call('list_records', { context_id, table: 'iej' })).items[0].address;
+  const [{ vaddr }] = native('tiny', 'iej');
+  assert.equal(BigInt(await entry()), BigInt(vaddr));
+  await call('command', { context_id, command: 'CCu kept @ ' + vaddr });
+  await call('command', { context_id, command: 'e io.va=false;wx 30 @ 0x18;e io.va=true' });
+  assert.equal(BigInt(await entry()), BigInt(vaddr) + 0x10n);
+  await call('command', { context_id, command: 'e io.va=false;wx b7 @ 0x12;e io.va=true' });
+  assert.match(JSON.stringify(await call('binary_info', { context_id })), /aarch64|arm/i);
+  assert.match(JSON.stringify(await call('command', { context_id, command: 'CC. @ ' + vaddr })), /kept/);
+});

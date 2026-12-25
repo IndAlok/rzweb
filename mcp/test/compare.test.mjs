@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { after, before, elf, expected } from '../../scripts/known-builds.mjs';
-import { workspace } from './client.mjs';
+import { later, workspace } from './client.mjs';
 
 const skip = !process.env.RZWEB_WASM_DIR || !process.env.RZWEB_FIXTURES;
 const sample = name => join(process.env.RZWEB_FIXTURES ?? '', name);
@@ -97,7 +97,11 @@ test('warns before it compares other processors or another depth', { skip }, asy
   const report = await compare(tiny, arm);
   assert.match(report.warnings[0], /^The processors differ\. The baseline is for x86, 64-bit, little endian and this project is for arm, 32-bit, little endian\./);
   assert.match(report.warnings[1], /^The file formats differ\. The baseline is ELF64 and this project is ELF32\./);
-  assert.deepEqual(report.items.filter(row => ['section offset', 'address', 'position', 'order'].includes(row.matchedBy)), []);
+  const placed = ({ items }) => items.filter(row => ['section offset', 'address', 'position', 'order'].includes(row.matchedBy)).map(row => [row.table, row.baseline.name, row.current.name]);
+  // main calls inc on each processor. rizin 0.9 reads the target of the arm call wrong.
+  const calls = [['references', 'CALL main+0x9 \u2192 sym.inc', 'CALL sym.main+0x8 \u2192 sym.inc']];
+  assert.deepEqual(placed(report), later ? calls : []);
+  assert.deepEqual(placed(await compare(tiny, await open(sample('a64.o'), { depth: 1 }))), calls);
   assert.deepEqual(report.items.filter(row => row.matchedBy === 'name' && row.table === 'functions').map(row => plain(row.current.name)).sort(), ['inc', 'main']);
   const { warnings, summary } = await compare(tiny, deeper);
   assert.deepEqual(warnings, ['The analysis depths differ. The baseline has Basic (aa) and this project has Full (aaa). What only the deeper one finds is listed as a difference.']);

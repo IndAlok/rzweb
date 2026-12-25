@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { stripAnsi } from '../../utils/format';
 import { parseNativeJson } from '../nativeJson';
-import { containers, fixtures, native, parity, reference, runtime, startSession } from './engine';
+import { containers, fixtures, later, native, parity, reference, runtime, startSession } from './engine';
 
 it.skipIf(!runtime || !native || !containers)(
   'reads an exact high virtual address without moving the current seek',
@@ -305,9 +305,9 @@ parity(
       const at = '0x800013c';
       const page = await session.getFunctionDetails(at, true);
       const report = page.report!;
-      // the default block prints nothing here. native lists rows behind a shorter one, but not when given a size.
+      // the default block of rizin 0.9 prints nothing here. native lists rows behind a shorter one, but not when given a size.
       const [, size] = report.match(/^pdj 64 @! (\d+) @ /)!;
-      expect(reference(file, ['pdj 64 @ ' + at])).toEqual(['']);
+      expect(reference(file, ['pdj 64 @ ' + at])[0] === '').toBe(!later);
       const [expected] = reference(file, [`pDj ${size} @ ${at}`], ['-e', 'scr.color=3', '-e', 'scr.color.args=true',
         '-e', 'scr.color.bytes=true', '-e', 'scr.utf8=false']);
       expect(page.disasm).toEqual(parseNativeJson(expected));

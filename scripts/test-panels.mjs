@@ -748,6 +748,12 @@ try {
     await unlock();
     await until(() => hexRow(0)?.startsWith('7f 45 4c 46'), 'bytes');
     byteGrid().focus();
+    // padding, so that it stays an elf file.
+    key(byteGrid(), 'Home', { ctrlKey: true });
+    for (let i = 0; i < 8; i++) {
+      key(document.activeElement, 'ArrowRight');
+      await sleep(0);
+    }
     await typeByte('5c');
     for (const name of ['Strings', 'Sections']) {
       await panel(name);

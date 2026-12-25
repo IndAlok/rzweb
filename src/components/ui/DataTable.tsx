@@ -22,6 +22,7 @@ import { visibleText } from '@/lib/visibleText';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { exportFormats, exportName, exportTable, type ExportedTable, type ExportFormat, type ExportSource } from '../../../mcp/src/exportManifest';
 import { Button } from './Button';
+import { ReportProblem } from './ReportProblem';
 import { Input } from './Input';
 import { ContextMenu, MenuButton, type ContextMenuState, type MenuEntry } from './Menu';
 import { Select } from './Select';
@@ -467,12 +468,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
   const [pageLabel, pageStep] = collecting ? ['Cancel export', () => exporting.abort()] as const
     : readAll ? ['Stop reading', () => setStopped({ all: readAll })] as const
     : partly ? ['Read the rest', () => setStopped(null)] as const : [];
-  const problem = !ready && !loading && !reloading && (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule bg-chrome px-2 py-1">
-      <p role="status">{state.message}</p>
-      {onReload && <Button variant="outline" size="sm" onClick={() => void reload()}>Reload</Button>}
-    </div>
-  );
+  const problem = !ready && !loading && !reloading && <ReportProblem message={state.message} onReload={onReload && (() => void reload())} />;
   const exportButton = source && (
     <MenuButton label={'Export ' + title} entries={() => (Object.keys(exportFormats) as ExportFormat[]).map(format => (
       { label: `Export ${title} as ${exportFormats[format]}${exportedPart ? ', ' + exportedPart : ''}`, run: () => void download(format) }))}>

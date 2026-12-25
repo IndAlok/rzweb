@@ -96,7 +96,7 @@ if (parentPort && workerData?.data) {
       if (maps) engine.showMaps(maps);
       value.format = engine.withFiles(stagedFormats(own), folder => readFormats(run, folder, own, query));
     }
-    if (input.start) value.evaluated = evaluateInstructions(run, input.start);
+    if (input.start) value.evaluated = evaluateInstructions(run, input.start, engine.profile().version);
     if (input.address != null) {
       value.functions = captureFunctions(run, [input.address]);
       value.target = readTarget(run, input.target);

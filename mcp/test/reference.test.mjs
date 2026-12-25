@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { crc32 } from 'node:zlib';
 import { parseNativeJson } from '../dist/nativeJson.js';
-import { workspace } from './client.mjs';
+import { version, workspace } from './client.mjs';
 
 const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE } = process.env;
 const skip = !RZWEB_WASM_DIR || !fixtures || !RZWEB_NATIVE;
@@ -53,7 +53,7 @@ function zip(files) {
 const listed = files => Object.fromEntries(Object.entries(files).map(([name, data]) =>
   [name, { bytes: Buffer.byteLength(data), sha256: createHash('sha256').update(data).digest('hex') }]));
 const pack = (files, changes = {}) => zip({
-  'manifest.json': JSON.stringify({ format: 'rzweb-data', schema: 1, name: 'authored', version: '1.2', engine: '0.9.1', license: 'CC0-1.0', files: listed(files), ...changes }),
+  'manifest.json': JSON.stringify({ format: 'rzweb-data', schema: 1, name: 'authored', version: '1.2', engine: version, license: 'CC0-1.0', files: listed(files), ...changes }),
   ...files,
 });
 
@@ -70,7 +70,11 @@ test('the lookups of a target equal the native ones and are empty where rizin ha
   for (const file of ['mips.o', 'ppc.o', 'constant.wasm']) {
     const { context_id } = await call('context_create', { path: sample(file) });
     const [calls, registers, words] = native(sample(file), 'aslj', 'arpj', 'aoda');
-    const read = async table => (await call('list_records', { context_id, table, limit: 250 }));
+    const read = async table => {
+      const page = await call('list_records', { context_id, table, limit: 250 });
+      while (page.items.length < page.total) page.items.push(...(await call('list_records', { context_id, table, limit: 250, offset: page.items.length })).items);
+      return page;
+    };
     const systemCalls = await read('aslj');
     assert.deepEqual(systemCalls.items.map(row => row.record), parseNativeJson(calls));
     assert.deepEqual((await read('arpj')).items.map(({ record }) => [record.name, record.size, record.bit_offset]),
@@ -184,7 +188,7 @@ test('a pack is checked against its manifest and applies what fits the file', { 
   };
   const files = { 'sigdb/elf/x86/64/own.sig': sig, 'sigdb/pe/x86/64/own.sig': sig, 'format/start': 'pfn start "x4 magic"\n' };
   const wrong = [
-    [pack(files, { engine: '0.8.0' }), /made for Rizin 0\.8\.0, and this engine is Rizin 0\.9\.1/],
+    [pack(files, { engine: '0.8.0' }), new RegExp(`made for Rizin 0\\.8\\.0, and this engine is Rizin ${version}\\.$`)],
     [pack(files, { license: '' }), /license/],
     [pack(files, { schema: 2 }), /newer version/],
     [pack(files, { files: listed({ ...files, 'format/start': 'pfn start "x8 magic"\n' }) }), /format\/start is not the file that the manifest describes/],
@@ -201,7 +205,7 @@ test('a pack is checked against its manifest and applies what fits the file', { 
   assert.equal((await call('project_files', on)).total, 0);
 
   const { file } = await add(pack(files));
-  assert.deepEqual([file.role, file.signatures, file.pack], ['data', 2, { name: 'authored', version: '1.2', engine: '0.9.1', license: 'CC0-1.0' }]);
+  assert.deepEqual([file.role, file.signatures, file.pack], ['data', 2, { name: 'authored', version: '1.2', engine: version, license: 'CC0-1.0' }]);
   assert.equal((await call('read_format', { ...on, name: 'start', address: '0x0' })).source, 'pack.zip/format/start');
   const folder = join(root, 'sigdb', 'elf', 'x86', '64');
   await mkdir(folder, { recursive: true });
@@ -211,11 +215,14 @@ test('a pack is checked against its manifest and applies what fits the file', { 
   assert.deepEqual(names((await call('list_functions', { ...on, limit: 500 })).items), names(parseNativeJson(want)));
   assert.equal((await call('list_settings', { ...on, query: 'flirt.sigdb.path' })).items.find(row => row.name === 'flirt.sigdb.path').value, '');
 
-  const arm = { context_id: (await call('context_create', { path: sample('arm.o') })).context_id };
-  await call('analysis_start', { ...arm, depth: 1 });
-  await call('attach_file', { ...arm, path: join(root, 'pack.zip') });
-  const none = await call('apply_signatures', { ...arm, path: 'pack.zip' });
-  assert.deepEqual([none.changed, none.targets], [false, ['elf x86 64', 'pe x86 64']]);
+  // signatures of rizin know arm, but not msp430.
+  for (const name of ['arm.o', 'msp430.o']) {
+    const other = { context_id: (await call('context_create', { path: sample(name) })).context_id };
+    await call('analysis_start', { ...other, depth: 1 });
+    await call('attach_file', { ...other, path: join(root, 'pack.zip') });
+    const none = await call('apply_signatures', { ...other, path: 'pack.zip' });
+    assert.deepEqual([none.changed, none.targets], [false, ['elf x86 64', 'pe x86 64']], name);
+  }
 });
 
 test('the engine says which reference data it has', { skip, timeout }, async t => {

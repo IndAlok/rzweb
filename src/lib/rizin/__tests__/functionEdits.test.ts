@@ -10,7 +10,7 @@ import { describeFunction, type InstructionEdit } from '../../../../mcp/src/anal
 import { compareFunctionEvidence, type FunctionEvidence } from '../../../../mcp/src/functionComparison';
 import { address64 } from '../../../../mcp/src/location';
 import { compareAnalysis } from '../../../../mcp/src/semanticComparison';
-import { fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
+import { fixture, fixtures, later, parity, reference, startSession, withEngine } from './engine';
 
 // start calls check and leave. leave never returns, so the code behind that call belongs to nobody:
 // 0x1000 start, 0x1028 check (int), 0x1043 leave, 0x104b tail.
@@ -316,7 +316,9 @@ parity('a corrected function stays corrected in a deep analysis, and a compariso
   };
   expect(compare(before, await read())).toEqual(expected);
   expect((await session.startAnalysisJob({ depth: 3 }))!.message).toMatch(/^Analysis complete\. 3 functions, 2 references, /);
-  expect(compare(before, await read())).toEqual(expected);
+  // rizin 0.10 finds a narrower type for an argument.
+  expect(compare(before, await read())).toEqual(!later ? expected : { ...expected, rows: ['functions changed fcn.00001028 signature',
+    'functions changed fcn.00001000 size nbbs edges signature', 'variables changed fcn.00001028: arg1 type', ...expected.rows.slice(1)] });
   expect(await session.executeCommand('CC. @ 0x1015')).toBe('never comes back\n');
   // the native release also decodes the marked bytes, and finds the jump in them again.
   const kept = parsed(native(['aa', ...sent, 'Cd 14 @ 0x101a', 'aaa', 'aaaa', ...shapes('0x1000')]).slice(-2));

@@ -156,11 +156,21 @@ export interface ProcessorOptions {
 
 // leaves the session that answers with this processor.
 export function describeProcessor(run: Run, arch: string): ProcessorOptions {
-  return {
-    cpus: run('Lac ' + arch).split('\n').map(name => name.trim()).filter(Boolean),
-    bits: Number(run(`e asm.arch=${arch};e asm.bits`)),
-    bigEndian: [false, true].filter(big => run(`e asm.arch=${arch};e cfg.bigendian=${big};e cfg.bigendian`).trim() === String(big)),
+  const ask = (settings: string) => {
+    try {
+      return run(`e asm.arch=${arch};${settings}`).trim();
+    } catch (error) {
+      // rizin 0.9 says nothing when it refuses a value, 0.10 fails. an error names only the first problem, and wasm has no calling convention either.
+      if (/cannot (?:set|change|derive)/.test(String(error))) return '';
+      throw error;
+    }
   };
+  const cpus = run('Lac ' + arch).split('\n').map(name => name.trim()).filter(Boolean);
+  const widths = listProcessors(run).find(row => row.arch === arch)?.bits ?? [];
+  const bits = Number(ask('e asm.bits'));
+  const orders = [false, true].filter(big => ask(`e cfg.bigendian=${big};e cfg.bigendian`) === String(big));
+  // rizin takes i4004 only together with its width, and answers for the processor before it.
+  return { cpus, bits: widths.includes(bits) || !widths.length ? bits : widths[0], bigEndian: orders.length ? orders : [false] };
 }
 
 const amount = (count: number, one: string, many = one + 's') => (count ? count.toLocaleString('en') : 'no') + ' ' + (count === 1 ? one : many);

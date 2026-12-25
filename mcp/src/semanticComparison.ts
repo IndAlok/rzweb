@@ -396,7 +396,7 @@ export function compareAnalysis(baseline: AnalysisSnapshot, current: AnalysisSna
       return report;
     }
     if (key === 'references') {
-      for (const row of compareReferences(sides[0], sides[1], sameFile())) rows.push(row);
+      for (const row of compareReferences(sides[0], sides[1], sameFile(), sameCpu)) rows.push(row);
       return report;
     }
     const [left, right] = [baseline, current].map(side => indexRows(side, key).filter(row => key !== 'flags' || !functionNames.has(row.name)));

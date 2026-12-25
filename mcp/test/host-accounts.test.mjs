@@ -13,6 +13,7 @@ import { newKey } from '../dist/host/accountKey.js';
 import { readConfig } from '../dist/host/config.js';
 import { startHost as startHere } from '../dist/host/host.js';
 import { arriving, sendError, Visitors } from '../dist/host/web.js';
+import { version } from './client.mjs';
 import { connect, modern, startHost } from './host.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample } = process.env;
@@ -462,7 +463,7 @@ test('a wrong setting stops the server with a reason', { skip }, async t => {
   ]) await assert.rejects(startHost(t, config), reason);
   // the settings go before the environment.
   const host = await startHost(t, { engine: { folder: RZWEB_WASM_DIR } }, { env: { RZWEB_WASM_DIR: '/nowhere' } });
-  assert.equal((await (await fetch(host.url + '/health')).json()).version, '0.9.1');
+  assert.equal((await (await fetch(host.url + '/health')).json()).version, version);
 });
 
 test('the state of the server is public, the log keeps quiet', { skip }, async t => {
@@ -474,7 +475,7 @@ test('the state of the server is public, the log keeps quiet', { skip }, async t
   assert.equal(answer.status, 200);
   const health = await answer.json();
   assert.deepEqual(Object.keys(health), ['ok', 'version', 'engine', 'runtime', 'uptime_s', 'sessions', 'session_limit', 'waiting', 'jobs_waiting', 'file_limit_mb', 'link_limit_mb', 'memory_free_mb', 'disk_free_mb', 'disk_full']);
-  assert.deepEqual([health.ok, health.version, health.sessions, health.session_limit, health.disk_full], [true, '0.9.1', 1, 10, false]);
+  assert.deepEqual([health.ok, health.version, health.sessions, health.session_limit, health.disk_full], [true, version, 1, 10, false]);
   const full = await startHost(t, { limits: { disk_reserve_mb: 1e9 } });
   assert.equal((await (await fetch(full.url + '/health')).json()).disk_full, true);
   const privacy = await (await fetch(host.url + '/privacy', { headers: page })).text();

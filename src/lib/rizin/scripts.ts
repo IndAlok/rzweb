@@ -140,7 +140,7 @@ export class ScriptRunner {
     this.halt?.(new Error(stopped));
   }
 
-  // `. file` always reports success, so its exit value and a mark tell how far it came.
+  // `. file` reports success in rizin 0.9, so its exit value and a mark tell how far it came.
   private runCommands(source: string): ScriptResult {
     const { engine } = this;
     if (source.includes('\0')) return { output: '', error: 'The script contains NUL characters. Save it as UTF-8 text and load it again.' };
@@ -161,6 +161,8 @@ export class ScriptRunner {
     const log = reached === 'staged' ? '' : result.stderr.replace(/^ERROR: core: (?:Failed to run|Cannot find) script '[^'\n]*\/\.rzweb-script\.rz'$/gm, '').trim();
     // `q` ends a script as well, without a word about it.
     const quit = !log && statements(source).some(command => /^q!*$/.test(command));
+    // rizin 0.10 gives `. file` the status of its last command, the log has the reason.
+    if (result.status !== 'ok' && result.status !== 'unchecked') result.error = undefined;
     if (!result.error && failed && !(reached === 'started' && quit)) result.error = failures[reached];
     engine.after(source, result);
     const error = [

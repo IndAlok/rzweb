@@ -36,7 +36,7 @@ import { readFileLinks } from './fileLinks.js';
 import { describeAddress, locationPath } from './locationPath.js';
 import { fileOffsetOf, instructionPage, instructionRow, nextReadable, readableMapping, storedEnds } from './mappedPage.js';
 import {
-  commandOf, describe, readTable, recordContent, recordRow, rowsOf, selectFunctions, selectRecords, sortedBy, tables, tableSources, versionSummary, type RecordSort, type Table,
+  commandOf, describe, fromHeaders, readTable, recordContent, recordRow, rowsOf, selectFunctions, selectRecords, sortedBy, tables, tableSources, versionSummary, type RecordSort, type Table,
 } from './records.js';
 import { changedRanges } from './changes.js';
 import { editFlags, readFlags } from './flags.js';
@@ -209,6 +209,8 @@ interface Live {
   original: FileBytes;
   image: FileBytes;
   history: EditHistory;
+  // rizin reads the headers only when it opens a file.
+  headersOutdated?: boolean;
 }
 
 export const instructions = ({ wording = localWording }: Pick<ToolOptions, 'wording'>) =>
@@ -311,6 +313,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     } catch { /* debug_companion_records tells why it is not used */ }
     await engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, hash: ctx.artifactHash, ending: ctx.ending, debugFile: place });
     if (!rzdb?.length) engine.record = { ...engine.record, files: ctx.files ?? [], work: ctx.work };
+    if (live) live.headersOutdated = false;
   };
 
   const load = async (ctx: StoredContext, original: FileBytes, revision: StoredRevision | null) => {
@@ -364,6 +367,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       changes.push(bytesChange(live!.image, image));
       // the engine keeps the size with which it opened the file.
       if (image.size !== live!.image.size) await openImage({ ...ctx, loadBase: engine.loadBase }, image, project);
+      else live!.headersOutdated = true;
       live!.history.record(live!.image, image);
       live!.image = image;
     }
@@ -395,6 +399,10 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     load: (project: Uint8Array) => openImage(ctx, live!.image, project),
   });
+
+  const freshHeaders = async (ctx: StoredContext) => {
+    if (live?.headersOutdated) await openImage({ ...ctx, loadBase: engine.loadBase }, live.image, projectText(ctx).save());
+  };
 
   const commitAnnotation = async <T extends object>(
     ctx: StoredContext, apply: () => T | Promise<T>, describe: (receipt: T) => string, attached?: AttachedFile[],
@@ -1281,8 +1289,10 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     query: z.string().max(512).optional(), offset: z.number().int().nonnegative().optional(),
     limit: z.number().int().min(1).max(250).optional(),
   };
-  const explorerRows = (table: Table, target?: RawTarget, query?: string, order?: RecordSort) =>
-    selectRecords(rowsOf(id => records(id, target), table, live!.image.size, !!target), query, order);
+  const explorerRows = async (ctx: StoredContext, table: Table, query?: string, order?: RecordSort) => {
+    if (fromHeaders(table)) await freshHeaders(ctx);
+    return selectRecords(rowsOf(id => records(id, ctx.target), table, live!.image.size, !!ctx.target), query, order);
+  };
   const tableId = z.enum(Object.keys(tables) as [Table, ...Table[]]);
   const recordOrder = z.enum(['native', 'name', 'address', 'physical']).optional();
   const linkOf = ({ path: library, sha256, projectId }: ProjectFile) => ({ library, sha256, project_id: projectId });
@@ -1318,10 +1328,11 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       },
     },
     exclusive(async ({ context_id, table, query, order, offset, limit }, { signal }) => {
-      const { target } = await ensureLive(context_id);
+      const ctx = await ensureLive(context_id);
+      const rows = await explorerRows(ctx, table, query, order);
       const linked = table === 'iij' ? await linkedLibraries(signal) : [];
       const versions = linked.length ? readVersions(run) : new Map<number, string>();
-      const page = paginate(explorerRows(table, target, query, order), offset, limit ?? 50);
+      const page = paginate(rows, offset, limit ?? 50);
       return jsonResult({ table, title: tables[table], source: tableSources[table], ...page, items: page.items.map(row => {
         const file = table === 'ilj' ? libraryFile(engine.record.files, String(row.value)) : undefined;
         const provider = linked.length ? findProvider(row.value as { name: string; libname?: string; ordinal?: number }, linked, versions) : null;
@@ -1344,7 +1355,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     exclusive(async ({ context_id, path: outPath, table, query, order }) => {
       const format = formatOf(outPath);
       const ctx = await ensureLive(context_id);
-      const rows = explorerRows(table, ctx.target, query, order);
+      const rows = await explorerRows(ctx, table, query, order);
       const found = await exportTable(format, path.basename(outPath), { project: await projectFacts(ctx) },
         { table: tables[table], command: table, origin: tableSources[table], filter: query?.trim() || undefined, sort: sortedBy(order ?? 'native') }, recordContent(rows));
       return jsonResult({ rows: rows.length, files: await writeExport(outPath, found) });
@@ -2315,9 +2326,10 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       inputSchema: { context_id: z.string() },
     },
     exclusive(async ({ context_id }) => {
-      const { target } = await ensureLive(context_id);
+      const ctx = await ensureLive(context_id);
+      await freshHeaders(ctx);
       const info = engine.cmdj('ij') as object;
-      if (target) return jsonResult(info);
+      if (ctx.target) return jsonResult(info);
       const elf = readElfNotes(live!.image);
       return jsonResult({ ...info, versions: versionSummary(engine.cmdj('iVj')), notes: elf?.notes, notes_problem: elf?.problem });
     })
@@ -2386,7 +2398,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const apply = prepareSetting(run, projectText(ctx), engine.settingScope, name, value);
       return commitAnnotation(ctx, () => apply(command => {
         const report = engine.commandResult(command);
-        requireComplete(report);
+        // rizin 0.10 fails when it refuses a value. the value that is left says so too, with the name of the setting.
+        if (report.status !== 'error') requireComplete(report);
         return report.log;
       }), settingChange);
     })

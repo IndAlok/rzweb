@@ -1,4 +1,6 @@
+import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
+import { openDB } from 'idb';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
 const taken: [object, string][] = [
@@ -16,6 +18,7 @@ beforeAll(async () => {
   // like a browser that knows no reason.
   const { value: abort } = natives.at(-1)!;
   AbortController.prototype.abort = function () { abort.call(this); };
+  Reflect.deleteProperty(IDBCursor.prototype, 'request');
   vi.resetModules();
   await import('../compat');
 });
@@ -63,4 +66,20 @@ it('copies the plain data of a graph', () => {
   expect(copy.at).not.toBe(layers.at);
   const { hasOwn } = Object as any;
   expect([hasOwn(layers, 'rows'), hasOwn(layers, 'toString'), hasOwn(Object.create(null), 'a')]).toEqual([true, false, false]);
+});
+
+it('reads every row of a store and of an index with a cursor', async () => {
+  const db = await openDB('rows', 1, {
+    upgrade(created) { created.createObjectStore('rows', { keyPath: 'id' }).createIndex('of', 'of'); },
+  });
+  for (const id of [1, 2, 3]) await db.put('rows', { id, of: id === 2 ? 'other' : 'this' });
+  const read = async (rows: { value: { id: number }; continue: () => Promise<any> } | null) => {
+    const seen = [];
+    for (let row = rows; row; row = await row.continue()) seen.push(row.value.id);
+    return seen;
+  };
+  expect(await read(await db.transaction('rows').store.openCursor())).toEqual([1, 2, 3]);
+  expect(await read(await db.transaction('rows').store.index('of').openCursor('this'))).toEqual([1, 3]);
+  expect(await read(await db.transaction('rows').store.openCursor(9))).toEqual([]);
+  db.close();
 });

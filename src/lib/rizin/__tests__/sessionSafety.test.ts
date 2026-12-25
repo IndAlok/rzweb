@@ -1,4 +1,5 @@
 import { expect, vi } from 'vitest';
+import { plainSignature } from '../../../../mcp/src/analysisInspection';
 import { countText } from '../../../../mcp/src/passes';
 import { decodeExtras } from '../../../../mcp/src/projectExtras';
 import {
@@ -11,7 +12,7 @@ import { FileBytes } from '../../../../mcp/src/fileBytes';
 import type { RizinInstanceConfig, RizinWorkerEvent } from '../rizinProtocol';
 import type { RizinSession } from '../rizinSession';
 import { stripAnsi } from '../../utils/format';
-import { fixture, startSession, withEngine } from './engine';
+import { fixture, later, startSession, withEngine } from './engine';
 import { FileReaderSync, largeFile } from './fileReaderSync';
 
 const main = '0x401115';
@@ -435,7 +436,7 @@ withEngine('keeps names and signatures set by hand when the analysis is repeated
   const { session, engine } = await open({ contextId: id }, 'dwarf4');
   onTestFinished(() => session.close());
   await engine('aaa');
-  expect(await engine(`afs @ ${at}`)).toBe('int mine(char *hand);');
+  expect(plainSignature(await engine(`afs @ ${at}`))).toBe('int mine(char *hand);');
 });
 
 withEngine('unlocks a file without a recognised header', async ({ onTestFinished }) => {
@@ -714,7 +715,8 @@ withEngine('does not repeat a first stage that was stopped by hand', async ({ on
 withEngine('stops a terminal command and runs the next one', async ({ onTestFinished }) => {
   const { session } = await open({}, 'optimized');
   onTestFinished(() => session.close());
-  stopAfter(session, 500);
+  // rizin 0.10 asks far more often, and thousands of times before the first line.
+  stopAfter(session, later ? 50_000 : 500);
   const stopped = await session.executeCommandDetailed('pd 5000');
   expect(stopped).toMatchObject({ interrupted: true, error: 'Stopped before it finished.' });
   expect(stopped.output.split('\n').length).toBeGreaterThan(10);

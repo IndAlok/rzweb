@@ -109,3 +109,34 @@ withEngine('sends the strings to the page again only when they were read again',
   expect(page.analysis!.strings.length).toBeGreaterThan(strings.length);
   expect(page.analysis!.strings).toEqual(session.analysis!.strings);
 });
+
+withEngine('reads the headers of a changed file again on request, and says until then that they are old', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  const data = fixture('tiny');
+  await session.open({ name: 'tiny', data }, { deferAnalysis: true, enableCache: false });
+  const view = new DataView(data.buffer, data.byteOffset);
+  const headers = Number(view.getBigUint64(0x28, true));
+  const sections = () => session.analysis!.sections as { name: string; perm: string }[];
+  const shown = () => sections().find(row => row.name === '.text')!.perm;
+  const entry = () => (session.analysis!.info as { entries: { vaddr: number }[] }).entries[0].vaddr;
+  const flags = headers + 64 * sections().findIndex(row => row.name === '.text') + 8;
+  const start = entry();
+  const report = () => session.analysis!.reports!.sections;
+  expect([shown(), report()!.status]).toEqual(['-r-x', 'ready']);
+
+  await session.executeCommand('CCu kept @ 0x401020');
+  session.setWriteMode(true);
+  expect(session.patchFile(flags, '07').ok).toBe(true);
+  expect(report()).toMatchObject({ status: 'stale' });
+  expect(session.reloadReport('sections')).toEqual({ status: 'ready', command: 'iSj' });
+  expect(shown()).toBe('-rwx');
+
+  await session.executeCommand('e io.va=false;wx 30 @ 0x18;e io.va=true');
+  expect(report()).toMatchObject({ status: 'stale', message: 'The file changed after this report was read.' });
+  expect(session.reloadReport('imports').status).toBe('ready');
+  expect(report()!.status).toBe('ready');
+  expect(entry()).toBe(start + 0x10);
+  expect((await session.executeCommandDetailed('CC. @ 0x401020')).output).toContain('kept');
+  expect(session.patchFile(flags, '06').ok).toBe(true);
+}, 60000);

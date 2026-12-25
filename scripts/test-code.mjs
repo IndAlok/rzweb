@@ -448,7 +448,7 @@ check('a comment that is not saved waits for its function', async () => {
   const words = await until(() => find('[role=dialog] textarea'), 'the comment in a dialog');
   expect(words.value === 'for main', 'the comment is ' + words.value);
   type(words, 'changed since');
-  words.closest('form').requestSubmit();
+  words.closest('form').querySelector('[type=submit]').click();
   await select('main');
   await until(() => line(main).textContent.includes('; changed since'), 'the changed comment');
   expect(!field(), 'the saved text came back as an open one');
