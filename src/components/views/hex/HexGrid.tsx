@@ -244,12 +244,6 @@ export const HexGrid = forwardRef<HexGridHandle, HexGridProps>(function HexGrid(
     const { offset, part } = under(event);
     if (!(event.target as Element).closest('input')) onOpen(offset, part);
   };
-  // only under the mouse: a screen reader says a title after every byte.
-  const hint = ({ target, type }: MouseEvent) => {
-    const byte = (target as Element).closest<HTMLElement>('[role=gridcell][id]');
-    if (type === 'mouseover' && writable) byte?.setAttribute('title', 'Double-click to edit');
-    else byte?.removeAttribute('title');
-  };
   const cell = () => document.getElementById(id + cursor);
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     // the menu key means the cursor.
@@ -342,7 +336,7 @@ export const HexGrid = forwardRef<HexGridHandle, HexGridProps>(function HexGrid(
         </div>
       </div>
       <div ref={body} role="presentation" className="relative cursor-default select-none" style={{ height: space.height, minWidth: ch(shape.width) }}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onClick={onClick} onDoubleClick={onDoubleClick} onMouseOver={hint} onMouseOut={hint}>
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onClick={onClick} onDoubleClick={onDoubleClick}>
         {Array.from({ length: Math.max(0, count) }, (_, i) => {
           const row = drawn.from + i;
           const from = row * columns;
@@ -357,7 +351,7 @@ export const HexGrid = forwardRef<HexGridHandle, HexGridProps>(function HexGrid(
             <HexRow key={drawn.key + i} id={id} index={row} offset={from} top={row * rowHeight - drawn.base} shape={shape} length={to - from}
               bytes={piece ? asText(piece.bytes) : undefined} changed={piece ? changedIn(piece) : 0}
               cursor={here ? column : -1} from={many ? within(range.from - from) : 0} to={many ? within(range.to - from) : 0}
-              found={pairsIn(found, from, to)} marked={marked} names={rowNames} room={nameRoom} spoken={spoken} />
+              found={pairsIn(found, from, to)} marked={marked} names={rowNames} room={nameRoom} spoken={spoken} writable={writable} />
           );
         })}
         {touch && room && many && <>{grip('from')}{grip('to')}</>}

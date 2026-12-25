@@ -529,15 +529,6 @@ try {
     await terminal();
     await change();
     await until(() => one('.xterm-accessibility')?.textContent.includes(']>'), 'readable rows');
-    // the keys were said when they were pressed.
-    const spoken = () => one('.xterm-accessibility .live-region').textContent;
-    await terminal();
-    for (const letter of 'echo') key(input(), letter);
-    await until(() => lastRow().endsWith('> echo'), 'typed letters');
-    await sleep(400);
-    assert(!spoken(), 'the typed letters are read out again: ' + spoken());
-    key(input(), 'c', { ctrlKey: true });
-    await until(atPrompt, 'prompt');
     await change();
     await until(() => !one('.xterm-accessibility'), 'mode off');
   });

@@ -35,6 +35,7 @@ interface HexRowProps {
   room: number;
   // what the cursor stands on, for a screen reader.
   spoken?: string;
+  writable: boolean;
 }
 
 // a row whose names say the same is not drawn again, though its list is a new one with every name that is added elsewhere.
@@ -43,7 +44,7 @@ const same = (a: HexRowProps, b: HexRowProps) => (Object.keys(b) as (keyof HexRo
 
 const pairs = (text: string) => text ? text.split(' ').map(pair => pair.split('-')).map(([from, to, kind]) => ({ from: Number(from), to: Number(to), kind })) : [];
 
-export const HexRow = memo(function HexRow({ id, index, offset, top, shape, bytes, length, changed, cursor, from, to, found, marked, names, room, spoken }: HexRowProps) {
+export const HexRow = memo(function HexRow({ id, index, offset, top, shape, bytes, length, changed, cursor, from, to, found, marked, names, room, spoken, writable }: HexRowProps) {
   const { digits, textAt } = shape;
   const address = offset.toString(16).padStart(digits, '0');
   const zeros = offset ? digits - offset.toString(16).length : digits - 1;
@@ -65,8 +66,6 @@ export const HexRow = memo(function HexRow({ id, index, offset, top, shape, byte
     if (last?.look === shown) last.text += text; else letters.push({ text, look: shown, on: on(i) });
   }
 
-  const pair = (column: number) => bytes ? HEX[bytes.charCodeAt(column)] : '··';
-
   return (
     <div role="row" aria-rowindex={index + 1} className="byte-row" style={{ top }}>
       {cursor >= 0 && <i className="byte-ground inset-x-0 bg-line" />}
@@ -80,8 +79,8 @@ export const HexRow = memo(function HexRow({ id, index, offset, top, shape, byte
       <span role="presentation" className={'byte-cells' + late}>
         {COLUMNS.slice(0, length).map(column => (
           <span key={column} id={id + (offset + column)} role="gridcell" aria-selected={on(column)} aria-label={column === cursor ? spoken : undefined}
-            className={look(column) + (column && column % 8 === 0 ? ' ml-[1ch]' : '')}>
-            {column === cursor && spoken ? <span aria-hidden="true">{pair(column)}</span> : pair(column)}
+            title={writable && bytes ? 'Double-click to edit' : undefined} className={look(column) + (column && column % 8 === 0 ? ' ml-[1ch]' : '')}>
+            {bytes ? HEX[bytes.charCodeAt(column)] : '··'}
           </span>
         ))}
       </span>

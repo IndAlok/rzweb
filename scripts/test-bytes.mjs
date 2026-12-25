@@ -93,25 +93,6 @@ check('the grid is one stop for the keyboard, and its keys move, page, select an
     + document.getElementById(grid().getAttribute('aria-activedescendant')).getAttribute('aria-label'));
 });
 
-check('the keyboard comes to the bytes with the cursor in place, and a byte is named without the hint for the mouse', async () => {
-  await opened();
-  await view('Disasm');
-  const arrived = new Promise(resolve => document.addEventListener('focusin', function look({ target }) {
-    if (target.getAttribute('aria-label') !== 'File bytes') return;
-    document.removeEventListener('focusin', look);
-    resolve(document.getElementById(target.getAttribute('aria-activedescendant') ?? ''));
-  }));
-  stroke(find('main'), '3', { code: 'Digit3', altKey: true });
-  expect(await arrived, 'no byte is named when the keyboard arrives');
-  await unlock();
-  const byte = await until(() => document.getElementById(grid().getAttribute('aria-activedescendant')), 'the byte of the cursor');
-  expect(byte.hasAttribute('aria-label') && !byte.title, 'a reader says the hint: ' + byte.title);
-  byte.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-  expect(byte.title === 'Double-click to edit', 'the hint for the mouse is gone');
-  byte.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
-  expect(!byte.title, 'the hint stays');
-});
-
 check('bytes are typed one after the other, text goes over several, and a lock drops what was not written', async () => {
   await opened();
   await unlock();
