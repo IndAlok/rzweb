@@ -4,7 +4,7 @@
 import {
   page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, ready, address, upload, saved,
   entered, launch, resume, home, settled, analyzed, functions, named, view, byteCommand, line, select, comment, unlock, submit, history, dismiss,
-  request, store, workspace, longFunction, run, runCommand, openSettings, projectState, notices, projectChoice, projectRow, libraryChoice,
+  request, store, fillDisk, workspace, longFunction, run, runCommand, openSettings, projectState, notices, projectChoice, projectRow, libraryChoice,
 } from '/suite/page-kit.mjs';
 
 const files = new Map();
@@ -22,6 +22,7 @@ const dialog = () => find('[role=dialog]');
 const depthOf = (root = document) => [...root.querySelectorAll('label')].find(label => label.textContent.startsWith('Analysis depth'))?.querySelector('select');
 // [label, detected, opens as] of the open form.
 const facts = () => [...field('File facts')?.tBodies[0].rows ?? []].map(row => [...row.cells].map(cell => cell.textContent.trim()));
+const members = () => [...field('Files inside')?.querySelectorAll('[role=option]') ?? []];
 const fact = label => facts().find(row => row[0] === label);
 const library = () => store('contexts', 'readonly', rows => request(rows.getAll()));
 
@@ -403,17 +404,6 @@ check('limits for saved projects are kept and hold from the next save on', async
   await save('10', '');
 });
 
-// the browser has no room for another file or revision until the returned function is called.
-function fillDisk() {
-  const { put, add } = IDBObjectStore.prototype;
-  const refuse = write => function (...args) {
-    if (['artifacts', 'revisions'].includes(this.name)) throw new DOMException('Full', 'QuotaExceededError');
-    return write.apply(this, args);
-  };
-  Object.assign(IDBObjectStore.prototype, { put: refuse(put), add: refuse(add) });
-  return () => Object.assign(IDBObjectStore.prototype, { put, add });
-}
-
 check('a file that does not fit opens after space is freed, or in memory', async () => {
   await workspace('states');
   await autosaves(2);
@@ -546,10 +536,9 @@ check('one member of an archive opens from the workspace, saved or private', asy
   await workspace('states');
   for (const privately of [false, true]) {
     give(field('Add binary'), await fixture('samples.a'), 'samples.a');
-    const part = await until(() => field('Object or slice', dialog()), 'the members');
-    choose(part, '0');
-    await until(() => facts().length && says('contain only this selection'), 'facts of the member');
-    const name = all('[role=dialog] option').find(option => option.value === '0').textContent.split(' at 0x')[0];
+    const name = (await until(() => members()[0], 'the members')).title;
+    await pressed('Options', dialog());
+    await until(() => facts().length && says('contain only this file'), 'facts of the member');
     if (privately) all('[role=dialog] label').find(label => label.innerText.includes('Private workspace')).querySelector('input').click();
     const before = (await library()).length;
     await pressed('Analyze', dialog());
@@ -570,10 +559,7 @@ check('a small part of a large container opens alone', async () => {
   give(await until(upload, 'home page'), new Blob([
     '!<arch>\n', header('huge.o', 101 * 2 ** 20), ...Array(101).fill(megabyte), header('small.o', part.length), part, '\n'.repeat(part.length % 2),
   ]), 'large.a');
-  const members = await until(() => field('Object or slice'), 'the members');
-  choose(members, [...members.options].find(option => option.textContent.startsWith('small.o')).value);
-  await until(() => facts().length && button('Analyze'), 'facts of the small member');
-  await pressed('Analyze');
+  (await until(() => members().find(({ title }) => title === 'small.o'), 'the small member')).click();
   const row = await until(async () => (await library()).find(({ name }) => name.includes('small.o')), 'the project');
   await analyzed(await entered(row.name));
   expect(row.fileSize === part.length, 'the project holds ' + row.fileSize + ' bytes');

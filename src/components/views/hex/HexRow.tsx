@@ -49,7 +49,9 @@ export const HexRow = memo(function HexRow({ id, index, offset, top, shape, byte
   const address = offset.toString(16).padStart(digits, '0');
   const zeros = offset ? digits - offset.toString(16).length : digits - 1;
   const on = (column: number) => column === cursor || (column >= from && column < to);
-  const look = (column: number) => (bytes ? changed >>> column & 1 ? 'text-danger underline underline-offset-2' : LOOKS[bytes.charCodeAt(column)] : 'late text-ink-3') + (on(column) ? ' byte-on' : '');
+  const look = (column: number) => (bytes ? changed >>> column & 1 ? 'text-danger underline underline-offset-2' : LOOKS[bytes.charCodeAt(column)] : 'text-ink-3') + (on(column) ? ' byte-on' : '');
+  // one animation for a row, a browser needs long for one in every cell.
+  const late = bytes ? '' : ' late';
   // the same columns in the bytes and in the text.
   const grounds = (key: string, look: string, start: number, end: number) => [
     <i key={key} className={'byte-ground ' + look} style={{ left: byteAt(shape, start) + 'ch', width: byteAt(shape, end - 1) + 2 - byteAt(shape, start) + 'ch' }} />,
@@ -74,7 +76,7 @@ export const HexRow = memo(function HexRow({ id, index, offset, top, shape, byte
       <span role="rowheader" data-at={offset} className={'byte-offset ' + (cursor >= 0 ? 'text-ink' : 'text-ink-2')}>
         <span className={cursor >= 0 ? undefined : 'text-ink-3'}>{address.slice(0, zeros)}</span>{address.slice(zeros)}
       </span>
-      <span role="presentation" className="byte-cells">
+      <span role="presentation" className={'byte-cells' + late}>
         {COLUMNS.slice(0, length).map(column => (
           <span key={column} id={id + (offset + column)} role="gridcell" aria-selected={on(column)} aria-label={column === cursor ? spoken : undefined}
             title={writable && bytes ? 'Double-click to edit' : undefined} className={look(column) + (column && column % 8 === 0 ? ' ml-[1ch]' : '')}>
@@ -82,7 +84,7 @@ export const HexRow = memo(function HexRow({ id, index, offset, top, shape, byte
           </span>
         ))}
       </span>
-      {textAt !== null && <span aria-hidden="true" className="byte-text">
+      {textAt !== null && <span aria-hidden="true" className={'byte-text' + late}>
         {letters.map(({ text, look: shown, on: selected }, i) => <span key={i} data-selected={selected || undefined} className={shown}>{text}</span>)}
       </span>}
       {names.length > 0 && room >= LEAST && <span role="gridcell" className="byte-names">

@@ -70,7 +70,7 @@ import { useFileStore, useRizinStore, useUIStore, useSettingsStore, useTabStore,
 import { tabName, type AnalysisTab, type Companion } from '@/stores/tabStore';
 import { createRizinWorker, destroyRizinWorker, RizinInstance, findFunctionAt, type RizinNotice, type RzwebContext } from '@/lib/rizin';
 import { useKeyboardRoom } from '@/hooks/useKeyboardRoom';
-import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, useWindowTitle, ViewMemory, type Bookmark, type Screen } from '@/hooks';
+import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, useTabLimit, useWindowTitle, ViewMemory, type Bookmark, type Screen } from '@/hooks';
 import { useProjectCard } from '@/hooks/useProjectCard';
 import { RizinTerminal, type RizinTerminalRef } from '@/components/terminal';
 import { lazyView } from '@/components/ui/lazyView';
@@ -184,7 +184,7 @@ export default function AnalysisPage() {
   const [statusOpen, setStatusOpen] = useState(false);
   const lastViews = useRef<Partial<Record<PlaceId, ActivePanel>>>({});
   // Each tab holds a full WASM worker, so cap the count (tighter on mobile).
-  const maxTabs = useMedia('(max-width: 767px), (orientation: portrait)') ? 3 : 8;
+  const maxTabs = useTabLimit();
   const atTabLimit = tabs.length >= maxTabs;
 
   const [mappedAddress, setMappedAddress] = useState<string | null>(null);
@@ -752,20 +752,21 @@ export default function AnalysisPage() {
     }
   }, [activeInstance, writeMode, succeeded, reportFailure, during]);
 
-  const handleExportBinary = useCallback(async () => {
+  const text = currentFile?.text;
+  const handleExportBinary = useCallback(async (asText = false) => {
     if (!activeInstance) return;
     try {
-      const { data, name } = await during(activeInstance, 'exporting', () => activeInstance.exportBinary());
-      const safeName = (name || 'binary').replace(/[\\/:*?"<>|]+/g, '_');
+      const { data, name } = await during(activeInstance, 'exporting', () => activeInstance.exportBinary(asText ? text : undefined));
+      const safeName = (text && !asText ? (name ?? 'binary').replace(/\.\w+$/, '') + '.bin' : name || 'binary').replace(/[\\/:*?"<>|]+/g, '_');
       // foo.exe becomes foo.patched.exe so the extension stays valid.
       const dot = safeName.lastIndexOf('.');
       const downloadName = dot > 0 ? `${safeName.slice(0, dot)}.patched${safeName.slice(dot)}` : `${safeName}.patched`;
       downloadBytes(data, downloadName);
-      toast.success('Binary download requested');
+      toast.success(asText ? 'Download requested' : 'Binary download requested');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save binary');
     }
-  }, [activeInstance, during]);
+  }, [activeInstance, during, text]);
 
   const openFile = useCallback((file: LoadedFile) => {
     setOpening(null);
@@ -1055,7 +1056,7 @@ export default function AnalysisPage() {
 
   const act: Page['act'] = useSteady({
     open: handleAddBinary, openProject: projectFiles.choose, openAnotherWay: () => void openAnotherWay(),
-    saveProject: format => void handleSaveProject(format), saveBinary: () => void handleExportBinary(),
+    saveProject: format => void handleSaveProject(format), saveBinary: () => void handleExportBinary(), saveText: () => void handleExportBinary(true),
     snapshot: () => void handleSnapshot(), history: () => setHistoryOpen(true),
     closeTab: () => { if (activeTabId) void handleCloseTab(activeTabId); }, home: () => void handleGoHome(),
     replay: direction => void activeInstance?.replayEdit(direction).then(edit => {
@@ -1092,7 +1093,7 @@ export default function AnalysisPage() {
     writable: writeMode,
     busy: { locking, saving: savingProject, exporting: exportingBinary, snapshot: snapshotting },
     placed,
-    binary: activeInstance?.changes.download ? 'edited, not downloaded yet' : '',
+    binary: activeInstance?.changes.download ? 'edited, not downloaded yet' : '', text: text?.form,
     // read when the menu opens.
     get hits() { return activeInstance?.hits.length ?? 0; },
     get finds() { return !!mainRef.current && !!finderOf(mainRef.current); },

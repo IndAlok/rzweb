@@ -1,6 +1,6 @@
 import { fileHeader } from '../fileHeader.js';
 import { sameText, viewOf } from './bytes.js';
-import { formats } from './formats.js';
+import { formats, isPacker } from './formats.js';
 
 // what the first bytes of a file say about it.
 export interface Kind {
@@ -8,6 +8,8 @@ export interface Kind {
   program?: boolean;
   // it has files of its own.
   container?: string;
+  // it holds just one file most of the time.
+  packs?: boolean;
   damaged?: string;
 }
 
@@ -50,7 +52,7 @@ export function kindOf(head: Uint8Array): Kind | undefined {
       return false;
     }
   });
-  if (container) return { name: container.name, container: container.id };
+  if (container) return { name: container.name, container: container.id, packs: container.wraps || isPacker(container) || undefined };
   const known = signatures.find(([magic]) => sameText(head, magic));
   if (known) return { name: known[1] };
   if (sameText(head, '#!')) return { name: 'Script' };

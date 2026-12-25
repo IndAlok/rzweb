@@ -144,7 +144,7 @@ check('both boxes open the same place for the same text', async () => {
       else go(text);
       await until(() => address() === where, `${where} for ${text} in the ${box}`, seen);
       expect(!searching(), 'the palette stayed open for ' + text);
-      if (offset) expect(shown() === 'Hex' && cursor() === offset, `${text} is at ${cursor()} in ${shown()}`);
+      if (offset) await until(() => shown() === 'Hex' && cursor() === offset, `${text} in the bytes`, seen);
       else expect(shown() === 'Disasm', `${text} opened ${shown()} from the ${box}`);
     }
   }

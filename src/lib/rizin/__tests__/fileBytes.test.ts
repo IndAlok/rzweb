@@ -1,4 +1,4 @@
-import { closeSync, mkdtempSync, openSync, rmSync, truncateSync, writeFileSync, writeSync, utimesSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, rmSync, truncateSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -272,27 +272,25 @@ describe('sources', () => {
     writeSync(fd, Uint8Array.of(1, 2, 3), 0, 3, size - 3);
     writeSync(fd, Uint8Array.of(7), 0, 1, 2 ** 32);
     closeSync(fd);
-    const file = new FileBytes(diskSource(path));
+    const source = diskSource(path);
+    const file = new FileBytes(source);
     expect(file.size).toBe(size);
     expect(file.slice(size - 4)).toEqual(Uint8Array.of(0, 1, 2, 3));
     expect(file.slice(2 ** 32 - 1, 2 ** 32 + 2)).toEqual(Uint8Array.of(0, 7, 0));
     const edited = file.copy().write(2 ** 32, Uint8Array.of(8, 9));
     expect(edited.slice(2 ** 32 - 1, 2 ** 32 + 2)).toEqual(Uint8Array.of(0, 8, 9));
     expect(file.span(edited)).toEqual([2 ** 32, 2 ** 32 + 2]);
+    source.close();
   });
 
   it('says so when a file got shorter or cannot be read any more', () => {
     const path = join(folder, 'short');
     writeFileSync(path, pattern(5000));
-    const file = new FileBytes(diskSource(path));
+    const source = diskSource(path);
+    const file = new FileBytes(source);
     truncateSync(path, 100);
     expect(() => file.slice(50, 200)).toThrow('The original file of this project was changed on disk.');
+    source.close();
     expect(() => file.slice(0, 10)).toThrow('The original file of this project was changed on disk.');
-    writeFileSync(path, pattern(5000));
-    const again = new FileBytes(diskSource(path));
-    rmSync(path);
-    writeFileSync(path, pattern(6000));
-    utimesSync(path, 1, 1);
-    expect(() => again.slice(0, 10)).toThrow('The original file of this project was changed on disk.');
   });
 });

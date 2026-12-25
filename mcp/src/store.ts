@@ -273,6 +273,7 @@ export class DiskContextStore {
     await this.removeStrayCopies();
     const { pid, started, host } = await currentProcess();
     const copy = this.artifactPath([randomUUID(), pid, started, host].join('.') + '.import');
+    let source: DiskSource | undefined;
     try {
       const hash = createHash('sha256');
       const whole = !packed && !part.offset && size === (await fs.stat(file)).size;
@@ -304,10 +305,11 @@ export class DiskContextStore {
         return await use(known.data, digest);
       }
       if ((await fs.stat(copy)).size <= wholeFileBytes) return await use(FileBytes.of(await readBytes(copy)), digest);
-      const source = diskSource(copy);
+      source = diskSource(copy);
       this.hashes.set(source, digest);
       return await use(new FileBytes(source), digest);
     } finally {
+      if (source?.path === copy) source.close();
       await fs.rm(copy, { force: true });
     }
   }
@@ -365,8 +367,7 @@ export class DiskContextStore {
       if (digest.digest('hex') !== hash) throw new ToolError('damaged-project', 'The original file of this project was changed on disk.');
       await atomicWrite(file + '.json', JSON.stringify({ ...meta, modified: mtimeMs }));
     }
-    const opened = this.opened.get(hash);
-    const source = opened?.modified === mtimeMs ? opened : diskSource(file);
+    const source = this.opened.get(hash) ?? diskSource(file);
     this.opened.set(hash, source);
     this.hashes.set(source, hash);
     return new FileBytes(source);
@@ -514,6 +515,7 @@ export class DiskContextStore {
       const { contexts, unreadable } = await this.list();
       // an unreadable project may still need this file.
       if (!unreadable.length && !contexts.some((item) => item.artifactHash === ctx.artifactHash)) {
+        this.opened.get(ctx.artifactHash)?.close();
         this.opened.delete(ctx.artifactHash);
         await fs.rm(this.artifactPath(ctx.artifactHash), { force: true });
         await fs.rm(this.artifactPath(ctx.artifactHash + '.json'), { force: true });

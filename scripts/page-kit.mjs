@@ -137,6 +137,17 @@ export async function store(name, mode, use, database = 'rzweb-contexts') {
     db.close();
   }
 }
+// the browser has no room for another file or revision until the returned function is called.
+export function fillDisk() {
+  const { put, add } = IDBObjectStore.prototype;
+  const refuse = write => function (...args) {
+    if (['artifacts', 'revisions'].includes(this.name)) throw new DOMException('Full', 'QuotaExceededError');
+    return write.apply(this, args);
+  };
+  Object.assign(IDBObjectStore.prototype, { put: refuse(put), add: refuse(add) });
+  return () => Object.assign(IDBObjectStore.prototype, { put, add });
+}
+
 export const project = async name => (await store('contexts', 'readonly', rows => request(rows.getAll())))
   .find(row => row.name === name);
 

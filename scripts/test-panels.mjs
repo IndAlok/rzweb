@@ -686,10 +686,11 @@ try {
       key(field, 'Enter');
       await until(() => !one('[aria-label="Edit byte"]') && document.activeElement === grid(), 'focus back in the grid');
     };
-    const release = hold('patchFile');
+    // the worker answers in order, so a move of the cursor waits behind the bytes.
+    const releases = [hold('patchFile'), hold('seek')];
     await typeByte('5a');
     await typeByte('5b');
-    release();
+    for (const release of releases) release();
     await until(() => hexRow(0).startsWith('7f 45 4c 46 02 01 01 00 5a 5b'), 'two bytes edited one after the other');
     await typeByte('5');
     await until(() => says('Byte at 0xa not changed') && says('Enter an even number of hex digits.'), 'why one digit is refused');
@@ -1030,11 +1031,10 @@ try {
 
   await check('a tab closed while its bytes load reports no error', async () => {
     projectTab('plain').click();
-    await panel('Hex');
-    await firstByte();
-    await until(() => hexRow(0)?.startsWith('7f 45 4c 46'), 'bytes');
+    await panel('Strings');
+    // the view asks for its first bytes when it opens.
     hold('readFileSlice');
-    await choice(() => one('[aria-label="More for these bytes"]'), 'Jump to end');
+    await panel('Hex');
     await until(() => gates.get('readFileSlice').waiting.length, 'bytes on their way');
     one('[aria-label="Close plain.elf"]').click();
     // the text of its script was never saved.

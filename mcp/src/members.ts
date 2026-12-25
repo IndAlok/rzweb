@@ -11,9 +11,14 @@ import { ToolError } from './toolError.js';
 // takes a step of long work again and again until it is done. it stops by throwing.
 export type Drive = <T>(work: Generator<undefined, T, void>, name: string) => Promise<T>;
 
-// the files inside a file. the one that was asked for last stays known, so that a client can go through its pages.
+// the files inside a file. the one that was asked for last stays open, so that a client can go through its pages.
 export class Members {
   private known?: { key: string; source: DiskSource; levels: Levels; hash?: string };
+
+  close() {
+    this.known?.source.close();
+    this.known = undefined;
+  }
 
   // the hash of the file that was opened last.
   async hash(file: string, stopped: () => boolean) {
@@ -33,6 +38,7 @@ export class Members {
     const { size, mtimeMs } = await fs.stat(file);
     const key = JSON.stringify([file, size, mtimeMs]);
     if (this.known?.key !== key) {
+      this.close();
       const source = diskSource(file);
       this.known = { key, source, levels: new Levels(source, path.basename(file)) };
     }
