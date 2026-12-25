@@ -16,6 +16,7 @@ import { Button } from '@/components/ui';
 import { lazyView } from '@/components/ui/lazyView';
 import { useHandedFile } from '@/hooks/useHandedFile';
 import { useShareLink } from '@/hooks/useShareLink';
+import { answered, useInvite, watchInvites } from '@/lib/link/invite';
 import type { RzwebContext } from '@/lib/context/types';
 import { whenIdle } from '@/lib/idle';
 import { getContext, hasArtifact, storageRefused } from '@/lib/rizin/contextList';
@@ -80,6 +81,8 @@ export default function HomePage() {
   useHandedFile(file => void take(file));
 
   const [sharedHash, closeShared] = useShareLink();
+  const { invite } = useInvite();
+  useEffect(watchInvites, []);
 
   const resume = async (project: RzwebContext) => {
     if (opening) return;
@@ -157,6 +160,10 @@ export default function HomePage() {
                 <h1 id="open-title" className="text-2xl font-semibold">Open a binary</h1>
                 <p className="mt-1 max-w-[46ch] text-ink-2">RzWeb runs the Rizin engine inside this browser. Your files stay on this device.</p>
               </div>
+              {invite && <div role="status" className="grid justify-items-start gap-2 border border-edge bg-sheet p-3">
+                <p><span className="font-semibold">An AI client wants to work on a file.</span> Open the file here, and the page asks whether to link it. If it is open in another tab already, choose “Link an AI client” in the Tools menu there and paste the link.</p>
+                <Button variant="outline" size="sm" onClick={() => { answered(); chooser.current?.focus(); }}>Refuse</Button>
+              </div>}
               <DropField input={picker} file={file} onFile={next => void take(next)} onClear={() => { given.current = undefined; setFile(null); setTimeout(() => chooser.current?.focus()); }} />
             </div>
             <div className="grid grid-cols-1 content-start gap-4">

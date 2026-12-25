@@ -5,8 +5,12 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { chosenFolders } from './fileScope.js';
 import { serveInThread, type ThreadOptions } from './engineThread.js';
+import { openPort } from './tabPort.js';
+import { openRelay } from './tabRelay.js';
+import { serveTab } from './tabServer.js';
 
 function flag(name: string): boolean {
   return process.argv.includes(name);
@@ -41,7 +45,28 @@ function isLoopback(url: string): boolean {
   }
 }
 
+// the page whose tabs may link, without anything behind its path.
+function tabPage(): string | null {
+  if (!flag('--tab')) return null;
+  const without = ['--files', '--allow-write', '--allow-raw', '--keep-revisions', '--storage-budget'].filter(flag);
+  if (without.length) throw new Error(`${without.join(', ')} cannot be used with --tab. The page asks for changes and keeps the project.`);
+  const value = argValue('--tab');
+  if (!value || !/^https?:\/\//.test(value) || !URL.canParse(value)) throw new Error('--tab needs the address of the RzWeb page, such as https://rzweb.example/.');
+  const { origin, pathname } = new URL(value);
+  return origin + pathname;
+}
+
+function relayAddress(): string | null {
+  if (!flag('--relay')) return null;
+  const value = argValue('--relay')?.replace(/\/+$/, '');
+  if (!flag('--tab')) throw new Error('--relay goes together with --tab.');
+  if (!value || !URL.canParse(value) || !(value.startsWith('wss://') || (value.startsWith('ws://') && isLoopback(value)))) throw new Error('--relay needs an address that begins with wss://.');
+  return value;
+}
+
 async function main(): Promise<void> {
+  const page = tabPage();
+  const relay = relayAddress();
   const rights = {
     write: flag('--allow-write') || process.env.RZWEB_ALLOW_WRITE === '1',
     raw: flag('--allow-raw') || process.env.RZWEB_ALLOW_RAW === '1',
@@ -53,9 +78,20 @@ async function main(): Promise<void> {
   const files = await chosenFolders(named.length ? named : process.env.RZWEB_FILES?.split(path.delimiter).filter(Boolean) ?? []);
   const options: ThreadOptions = { rights, files, limits };
 
+  let end: ((reason: string) => Promise<void>) | undefined;
+  const serve = async (transport: Transport) => {
+    if (page) end = await serveTab(transport, attach => relay ? openRelay(page, relay, attach) : openPort(page, attach));
+    else await serveInThread(transport, { options });
+  };
+  if (page) {
+    const leave = () => void end?.('The AI client was closed.').finally(() => process.exit(0));
+    process.once('SIGINT', leave).once('SIGTERM', leave);
+    if (port === null) process.stdin.once('end', leave);
+  }
+
   if (port !== null) {
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() });
-    await serveInThread(transport, { options });
+    await serve(transport);
     const http = createServer(async (req, res) => {
       const { host, origin } = req.headers;
       // a website can reach this port through the user's browser, so both names must be local.
@@ -74,7 +110,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  await serveInThread(new StdioServerTransport(), { options });
+  await serve(new StdioServerTransport());
 }
 
 main().catch((error) => {

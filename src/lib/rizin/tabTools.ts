@@ -10,7 +10,8 @@ import { projectBase } from '../../../mcp/src/revision';
 import type { JobStatus, StoredContext, StoredRevisionMeta } from '../../../mcp/src/store';
 import { describeTool, readArguments, refuseCall } from '../../../mcp/src/toolCall';
 import { ToolError, type ErrorCode } from '../../../mcp/src/toolError';
-import { createTools, type Platform, type ToolEngine, type ToolStore, type Wording } from '../../../mcp/src/tools';
+import { tabTable } from '../../../mcp/src/tabTable';
+import type { Platform, ToolEngine, ToolStore } from '../../../mcp/src/tools';
 import type { HeldRevision } from '../../../mcp/src/workingBytes';
 import type { RzwebContext } from '../context/types';
 import { toBlob } from './blobSource';
@@ -325,15 +326,6 @@ export class TabStore implements ToolStore {
   }
 }
 
-// these need the files of a computer or other projects. the page has its own ways for them.
-export const leftOut = ['runtime_inventory', 'context_list', 'context_create', 'context_import', 'context_fork', 'context_start_again', 'context_close',
-  'context_delete', 'context_export_bundle', 'storage_report', 'list_members', 'propose_targets', 'compare_contexts', 'export_table', 'export_report',
-  'attach_file', 'link_library'];
-
-const wording: Wording = {
-  about: 'These tools work on the program that is open in this tab.',
-  source: 'a file', target: 'a file', right: name => name, grant: () => 'Allow it in this tab.',
-};
 const noFiles = async (): Promise<never> => {
   throw new ToolError('unsupported', 'A tab cannot read or write files of the computer. Add the file under Files in the page.');
 };
@@ -354,8 +346,8 @@ export const startTabTools: StartTabTools = (host, { aside, canStop }) => {
     }, signal).catch((error: Error & { code?: ErrorCode }) => { throw new ToolError(error.code ?? 'failed', error.message); });
   };
 
-  const table = createTools({
-    store, engine, rights: { write: true, raw: true }, transport: 'tab', wording,
+  const table = tabTable({
+    store, engine,
     stop: canStop ? { begin: () => {}, requested: stopRequested, end: () => {} } : undefined,
     files: { open: noFiles, target: noFiles, save: noFiles },
     platform: {
@@ -365,7 +357,6 @@ export const startTabTools: StartTabTools = (host, { aside, canStop }) => {
       pause: () => new Promise(done => setTimeout(done)),
     },
   });
-  for (const name of leftOut) table.delete(name);
 
   const answer = async (name: string, args: Record<string, unknown>, extra: { requestId: number; signal: AbortSignal }): Promise<ToolAnswer> => {
     const tool = table.get(name);

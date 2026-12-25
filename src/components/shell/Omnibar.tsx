@@ -301,8 +301,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
         <div className="absolute right-0 top-full z-40 mt-1 flex max-h-[min(70vh,560px)] w-[min(600px,calc(100vw-16px))] flex-col rounded-lg border border-edge bg-raised text-ink shadow-md max-sm:static max-sm:mt-0 max-sm:max-h-none max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:shadow-none"
           onMouseDown={event => { if (!(event.target as Element).closest('[role=region]')) event.preventDefault(); }}>
           {problem && <p role="alert" className="border-b border-rule px-3 py-2 text-danger">{problem}</p>}
-          {/* safari keeps the first width of the rows when a scrollbar comes, and then part of each lies under it. */}
-          <div ref={list} id={id} role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-scroll overscroll-contain py-1">
+          <div ref={list} id={id} role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
             {shown.map(({ title, offers: rows, rest }, n) => (
               <div key={title} role="group" aria-labelledby={`${id}-group-${n}`}>
                 <div id={`${id}-group-${n}`} className="px-3 pb-0.5 pt-2 text-xs text-ink-3">{title}</div>

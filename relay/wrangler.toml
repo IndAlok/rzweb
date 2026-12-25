@@ -1,0 +1,20 @@
+name = "rzweb-relay"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+# the pages that may use it, with a space between them.
+[vars]
+PAGES = "https://rzweb.example"
+
+[[durable_objects.bindings]]
+name = "PAIRS"
+class_name = "Pair"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Pair"]
+
+# addresses and names of pairs stay out of the logs.
+[observability]
+enabled = false

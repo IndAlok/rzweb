@@ -22,6 +22,8 @@ import { askText, confirmed } from '@/lib/ask';
 import { copyText } from '@/lib/copy';
 import type { InspectorPart } from '@/components/views/AnalysisInspector';
 import { besideFunction } from '@/components/views/functionRows';
+import { LinkQuestions } from '@/components/link/LinkQuestions';
+import { LinkState } from '@/components/link/LinkState';
 import { ActionBar } from '@/components/shell/ActionBar';
 import { AnalysisState } from '@/components/shell/AnalysisState';
 import { Band } from '@/components/shell/Band';
@@ -47,6 +49,7 @@ import { Drawer } from '@/components/shell/Drawer';
 import { SaveState } from '@/components/shell/SaveState';
 import { Split } from '@/components/shell/Split';
 import { noteOf } from '@/lib/rizin/analysisNote';
+import { useInvite, watchInvites } from '@/lib/link/invite';
 import { useTheme } from '@/providers';
 import { distance } from '../../mcp/src/locationPath';
 import { resetLayout } from '@/stores/resetLayout';
@@ -98,6 +101,7 @@ const AnalysisDialog = lazyView(() => import('@/components/views/AnalysisDialog'
 const OnlineAnalysis = lazyView(() => import('@/components/online/OnlineAnalysis').then(m => m.OnlineAnalysis));
 const SendDialog = lazyView(() => import('@/components/online/SendDialog').then(m => m.SendDialog));
 const ShareDialog = lazyView(() => import('@/components/online/ShareDialog').then(m => m.ShareDialog));
+const LinkDialog = lazyView(() => import('@/components/link/LinkDialog').then(m => m.LinkDialog));
 const AnalysisInspector = lazyView(() => import('@/components/views/AnalysisInspector').then(m => m.AnalysisInspector));
 const FormatsDialog = lazyView(() => import('@/components/file/FormatsDialog').then(m => m.FormatsDialog));
 const FormatReader = lazyView(() => import('@/components/views/FormatReader').then(m => m.FormatReader));
@@ -222,6 +226,8 @@ export default function AnalysisPage() {
   const [readingFormat, setReadingFormat] = useState(false);
   const [formatsOpen, setFormatsOpen] = useState(false);
   const [problemOpen, setProblemOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const invited = useInvite(({ invite }) => !!invite);
   // for what is no state of the page: a byte without an address, the time of a save, a closed note.
   const [, renew] = useReducer((count: number) => count + 1, 0);
   const { runs, during } = useRunning<'saving' | 'exporting' | 'snapshot' | 'locking'>();
@@ -252,6 +258,7 @@ export default function AnalysisPage() {
 
   // so the first graph waits for no worker.
   useEffect(() => whenIdle(prepareLayout), []);
+  useEffect(watchInvites, []);
 
   // the binary launched on the home page joins the tabs that are still open.
   useEffect(() => {
@@ -489,6 +496,7 @@ export default function AnalysisPage() {
     setAnalysisOpen(false);
     setSearchOpen(false);
     setHistoryOpen(false);
+    setLinkOpen(false);
     setWithFiles(false);
     setSourceAt(null);
     const tabId = currentFile.id;
@@ -1212,7 +1220,7 @@ export default function AnalysisPage() {
     analyze: () => setAnalysisOpen(true), resume: handleStartAnalysis, cancel: handleCancelJob, restart: restartEngine, compare,
     inspect: () => setInspector({}), evaluate: () => setInspector({ part: 'evaluate' }), types: () => setDeclaring(true),
     strings: () => void activeInstance?.reloadReport('strings').then(() => succeeded(activeInstance, 'Strings read')).catch(report),
-    debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), readFormat: () => setReadingFormat(true), problem: () => setProblemOpen(true),
+    debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), readFormat: () => setReadingFormat(true), link: () => setLinkOpen(true), problem: () => setProblemOpen(true),
     analyzeOnline: () => setServerDialog('analysis'), send: () => setServerDialog('send'), share: () => setServerDialog('share'),
     log: () => setLogOpen(true), memory: () => setMappedAddress(addressText),
     settings: (section, row) => setSettingsDialogOpen(true, section, row), shortcuts: () => setShortcutsDialogOpen(true), formats: () => setFormatsOpen(true),
@@ -1255,6 +1263,17 @@ export default function AnalysisPage() {
   latest.current = page;
   const [menus] = useState(() => lastingMenus(() => latest.current));
   // what the parts around the views call.
+  // a restart puts another engine in the place of the one that the link began with.
+  const engineOf = (id: string) => {
+    const entry = instancesRef.current.get(id);
+    if (!entry?.ready || entry.instance.failure) throw new Error('This file is not open at the moment. Its engine is starting, or it has to be opened again in the page.');
+    return entry.instance;
+  };
+  const programOf = (id: string) => ({
+    listTools: async () => engineOf(id).listTools(),
+    callTool: async (...call: Parameters<RizinInstance['callTool']>) => engineOf(id).callTool(...call),
+  });
+
   const on = useSteady({
     copy: (text: string) => void copyText(text),
     openFunction: (chosen: RzFunction) => { closeList(); handleFunctionSelect(chosen); },
@@ -1530,6 +1549,7 @@ export default function AnalysisPage() {
         )}
       </div>
 
+      <LinkQuestions current={activeTabId} nameOf={nameOf} />
       {small ? <>
         {row && !short && <ActionBar row={row} />}
         {analysisState}
@@ -1550,6 +1570,7 @@ export default function AnalysisPage() {
             <p className="flex-1">{writeMode ? 'editing' : 'read only'}</p>
             <Button variant="outline" size="sm" disabled={!activeInstance || locking} onClick={act.lock}>{writeMode ? 'Lock editing' : 'Unlock editing'}</Button>
           </StatusRow>
+          {activeTabId && <LinkState row tab={activeTabId} open={() => { closeStatus(); act.link(); }} />}
           {saveState(closeStatus)}
           <StatusRow name="Engine">{engineState(closeStatus)}</StatusRow>
           {closedNotes && <StatusRow name="Notes"><Button variant="outline" size="sm" onClick={() => { closeStatus(); setReadNotes(new Set()); }}>Show {closedNotes}</Button></StatusRow>}
@@ -1562,6 +1583,7 @@ export default function AnalysisPage() {
           {bytePane ? <ByteStatus pane={bytePane} className="border-r border-rule px-3" /> : activeInstance && <Selected instance={activeInstance} />}
           {activeInstance && <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={handleRunCommand} showLog={act.log} className={noted ? '[@media(max-width:1439.98px)]:hidden' : 'max-md:hidden'} />}
           {analysisState}
+          {activeTabId && <LinkState tab={activeTabId} open={act.link} />}
           {closedNotes && <StatusButton title="Show the closed notes" onClick={() => setReadNotes(new Set())}>{closedNotes}</StatusButton>}
           {!online && <StatusPart title="The page keeps working without a connection.">offline</StatusPart>}
           {activeInstance?.changes.bytes && <StatusButton title={'Save binary\n' + changes} disabled={exportingBinary} onClick={act.saveBinary}>
@@ -1604,6 +1626,10 @@ export default function AnalysisPage() {
         {serverDialog === 'analysis' && <OnlineAnalysis key={activeTabId} instance={activeInstance} onTaken={takenOnline(activeInstance)} close={() => setServerDialog(null)} />}
         {serverDialog === 'send' && <SendDialog key={activeTabId} instance={activeInstance} name={currentFile.name} close={() => setServerDialog(null)} />}
         {serverDialog === 'share' && <ShareDialog key={activeTabId} instance={activeInstance} name={currentFile.name} close={() => setServerDialog(null)} />}
+      </Suspense>}
+
+      {(linkOpen || invited) && activeInstance && activeTabId && currentFile && <Suspense fallback={null}>
+        <LinkDialog key={activeTabId} tab={activeTabId} name={currentFile.name} program={programOf(activeTabId)} close={() => setLinkOpen(false)} />
       </Suspense>}
 
       {inspector && activeInstance && <Suspense fallback={null}>

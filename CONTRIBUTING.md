@@ -56,6 +56,8 @@ a failed suite keeps its log and a picture of the page for each failed check in 
 RZWEB_BROWSER_BIN=google-chrome RZWEB_FIXTURES=<dir>/files RZWEB_CONTAINERS=<dir>/containers python3 scripts/run-suites.py chromium page:2/3
 ```
 
+the suite `link` starts real AI clients beside the page. it needs `npm --prefix mcp run build` first.
+
 `<dir>` is the unpacked `.github/samples.tar.xz`. [scripts/pack-samples.sh](scripts/pack-samples.sh) makes that archive from the generators of rzwasi. the engine is the commit of rzwasi that suites.yml names. it is built once and then comes from the cache.
 
 ### pictures of the views

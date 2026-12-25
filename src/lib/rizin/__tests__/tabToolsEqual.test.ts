@@ -9,7 +9,8 @@ import type { ProjectOrigin } from '../../../../mcp/src/projectBundle';
 import type { RawTarget } from '../../../../mcp/src/target';
 import { answerAside } from '../aside';
 import { createContext } from '../contextStore';
-import { leftOut, startTabTools } from '../tabTools';
+import { startTabTools } from '../tabTools';
+import { leftOut } from '../../../../mcp/src/tabTable';
 import type { ListedTool } from '../toolHost';
 import { fixture, fixtures, runtime, startSession } from './engine';
 

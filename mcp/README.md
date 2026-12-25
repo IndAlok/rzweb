@@ -106,6 +106,31 @@ node dist/index.js --http 8788
 
 That listens on `http://127.0.0.1:8788/mcp`. Point `url` or `serverUrl` at it. One process, one session. Fine for a single client on this machine. Use `127.0.0.1` or `localhost` in the URL. Any other host name gets a 403, and so does a web page from another site.
 
+## A file in a browser tab
+
+With `--tab` and the address of the page, the tools work on the file that is open in a browser tab. The file, its project and the engine stay in the tab.
+
+```json
+"args": ["/absolute/path/to/rzweb/mcp/dist/index.js", "--tab", "https://rzweb.example/"]
+```
+
+1. Ask the client something about the file. It answers with a link.
+2. Open the link in the browser. If the file is already open, choose "Link an AI client" in the Tools menu there and paste the link.
+3. The page names the file and asks. Choose "Link".
+
+- the page asks before each change and each Rizin command. "Allow all changes" and "Allow all commands" last until the link ends. changes are in the context history of the project
+- the tools take no `context_id`, because a tab has one project. the ones that open, compare, delete or export projects or read files of this computer are missing, and so are the options `--allow-write`, `--allow-raw`, `--files`, `--keep-revisions` and `--storage-budget`
+- a link is for one tab and one client. it ends with "End link", when the file or the client closes, and after an hour without a call. the next call then brings a new link
+- the server listens on a random port of `127.0.0.1`. it takes only the page that `--tab` names, with the secret of the link, and one wrong secret closes it for a second
+
+Browsers treat a page that talks to this computer differently:
+
+- Chrome and Edge ask whether the page may reach the local network. Allow it. After a refusal, change it in the site settings of the page and link again
+- Firefox links without a question. If yours asks, allow it
+- Safari refuses it from an `https` page. Use another browser, or a page on this computer: `npm run build` and `npm run preview` in the repository, and the address that it prints behind `--tab`
+
+For a browser on another computer both sides need a [relay](../docs/relay.md): `--relay wss://relay.example` here, and the same address in the page.
+
 ## First calls
 
 Create a context with `context_create` and a local binary path. Then `analysis_start` with that `context_id`. Then `function_briefing`.
@@ -130,7 +155,7 @@ Run `npm test` with `RZWEB_WASM_DIR` and `RZWEB_TEST_ELF` set as in the [workspa
 
 ## What leaves the machine
 
-the server opens no connection. everything a tool returns goes to your client, and a client with a hosted model sends it on to that provider: names, strings, listings, comments. the file is never returned whole, only what a listing, `read_bytes` or `command` shows of it. exports are written to your disk. use a local model for files that must stay here.
+the server opens no connection, except to the relay that `--relay` names. everything a tool returns goes to your client, and a client with a hosted model sends it on to that provider: names, strings, listings, comments. the file is never returned whole, only what a listing, `read_bytes` or `command` shows of it. exports are written to your disk. use a local model for files that must stay here.
 
 ## Failures
 

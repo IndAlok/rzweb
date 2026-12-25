@@ -112,7 +112,7 @@ export function HomeSearch({ projects, menus, onOpen }: Props) {
       </div>
       {open && (
         <div ref={list} id={id} role="listbox" aria-label="Results" onMouseDown={event => event.preventDefault()}
-          className="absolute right-0 top-full z-40 mt-1 max-h-[min(70vh,560px)] w-[min(480px,calc(100vw-16px))] overflow-y-scroll overscroll-contain rounded-lg border border-edge bg-raised py-1 text-ink shadow-md max-sm:static max-sm:mt-0 max-sm:max-h-none max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:shadow-none">
+          className="absolute right-0 top-full z-40 mt-1 max-h-[min(70vh,560px)] w-[min(480px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-lg border border-edge bg-raised py-1 text-ink shadow-md max-sm:static max-sm:mt-0 max-sm:max-h-none max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:shadow-none">
           {groups.map(({ title, offers: rows }, n) => (
             <div key={title} role="group" aria-labelledby={`${id}-group-${n}`}>
               <div id={`${id}-group-${n}`} className="px-3 pb-0.5 pt-2 text-xs text-ink-3">{title}</div>

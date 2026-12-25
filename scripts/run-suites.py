@@ -26,7 +26,7 @@ SWITCHES = {'policy': {'RZWEB_WITHOUT': 'policy'}, 'plain': {'RZWEB_WITHOUT': 'i
 SUITES = list(dict.fromkeys([*SWITCHES, *(path.stem[5:] for path in sorted((root / 'scripts').glob('test-*.mjs'))
                                          if f'RZWEB_SUITE=scripts/{path.name}' in path.read_text())]))
 # what a file with checks is meant for.
-PLACES = dict(online={'RZWEB_ONLINE': '1'}, restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'}, memory={'RZWEB_MEMORY_MAX': '2048M'}, phone={'RZWEB_WINDOW': '390x844'})
+PLACES = dict(online={'RZWEB_ONLINE': '1'}, link={'RZWEB_LINK': '1'}, restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'}, memory={'RZWEB_MEMORY_MAX': '2048M'}, phone={'RZWEB_WINDOW': '390x844'})
 # a check can also stand behind a condition or in a loop.
 CHECK = re.compile(r"""\bcheck(?:Sample)?\((?!name, run\b)(?:(?:'[^']*', )?(?:'([^']+)'|`([^`]+)`|"([^"]+)")|)""")
 
@@ -41,8 +41,8 @@ def jobs(names):
     if not names and environ.get('RZWEB_OLD'):
         # the oldest browsers have no colours of the system, and the dev server is for new ones.
         SUITES[:] = [name for name in SUITES if name not in ('contrast', 'dev')]
-    # webkit has no colours of the system here and no small window, online needs a page that knows the address of its server, and the pictures of views are for a person.
-    for name in names or [name for name in SUITES if name not in ('online', 'views') and (name not in ('contrast', 'phone') or options.browser in ('chromium', 'firefox'))]:
+    # webkit has no colours of the system here and no small window, online needs a page that knows the address of its server, link needs a built mcp, and the pictures of views are for a person.
+    for name in names or [name for name in SUITES if name not in ('online', 'link', 'views') and (name not in ('contrast', 'phone') or options.browser in ('chromium', 'firefox'))]:
         name, _, part = name.partition(':')
         if name not in SUITES:
             raise SystemExit(f'no suite {name}, there are {" ".join(SUITES)}')

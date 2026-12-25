@@ -1,0 +1,7 @@
+{
+  "name": "rzweb-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Passes sealed messages between a tab of RzWeb and the server of an AI client"
+}

@@ -34,7 +34,7 @@ Each open binary is a context. Artifact bytes, a current `.rzdb`, and a short re
 
 The WASM build comes from [rzwasi](https://github.com/IndAlok/rzwasi). Stock Pages WASM has no jsdec or rz-ghidra. Decompiler view uses `pdg`, `pdd`, or `pdc` when the build ships one, otherwise `pdf` with `asm.pseudo`. Architectures without pseudo syntax, such as RISC-V, get plain disassembly.
 
-An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MCP client at it. it sends nothing itself, but a client with a hosted model passes the answers on to that provider. See that folder.
+An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MCP client at it. it sends nothing itself, but a client with a hosted model passes the answers on to that provider. it can also [work on the file in a browser tab](mcp/README.md#a-file-in-a-browser-tab). See that folder.
 
 ## Featured in
 
@@ -330,6 +330,7 @@ nothing in RzWeb needs a content policy. a site that sets one needs at least thi
 - a normal build loads the engine from another host: add that host to `connect-src` in both lines. an offline build brings its own.
 - the parts for the [online server](docs/server.md) need the host in `online.json` in `connect-src` of the first line.
 - the assistant asks its provider from the page: add the address of each provider that people may use to `connect-src` of the first line, for example `https://openrouter.ai`.
+- an [AI client that works on a tab](mcp/README.md#a-file-in-a-browser-tab) needs `http://127.0.0.1:*` in `connect-src` of the first line, and with a [relay](docs/relay.md) its `wss://` address.
 
 `RZWEB_WITHOUT=policy` serves the offline build with these lines and fails when a browser reports anything against them.
 

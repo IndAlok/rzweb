@@ -1,0 +1,86 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import type { FromTab, ToTab, Wire } from '../../../../mcp/src/tabLink';
+import type { ListedTool } from '../../rizin/toolHost';
+import { allow, decide, endLink, IDLE, serve, useLinks } from '../links';
+
+const tool = (name: string, effect: ListedTool['effect']): ListedTool => (
+  { name, effect, description: '', inputSchema: {}, annotations: { readOnlyHint: effect === 'reads', destructiveHint: false, openWorldHint: false } });
+const tools = [tool('list', 'reads'), tool('rename', 'changes'), tool('command', 'raw'), tool('analysis_cancel', 'changes')];
+
+async function linked(callTool = vi.fn(async (name: string) => ({ content: [{ type: 'text' as const, text: name + ' ran' }] }))) {
+  const heard: FromTab[] = [], tab = crypto.randomUUID();
+  const wire: Wire = { send: text => { heard.push(JSON.parse(text)); }, close: vi.fn(), onmessage: () => {}, onclose: () => {} };
+  const say = (message: ToTab) => wire.onmessage(JSON.stringify(message));
+  const ready = serve(tab, wire, tools, { listTools: async () => tools, callTool });
+  say({ hello: { version: 1, client: { name: 'Pretend' } } });
+  await ready;
+  const call = (id: number, name: string, args = {}) => say({ id, call: { name, args } });
+  const link = () => useLinks.getState()[tab]!;
+  return { tab, wire, heard, say, call, callTool, link, states: () => link().calls.map(({ state }) => state) };
+}
+afterEach(() => { vi.useRealTimers(); });
+
+test('a reading call runs at once, a change waits for the person', async () => {
+  const { tab, heard, call, callTool, link, states } = await linked();
+  expect(link()).toMatchObject({ state: 'open', client: { name: 'Pretend' } });
+  call(1, 'list', { limit: 1 });
+  call(2, 'rename');
+  call(3, 'analysis_cancel');
+  await vi.waitFor(() => expect(states()).toEqual(['done', 'asks', 'done']));
+  expect(callTool.mock.calls.map(([name]) => name)).toEqual(['list', 'analysis_cancel']);
+  expect(heard).toContainEqual({ id: 2, asks: true });
+  decide(tab, 2, true);
+  await vi.waitFor(() => expect(heard).toContainEqual({ id: 2, answer: { content: [{ type: 'text', text: 'rename ran' }] } }));
+  call(4, 'rename');
+  await vi.waitFor(() => expect(states().at(-1)).toBe('asks'));
+  decide(tab, 4, false);
+  await vi.waitFor(() => expect(states().at(-1)).toBe('refused'));
+  expect(JSON.stringify(heard.at(-1))).toContain('not-permitted');
+  expect(callTool).toHaveBeenCalledTimes(3);
+});
+
+test('changes that are allowed for the link do not allow commands', async () => {
+  const { tab, call, states } = await linked();
+  call(1, 'rename');
+  call(2, 'command');
+  await vi.waitFor(() => expect(states()).toEqual(['asks', 'asks']));
+  allow(tab, 'changes', true);
+  await vi.waitFor(() => expect(states()).toEqual(['done', 'asks']));
+  call(3, 'rename');
+  await vi.waitFor(() => expect(states()).toEqual(['done', 'asks', 'done']));
+});
+
+test('the end stops what runs and drops what waits', async () => {
+  let signal!: AbortSignal;
+  const { tab, wire, heard, call, link, states } = await linked(vi.fn((...[, , given]: unknown[]) => { signal = given as AbortSignal; return new Promise<never>(() => {}); }) as never);
+  call(1, 'list');
+  call(2, 'rename');
+  await vi.waitFor(() => expect(states()).toEqual(['running', 'asks']));
+  endLink(tab);
+  expect(signal.aborted).toBe(true);
+  expect(states()).toEqual(['stopped', 'stopped']);
+  expect(link()).toMatchObject({ state: 'ended', reason: 'You have ended the link.' });
+  expect(heard.at(-1)).toEqual({ bye: 'The person has ended the link.' });
+  expect(wire.close).toHaveBeenCalled();
+});
+
+test('the client that leaves and one that cancels', async () => {
+  const { say, call, link, states } = await linked();
+  call(1, 'rename');
+  await vi.waitFor(() => expect(states()).toEqual(['asks']));
+  say({ cancel: 1 });
+  await vi.waitFor(() => expect(states()).toEqual(['stopped']));
+  say({ bye: 'The AI client was closed.' });
+  expect(link()).toMatchObject({ state: 'ended', reason: 'The AI client was closed.' });
+});
+
+test('an hour without a call ends the link', async () => {
+  vi.useFakeTimers();
+  const { call, link } = await linked();
+  await vi.advanceTimersByTimeAsync(IDLE - 60_000);
+  call(1, 'list');
+  await vi.advanceTimersByTimeAsync(IDLE - 60_000);
+  expect(link().state).toBe('open');
+  await vi.advanceTimersByTimeAsync(3 * 60_000);
+  expect(link()).toMatchObject({ state: 'ended', reason: expect.stringContaining('after an hour') });
+});

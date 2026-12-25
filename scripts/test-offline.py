@@ -103,6 +103,9 @@ offline = False
 # the hosted server beside the page, at the address that the page was built with.
 online = environ.get('RZWEB_ONLINE') == '1'
 online_port = 8790
+# ai clients beside the page, which link to its tabs.
+link = environ.get('RZWEB_LINK') == '1'
+link_port = 8791
 
 
 def browser_memory(pid):
@@ -164,6 +167,13 @@ class OnlineServer:
     def stop(self):
         self.process.kill()
         self.process.communicate()
+
+
+def link_clients(page):
+    process = Popen(['node', repository / 'mcp/test/page-client.mjs', str(link_port), page], stdout=PIPE, text=True)
+    if process.stdout.readline() != 'ready\n':
+        raise SystemExit('the ai clients did not start')
+    return process
 
 
 class PeakMemory(Thread):
@@ -471,6 +481,7 @@ if __name__ == '__main__':
         host = 'rzweb.test' if 'secure' in refused else '127.0.0.1'
         url = f'http://{host}:{server.server_port}{base}'
         hosted = OnlineServer(tmp, url[:-len(base)]) if online else None
+        clients = link_clients(url) if link else None
         # every browser starts with the window of a small laptop.
         width, height = environ.get('RZWEB_WINDOW', '1280x800').split('x')
         environ.update(MOZ_HEADLESS_WIDTH=width, MOZ_HEADLESS_HEIGHT=height)
@@ -563,6 +574,9 @@ if __name__ == '__main__':
                     browser.kill()
                 if hosted:
                     hosted.stop()
+                if clients:
+                    clients.terminate()
+                    clients.communicate()
                 server.shutdown()
                 if dev:
                     sources.terminate()

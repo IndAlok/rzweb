@@ -65,7 +65,7 @@ export interface Page {
     appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes' | 'source') => void; resetLayout: Act; hideHits: Act;
     step: (by: -1 | 1) => void; search: (text?: string) => void; goTo: (address: Bookmark['address']) => void; revisit: (index: number) => void;
     entry: Act; start: Act; neighbour: (by: -1 | 1) => void; bookmark: Act; workspace: Act;
-    analyze: Act; resume: Act; cancel: Act; restart: Act; analyzeOnline: Act; send: Act; share: Act; compare: Act; inspect: Act; evaluate: Act; types: Act; strings: Act; debug: Act; typeList: Act; readFormat: Act;
+    analyze: Act; resume: Act; cancel: Act; restart: Act; analyzeOnline: Act; send: Act; share: Act; compare: Act; inspect: Act; evaluate: Act; types: Act; strings: Act; debug: Act; typeList: Act; readFormat: Act; link: Act;
     log: Act; memory: Act; settings: (section?: string, row?: string) => void; shortcuts: Act; formats: Act; problem: Act; licenses: Act;
   };
 }
@@ -208,6 +208,7 @@ export function menusOf(page: Page): BarMenu[] {
       item('Types', act.typeList, closed),
       item('Read as a format', act.readFormat, closed),
       item('Ask the assistant', act.ask, closed, { keys: keyText(KEYS.ask), code: 'hint', hint: page.address }),
+      item('Link an AI client', act.link, closed),
       item('Calculate or assemble', () => act.search('='), closed),
       item('Write a script', () => act.view('scripts'), closed),
       line,

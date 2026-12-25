@@ -105,7 +105,7 @@ export default defineConfig({
       const [engine, online] = await Promise.all(['engine.json', 'online.json']
         .map(async name => JSON.parse(await readFile(path.resolve(__dirname, name), 'utf8'))));
       const env = loadEnv(mode, __dirname, ['VITE_', 'RZWEB_']);
-      Object.assign(process.env, { VITE_ONLINE_SERVER_URL: online.url ?? '', ...env },
+      Object.assign(process.env, { VITE_ONLINE_SERVER_URL: online.url ?? '', VITE_RELAY_URL: online.relay ?? '', ...env },
         await pinEngine(env, { ...engine, mirror: online.url && online.url + '/engine' }));
     },
   }],

@@ -1,0 +1,155 @@
+// an ai client works through the real server on a tab that this test plays.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { request } from 'node:http';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+import { linkTo, readLink } from '../dist/tabLink.js';
+
+const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
+const page = 'https://rzweb.example/app/', origin = 'https://rzweb.example';
+const tools = [{ name: 'list_functions', description: 'Lists', inputSchema: { type: 'object', properties: {} } }];
+
+async function client(t) {
+  const client = new Client({ name: 'pretend', title: 'Pretend client', version: '3' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [entry, '--tab', page], stderr: 'ignore' }));
+  t.after(() => client.close());
+  const call = (args = {}, options) => client.callTool({ name: 'list_functions', arguments: args }, undefined, options);
+  const invite = async () => readLink(JSON.parse((await call()).content[0].text).message);
+  return { client, call, invite };
+}
+
+const ask = ({ port, secret }, path, body, headers = {}, signal) => fetch(`http://127.0.0.1:${port}${path}`, {
+  method: 'POST', body: JSON.stringify(body), signal, headers: { Origin: origin, Authorization: 'Bearer ' + secret, ...headers },
+});
+
+async function link(invite, hello = { version: 1, tools }) {
+  const stop = new AbortController();
+  const response = await ask(invite, '/tab', { hello }, {}, stop.signal);
+  assert.equal(response.status, 200);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let text = '';
+  const read = async () => {
+    while (!text.includes('\n')) {
+      const { value, done } = await reader.read();
+      if (done) return null;
+      text += value;
+    }
+    const line = text.slice(0, text.indexOf('\n'));
+    text = text.slice(line.length + 1);
+    return JSON.parse(line);
+  };
+  const { tab } = await read();
+  return { read, close: () => stop.abort(), say: async message => assert.equal((await ask(invite, '/tab/message', message, { 'rzweb-tab': tab })).status, 204) };
+}
+
+// node's fetch does not let a program choose the host.
+async function status(port, headers, method = 'POST', path = '/tab') {
+  const req = request({ host: '127.0.0.1', port, path, method, headers });
+  req.end('{}');
+  const [res] = await once(req, 'response');
+  res.resume();
+  return res;
+}
+
+test('a tool without a tab answers with the link, and the tools are known before', async t => {
+  const { client: mcp, call } = await client(t);
+  const listed = (await mcp.listTools()).tools;
+  assert.ok(listed.some(({ name }) => name === 'rename_function') && !listed.some(({ name }) => name === 'context_create'));
+  assert.deepEqual(listed.filter(({ inputSchema }) => 'context_id' in inputSchema.properties || inputSchema.required?.includes('context_id')), []);
+  const answer = await call();
+  assert.equal(answer.isError, true);
+  assert.match(JSON.parse(answer.content[0].text).message, /open this link in a browser on this computer.*https:\/\/rzweb\.example\/app\/#link=near\.\d+\.[\w-]{43}$/);
+});
+
+test('a linked tab gets the calls, and its answers come back unchanged', async t => {
+  const { client: mcp, call, invite } = await client(t);
+  const changed = new Promise(resolve => mcp.setNotificationHandler(ToolListChangedNotificationSchema, resolve));
+  const at = await invite(), tab = await link(at);
+  assert.deepEqual(await tab.read(), { hello: { version: 1, client: { name: 'Pretend client', version: '3' } } });
+  await changed;
+  assert.deepEqual((await mcp.listTools()).tools.map(({ name }) => name), ['list_functions']);
+
+  const steps = [];
+  const first = call({ limit: 2 }, { onprogress: ({ message }) => steps.push(message) });
+  const { id, call: asked } = await tab.read();
+  assert.deepEqual(asked, { name: 'list_functions', args: { limit: 2 } });
+  await tab.say({ id, asks: true });
+  const content = [{ type: 'text', text: 'größe "\n" \u2028 ' + 'x'.repeat(3e6) }];
+  await tab.say({ id, answer: { content } });
+  assert.deepEqual((await first).content, content);
+  assert.deepEqual(steps, ['Waits for the person at the tab to allow it']);
+
+  const stop = new AbortController();
+  const second = call({}, { signal: stop.signal });
+  const { id: stopped } = await tab.read();
+  stop.abort();
+  await assert.rejects(second);
+  assert.deepEqual(await tab.read(), { cancel: stopped });
+
+  assert.equal((await ask(at, '/tab', { hello: { version: 1, tools } })).status, 409, 'a second tab');
+  const third = call();
+  await tab.read();
+  tab.close();
+  const lost = await third;
+  assert.equal(lost.isError, true);
+  assert.match(lost.content[0].text, /The tab was closed\. Whether the call still changed something/);
+  const next = await invite();
+  assert.notEqual(next.secret, at.secret, 'a link that ended opens nothing more');
+  assert.equal((await ask(at, '/tab', {})).status, 403);
+});
+
+test('both sides can end a link', async t => {
+  const { client: mcp, call, invite } = await client(t);
+  const tab = await link(await invite());
+  await tab.read();
+  await tab.say({ bye: 'The person has ended the link.' });
+  assert.equal(await tab.read(), null);
+  assert.match((await call()).content[0].text, /The person has ended the link\. No tab is linked/);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  const again = await link(await invite());
+  await again.read();
+  await mcp.close();
+  assert.deepEqual(await again.read(), { bye: 'The AI client was closed.' });
+  assert.equal(await again.read(), null);
+});
+
+test('a page of another version is told so', async t => {
+  const { invite } = await client(t);
+  const tab = await link(await invite(), { version: 99, tools: [] });
+  assert.match((await tab.read()).bye, /different versions/);
+});
+
+test('only the page gets in, with one try in a second', async t => {
+  const { invite } = await client(t);
+  const { port, secret } = await invite(), host = '127.0.0.1:' + port, right = 'Bearer ' + secret;
+  for (const headers of [{ Origin: 'https://evil.example' }, { Origin: 'null' }, {}, { Origin: origin, Host: 'evil.example:' + port }])
+    assert.equal((await status(port, { Host: host, Authorization: right, ...headers })).statusCode, 403, JSON.stringify(headers));
+  const asked = await status(port, { Host: host, Origin: origin, 'Access-Control-Request-Private-Network': 'true' }, 'OPTIONS');
+  assert.equal(asked.headers['access-control-allow-origin'], origin);
+  assert.equal(asked.headers['access-control-allow-private-network'], 'true');
+  const tries = await Promise.all(Array.from({ length: 20 }, () => status(port, { Host: host, Origin: origin, Authorization: 'Bearer wrong' })));
+  assert.deepEqual(tries.map(({ statusCode }) => statusCode).sort(), [403, ...Array(19).fill(429)]);
+  assert.equal((await status(port, { Host: host, Origin: origin, Authorization: right })).statusCode, 429, 'the right one tells nothing meanwhile');
+});
+
+test('links are read back, and anything else is not one', () => {
+  const secret = 'a'.repeat(43);
+  for (const invite of [{ way: 'near', port: 4711, secret }, { way: 'far', pair: 'b'.repeat(22), secret }]) assert.deepEqual(readLink(linkTo(page, invite)), invite);
+  for (const text of ['', '#share=x', '#link=near.0.' + secret, '#link=near.99999.' + secret, '#link=near.80.short', '#link=far.x.' + secret]) assert.equal(readLink(text), null, text);
+});
+
+test('options that a tab decides itself are refused', async () => {
+  for (const [args, words] of [[['--tab'], /--tab needs the address/], [['--tab', page, '--allow-write'], /--allow-write cannot be used with --tab/], [['--relay', 'wss://x'], /goes together/], [['--tab', page, '--relay', 'ws://far.example'], /wss:/]]) {
+    const child = spawn(process.execPath, [entry, ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let text = '';
+    child.stderr.on('data', data => { text += data; });
+    const [code] = await once(child, 'close');
+    assert.equal(code, 1);
+    assert.match(text, words);
+  }
+});

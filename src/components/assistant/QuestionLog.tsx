@@ -2,37 +2,11 @@ import { memo, useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui';
 import type { Places } from '@/lib/assistant/answerText';
 import type { Pause } from '@/lib/assistant/ask';
-import { ROUNDS, usedText, type Question, type Step } from '@/lib/assistant/talk';
-import type { ToolCall, ToolResult } from '@/lib/assistant/types';
+import { ROUNDS, usedText, type Question } from '@/lib/assistant/talk';
 import type { Address } from '@/lib/rizin/analysisModel';
-import { visibleLines, visibleText } from '@/lib/visibleText';
+import { visibleText } from '@/lib/visibleText';
 import { AnswerText } from './AnswerText';
-
-const states: Record<Step['state'], string> = { waiting: 'waits', running: 'runs', done: 'done', failed: 'failed', stopped: 'stopped' };
-const seconds = (time: number) => time < 1000 ? `${Math.max(1, Math.round(time))} ms` : `${(time / 1000).toFixed(1)} s`;
-
-function ToolRow({ call, step, result }: { call: ToolCall; step: Step; result?: ToolResult }) {
-  const [open, setOpen] = useState(false);
-  const given = call.args ? Object.entries(call.args).map(([name, value]) => `${name} ${typeof value === 'string' ? value : JSON.stringify(value)}`).join(', ') : call.text;
-  const box = 'max-h-80 overflow-auto whitespace-pre-wrap border border-rule p-2 font-mono text-xs [overflow-wrap:anywhere]';
-  return (
-    <details data-tool={call.name} data-state={step.state} className="text-xs" onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-default py-0.5 pointer-coarse:py-3">
-        <span className="inline-flex max-w-[calc(100%-1.5rem)] items-baseline gap-2 align-top">
-          <span className="shrink-0 font-mono">{visibleText(call.name)}</span>
-          <span className="min-w-0 truncate font-mono text-ink-3">{visibleText(given)}</span>
-          <span className={step.state === 'failed' ? 'shrink-0 text-danger' : 'shrink-0 text-ink-2'}>{states[step.state]}{step.time !== undefined && ` ${seconds(step.time)}`}</span>
-        </span>
-      </summary>
-      {open && <div className="space-y-1 py-1 pl-4">
-        <p className="text-ink-2">Asked for</p>
-        <pre tabIndex={0} aria-label={'Asked of ' + call.name} className={box}>{visibleLines(call.text || '{}')}</pre>
-        <p className="text-ink-2">Returned to the model</p>
-        <pre tabIndex={0} aria-label={'Returned by ' + call.name} className={box}>{result ? visibleLines(result.text) : 'Nothing yet.'}</pre>
-      </div>}
-    </details>
-  );
-}
+import { ToolRow } from './ToolRow';
 
 function PauseNote({ until, problem }: Pause) {
   const [now, setNow] = useState(Date.now);
@@ -70,7 +44,7 @@ export const QuestionLog = memo(function QuestionLog({ question, places, open, r
         const next = turns[at + 1], results = next?.role === 'results' ? next.results : [];
         return <div key={at} className="space-y-1">
           {turn.text.trim() && <AnswerText text={turn.text} places={places} open={open} />}
-          {turn.calls.map((asked, place) => <ToolRow key={place} call={asked} step={steps[call++] ?? { state: 'stopped' }} result={results.find(({ id }) => id === asked.id)} />)}
+          {turn.calls.map((asked, place) => <ToolRow key={place} {...asked} {...steps[call++] ?? { state: 'stopped' }} result={results.find(({ id }) => id === asked.id)?.text} to="the model" />)}
         </div>;
       })}
       {draft?.text && <AnswerText text={draft.text} places={places} open={open} />}
