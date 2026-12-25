@@ -6,7 +6,8 @@ export const reads = new Set<RizinMethod>([
   'getFunctionDetails', 'getXrefs', 'getCallGraph', 'getDecompilation', 'getAutocomplete', 'readMemory', 'readFileSlice',
   'mappedPage', 'searchFileBytes', 'searchRecords', 'searchMapped', 'analysisSnapshot', 'describeInstruction', 'describeFunction',
   'describeAddress', 'readComment', 'describeDecodeOverrides', 'inspectType', 'listFunctions', 'listStrings', 'readRecords', 'functionBriefing', 'compareRevision',
-  'exportProject', 'exportedProject', 'findings', 'dataMarks', 'exportBinary', 'exportRange', 'copyProject', 'matchDebugFile', 'reloadReport', 'setWriteMode', 'settings', 'seek', 'scriptCall',
+  'exportProject', 'exportedProject', 'findings', 'dataMarks', 'exportBinary', 'exportRange', 'copyProject', 'exportForAnalysis', 'projectFile', 'ownWork', 'matchDebugFile', 'debugNote',
+  'reloadReport', 'setWriteMode', 'settings', 'seek', 'scriptCall',
 ]);
 
 type Session = Pick<RizinInstance, 'pendingSave' | 'saveIssue' | 'job' | 'waiting' | 'cancelAnalysis' | 'flush'>;
@@ -72,6 +73,7 @@ const names: Partial<Record<RizinMethod, string>> = {
   readRecords: 'a list', searchRecords: 'a search', searchMapped: 'a search', compareRevision: 'a comparison', reloadReport: 'a report', importProject: 'a restore',
   editSetting: 'a setting',
   flush: 'a save', checkpoint: 'a save', forkLive: 'a save', exportProject: 'an export', exportedProject: 'an export', exportBinary: 'an export', exportRange: 'an export',
+  exportForAnalysis: 'an export', takeAnalysis: 'the result of the online server',
 };
 
 export const describeRequest = (method: RizinMethod | undefined) => (method && names[method]) || 'a request';

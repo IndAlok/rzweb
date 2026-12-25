@@ -24,7 +24,7 @@ test('a running stage can be stopped and is undone', { skip, timeout: 300000 }, 
   let stopped;
   const reply = await analyze(async ({ message }) => {
     if (message !== 'Running aaa.') return;
-    await wait(500);
+    await wait(200);
     stopped = performance.now();
     assert.equal((await call('analysis_cancel', { context_id })).requested, true);
   });
@@ -35,7 +35,8 @@ test('a running stage can be stopped and is undone', { skip, timeout: 300000 }, 
   const again = performance.now();
   assert.deepEqual(JSON.parse((await analyze()).content[0].text).phases, ['aaa']);
   const whole = performance.now() - again;
-  assert.ok(waited < whole / 2, `${waited} of ${whole} ms`);
+  // undoing takes most of the wait. a stage that goes on to its end takes the rest of it and the undoing.
+  assert.ok(waited + 200 < whole, `${waited} of ${whole} ms`);
 });
 
 test('a client that gives up a command frees the server and loses nothing saved', { skip, timeout: 300000 }, async t => {

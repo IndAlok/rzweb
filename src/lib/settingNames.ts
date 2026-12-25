@@ -12,6 +12,7 @@ const names = {
   'line-numbers': ['general', 'Addresses in the listing', 'Shows the addresses in front of instructions and decompiled lines.'],
   'letter-keys': ['general', 'Single-letter shortcuts', 'G, X, N and the others in views of code. Switch them off if you dictate text.'],
   'listing-bytes': ['general', 'Bytes in the listing', 'Shows the bytes of an instruction where the pane has room for them.'],
+  'source-lines': ['general', 'Source lines in the listing', 'Names the file and line above the instruction where it starts, when the debug information has them.'],
   'reset-preferences': ['general', 'Reset preferences', 'Projects, scripts, allowed extensions and command history are kept.'],
   'terminal-font-size': ['terminal', 'Text size'],
   'terminal-scrollback': ['terminal', 'Lines kept for scrolling back'],

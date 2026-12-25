@@ -7,6 +7,7 @@ export const recordGroups: [string, Table[]][] = [
   ['Names and text', ['isj', 'iij', 'iEj', 'flj', 'fslj', 'izj', 'izzj']],
   ['Code', ['axlj', 'icj', 'aclj', 'iwj']],
   ['Types', ['tj', 'tsj', 'tuj', 'tej', 'ttj', 'tfj', 'avglj', 'tccj']],
+  ['Processor and system', ['aslj', 'arpj', 'aoda']],
   ['Source', ['ixfj', 'ixj']],
   ['Notes and marks', ['CClj', 'ecHj', 'ahlj', 'Cdlj', 'Cslj', 'Cflj']],
 ];

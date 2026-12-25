@@ -136,7 +136,7 @@ try {
   const copyHead = (await readAll('revisions')).find(row => row.id === copy.currentRevisionId);
   if (copyHead.identity.derivedFrom?.revisionId !== startingHead || await head() !== peerHead)
     throw Error('incorrect fork ancestry');
-  await wait(() => query('button[title="separate project"]') && !button('Save as new project'), 'fork activation');
+  await wait(() => query('button[title^="separate project\\a "]') && !button('Save as new project'), 'fork activation');
   const separateLine = await selectMain(document);
   await wait(() => separateLine()?.textContent.includes('before second window'), 'local copy');
   await setComment(document, separateLine, 'local copy after fork');

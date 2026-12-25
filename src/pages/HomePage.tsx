@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useNavigate, useNavigation } from 'react-router-dom';
 import { PrivateChoice } from '@/components/file/PrivateChoice';
 import { useProjectFiles } from '@/components/file/ProjectFiles';
+import { useWork } from '@/components/file/Work';
 import { DropField } from '@/components/home/DropField';
 import { HomeBar } from '@/components/home/HomeBar';
 import { HomeFoot } from '@/components/home/HomeFoot';
@@ -47,7 +48,7 @@ export default function HomePage() {
   const [file, setFile] = useState<File | null>(null);
   const [again, setAgain] = useState<{ file: File; source: RzwebContext } | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
+  const exporting = useWork('Exporting projects');
   const [sampling, setSampling] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const chooser = useRef<HTMLButtonElement>(null);
@@ -75,19 +76,12 @@ export default function HomePage() {
     }
   };
 
-  const pack = async (chosen: RzwebContext[]) => {
-    setExporting(true);
-    try {
-      const { exportLibrary, skippedText } = await import('@/lib/rizin/library');
-      const { data, skipped } = await exportLibrary(chosen);
-      downloadBytes(data, 'rzweb-projects.zip');
-      if (skipped.length) toast.warning(`${skipped.length} not exported`, { description: skippedText(skipped), duration: Infinity });
-    } catch (error) {
-      toast.error(reasonOf(error));
-    } finally {
-      setExporting(false);
-    }
-  };
+  const pack = (chosen: RzwebContext[]) => exporting.run('Packing ' + (chosen.length === 1 ? chosen[0].name : chosen.length + ' projects'), async (signal, onProgress) => {
+    const { exportLibrary, skippedText } = await import('@/lib/rizin/library');
+    const { data, skipped } = await exportLibrary(chosen, { signal, onProgress });
+    downloadBytes(data, 'rzweb-projects.zip');
+    if (skipped.length) toast.warning(`${skipped.length} not exported`, { description: skippedText(skipped), duration: Infinity });
+  }).catch(error => void toast.error(reasonOf(error)));
 
   // the sample is one of the files of the site. it is analyzed once, and then it is a project like any other.
   const trySample = async () => {
@@ -104,7 +98,7 @@ export default function HomePage() {
   const closed = temporary ? 'A project file cannot be opened privately.' : files.busy ? 'A project file is being read.' : undefined;
   const page = useRef<Home>(null!);
   page.current = {
-    closed, refused, projects: projects?.length ?? 0, exporting, appearance: { theme, density },
+    closed, refused, projects: projects?.length ?? 0, exporting: exporting.busy, appearance: { theme, density },
     act: {
       open: () => picker.current?.click(), openProject: files.choose, exportAll: () => void pack(projects ?? []),
       appearance: change => { if (change.theme) setTheme(change.theme); if (change.density) setDensity(change.density); },
@@ -157,10 +151,11 @@ export default function HomePage() {
                 <PrivateChoice checked={temporary} onChange={setTemporary} />
               </>}
               {files.view}
+              {exporting.view}
             </div>
             {!file && <Reads showAll={() => setFormatsOpen(true)} />}
           </section>
-          <Library projects={projects} cards={cards} problem={problem} refused={refused} refresh={refresh} opening={opening} exporting={exporting} storage={storage}
+          <Library projects={projects} cards={cards} problem={problem} refused={refused} refresh={refresh} opening={opening} exporting={exporting.busy} storage={storage}
             onOpen={project => void resume(project)} onExport={chosen => void pack(chosen)} onAgain={setAgain} onSample={() => void trySample()} />
         </main>
         <HomeFoot showOffline={() => setSettingsDialogOpen(true, 'io')} />

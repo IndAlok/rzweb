@@ -1,7 +1,9 @@
 import { describe, offsetsIn, type Described, type Table } from '../../../mcp/src/records';
+import { shortPaths } from '../../../mcp/src/sourceLines';
 import type { Work } from '../idle';
 export {
-  tables, tableSources, describe, linkImports, membersOf, offsetsIn, parseRecords, readTable, searchedIn, selectRecords, versionSummary, type Described, type Table,
+  commandOf, tables, tableSources, describe, linkImports, membersOf, offsetsIn, parseRecords, readTable, searchedIn, selectRecords, versionSummary,
+  type Described, type Table,
 } from '../../../mcp/src/records';
 
 // how many records are described before the page gets a turn.
@@ -13,6 +15,10 @@ export function* describeRecords(items: readonly unknown[], table: Table, maps: 
   for (const item of items) {
     rows.push(describe(item, table, offsetIn));
     if (rows.length % PIECE === 0) yield;
+  }
+  if (table === 'ixj') {
+    const names = shortPaths(rows.flatMap(({ source }) => source ?? []));
+    for (const row of rows) if (row.source) row.name = names.get(row.source) + ':' + row.line;
   }
   return rows;
 }

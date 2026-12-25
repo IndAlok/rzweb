@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useListing, type CodeSource } from '@/hooks';
+import { useListing, type CodeSource, type SourceNotes } from '@/hooks';
 import { follow } from '@/lib/rizin/listing';
 import type { Place } from '@/lib/rizin/navigation';
 import { CodeView } from './CodeView';
@@ -10,6 +10,7 @@ interface PinnedCodeProps extends Omit<DisassemblyViewProps, 'lines' | 'address'
   place: Place;
   go: (place: Place, byKey?: boolean) => void;
   onRetry: () => void;
+  sourceLines?: SourceNotes;
 }
 
 // code in the second pane that stays while the main view moves on.

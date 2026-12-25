@@ -1,8 +1,14 @@
+import type { StagedFile } from './attachedFiles.js';
+import type { DebugIdentity } from './debugMatch.js';
 import { readDebugRecords, type CompanionRecords } from './elfCompanion.js';
 import { parentPort, Worker, workerData } from 'node:worker_threads';
+import { readFormats, stagedFormats, type FormatQuery } from './formatDescriptions.js';
 import type { Address } from './location.js';
 import { diskSource } from './diskSource.js';
 import { FileBytes } from './fileBytes.js';
+import { readExports, type LibraryExports } from './libraries.js';
+import type { MapChanges } from './fileMaps.js';
+import type { DataFile } from './referenceData.js';
 import { packImage, unpackImage, type StoredImage } from './revisionImage.js';
 import type { RawTarget } from './target.js';
 import { WasmEngine } from './engine.js';
@@ -25,8 +31,13 @@ interface SavedInput {
   current?: AnalysisSnapshot;
   // what the library knows about this side.
   facts?: Pick<ExportedProject, 'name' | 'revision' | 'depth'> & { hash: string; original: string };
-  debug?: boolean;
+  // reads the records of a debug file. one that is read beside its program comes as debugFile.
+  debug?: DebugIdentity;
+  debugFile?: StagedFile;
+  exports?: boolean;
   start?: StartState;
+  // reads a record with a format description. maps are the changes to the mapping, for a program without its project.
+  format?: FormatQuery & { own: DataFile[]; maps?: MapChanges };
 }
 
 interface SavedResult {
@@ -37,6 +48,8 @@ interface SavedResult {
   runtime?: string;
   debug?: CompanionRecords['reports'];
   evaluated?: EvaluatedCode;
+  exports?: LibraryExports;
+  format?: ReturnType<typeof readFormats>;
 }
 
 type Reply = { ok: true; value: SavedResult } | { ok: false; error: string; code: ErrorCode };
@@ -75,7 +88,13 @@ if (parentPort && workerData?.data) {
     await engine.openContext('saved', image, input);
     const run = (command: string) => engine.cmd(command);
     const value: SavedResult = {};
-    if (input.debug) value.debug = readDebugRecords(run);
+    if (input.debug) value.debug = readDebugRecords(run, input.debug);
+    if (input.exports) value.exports = readExports(run);
+    if (input.format) {
+      const { own, maps, ...query } = input.format;
+      if (maps) engine.showMaps(maps);
+      value.format = engine.withFiles(stagedFormats(own), folder => readFormats(run, folder, own, query));
+    }
     if (input.start) value.evaluated = evaluateInstructions(run, input.start);
     if (input.address != null) {
       value.functions = captureFunctions(run, [input.address]);

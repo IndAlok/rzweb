@@ -410,7 +410,7 @@ check('a failed analysis is marked, kept in view and announced once', async () =
   engine.release();
   await analyzed(engine);
   await until(() => tab('broken').textContent.includes('Analysis failed'), 'a mark on the background tab');
-  expect(tab('broken').title === 'broken' && tab('broken').innerText.startsWith(plain), 'the tab lost its name');
+  expect(tab('broken').title.split('\n')[0] === 'broken' && tab('broken').innerText.startsWith(plain), 'the tab lost its name');
   const earlier = announced(reason);
   await show('broken');
   await until(() => says(reason), 'the reason after returning');

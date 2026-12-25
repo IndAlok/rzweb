@@ -39,6 +39,23 @@ const failsWith = (run: () => unknown, errno: number) => {
 };
 
 describe('the file that the engine has open', () => {
+  it('tells where the engine is while it reads a large file in order', () => {
+    const MiB = 2 ** 20;
+    const { file, node } = open(new FileBytes({ size: 100 * MiB, read: () => {} }));
+    const heap = new Int8Array(8 * MiB);
+    const read = (at: number) => node.stream_ops.read(null, heap, 0, heap.length, at * MiB);
+    const told: number[] = [];
+    file.reading = (at, size) => { told.push(at / MiB, size / MiB); };
+    [0, 64, 8, 90, 16, 1].forEach(read);
+    expect(told).toEqual([]);
+    // windows may share their ends.
+    [20, 27, 34, 41, 48, 55].forEach(read);
+    expect(told).toEqual([41, 100, 48, 100, 55, 100]);
+    file.set(new FileBytes({ size: 50 * MiB, read: () => {} }));
+    read(20);
+    expect(told).toHaveLength(6);
+  });
+
   it('gives the same object back while nothing is written', () => {
     const bytes = FileBytes.of(Uint8Array.of(1, 2, 3, 4));
     const { file, node, read, truncate } = open(bytes);

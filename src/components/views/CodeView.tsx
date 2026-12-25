@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Button, type MenuItem } from '@/components/ui';
-import { useWiderThan, type Listing } from '@/hooks';
+import { useWiderThan, type Listing, type SourceNotes } from '@/hooks';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { cn } from '@/lib/utils';
 import { visibleText } from '@/lib/visibleText';
@@ -14,6 +14,7 @@ interface CodeViewProps extends Omit<DisassemblyViewProps, 'lines'> {
   code: Listing;
   onPage: (address: Address) => void;
   onInspect?: () => void;
+  sourceLines?: SourceNotes;
   onRetry: () => void;
 }
 
@@ -32,6 +33,7 @@ export function CodeView({ code: { fn, whole, reading, lines, report, problem, l
     ...shown && whole?.next != null ? [{ label: 'Next 64', run: () => onPage(whole.next!) }] : [],
     ...onInspect ? [{ label: 'Inspect selection', run: onInspect }] : [],
   ];
+  const { sourceLines } = rows;
   const count = `${lines.length.toLocaleString()} ${lines.length === 1 ? 'instruction' : 'instructions'}`;
   return (
     <div className="flex h-full flex-col bg-sheet">
@@ -44,6 +46,10 @@ export function CodeView({ code: { fn, whole, reading, lines, report, problem, l
         <HeadActions wide={wide} actions={actions} />
       </div>
       {problem && shown && <CodeProblem text={problem} onRetry={onRetry} />}
+      {sourceLines?.problem && shown && <div role="status" className="flex shrink-0 items-center gap-3 border-b border-rule px-3 py-1.5">
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{sourceLines.problem}</span>
+        <Button size="sm" variant="outline" onClick={() => sourceLines.setOn(false)}>Hide source lines</Button>
+      </div>}
       {shown ? <DisassemblyView lines={lines} {...rows} /> : loading ? <WaitingRows /> : (
         <NoCode failed={!!problem} text={problem || 'No instructions here. Choose a function or go to another address.'}>
           {problem && <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>}

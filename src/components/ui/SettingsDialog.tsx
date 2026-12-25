@@ -201,6 +201,8 @@ function OpenSettings({ project }: SettingsProps) {
                 checked={settings.showBytes} usual={usual.showBytes} onChange={settings.setShowBytes} />
               <Switch {...setting('letter-keys')}
                 checked={settings.letterKeys} usual={usual.letterKeys} onChange={settings.setLetterKeys} />
+              <Switch {...setting('source-lines')}
+                checked={settings.showSourceLines} usual={usual.showSourceLines} onChange={settings.setShowSourceLines} />
               <SettingRow label="Layout" hint="Shows the function list and one pane in the open tab, in their first sizes.">
                 <Button size="sm" variant="outline" onClick={() => {
                   resetLayout();

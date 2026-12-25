@@ -16,6 +16,8 @@ it('writes rows with their addresses, bytes, names and comments', () => {
     '0x0000113d  (struct pad padded)',
     '            0x40 : at.x = 3',
   ].join('\n'));
+  expect(listingText(lines.slice(0, 2), 'rows', names, row => row === lines[1] ? 'main.c:4' : undefined)).toBe([
+    'main:', '0x00001139  push rbp', '; main.c:4', '0x0000113a  mov rbp, rsp  ; the frame', '            ; of main'].join('\n'));
   expect(listingText(lines.slice(0, 2), 'bytes').split('\n')).toEqual([
     '0x00001139  55      push rbp', '0x0000113a  4889e5  mov rbp, rsp  ; the frame', '                    ; of main']);
   expect(listingText(lines.slice(0, 2), 'instructions', names)).toBe('push rbp\nmov rbp, rsp');

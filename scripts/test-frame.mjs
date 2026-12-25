@@ -275,7 +275,7 @@ check('open files with the same name have a number', async () => {
   find('[aria-label="Close tables (2)"]').click();
   await until(() => active('tables'), 'the first one again');
   // the keyboard is on the file that is open now.
-  await until(() => document.activeElement?.title === 'tables', 'the focus on its tab');
+  await until(() => document.activeElement?.title.split('\n')[0] === 'tables', 'the focus on its tab');
 });
 
 const splitter = name => find(`[role=separator][aria-label="${name}"]`);
