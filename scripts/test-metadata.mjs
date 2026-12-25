@@ -2,11 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-metadata.mjs npm run test:offline
 import {
   find, all, button, says, log, page, asked, pause, check, expect, until, type, choose, give, fixture, address, byteAtCursor, settled, workspace, view, pane,
-<<<<<<< HEAD
-  command, submit, select, dismiss, go, line, home, entered, store, request, run, runCommand, choice, rowChoice,
-=======
   command, submit, select, dismiss, go, line, home, entered, store, request, run, runCommand, choice, rowChoice, details, explorer, reads, recordType,
->>>>>>> 928abe1 (design-tables: the info view as a sheet of facts with a layout of the sections, tools of a table keep their place, the status line names the command behind each list)
 } from '/suite/page-kit.mjs';
 
 // the samples of programs.py. a folder without them leaves their checks out.

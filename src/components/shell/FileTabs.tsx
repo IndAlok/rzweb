@@ -2,6 +2,7 @@ import { ChevronDown, Plus, X } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { MenuButton } from '@/components/ui';
 import { useOverflow } from '@/hooks';
+import { sameNames, tabTitle } from '@/lib/rizin/tabNames';
 import { cn } from '@/lib/utils';
 import { tabName, type AnalysisTab } from '@/stores/tabStore';
 
@@ -21,6 +22,7 @@ const target = (key: string, index: number, count: number) => key === 'ArrowRigh
 export const FileTabs = memo(function FileTabs({ row, tabs, active, most, onSelect, onClose, onAdd }: FileTabsProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const over = useOverflow(scroller, tabs);
+  const places = sameNames(tabs.map(({ file }) => file));
   useLayoutEffect(() => {
     row.current?.querySelector('[aria-pressed=true]')?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [row, active, tabs.length]);
@@ -45,10 +47,11 @@ export const FileTabs = memo(function FileTabs({ row, tabs, active, most, onSele
             return (
               <div key={id} translate="no" className={cn('group relative flex h-[30px] shrink-0 items-center rounded-t-lg border border-b-0 pl-3 pr-1 font-mono text-xs',
                 shown ? '-mb-px h-[31px] border-rule bg-sheet text-ink' : 'border-transparent text-ink-2 hover:text-ink')}>
-                <button type="button" title={tabName(tab)} aria-pressed={shown} className="flex h-full items-center gap-2 focus-visible:-outline-offset-2"
+                <button type="button" title={tabTitle(file, tabName(tab))} aria-pressed={shown} className="flex h-full items-center gap-2 focus-visible:-outline-offset-2"
                   onClick={() => onSelect(id)} onKeyDown={event => onKeyDown(event, index)}>
                   <span className="max-w-[168px] truncate">{file.name}</span>
                   {copy && <span className="-ml-1 text-ink-3">({copy})</span>}
+                  {places.has(id) && <span className="text-ink-3">{places.get(id)}</span>}
                   {file.temporary && <span className="font-sans text-ink-3">private</span>}
                   {phase && <span title="Analysis is running" className="text-ink-3">{phase}</span>}
                   {trouble && <span title={trouble} className="font-sans text-danger">{trouble === 'Rizin stopped' ? 'stopped' : 'failed'}<span className="sr-only"> {trouble}</span></span>}
@@ -67,7 +70,7 @@ export const FileTabs = memo(function FileTabs({ row, tabs, active, most, onSele
         </div>
       </div>
       {over && (
-        <MenuButton label="Open binaries" entries={() => tabs.map(tab => ({ label: tabName(tab), code: 'all', run: () => onSelect(tab.id), checked: tab.id === active, choice: true }))}>
+        <MenuButton label="Open binaries" entries={() => tabs.map(tab => ({ label: tabName(tab), code: 'all', hint: places.get(tab.id), run: () => onSelect(tab.id), checked: tab.id === active, choice: true }))}>
           {props => <button type="button" {...props} aria-label="All open binaries" className="mb-1 grid h-6 w-5 shrink-0 place-items-center rounded text-ink-2 hover:bg-line hover:text-ink">
             <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
           </button>}

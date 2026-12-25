@@ -164,6 +164,44 @@ it('searches a part of a very large map and tells where the rest is', async () =
   expect(await searchMapped(read, { ...search, reverse: true }, false)).toMatchObject({ state: 'partial', next: hex(map.to - 2 ** 26) });
 });
 
+it('goes on until something is found when someone watches the search', async () => {
+  const MiB = 2 ** 20;
+  const map = { id: 1, fd: 3, delta: 0, from: 0, to: 2 ** 40, perm: 'rw-', name: 'mmap.LOAD1' };
+  const [text, bytes] = [100 * MiB + 5, 300 * MiB + 7];
+  const read = (command: string) => {
+    const [, size, at] = /@! (\d+) @ (0x[0-9a-f]+)/.exec(command) ?? [];
+    const [, from, to] = /search\.from=(\w+),search\.to=(\w+)/.exec(command) ?? [];
+    const row = Number(from) <= text && text < Number(to) ? [{ address: text, size: 3 }] : [];
+    const image = size ? Array(Number(size)).fill('\0') : [];
+    if (image[bytes - Number(at)]) image[bytes - Number(at)] = 'A';
+    return { output: command === 'omlj' ? JSON.stringify([map]) : size ? btoa(image.join('')) : JSON.stringify(row), log: '' };
+  };
+  for (const [pattern, place] of [[{ text: 'key', kind: 'regex' }, text], [{ text: '41', kind: 'hex' }, bytes]] as const) {
+    expect(await searchMapped(read, { pattern }, false)).toMatchObject({ total: 0, state: 'partial' });
+    const { hits, next, state } = await searchMapped(read, { pattern }, false, { patient: true });
+    expect([hits.map(({ address }) => Number(address)), state]).toEqual([[place], 'partial']);
+    expect(Number(next)).toBeGreaterThan(place);
+    expect(Number(next)).toBeLessThan(place + 2 * MiB);
+  }
+});
+
+it('tells how much of the mapped memory a search has gone through', async () => {
+  const MiB = 2 ** 20;
+  const map = (id: number, from: number, size: number) => ({ id, fd: 3, delta: 0, from, to: from + size, perm: 'r--', name: 'map' });
+  const maps = [map(1, 0, 3 * MiB), map(2, 2 ** 32, 2 * MiB)];
+  const read = (command: string) => ({
+    output: command === 'omlj' ? JSON.stringify(maps) : command.startsWith('p6e') ? btoa('\0'.repeat(Number(/@! (\d+)/.exec(command)![1]))) : '[]', log: '',
+  });
+  for (const pattern of [{ text: '4142', kind: 'hex' as const }, { text: 'key', kind: 'regex' as const }]) {
+    const told: number[][] = [];
+    await searchMapped(read, { pattern }, false, { progress: (done, all) => { told.push([done, all]); } });
+    const [last] = told.slice(-1);
+    expect(told.length, pattern.kind).toBeGreaterThan(3);
+    expect(told.every(([done, all], i) => all === 5 * MiB && done > (told[i - 1]?.[0] ?? 0)), JSON.stringify(told)).toBe(true);
+    expect(last[0]).toBeLessThan(5 * MiB);
+  }
+});
+
 withEngine('finds dense text after sparse bytes with a small output limit', async ({ onTestFinished }) => {
   const sparse = 0x14000;
   const data = new Uint8Array(sparse + 0x10000);

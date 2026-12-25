@@ -24,7 +24,7 @@ export function parseTags(text: string) {
   ];
 }
 
-export const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export { reasonOf } from '../../../mcp/src/toolError';
 
 // how a project reads its file, when that was chosen.
 export function placeText({ target, loadBase }: Pick<RzwebContext, 'target' | 'loadBase'>) {

@@ -9,19 +9,20 @@ export type Bookmark = { name: string; address: Address };
 const none: Bookmark[] = [];
 // a private project is never stored.
 const temporary = new WeakMap<RizinInstance, Bookmark[]>();
+const inMemory = (instance: RizinInstance) => temporary.get(instance) ?? instance.currentFile?.start?.bookmarks ?? none;
 
 export async function readBookmarks(id: string, instance: RizinInstance): Promise<Bookmark[]> {
-  return (instance.temporary ? temporary.get(instance) : (await getContext(id))?.bookmarks) ?? none;
+  return instance.temporary ? inMemory(instance) : (await getContext(id))?.bookmarks ?? none;
 }
 
-export function useBookmarks(id: string | null, instance: RizinInstance | null) {
+export function useBookmarks(id: string | null, instance: RizinInstance | null, revision: number) {
   const [known, setKnown] = useState<{ instance: RizinInstance; marks: Bookmark[] }>();
   useEffect(() => {
     if (!id || !instance) return;
     let active = true;
     readBookmarks(id, instance).then(marks => { if (active) setKnown({ instance, marks }); }, error => toast.error(String(error)));
     return () => { active = false; };
-  }, [id, instance]);
+  }, [id, instance, revision]);
   const read = known?.instance === instance ? known.marks : none;
   const marks = useMemo(() => [...read].sort((a, b) => compareAddresses(address64(a.address), address64(b.address))), [read]);
 
@@ -30,7 +31,7 @@ export function useBookmarks(id: string | null, instance: RizinInstance | null) 
     if (!id || !instance) return;
     let next: Bookmark[];
     if (instance.temporary) {
-      const others = (temporary.get(instance) ?? none).filter(mark => address64(mark.address) !== address64(address));
+      const others = inMemory(instance).filter(mark => address64(mark.address) !== address64(address));
       next = name ? [...others, { name, address }] : others;
       temporary.set(instance, next);
     } else next = await toggleBookmark(id, address, name);

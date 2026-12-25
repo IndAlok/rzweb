@@ -2,6 +2,7 @@ import { ArrowLeft, ChevronDown, EllipsisVertical, Search } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { MenuButton, type BarMenu, type MenuEntry } from '@/components/ui';
+import { sameNames, tabTitle } from '@/lib/rizin/tabNames';
 import { tabName, type AnalysisTab } from '@/stores/tabStore';
 import { MainMenu } from './MainMenu';
 
@@ -28,10 +29,11 @@ const square = 'grid h-12 w-11 shrink-0 place-items-center text-ink-2 enabled:ac
 // the bar of a small screen: the menus, the open files, the way back, the search and the state.
 export function SmallBar({ menus, tabs, active, onSelect, onClose, full, onAdd, back, find, showStatus, changed, children }: SmallBarProps) {
   const shown = tabs.find(({ id }) => id === active);
+  const places = sameNames(tabs.map(({ file }) => file));
   const files = (): MenuEntry[] => [
     ...tabs.map(tab => ({
       label: tabName(tab), code: 'all', run: () => onSelect(tab.id), checked: tab.id === active, choice: true,
-      hint: tab.trouble ?? (tab.phase ? 'analysis is running' : tab.file.temporary ? 'private' : undefined),
+      hint: [places.get(tab.id), tab.trouble ?? (tab.phase ? 'analysis is running' : tab.file.temporary ? 'private' : undefined)].filter(Boolean).join(', ') || undefined,
     })),
     null,
     { label: 'Open another binary', run: onAdd, blocked: full },
@@ -42,7 +44,7 @@ export function SmallBar({ menus, tabs, active, onSelect, onClose, full, onAdd, 
       <MainMenu menus={menus} className={square} />
       <MenuButton label="Open binaries" entries={files}>
         {props => (
-          <button type="button" {...props} title={shown && tabName(shown)} className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-1 text-left active:bg-line aria-expanded:bg-line focus-visible:-outline-offset-2">
+          <button type="button" {...props} title={shown && tabTitle(shown.file, tabName(shown))} className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-1 text-left active:bg-line aria-expanded:bg-line focus-visible:-outline-offset-2">
             {shown?.unsaved && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 bg-ink-2" />}
             <span translate="no" className="min-w-0 truncate font-mono">{shown?.file.name}</span>
             {shown?.copy && <span className="shrink-0 font-mono text-ink-3">({shown.copy})</span>}

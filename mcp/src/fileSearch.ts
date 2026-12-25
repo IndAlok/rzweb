@@ -36,15 +36,17 @@ export function parsePattern(input: string) {
   return { needle, mask, caseInsensitive: false };
 }
 
+export type Progress = (done: number, total: number) => void;
+
 // lets messages in during a long search, and ends it when nobody waits for it any more.
-export function stopper(cancelled: () => boolean) {
+export function stopper(cancelled: () => boolean, message = 'Search cancelled') {
   let paused = performance.now();
   return async () => {
     if (performance.now() - paused > 30) {
       await new Promise<void>(done => setTimeout(done, 0));
       paused = performance.now();
     }
-    if (cancelled()) throw new Error('Search cancelled');
+    if (cancelled()) throw new Error(message);
   };
 }
 
@@ -54,7 +56,7 @@ export async function scanBytes(
   foldAscii: boolean,
   options: SearchOptions = {},
   cancelled = () => false,
-  progress?: (done: number) => void,
+  progress?: Progress,
 ) {
   const { mask, start = 0, end = file.size, alignment = 1, base = 0, reverse, page = 0, skip = page * PAGE_HITS, encoding } = options;
   if (
@@ -86,11 +88,12 @@ export async function scanBytes(
   for (let done = 0; done < end - start; done += part.length) {
     const size = Math.min(part.length, end - start - done);
     const first = reverse ? end - done - size : start + done;
+    if (done) progress?.(done, end - start);
     file.read(first, part.subarray(0, size));
     for (let left = size, at = reverse ? size - 1 : 0; left > 0; left--, at += step) {
       if ((left & 65535) === 0) {
         await rest();
-        progress?.(done + size - left);
+        progress?.(done + size - left, end - start);
       }
       const row = part[at];
       let carry = begun >>> 31;

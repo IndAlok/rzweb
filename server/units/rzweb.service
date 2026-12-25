@@ -1,0 +1,57 @@
+[Unit]
+Description=RzWeb online server
+Documentation=https://github.com/IndAlok/rzweb/blob/main/docs/server.md
+ConditionPathExists=/opt/rzweb/current/mcp/dist/host/index.js
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=rzweb
+ExecStart=/opt/rzweb/node/bin/node /opt/rzweb/current/mcp/dist/host/index.js --config /etc/rzweb/server.json
+Environment=NODE_ENV=production RZWEB_WASM_DIR=/opt/rzweb/current/engine
+StateDirectory=rzweb
+StateDirectoryMode=0700
+RuntimeDirectory=rzweb
+RuntimeDirectoryMode=0750
+WorkingDirectory=/var/lib/rzweb
+UMask=0077
+Restart=always
+RestartSec=2
+KillMode=mixed
+TimeoutStopSec=30
+
+# the server ends an engine that grows too large. should the memory still run out, the kernel ends one engine and not the server.
+OOMPolicy=continue
+MemoryMax=3400M
+CPUQuota=190%
+TasksMax=1024
+LimitNOFILE=16384
+
+# files come in through the socket of nginx, and nothing goes out.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+# an uploaded program is read, never run.
+NoExecPaths=/var/lib/rzweb /run /tmp /var/tmp
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

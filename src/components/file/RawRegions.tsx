@@ -23,13 +23,15 @@ export function RawRegions({
     const size = parseLocation(last.size) ?? 0;
     const offset = parseLocation(last.offset) ?? 0;
     const address = address64((next.length === 1 ? base : last.address).trim());
-    const half = Math.floor(size / 2);
-    if (half) next[next.length - 1] = { ...last, size: hex(half) };
-    const consumed = half || size;
+    // the bytes behind the last region come first. without any, it is cut in half.
+    const rest = Math.max(length - offset - size, 0);
+    const kept = rest ? size : Math.floor(size / 2) || size;
+    if (kept !== size) next[next.length - 1] = { ...last, size: hex(kept) };
     next.push({
-      offset: hex(offset + consumed),
-      address: address ? address64((BigInt(address) + BigInt(consumed)).toString()) ?? '' : '',
-      size: hex(half ? size - half : 1),
+      offset: hex(offset + kept),
+      address: address ? address64((BigInt(address) + BigInt(kept)).toString()) ?? '' : '',
+      size: hex(rest || size - kept || 1),
+      overlay: last.overlay,
     });
     onChange(next);
   }
@@ -38,13 +40,13 @@ export function RawRegions({
       <p className="text-xs text-ink-2">
         Raw mode skips format detection.{' '}
         {rows.length
-          ? 'Use decimal or 0x values. Leave gaps for unmapped bytes. File ranges must be in order.'
+          ? 'Use decimal or 0x values. Leave gaps for unmapped bytes. File ranges must be in order. An overlay can lie over other regions and use any part of the file. The last one in this list is on top.'
           : 'The whole file starts at the selected address.'}
       </p>
       {rows.length > 0 && (
         <table className="w-full table-fixed text-left">
           <thead>
-            <tr>{['File offset', 'Virtual address', 'Length'].map(title => <th key={title} scope="col" className="pb-1 font-normal">{title}</th>)}<td className="w-[72px]" /></tr>
+            <tr>{['File offset', 'Virtual address', 'Length'].map(title => <th key={title} scope="col" className="pb-1 font-normal">{title}</th>)}<th scope="col" className="w-16 pb-1 font-normal">Overlay</th><td className="w-[72px]" /></tr>
           </thead>
           <tbody>
             {rows.map((row, index) => (
@@ -56,6 +58,11 @@ export function RawRegions({
                       onChange={event => onChange(rows.map((other, i) => index === i ? { ...other, [field]: event.target.value } : other))} />
                   </td>
                 ))}
+                <td className="pb-1">
+                  <input type="checkbox" className="h-3.5 w-3.5 pointer-coarse:h-5 pointer-coarse:w-5" aria-label={`Region ${index + 1} is an overlay`}
+                    checked={!!row.overlay} disabled={!index}
+                    onChange={event => onChange(rows.map((other, i) => index === i ? { ...other, overlay: event.target.checked } : other))} />
+                </td>
                 <td className="pb-1">
                   {index > 0 && <Button type="button" size="sm" variant="ghost" aria-label={`Remove region ${index + 1}`}
                     onClick={() => onChange(rows.filter((_, i) => i !== index))}>Remove</Button>}

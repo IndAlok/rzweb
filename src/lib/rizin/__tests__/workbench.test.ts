@@ -30,6 +30,7 @@ import { searchRecords } from '../../../../mcp/src/workspaceSearch';
 import { fixture, parity, reference, startSession } from './engine';
 
 const file = (...values: number[]) => FileBytes.of(Uint8Array.from(values));
+const unzip = async (zip: Blob) => unzipSync(new Uint8Array(await zip.arrayBuffer()));
 const scanBytes = (data: Uint8Array, ...rest: Parameters<typeof scanFile> extends [unknown, ...infer Rest] ? Rest : never) =>
   scanFile(FileBytes.of(data), ...rest);
 
@@ -136,6 +137,16 @@ it('finds what a plain comparison finds, and repeated data costs no more', async
   expect(performance.now() - started).toBeLessThan(5000);
 });
 
+it('tells how much of a file a search has gone through', async () => {
+  const size = 2.5 * 2 ** 20;
+  for (const reverse of [false, true]) {
+    const told: number[][] = [];
+    await scanBytes(new Uint8Array(size + 9), Uint8Array.of(1), false, { start: 4, end: size + 4, reverse }, undefined,
+      (done, all) => { told.push([done, all]); });
+    expect(told).toEqual([[2 ** 20, size], [2 ** 21, size]]);
+  }
+});
+
 it('gives up between the rows of a long list', () => {
   const rows = JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ string: 'text ' + i, vaddr: i, paddr: i })));
   const search = { domain: 'strings', query: 'text 499' } as const;
@@ -181,7 +192,7 @@ it('exports matching heads with current bytes and separate archive paths', async
   expect(filterProjects([b, updated], 'same ALPHA', false)).toEqual([updated]);
   expect(filterProjects([b, updated], '', false)[0].id).toBe(a.id);
   expect(filterProjects([{ ...updated, archived: true }], '', false)).toHaveLength(0);
-  const files = unzipSync((await exportLibrary([updated, b])).data);
+  const files = await unzip((await exportLibrary([updated, b])).data);
   const projects = JSON.parse(new TextDecoder().decode(files['projects.json']));
   expect(projects[0].path).not.toContain('/');
   expect(projects[0].path).not.toEqual(projects[1].path);
@@ -271,12 +282,12 @@ it('finds an older project among thirty and reopens its exported fork after dele
   const { data: archive } = await exportLibrary([fork]);
   await deleteContext(source.id);
   await deleteContext(fork.id);
-  const files = unzipSync(archive);
+  const files = await unzip(archive);
   const [entry] = JSON.parse(new TextDecoder().decode(files['projects.json']));
   const bundle = (await readProject(files[entry.path]))!;
   expect(bundle.binary).toEqual(data);
   expect(bundle.rzdb).toEqual(rzdb);
-  const reopened = await createContext({ name: bundle.name, data: bundle.binary, rzdb: bundle.rzdb });
+  const reopened = await createContext({ name: bundle.name, data: bundle.binary!, rzdb: bundle.rzdb });
   expect(reopened.currentRevisionId).toBeTruthy();
 });
 

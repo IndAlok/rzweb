@@ -60,6 +60,22 @@ for (const name of ['debug-pie', 'pe64.exe', 'optimized']) {
   });
 }
 
+parity('has the source lines, names and arguments of the debug information at a chosen base', async () => {
+  const [lines, , signature, listing] = reference(resolve(fixtures!, 'debug-pie'), ['ixj', 'aaa', 'afs @ dbg.sum', 'pdf @ main']);
+  const { id } = await createContext({ name: 'debug-pie', data: fixture('debug-pie'), loadBase: base });
+  const { session, engine, close } = await open(id, 'debug-pie');
+  const moved = (parseNativeJson(lines) as { addr: number }[]).map(row => ({ ...row, addr: row.addr + Number(base) }));
+  expect(parseNativeJson(await engine('ixj'))).toEqual(moved);
+  await session.startAnalysisJob();
+  expect((await engine('afs @ dbg.sum')).trim()).toBe(signature);
+  expect(signature).toContain('int n');
+  const comments = (text: string, by = 0) => [...text.matchAll(/0x([0-9a-f]+)\b.*sample\.c:(\d+)/g)].map(([, at, line]) => [parseInt(at, 16) + by, Number(line)]);
+  const printed = comments(listing, Number(base));
+  expect(printed).toHaveLength(6);
+  expect(comments(await engine('pdf @ main'))).toEqual(printed);
+  await close();
+});
+
 withEngine('follows a file that was moved in the terminal', async () => {
   const context = await createContext({ name: 'debug-pie', data: fixture('debug-pie') });
   const first = await open(context.id, 'debug-pie');

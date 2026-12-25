@@ -3,7 +3,7 @@
 // RZWEB_SITE_LIMIT=200 gives firefox so few megabytes that the last check can really fill them.
 import {
   page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, ready, address, upload, saved,
-  entered, launch, resume, home, settled, analyzed, functions, named, view, byteCommand, line, select, comment, unlock, submit, history, dismiss,
+  entered, resume, home, settled, analyzed, functions, named, view, line, select, comment, unlock, submit, history, dismiss, byteCommand,
   request, store, workspace, longFunction, run, runCommand, openSettings, projectState, notices, projectChoice, projectRow, libraryChoice,
 } from '/suite/page-kit.mjs';
 
