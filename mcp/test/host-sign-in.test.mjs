@@ -272,6 +272,48 @@ test('an app may do what the visitor allowed, and no more', { skip }, async t =>
   assert.equal((await patch('/account/apps/' + '0'.repeat(32), { write: true, commands: true })).status, 404);
 });
 
+test('an app that may only read deletes and replaces nothing', { skip }, async t => {
+  const host = await startHost(t);
+  const key = newKey();
+  const { signIn } = await app(host);
+  const { send, web, call } = await connect(t, host, { key });
+  await send('sample', 'first');
+  const [reader, writer] = [await signIn(key), await signIn(key, { write: true })];
+  const run = async ({ access_token }, name, args) => {
+    const { result } = await modern(host, access_token)('tools/call', { name, arguments: args });
+    return { failed: Boolean(result.isError), ...JSON.parse(result.content[0].text) };
+  };
+  for (const [name, args] of [['file_delete', { name: 'sample' }], ['account_delete', { confirm: 'delete everything' }]]) {
+    const { code, message } = await run(reader, name, args);
+    assert.equal(code, 'not-permitted', name);
+    assert.match(message, /turn on changes at .*\/account/);
+  }
+  const put = (link, body, headers) => fetch(link + '/sample', { method: 'PUT', body, headers });
+  const { link } = await run(reader, 'file_upload_link', {});
+  const refused = await put(link, 'second');
+  assert.deepEqual([refused.status, (await refused.json()).code], [409, 'file-exists']);
+  assert.equal((await web('/files/sample')).text, 'first');
+  // the owner in a browser decides alone, and an app with the right may.
+  const cookie = (await fetch(link, { method: 'POST', headers: { authorization: 'Bearer ' + key } })).headers.get('set-cookie').split(';')[0];
+  assert.equal((await put(link, 'third', { cookie, origin: host.address })).status, 201);
+  assert.equal((await put((await run(writer, 'file_upload_link', {})).link, 'fourth')).status, 201);
+  assert.equal((await web('/files/sample')).text, 'fourth');
+  assert.equal((await run(writer, 'file_delete', { name: 'sample' })).ok, true);
+  assert.equal((await run(writer, 'account_delete', { confirm: 'delete everything' })).ok, true);
+  assert.deepEqual((await call('file_list')).files, []);
+});
+
+test('an account keeps its newest codes only', { skip }, async t => {
+  const host = await startHost(t);
+  const { allow, codeOf, redeem } = await app(host);
+  const key = newKey();
+  const codes = [];
+  for (let at = 0; at < 11; at++) codes.push(codeOf(await allow(key)));
+  const other = codeOf(await allow(newKey()));
+  assert.equal((await redeem(codes[0])).error, 'invalid_grant');
+  for (const code of [codes[1], codes[10], other]) assert.equal((await redeem(code)).token_type, 'Bearer');
+});
+
 test('an app may bring its own description', { skip }, async t => {
   const host = await startHost(t, { client_documents: true });
   assert.equal((await (await fetch(host.address + '/.well-known/oauth-authorization-server')).json()).client_id_metadata_document_supported, true);

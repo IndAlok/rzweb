@@ -16,7 +16,7 @@ import { hasWork, readRecord, takeRecord } from './analysisRecord.js';
 import { placeWork, startFrom, takeWork } from './ownWork.js';
 import { captureFunctions, compareFunctionEvidence } from './functionComparison.js';
 import {
-  captureAnalysis, compareAnalysis, comparisonSummary, comparisonTables, comparisonWarnings, finishComparison, readTarget, unreadCode,
+  captureAnalysis, compareAnalysis, comparisonSummary, comparisonTables, comparisonWarnings, finishComparison, functionPartners, readTarget, unreadCode,
 } from './semanticComparison.js';
 import { exportedProject, exportFormats, exportTable, type ExportFormat } from './exportManifest.js';
 import { comparisonPart, findingColumns, findingsTable, readFindings } from './report.js';
@@ -2000,13 +2000,32 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         const [b] = captureFunctions(run, [hex(current_address)]);
         if (!a || 'reason' in a) return errorResult('invalid-comparison', 'The baseline function could not be read.', a?.reason);
         if ('reason' in b) return errorResult('invalid-comparison', 'The current function could not be read.', b.reason);
-        const { rows, blocks, ...summary } = compareFunctionEvidence(a, b);
+        const here = readTarget(run, current.target);
+        const warnings = targetWarnings(target, here);
+        const otherNames = ({ rows }: ReturnType<typeof compareFunctionEvidence>) => rows.flatMap(({ status, baseline, current }) =>
+          status === 'changed' && baseline?.shape === current?.shape && baseline?.targets.jump?.name.startsWith('function+') === false
+            ? [[baseline.targets.jump.address, current?.targets.jump?.address] as const] : []);
+        let found = compareFunctionEvidence(a, b);
+        // the same place of the same file is the same function, whatever its name is.
+        if (evidence.baseline_hash === evidence.current_hash && JSON.stringify(target) === JSON.stringify(here)) {
+          found = compareFunctionEvidence(a, b, new Map(otherNames(found).flatMap(([from, to]) => from === to ? [[from, from]] : [])));
+        }
+        // in another file only a comparison of everything knows which function a call leads to.
+        if (otherNames(found).length) {
+          try {
+            found = compareFunctionEvidence(a, b, functionPartners((await compareWith(saved, current, extra.signal)).report.rows));
+          } catch (error) {
+            if (extra.signal.aborted) throw error;
+            warnings.push('Calls of functions with other names count as changed, because the functions of both sides could not be paired. ' + (error instanceof Error ? error.message : String(error)));
+          }
+        }
+        const { rows, blocks, ...summary } = found;
         const side = (row?: typeof a.instructions[number]) => row && {
           address: row.address, offset: row.offset, opcode: row.opcode, targets: row.targets,
         };
         const visible = (include_unchanged ? rows : rows.filter(row => row.status !== 'unchanged'))
           .map(row => ({ status: row.status, baseline: side(row.baseline), current: side(row.current) }));
-        return jsonResult({ evidence, warnings: targetWarnings(target, readTarget(run, current.target)), ...summary, ...paginate(visible, offset, limit ?? 50),
+        return jsonResult({ evidence, warnings, ...summary, ...paginate(visible, offset, limit ?? 50),
           blocks: paginate(include_unchanged ? blocks : blocks.filter(row => row.status !== 'unchanged'), offset, limit ?? 50) });
       }
       const { report: { rows, ...report }, summary, warnings } = await compareWith(saved, current, extra.signal);

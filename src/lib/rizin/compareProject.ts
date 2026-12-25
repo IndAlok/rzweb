@@ -85,7 +85,7 @@ export async function withReadOnlyFile<R>(
   const instance = new RizinInstance(await createRizinWorker({ signal }));
   const stop = () => instance.discard(new Error('Read cancelled.'));
   signal?.addEventListener('abort', stop, { once: true });
-  const timer = setTimeout(() => instance.discard(new Error('Read-only worker timed out.')), 90000);
+  const timer = setTimeout(() => instance.discard(new Error('Rizin did not finish reading ' + file.name + ' in 90 seconds. Nothing was changed. Try again when nothing else is running.')), 90000);
   try {
     signal?.throwIfAborted();
     await instance.open(file, { deferAnalysis: true, noAnalysis: true, enableCache: false }, project);

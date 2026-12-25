@@ -38,9 +38,24 @@ test('names every difference of two known builds and nothing else', { skip }, as
     const { items, blocks } = await compare(old, next, { baseline_address: row.baseline.address, current_address: row.current.address });
     assert.deepEqual(items.map(({ status, baseline, current }) => [status, baseline.opcode, current.opcode]), [['changed', 'jz 0x40103e', 'jz 0x401042']]);
     assert.deepEqual(blocks.items.map(({ status, changes, baseline }) => [status, changes, baseline.address]), [['changed', ['jump'], '0x401030']]);
+    // main calls a function that has another name now, which is no difference in main.
+    const main = report.items.find(item => plain(item.current?.name) === 'main');
+    const calls = await compare(old, next, { baseline_address: main.baseline.address, current_address: main.current.address });
+    assert.deepEqual([...new Set(calls.items.map(({ status }) => status))], ['moved']);
     const same = await compare(next, next);
     assert.deepEqual([same.summary, same.warnings, same.items], ['No differences.', [], []]);
   }
+});
+
+test('a function that somebody renamed is no difference in the ones that call it', { skip }, async t => {
+  const { call, open, compare } = await comparing(t);
+  const [old, next] = [await open('old', { data: before(), depth: 1 }), await open('next', { data: before(), depth: 1 })];
+  const { items } = await compare(old, next, { table: 'functions', include_unchanged: true });
+  const at = name => items.find(row => plain(row.current?.name) === name).current.address;
+  await call('rename_function', { context_id: next, address: at('pick'), name: 'chosen' });
+  const main = { baseline_address: at('main'), current_address: at('main') };
+  const { items: rows, blocksEqual, warnings } = await compare(old, next, main);
+  assert.deepEqual([rows, blocksEqual, warnings], [[], true, []]);
 });
 
 test('finds the same code in a raw image that was mapped somewhere else', { skip }, async t => {

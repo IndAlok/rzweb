@@ -63,6 +63,16 @@ parity.for(['stripped', 'optimized', ...cpp])('runs each pass of %s as natively'
   expect(session.snapshot()).toMatchObject({ analysisState: 'partial', analyzed: { depth: 1 } });
 });
 
+parity.for(['stripped', 'libexample.so', 'high.elf', 'i386.o'])('tells how much of the code of %s is in functions', async name => {
+  const { analyze } = await open(name);
+  const [, inside, maps] = reference(resolve(fixtures!, name), ['aa', 'afl+', 'omlj']);
+  const code = (parseNativeJson(maps) as { from: string; to: string; perm: string }[]).filter(map => map.perm.includes('x'))
+    .reduce((sum, map) => sum + Number(BigInt(map.to) - BigInt(map.from)), 0);
+  // the only function of this file fills its section.
+  if (name === 'high.elf') expect(Number(inside)).toBe(code);
+  expect(await analyze({ depth: 1 })).toContain(` ${Math.floor(100 * Number(inside) / code)}% of the code in functions.`);
+});
+
 withEngine('runs the passes that another one needs first and says so', async () => {
   const { session, analyze } = await open('stripped');
   expect(await analyze({ passes: ['aan'] })).toContain('Finished aa, aar, aan. 6 functions, ');

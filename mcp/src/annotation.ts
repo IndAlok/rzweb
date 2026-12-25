@@ -141,7 +141,9 @@ export function decodeInstructionComment(input?: string) {
 export function decodeMarkedText(input: string) {
   const bytes = atob(input);
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(byteArray(bytes));
+    // rizin can cut a long text inside its last letter. a last byte after plain ascii is a letter of an 8-bit text.
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(byteArray(bytes), { stream: true });
+    return /[^\u0000-\u007f]/.test(text) || text.length === bytes.length ? text : bytes;
   } catch {
     // one letter for each byte of an 8-bit text.
     return bytes;

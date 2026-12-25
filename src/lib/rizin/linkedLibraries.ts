@@ -23,7 +23,7 @@ async function exportsOf(rizin: RizinInstance, { path, sha256 }: ListedFile) {
   if (!data) return null;
   const found = await withReadOnlyFile({ name: path, data }, async probe => {
     const answers = new Map<string, string>();
-    for (const command of ['iIj', 'iEj', 'iVj']) answers.set(command, await probe.executeCommand(command));
+    for (const command of ['iIj', 'isj', 'iVj']) answers.set(command, await probe.executeCommand(command));
     return readExports(command => answers.get(command)!);
   });
   known.set(sha256, found);

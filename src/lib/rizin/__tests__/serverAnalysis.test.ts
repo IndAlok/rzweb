@@ -135,6 +135,30 @@ withServer('a stop deletes the program on the server, and nothing is sent to one
   expect(states).toEqual([]);
 });
 
+withServer('a connection that breaks in the middle of the result loses nothing', async () => {
+  const { session } = await open('tiny');
+  const { fetch } = globalThis;
+  let broken = 0;
+  const net = vi.spyOn(globalThis, 'fetch').mockImplementation(async (address, options) => {
+    const answer = await fetch(address, options);
+    if (!String(address).endsWith('/result') || broken++ > 1) return answer;
+    return new Response(new ReadableStream({ start(body) { body.enqueue(new Uint8Array(9)); body.error(new TypeError('network error')); } }));
+  });
+  onTestFinished(() => net.mockRestore());
+  expect(await analyze(session, 1)).toMatchObject({ complete: true, depth: 1, deleted: true });
+  expect(broken).toBe(3);
+
+  // not for ever, and with a reason. nobody says that something was deleted when it is not known.
+  net.mockImplementation(async (address, options) => {
+    if (options?.method === 'DELETE') throw new TypeError('network error');
+    const answer = await fetch(address, options);
+    return String(address).endsWith('/result') ? new Response(new ReadableStream({ start(body) { body.error(new TypeError('network error')); } })) : answer;
+  });
+  await expect(analyze(session, 1)).rejects.toThrow('The online server does not answer.');
+  net.mockImplementation((address, options) => options?.method === 'DELETE' ? Promise.reject(new TypeError('network error')) : fetch(address, options));
+  expect(await analyze(session, 1)).toMatchObject({ deleted: false });
+});
+
 it('a page without https says why it cannot share', async () => {
   const secret = crypto.getRandomValues(new Uint8Array(32));
   const sealed = new Uint8Array(await (await sealShared(new Blob(['project']), secret)).arrayBuffer());

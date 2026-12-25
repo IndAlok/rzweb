@@ -60,7 +60,7 @@ export function OnlineAnalysis({ instance, onTaken, close }: Props) {
   if (result) return (
     <Dialog open onOpenChange={close}>
       <DialogPanel width="sm" title="Analyzed on the online server" actions={<Button onClick={close}>Close</Button>}
-        text={<span role="status">Found {countText({ ...result, coverage: result.coverage ?? null })}. The server has deleted the program and the result.</span>}>
+        text={<span role="status">Found {countText({ ...result, coverage: result.coverage ?? null })}. {result.deleted ? 'The server has deleted the program and the result.' : 'The server deletes the program and the result by itself within minutes.'}</span>}>
         {!result.complete && <p>Only the first stages fit into the time that the server gives to one program. Run analysis in the Analysis menu does the rest in this browser.</p>}
       </DialogPanel>
     </Dialog>

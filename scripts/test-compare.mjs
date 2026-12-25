@@ -88,11 +88,28 @@ check('two known builds differ where their source does', async () => {
   fits('dialog');
   await rowChoice(() => row('sym.pick'), 'Compare instructions');
   await until(() => records('Instruction differences').length, 'the instructions of pick');
+  const { top } = find('[aria-label="Instruction differences"]').getBoundingClientRect();
+  expect(top < innerHeight, 'the instructions are at ' + top + ' px of ' + innerHeight + ', below what is on the screen');
   same(records('Instruction differences').map(cells => cells.slice(0, 3)), [['changed', 'jz 0x40103e  function+14', 'jz 0x401042  function+18']], 'instructions');
   same(records('Block differences').map(cells => [cells[0], cells.at(-1)]), [['changed', 'jump']], 'blocks');
   button('Open in second pane').click();
   await until(() => !find('[role=dialog]') && records('Instruction differences').length, 'the comparison beside the code');
   fits('second pane');
+  button('Close pane').click();
+});
+
+check('a revision that is saved beside an open comparison can be chosen at once', async () => {
+  await opened('compared-beside', after());
+  await compare('compared-beside');
+  await until(() => says('No differences.'), 'the project against its own analysis');
+  button('Open in second pane').click();
+  const revisions = () => [...labeled('Baseline revision', 'select')?.options ?? []].map(node => node.textContent);
+  await until(() => !find('[role=dialog]') && revisions().length > 1, 'the comparison beside the code');
+  const before = revisions().length;
+  await rename('pick', 'chosen_later');
+  await until(() => says('This project changed after the comparison.'), 'the note that the comparison is old');
+  await runCommand('Snapshot this context');
+  await until(() => revisions().length > before, 'the new revisions');
   button('Close pane').click();
 });
 

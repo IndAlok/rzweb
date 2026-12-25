@@ -49,6 +49,19 @@ ok 'a second run changes nothing'
 says 0 'all is well.' rzweb state
 ok 'the state is good'
 
+if [ -e /opt/rzweb/current/mcp/dist/host/index.js ]; then
+  cp -p /etc/rzweb/server.json settings
+  sed -i 's/^{/{ "limits": { "disk_reserve_mb": 99999999 },/' /etc/rzweb/server.json
+  systemctl restart rzweb
+  sleep 3
+  says 1 'takes no new files' rzweb state
+  cp -p settings /etc/rzweb/server.json
+  systemctl restart rzweb
+  sleep 3
+  says 0 'all is well.' rzweb state
+  ok 'a full disk shows in the state'
+fi
+
 # a computer beside this one.
 ip netns add outside
 ip link add inner type veth peer name outer netns outside

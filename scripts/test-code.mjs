@@ -230,6 +230,8 @@ const functionsIn = async () => (await model('call')).nodes.map(node => '0x' + n
 // clicks a function in the diagram. the map knows where it is.
 async function tap(at) {
   const index = (await model('call')).nodes.findIndex(node => node.offset === Number(at));
+  // the graph learns the size of its pane with the next frame.
+  await painted();
   if (!find('[aria-label="Graph overview"]')) button('Map').click();
   const place = shape => ['x', 'y', 'width', 'height'].map(name => Number(shape?.getAttribute(name)));
   const node = await until(() => {

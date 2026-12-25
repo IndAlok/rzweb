@@ -3,7 +3,7 @@ import { inflate } from '../../../mcp/src/containers/inflate';
 import { projectLimit } from '../../../mcp/src/projectBundle';
 import { previewProject } from '../../../mcp/src/projectExtras';
 import type { RizinInstance } from '../rizin/RizinInstance';
-import { ask, askJson, checkSize, ServerError, serverState } from './client';
+import { ask, askBytes, askJson, checkSize, ServerError, serverState } from './client';
 
 export const shareDays = [1, 7, 30] as const;
 
@@ -85,9 +85,9 @@ export function readShareLink(hash: string) {
 
 export async function fetchShared({ id, secret }: { id?: string; secret?: Uint8Array<ArrayBuffer> }, signal?: AbortSignal) {
   if (!id || !secret) throw new ServerError('This link is not complete. Copy the whole link again, up to its last letter.', 'invalid-argument');
-  const response = await ask('/links/' + id, { signal });
-  const until = new Date(response.headers.get('expires') ?? NaN);
-  const data = await openShared(new Uint8Array(await response.arrayBuffer()), secret);
+  const { headers, data: sealed } = await askBytes('/links/' + id, { signal });
+  const until = new Date(headers.get('expires') ?? NaN);
+  const data = await openShared(sealed, secret);
   return { ...await previewProject(data), until, data };
 }
 

@@ -19,8 +19,8 @@ interface Known<T> {
 }
 
 const day = (time: string) => new Date(time).toLocaleDateString([], { dateStyle: 'medium' });
-const stateText = ({ sessions, session_limit: most, jobs_waiting: jobs }: ServerState) =>
-  (sessions < most ? 'It answers.' : 'It answers, but all its places are taken.') + (jobs ? ` ${jobs} waiting for an analysis.` : '');
+const stateText = ({ sessions, session_limit: most, jobs_waiting: jobs, disk_full: full }: ServerState) =>
+  (full ? 'It answers, but its disk is full. It takes no new files.' : sessions < most ? 'It answers.' : 'It answers, but all its places are taken.') + (jobs ? ` ${jobs} waiting for an analysis.` : '');
 
 export function OnlineSettings() {
   const server = onlineServer()!;
@@ -89,6 +89,7 @@ export function OnlineSettings() {
             {formatSize(list.used)} of {formatSize(list.limit)} used. {list.kept_until ? `Everything is deleted on ${day(list.kept_until)} if you do not use it before.` : 'Nothing is stored yet.'}
           </p>}
           {problem(files.problem)}
+          {!!list?.damaged && <p>Some files are damaged and cannot be opened any more.</p>}
           {!!list?.files.length && <ul className="mt-2 border-t border-rule">
             {list.files.map(({ name, size }) => (
               <li key={name} className="flex items-center gap-3 border-b border-rule py-1 last:border-b-0">

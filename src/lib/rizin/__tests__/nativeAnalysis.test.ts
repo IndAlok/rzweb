@@ -6,7 +6,7 @@ import { readProject } from '../projectBundle';
 import { analysisStages } from '../../../../mcp/src/stages';
 import { plainSignature } from '../../../../mcp/src/analysisInspection';
 import { hasPatch } from '../../../../mcp/src/runtimeManifest';
-import { decodeInstructionComment } from '../../../../mcp/src/annotation';
+import { decodeInstructionComment, decodeMarkedText } from '../../../../mcp/src/annotation';
 import { address64, type Address } from '../../../../mcp/src/location';
 import { commandOf } from '../records';
 import { containers, fixture, fixtures, native, parity, reference, runtime, startSession, withEngine } from './engine';
@@ -800,3 +800,6 @@ withEngine('removes a function without the notes of any other', async ({ onTestF
   expect(session.describeFunction('0x1008')?.record.name).toBe('between');
   expect(await session.executeCommand('CClj')).toBe(comments);
 });
+
+it.each([['abc', 'abc'], ['gr\xc3\xb6\xc3\x9f', 'gr\u00f6\u00df'], ['caf\xe9', 'caf\xe9'], ['qpryv\xc3\x9d\xc3', 'qpryv\xdd'], ['', '']])(
+  'reads the bytes %j of a marked string as %j', (bytes, text) => expect(decodeMarkedText(btoa(bytes))).toBe(text));

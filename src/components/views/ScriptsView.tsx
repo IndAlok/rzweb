@@ -406,7 +406,7 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
                       next?.querySelector('button')?.focus();
                       remove(script);
                     }}
-                    className="grid w-7 shrink-0 place-items-center opacity-0 focus:opacity-100 focus-visible:-outline-offset-2 group-hover:opacity-100 pointer-coarse:w-11 [@media(hover:none)]:opacity-100"
+                    className="grid w-7 shrink-0 place-items-center opacity-0 focus:opacity-100 focus-visible:-outline-offset-2 group-hover:opacity-100 pointer-coarse:w-11 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100"
                     aria-label={`Delete ${visibleText(script.name)}`}
                     title="Delete"
                   >

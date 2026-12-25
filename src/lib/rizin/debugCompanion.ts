@@ -23,7 +23,7 @@ export async function debugRecords(rizin: RizinInstance, projectId: string, file
   const commands = pdb ? ['idpij ' + pdb] : tables;
   const beside = { files: [listed], attached: [{ hash: listed.sha256, data, fileName: listed.path, fileSize: listed.size }] };
   const bytes = pdb && (rizin.temporary ? program.data : (await getArtifact(rizin.fileHash))?.data);
-  const reports = await withReadOnlyFile(bytes ? { name: program.name, data: bytes, start: beside } : { name: 'companion', data: part }, async probe => {
+  const reports = await withReadOnlyFile(bytes ? { name: program.name, data: bytes, start: beside } : { name: listed.path, data: part }, async probe => {
     const output = await Promise.all(commands.map(command => probe.executeCommand(command)));
     return readDebugRecords(command => output[commands.indexOf(command)], identity);
   }, signal);

@@ -171,9 +171,12 @@ const plainName = (name: string) => name.replace(automaticName, '$1$2').replace(
 // of several functions with one name, rizin gives all but the first their address too.
 const givenName = ({ name, address }: Entry) => plainName(address && name.endsWith('_' + address) ? name.slice(0, -address.length - 1) : name);
 
+// the return type before a short name can hold its letters.
+const nameIn = (text: string, name: string) => name ? text.lastIndexOf(name, text.indexOf('(')) : -1;
+
 // a missing return type is printed as void once a project is reopened, and only some prototypes end with a semicolon.
 function signature(name: string, text: string) {
-  const start = name ? text.indexOf(name) : -1;
+  const start = nameIn(text, name);
   if (start < 0) return text;
   return (text.slice(0, start) || 'void ') + plainName(name) + text.slice(start + name.length).replace(/;\s*$/, '');
 }
@@ -252,8 +255,13 @@ function byAddress(rows: Entry[]) {
 }
 
 // a prototype repeats the name of its function.
-const valueOf = (row: Entry, field: string) =>
-  field === 'signature' && row.data.signature != null ? String(row.data.signature).replace(plainName(row.name), '') : row.data[field];
+function valueOf(row: Entry, field: string) {
+  const value = row.data[field];
+  if (field !== 'signature' || typeof value !== 'string') return value;
+  const name = plainName(row.name);
+  const start = nameIn(value, name);
+  return start < 0 ? value : value.slice(0, start) + value.slice(start + name.length);
+}
 
 function differences(baseline: Entry[], current: Entry[], key: RowTable, sameCpu: boolean, sameFile: boolean): AnalysisDifference[] {
   const result: AnalysisDifference[] = [];
@@ -327,7 +335,7 @@ function differences(baseline: Entry[], current: Entry[], key: RowTable, sameCpu
     if (key !== 'sections') match('section offset', row => alone(row) ? row.relative : null, renamed);
     match('address', row => alone(row) ? row.address : null, renamed);
   }
-  if (key === 'symbols' || key === 'comments') matchEqual(row => JSON.stringify([row.name, row.data]));
+  if (key === 'symbols' || key === 'comments' || key === 'marks') matchEqual(row => JSON.stringify([row.name, row.data]));
   const leftOver = (status: 'added' | 'removed', row: Entry): AnalysisDifference => {
     const difference: AnalysisDifference = { table: key, status, [status === 'added' ? 'current' : 'baseline']: row };
     if (alone(row)) return difference;
