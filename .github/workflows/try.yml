@@ -162,6 +162,13 @@ jobs:
       - name: Apply the changes
         shell: bash
         run: '[ -z "$PATCH" ] || base64 -d <<< "$PATCH" | xz -d | git apply --index --whitespace=nowarn'
+      - uses: actions/setup-node@v7
+        if: matrix.run.old
+        with:
+          node-version: '22'
+      - name: Install what simulates an old browser
+        if: matrix.run.old
+        run: npm ci
       - uses: actions/download-artifact@v8
         with:
           name: page

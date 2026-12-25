@@ -761,11 +761,9 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
   await settled(engine);
   await until(() => project('tables'), 'the project in the library');
   await inWindow('tables', async ({ size, q, each, press: tap }) => {
-    // a pane learns its new width when the page is drawn.
-    const fits = async (what, wide) => {
-      let out;
-      await until(() => !(out = beyond(each, wide)).length && q('html').scrollWidth <= wide, '', 3000)
-        .catch(() => { throw Error(what + ' at ' + wide + ' px: ' + q('html').scrollWidth + ' px wide, ' + out); });
+    const fits = (what, wide) => {
+      const out = beyond(each, wide);
+      expect(!out.length && q('html').scrollWidth <= wide, what + ' at ' + wide + ' px: ' + q('html').scrollWidth + ' px wide, ' + out);
     };
     const at = () => q('[aria-label="Go to virtual address"]').placeholder;
     const main = () => q('main').getAttribute('aria-label');
@@ -775,12 +773,12 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       const places = await until(() => q('nav[aria-label=Places]'), 'the places' + where);
       expect(places.textContent === 'CodeFunctionsDataTerminalMore', 'the places are ' + places.textContent);
       expect(!q('[role=menubar]') && !q('[role=contentinfo], footer') && !q('aside'), 'parts of the wide page' + where);
-      await fits('the listing', wide);
+      fits('the listing', wide);
 
       // the list of functions takes the place of the view, and a function brings the view back.
       tap('Functions');
       await until(() => q('aside[aria-label=Functions]'), 'the functions' + where);
-      await fits('the functions', wide);
+      fits('the functions', wide);
       expect(q('nav [aria-current]').textContent === 'Functions', 'the place is not marked');
       (await until(() => q('[aria-label^="Open function main "]'), 'main in the list' + where)).click();
       await until(() => !q('aside') && at() === '0x401106', 'the function' + where, 10000);
@@ -794,7 +792,7 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       await until(() => q('[role=tablist][aria-label=Views]').textContent === 'StringsImportsExportsSectionsFlagsExplorer', 'the tables' + where);
       tap('Strings');
       await until(() => main() === 'Strings', 'the strings');
-      await fits('the strings', wide);
+      fits('the strings', wide);
       tap('Imports');
       await until(() => main() === 'Imports', 'the imports');
       tap('Code');
@@ -812,23 +810,23 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       tap('Show inspector');
       await until(() => q('aside[aria-label=Inspector]'), 'the inspector' + where);
       expect(q('main [data-offset]').getClientRects().length, 'the inspector hides the listing');
-      await fits('the inspector', wide);
+      fits('the inspector', wide);
       tap('Close inspector');
       await until(() => !q('aside'), 'no inspector');
       tap('Status');
       const sheet = await until(() => q('[role=dialog]'), 'the state' + where);
       for (const word of ['Address', 'Command', 'read only', 'Bytes', 'Engine']) expect(sheet.textContent.includes(word), 'the state lacks ' + word + ': ' + sheet.textContent);
-      await fits('the state', wide);
+      fits('the state', wide);
       tap('Close');
       await until(() => !q('[role=dialog]'), 'no state');
 
       // the menus and the search.
       tap('Main menu');
       await until(() => q('[role=menu]'), 'the menus');
-      await fits('the menus', wide);
+      fits('the menus', wide);
       tap('View');
       await until(() => each('[role=menuitemradio]').length > 10, 'the views in the menu');
-      await fits('a menu', wide);
+      fits('a menu', wide);
       tap('Back');
       await until(() => !each('[role=menuitemradio]').length && q('[role=menu]'), 'the menus again');
       tap('Close');
@@ -850,7 +848,7 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       const box = await until(() => q('[aria-label="Go to virtual address"][aria-expanded=true]'), 'the search');
       type(box, 'entry0');
       await until(() => each('[role=search] [role=option]').some(node => node.textContent.startsWith('entry0')), 'the function in the search');
-      await fits('the search', wide);
+      fits('the search', wide);
       stroke(box, 'Enter');
       await until(() => at() === '0x401020', 'the entry point');
       tap('Previous address');
@@ -860,10 +858,10 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
     // without height for the lower bar every view and the functions are in the tabs.
     await size(640, 400);
     await until(() => !q('nav[aria-label=Places]') && q('[role=tablist][aria-label=Views]').children.length > 12, 'all views in the tabs');
-    await fits('a low screen', 640);
+    fits('a low screen', 640);
     tap('Show function list');
     await until(() => q('aside[aria-label=Functions]'), 'the functions on a low screen');
-    await fits('its functions', 640);
+    fits('its functions', 640);
     tap('Hide function list');
     await until(() => !q('aside'), 'no functions');
     tap('More for this row');
@@ -876,24 +874,24 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       const where = ' at ' + wide + ' px';
       await until(() => q('footer[aria-label=Status]') && q('button[aria-label="Main menu"]') && !q('nav[aria-label=Places]'), 'the wide page' + where);
       expect(!q('[aria-label="Place in the file"]').getClientRects().length, 'the band takes the height' + where);
-      await fits('the page', wide);
+      fits('the page', wide);
       tap('Show function list');
       await until(() => q('aside[aria-label=Functions]'), 'the functions' + where);
       // webkit has no :focus in a frame that is not in use.
       await until(() => q('#functions').contains(q('html').ownerDocument.activeElement), 'the keyboard in the list' + where, 5000);
-      await fits('the list', wide);
+      fits('the list', wide);
       q('[aria-label^="Open function entry0 "]').click();
       await until(() => !q('aside') && at() === '0x401020', 'the function' + where);
       tap('Show inspector');
       await until(() => q('aside[aria-label=Inspector]'), 'the inspector' + where);
-      await fits('the inspector', wide);
+      fits('the inspector', wide);
       q('main [data-offset="' + 0x401022 + '"]').click();
       await until(() => at() === '0x401022' && q('aside[aria-label=Inspector]').textContent.includes('0x401022'), 'the inspector follows beside the listing' + where);
       tap('Hide inspector');
       await until(() => !q('aside'), 'no inspector' + where);
       tap('Main menu');
       await until(() => each('[role=menuitem]').some(node => node.textContent === 'File'), 'the menus' + where);
-      await fits('the menus', wide);
+      fits('the menus', wide);
       stroke(q('[role=menu]'), 'Escape');
     }
   });

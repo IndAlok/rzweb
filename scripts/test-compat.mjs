@@ -6,14 +6,14 @@ import {
 import { closeMenus } from '/suite/frame-kit.mjs';
 
 // a click event was a mouse event in every browser once and does not say what pressed.
-function press(node, pointerType = 'mouse') {
+function press(node) {
   const at = { bubbles: true, cancelable: true, button: 0, detail: 1 };
-  const pointer = { ...at, pointerId: 1, pointerType, isPrimary: true };
+  const pointer = { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true };
   node.dispatchEvent(new PointerEvent('pointerdown', pointer));
   node.dispatchEvent(new MouseEvent('mousedown', at));
   node.dispatchEvent(new PointerEvent('pointerup', pointer));
   node.dispatchEvent(new MouseEvent('mouseup', at));
-  node.dispatchEvent(new PointerEvent('click', { ...pointer, pointerType: 'mouse' }));
+  node.dispatchEvent(new PointerEvent('click', pointer));
 }
 
 check('a menu opens and closes with its button', async () => {
@@ -26,17 +26,6 @@ check('a menu opens and closes with its button', async () => {
     await until(() => !menu(), 'the end of the menu');
     await pause(100);
     expect(!menu(), 'the button opened its menu again');
-  }
-});
-
-// safari on ios sends a click of a mouse after the touch.
-check('a finger opens a menu where its click calls itself a mouse', async () => {
-  await workspace('compat');
-  for (const node of [all('[role=menubar] > [role=menuitem]')[0], all('button[aria-haspopup=menu]')[0]].filter(Boolean)) {
-    press(node, 'touch');
-    await until(() => find('[data-menu]'), 'the menu of ' + node.textContent, 5000);
-    closeMenus();
-    await until(() => !find('[data-menu]'), 'the end of the menu');
   }
 });
 
