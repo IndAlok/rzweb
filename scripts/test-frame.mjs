@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-frame.mjs npm run test:offline
 import {
   find, all, check, expect, until, pause, says, type, workspace, view, comment, command, go, line, settled, address, active, add, entered, fixture,
-  functions, longFunction, callChain, workers, openPalette, searching, offers, shortcut, dismiss, menuItem, rowChoice, runCommand, savedProject, stroke, unlock,
+  functions, longFunction, callChain, workers, openPalette, searching, offers, shortcut, dismiss, menuItem, rowChoice, runCommand, savedProject, stroke,
   button, give, history as openHistory, project, projectChoice, projectRow, pane, readDownloads, blocked, choose, openSettings, home, launch, tab, analyzed, spoken, announced, run, mod, show, page,
 } from '/suite/page-kit.mjs';
 
@@ -923,8 +923,8 @@ check('without room the lists lie over the view, and the lines above and below i
       const place = q('nav[aria-label=Location]');
       expect(place.textContent.includes('.text') && place.textContent.includes('main') && place.scrollWidth <= place.clientWidth + 1, 'the place is ' + place.textContent + where);
       await until(() => ['read only', 'saved', 'Ready'].every(word => q('footer').textContent.includes(word)), 'the state' + where, () => ', but ' + q('footer').textContent);
-      const command = () => !!(q('[aria-label="Command of this view"]') ?? q('[title="What Rizin ran for this view"]'))?.getClientRects().length;
-      await until(() => command() === beside, 'the command of the view ' + (beside ? 'below' : 'away from') + ' it' + where, () => ', but ' + q('footer').textContent);
+      const command = q('[aria-label="Command of this view"]') ?? q('[title="What Rizin ran for this view"]');
+      expect(!!command?.getClientRects().length === wide >= 900, 'the command of the view is ' + (wide < 900 ? 'in the way' : 'missing') + where);
 
       // the inspector lies over the view and follows it.
       const before = box('main').width;
@@ -950,27 +950,6 @@ check('without room the lists lie over the view, and the lines above and below i
       q('[aria-label="Go to virtual address"]').focus();
       await until(() => !q('#functions'), 'the list closes when it is left' + where);
       stroke(q('[aria-label="Go to virtual address"]'), 'Escape');
-    }
-  });
-});
-
-check('what is wrong with the analysis can be read in a narrow window', async () => {
-  const engine = await workspace('stale', await fixture('tables'));
-  await pane('terminal');
-  await unlock();
-  await command(engine, 'wx 90 @ main');
-  await until(() => says('Project changes pending'), 'pending save', 5000).catch(() => undefined);
-  await until(() => !says('Project changes pending'), 'saved project');
-  await inWindow('stale', async ({ size, q, each }) => {
-    for (const wide of [1280, 1024, 810, 768]) {
-      await size(wide, 700);
-      const note = await until(() => q('footer section[aria-label=Analysis] p'), 'the note at ' + wide + ' px');
-      expect(note.textContent.includes('has been edited'), 'the note is ' + note.textContent);
-      const { width } = note.getBoundingClientRect();
-      // the first words of it, at least.
-      expect(width >= 140, 'the note has ' + Math.round(width) + ' of ' + wide + ' px beside ' + [...q('footer').children].map(part => part.textContent.slice(0, 20) + ' ' + Math.round(part.getBoundingClientRect().width)).join(', '));
-      const out = beyond(each, wide);
-      expect(!out.length, 'beyond the edge at ' + wide + ' px: ' + out);
     }
   });
 });

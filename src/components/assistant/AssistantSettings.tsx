@@ -5,22 +5,18 @@ import { askModel, listModels, lookAtModel } from '@/lib/assistant/ask';
 import { cannotAsk, Problem } from '@/lib/assistant/problems';
 import { called, hostOf, providers, smallContext } from '@/lib/assistant/providers';
 import { chooseProvider, forgetProvider, setupOf, useSetup } from '@/lib/assistant/setupStore';
-import { beginSignIn, canSignIn, finishSignIn, signInChannel, type CameBack, type SignIn } from '@/lib/assistant/signIn';
 import { usedText } from '@/lib/assistant/talk';
 import type { Model, ProviderId } from '@/lib/assistant/types';
 import { setting } from '@/lib/settingNames';
 import { visibleText } from '@/lib/visibleText';
 import { keepsSettings } from '@/stores/siteStorage';
 
-type Work = 'models' | 'model' | 'try' | 'sign-in';
+type Work = 'models' | 'model' | 'try';
 interface Said { text: string; detail?: string; bad?: boolean }
-
-// stays when the settings are closed while the person is at openrouter.
-let begun: SignIn | null = null;
 
 export function AssistantSettings() {
   const state = useSetup();
-  const { provider, address, key, workspace, model, keep, signedIn } = state;
+  const { provider, address, key, workspace, model, keep } = state;
   // only for as long as the page is open, the list belongs to one provider and key.
   const [models, setModels] = useState<Model[] | null>(null);
   const [busy, setBusy] = useState<Work | null>(null);
@@ -84,38 +80,8 @@ export function AssistantSettings() {
     return { text: `${setup!.model.name} answers after ${((performance.now() - began) / 1000).toFixed(1)} s${answer.usage ? `, ${usedText(answer.usage)}` : ''}.`, detail: answer.reply.text.trim() };
   });
 
-  const signsIn = provider === 'openrouter' && canSignIn();
-  const [signIn, setSignIn] = useState(begun);
-  const takeCode = useRef<(from: SignIn, code: string | null) => Promise<void>>(undefined);
-  takeCode.current = (from, code) => run('sign-in', async signal => {
-    const key = await finishSignIn(from, code, signal);
-    if (signal.aborted) return null;
-    setModels(null);
-    useSetup.setState({ key, signedIn: true, keep: false });
-    return { text: 'Signed in to OpenRouter. Read the models and choose one.' };
-  });
-  useEffect(() => {
-    if (!signsIn) return;
-    const prepare = async () => {
-      begun ??= await beginSignIn(location.origin + import.meta.env.BASE_URL + 'signed-in.html');
-      setSignIn(begun);
-    };
-    const channel = new BroadcastChannel(signInChannel);
-    channel.onmessage = ({ data }: MessageEvent<CameBack | { taken: string }>) => {
-      const mine = begun;
-      if (!mine || !('code' in data) || (data.state && data.state !== mine.state)) return;
-      begun = null;
-      channel.postMessage({ taken: data.state });
-      void takeCode.current!(mine, data.code).finally(prepare);
-    };
-    void prepare();
-    return () => channel.close();
-  }, [signsIn]);
-
   const list = models ?? (model ? [model] : []);
   const shown = model && !list.some(({ id }) => id === model.id) ? [model, ...list] : list;
-  // not every server has a list of its models.
-  const typed = provider === 'other' && !models?.length;
   const text = (id: string, label: string, hint: string, value: string, put: (value: string) => void, more: { type?: string; placeholder?: string } = {}) => (
     <SettingRow id={id} label={label} hint={hint}>
       <Input id={id} className="sm w-56 max-w-full" autoComplete="off" spellCheck={false} aria-describedby={id + '-hint'} value={value} {...more} onChange={({ target }) => put(target.value.trim())} />
@@ -141,23 +107,14 @@ export function AssistantSettings() {
       </SettingRow>
       {about && <>
         {about.own && text('assistant-address', 'Address', 'Where the server answers, with /v1 at the end for most of them.', address, next => { setModels(null); change({ address: next, model: null }); }, { placeholder: 'http://localhost:8000/v1' })}
-        {signsIn && <SettingRow label="Sign in" hint="Opens OpenRouter in a new tab, where you allow a key for RzWeb. Leave these settings open.">
-          {signIn && busy !== 'sign-in'
-            ? <Button size="sm" variant="outline" className="h-auto min-h-control whitespace-normal" asChild>
-              <a href={signIn.url} target="_blank" rel="noopener" onClick={() => setSaid({ text: 'Go on in the tab of OpenRouter.' })}>Sign in with OpenRouter</a>
-            </Button>
-            : <Button size="sm" variant="outline" loading>Sign in with OpenRouter</Button>}
-        </SettingRow>}
-        {text('assistant-key', 'Key', signedIn ? 'From the sign-in. It is gone when this page is closed.' : about.key === 'needed' ? `A key of your account at ${about.name}. It stays in memory until this page is closed.` : 'Only if the server asks for one.', key,
-          next => { setModels(null); change({ key: next, signedIn: false }); }, { type: 'password' })}
-        {key && <SettingRow id="assistant-keep" label="Keep on this device" hint={signedIn ? 'A key from the sign-in is never stored. Sign in again on the next visit.' : 'Stores the key readable in this browser. Everyone who uses this browser can read it.'}>
-          <input id="assistant-keep" type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" aria-describedby="assistant-keep-hint" checked={keep} disabled={signedIn || !keepsSettings()} onChange={({ target }) => change({ keep: target.checked })} />
+        {text('assistant-key', 'Key', about.key === 'needed' ? `A key of your account at ${about.name}. It stays in memory until this page is closed.` : 'Only if the server asks for one.', key,
+          next => { setModels(null); change({ key: next }); }, { type: 'password' })}
+        {key && <SettingRow id="assistant-keep" label="Keep on this device" hint="Stores the key readable in this browser. Everyone who uses this browser can read it.">
+          <input id="assistant-keep" type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" aria-describedby="assistant-keep-hint" checked={keep} disabled={!keepsSettings()} onChange={({ target }) => change({ keep: target.checked })} />
         </SettingRow>}
         {provider === 'anthropic' && text('assistant-workspace', 'Workspace', 'Only for a key of the whole organization: the id of the workspace that pays.', workspace, next => { setModels(null); change({ workspace: next }); }, { placeholder: 'wrkspc_…' })}
-        <SettingRow id="assistant-model" label="Model" hint={missing ?? (typed ? 'Type its name, or read the names from the server if it has a list.' : models || model ? undefined : `Asks ${hostOf(address)} which models there are.`)}>
-          {typed && <Input id="assistant-model" className="sm w-56 max-w-full" autoComplete="off" spellCheck={false} aria-describedby="assistant-model-hint" value={model?.id ?? ''}
-            onChange={({ target }) => { const id = target.value.trim(); change({ model: id ? { id, name: id } : null }); }} />}
-          {!typed && shown.length > 0 && <Select id="assistant-model" className="sm w-56 max-w-full" value={model?.id ?? ''} onChange={({ target }) => take(shown.find(({ id }) => id === target.value) ?? null)}>
+        <SettingRow id="assistant-model" label="Model" hint={missing ?? (models || model ? undefined : `Asks ${hostOf(address)} which models there are.`)}>
+          {shown.length > 0 && <Select id="assistant-model" className="sm w-56 max-w-full" value={model?.id ?? ''} onChange={({ target }) => take(shown.find(({ id }) => id === target.value) ?? null)}>
             {!model && <option value="">Choose a model</option>}
             {shown.map(({ id, name }) => <option key={id} value={id}>{visibleText(name)}</option>)}
           </Select>}

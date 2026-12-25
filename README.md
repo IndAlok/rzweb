@@ -329,7 +329,6 @@ nothing in RzWeb needs a content policy. a site that sets one needs at least thi
 - without `'unsafe-eval'`, the `sha256` and `data:` in the first line there are no extensions.
 - a normal build loads the engine from another host: add that host to `connect-src` in both lines. an offline build brings its own.
 - the parts for the [online server](docs/server.md) need the host in `online.json` in `connect-src` of the first line.
-- the assistant asks its provider from the page: add the address of each provider that people may use to `connect-src` of the first line, for example `https://openrouter.ai`.
 
 `RZWEB_WITHOUT=policy` serves the offline build with these lines and fails when a browser reports anything against them.
 

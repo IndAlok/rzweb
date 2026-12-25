@@ -32,8 +32,6 @@ const isolation = {
   'cross-origin-embedder-policy': 'require-corp',
   'cross-origin-resource-policy': 'cross-origin',
 };
-// a run can go without it: safari 15 on browserstack ends as soon as a page has these headers.
-const headersOf = run => run.plain ? {} : isolation;
 
 const files = new Map();
 const runs = new Map();
@@ -162,7 +160,7 @@ async function manage(req, res, [kind, ...rest], query) {
   if (req.method === 'PUT' && kind === 'run') {
     if (!/^[\w-]{1,64}$/.test(name)) throw new Refused(400, 'A name has up to 64 letters, digits, - and _.');
     if (!runs.has(name) && runs.size >= limits.runs) throw new Refused(413, `The lab takes ${limits.runs} runs. Delete one.`);
-    runs.set(name, { script: await receiveScript(req), plain: query.has('plain'), lines: [], size: 0, result: null, seen: null, offline: false, news: new EventEmitter() });
+    runs.set(name, { script: await receiveScript(req), lines: [], size: 0, result: null, seen: null, offline: false, news: new EventEmitter() });
     return answer(res, 200, { open: `${address}/lab/${secret}/run/${name}` });
   }
   if (!known?.has(name)) throw new Refused(404, 'There is nothing with this name.');
@@ -198,10 +196,10 @@ async function serve(run, req, res, name, search) {
   run.seen = Date.now();
   if (name === 'log') {
     record(run, search);
-    return res.writeHead(204, headersOf(run)).end();
+    return res.writeHead(204, isolation).end();
   }
   if (name === '.lab/run.mjs') {
-    return res.writeHead(200, { ...headersOf(run), 'content-type': types.js, 'cache-control': 'no-store' }).end(run.script);
+    return res.writeHead(200, { ...isolation, 'content-type': types.js, 'cache-control': 'no-store' }).end(run.script);
   }
   let found = 'test/' + name;
   if (!files.has(found)) {
@@ -214,7 +212,7 @@ async function serve(run, req, res, name, search) {
   const file = files.get(found);
   if (!file) throw new Refused(404, page ? 'The lab has no build yet.' : 'There is no such file.');
   const headers = {
-    ...headersOf(run), 'content-type': page ? types.html : types[path.extname(found).slice(1)] ?? 'application/octet-stream',
+    ...isolation, 'content-type': page ? types.html : types[path.extname(found).slice(1)] ?? 'application/octet-stream',
     'cache-control': 'no-cache', 'x-robots-tag': 'noindex',
   };
   const target = path.join(store, found);

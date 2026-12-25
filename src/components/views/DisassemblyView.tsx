@@ -148,10 +148,7 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   const edit = (index: number) => {
     const row = editing === null ? index : edited;
     if (editing === null) flushSync(() => setOpened(lines[index].offset));
-    const field = box.current!.querySelector('textarea')!;
-    // behind the text. safari on ios gives the keyboard to a field whose selection is set, so not before it is asked for.
-    if (field !== document.activeElement) field.setSelectionRange(field.value.length, field.value.length);
-    field.focus({ preventScroll: true });
+    box.current!.querySelector('textarea')!.focus({ preventScroll: true });
     box.current!.scrollLeft = 0;
     reveal(rows.starts[row], rows.starts[row + 1]);
   };
