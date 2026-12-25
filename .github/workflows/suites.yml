@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: suites-${{ github.run_id }}
+  group: suites-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -66,8 +66,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Edge on Windows", "Firefox on Windows", "Safari"]') }}
+        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Chromium", "Firefox", "WebKit", "Edge on Windows", "Firefox on Windows", "Safari"]') }}
         share: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+        # without everything that the oldest versions lack.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[]' || '[{"browser":"Chromium","old":"chrome87","share":"1/1"},{"browser":"Firefox","old":"firefox78","share":"1/1"},{"browser":"WebKit","old":"safari14","share":"1/1"}]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -137,6 +139,35 @@ jobs:
             suite-logs/*.log
             suite-logs/*.png
           retention-days: 7
+
+  pictures:
+    name: Pictures of the views
+    needs: page
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # a fork has no token. then nothing here runs, and nothing fails.
+    env:
+      PERCY_TOKEN: ${{ secrets.PERCY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.PERCY_TOKEN
+      - uses: actions/download-artifact@v8
+        if: env.PERCY_TOKEN
+        with:
+          name: page
+          path: dist
+      - name: Take them
+        if: env.PERCY_TOKEN
+        env:
+          RZWEB_BROWSER_BIN: google-chrome
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
+          env -u PERCY_TOKEN python3 scripts/run-suites.py chromium views --limit 300
+      - name: Compare them with the ones of main
+        if: env.PERCY_TOKEN
+        run: npx --yes @percy/cli@1 upload suite-logs/views-1
 
   elsewhere:
     name: Page in a folder of a site, and from the dev server
@@ -244,6 +275,35 @@ jobs:
             suite-logs/*.png
           retention-days: 7
 
+  tests:
+    name: Tests with the engine ${{ matrix.share }}
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ['1/4', '2/4', '3/4', '4/4']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci
+      - name: Test
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older RZWEB_NATIVE=~/kit/native/bin/rizin
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny
+          npx vitest run --shard=${{ matrix.share }} 2> engine.log || { tail -40 engine.log; exit 1; }
+
   server:
     name: Local server on ${{ matrix.system }}, node ${{ matrix.node }}
     needs: engine
@@ -252,8 +312,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["windows-latest", "macos-latest"]') }}
-        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22"]' || '["20", "24"]') }}
+        system: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-26.04-arm", "windows-latest", "macos-latest"]') }}
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22"]' || '["20", "22", "24"]') }}
     defaults:
       run:
         shell: bash
