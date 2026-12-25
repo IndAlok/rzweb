@@ -304,6 +304,7 @@ check('a file that the browser cannot read any more is not called unsaved', asyn
   } finally {
     Blob.prototype.arrayBuffer = arrayBuffer;
   }
+  button('Close message').click();
   button('Clear file').click();
 });
 
@@ -329,6 +330,8 @@ check('a project file and an export of the library are no binaries when they are
   send('drop', { dataTransfer: files([saves.get('rzweb-projects.zip'), 'Moved.ZIP']) });
   await until(() => says('1 already in the library') || button('Clear file'), 'what became of the export');
   expect(!button('Clear file'), 'the export was taken as a binary');
+  // the page takes no file while it says that it reads one.
+  await until(() => !find('[role=dialog]'), 'the end of the reading');
   const drop = name => send('drop', { dataTransfer: files([saves.get('tiny.rzwebprj'), name]) });
   drop('TINY.RZWEBPRJ');
   await until(() => find('[role=dialog]')?.textContent.includes('is already in the library') || button('Clear file'), 'the question for a project that is there');

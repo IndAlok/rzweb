@@ -30,6 +30,11 @@ async function write(source) {
   document.execCommand('insertText', false, source);
   await until(() => text() === source, 'the text');
 }
+// with ctrl, or cmd on a mac.
+function keyed(node, key, keyCode) {
+  const mac = /Mac/.test(navigator.platform);
+  node.dispatchEvent(new KeyboardEvent('keydown', { key, code: key === 's' ? 'KeyS' : key, keyCode, ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }));
+}
 // the file that the page saves next.
 async function saved(save) {
   const { click } = HTMLAnchorElement.prototype;
@@ -176,6 +181,26 @@ check('a narrow view shows one part, and the keyboard goes on when its part goes
     box.style.maxWidth = '';
   }
   await until(() => !parts().length && editor()?.offsetParent, 'all parts');
+});
+
+check('ctrl-enter in the editor runs the script and leaves its text alone', async () => {
+  const engine = await workspace('alpha');
+  const source = '# a comment\necho by key';
+  await load('keys.rz', source);
+  editor().focus();
+  const before = engine.count('runScript');
+  keyed(editor(), 'Enter', 13);
+  await until(() => engine.count('runScript') > before && output() === 'by key', 'the output of the script');
+  expect(text() === source, 'the text changed: ' + JSON.stringify(text()));
+});
+
+check('ctrl-s in the name of a script saves the script, not the project', async () => {
+  await workspace('alpha');
+  await load('named.rz', 'echo named');
+  const field = find('[aria-label="Script name"]');
+  field.focus();
+  keyed(field, 's', 83);
+  await until(() => all('[aria-label="Saved scripts"] button').some(node => node.textContent === 'named.rz'), 'the script in the list');
 });
 
 check('a script is downloaded as it stands in the editor, with an ending', async () => {

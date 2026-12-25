@@ -442,6 +442,11 @@ export function comparisonWarnings(report: ReturnType<typeof finishComparison>, 
   // functions, variables and references without functions have the sentence above.
   const known = (reason?: string) => reason === noFunctions ? undefined : reason;
   warnings.push(...report.reports.map(row => notCompared({ ...row, baseline: known(row.baseline), current: known(row.current) })).filter(Boolean));
+  // the rows of sections have checksums, which is all that tells about bytes that are no code.
+  const [before, now] = [baseline, current].map(({ sha256, changedBlocks }) => sha256 ?? changedBlocks);
+  if (before && now && before !== now && !report.rows.some(row => row.table === 'sections' && row.status !== 'unchanged')) {
+    warnings.push('The two files differ in bytes that belong to no section. No table lists these bytes.');
+  }
   const unread = report.rows.filter(needsCode).length;
   if (unread) {
     warnings.push('The code of ' + count(unread) + (unread === 1 ? ' function' : ' functions') + ' was not compared. Only the first ' + bodyLimit +

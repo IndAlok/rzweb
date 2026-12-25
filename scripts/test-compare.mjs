@@ -95,7 +95,10 @@ check('two known builds differ where their source does', async () => {
   button('Open in second pane').click();
   await until(() => !find('[role=dialog]') && records('Instruction differences').length, 'the comparison beside the code');
   fits('second pane');
+  const { y } = find('main').getBoundingClientRect();
   button('Close pane').click();
+  await until(() => !button('Close pane'), 'one pane');
+  same(y, find('main').getBoundingClientRect().y, 'the height of the page beside the comparison');
 });
 
 check('a revision that is saved beside an open comparison can be chosen at once', async () => {

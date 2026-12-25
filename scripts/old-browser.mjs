@@ -12,8 +12,7 @@ const missing = row => Object.entries(row ?? {}).flatMap(([bits, names]) => bits
 const escaped = names => names.map(name => name.replace(/[^\w-]/g, '\\$&')).join('|');
 
 const selectors = `:(?:${escaped(missing(gaps.css.selectors))})(?![\\w-])${browser === 'safari14' ? '' : '|:not\\([^()]*,'}`;
-// without a limit an error of today has no stack at all.
-const names = Object.entries(gaps.names).map(([owner, row]) => [owner, missing(row).filter(name => name !== 'stackTraceLimit')]).filter(([, row]) => row.length);
+const names = Object.entries(gaps.names).map(([owner, row]) => [owner, missing(row)]).filter(([, row]) => row.length);
 
 // runs in the browser, before anything else.
 function forget(names, selectors, media, scrolls) {
@@ -22,11 +21,6 @@ function forget(names, selectors, media, scrolls) {
   const arrays = Object.getPrototypeOf(Int8Array);
   const owners = path => path === 'Iterator.prototype' ? [iterator] : path === 'TypedArray' ? [arrays] : path === 'TypedArray.prototype' ? [arrays.prototype]
     : /^(Window|\w*WorkerGlobalScope)\.prototype$/.test(path) ? [reach(path), reach(path) && globalThis] : [reach(path)];
-  // what only a check calls. test-offline.py gives a suite these names.
-  if (globalThis.document) for (const [owner, name] of [
-    [HTMLFormElement.prototype, 'requestSubmit'], [Element.prototype, 'checkVisibility'], [globalThis, 'CompressionStream'], [globalThis, 'createImageBitmap'],
-    [IDBFactory.prototype, 'databases'],
-  ]) owner['check_' + name] = owner[name];
   const ownersLast = [...names].sort(([a], [b]) => (a === 'globalThis') - (b === 'globalThis'));
   for (const [path, gone] of ownersLast) {
     for (const owner of owners(path)) if (owner) for (const name of gone) if (Object.prototype.hasOwnProperty.call(owner, name)) delete owner[name];

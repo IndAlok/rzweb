@@ -282,7 +282,7 @@ interface Call {
   site?: Address;
 }
 
-function outgoingCalls(fn: FunctionLike): Call[] {
+export function outgoingCalls(fn: FunctionLike): Call[] {
   const calls: Call[] = [];
   for (const ref of fn.callrefs ?? []) {
     if (ref.type && !ref.type.toUpperCase().includes('CALL')) continue;

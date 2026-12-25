@@ -55,8 +55,10 @@ export function signatureOf(fn: RzFunction) {
 
 const amount = (count: number, one: string) => `${count.toLocaleString()} ${one}${count === 1 ? '' : 's'}`;
 
-export function factsOf({ realsz, size, nbbs, indegree }: RzFunction) {
-  return [amount(realsz || size, 'byte'), nbbs > 0 && amount(nbbs, 'block'), indegree > 0 && 'called from ' + amount(indegree, 'place')]
+// the indegree of rizin also counts the jumps inside the function.
+export function factsOf({ realsz, size, nbbs }: RzFunction, references: readonly RzReference[]) {
+  const calls = references.filter(({ type }) => type === 'CALL').length;
+  return [amount(realsz || size, 'byte'), nbbs > 0 && amount(nbbs, 'block'), calls > 0 && 'called from ' + amount(calls, 'place')]
     .filter(Boolean).join(', ');
 }
 
@@ -81,7 +83,7 @@ export function listingRows(lines: RzDisasmLine[], functions: ReadonlyMap<Addres
         const continues = owner !== null && owner !== offset;
         const signature = fn && !continues && signatureOf(fn);
         own = owner === null ? '' : fn?.name || formatAddressShort(owner);
-        parts.head = { address: owner, name: visibleText(own), continues, facts: fn && !continues ? factsOf(fn) : '' };
+        parts.head = { address: owner, name: visibleText(own), continues, facts: fn && !continues ? factsOf(fn, xrefs) : '' };
         if (i) parts.gap = true;
         if (signature) parts.signature = signature;
       }

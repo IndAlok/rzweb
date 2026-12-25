@@ -810,6 +810,19 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       await until(() => !each('[role=menuitemradio]').length && q('[role=menu]'), 'the menus again');
       tap('Close');
       await until(() => !q('[role=menu]'), 'no menu');
+
+      // a comparison stays in its dialog, there is no second pane.
+      tap('Main menu');
+      await until(() => q('[role=menu]'), 'the menus for a comparison');
+      tap('Analysis');
+      await until(() => each('[role=menuitem]').some(node => node.textContent.startsWith('Compare analysis')), 'the menu of the analysis');
+      each('[role=menuitem]').find(node => node.textContent.startsWith('Compare analysis')).click();
+      const comparison = await until(() => q('[role=dialog]'), 'the comparison' + where);
+      await until(() => button('Compare', comparison), 'its form');
+      expect(!button('Open in second pane', comparison), 'the comparison offers a second pane' + where);
+      fits('the comparison', wide);
+      tap('Close');
+      await until(() => !q('[role=dialog]'), 'no comparison');
       tap('Search');
       const box = await until(() => q('[aria-label="Go to virtual address"][aria-expanded=true]'), 'the search');
       type(box, 'entry0');
@@ -1051,6 +1064,27 @@ check('a question takes the keyboard and gives it back', async () => {
   expect(first === 'Cancel', 'the enter key would take ' + first);
   await dismiss();
   await until(() => document.activeElement === rows, 'the listing again');
+});
+
+check('a reset of the preferences also empties the field of the code font', async () => {
+  await workspace('tiny');
+  await openSettings();
+  const field = () => find('#code-font');
+  field().focus();
+  type(field(), 'Courier New');
+  field().blur();
+  await until(() => button('Reset preferences') && field().value === 'Courier New' && JSON.parse(localStorage['rzweb-settings']).state.codeFont === 'Courier New', 'the stored font');
+  const { confirm } = window;
+  window.confirm = () => true;
+  button('Reset preferences').click();
+  await until(() => !JSON.parse(localStorage['rzweb-settings']).state.codeFont, 'the reset');
+  window.confirm = confirm;
+  await until(() => field().value === '', 'an empty field, not ' + field().value);
+  // the way through the field with the tab key.
+  field().focus();
+  field().blur();
+  expect(!JSON.parse(localStorage['rzweb-settings']).state.codeFont, 'the old font is back');
+  await dismiss();
 });
 
 check('settings and keys are found by their words, and one setting goes back alone', async () => {

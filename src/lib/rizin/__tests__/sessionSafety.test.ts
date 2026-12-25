@@ -11,6 +11,7 @@ import type { CommandReport } from '../../../../mcp/src/command';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
 import type { RizinInstanceConfig, RizinWorkerEvent } from '../rizinProtocol';
 import type { RizinSession } from '../rizinSession';
+import type { RzFunction } from '../../../types/rizin';
 import { stripAnsi } from '../../utils/format';
 import { fixture, later, startSession, withEngine } from './engine';
 import { FileReaderSync, largeFile } from './fileReaderSync';
@@ -130,6 +131,15 @@ withEngine.for([[1, 'idle'], [2, 'cancelled']] as const)(
     expect(context.job).toBe('idle');
     expect((await getRevision(context.currentRevisionId!))!.achievedDepth).toBe(1);
   });
+
+withEngine('counts the calls to a function without the jumps inside it', async ({ onTestFinished }) => {
+  const { session } = await open({}, 'debug-pie');
+  onTestFinished(() => session.close());
+  await session.startAnalysisJob();
+  const calls = Object.fromEntries((session.snapshotAnalysis()!.functions as RzFunction[]).map(fn => [fn.name, fn.calls]));
+  // rizin says 3 and 2 for them, axt finds two calls and none.
+  expect([calls['dbg.sum'], calls['dbg.main'], calls['sym.imp.printf']]).toEqual([2, 0, 1]);
+});
 
 withEngine('marks reports as stale after a byte edit', async ({ onTestFinished }) => {
   const { session, internals } = await open();

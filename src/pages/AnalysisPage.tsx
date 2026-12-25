@@ -1405,7 +1405,7 @@ export default function AnalysisPage() {
             onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" />
           : decompiled)}
         {companion === 'comparison' && <Suspense fallback={null}>
-          <div className="flex h-full flex-col gap-3 overflow-auto p-3 text-sm"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
+          <div className="relative flex h-full flex-col gap-3 overflow-auto p-3 text-sm"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
         </Suspense>}
         {companion === 'hex' && (linkedOffset == null
           ? <p className="p-3 text-ink-2">The file does not hold this address. Inspect mapped bytes to read the memory there.</p>
@@ -1565,7 +1565,7 @@ export default function AnalysisPage() {
       {comparison && activeInstance && activeTabId && <Suspense fallback={null}>
         <ViewMemory value={keptViews(activeInstance)}>
           <ComparisonDialog key={activeTabId} id={activeTabId} rizin={activeInstance} close={() => setComparison(false)}
-            seek={navigation.openCode} openBeside={() => { setComparison(false); setCompanion(activeTabId, 'comparison'); }} />
+            seek={navigation.openCode} openBeside={small ? undefined : () => { setComparison(false); setCompanion(activeTabId, 'comparison'); }} />
         </ViewMemory>
       </Suspense>}
 

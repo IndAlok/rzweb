@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { after, before, elf, expected } from '../../scripts/known-builds.mjs';
@@ -89,6 +89,20 @@ test('finds the same code in a raw image that was mapped somewhere else', { skip
     assert.deepEqual([...new Set(code.items.map(row => row.status))], ['unchanged'], arch + bits + JSON.stringify(code.items));
     assert.equal(code.warnings.length, 1);
   }
+});
+
+test('never calls two files equal whose bytes differ where no table looks', { skip }, async t => {
+  const { open, compare } = await comparing(t, true);
+  const outside = 'The two files differ in bytes that belong to no section. No table lists these bytes.';
+  const target = { arch: 'mips', bits: 32, bigEndian: true, base: '0x80001000' };
+  const code = Buffer.from('24820001' + '03e00008' + '00000000' + '00000000', 'hex');
+  const raw = await Promise.all(['one', 'other!'].map(text => open(text.length + '.bin', { data: Buffer.concat([code, Buffer.from(text)]), depth: 1, target })));
+  // a byte that only the header of an elf file holds.
+  const header = Buffer.from(await readFile(sample('tiny')));
+  header[8] ^= 1;
+  const [tiny, changed] = [await open(sample('tiny'), { depth: 1 }), await open('header', { data: header, depth: 1 })];
+  const reports = [await compare(...raw), await compare(tiny, changed), await compare(tiny, tiny)];
+  assert.deepEqual(reports.map(({ summary, warnings }) => [summary, warnings]), [['No differences.', [outside]], ['No differences.', [outside]], ['No differences.', []]]);
 });
 
 test('warns before it compares other processors or another depth', { skip }, async t => {

@@ -56,7 +56,8 @@ export interface RzFunction {
   signature: string;
   minbound: Address;
   maxbound: Address;
-  indegree: number;
+  // the calls that lead to it.
+  calls: number;
   outdegree: number;
   nlocals: number;
   nargs: number;

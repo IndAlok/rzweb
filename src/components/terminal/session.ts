@@ -234,7 +234,8 @@ export class TerminalSession {
       this.cursor = moveCaret(input, cursor, -1);
       this.input = input.slice(0, this.cursor) + input.slice(cursor);
     } else if (data === '\x1b[3~') this.input = input.slice(0, cursor) + input.slice(moveCaret(input, cursor, 1));
-    else if (data >= ' ') this.replace(cursor, cursor, data);
+    // a pasted text can begin with a tab.
+    else if (data >= ' ' || data.trimStart() >= ' ') this.replace(cursor, cursor, data);
     else return false;
     return true;
   }

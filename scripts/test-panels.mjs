@@ -214,7 +214,7 @@ async function open(name, bytes) {
   const adding = one('[aria-label="Add binary"]');
   await attach(adding ?? await until(() => one('[aria-label="File upload"]'), 'file picker'), file);
   await press('Analyze', adding ? await until(() => one('[role=dialog]'), 'opening options') : undefined);
-  await until(() => fileTabs().find(tab => tab.getAttribute('aria-pressed') === 'true')?.textContent.includes(name.slice(0, 4)) && address(), 'tab for ' + name, 90000);
+  await until(() => fileTabs().find(tab => tab.ariaPressed === 'true')?.textContent.includes(name.slice(0, 4)) && address(), 'tab for ' + name, 90000);
   await until(() => functionRow('main'), 'functions of ' + name, 60000);
 }
 const projectTab = name => fileTabs().find(tab => tab.title.startsWith(name));
@@ -796,7 +796,7 @@ try {
 
   const palette = async text => {
     key(document.body, 'k', { ...mod, code: 'KeyK' });
-    const field = await until(() => address().getAttribute('aria-expanded') === 'true' && address(), 'open field');
+    const field = await until(() => address().ariaExpanded === 'true' && address(), 'open field');
     enter(field, text);
     await sleep(400);
     return field;
@@ -808,7 +808,7 @@ try {
     await run('afn add @ ' + inc);
     await until(() => functionRow('add'), 'renamed function');
     key(await palette('add'), 'Enter');
-    await until(() => address().getAttribute('aria-expanded') === 'false', 'closed list');
+    await until(() => address().ariaExpanded === 'false', 'closed list');
     await until(() => address().placeholder === inc, 'function address, not ' + address().placeholder);
     // digits are decimal, as in the address field.
     key(await palette(String(Number(main))), 'Enter');
@@ -887,7 +887,7 @@ try {
     const dialog = await settings('Runtime');
     const text = () => one('[aria-label="Problem report"]', dialog)?.textContent;
     const report = JSON.parse(await until(text, 'report'));
-    assert(report.browser === navigator.userAgent && report.engine.manifest && report.page.isolated === !!globalThis.crossOriginIsolated, 'versions are missing');
+    assert(report.browser === navigator.userAgent && report.engine.manifest && report.page.isolated === crossOriginIsolated, 'versions are missing');
     assert(!text().includes('tiny') && report.failures.every(row => Object.keys(row).join() === 'at,call'), 'it tells more than it says');
     one('input[type=checkbox]', dialog).click();
     await until(() => JSON.parse(text()).open?.file.startsWith('tiny'), 'the file name on request');

@@ -109,14 +109,15 @@ function ThemePicker() {
 function CodeFont() {
   const codeFont = useSettingsStore(state => state.codeFont);
   const setCodeFont = useSettingsStore(state => state.setCodeFont);
-  const [name, setName] = useState(codeFont);
+  const [typed, setTyped] = useState<string | null>(null);
+  const name = typed ?? codeFont;
   const problem = fontProblem(codeFont);
-  const save = () => setCodeFont(name.trim());
+  const save = (font = name.trim()) => { setTyped(null); setCodeFont(font); };
   return (
-    <SettingRow {...setting('code-font')} reset={codeFont && <ResetSetting {...setting('code-font')} to="JetBrains Mono" run={() => { setName(''); setCodeFont(''); }} />}>
+    <SettingRow {...setting('code-font')} reset={codeFont && <ResetSetting {...setting('code-font')} to="JetBrains Mono" run={() => save('')} />}>
       <div className="w-36 shrink-0">
         <Input id="code-font" className="sm" autoComplete="off" spellCheck={false} placeholder="JetBrains Mono" aria-describedby="code-font-hint code-font-problem"
-          value={name} onChange={({ target }) => setName(target.value)} onBlur={save} onKeyDown={event => { if (event.key === 'Enter' && !composes(event.nativeEvent)) save(); }} />
+          value={name} onChange={({ target }) => setTyped(target.value)} onBlur={() => save()} onKeyDown={event => { if (event.key === 'Enter' && !composes(event.nativeEvent)) save(); }} />
         <p id="code-font-problem" role="status" className="pt-1 text-xs text-danger">{problem}</p>
       </div>
     </SettingRow>

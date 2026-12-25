@@ -3,7 +3,7 @@ import { isLibrary } from '@/lib/utils/format';
 import type { RzFunction } from '@/types/rizin';
 import { besideFunction, functionRows, nameTone, rowElements, type DrawnRow } from '../functionRows';
 
-const fn = (offset: number | string, name: string, size: number, indegree?: number) => ({ offset, name, size, indegree }) as unknown as RzFunction;
+const fn = (offset: number | string, name: string, size: number, calls?: number) => ({ offset, name, size, calls }) as unknown as RzFunction;
 const all = [fn(0x3000, 'main', 40, 1), fn(0x1000, 'sym.imp.puts', 6, 9), fn('18446744073709551000', 'high', 10), fn(0x2000, 'entry0', 90)];
 const names = (rows: RzFunction[]) => rows.map(({ name }) => name);
 

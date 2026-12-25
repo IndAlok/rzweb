@@ -67,7 +67,7 @@ import { mostRegions, placedTarget, type RawTarget } from './target.js';
 import {
   encodeProjectBundle, isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin,
 } from './projectBundle.js';
-import { imageHash, isLarge, packImage } from './revisionImage.js';
+import { hashFields, imageHash, isLarge, packImage } from './revisionImage.js';
 import { readWorking, type WorkingBytes } from './workingBytes.js';
 import { attachedTooLarge, decodeExtras, encodeExtras, notesLimit, packProject } from './projectExtras.js';
 import type { Drive, Members } from './members.js';
@@ -521,7 +521,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     const found = compareAnalysis(before.analysis, analysis);
     const report = finishComparison(found, before.functions, captureFunctions(run, unreadCode(found.rows).current));
     const head = (await store.listRevisions(current.id)).find(row => row.id === live!.head);
-    const warnings = comparisonWarnings(report, { depth: saved.facts.depth, savedBy }, { depth: current.achievedDepth ?? 0, savedBy: head?.identity?.runtimeKey });
+    const warnings = comparisonWarnings(report, { depth: saved.facts.depth, savedBy, ...hashFields(saved.facts.hash) },
+      { depth: current.achievedDepth ?? 0, savedBy: head?.identity?.runtimeKey, ...hashFields(await hashOf(current.artifactHash, live!.original, live!.image)) });
     return { report, summary: comparisonSummary(report), warnings, baseline: { ...before.project, savedBy } };
   };
 

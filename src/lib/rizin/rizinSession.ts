@@ -81,7 +81,7 @@ import type {
 import { packProject } from '../../../mcp/src/projectExtras';
 import { encodeProjectBundle, type ProjectFormat } from './projectBundle';
 import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
-import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, withSwitchDefaults } from './graphs';
+import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, outgoingCalls, withSwitchDefaults } from './graphs';
 import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
 import { assembleFunctionBriefing, mapFunctionSummary } from '../context/briefing';
 import { filterByQuery, paginate } from '../context/pagination';
@@ -1874,8 +1874,12 @@ export class RizinSession {
 
   // without references and variables, which are most of a row. the page asks for those of one function.
   private listedFunctions() {
-    const from = this.analysisData!.functions;
-    if (this.listed?.from !== from) this.listed = { from, rows: from.map(listedFunction) };
+    const from = this.analysisData!.functions as FunctionLike[];
+    if (this.listed?.from !== from) {
+      const calls = new Map<Address, number>();
+      for (const { target } of from.flatMap(outgoingCalls)) calls.set(target, (calls.get(target) ?? 0) + 1);
+      this.listed = { from, rows: from.map(fn => ({ ...listedFunction(fn), calls: calls.get(fn.offset!) ?? 0 })) };
+    }
     return this.listed.rows;
   }
 

@@ -99,12 +99,12 @@ withEngine('sends the strings to the page again only when they were read again',
   expect(sent.slice(1)).toContain(false);
   expect(sent.slice(1)).not.toContain(true);
   expect(page.analysis!.strings).toBe(strings);
-  // the rows of the page leave out what only the engine side reads.
+  // the rows of the page have a number for what only the engine side reads.
   const unlisted = ['callrefs', 'datarefs', 'codexrefs', 'dataxrefs', 'bpvars', 'spvars', 'regvars'];
   const functions = session.analysis!.functions as object[];
   expect(functions.some(row => Object.keys(row).includes('codexrefs'))).toBe(true);
   expect(page.analysis!.functions).toEqual(functions.map(row =>
-    Object.fromEntries(Object.entries(row).filter(([key]) => !unlisted.includes(key)))));
+    ({ ...Object.fromEntries(Object.entries(row).filter(([key]) => !unlisted.includes(key))), calls: expect.any(Number) })));
   session.reloadReport('strings', { minimum: 3, encoding: 'guess' });
   expect(page.analysis!.strings.length).toBeGreaterThan(strings.length);
   expect(page.analysis!.strings).toEqual(session.analysis!.strings);

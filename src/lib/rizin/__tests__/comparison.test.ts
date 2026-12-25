@@ -140,6 +140,8 @@ it('says what a comparison left out', () => {
   const same = { depth: 1 };
   const finished = finishComparison(compareAnalysis(one, one), [], []);
   expect([comparisonSummary(finished), comparisonWarnings(finished, same, same)]).toEqual(['No differences.', []]);
+  expect(comparisonWarnings(finished, { depth: 1, sha256: 'aa' }, { depth: 1, sha256: 'bb' })).toEqual(['The two files differ in bytes that belong to no section. No table lists these bytes.']);
+  expect(comparisonWarnings(finished, { depth: 1, sha256: 'aa' }, { depth: 1, sha256: 'aa' })).toEqual([]);
   // rizin reports one row more than the limit.
   const reports: Record<string, string> = { oblj: '[{}]', iIj: '{}', aflj: JSON.stringify([fn(0x1000, '', { minbound: 0x1000, maxbound: 0x1010, realsz: 16 })]), fslj: '[]' };
   const flags = (count: number) => JSON.stringify(Array.from({ length: count }, (_, i) => ({ name: 'flag' + i, addr: i, size: 1 })));

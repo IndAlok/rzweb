@@ -20,6 +20,8 @@ export interface ComparedSide {
   depth: number;
   // the build of the engine that saved it.
   savedBy?: string;
+  sha256?: string;
+  changedBlocks?: string;
 }
 
 // a file whose format rizin detected has a header. info is what rizin says about it.

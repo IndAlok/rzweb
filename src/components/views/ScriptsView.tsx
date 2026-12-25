@@ -15,6 +15,7 @@ import { describeText, scriptPanel, type ScriptPanel } from '@/stores/scriptPane
 import { useExtension, useKept, useMedia } from '@/hooks';
 import { useWidth } from '@/hooks/useWidth';
 import { SHORT } from '@/lib/screens';
+import { pageCommand } from '@/lib/shortcuts';
 import { useTheme } from '@/providers';
 import { cn, stripAnsi } from '@/lib/utils';
 import { downloadBytes } from '@/lib/utils/download';
@@ -150,14 +151,15 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
         ),
         themeCompartment.current.of(editorTheme(dark)),
         keymap.of([
+          // before the default keys, where mod-enter adds an empty line.
+          { key: 'Mod-Enter', run: () => { runRef.current(); return true; } },
+          { key: 'Mod-s', preventDefault: true, run: () => { saveRef.current(); return true; } },
           ...defaultKeymap,
           ...historyKeymap,
           ...searchKeymap,
           ...completionKeymap,
           ...foldKeymap,
           indentWithTab,
-          { key: 'Mod-Enter', run: () => { runRef.current(); return true; } },
-          { key: 'Mod-s', preventDefault: true, run: () => { saveRef.current(); return true; } },
         ]),
       ],
     };
@@ -334,6 +336,12 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
         <Input
           value={name}
           onChange={(e) => panel.setState({ name: e.target.value })}
+          onKeyDown={event => {
+            if (pageCommand(event.nativeEvent) !== 'save') return;
+            event.preventDefault();
+            save();
+          }}
+          data-saves=""
           aria-label="Script name"
           placeholder="script.rz"
           className="sm min-w-16 max-w-[200px] flex-1 font-mono text-xs"

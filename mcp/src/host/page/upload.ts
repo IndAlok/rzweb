@@ -32,6 +32,7 @@ function send(file: File) {
     part('running').hidden = true;
     part('choose').hidden = false;
     field.value = '';
+    field.focus();
     say(text, true);
   };
   request.onerror = () => failed('The connection broke. Try again, the link still works.');
@@ -50,6 +51,7 @@ function send(file: File) {
   stop.onclick = () => request.abort();
   part('choose').hidden = true;
   part('running').hidden = false;
+  stop.focus();
   bar.value = 0;
   request.send(file);
 }
