@@ -257,8 +257,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return
         elif workbench and self.path.startswith('/workbench/'):
             name = self.path.rsplit('/', 1)[-1]
-            folders = environ['RZWEB_CONTAINERS'], environ['RZWEB_FIXTURES'], Path(__file__).parent.parent / 'mcp/test/firmware'
-            data = next((path.read_bytes() for folder in folders for path in Path(folder).iterdir() if path.is_file() and path.name == name), None)
+            data = next((path.read_bytes() for kind in ('RZWEB_CONTAINERS', 'RZWEB_FIXTURES')
+                         for path in Path(environ[kind]).iterdir() if path.is_file() and path.name == name), None)
             if data is None:
                 self.send_error(404)
                 return

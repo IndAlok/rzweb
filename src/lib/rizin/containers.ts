@@ -1,6 +1,5 @@
 import type { Archive, Row } from '../../../mcp/src/containers/archive';
 import type { Placement } from '../../../mcp/src/containers/container';
-import type { Kind } from '../../../mcp/src/containers/kind';
 import { originPath, type ProjectOrigin } from '../../../mcp/src/projectBundle';
 import { ToolError, type ErrorCode } from '../../../mcp/src/toolError';
 
@@ -24,17 +23,11 @@ export interface Requests {
   list(level: number[], search?: boolean): Listing | undefined;
   // looks at the first bytes of every file.
   identify(level: number[]): void;
-  // looks at one of them, or at the file that a link stands for.
-  look(level: number[], index: number): Kind | undefined;
   // how many files fit. the rows are asked for afterwards.
   find(level: number[], wanted: Parameters<Archive['find']>[0]): number;
   rows(level: number[], from: number, to: number): Row[];
-  // it is only packed or written down as text, so that it stands for the one file inside.
-  wraps(level: number[], index: number): boolean;
-  // the content of one file, or of the one that it stands for, up to that many bytes.
-  unpack(level: number[], index: number, most: number, itself?: boolean): {
-    blob: Blob; hash?: string; name: string; trail: string[]; offset?: number; place?: Placement; single: boolean; program: boolean; packed?: string;
-  };
+  // the content of one file, up to that many bytes.
+  unpack(level: number[], index: number, most: number): { blob: Blob; hash?: string; name: string; trail: string[]; offset?: number; place?: Placement; single: boolean };
 }
 
 export type Request = { id: number } & ({ [Name in keyof Requests]: { name: Name; args: Parameters<Requests[Name]> } }[keyof Requests] | { name: 'stop' } | { name: 'go on' });
@@ -127,24 +120,19 @@ export interface Member {
   origin: ProjectOrigin;
   // how the container says that it is opened.
   place?: Placement;
-  // its first bytes are those of a program.
-  program: boolean;
-  // the file that was asked for, when this is what it stands for.
-  packed?: Pick<Row, 'name' | 'index'>;
 }
 
 // takes one file out of its container.
-export async function takeMember(reader: ContainerReader, { level, index, itself }: { level: number[]; index: number; itself?: boolean }, most: number, options: Options): Promise<Member> {
+export async function takeMember(reader: ContainerReader, { level, index }: { level: number[]; index: number }, most: number, options: Options): Promise<Member> {
   const { file: container } = reader;
-  const { blob, hash, name, trail, offset, place, single, program, packed } = await reader.ask('unpack', [level, index, most, itself], options);
+  const { blob, hash, name, trail, offset, place, single } = await reader.ask('unpack', [level, index, most], options);
   // members of a library or a universal file are named the way they always were.
-  if (offset !== undefined && !level.length && !packed) {
+  if (offset !== undefined && !level.length) {
     const label = name.replace(/[\\/]/g, '_').slice(0, 180);
-    return { file: new File([blob], `${container.name} \u00b7 ${label} @ 0x${offset.toString(16)}`), name, origin: { kind: 'member', name: container.name, hash }, place, program };
+    return { file: new File([blob], `${container.name} \u00b7 ${label} @ 0x${offset.toString(16)}`), name, origin: { kind: 'member', name: container.name, hash }, place };
   }
   return {
-    file: new File([blob], container.name + (single ? '' : ' \u00b7 ' + (packed ?? name).replace(/^.*\//, ''))), name,
-    origin: { kind: 'member', name: container.name, hash, path: originPath([...trail, name]) }, place, program,
-    packed: packed === undefined ? undefined : { name: packed, index },
+    file: new File([blob], container.name + (single ? '' : ' \u00b7 ' + name.replace(/^.*\//, ''))), name,
+    origin: { kind: 'member', name: container.name, hash, path: originPath([...trail, name]) }, place,
   };
 }

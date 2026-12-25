@@ -46,7 +46,7 @@ interface Props {
 }
 
 export function TargetChoice({ draft, onChange, preview, ownBase, length, disabled, children }: Props) {
-  const { loader, arch, cpu, bits, bigEndian, base, regions, entry, loadBase } = draft;
+  const { loader, arch, cpu, bits, bigEndian, base, regions, loadBase } = draft;
   const other = loader === otherProcessor;
   const processors = useAnswer(preview, other ? 'all' : null, engine => engine.listProcessors());
   const options = useAnswer(preview, other && arch ? arch : null, engine => engine.describeProcessor(arch));
@@ -75,14 +75,9 @@ export function TargetChoice({ draft, onChange, preview, ownBase, length, disabl
           {about => <Input {...about} aria-label="Base address" className="font-mono" value={loadBase} placeholder={ownBase}
             onChange={event => onChange({ loadBase: event.target.value })} />}
         </Field>}
-        {loader !== automatic && <>
-          <Field label="Raw base address">
-            {about => <Input {...about} aria-label="Raw base address" className="font-mono" value={base} onChange={event => onChange({ base: event.target.value })} />}
-          </Field>
-          <Field label="Entry point">
-            {about => <Input {...about} aria-label="Entry point" className="font-mono" value={entry} placeholder="Unknown" onChange={event => onChange({ entry: event.target.value })} />}
-          </Field>
-        </>}
+        {loader !== automatic && <Field label="Raw base address">
+          {about => <Input {...about} aria-label="Raw base address" className="font-mono" value={base} onChange={event => onChange({ base: event.target.value })} />}
+        </Field>}
         {other && <>
           <Field label="Processor" problem={problem}>
             {about => <Select {...about} aria-label="Processor" translate="no" value={arch} onChange={event => onChange({ arch: event.target.value, cpu: '', bits: 0 })}>

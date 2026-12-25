@@ -1,27 +1,22 @@
-import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from '@/lib/toast';
 import { Button, Field, Progress, Select } from '@/components/ui';
 import { FreeSpace } from '@/components/file/FreeSpace';
-import { MemberList } from '@/components/file/MemberList';
 import { PrivateChoice } from '@/components/file/PrivateChoice';
 import { FactTable, TargetChoice } from '@/components/file/TargetChoice';
-import { TargetProposals } from '@/components/file/TargetProposals';
-import { useAnswer, useMembers, useTabLimit } from '@/hooks';
+import { useAnswer } from '@/hooks';
 import { codeSize, memoryNote } from '@/lib/deviceMemory';
 import { computeFileHash, createContext, listContextsForHash, type RzwebContext } from '@/lib/rizin';
-import type { Member, Row } from '@/lib/rizin/containers';
 import { storageRefused, type StoredFile } from '@/lib/rizin/contextStore';
 import { fileHeader } from '@/lib/rizin/fileHeader';
 import { importFile } from '@/lib/rizin/fileImport';
+import { fileMembers, type FileMember } from '@/lib/rizin/fileMembers';
 import { placeText, reasonOf } from '@/lib/rizin/projectInfo';
-import { automatic, draftOf, emptyDraft, otherProcessor, readDraft, type OpeningDraft } from '@/lib/rizin/rawMapping';
+import { automatic, emptyDraft, otherProcessor, readDraft, type OpeningDraft } from '@/lib/rizin/rawMapping';
 import { freeSpace } from '@/lib/rizin/storageSpace';
 import { TargetPreview } from '@/lib/rizin/targetPreview';
 import { isStorageFull } from '@/lib/rizin/transaction';
-import { cn } from '@/lib/utils';
 import { formatSize } from '@/lib/utils/format';
-import { headWords } from '@/lib/firstBytes';
 import { useSettingsStore, useTabStore } from '@/stores';
 import { savedFile, type LoadedFile } from '@/stores/fileStore';
 import { checkFileSize, wholeFileBytes } from '../../../mcp/src/fileBytes';
@@ -32,25 +27,10 @@ import { stages } from '../../../mcp/src/stages';
 // brings the saved projects into view when they are offered, and the enter key takes the first.
 const seen = (button: HTMLButtonElement | null) => button?.focus();
 
+// the button that had the focus is gone when a file is chosen.
+const takesOver = (button: HTMLButtonElement | null) => { if (document.activeElement === document.body) button?.focus(); };
+
 const depthText = (depth: number) => depth ? `${depths[stages[depth - 1]].name} (${stages[depth - 1]})` : 'No analysis';
-
-// a file and the way to open it.
-interface Wanted {
-  file: File;
-  choice: ReturnType<typeof readDraft>;
-  member?: Member;
-  // a project that has the bytes already.
-  known?: RzwebContext;
-}
-
-interface How {
-  // makes another project of a file that has one.
-  again?: boolean;
-  // takes the project that the file has.
-  resume?: boolean;
-  inMemory?: boolean;
-  skip?: boolean;
-}
 
 interface Props {
   file: File;
@@ -63,77 +43,78 @@ interface Props {
   // more buttons beside the main one of a dialog.
   children?: ReactNode;
   // the options and the buttons in a dialog.
-  frame?: (options: ReactNode, actions: ReactNode, listed: boolean) => ReactNode;
+  frame?: (options: ReactNode, actions: ReactNode) => ReactNode;
   // on the start page the buttons come first, one for each way to open the file.
   direct?: boolean;
 }
 
-export function OpenOptions({ file: picked, temporary, onTemporary, source, onOpen, openButton, children, frame, direct }: Props) {
+export function OpenOptions({ file: container, temporary, onTemporary, source, onOpen, openButton, children, frame, direct }: Props) {
   const usualDepth = useSettingsStore(({ noAnalysis, analysisDepth }) => noAnalysis ? 0 : analysisDepth);
   const tabs = useTabStore(state => state.tabs);
   const [chosenDepth, setDepth] = useState<number>();
   const depth = chosenDepth ?? source?.analysisDepth ?? usualDepth;
   const [draft, setDraft] = useState(emptyDraft);
-  // a container or a proposal filled in the form. it knows only its own file.
-  const [filled, setFilled] = useState(false);
-  const members = useMembers(picked, !!source);
-  const { view, browser, list, member, taking } = members;
-  const limit = useTabLimit();
+  const [members, setMembers] = useState<FileMember[]>();
+  const [membersProblem, setMembersProblem] = useState('');
+  const [memberIndex, setMemberIndex] = useState(-1);
   const [header, setHeader] = useState<string[]>();
   const [looking, setLooking] = useState<{ file: File; engine: TargetPreview } | null>(null);
-  // what stands in the way of a file: projects that it has already, how much room is missing, or why it could not become a project.
-  const [question, setQuestion] = useState<{ file: File; matches?: RzwebContext[]; full?: number; unsaved?: string }>();
+  const [matches, setMatches] = useState<RzwebContext[]>();
   const [busy, setBusy] = useState(false);
-  const [reading, setReading] = useState<{ file: File; done: number; stop: AbortController } | null>(null);
+  const [reading, setReading] = useState<{ done: number; stop: AbortController } | null>(null);
+  // how much room is missing.
+  const [full, setFull] = useState(0);
   const [freeing, setFreeing] = useState(false);
+  // why the file could not become a project.
+  const [unsaved, setUnsaved] = useState('');
   // it was asked for without an analysis, whatever the depth says.
   const [skipping, setSkipping] = useState(false);
-  // a click before it was known what the file is. it counts as soon as it is.
-  const [early, setEarly] = useState<How>();
   const ways = useRef<HTMLDivElement>(null);
-  const inner = useRef<HTMLDivElement>(null);
-  const ownButton = useRef<HTMLButtonElement>(null);
-  const button = openButton ?? ownButton;
-  // a dialog gives the focus to its first button itself.
-  const shown = useRef(direct ? undefined : view);
   const raw = draft.loader !== automatic;
 
-  const [previous, setPrevious] = useState(picked);
-  if (previous !== picked) {
-    setPrevious(picked);
+  // another file keeps the chosen target, but not what belongs to its own bytes.
+  const [previous, setPrevious] = useState(container);
+  if (previous !== container) {
+    setPrevious(container);
+    setMembers(undefined);
+    setMembersProblem('');
+    setMemberIndex(-1);
     setDepth(undefined);
-    setEarly(undefined);
   }
-  // nothing while the files inside are listed.
-  const file = view === 'file' ? member?.file ?? picked : null;
-  const size = file?.size ?? 0;
+  const member = members?.[memberIndex];
+  const file = useMemo(() => member
+    ? new File([container.slice(member.offset, member.offset + member.length)], `${container.name} · ${member.name} @ 0x${member.offset.toString(16)}`)
+    : container, [container, member]);
+  const { size } = file;
   const large = size > wholeFileBytes;
-  const [shownFile, setShownFile] = useState<File | null>(null);
-  if (shownFile !== file) {
-    setShownFile(file);
-    // another file keeps the chosen target, but not what belongs to its own bytes.
-    setDraft(current => ({ ...current, ...filled ? emptyDraft : { regions: [], entry: '', loadBase: '' } }));
-    setFilled(false);
-    setHeader(undefined);
-  }
-  const { matches, full = 0, unsaved } = question && question.file === file ? question : {};
-  const [known] = matches ?? (source && !member ? [source] : []);
   // the answers for the file before are not for this one.
   const preview = looking && looking.file === file ? looking.engine : null;
 
+  const reconsider = useCallback(() => {
+    setMatches(undefined);
+    setFull(0);
+    setUnsaved('');
+  }, []);
   const change = useCallback((next: Partial<OpeningDraft>) => {
     setDraft(current => ({ ...current, ...next }));
-    setQuestion(undefined);
-  }, []);
-  const fillIn = useCallback((next: OpeningDraft) => {
-    setFilled(true);
-    change(next);
-  }, [change]);
+    reconsider();
+  }, [reconsider]);
 
   useEffect(() => {
-    if (!file) return;
+    const controller = new AbortController();
+    const report = (show: () => void) => { if (!controller.signal.aborted) show(); };
+    fileMembers(container, controller.signal).then(rows => report(() => setMembers(rows)), error => report(() => {
+      setMembers([]);
+      setMembersProblem(reasonOf(error));
+    }));
+    return () => controller.abort();
+  }, [container]);
+
+  useEffect(() => {
+    change({ regions: [], loadBase: '' });
+    setHeader(undefined);
     let active = true;
-    file.slice(0, 65536).arrayBuffer().then(data => fileHeader(data) ?? headWords(data) ?? ['No recognized header in the first 64 KiB'], () => ['Preview unavailable'])
+    file.slice(0, 65536).arrayBuffer().then(data => fileHeader(data) ?? ['No recognized header in the first 64 KiB'], () => ['Preview unavailable'])
       .then(text => { if (active) setHeader(text); });
     const engine = file.size ? new TargetPreview(file) : null;
     setLooking(engine && { file, engine });
@@ -141,14 +122,10 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
       active = false;
       engine?.close();
     };
-  }, [file]);
+  }, [file, change]);
 
   const detected = useAnswer(preview, 'file', engine => engine.describe());
   const ownBase = detected?.value?.base;
-  // what a container says about a file counts when the file does not say it itself. until that is known, it does not open.
-  const place = detected && !detected.value?.format ? member?.place : undefined;
-  const undecided = !!member?.place && !!size && (!detected || !!place && !filled);
-  useEffect(() => { if (place) fillIn(draftOf(place)); }, [place, fillIn]);
   const { choice, problem } = useMemo(() => {
     try {
       return { choice: readDraft(draft, size, ownBase) };
@@ -161,151 +138,82 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
     engine => engine.describe(choice?.target, choice?.loadBase), 250);
   const refusal = problem ?? (detected?.value && opened?.problem);
 
-  // what had the focus is gone when a file is chosen or the list goes. the keys of the main button belong to the list as soon as it is there.
-  useEffect(() => {
-    if (shown.current === view) return;
-    shown.current = view;
-    const at = document.activeElement;
-    const lost = !at || at.matches('body, [role=dialog]');
-    if (view !== 'list') {
-      if (lost) button.current?.focus();
-    } else if (lost || at === button.current) inner.current!.querySelector<HTMLElement>('[role=listbox]')!.focus({ preventScroll: true });
-  }, [view, button]);
-
   const importing = useRef<AbortController>(undefined);
   const cancelled = () => !!importing.current?.signal.aborted;
   useEffect(() => () => importing.current?.abort(), []);
 
   // a large file goes into the store while it is hashed.
-  async function read<T>(file: File, add: (data: Uint8Array | StoredFile) => Promise<T>) {
-    if (file.size <= wholeFileBytes) return add(new Uint8Array(await file.arrayBuffer()));
+  async function read<T>(add: (data: Uint8Array | StoredFile) => Promise<T>) {
+    if (!large) return add(new Uint8Array(await file.arrayBuffer()));
     const stop = importing.current = new AbortController();
-    setReading({ file, done: 0, stop });
+    setReading({ done: 0, stop });
     try {
-      return await importFile(file, { signal: stop.signal, onProgress: done => setReading({ file, done, stop }) }, add);
+      return await importFile(file, { signal: stop.signal, onProgress: done => setReading({ done, stop }) }, add);
     } finally {
       setReading(null);
     }
   }
 
-  // nothing when there is a question first.
-  async function load({ file, choice, member, known }: Wanted, { again = !!source, resume, inMemory = temporary, skip = skipping }: How = {}): Promise<LoadedFile | undefined> {
-    const { size } = file;
-    const large = size > wholeFileBytes;
-    const text = member ? member.place?.text : source?.text;
-    const analysisDepth = skip ? 0 : depth;
-    setSkipping(skip);
-    checkFileSize(size);
-    if (inMemory || await storageRefused()) {
-      const data = large ? file : new Uint8Array(await file.arrayBuffer());
-      return { id: crypto.randomUUID(), name: projectName(file.name), data, tab: {}, size, loadedAt: Date.now(), temporary: true, analysisDepth, text, ...choice };
-    }
-    const add = async (data: Uint8Array | StoredFile) => {
-      const found = again ? [] : await listContextsForHash(data instanceof Uint8Array ? await computeFileHash(data) : data.hash);
-      const wanted = placeText(choice);
-      const same = found.find(context => placeText(context) === wanted);
-      if (resume && same) return savedFile(same);
-      if (found.length && !resume) {
-        setQuestion({ file, matches: found.sort((a, b) => Number(placeText(b) === wanted) - Number(placeText(a) === wanted) || b.updatedAt - a.updatedAt) });
-        return undefined;
-      }
-      const origin = member?.origin ?? (source && { kind: 'fork' as const, name: source.name });
-      return savedFile(await createContext({
-        name: file.name, data, analysisDepth, origin, text, ...choice,
-        notes: source?.notes, tags: source?.tags, searches: source?.searches, editedFrom: source?.editedFrom,
-      }));
-    };
-    // a file that is saved already needs room only for its new project.
-    const needed = known ? 2 ** 20 : size;
-    // a small one is just tried, the browser's numbers are too rough for it.
-    let missing = large && !known ? size - await freeSpace() : 0;
-    if (missing <= 0) {
-      try {
-        return await (known ? add({ hash: known.artifactHash, size }) : read(file, add));
-      } catch (error) {
-        if (cancelled()) return undefined;
-        if (!isStorageFull(error)) {
-          setQuestion({ file, unsaved: reasonOf(error) });
-          return undefined;
-        }
-        missing = needed - await freeSpace();
-      }
-    }
-    setQuestion({ file, full: missing > 0 ? missing : needed });
-    return undefined;
-  }
+  const [known] = matches ?? (source ? [source] : []);
+  // a file that is saved already needs room only for its new project.
+  const needed = known ? 2 ** 20 : size;
 
-  // opens what the work gives, if it gives something.
-  async function attempt(work: () => Promise<LoadedFile | undefined>) {
+  async function open({ again = !!source, inMemory = temporary, skip = skipping } = {}) {
+    if (!choice) return false;
+    const analysisDepth = skip ? 0 : depth;
+    let saving = false;
     importing.current = undefined;
+    setSkipping(skip);
     setBusy(true);
-    setQuestion(current => current?.unsaved ? undefined : current);
+    setUnsaved('');
     try {
-      const opened = await work();
-      if (opened) onOpen(opened);
-      return !!opened;
+      checkFileSize(size);
+      // whether the file opens that way can still be open.
+      if (differs && !opened?.value) await preview?.describe(choice.target, choice.loadBase);
+      if (inMemory || await storageRefused()) {
+        const data = large ? file : new Uint8Array(await file.arrayBuffer());
+        onOpen({
+          id: crypto.randomUUID(), name: projectName(file.name), data, tab: {}, size, loadedAt: Date.now(), temporary: true, analysisDepth, ...choice,
+        });
+        return true;
+      }
+      const add = async (data: Uint8Array | StoredFile) => {
+        const found = again ? [] : await listContextsForHash(data instanceof Uint8Array ? await computeFileHash(data) : data.hash);
+        if (found.length) {
+          const wanted = placeText(choice);
+          setMatches(found.sort((a, b) => Number(placeText(b) === wanted) - Number(placeText(a) === wanted) || b.updatedAt - a.updatedAt));
+          return false;
+        }
+        const origin = source ? { kind: 'fork' as const, name: source.name }
+          : member ? { kind: 'member' as const, name: container.name } : undefined;
+        const context = await createContext({
+          name: file.name, data, analysisDepth, origin, ...choice,
+          notes: source?.notes, tags: source?.tags, searches: source?.searches, editedFrom: source?.editedFrom,
+        });
+        onOpen(savedFile(context));
+        return true;
+      };
+      saving = true;
+      if (known) return await add({ hash: known.artifactHash, size });
+      // a small one is just tried, the browser's numbers are too rough for it.
+      const missing = large ? size - await freeSpace() : 0;
+      if (missing > 0) {
+        setFull(missing);
+        return false;
+      }
+      return await read(add);
     } catch (error) {
-      toast.error(reasonOf(error));
+      if (isStorageFull(error)) {
+        const missing = needed - await freeSpace();
+        setFull(missing > 0 ? missing : needed);
+      } else if (cancelled()) return false;
+      else if (saving) setUnsaved(reasonOf(error));
+      else toast.error(reasonOf(error));
       return false;
     } finally {
       setBusy(false);
     }
   }
-
-  const open = (how?: How) => attempt(async () => {
-    if (!file || !choice) return undefined;
-    // whether the file opens that way can still be open.
-    if (differs && !opened?.value) await preview?.describe(choice.target, choice.loadBase);
-    return load({ file, choice, member, known }, how);
-  });
-  useEffect(() => {
-    if (!early || view === 'looking' || undecided) return;
-    setEarly(undefined);
-    if (view === 'file') void open(early);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [early, view, undecided]);
-
-  // a program opens at once, a container shows its files, anything else its options. a file that is only packed counts as what is inside.
-  const openRow = (row: Pick<Row, 'name' | 'index' | 'kind'>, { options, skip }: { options?: boolean; skip?: boolean } = {}) => attempt(async () => {
-    const kind = options ? undefined : await browser!.kindOf(row);
-    if (kind?.container && !(kind.packs && await browser!.wraps(row))) return void browser!.open([...browser!.view.level, row.index]).catch(() => undefined);
-    const taken = await members.take(row);
-    if (!taken) return undefined;
-    const loaded = kind && taken.program ? await load({ file: taken.file, choice: {}, member: taken }, { skip }) : undefined;
-    if (!loaded) members.show({ view: 'file', member: taken });
-    return loaded;
-  });
-
-  const openPacked = (row: Pick<Row, 'name' | 'index'>) => attempt(async () => {
-    const taken = await members.take(row, true);
-    if (taken) members.show({ member: taken });
-    return undefined;
-  });
-
-  // the first one is shown, the others wait in tabs or in the library.
-  const openRows = (chosen: Row[], skip: boolean) => attempt(async () => {
-    const free = limit - useTabStore.getState().tabs.length;
-    if (chosen.length > free && (temporary || await storageRefused())) throw new Error(`Up to ${limit} binaries can be open at once. Choose fewer files.`);
-    const loaded: LoadedFile[] = [];
-    for (const row of chosen) {
-      const taken = await members.take(row);
-      if (!taken) break;
-      const { file, place, program } = taken;
-      const choice = place?.arch && !program ? readDraft(draftOf(place), file.size) : {};
-      // firmware text names no processor, so somebody has to.
-      const added = place && !place.arch && !program ? undefined : await load({ file, choice, member: taken }, { resume: true, skip });
-      if (!added) {
-        members.show({ view: 'file', member: taken });
-        if (loaded.length) toast.success(`${loaded.length === 1 ? '1 project was' : `${loaded.length} projects were`} added to the library before that.`);
-        return undefined;
-      }
-      loaded.push(added);
-    }
-    const [first, ...others] = loaded;
-    others.slice(0, Math.max(0, free - 1)).forEach(other => useTabStore.getState().openTab(other));
-    if (others.length >= free) toast.success(`${loaded.length} projects were added to the library. Up to ${limit} binaries can be open at once.`);
-    return first;
-  });
 
   const toggleRaw = () => {
     const { arch = '', bits = 0, bigEndian = false } = detected?.value ?? {};
@@ -313,45 +221,20 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
     if (!raw) setTimeout(() => ways.current?.querySelector<HTMLElement>('[aria-label=Processor]')?.focus());
   };
 
-  const { damage, look } = detected?.value ?? {};
+  const { damage } = detected?.value ?? {};
   const facts = (differs ? opened?.value : undefined) ?? detected?.value;
   const note = facts && memoryNote({ size, code: codeSize(size, facts), depth },
     direct ? [] : tabs.map(({ file: { size } }) => ({ size, code: codeSize(size), depth: usualDepth })));
-  const back = members.container && !members.single && (
-    <div className="flex min-w-0 items-center gap-3">
-      <Button variant="ghost" size="sm" className="-ml-2.5 min-w-0 max-w-full shrink" disabled={busy} onClick={() => members.show({ view: 'list', member: undefined, problem: undefined })}>
-        <ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true" /><span className="truncate">{member ? <>Back to <span translate="no">{browser!.title(browser!.view.level.length)}</span></> : 'Show the files inside'}</span>
-      </Button>
-      {member && <span translate="no" className="min-w-0 flex-1 truncate font-mono text-xs" title={member.name}>{member.name}</span>}
-    </div>
-  );
-  const unpacking = taking && (
-    <div className="grid gap-1.5">
-      <Progress label={'Unpacking ' + taking.name} value={taking.done} max={taking.total ?? 0} />
-      <div className="flex min-h-control items-center justify-between gap-3">
-        <p className="flex min-w-0 text-xs text-ink-2">
-          <span role="status" className="truncate">Unpacking <span translate="no">{taking.name}</span></span>
-          <span className="shrink-0 tabular-nums">, {formatSize(taking.done)}{taking.total !== undefined && ` of ${formatSize(taking.total)}`}</span>
-        </p>
-        <Button size="sm" variant="outline" onClick={() => taking.stop.abort()}>Cancel</Button>
-      </div>
-    </div>
-  );
-  const parts = view === 'list' ? (
-    <MemberList browser={browser!} view={list!} name={picked.name} disabled={busy} className={direct ? 'h-[clamp(180px,calc(100vh-630px),460px)] max-sm:h-[45vh]' : 'h-[min(320px,45vh)]'}
-      onOpen={row => void openRow(row)} onOptions={row => void openRow(row, { options: true })} onWhole={() => members.show({ view: 'file', member: undefined })}>{unpacking}</MemberList>
-  ) : view === 'looking' ? !taking && <p role="status" className="late text-ink-2">Looking for files inside {projectName(picked.name)}…</p> : <>
-    {members.problem && <p role="status">{members.problem} Only the whole file is available.</p>}
-    {back}
-    {(members.single || member?.packed) && (
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-        <p className="min-w-0 truncate">{member ? <>Unpacked: <span translate="no" className="font-mono text-xs">{member.name}</span></> : 'This is the packed file.'}</p>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => member?.packed ? void openPacked(member.packed) : member ? members.show({ member: undefined }) : void openRow({ name: picked.name, index: 0 }, { options: true })}>
-          {member ? `Open ${projectName(member.packed?.name.replace(/^.*\//, '') ?? picked.name)} as it is` : 'Open the file inside'}
-        </Button>
-      </div>
+  const parts = <>
+    {membersProblem && <p role="status">{membersProblem} Only the whole file is available.</p>}
+    {!!members?.length && (
+      <Field label="Object or slice" hint={member && 'The project and its exports contain only this selection.'}>
+        {about => <Select {...about} aria-label="Object or slice" value={memberIndex} disabled={busy} onChange={event => setMemberIndex(Number(event.target.value))}>
+          <option value={-1}>Whole file</option>
+          {members.map((part, index) => <option value={index} key={part.offset}>{part.name} at 0x{part.offset.toString(16)}, {formatSize(part.length)}</option>)}
+        </Select>}
+      </Field>
     )}
-    {look && !place && <TargetProposals preview={preview} look={look} draft={draft} disabled={busy} onChoose={fillIn} />}
     <div ref={ways} className="grid gap-1">
       <TargetChoice draft={draft} onChange={change} preview={preview} ownBase={detected ? ownBase ?? null : undefined} length={size} disabled={busy}>
         <Field label="Analysis depth">
@@ -370,13 +253,11 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
       {!!size && !detected && <p role="status" className="sr-only">Rizin is looking at the file…</p>}
       {damage && <p role="status" className="pt-1">{damage}</p>}
     </div>
-    {member && !members.single && <p className="text-ink-2">The project and its exports contain only this file.</p>}
-    {!members.container && !!size && <Button variant="outline" size="sm" className="justify-self-start" disabled={busy} onClick={members.search}>Look for files inside</Button>}
   </>;
   const privacy = (
     <PrivateChoice checked={temporary} disabled={busy} large={large} onChange={next => {
       onTemporary(next);
-      setQuestion(undefined);
+      reconsider();
     }} />
   );
   const unsavedText = large ? 'open it without saving. It is then read from the disk, and your changes stay in memory until you export them.'
@@ -386,7 +267,6 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
   );
   const answers = <>
     {note && <p role="status" className="border-y border-rule py-3">{note}</p>}
-    {view !== 'list' && unpacking}
     {matches && (
       <div role="group" aria-label="Saved projects of this file" className="grid gap-2 border-y border-rule py-3">
         <div>
@@ -411,14 +291,14 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
     {reading && (
       <div className="grid gap-2">
         <p role="status">Saving the file in this browser…</p>
-        <Progress label={'Saving ' + reading.file.name} value={reading.done} max={reading.file.size} />
+        <Progress label={'Saving ' + file.name} value={reading.done} max={size} />
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-xs text-ink-2">{formatSize(reading.done)} of {formatSize(reading.file.size)}</span>
+          <span className="font-mono text-xs text-ink-2">{formatSize(reading.done)} of {formatSize(size)}</span>
           <Button size="sm" variant="outline" onClick={() => reading.stop.abort()}>Cancel</Button>
         </div>
       </div>
     )}
-    {!!full && file && (
+    {!!full && (
       <div role="alert" className="grid gap-2 border-y border-rule py-3">
         <div>
           <p className="font-semibold [overflow-wrap:anywhere]">There is no room for {known && 'another project of '}{projectName(file.name)} in this browser.</p>
@@ -433,7 +313,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
         </div>
       </div>
     )}
-    {unsaved && file && (
+    {unsaved && (
       <div role="alert" className="grid gap-2 border-y border-rule py-3">
         <div>
           <p className="font-semibold [overflow-wrap:anywhere]">{projectName(file.name)} could not be saved in this browser.</p>
@@ -442,38 +322,25 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, onOp
         <div>{openUnsaved}</div>
       </div>
     )}
-    {freeing && <FreeSpace needed={full} retry={() => open({ again: true })} onClose={() => setFreeing(false)} />}
+    {freeing && <FreeSpace needed={full || needed} retry={() => open({ again: true })} onClose={() => setFreeing(false)} />}
   </>;
-  const chosen = view === 'list' ? [...list!.chosen.values()] : [];
-  const single = view === 'list' && !chosen.length ? list!.rows.get(list!.cursor) : undefined;
-  const start = (skip: boolean) => {
-    if (view === 'looking') setEarly({ skip });
-    else if (chosen.length) void openRows(chosen, skip);
-    else if (single) void openRow(single, { skip });
-    else void open({ skip });
-  };
-  const blocked = busy || !!refusal || undecided && !early || view === 'list' && !chosen.length && (!single || !!single.closed);
-  const label = chosen.length ? chosen.length === 1 ? 'Open 1 file' : `Open ${chosen.length.toLocaleString()} files`
-    : single?.kind?.container && !single.kind.packs ? 'Show its files' : single && !single.kind?.program ? 'Open' : depth ? 'Analyze' : 'Open';
-  // which of the listed files the button means.
-  const named = single && label + ' ' + single.name.replace(/^.*\//, '');
+  const blocked = busy || !!refusal;
   // a question below has the main button for a while.
   const main = (
-    <Button ref={button} variant={matches || full ? 'outline' : 'default'} className={cn(view === 'list' && 'min-w-[104px]')} aria-label={named} title={named}
-      onClick={() => start(false)} disabled={blocked} loading={!!early || busy && !matches && !taking && !reading}>{label}</Button>
+    <Button ref={direct ? takesOver : openButton} variant={matches || full ? 'outline' : 'default'} onClick={() => void open({ skip: false })} disabled={blocked} loading={busy && !matches}>{depth ? 'Analyze' : 'Open'}</Button>
   );
   if (direct) return (
-    <div ref={inner} className="grid grid-cols-1 gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <div className="flex flex-wrap gap-2">
         {main}
-        {depth > 0 && <Button variant="outline" disabled={blocked || !!early || !!single && !single.kind?.program} onClick={() => start(true)}>Open without analysis</Button>}
-        {view !== 'list' && <Button variant="outline" className="aria-pressed:border-ink aria-pressed:bg-line aria-pressed:text-ink" aria-pressed={raw} disabled={busy || view === 'looking'} onClick={toggleRaw}>As raw bytes</Button>}
+        {depth > 0 && <Button variant="outline" disabled={blocked} onClick={() => void open({ skip: true })}>Open without analysis</Button>}
+        <Button variant="outline" className="aria-pressed:border-ink aria-pressed:bg-line aria-pressed:text-ink" aria-pressed={raw} disabled={busy} onClick={toggleRaw}>As raw bytes</Button>
       </div>
       {answers}
       {privacy}
       {parts}
     </div>
   );
-  return frame!(<div ref={inner} className="grid grid-cols-1 gap-4">{parts}{privacy}{answers}</div>,
-    <><span className="mr-auto text-xs text-ink-2">Opens read-only</span>{children}{main}</>, view === 'list');
+  return frame!(<div className="grid grid-cols-1 gap-4">{parts}{privacy}{answers}</div>,
+    <><span className="mr-auto text-xs text-ink-2">Opens read-only</span>{children}{main}</>);
 }

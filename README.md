@@ -481,10 +481,8 @@ On the home page, expand **Project storage**. Under **Recover legacy files**, en
 
 With the offline build in place, run `RZWEB_TAB_CYCLES=50 npm run test:offline`. This uses a temporary profile and the same browser selection as the offline smoke test. The probe injects one failed worker initialization, retries, opens a private file, and cycles through a second tab. It checks keyboard switching, the number of workers and outstanding requests on shutdown. It reports the first successful open after retry, then median, 95th percentile and maximum open, switch and close times in milliseconds. On Linux with Python `psutil`, the harness samples proportional set size across the browser process tree every five cycles and after the final close. This includes browser caches and the active tab.
 
-### Open a file from an archive, a package or an image
+### Open an archive member or Mach-O slice
 
-Pick the outer file on the home page. The files inside are listed with their path, size and kind, programs first. Type to find one, click it to open it, or tick several to open each in a tab of its own. **Options** shows how a file is read before it opens. A file in a file is entered the same way, up to eight levels deep. Each opened file becomes a standalone project that remembers the outer file and the path inside. Exports contain only its bytes.
+Select a Unix archive or universal Mach-O file on the home page. **Object or slice** lists names, file offsets and sizes. Select a member to preview its header and choose the loader and analysis depth. Each selected member becomes a standalone project. Its offsets start at zero, and exporting the project includes only the selected bytes. Choose **Whole file** to return to the original input.
 
-ZIP with APK, IPA and JAR, tar, cpio, RPM, Debian packages, static libraries, universal Mach-O, ISO 9660, 7z, CAB, SquashFS, Android boot and sparse images, U-Boot images, UF2 and DFU are read, and so are gzip, bzip2, xz, LZMA, zstd, LZ4 and `.Z`. **Help > Formats and processors** lists everything. An encrypted file is named as encrypted and stays closed. PPMd, LZO and AES are not read.
-
-Bytes that are none of these open as raw bytes. **Look for files inside** finds programs and archives anywhere in them, such as the parts of a flash image. Intel HEX, S-record and TI-TXT open at the addresses that they name, and **Save as** writes an edited one in its own form again.
+The picker reads regular Unix archives, including GNU and BSD long names, Microsoft libraries and universal files whose slices are archives. It does not follow external references in thin archives. Object directories are limited to 4,096 entries and GNU name tables to 4 MiB. The upload limit applies to the original file.

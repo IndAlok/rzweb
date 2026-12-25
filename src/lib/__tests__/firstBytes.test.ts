@@ -1,9 +1,6 @@
 import { readFileSync } from 'node:fs';
-import zlib from 'node:zlib';
 import { expect, it } from 'vitest';
-import { kindOf } from '../../../mcp/src/containers/kind';
 import { headWords, marksOf } from '../firstBytes';
-import * as samples from '../rizin/__tests__/helpers/containerSamples';
 
 function elf(type: number, { entry = 0, segments = [] as number[], little = true, wide = true } = {}) {
   const view = new DataView(new ArrayBuffer(512));
@@ -60,23 +57,4 @@ it('marks the signature and the bytes that say what follows', () => {
   expect(marksOf(Uint8Array.of(0x4d, 0x5a, 1, 2))).toEqual(['magic', 'magic', undefined, undefined]);
   expect(marksOf(Uint8Array.of(1, 2, 3))).toEqual([undefined, undefined, undefined]);
   expect(marksOf(new Uint8Array())).toEqual([]);
-});
-
-it('names a container as its list does', () => {
-  const data = new Uint8Array(readFileSync(process.execPath).subarray(0, 5000));
-  const files = { 'bin/tool': data };
-  const packed = (bytes: Buffer) => new Uint8Array(bytes);
-  const all: Uint8Array[] = [
-    samples.cabinet(files, 'mszip'), samples.rpm(files, packed(zlib.gzipSync(data))), samples.squashfs(files, 1, bytes => packed(zlib.deflateSync(bytes))),
-    samples.disc(files), samples.uimage(data), samples.androidBoot(0, { kernel: data, ramdisk: data }), samples.vendorBoot({ ramdisk: data, dtb: data }),
-    ...[':10010000214601360121470136007EFE09D2190140\n', 'S11F00007C0802A6900100049421FFF07C6C1B787C8C23783C6000003863000026\n', '@8000\n31 40 00 03\nq\n'].map(line => new TextEncoder().encode(line)),
-    samples.sparseImage(new Uint8Array(8192)), samples.uf2([{ address: 0x10000000, data }]), samples.lz4Frame(data), samples.lzw(data), packed(zlib.gzipSync(data)),
-  ];
-  const words = all.map(bytes => {
-    const head = bytes.slice(0, 65536);
-    expect(headWords(head.buffer)).toEqual([kindOf(head)!.name]);
-    return headWords(head.buffer)![0];
-  });
-  expect(new Set(words).size).toBe(all.length);
-  expect(marksOf(all.at(-1)!.subarray(0, 6))).toEqual(['magic', 'magic', 'magic', undefined, undefined, undefined]);
 });

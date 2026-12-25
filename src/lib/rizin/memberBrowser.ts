@@ -12,15 +12,12 @@ export interface MemberView {
   programs: boolean;
   total: number;
   rows: ReadonlyMap<number, Row>;
-  // the place of the row that the keys act on, and the rows with a tick.
-  cursor: number;
-  chosen: ReadonlyMap<number, Row>;
   // programs were found after somebody began to use the list, so they are not at the top.
   unsorted: boolean;
   problem?: string;
 }
 
-const beginning: MemberView = { level: [], filter: '', programs: false, total: 0, rows: new Map(), cursor: 0, chosen: new Map(), unsorted: false };
+const beginning: MemberView = { level: [], filter: '', programs: false, total: 0, rows: new Map(), unsorted: false };
 // how long the first rows wait, so that the programs among them can come first.
 const PATIENCE = 250;
 const REFRESH = 400;
@@ -33,8 +30,6 @@ export class MemberBrowser {
   private shown: [from: number, to: number] = [0, 50];
   private touched = false;
   private asked = 0;
-  // what the lists on the way to this one are called.
-  private readonly titles: string[] = [];
 
   constructor(readonly reader: ContainerReader) {}
 
@@ -43,7 +38,6 @@ export class MemberBrowser {
     return () => { this.listeners.delete(listener); };
   };
   current = () => this.view;
-  title = (depth: number) => this.titles[depth];
 
   private set(next: Partial<MemberView>) {
     this.view = { ...this.view, ...next };
@@ -54,27 +48,8 @@ export class MemberBrowser {
     this.ended.abort();
   }
 
-  // what a file is. it can be asked for before its turn, and a link has nothing of its own.
-  kindOf = async ({ kind, index }: Pick<Row, 'kind' | 'index'>) => kind ?? this.reader.ask('look', [this.view.level, index], { signal: this.ended.signal });
-
-  // whether it stands for one file inside. why it can't be unpacked is said when it is taken.
-  wraps = ({ index }: Pick<Row, 'index'>) => this.reader.ask('wraps', [this.view.level, index], { signal: this.ended.signal }).catch(() => true);
-
   // somebody moved in the list. from now on the rows keep their places.
   touch = () => { this.touched = true; };
-
-  move(to: number) {
-    this.touch();
-    this.set({ cursor: Math.max(0, Math.min(this.view.total - 1, to)) });
-  }
-
-  toggle(row: Row) {
-    if (row.closed) return;
-    this.touch();
-    const chosen = new Map(this.view.chosen);
-    if (!chosen.delete(row.index)) chosen.set(row.index, row);
-    this.set({ chosen });
-  }
 
   // the answer comes when everything is listed, and there is none for a file that is no container.
   // with `search`, known files are looked for in such a file.
@@ -96,7 +71,6 @@ export class MemberBrowser {
     };
     try {
       const listing = await this.reader.ask('list', [level, search], { signal, onProgress: (reading) => { this.set({ reading }); refresh(); } });
-      this.titles[level.length] = listing?.trail[listing.trail.length - 1] ?? this.reader.file.name;
       this.set({ listing, reading: undefined, looked: listing && { done: 0, total: listing.total } });
       if (listing) this.identify(level, signal, refresh).catch(failed);
       return listing;
@@ -117,13 +91,13 @@ export class MemberBrowser {
   }
 
   async search(wanted: { filter?: string; programs?: boolean }) {
-    this.set({ ...wanted, cursor: 0 });
+    this.set(wanted);
     this.shown = [0, 50];
     await this.find();
   }
 
   async sort() {
-    this.set({ unsorted: false, cursor: 0 });
+    this.set({ unsorted: false });
     await this.find();
   }
 

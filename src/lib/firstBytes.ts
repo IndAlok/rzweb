@@ -13,25 +13,13 @@ const SIGNATURES: readonly (readonly [string, ...(readonly [number, number][])])
   ['\xca\xfe\xba\xbe', [4, 12]],
   ['\0asm', [4, 8]],
   ['dex\n', [4, 8]],
+  ['!<arch>\n'], ['PK\x03\x04'], ['\x1f\x8b'], ['BZh'], ['\xfd7zXZ\0'], ['\x28\xb5\x2f\xfd'], ['7z\xbc\xaf\x27\x1c'],
 ];
 
-// files that only hold others. the whole list with its decoders is loaded when one was picked.
-const CONTAINERS: readonly (readonly [magic: string, name: string, at?: number])[] = [
-  ['PK\x03\x04', 'Zip'], ['7z\xbc\xaf\x27\x1c', '7z'], ['MSCF\0\0\0\0', 'Cabinet'], ['!<arch>\ndebian-binary', 'Debian package'], ['!<arch>\n', 'Static library'],
-  ['\xed\xab\xee\xdb', 'RPM package'], ['070701', 'Cpio'], ['hsqs', 'SquashFS'], ['\x27\x05\x19\x56', 'U-Boot image'],
-  ['ANDROID!', 'Android boot image'], ['VNDRBOOT', 'Android vendor boot image'], ['\x3a\xff\x26\xed', 'Android sparse image'], ['UF2\n', 'UF2 firmware'],
-  ['\x1f\x8b\x08', 'Gzip'], ['BZh', 'Bzip2'], ['\xfd7zXZ\0', 'Xz'], ['\x28\xb5\x2f\xfd', 'Zstandard'], ['\x04\x22\x4d\x18', 'LZ4'], ['\x1f\x9d', 'Compress (LZW)'],
-  ['CD001', 'ISO 9660 disc image', 0x8001], ['ustar', 'Tar', 257],
-];
-
-// firmware written as text.
-const TEXTS: readonly (readonly [RegExp, string])[] = [[/^\s*:[\da-f]{10}/i, 'Intel hex'], [/^\s*S\d[\da-f]{6}/i, 'Motorola S-record'], [/^\s*@[\da-f]{1,8}\s*\n\s*[\da-f]{2}\s/i, 'TI-TXT']];
-
-const starts = (bytes: Uint8Array, magic: string, at = 0) => bytes.length >= at + magic.length && Array.from(magic).every((letter, i) => bytes[at + i] === letter.charCodeAt(0));
-const containerOf = (bytes: Uint8Array) => CONTAINERS.find(([magic, , at]) => starts(bytes, magic, at));
+const starts = (bytes: Uint8Array, magic: string) => bytes.length >= magic.length && Array.from(magic).every((letter, i) => bytes[i] === letter.charCodeAt(0));
 
 export function marksOf(bytes: Uint8Array): (Mark | undefined)[] {
-  const [magic, ...says] = SIGNATURES.find(([text]) => starts(bytes, text)) ?? [containerOf(bytes)?.[0] ?? ''];
+  const [magic = '', ...says] = SIGNATURES.find(([text]) => starts(bytes, text)) ?? [];
   return Array.from(bytes, (_, i) => i < magic.length ? 'magic' : says.some(([from, to]) => i >= from && i < to) ? 'says' : undefined);
 }
 
@@ -58,14 +46,10 @@ function peKind(view: DataView) {
   return at + 94 <= view.byteLength && view.getUint16(at + 92, true) === 1 ? 'driver' : 'executable';
 }
 
-// what the first bytes say, in words: format, processor, class, kind. of a container only its format.
+// what the first bytes say, in words: format, processor, class, kind.
 export function headWords(bytes: ArrayBuffer): string[] | null {
   const header = fileHeader(bytes);
-  if (!header) {
-    const text = String.fromCharCode(...new Uint8Array(bytes, 0, Math.min(64, bytes.byteLength)));
-    const name = containerOf(new Uint8Array(bytes))?.[1] ?? TEXTS.find(([line]) => line.test(text))?.[1];
-    return name ? [name] : null;
-  }
+  if (!header) return null;
   const [format] = header;
   const view = new DataView(bytes);
   const kind = format === 'ELF' ? elfKind(view) : format.startsWith('PE') ? peKind(view)

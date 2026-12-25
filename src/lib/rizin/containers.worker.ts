@@ -140,12 +140,6 @@ async function unpack(job: Job, archive: Archive, index: number, most: number) {
   return new Response(stream).blob().catch((error) => { throw problem ?? error; });
 }
 
-// links lead to what they stand for, which can come later in the list.
-async function resolved(job: Job, archive: Archive, index: number) {
-  if (archive.members[index]?.kind === 'link') await drive(job, archive.list());
-  return archive.resolve(index);
-}
-
 const requests: { [Name in keyof Requests]: (job: Job, ...args: Parameters<Requests[Name]>) => Promise<ReturnType<Requests[Name]>> } = {
   async list(job, level, search) {
     const archive = await drive(job, levels.at(level, search));
@@ -160,12 +154,6 @@ const requests: { [Name in keyof Requests]: (job: Job, ...args: Parameters<Reque
     job.progress = () => ({ done: archive.looked, total: archive.members.length });
     await drive(job, archive.identify());
   },
-  async look(job, level, index) {
-    const archive = (await drive(job, levels.at(level)))!;
-    const real = await resolved(job, archive, index);
-    await drive(job, archive.look(real));
-    return archive.row(real).kind;
-  },
   async find(job, level, wanted) {
     const archive = (await drive(job, levels.at(level)))!;
     const rows = archive.find(wanted);
@@ -176,23 +164,13 @@ const requests: { [Name in keyof Requests]: (job: Job, ...args: Parameters<Reque
     const archive = (await drive(job, levels.at(level)))!;
     return (found.get(String(level)) ?? archive.find()).slice(from, to).map((index) => archive.row(index));
   },
-  async wraps(job, level, index) {
+  async unpack(job, level, index, most) {
     const archive = (await drive(job, levels.at(level)))!;
-    const real = await resolved(job, archive, index);
-    return (await drive(job, archive.standing(real))).archive !== archive;
-  },
-  async unpack(job, level, index, most, itself) {
-    const outer = (await drive(job, levels.at(level)))!;
-    const real = await resolved(job, outer, index);
-    const { archive, index: inner } = itself ? { archive: outer, index: real } : await drive(job, outer.standing(real));
-    const { name, offset } = archive.row(inner);
+    if (archive.members[index]?.kind === 'link') await drive(job, archive.list());
+    const real = archive.resolve(index);
+    const { name, offset } = archive.row(real);
     if (picked) hash ??= sha256(picked as Uint8Array<ArrayBuffer>);
-    const blob = await unpack(job, archive, inner, most);
-    await drive(job, archive.look(inner));
-    return {
-      blob, hash: await hash, name, offset, trail: archive.trail, place: archive.placement(inner), single: outer.wraps,
-      program: !!archive.row(inner).kind?.program, packed: archive === outer ? undefined : outer.row(real).name,
-    };
+    return { blob: await unpack(job, archive, real, most), hash: await hash, name, offset, trail: archive.trail, place: archive.placement(real), single: archive.wraps };
   },
 };
 

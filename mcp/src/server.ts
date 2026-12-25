@@ -64,8 +64,7 @@ import { imageHash, isLarge, packImage } from './revisionImage.js';
 import { decodeExtras, encodeExtras, notesLimit } from './projectExtras.js';
 import { memberRow, Members, type Drive } from './members.js';
 import type { Archive } from './containers/archive.js';
-import { grows, whole, type Format, type Placement } from './containers/container.js';
-import { formats as containers, isPacker } from './containers/formats.js';
+import { grows, whole, type Placement } from './containers/container.js';
 import { writeText } from './containers/hexText.js';
 import { inside } from './containers/inside.js';
 import { findFormats } from './formatSearch.js';
@@ -702,10 +701,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       let program = false;
       let origin: ProjectOrigin | undefined;
       const steps = member === undefined ? undefined : stepsOf(member);
-      // an empty list and a raw target stand for the file as it is, but not for a packed one or text that writes down bytes.
-      const passed = (format?: Format) => !wanted || !!format && (format.text || isPacker(format));
-      if (steps?.length || !steps && passed(await members.format(filePath))) {
-        let archive = await members.open(filePath, steps?.slice(0, -1) ?? [], drive(extra), !!steps).catch(error => {
+      // an empty list and a raw target stand for the file as it is, but not for text that writes down bytes.
+      if (steps?.length || !steps && (!wanted || (await members.format(filePath))?.text)) {
+        const archive = await members.open(filePath, steps?.slice(0, -1) ?? [], drive(extra), !!steps).catch(error => {
           if (steps?.length || codeOf(error) !== 'open-failed') throw error;
           throw new ToolError('open-failed', error.message + ' An empty list as member opens the file as it is.');
         });
@@ -715,14 +713,11 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
         } else if (archive?.behind) {
           behind = `${archive.format.name} data follows this file. list_members shows what is in it.`;
         } else if (archive?.wraps) index = 0;
-        else if (archive?.members.length && !wanted) {
+        else if (archive?.members.length) {
           const { container, inside, items, ...list } = await listMembers(archive, extra, { limit: 200 });
           return jsonResult({ container, inside, members: items, ...list });
         }
         if (archive && index !== undefined) {
-          const chosen = archive.row(index).name;
-          const inner = await drive(extra)(archive.standing(index), 'Unpacking the file');
-          if (inner.archive !== archive && passed(containers.find(({ id }) => id === archive!.row(index!).kind?.container))) ({ archive, index } = inner);
           const { name } = archive.row(index);
           const content = archive.content(index);
           const { size, packed = from.size } = content;
@@ -747,7 +742,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
             title += ' · ' + name.replace(/[\\/]/g, '_').slice(0, 180);
             origin = { kind: 'member', name: file };
           } else {
-            if (steps) title += ' · ' + chosen.replace(/^.*\//, '');
+            if (steps) title += ' · ' + name.replace(/^.*\//, '');
             origin = { kind: 'member', name: file, hash: await members.hash(filePath, () => unwanted(extra)), path: originPath([...archive.trail, name]) };
           }
         }

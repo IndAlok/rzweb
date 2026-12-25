@@ -7,9 +7,6 @@ import { RizinSession } from '../rizinSession';
 import { describe, linkImports, offsetsIn, readTable, tables, type Table, parseRecords } from '../records';
 import { stripAnsi } from '../../utils/format';
 import { parseNativeJson } from '../nativeJson';
-import { Archive } from '../../../../mcp/src/containers/archive';
-import { finish, whole } from '../../../../mcp/src/containers/container';
-import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { flagName } from '../../../../mcp/src/flags';
 import { visibleMapping } from '../../../../mcp/src/location';
 import { targets } from '../../../../mcp/src/target';
@@ -415,18 +412,19 @@ parity(
 it.skipIf(!runtime || !native || !fixtures || !containers)(
   'opens selected objects with the same sections as their standalone native inputs',
   async () => {
+    const { fileMembers } = await import('../fileMembers');
     const session = await startSession();
     try {
       for (const [container, sources] of [
         ['samples.a', [resolve(fixtures!, 'tiny'), resolve(fixtures!, 'elf32')]],
         ['universal', [resolve(fixtures!, 'mac.o'), resolve(containers!, 'intel.o')]],
       ] as const) {
-        const archive = Archive.open(FileBytes.of(Uint8Array.from(readFileSync(resolve(containers!, container)))), container)!;
-        finish(archive.list());
-        expect(archive.members).toHaveLength(2);
+        const archive = new Blob([Uint8Array.from(readFileSync(resolve(containers!, container)))]);
+        const members = await fileMembers(archive);
+        expect(members).toHaveLength(2);
         for (const [index, source] of sources.entries()) {
-          const { name } = archive.members[index];
-          const data = whole(archive.content(index).unpack());
+          const { name, offset, length } = members[index];
+          const data = new Uint8Array(await archive.slice(offset, offset + length).arrayBuffer());
           expect(data).toEqual(Uint8Array.from(readFileSync(source)));
           const [expected] = reference(source, ['iSj']);
           await session.open({ name, data }, { noAnalysis: true, enableCache: false });

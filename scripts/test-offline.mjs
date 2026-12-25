@@ -121,9 +121,10 @@ try {
   archiveFiles.items.add(new File([await (await fetch('/objects.a')).blob()], 'objects.a'));
   input.files = archiveFiles.files;
   input.dispatchEvent(new Event('change', { bubbles: true }));
-  const members = await until(() => sel('[aria-label="Files inside"] [aria-setsize="1"]')?.parentNode, 'archive members');
-  if (members.textContent.match(/tiny/g)?.length !== 1) throw Error('archive index');
-  (await until(() => btn('Options'), 'options of the member')).click();
+  const member = await until(() => sel('[aria-label="Object or slice"]'), 'archive members');
+  if (member.options.length !== 2 || !member.options[1].textContent.includes('tiny')) throw Error('archive index');
+  member.value = '0';
+  member.dispatchEvent(new Event('change', { bubbles: true }));
   await until(() => document.body.innerText.includes('ELF, x86-64, 64-bit'), 'header preview');
   await log('archive member preview OK');
   (await until(() => btn('Analyze'), 'analyze')).click();

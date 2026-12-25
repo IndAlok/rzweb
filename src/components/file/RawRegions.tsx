@@ -3,9 +3,6 @@ import { address64 } from '@/lib/rizin/mappedPage';
 import { parseLocation } from '@/lib/rizin/navigation';
 import type { RegionDraft } from '@/lib/rizin/rawMapping';
 
-// how many of them can be changed by hand.
-const EDITABLE = 64;
-
 export function RawRegions({
   rows,
   base,
@@ -44,8 +41,7 @@ export function RawRegions({
           ? 'Use decimal or 0x values. Leave gaps for unmapped bytes. File ranges must be in order.'
           : 'The whole file starts at the selected address.'}
       </p>
-      {rows.length > EDITABLE && <p>{rows.length.toLocaleString()} regions between {base} and {rows[rows.length - 1].address}.</p>}
-      {rows.length > 0 && rows.length <= EDITABLE && (
+      {rows.length > 0 && (
         <table className="w-full table-fixed text-left">
           <thead>
             <tr>{['File offset', 'Virtual address', 'Length'].map(title => <th key={title} scope="col" className="pb-1 font-normal">{title}</th>)}<td className="w-[72px]" /></tr>
@@ -70,7 +66,7 @@ export function RawRegions({
         </table>
       )}
       <div className="flex gap-2">
-        <Button type="button" size="sm" variant="outline" onClick={split} disabled={rows.length >= EDITABLE || length < 2}>{rows.length ? 'Add region' : 'Split mapping'}</Button>
+        <Button type="button" size="sm" variant="outline" onClick={split} disabled={rows.length >= 32 || length < 2}>{rows.length ? 'Add region' : 'Split mapping'}</Button>
         {rows.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => onChange([])}>Map whole file</Button>}
       </div>
     </fieldset>
