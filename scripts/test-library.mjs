@@ -662,7 +662,8 @@ async function fillStorage(smallest = 2048) {
   db.close();
 }
 
-if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage that is really full makes room and takes the refused save and a new file', async () => {
+const { quota } = await navigator.storage?.estimate?.() ?? {};
+check('a storage that is really full makes room and takes the refused save and a new file', async () => {
   const head = async () => (await project('states')).currentRevisionId;
   const refused = () => says('The browser has no space for this revision.');
   await workspace('states');
@@ -703,6 +704,6 @@ if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage t
       return project('one more');
     }, 'the project of the new file');
   });
-});
+}, !(quota < 2 ** 28) && 'the browser has more space, see RZWEB_SITE_LIMIT');
 
 await run('library');

@@ -43,7 +43,8 @@ async function sample(root) {
   await symlink('tool', join(inside, 'bin', 'link'));
   await writeFile(join(inside, 'readme.txt'), 'hello\n');
   const packed = join(root, 'inner.tar.gz');
-  execFileSync('tar', ['-czf', packed, '-C', inside, '.']);
+  // some versions of tar take the drive of a windows path for another machine.
+  execFileSync('tar', ['-czf', '../inner.tar.gz', '.'], { cwd: inside });
   const path = join(root, 'outer.zip');
   await writeFile(path, zip([
     ['notes/a.txt', Buffer.from('first')], ['notes/b.txt', Buffer.from('second')], ['../../etc/\u202eexe.pdf', Buffer.from('third')],
