@@ -45,8 +45,6 @@ const place = index => {
   const scale = area.width / wide;
   return { left: area.left + (left - x) * scale, top: area.top + (top - y) * scale, right: area.left + (left + width - x) * scale, bottom: area.top + (top + height - y) * scale };
 };
-// an upright page has its second pane below the graph.
-const room = () => diagram().clientWidth * diagram().clientHeight;
 // a point in a row of a block, counted from its last one.
 const point = (index, up = 0) => {
   const { left, bottom } = place(index);
@@ -147,18 +145,6 @@ check('keys go through the instructions and along the edges, and the page follow
 
 check('a click selects a row, a second one follows it and ctrl opens it beside', async () => {
   const { main, calls, call, jumps, taken } = await flow();
-  // a low window ends above that row.
-  const below = point(jumps)[1] + 40 - diagram().getBoundingClientRect().bottom;
-  if (below > 0) {
-    const [x, y] = point(0);
-    pointer('down', [x, y], 1, 'mouse');
-    pointer('move', [x, y - below], 1, 'mouse');
-    pointer('up', [x, y - below], 1, 'mouse');
-    // the click that ends a drag selects nothing.
-    pointer('down', [x, y - below], 1, 'mouse');
-    pointer('up', [x, y - below], 1, 'mouse');
-    await painted();
-  }
   const jump = point(jumps);
   await click(jump);
   const from = await moved(main, 'the row of the jump');
@@ -173,9 +159,9 @@ check('a click selects a row, a second one follows it and ctrl opens it beside',
   await click(point(calls, call), mod);
   await until(() => find('[aria-label="Second pane"] [aria-label="Instructions"]'), 'the called function beside');
   expect(address() === site && button('Map'), 'the graph went away');
-  const shared = room();
+  const wide = diagram().clientWidth;
   await pane('none');
-  await until(() => room() > shared, 'the whole room');
+  await until(() => diagram().clientWidth > wide, 'the whole room');
   await painted();
   await twice(point(calls, call));
   await until(() => address() !== site, 'the called function');
@@ -249,17 +235,17 @@ check('a graph that fits stays fitted in another pane, and nothing hides its cur
   const { main, nodes } = await flow();
   const fit = () => find('[title="Fit graph"]').click();
   const stands = () => { const { left, top, right } = place(0); return [left, top, right]; };
-  const [wide, whole] = [diagram().clientWidth, room()];
+  const wide = diagram().clientWidth;
   fit();
   await pane('hex');
-  await until(() => room() < whole && (diagram().clientWidth === wide || find('[aria-label="Filter graph nodes"]').placeholder === 'Filter'), 'a smaller pane');
+  await until(() => diagram().clientWidth < wide && find('[aria-label="Filter graph nodes"]').placeholder === 'Filter', 'a smaller pane');
   await painted();
   const after = stands();
   fit();
   await painted();
   expect(stands().every((at, i) => near(at, after[i])), 'the graph stood at ' + JSON.stringify([after, stands()]));
   await pane('none');
-  await until(() => room() === whole, 'the whole room');
+  await until(() => diagram().clientWidth === wide, 'the whole room');
 
   diagram().focus();
   key('PageDown');
@@ -290,9 +276,7 @@ check('one finger moves the graph, two zoom it and a long press opens the menu',
   await painted();
   expect(getComputedStyle(diagram()).touchAction === 'none', 'the browser moves the page with the graph');
   const area = diagram().getBoundingClientRect();
-  // a tall page has the graph above its middle, and two fingers below it would push it out.
-  const lowest = Math.max(...all('[aria-label="Graph overview"] g rect').map((_, i) => place(i).bottom));
-  const [x, y] = [area.left + area.width / 2, Math.min(area.top + area.height / 2, lowest)];
+  const [x, y] = [area.left + area.width / 2, area.top + area.height / 2];
   const before = place(0);
   pointer('down', [x, y]);
   pointer('move', [x + 20, y + 10]);
@@ -500,9 +484,6 @@ check('a narrow pane has the files and the parts of a graph in its menu', async 
   button('Global (capped)').click();
   await until(() => find('[aria-label="Connected component"]'), 'the parts');
   await pane('hex');
-  // on an upright page only the inspector takes room from the side.
-  const inspector = find('[aria-label="Resize inspector"]');
-  if (inspector) stroke(inspector, 'End');
   await until(() => !find('[aria-label="Connected component"]') && !button('Export'), 'a short line');
   const deeper = async (...names) => {
     button('More for the graph').click();
@@ -517,7 +498,6 @@ check('a narrow pane has the files and the parts of a graph in its menu', async 
   const size = Number(/\((\d+)\)/.exec(part.dataset.label)[1]);
   part.click();
   await until(() => says(`Showing ${size} of ${nodes.length} functions`), 'one part');
-  if (inspector) stroke(inspector, 'Enter');
   await pane('none');
   choose(await until(() => find('[aria-label="Connected component"]'), 'the parts again'), '');
 });
