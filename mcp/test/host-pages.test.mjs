@@ -22,10 +22,15 @@ async function openBrowser(t, config) {
   const results = new Map();
   const visits = [];
   const driver = await readFile(new URL('./page-driver.js', import.meta.url), 'utf8');
-  const tag = '<script type="module" src="/suite/driver.js"></script>';
+  // only the newest page gets a command, the one before it is still there for a moment.
+  let newest = 0;
+  const tag = () => {
+    waiting = [];
+    return `<script type="module" src="/suite/driver.js?page=${++newest}"></script>`;
+  };
   const front = createServer((req, res) => {
-    const { pathname } = new URL(req.url, 'http://x');
-    const html = body => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>suite</title>' + body + tag);
+    const { pathname, search } = new URL(req.url, 'http://x');
+    const html = body => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>suite</title>' + body + tag());
     if (pathname === '/suite/driver.js') return res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }).end(driver);
     if (pathname === '/suite/start') return html('<p>ready</p>');
     if (pathname === '/suite/callback') {
@@ -35,6 +40,7 @@ async function openBrowser(t, config) {
     if (pathname === '/suite/next') {
       // a page that is left takes its question with it.
       res.on('close', () => { waiting = waiting.filter(row => row !== res); });
+      if (search !== '?page=' + newest) return;
       waiting.push(res);
       return give();
     }
@@ -55,7 +61,7 @@ async function openBrowser(t, config) {
       let page = '';
       answer.on('data', part => { page += part; }).on('end', () => {
         const { 'content-length': _, 'transfer-encoding': __, ...headers } = answer.headers;
-        res.writeHead(answer.statusCode, headers).end(page.replace('</html>', tag + '</html>'));
+        res.writeHead(answer.statusCode, headers).end(page.replace('</html>', tag() + '</html>'));
       });
     });
     through.on('error', () => res.destroy());
@@ -68,10 +74,13 @@ async function openBrowser(t, config) {
   host = await startHost(t, { address: front.address, ...config });
   const profile = await mkdtemp(join(tmpdir(), 'rzweb-browser-'));
   const args = {
-    firefox: ['--headless', '--no-remote', '--profile', profile], webkit: ['--profile-dir=' + profile],
+    firefox: ['--headless', '--no-remote', '--profile', profile], webkit: [],
     chromium: ['--headless', '--no-first-run', '--user-data-dir=' + profile],
   }[kind];
-  const browser = spawn(program, [...args, front.address + '/suite/start'], { stdio: 'ignore' });
+  const browser = spawn(program, [...args, front.address + '/suite/start'], {
+    // webkit has no option for its profile on many systems.
+    stdio: 'ignore', env: { ...process.env, XDG_DATA_HOME: profile, XDG_CACHE_HOME: profile, XDG_CONFIG_HOME: profile },
+  });
   const gone = once(browser, 'exit');
   t.after(async () => {
     browser.kill();

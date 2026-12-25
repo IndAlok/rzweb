@@ -1,7 +1,7 @@
 // the hosted server answers what the local one answers: the same calls in the same order on both.
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { connect, startHost } from './host.mjs';
@@ -15,7 +15,9 @@ const unknown = '00000000-0000-4000-8000-000000000000';
 // ids, times and durations are new in every run, and with them the hash and the size of a saved state, which holds their digits. an id keeps its number, so that what belongs together is compared too.
 function reader(root) {
   const ids = [unknown];
-  return text => text.replaceAll(root + '/', '')
+  // inside of json a backslash is written twice.
+  const folder = root + sep;
+  return text => text.replaceAll(JSON.stringify(folder).slice(1, -1), '').replaceAll(folder, '')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/g, id => 'id ' + (ids.includes(id) ? ids.indexOf(id) : ids.push(id) - 1))
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, 'time').replace(/\b1[789]\d{11}(\.\d+)?\b/g, '"time"')
     .replace(/("milliseconds"|"databaseHash"|"databaseBytes"): [\w."]+/g, '$1: 0').replace(/\bTook [^"\\]*? s\./g, 'Took time.');

@@ -280,6 +280,8 @@ check('open files with the same name have a number', async () => {
   await until(() => document.activeElement?.title.split('\n')[0] === 'tables', 'the focus on its tab');
 });
 
+// cmd and ` switch the windows of a mac.
+const toggleDrawer = () => stroke(document.activeElement, '`', { ctrlKey: true, code: 'Backquote' });
 const splitter = name => find(`[role=separator][aria-label="${name}"]`);
 const now = name => Number(splitter(name).getAttribute('aria-valuenow'));
 const most = name => Number(splitter(name).getAttribute('aria-valuemax'));
@@ -297,7 +299,7 @@ check('docks and drawer end where the view needs its room', async () => {
   press('End', splitter('Resize function list'));
   await pause(100);
   expect(now('Resize function list') === wide(find('#functions')), 'the line says ' + now('Resize function list') + ' for ' + wide(find('#functions')));
-  shortcut('`', 'Backquote');
+  toggleDrawer();
   await until(() => splitter('Resize terminal drawer'), 'the drawer');
   press('End', splitter('Resize terminal drawer'));
   const high = () => Math.round(find('[aria-label="Terminal drawer"]').getBoundingClientRect().height);
@@ -305,7 +307,7 @@ check('docks and drawer end where the view needs its room', async () => {
   press('ArrowDown', splitter('Resize terminal drawer'));
   const before = high();
   await until(() => high() < before, 'a lower drawer with the first key');
-  shortcut('`', 'Backquote');
+  toggleDrawer();
   await runCommand('Reset layout');
   await until(() => now('Resize function list') === 272, 'the usual widths');
 });
@@ -896,7 +898,7 @@ check('the drawer and the terminal view show one session', async () => {
   await view('Disasm');
   const rows = await until(() => listing(find('main')), 'a listing');
   rows.focus();
-  shortcut('`', 'Backquote');
+  toggleDrawer();
   await until(() => drawer()?.contains(document.activeElement) && document.activeElement.matches('.xterm-helper-textarea'), 'the drawer with the keyboard');
   await pause(500);
   await command(engine, '?e one session');
@@ -905,7 +907,7 @@ check('the drawer and the terminal view show one session', async () => {
   await until(() => !drawer() && terminal(find('main')).includes('one session'), 'the same session in the view');
   // the key leads to the only terminal on the screen.
   find('[role=tab][aria-selected=true]').focus();
-  shortcut('`', 'Backquote');
+  toggleDrawer();
   await until(() => find('main').contains(document.activeElement) && document.activeElement.matches('.xterm-helper-textarea'), 'the keyboard in the view');
   await view('Disasm');
   await until(() => terminal(drawer()).includes('one session'), 'the drawer again');
@@ -918,7 +920,7 @@ check('the drawer and the terminal view show one session', async () => {
   await pause(200);
   expect(document.activeElement === tab('tables'), 'the keyboard went from the tab to ' + document.activeElement.outerHTML.slice(0, 80));
   (await until(() => listing(find('main')), 'the listing')).focus();
-  shortcut('`', 'Backquote');
+  toggleDrawer();
   await until(() => !drawer(), 'no drawer');
   expect(find('main').contains(document.activeElement), 'the keyboard is at ' + document.activeElement.outerHTML.slice(0, 80));
   await settled(engine);

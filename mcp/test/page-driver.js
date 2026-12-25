@@ -136,6 +136,6 @@ if (kept) {
   const answer = await steps[step](args).then(value => ({ value }), error => ({ error: String(error.stack || error) }));
   await fetch('/suite/result', { method: 'POST', keepalive: true, body: JSON.stringify({ number, problems, ...answer }) }).catch(() => {});
 }
-const { url, ...next } = await (await fetch('/suite/next')).json();
+const { url, ...next } = await (await fetch('/suite/next' + new URL(import.meta.url).search)).json();
 sessionStorage.setItem('step', JSON.stringify(next));
 location.assign(url);

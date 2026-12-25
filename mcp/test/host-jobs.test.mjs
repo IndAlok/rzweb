@@ -1,20 +1,23 @@
 // programs that a page sends to be analyzed: the same result as here, the line, the limits, and nothing that stays.
 import assert from 'node:assert/strict';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 import test from 'node:test';
 import { readRecord } from '../dist/analysisRecord.js';
 import { startHost } from './host.mjs';
+import { program } from './program.mjs';
 import { start } from './stdio.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample, RZWEB_FIXTURES } = process.env;
 const skip = !RZWEB_WASM_DIR || !sample || !RZWEB_FIXTURES;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// what a page sends: the program with its project.
+// what a page sends: the program, a file or its bytes, with its project.
 async function projectOf(t, file, prepare = async () => {}) {
   const local = await start(t, ['--allow-write']);
-  const { context_id } = await local.call('context_create', { path: file });
+  const sent = typeof file === 'string' ? file : join(local.root, 'program');
+  if (sent !== file) await writeFile(sent, file);
+  const { context_id } = await local.call('context_create', { path: sent });
   await prepare(local, context_id);
   const path = join(local.root, 'sent.rzwebprj');
   await local.call('context_export_bundle', { context_id, path });
@@ -52,7 +55,7 @@ test('a program comes back analyzed as it is analyzed here, and nothing of it st
   assert.equal(done.state, 'done');
   assert.deepEqual([done.complete, done.depth, done.functions, done.references, done.coverage], [true, 2, here.functions, here.references, here.coverage]);
   // the program is gone before the result is fetched.
-  assert.deepEqual((await stored(host)).map(name => name.split('/').length).sort(), [1, 2, 3]);
+  assert.deepEqual((await stored(host)).map(name => name.split(sep).length).sort(), [1, 2, 3]);
   const { body } = await page.ask(`/jobs/${id}/result`);
   const path = join(local.root, 'here.rzdb');
   await local.call('context_export_bundle', { context_id, path, format: 'raw' });
@@ -104,8 +107,8 @@ test('the line shows a place, a stop frees it, and one network has a limit', { s
 
 test('time and memory have a limit that is told, and a page that is gone leaves nothing', { skip }, async t => {
   const { data } = await projectOf(t, sample);
-  const { data: large } = await projectOf(t, '/bin/bash');
-  const slow = visitor(await startHost(t, limits({ call_cpu_s: 6 })));
+  const { data: large } = await projectOf(t, program(10000));
+  const slow = visitor(await startHost(t, limits({ call_cpu_s: 2 })));
   const { id } = await slow.send(large, { depth: 3 });
   const ended = await slow.end(id);
   if (ended.state === 'done') assert.ok(!ended.complete && ended.depth < 3);
