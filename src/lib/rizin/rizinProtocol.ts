@@ -41,7 +41,7 @@ import type { ChecksumRange, checksumAlgorithms, checksums } from '../../../mcp/
 import type { FilesChange, ListedFile } from './sessionFiles';
 import type { ErrorCode } from '../../../mcp/src/toolError';
 import type { ToolAnswer } from '../../../mcp/src/reply';
-import type { Aside, AsideResult, Changed, ListedTool } from './toolHost';
+import type { Aside, AsideResult, Changed, ListedTool, ToolScript } from './toolHost';
 import type { FilePart } from '../../../mcp/src/fileBytes';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
 
@@ -210,8 +210,7 @@ export interface RecordTable {
 
 interface ToolCall {
   id: number;
-  // where the tools are loaded from.
-  script: string;
+  script: ToolScript;
   name: string;
   args: Record<string, unknown>;
   // does not wait for the running request.
@@ -298,7 +297,7 @@ export type RizinRequest =
   | { id: number; method: 'listStrings'; offset?: number; limit?: number; contains?: string }
   | { id: number; method: 'functionBriefing'; address: Address }
   | { id: number; method: 'forkLive'; name: string }
-  | { id: number; method: 'listTools'; script: string }
+  | { id: number; method: 'listTools'; script: ToolScript }
   | ToolRequest
   | { id: number; method: 'flush' }
   | { id: number; method: 'checkpoint' }

@@ -18,10 +18,24 @@ async function sha256(bytes) {
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+// a weak line breaks in the middle of a large file. the next try often gets through.
+async function downloaded(path) {
+  for (let left = 2; ; left--) {
+    let response;
+    try {
+      response = await fetch(path, { cache: 'reload' });
+      if (response.ok) return { response, bytes: await response.arrayBuffer() };
+    } catch (error) {
+      if (!left) throw new Error(`The connection broke three times while ${path.split('/').pop()} arrived. ${error.message}`);
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      continue;
+    }
+    throw new Error('Unavailable resource ' + path);
+  }
+}
+
 async function verifiedResponse(path, digest) {
-  const response = await fetch(path, { cache: 'reload' });
-  if (!response.ok) throw new Error('Unavailable resource ' + path);
-  const bytes = await response.arrayBuffer();
+  const { response, bytes } = await downloaded(path);
   if (await sha256(bytes) !== digest) throw new Error('Resource changed during installation ' + path);
   // chromium can't cache a large streamed body on a nearly full disk, and no browser
   // accepts a redirected response for a page load.

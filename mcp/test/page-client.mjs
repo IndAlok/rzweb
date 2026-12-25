@@ -30,7 +30,8 @@ const orders = {
     const path = join(folder, file), answers = [];
     await writeFile(path, Buffer.from(data, 'base64'));
     await start('local', ['--allow-write']);
-    const { context_id } = JSON.parse((await call('local', 'context_create', { path })).content[0].text);
+    const created = JSON.parse((await call('local', 'context_create', { path })).content[0].text), { context_id } = created;
+    if (!context_id) throw new Error(created.message);
     await call('local', 'analysis_start', { context_id, depth: 2 });
     for (const [name, args] of calls) answers.push(await call('local', name, { context_id, ...args }));
     await clients.get('local').close();

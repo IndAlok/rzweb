@@ -35,7 +35,7 @@ async function link(invite, hello = { version: 1, tools }) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let text = '';
   const read = async () => {
-    while (!text.includes('\n')) {
+    while (!(text = text.replace(/^\n+/, '')).includes('\n')) {
       const { value, done } = await reader.read();
       if (done) return null;
       text += value;
@@ -132,6 +132,16 @@ test('a linked tab gets the calls, and its answers come back unchanged', async t
   assert.equal((await ask(at, '/tab', {})).status, 403);
 });
 
+test('webkit gets the first line and the end of a long message at once', async t => {
+  const { invite } = await client(t);
+  const response = await ask(await invite(), '/tab', { hello: { version: 1, tools } });
+  const reader = response.body.getReader();
+  assert.ok((await reader.read()).value.length > 512, 'it waits for 512 bytes');
+  let text = '';
+  while (!text.endsWith('\n\n')) text += new TextDecoder().decode((await reader.read()).value);
+  await reader.cancel();
+});
+
 test('both sides can end a link', async t => {
   const { client: mcp, call, invite } = await client(t);
   const tab = await link(await invite());
@@ -145,6 +155,28 @@ test('both sides can end a link', async t => {
   await mcp.close();
   assert.deepEqual(await again.read(), { bye: 'The AI client was closed.' });
   assert.equal(await again.read(), null);
+});
+
+test('a client over http works on a tab, which learns that the server was closed', async t => {
+  const server = spawn(process.execPath, [entry, '--http', '0', '--tab', page], { stdio: ['ignore', 'ignore', 'pipe'] });
+  t.after(() => server.kill('SIGKILL'));
+  let started = '';
+  for await (const text of server.stderr.setEncoding('utf8')) if (/http:\S+\/mcp/.test(started += text)) break;
+  const mcp = new Client({ name: 'pretend', version: '3' });
+  await mcp.connect(new StreamableHTTPClientTransport(new URL(/http:\S+\/mcp/.exec(started)[0])));
+  t.after(() => mcp.close());
+  const call = () => mcp.callTool({ name: 'list_functions', arguments: {} });
+  const tab = await link(readLink(JSON.parse((await call()).content[0].text).message));
+  const answer = call();
+  let message;
+  do message = await tab.read(); while (!('call' in message));
+  await tab.say({ id: message.id, answer: { content: [{ type: 'text', text: 'from the tab' }] } });
+  assert.equal((await answer).content[0].text, 'from the tab');
+  // windows ends a program without telling it.
+  if (process.platform === 'win32') return;
+  server.kill('SIGTERM');
+  do message = await tab.read(); while (message && !('bye' in message));
+  assert.equal(message?.bye, 'The AI client was closed.');
 });
 
 test('a page of another version is told so', async t => {

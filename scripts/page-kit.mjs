@@ -494,11 +494,11 @@ async function stored() {
   return count;
 }
 
-// far from the server a hundred files take longer than a minute. it goes on as long as more of them arrive.
+// far from the server the engine alone can take a minute. it goes on as long as more files arrive.
 async function controlled() {
   for (let had = await stored(); ;) {
     try {
-      return await until(() => navigator.serviceWorker.controller, 'offline cache');
+      return await until(() => navigator.serviceWorker.controller, 'offline cache', 120000);
     } catch (error) {
       const has = await stored();
       if (has <= had) throw Error(error.message + ': ' + await uncached());

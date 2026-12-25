@@ -65,7 +65,7 @@ function worker(app: Site, caches: Storage, options: { server?: (path: string) =
   const skipWaiting = vi.fn();
   runInNewContext('delete Object.hasOwn;' + readFileSync('scripts/offline-worker.js', 'utf8'), {
     release: app.release, resources: app.resources, releaseBytes: app.bytes, caches, crypto, URL, Response: OldResponse, Headers,
-    setInterval, clearInterval,
+    setInterval, clearInterval, setTimeout,
     self: {
       clients: { claim }, skipWaiting, addEventListener: (name: string, run: (event: object) => void) => handlers.set(name, run),
       navigator: { storage: { estimate: options.estimate ?? (async () => ({ usage: caches.usage, quota: options.quota ?? Infinity })) } },
@@ -174,6 +174,29 @@ it('resumes an install that the browser stopped and leaves no part of a failed o
   expect(await caches.has(second.release)).toBe(false);
 });
 
+it('goes on when the connection breaks inside a file, and says so when it breaks each time', async () => {
+  vi.useFakeTimers();
+  const passed = async <T>(work: Promise<T>) => {
+    let ended = false;
+    void work.finally(() => { ended = true; });
+    while (!ended) await vi.advanceTimersByTimeAsync(1000);
+    return work;
+  };
+  const caches = new Storage();
+  const last = Object.keys(first.files).at(-1)!;
+  const broken = () => new Response(new ReadableStream({ pull: stream => stream.error(new TypeError('Load failed')) }));
+  let breaks = 2;
+  const server = (path: string) => path === last && breaks-- > 0 ? broken() : new Response(first.files[path]);
+  const weak = worker(first, caches, { server });
+  await passed(weak.send('install'));
+  expect(weak.requested.filter(path => path === last)).toHaveLength(3);
+  expect(caches.names(first.release)).toEqual(files(first));
+
+  breaks = Infinity;
+  const failed = worker(first, new Storage(), { server }).send('install').catch(error => error.message);
+  expect(await passed(failed)).toBe('The connection broke three times while rizin.wasm arrived. Load failed');
+});
+
 it('runs the new release when storage is too full to record its activation', async () => {
   const caches = new Storage();
   await installed(first, caches);
@@ -257,11 +280,12 @@ function page(caches: Storage, active: ReturnType<typeof worker>, registered: { 
   const entries = new Map<string, string>();
   const state = (target: ReturnType<typeof worker>) => ({
     scriptURL: origin + '/offline.js',
-    postMessage: (data: unknown, [port]: { postMessage: (reply: unknown) => void }[]) => {
-      void target.send('message', { data, ports: [port] });
+    postMessage: (data: unknown, ports: { postMessage: (reply: unknown) => void }[] = []) => {
+      void target.send('message', { data, ports });
     },
   });
   const registration = {
+    addEventListener() {},
     active: state(active), waiting: registered.waiting && state(registered.waiting),
     update: async () => {}, unregister: async () => { current = undefined; },
   };
@@ -280,7 +304,7 @@ function page(caches: Storage, active: ReturnType<typeof worker>, registered: { 
   vi.stubGlobal('navigator', { serviceWorker: { register, getRegistrations: async () => current ? [current] : [] } });
   const visit = async () => {
     runInNewContext(readFileSync('scripts/register-offline.js', 'utf8'), {
-      navigator, localStorage, console, addEventListener() {}, URL, document: { currentScript: { src: origin + '/register-offline.js' } },
+      navigator, localStorage, console, addEventListener() {}, setInterval, clearInterval, URL, document: { currentScript: { src: origin + '/register-offline.js' } },
     });
     await register.mock.results.at(-1)?.value;
   };
@@ -335,6 +359,34 @@ it('waits for a slow install as long as its worker runs', async () => {
   arrive();
   expect(await failure).toBe('installed');
   expect(caches.names(first.release)).toEqual(files(first));
+});
+
+// firefox stops a worker a minute after its last message.
+it('keeps a worker awake while it installs', async () => {
+  vi.useFakeTimers();
+  const { visit } = page(new Storage(), await installed(first, new Storage()), { revived: true });
+  const installing = Object.assign(new EventTarget(), { state: 'installing', postMessage: vi.fn() });
+  const registration = Object.assign(new EventTarget(), { installing: null as typeof installing | null });
+  const { serviceWorker } = navigator;
+  vi.spyOn(serviceWorker, 'register').mockResolvedValue(registration as never);
+  Object.assign(serviceWorker, { getRegistration: async () => registration });
+  await visit();
+  await vi.advanceTimersByTimeAsync(60_000);
+  // a later update goes the same way as the first install.
+  registration.installing = installing;
+  registration.dispatchEvent(new Event('updatefound'));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(installing.postMessage.mock.calls.length).toBeGreaterThan(2);
+  const settings = offlineFailure();
+  installing.postMessage.mockClear();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(installing.postMessage.mock.calls.length).toBeGreaterThan(8);
+  installing.state = 'installed';
+  installing.dispatchEvent(new Event('statechange'));
+  await settings;
+  installing.postMessage.mockClear();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(installing.postMessage).not.toHaveBeenCalled();
 });
 
 it('installs the update that waited while the files were removed', async () => {

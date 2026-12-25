@@ -5,7 +5,7 @@ import { findBase } from '../../../../mcp/src/raw/base';
 import { findMarks } from '../../../../mcp/src/raw/marks';
 import { startSession, withEngine } from './engine';
 
-// pump.rs, built for three processors.
+// pump.rs, built for five processors.
 const firmware = (name: string) => new Uint8Array(readFileSync(`mcp/test/firmware/${name}.bin`));
 const zeros = (size: number) => new Uint8Array(size);
 const joined = (...parts: Uint8Array[]) => new Uint8Array(Buffer.concat(parts));
@@ -21,6 +21,8 @@ withEngine('proposes the processor and the base of a file without a header', asy
     ['cortex-m3', { arch: 'arm', bits: 16, bigEndian: false, cpu: 'cortexm', base: '0x8000000', entry: '0x80002b8' }],
     ['mips', { arch: 'mips', bits: 32, bigEndian: true, base: '0xbfc00000' }],
     ['riscv32', { arch: 'riscv', bits: 32, bigEndian: false, base: '0x20400000' }],
+    ['riscv64', { arch: 'riscv', bits: 64, bigEndian: false, base: '0x80000000' }],
+    ['ppc64', { arch: 'ppc', bits: 64, bigEndian: true, base: '0x10000000' }],
   ] as const) {
     const proposals = await propose(firmware(name));
     expect.soft(proposals[0].target, name).toEqual(target);

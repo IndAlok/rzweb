@@ -851,6 +851,7 @@ check('a number and a text are found, read in both byte orders, changed, undone 
   // not an instruction, so the analysis has nothing to read.
   const data = new Uint8Array(0x12000).fill(0xff);
   new DataView(data.buffer).setUint32(0x7001, 0x12345678, true);
+  data.set([0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11], 0x8003);
   const text = 'Grüße, 世界';
   // the panel reads up to 64 KiB at a time.
   const start = 0x10000 - 7;
@@ -865,6 +866,7 @@ check('a number and a text are found, read in both byte orders, changed, undone 
     find('[title="Search (Enter)"]').click();
     await until(() => says('1/1') && bytesAt()?.split(' ')[0] === at, query + ' at ' + at);
   };
+  await search('int', [['Width', '8']], '0x1122334455667788', '0x8003');
   await search('int', [['Width', '4']], '0x12345678', '0x7001');
   const reads = name => all('aside tr').find(row => row.cells[0].textContent === name)?.cells[1].textContent;
   await until(() => reads('uint32') === String(0x12345678), 'the number in little endian');

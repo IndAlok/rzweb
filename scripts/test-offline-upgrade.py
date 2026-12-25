@@ -6,7 +6,7 @@ from os import environ
 from pathlib import Path
 import re
 from subprocess import DEVNULL, Popen, TimeoutExpired, run
-from sys import exc_info, platform
+from sys import platform
 import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -29,22 +29,9 @@ if versions['earlier'] == versions['candidate']:
     raise ValueError('Provide two different verified offline distributions')
 
 
-class Server(ThreadingHTTPServer):
-    def handle_error(self, request, client_address):
-        # a browser that ends drops its connections.
-        if not isinstance(exc_info()[1], ConnectionError):
-            super().handle_error(request, client_address)
-
-
 class Handler(SimpleHTTPRequestHandler):
-    # see Handler in test-offline.py.
-    protocol_version = 'HTTP/1.1'
-    disable_nagle_algorithm = True
-
-    def translate_path(self, path):
-        # a kept connection outlives the release that it began with.
-        self.directory = str(staging)
-        return super().translate_path(path)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=staging, **kwargs)
 
     def log_message(self, *args):
         pass
@@ -134,7 +121,7 @@ class Transition(SimpleHTTPRequestHandler):
 
 test_path = '/.rzweb/test-upgrade'
 with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirectory() as folder,
-      Server(('127.0.0.1', 0), Handler) as server,
+      ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server,
       ThreadingHTTPServer(('127.0.0.1', 0), Transition) as redirect):
     # the same program on every system. not every one has a compiler for it.
     with tarfile.open(Path(__file__).resolve().parent.parent / '.github/samples.tar.xz') as samples:

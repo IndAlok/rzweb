@@ -237,7 +237,11 @@ class Session:
             pass
 
     def ask(self, method, path, body=None):
-        return self.hub.ask(method, self.path + path, body, limit=90, patience=0)['value']
+        value = self.hub.ask(method, self.path + path, body, limit=90, patience=0)['value']
+        # some drivers answer an error as if all were well.
+        if isinstance(value, dict) and 'error' in value and 'message' in value:
+            raise RuntimeError(f"{value['error']}: {value['message']}")
+        return value
 
     def finger(self, start, to, ms):
         move = dict(type='pointerMove', origin='viewport')
@@ -282,6 +286,13 @@ def test_files():
 
 # errors that the browser only tells its console. a second start is a page that was thrown out of memory, or a suite that reloads.
 LISTEN = """globalThis.refused = []; globalThis.site = '';
+// what only a check calls. the page does without it.
+HTMLFormElement.prototype.requestSubmit ??= function () { if (this.reportValidity()) this.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); };
+Element.prototype.checkVisibility ??= function ({ checkOpacity } = {}) {
+  if (!this.getClientRects().length) return false;
+  for (let node = this; checkOpacity && node; node = node.parentElement) if (getComputedStyle(node).opacity === '0') return false;
+  return true;
+};
 {
   const tell = text => fetch('/log?' + encodeURIComponent(text.slice(0, 600))).catch(() => {});
   const { error } = console;
@@ -309,10 +320,10 @@ def script(part, kind):
     name, _, share = part.partition(':')
     start = LISTEN if kind == 'desktop' else LISTEN + ("globalThis.fingers = 'free';\n" if name in TOUCHED else WIDE)
     if name in suites.SWITCHES:
-        return start + readable(enclosed((root / f'scripts/test-{name}.mjs').read_text())), []
+        return readable(start) + readable(enclosed((root / f'scripts/test-{name}.mjs').read_text())), []
     names, text = suites.checks(name, *map(int, (share or '1/1').split('/')))
     # its imports stay the first statements.
-    return start + readable(enclosed(text)), names
+    return readable(start) + readable(enclosed(text)), names
 
 
 def parts(names):
