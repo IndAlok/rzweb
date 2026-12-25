@@ -6,6 +6,7 @@ from os import environ
 from pathlib import Path
 import re
 from subprocess import DEVNULL, Popen, TimeoutExpired, run
+from sys import platform
 import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -146,6 +147,9 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
                 # half way through an update nothing gets a chance to finish.
                 if kind == 'safari':
                     run(['pkill', '-KILL' if phase == 'install' else '-TERM', '-x', 'Safari'])
+                elif platform == 'win32':
+                    # the other processes of a browser would keep its profile.
+                    run(['taskkill', '/F', '/T', '/PID', str(browser.pid)], stdout=DEVNULL)
                 else:
                     (browser.kill if phase == 'install' else browser.terminate)()
                 try:
