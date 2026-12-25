@@ -68,10 +68,8 @@ export interface StoredArtifactMeta {
   modified?: number;
 }
 
-export interface FilePart {
-  offset: number;
-  size: number;
-}
+// a stretch of a file, or what a decoder makes of it. that can have a size that nobody knows before the end.
+export type FilePart = { offset: number; size: number } | { size?: number; unpack: () => Iterable<Uint8Array> };
 
 export interface StoreLimits {
   // automatic revisions each project keeps.
@@ -248,19 +246,20 @@ export class DiskContextStore {
 
   // gives a file of the disk and its hash to a task that may make a project of it. a large one is copied into the
   // library first, and the copy goes away again when no project took it. step can throw to stop.
-  async importFile<T>(
-    file: string, { offset, size }: FilePart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>,
-  ): Promise<T> {
+  async importFile<T>(file: string, part: FilePart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>): Promise<T> {
+    const { size } = part;
+    const packed = 'unpack' in part;
     const read = async function* (from: string) {
       let done = 0;
-      const chunks = createReadStream(from, { start: offset, end: offset + size - 1, highWaterMark: 1 << 20 });
-      for await (const chunk of chunks as AsyncIterable<Uint8Array>) {
-        yield chunk;
+      const chunks = packed ? part.unpack() : createReadStream(from, { start: part.offset, end: part.offset + part.size - 1, highWaterMark: 1 << 20 });
+      for await (const chunk of chunks as Iterable<Uint8Array>) {
+        // a decoder gives nothing now and then, so that it can be stopped.
+        if (chunk.length) yield chunk;
         await step(done += chunk.length);
       }
-      if (done !== size) throw fileGone(path.basename(file));
+      if (size !== undefined && done !== size) throw fileGone(path.basename(file));
     };
-    if (size <= wholeFileBytes) {
+    if (size !== undefined && size <= wholeFileBytes) {
       const data = new Uint8Array(size);
       let at = 0;
       for await (const chunk of read(file)) {
@@ -276,16 +275,22 @@ export class DiskContextStore {
     let source: DiskSource | undefined;
     try {
       const hash = createHash('sha256');
-      const whole = !offset && size === (await fs.stat(file)).size;
+      const whole = !packed && !part.offset && size === (await fs.stat(file)).size;
       if (whole && await clone(file, copy)) {
         for await (const chunk of read(copy)) hash.update(chunk);
       } else {
-        await requireSpace(this.root, size);
+        await requireSpace(this.root, size ?? 0);
         const target = await fs.open(copy, 'wx', 0o600);
         try {
+          let checked = 0;
+          let done = 0;
           for await (const chunk of read(file)) {
             hash.update(chunk);
             await target.write(chunk);
+            done += chunk.length;
+            if (size !== undefined || done - checked < 1 << 28) continue;
+            await requireSpace(this.root, 1 << 28);
+            checked = done;
           }
           await target.sync();
         } finally {
@@ -298,6 +303,7 @@ export class DiskContextStore {
         await fs.rm(copy, { force: true });
         return await use(known.data, digest);
       }
+      if ((await fs.stat(copy)).size <= wholeFileBytes) return await use(FileBytes.of(await readBytes(copy)), digest);
       source = diskSource(copy);
       this.hashes.set(source, digest);
       return await use(new FileBytes(source), digest);

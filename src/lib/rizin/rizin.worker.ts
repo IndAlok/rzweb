@@ -217,6 +217,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       };
     case 'describeTarget':
       return active.describeTarget(request.question);
+    case 'proposeTargets':
+      return { proposals: active.proposeTargets() };
     case 'listProcessors':
       return { processors: await active.listProcessors() };
     case 'describeProcessor':
@@ -255,6 +257,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return { rows: active.findings(request.bookmarks) };
     case 'describeInstruction':
       return { info: active.describeInstruction(request.address) };
+    case 'evaluate':
+      return { result: active.evaluate(request.start) };
     case 'describeFunction':
       return { info: active.describeFunction(request.address) };
     case 'describeAddress':
@@ -320,7 +324,9 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'patchFile':
       return active.patchFile(request.offset, request.hex);
     case 'exportBinary':
-      return await active.exportBinary();
+      return await active.exportBinary(request.text);
+    case 'copyProject':
+      return await active.copyProject();
     case 'matchDebugFile':
       return active.matchDebugFile(request.data);
     case 'runScript':

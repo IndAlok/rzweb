@@ -172,10 +172,10 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
                   toast.success('Layout reset');
                 }}>Reset layout</Button>
               </SettingRow>
-              <SettingRow label="Preferences" hint="Projects, scripts and command history are kept.">
+              <SettingRow label="Preferences" hint="Projects, scripts, allowed extensions and command history are kept.">
                 <Button size="sm" variant="outline" onClick={async () => {
                   if (!await confirmed('Reset the theme and every setting under General, Terminal, Analysis and I/O & Storage to its default?', {
-                    accept: 'Reset preferences', danger: true, text: 'Projects, scripts and command history are kept.',
+                    accept: 'Reset preferences', danger: true, text: 'Projects, scripts, allowed extensions and command history are kept.',
                   })) return;
                   settings.resetSettings();
                   toast.success('Preferences reset');

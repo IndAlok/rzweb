@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-scripts.mjs npm run test:offline
 import {
   find, all, button, says, check, expect, until, page, asked, tab, active, address, upload, question, functions, named, view, give, choose, unlock,
-  launch, entered, resume, settled, analyzed, workspace, home, dismiss, openSettings, run,
+  launch, entered, resume, settled, analyzed, workspace, home, dismiss, openSettings, run, ready, workers, engines, painted,
 } from '/suite/page-kit.mjs';
 
 const editor = () => find('[aria-label="Script"]');
@@ -90,6 +90,34 @@ check('undo in a private tab keeps the edits made before the script', async () =
   if (find('input[type=checkbox]').checked) find('input[type=checkbox]').click();
 });
 
+check('a script that prints without an end is stopped, and a long output shows without a pause', async () => {
+  const engine = await workspace('alpha');
+  const inside = part => part.getBoundingClientRect().right <= part.closest('[data-radix-scroll-area-viewport]').getBoundingClientRect().right + 1;
+  await play(engine, 'json.js', 'return rz.cmd("aflj")');
+  expect(output().startsWith('[{') && inside(find('[aria-label="Script output"]')), 'a long line leaves the pane');
+  await load('endless.js', 'for (;;) rz.log("x")');
+  let last = performance.now();
+  let longest = 0;
+  const beat = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; };
+  const beats = setInterval(beat, 50);
+  await press('Run');
+  await until(() => button('Run') && output().length > 1e6, 'the end of the script');
+  await painted();
+  beat();
+  clearInterval(beats);
+  expect(longest < 8000, 'the page stood still for ' + Math.round(longest) + ' ms');
+  const pane = find('[aria-label="Script output"]').closest('[data-radix-scroll-area-viewport]');
+  await until(() => {
+    pane.scrollTop = pane.scrollHeight;
+    const { bottom } = find('[aria-label="Script output"] > :last-child').getBoundingClientRect();
+    return output().endsWith('reopen the binary.') && Math.abs(bottom - pane.getBoundingClientRect().bottom) < 32;
+  }, 'its last line');
+  expect(output().includes('Error: The script was stopped. It printed more than 16 MB.'), 'it says ' + output().slice(-200));
+  const left = output().match(/… (.+) lines are left out here …/)?.[1];
+  expect(left?.replace(/\D/g, '') === '7388800', 'left out are ' + left);
+  await press('Clear');
+});
+
 check('the api part lists the calls that a script has, and completion knows them', async () => {
   const engine = await workspace('alpha');
   const names = (await play(engine, 'names.js', 'return Object.keys(rz).join()')).trim().split(',');
@@ -144,6 +172,27 @@ check('unsaved script text is asked about on every way out', async () => {
   await view('Scripts');
   await until(() => editor() && text() !== 'iS;i', 'a new editor');
   expect(!asked.some(words => words.includes('script')), 'it asked twice');
+});
+
+check('a restart of the engine keeps the text of the script that needed it', async () => {
+  const engine = await workspace('alpha');
+  const endless = 'for (;;) {} // not saved yet';
+  await load('endless.js', 'for (;;) {}');
+  await write(endless);
+  await press('Run');
+  // the script never looks for a stop.
+  await until(() => button('Restart engine') || button('Stop')?.click(), 'the offer to restart');
+  await press('Restart engine');
+  (await until(() => question() && button('Stop and reopen', question()), 'the question')).click();
+  engines.set('alpha', await until(() => ready('alpha') && workers.at(-1) !== engine && workers.at(-1), 'the reopened project'));
+  await settled(engines.get('alpha'));
+  await view('Scripts');
+  await until(() => editor() && button('Run'), 'the editor');
+  expect(text() === endless && find('[aria-label="Script name"]').value === 'endless.js', 'the editor has ' + text());
+  await write('return 6 * 7');
+  await press('Run');
+  await until(() => output() === '42', 'the next script');
+  await write('for (;;) {}');
 });
 
 const ran = name => find('section[aria-label="' + name + '"]');
@@ -252,16 +301,19 @@ check('an extension that does not end is stopped, by its limit or by hand', asyn
   await workspace('alpha');
   await load('loop.js', extension('Loop', ['@kind panel', '@seconds 1'], 'rz.log("begun"); for (;;) {}'));
   await start(true);
-  await until(() => said().includes('Error: The extension was stopped. It ran longer than 1 second.'), 'the end at the limit');
+  await until(() => said().includes('Error: The extension was stopped. It ran longer than 1 second. Its line with @seconds can allow up to 60.'), 'the end at the limit');
   expect(said().startsWith('begun') && !find('iframe'), 'it says ' + said());
   await load('loop.js', extension('Loop', ['@kind panel', '@seconds 60'], 'for (;;) {}'));
   await start(true);
   await until(() => says('Running “Loop”. It is stopped after 60 seconds.'), 'the running extension');
   await press('Stop');
   await until(() => said() === 'Error: The extension was stopped.' && !find('iframe'), 'the end by hand');
+  await load('loop.js', extension('Loop', ['@kind panel', '@seconds 60'], 'for (;;) rz.log("x");'));
+  await start(true);
+  await until(() => said().includes('Error: It printed more than 10000 times.'), 'the end of a loop that prints');
   await load('loop.js', extension('Loop', ['@kind exporter', '@megabytes 1'], 'return { name: "big", content: new Uint8Array(2 ** 20 + 1) };'));
   await start(true);
-  await until(() => said() === 'Error: The extension was stopped. Its output is larger than 1 MB.', 'the end of a large output');
+  await until(() => said() === 'Error: The extension was stopped. Its output is larger than 1 MB. Its line with @megabytes can allow up to 64.', 'the end of a large output');
 });
 
 check('the edits of an extension are made together, and only when it ends well', async () => {
@@ -338,6 +390,9 @@ check('extensions can be turned off in settings, one or all', async () => {
   await until(() => ran('Switched'), 'the table');
   const own = part => [...part.querySelectorAll('label')].find(label => label.textContent.startsWith('Switched 1')).querySelector('input');
   await settings(part => own(part).click());
+  page.answer = true;
+  await settings(() => button('Reset preferences').click());
+  page.answer = false;
   await start();
   await until(() => said() === 'Error: “Switched” is turned off in Settings.', 'the word about the switch');
   await settings(part => { own(part).click(); part.querySelector('#extensions').click(); });
