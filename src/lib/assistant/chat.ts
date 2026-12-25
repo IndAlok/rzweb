@@ -18,6 +18,10 @@ function merge(into: Record<string, any>, from: Record<string, any>, once: strin
 // ids stay unique in a conversation when a server sends none.
 const newId = () => 'call_' + Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
 
+// some servers send their thinking and the text as parts of one list.
+const textOf = (content: unknown): string => typeof content === 'string' ? content
+  : Array.isArray(content) ? content.map(part => part?.type === 'text' && typeof part.text === 'string' ? part.text : '').join('') : '';
+
 const unsigned = { google: { thought_signature: 'skip_thought_signature_validator' } };
 
 export const chat: Dialect = {
@@ -59,8 +63,9 @@ export const chat: Dialect = {
         if (!choice) return;
         const { tool_calls: pieces, ...rest } = choice.delta ?? {};
         merge(message, rest);
-        if (rest.content) show({ text: rest.content });
-        else if (!thinks && (rest.reasoning || rest.reasoning_content || rest.reasoning_details?.length)) {
+        const text = textOf(rest.content);
+        if (text) show({ text });
+        else if (!thinks && (rest.content || rest.reasoning || rest.reasoning_content || rest.reasoning_details?.length)) {
           thinks = true;
           show({ thinking: true });
         }
@@ -81,7 +86,7 @@ export const chat: Dialect = {
 
       end(): Answer | null {
         if (!finish) return null;
-        const text = message.content ?? '';
+        const text = textOf(message.content);
         const answer = {
           reply: { role: 'assistant' as const, text, calls: [] },
           usage: usage && {
@@ -89,14 +94,14 @@ export const chat: Dialect = {
             ...typeof usage.cost === 'number' ? { cost: usage.cost } : {},
           },
         };
-        if (message.refusal || finish === 'content_filter') return { ...answer, end: 'refused', refusal: { security: false, text: message.refusal ?? '' } };
+        if (message.refusal || finish === 'content_filter') return { ...answer, end: 'refused', refusal: { security: false, text: String(message.refusal ?? '') } };
         if (finish === 'length') return { ...answer, end: 'length' };
         for (const call of calls) {
           call.id ||= newId();
           call.type ||= 'function';
           call.function = { ...call.function, arguments: call.function?.arguments || '{}' };
         }
-        const native = { from: origin(setup), parts: [{ role: 'assistant', ...message, content: text, ...calls.length ? { tool_calls: calls } : {} }] };
+        const native = { from: origin(setup), parts: [{ role: 'assistant', ...message, content: message.content ?? '', ...calls.length ? { tool_calls: calls } : {} }] };
         return {
           ...answer, end: calls.length ? 'tools' : 'done',
           reply: { ...answer.reply, native, calls: calls.map(call => readCall(call.id, call.function.name ?? '', call.function.arguments)) },

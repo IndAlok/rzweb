@@ -34,7 +34,7 @@ const looks: Record<string, (run: Run, args: Args, renamed: boolean) => string> 
   edit_setting: (run, { name }) => run('e ' + name),
   // only a patch that names its place.
   command: (run, { command }) => {
-    const at = writesBytes(command) && /^[^@;\n]*@\s*([\w.]+)\s*$/.exec(command)?.[1];
+    const at = writesBytes(command) && /^[^@;\r\n]*@\s*([\w.]+)\s*$/.exec(command)?.[1];
     return at ? run('p8 16 @ ' + at) : '';
   },
 };

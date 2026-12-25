@@ -219,7 +219,7 @@ it('runs no command before commands are allowed, and a changing one is a proposa
   await start(chat, undefined, undefined, { change, decide, allowed: ['commands'] }).done;
   expect(decide).not.toHaveBeenCalled();
   expect(kept(change)).toEqual(['command']);
-  ask('afn owned @ main');
+  ask('pd 1\rafn owned @ main');
   await start(chat, undefined, undefined, { change: change = changer(), decide, allowed: ['commands'] }).done;
   expect(decide).toHaveBeenCalledTimes(1);
   expect(kept(change)).toEqual([]);

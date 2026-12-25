@@ -1,17 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Button } from '@/components/ui';
-import { useFocusBack } from '@/hooks';
+import { useFocusBack, useStill } from '@/hooks';
 import { allow, decide, useLinks, type LinkCall } from '@/lib/link/links';
 import { visibleLines, visibleText } from '@/lib/visibleText';
 
-// a click that was meant for something else must not agree to a call that has just come up.
-const STILL = 500;
-
 function Question({ tab, client, call, others, file, inside }: { tab: string; client: string; call: LinkCall; others: number; file?: string; inside: boolean }) {
-  const [ready, setReady] = useState(false);
+  const ready = useStill(call.id);
   const box = useRef<HTMLDivElement>(null);
   useFocusBack(box, !inside);
-  useEffect(() => { const timer = setTimeout(() => setReady(true), STILL); return () => clearTimeout(timer); }, []);
   const given = Object.entries(call.args);
   return (
     <div ref={box} data-asks={call.name} className="flex flex-wrap items-end gap-x-6 gap-y-2 px-3 py-2">

@@ -222,7 +222,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         # the store of the browser would hide a worker that does not ask the offline copy.
-        if '/assets/tools.worker-' in self.path:
+        if '/assets/tools.worker-' in self.path or '/runtime/' in self.path:
             self.send_header('Cache-Control', 'no-store')
         if 'isolation' not in refused:
             self.send_header('Cross-Origin-Opener-Policy', 'same-origin')

@@ -41,7 +41,7 @@ async function send(setup: Setup, url: string, init: RequestInit, signal: AbortS
   try {
     heard();
     const own = location.protocol === 'https:' && url.startsWith('http:') && !isLoopback(url) ? { targetAddressSpace: 'local' } : {};
-    const response = await fetch(url, { ...init, ...own, signal: control.signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
+    const response = await fetch(url, { ...init, ...own, signal: control.signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
     answered = true;
     if (!response.ok) {
       const text = await response.text();
@@ -95,7 +95,8 @@ async function once(setup: Setup, conversation: Conversation, signal: AbortSigna
   }));
   const answer = reader.end();
   if (!answer) throw events ? broken(setup) : strange(setup);
-  return answer;
+  const { usage } = answer;
+  return usage ? { ...answer, usage: { ...usage, input: count(usage.input) ?? 0, cached: count(usage.cached) ?? 0, output: count(usage.output) ?? 0 } } : answer;
 }
 
 // the provider wants a pause: until when, and why.
@@ -133,13 +134,16 @@ export async function askModel(setup: Setup, conversation: Conversation, { signa
 const count = (value: unknown) => typeof value === 'number' && value > 0 ? value : undefined;
 
 // the models of the provider that can answer in a conversation, as far as it tells.
-export async function listModels(setup: Omit<Setup, 'model'>, signal: AbortSignal): Promise<Model[]> {
+export const listModels = async (setup: Omit<Setup, 'model'>, signal: AbortSignal): Promise<Model[]> =>
+  (await readModels(setup, signal)).filter(({ id }) => id && typeof id === 'string').map(model => ({ ...model, name: String(model.name) }));
+
+async function readModels(setup: Omit<Setup, 'model'>, signal: AbortSignal): Promise<Model[]> {
   const asking: Setup = { ...setup, model: { id: '', name: '' } };
   const { address, key, provider } = setup;
   const get = (url: string, headers = dialectOf(asking).headers(asking)) => send(asking, url, { headers }, signal);
   const rows = (value: unknown): any[] => {
     if (!Array.isArray(value)) throw strange(asking);
-    return value;
+    return value.filter(row => row && typeof row === 'object');
   };
   if (provider === 'anthropic') return rows((await get(address + '/v1/models?limit=1000')).data).map(row =>
     ({ id: row.id, name: row.display_name ?? row.id, context: count(row.max_input_tokens), largestAnswer: count(row.max_tokens), tools: true }));

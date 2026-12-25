@@ -186,6 +186,10 @@ function downloadProgress() {
 
 const pin = import.meta.env.VITE_RIZIN_MANIFEST_SHA256;
 
+// in safari some workers start without the service worker, so they look into the offline copy themselves.
+const cachedFetch: typeof fetch = async (url, init) =>
+  (init?.cache ? undefined : await globalThis.caches?.match(url).catch(() => undefined)) ?? fetch(url, init);
+
 async function loadRuntime(): Promise<void> {
   notifyProgress('downloading');
   const received = downloadProgress();
@@ -197,7 +201,7 @@ async function loadRuntime(): Promise<void> {
     return startRuntime(await compile(glue, wasm));
   }
   const mirror = import.meta.env.VITE_WASM_MIRROR_URL;
-  const { manifest, glue, wasm } = await verifiedRuntime(mirror ? [WASM_BASE_URL, mirror] : WASM_BASE_URL, pin, fetch, received);
+  const { manifest, glue, wasm } = await verifiedRuntime(mirror ? [WASM_BASE_URL, mirror] : WASM_BASE_URL, pin, cachedFetch, received);
   const runtime = { manifest, ...await compile(glue, wasm) };
   emit({ event: 'runtime', runtime });
   return startRuntime(runtime);

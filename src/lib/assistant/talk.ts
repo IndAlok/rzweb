@@ -137,6 +137,17 @@ const ended = (question: Question, end: Question['end']): Question => ({
 // what a closed page left in the middle.
 export const settled = (talk: Talk): Talk => ({ ...talk, questions: talk.questions.map(question => question.end ? question : ended(question, 'stopped')) });
 
+// two windows can have asked in one conversation. of a question that both know, the one with more of an answer counts.
+export function joined(talk: Talk, other: Talk): Talk {
+  const theirs = new Map(other.questions.map(question => [question.at, question]));
+  const mine = talk.questions.map(question => {
+    const their = theirs.get(question.at);
+    theirs.delete(question.at);
+    return their && their.turns.length > question.turns.length ? their : question;
+  });
+  return { ...talk, questions: theirs.size ? [...mine, ...theirs.values()].sort((a, b) => a.at - b.at) : mine };
+}
+
 function resultText({ content }: ToolAnswer, most: number): string {
   const text = content.map(part => part.text).join('\n');
   // line breaks inside json text are always written as \n, so only the layout goes.

@@ -48,7 +48,7 @@ it('sends the question to the provider only, without cookies or the address of t
   ] as [ProviderId, string, string][]) {
     fetched.mockResolvedValueOnce(stream(text));
     expect((await ask(setup(provider)).answer).reply.text).toMatch(/^I/);
-    expect(fetched).toHaveBeenLastCalledWith(url, expect.objectContaining({ method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }));
+    expect(fetched).toHaveBeenLastCalledWith(url, expect.objectContaining({ method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }));
   }
 });
 
@@ -229,6 +229,16 @@ it('takes the models from the list of the provider', async () => {
   expect(model).toMatchObject({ tools: true, context: 4096 });
   expect(smallContext({ ...setup('ollama'), model })).toBe('model-a has room for 4,096 tokens only. A conversation with tools needs at least 16,000. Set OLLAMA_CONTEXT_LENGTH=64000 and restart Ollama.');
   expect(smallContext(setup('ollama'))).toBeNull();
+});
+
+it('takes nothing from a strange server that the page could not show', async () => {
+  fetched.mockResolvedValueOnce(json({ data: [null, 'text', { id: 7 }, { id: 'model-a', name: { a: 1 } }, {}] }));
+  expect(await listModels(setup('other', 'model-a', { address: 'http://localhost:9/v1' }), new AbortController().signal)).toEqual([{ id: 'model-a', name: 'model-a', context: undefined }]);
+  fetched.mockResolvedValueOnce(stream('data: ' + JSON.stringify({
+    choices: [{ index: 0, delta: { content: 'I', tool_calls: [{ index: 0, id: 5, function: { name: 'functions', arguments: { filter: 'main' } } }] }, finish_reason: 'tool_calls' }],
+    usage: { prompt_tokens: '12', completion_tokens: { a: 1 }, cost: 'free' },
+  }) + '\n\n'));
+  expect(await ask(setup('other', 'model-a', { address: 'http://localhost:9/v1' })).answer).toMatchObject({ usage: { input: 0, cached: 0, output: 0 }, reply: { calls: [{ id: '5', name: 'functions', text: '{"filter":"main"}', args: { filter: 'main' } }] } });
 });
 
 it('signs in at openrouter without a pasted key', async () => {

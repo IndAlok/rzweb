@@ -46,7 +46,7 @@ afterAll(() => {
 });
 
 // the shipped worker in a scope that has what a classic browser worker offers.
-function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime) {
+function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime, caches?: Pick<CacheStorage, 'match'>) {
   const messages: RizinOutbound[] = [];
   const heard = new Set<(message: RizinOutbound) => void>();
   const scripts = new Map<string, Uint8Array>();
@@ -83,7 +83,7 @@ function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime
       if (!script) throw new Error('blocked the worker to load ' + url);
       runInContext(new TextDecoder().decode(script), scope);
     },
-    fetch: async (url: string, init?: RequestInit) => answer(url.split('/').pop()!, init, url),
+    caches, fetch: async (url: string, init?: RequestInit) => answer(url.split('/').pop()!, init, url),
     addEventListener: (_: string, listener: typeof receive) => { receive = listener; },
     postMessage: (message: RizinOutbound) => {
       messages.push(message);
@@ -167,6 +167,25 @@ withEngine('loads the engine from the second place when the first one is away', 
   const unpinned = start('unpinned', away);
   await unpinned.settled;
   expect(last(unpinned.messages)).toMatchObject({ phase: 'error', message: expect.stringContaining('HTTP 503') });
+});
+
+withEngine('finds the engine in the offline copy when the service worker does not answer', async () => {
+  const asked: (string | undefined)[] = [];
+  let kept = files;
+  const caches = { match: async (url: string) => serve(kept)(url.split('/').pop()!) } as Pick<CacheStorage, 'match'>;
+  const first = start('pinned', () => new Response(null, { status: 503 }), undefined, caches);
+  await first.settled;
+  expect(last(first.messages)).toEqual({ event: 'ready' });
+  // a damaged copy is read from the server once more.
+  kept = { ...files, 'manifest.json': new Uint8Array(4) };
+  const second = start('pinned', (name, init) => { asked.push(init?.cache); return serve(files)(name); }, undefined, caches);
+  await second.settled;
+  expect(last(second.messages)).toEqual({ event: 'ready' });
+  expect(asked).toEqual(['reload']);
+  // some private windows refuse the storage.
+  const third = start('pinned', serve(files), undefined, { match: () => Promise.reject(new DOMException('no', 'SecurityError')) });
+  await third.settled;
+  expect(last(third.messages)).toEqual({ event: 'ready' });
 });
 
 withEngine('starts a second engine from the first one without loading it again', async () => {

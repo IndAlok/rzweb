@@ -120,6 +120,14 @@ it('chat: calls in pieces and calls under one index, with what the server added 
   expect(chat.headers(setup('ollama', 'model-a', { key: '' }))).toEqual({});
 });
 
+it('chat: an answer whose thinking and text are parts of one list', () => {
+  const parts = [{ type: 'thinking', thinking: [{ type: 'text', text: 'look first' }] }, { type: 'text', text: 'It is ' }];
+  const event = (content: unknown, finish_reason: string | null = null) => 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason }] }) + '\n\n';
+  const { answer, shown } = whole(chat, setup('other'), event([parts[0]]) + event([parts[1]]) + event([{ type: 'text', text: 'main.' }], 'stop'));
+  expect(shown).toEqual([{ thinking: true }, { text: 'It is ' }, { text: 'main.' }]);
+  expect(answer!.reply).toMatchObject({ text: 'It is main.', native: { parts: [{ role: 'assistant', content: [...parts, { type: 'text', text: 'main.' }] }] } });
+});
+
 it('a cut answer keeps its text and runs no call', () => {
   for (const [dialect, from, text, end] of [
     [anthropic, setup('anthropic'), streams.anthropicCut('max_tokens'), 'length'], [anthropic, setup('anthropic'), streams.anthropicCut('model_context_window_exceeded'), 'long'],

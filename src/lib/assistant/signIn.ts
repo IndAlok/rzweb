@@ -27,7 +27,7 @@ export async function finishSignIn({ verifier }: SignIn, code: string | null, si
   let response: Response;
   try {
     response = await fetch(SITE + '/api/v1/auth/keys', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+      method: 'POST', headers: { 'content-type': 'application/json' }, signal, redirect: 'error', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
       body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
     });
   } catch (error) {

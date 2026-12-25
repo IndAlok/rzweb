@@ -335,7 +335,7 @@ test('raw commands alone drop what they change', { skip }, async t => {
   const saved = await store.get(context_id);
   const run = (command, failure) => call('command', { context_id, command }, failure);
   const code = (await run('afl~main;p8 4 @ main')).output;
-  for (const command of ['CCu note @ main', 'CCu note @@= main sym.inc', 'afn other main', 'oob 0x500000']) {
+  for (const command of ['CCu note @ main', 'pd 1\rCCu note @ main', 'axm main @ entry0', 'CCu note @@= main sym.inc', 'afn other main', 'oob 0x500000']) {
     const answer = await run(command, true);
     assert.deepEqual([answer.code, answer.revision_id], ['not-permitted', saved.currentRevisionId], command);
   }

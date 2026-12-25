@@ -17,6 +17,7 @@ export { useEngineData } from './useEngineData';
 export { useFileBytes } from './useFileBytes';
 export { useEngineState } from './useEngineState';
 export { useRunning } from './useRunning';
+export { useStill } from './useStill';
 export { useSteady } from './useSteady';
 export { useAnswer } from './useAnswer';
 export { useStorageRefused } from './useStorageRefused';

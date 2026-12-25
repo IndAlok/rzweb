@@ -17,6 +17,8 @@ interface Said { text: string; detail?: string; bad?: boolean }
 
 // stays when the settings are closed while the person is at openrouter.
 let begun: SignIn | null = null;
+// whether the person has gone there.
+let left = false;
 
 export function AssistantSettings() {
   const state = useSetup();
@@ -103,8 +105,9 @@ export function AssistantSettings() {
     const channel = new BroadcastChannel(signInChannel);
     channel.onmessage = ({ data }: MessageEvent<CameBack | { taken: string }>) => {
       const mine = begun;
-      if (!mine || !('code' in data) || (data.state && data.state !== mine.state)) return;
+      if (!mine || !('code' in data) || (data.state ? data.state !== mine.state : !left)) return;
       begun = null;
+      left = false;
       channel.postMessage({ taken: data.state });
       void takeCode.current!(mine, data.code).finally(prepare);
     };
@@ -144,7 +147,7 @@ export function AssistantSettings() {
         {signsIn && <SettingRow label="Sign in" hint="Opens OpenRouter in a new tab, where you allow a key for RzWeb. Leave these settings open.">
           {signIn && busy !== 'sign-in'
             ? <Button size="sm" variant="outline" className="h-auto min-h-control whitespace-normal" asChild>
-              <a href={signIn.url} target="_blank" rel="noopener" onClick={() => setSaid({ text: 'Go on in the tab of OpenRouter.' })}>Sign in with OpenRouter</a>
+              <a href={signIn.url} target="_blank" rel="noopener" onClick={() => { left = true; setSaid({ text: 'Go on in the tab of OpenRouter.' }); }}>Sign in with OpenRouter</a>
             </Button>
             : <Button size="sm" variant="outline" loading>Sign in with OpenRouter</Button>}
         </SettingRow>}

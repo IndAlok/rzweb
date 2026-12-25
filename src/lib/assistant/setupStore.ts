@@ -24,7 +24,19 @@ const nothing: SetupState = { provider: null, address: '', key: '', workspace: '
 export const useSetup = create<SetupState>()(persist(() => nothing, {
   name: 'rzweb-assistant', version: 1, storage: siteStorage<Partial<SetupState>>(),
   partialize: ({ key, keep, signedIn, ...rest }) => ({ ...rest, keep, ...keep && !signedIn ? { key } : {} }),
+  // a key in memory belongs to the provider it was typed for.
+  merge: (stored, { provider, address, key, signedIn }) => {
+    const next: SetupState = { ...nothing, ...stored as Partial<SetupState> };
+    return next.key || next.provider !== provider || next.address !== address ? next : { ...next, key, signedIn };
+  },
 }));
+
+// what another window forgets or stops to keep must not come back from this one.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', ({ key }) => {
+    if (key === 'rzweb-assistant') void useSetup.persist.rehydrate();
+  });
+}
 
 export const chooseProvider = (provider: ProviderId) => useSetup.setState(({ told }) => ({ ...nothing, told, provider, address: providers[provider].address }));
 

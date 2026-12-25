@@ -1,5 +1,5 @@
 import { sharedDatabase } from '../rizin/transaction';
-import type { Talk } from './talk';
+import { joined, type Talk } from './talk';
 
 // conversations have a database of their own, so no export, backup or snapshot of a project can hold one.
 const getDB = sharedDatabase('rzweb-assistant', 1, db => {
@@ -12,8 +12,17 @@ export async function talksOf(project: string): Promise<Talk[]> {
   return found.map(({ project: _, ...talk }) => talk).sort((a, b) => b.began - a.began);
 }
 
+// undefined when it was deleted.
+export async function readTalk(id: string): Promise<Talk | undefined> {
+  return (await getDB()).get('talks', id);
+}
+
+// what another window has added stays.
 export async function saveTalk(project: string, talk: Talk): Promise<void> {
-  await (await getDB()).put('talks', { ...talk, project });
+  const tx = (await getDB()).transaction('talks', 'readwrite');
+  const stored: Talk | undefined = await tx.store.get(talk.id);
+  await tx.store.put({ ...stored ? joined(talk, stored) : talk, project });
+  await tx.done;
 }
 
 export async function removeTalk(id: string): Promise<void> {

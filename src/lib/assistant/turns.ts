@@ -1,11 +1,13 @@
 import type { Reply, Setup, ToolCall, Turn } from './types';
 
-export function readCall(id: string, name: string, text: string): ToolCall {
+export function readCall(id: unknown, tool: unknown, given: unknown): ToolCall {
+  // some servers send the arguments as an object.
+  const name = String(tool), text = typeof given === 'string' ? given : JSON.stringify(given) ?? '';
   try {
     const args: unknown = JSON.parse(text || '{}');
-    if (args && typeof args === 'object' && !Array.isArray(args)) return { id, name, text, args: args as Record<string, unknown> };
+    if (args && typeof args === 'object' && !Array.isArray(args)) return { id: String(id), name, text, args: args as Record<string, unknown> };
   } catch { /* the model gets told that its arguments cannot be read. */ }
-  return { id, name, text };
+  return { id: String(id), name, text };
 }
 
 // anthropic reads the thinking of its other models, the rest only their own.

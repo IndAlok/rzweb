@@ -1,5 +1,6 @@
 import { memo, useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui';
+import { useStill } from '@/hooks';
 import type { Places } from '@/lib/assistant/answerText';
 import type { Pause } from '@/lib/assistant/ask';
 import { ROUNDS, usedText, type Decision, type Need, type Question, type Step } from '@/lib/assistant/talk';
@@ -15,12 +16,13 @@ export interface Permission {
 }
 
 function Proposal({ step: { state, needs, change }, permission }: { step: Step; permission?: Permission }) {
+  const asks = state === 'asks' && permission;
+  const ready = useStill(asks ? change : undefined);
   if (!change) return null;
   const side = (label: string, text: string) => <div className="flex gap-2">
     <dt className="w-12 shrink-0 text-ink-2">{label}</dt>
     <dd className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono [overflow-wrap:anywhere]">{text ? visibleLines(text) : <span className="font-sans text-ink-2">nothing</span>}</dd>
   </div>;
-  const asks = state === 'asks' && permission;
   return (
     <div role={asks ? 'group' : undefined} aria-label={asks ? 'Proposed change' : undefined} className="space-y-1 border-l-2 border-rule py-1 pl-3 text-xs">
       <p className="[overflow-wrap:anywhere]">{visibleText(change.text)}</p>
@@ -31,9 +33,9 @@ function Proposal({ step: { state, needs, change }, permission }: { step: Step; 
       {asks && <>
         {needs === 'commands' && <p className="text-ink-2">Commands of Rizin are off until you allow them. One that changes the program still asks.</p>}
         <div className="flex flex-wrap gap-2 pt-1">
-          {needs === 'changes' && <Button size="sm" onClick={() => asks.decide('apply')}>Apply</Button>}
-          <Button variant="outline" size="sm" onClick={() => asks.decide('skip')}>Skip</Button>
-          <Button variant="outline" size="sm" onClick={() => asks.allow(needs!)}>Allow {needs} in this conversation</Button>
+          {needs === 'changes' && <Button size="sm" disabled={!ready} onClick={() => asks.decide('apply')}>Apply</Button>}
+          <Button variant="outline" size="sm" disabled={!ready} onClick={() => asks.decide('skip')}>Skip</Button>
+          <Button variant="outline" size="sm" disabled={!ready} onClick={() => asks.allow(needs!)}>Allow {needs} in this conversation</Button>
         </div>
       </>}
     </div>

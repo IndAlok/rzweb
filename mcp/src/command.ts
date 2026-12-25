@@ -154,7 +154,7 @@ export type CommandEffect = 'none' | 'analysis' | 'file';
 
 const reads = [
   /^\S+\?$/,
-  /^(?:p(?!f|de|rx)|x|i(?!z-)|afl|ax[tfglm]|ag(?!n|e|-)|\?[a-zA-Z* ])/,
+  /^(?:p(?!f|de|rx)|x|i(?!z-|c[as]|dp)|afl|ax[tfgl]|ag(?!n|e|-)|\?[a-zA-Z* ])/,
   // calculations. the others of this group ask for input or run a command.
   /^%[a-hj-zA-Z=$ ]/,
   /^(?:\?|e [\w.]+|(?:afij?|f|fs|C|CC|echo|clear|ls|pwd)(?: @ ?\S+)?)$/,
@@ -162,7 +162,7 @@ const reads = [
   /^(?:t[suetf]?|tcc|oml|fl|fsl|C[Cdfs]l|ahl|acl|avgl|ecH|asl|arp)j$|^aoda$/,
 ];
 // emulation maps its own memory, and bin or string options change the reports.
-const analysis = /^(?:a(?!e|ae|afe)|[Cftmsbk]|e (?!bin\.|str\.))/;
+const analysis = /^(?:a(?!e|ae|afe)|[Cftmsbk]|i(?:c[as]|dpi?j?)\b|e (?!bin\.|str\.))/;
 
 // what stands in quotes, a substitution or a macro does not run as a command of its own.
 const nested = /\\.|"(?:\\[^]|[^"\\\r\n])*"|'(?:\\[^]|[^'\\\r\n])*'|`[^`\r\n]*`|\((?:[^()\r\n]|\([^()\r\n]*\))*\)|#.*/g;
@@ -178,7 +178,7 @@ export function writesBytes(source: string): boolean {
 
 export function commandEffect(command: string, report?: Pick<CommandReport, 'status' | 'error'>): CommandEffect {
   if (/[`"\\|>]|\$\(|@@/.test(command)) return 'file';
-  const parts = command.split(/[;\n]/).map(part => part.replace(/~.*/, '').trim()).filter(Boolean);
+  const parts = command.split(/[;\r\n]/).map(part => part.replace(/~.*/, '').trim()).filter(Boolean);
   if (parts.every(part => reads.some(rule => rule.test(part)))) return 'none';
   // nothing ran. the error of a script or macro names a command inside it.
   if (report?.status === 'unknown' && parts.length === 1 && report.error?.includes(`'${parts[0].split(/\s/)[0]}' does not exist`)) return 'none';

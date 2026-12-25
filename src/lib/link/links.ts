@@ -4,6 +4,7 @@ import { linkedTool, linkVersion, type FromTab, type Invite, type LinkClient, ty
 import { useTabStore } from '@/stores/tabStore';
 import { atOnce, type ListedTool } from '../rizin/toolHost';
 import type { Tools } from '../assistant/talks';
+import { cutText } from '../visibleText';
 import { openWire } from './wires';
 
 export interface LinkCall {
@@ -31,7 +32,7 @@ export interface Link {
 }
 
 export const IDLE = 60 * 60_000;
-const KEPT = 200, SHOWN = 40_000, MOST = 64;
+const KEPT = 200, SHOWN = 40_000, MOST = 64, LONGEST = 60;
 
 // by tab. an ended one stays until it is closed or a new one begins.
 export const useLinks = create<Record<string, Link | undefined>>()(() => ({}));
@@ -67,7 +68,7 @@ export function serve(tab: string, wire: Wire, tools: ListedTool[], program: Too
   const effects = new Map(tools.map(({ name, effect }) => [name, effect]));
   const open = new Map<number, { stop: AbortController; decide?: (yes: boolean) => void }>();
   const say = (message: FromTab) => wire.send(JSON.stringify(message));
-  let over = false, timer: ReturnType<typeof setTimeout> | undefined, last = Date.now();
+  let over = false, timer: ReturnType<typeof setTimeout> | undefined, last = Date.now(), newest = 0;
   useLinks.setState({ [tab]: { state: 'opening', allowed: { changes: false, raw: false }, calls: [] } });
 
   return new Promise((ready, fail) => {
@@ -134,24 +135,31 @@ export function serve(tab: string, wire: Wire, tools: ListedTool[], program: Too
     wire.onclose = finish;
     wire.onmessage = text => {
       if (over) return;
+      const wrong = () => end('The AI client sent something that is no message.', 'The server sent something that is no message.');
       let message: ToTab;
       try {
         message = JSON.parse(text) as ToTab;
+        if (!message || typeof message !== 'object') return wrong();
       } catch {
-        return end('The AI client sent something that is no message.', 'The server sent something that is no message.');
+        return wrong();
       }
       if ('hello' in message) {
         if (message.hello.version !== linkVersion) return end('The AI client has another version of RzWeb. Update the older one.', 'The page and this server have different versions. Update the older one.');
-        change(tab, () => ({ state: 'open', client: message.hello.client }));
+        const { name, version } = message.hello.client ?? {};
+        change(tab, () => ({ state: 'open', client: { name: cutText(String(name ?? 'AI client'), LONGEST), version } }));
         ready();
       } else if ('call' in message) {
+        const { name, args } = message.call ?? {};
+        // a number that comes twice would let the answer to one question agree to another call.
+        if (!Number.isSafeInteger(message.id) || message.id <= newest || typeof name !== 'string' || !args || typeof args !== 'object') return wrong();
+        newest = message.id;
         if (open.size >= MOST) say({ id: message.id, answer: refused('busy', 'Too many calls at once. Wait for the earlier ones.') });
-        else void answer(message.id, message.call.name, message.call.args);
+        else void answer(message.id, name, args);
       } else if ('cancel' in message) {
         open.get(message.cancel)?.stop.abort();
       } else {
         wire.close();
-        finish(message.bye);
+        finish(String(message.bye));
       }
     };
     running.set(tab, { end, decide: (id, yes) => open.get(id)?.decide?.(yes) });

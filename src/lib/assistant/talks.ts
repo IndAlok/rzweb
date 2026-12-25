@@ -3,8 +3,8 @@ import type { ToolAnswer } from '../../../mcp/src/reply';
 import { useTabStore } from '@/stores/tabStore';
 import type { Changed, ListedTool } from '../rizin/toolHost';
 import type { Pause } from './ask';
-import { removeTalk, saveTalk, talksOf } from './kept';
-import { answer, goingOn, newTalk, settled, withoutChanges, withQuestion, type Decision, type Need, type Talk } from './talk';
+import { readTalk, removeTalk, saveTalk, talksOf } from './kept';
+import { answer, goingOn, joined, newTalk, settled, withoutChanges, withQuestion, type Decision, type Need, type Talk } from './talk';
 import type { Setup } from './types';
 
 // the engine of an open tab.
@@ -111,6 +111,12 @@ async function run(project: string, start: Talk, setup: Setup, program: Program,
 
 const currentOf = ({ list, current }: Talks) => list?.find(({ id }) => id === current);
 
+// another window can have gone on with this conversation.
+async function readAgain(project: string): Promise<void> {
+  const mine = currentOf(of(project)), stored = mine && await readTalk(mine.id).catch(() => undefined);
+  if (stored) put(project, { list: of(project).list?.map(talk => talk.id === stored.id ? joined(talk, settled(stored)) : talk) });
+}
+
 function begin(project: string, setup: Setup, program: Program, temporary: boolean, next: (listed: ListedTool[]) => Talk): Promise<void> {
   if (runs.has(project)) return Promise.resolve();
   const control = new AbortController();
@@ -118,7 +124,9 @@ function begin(project: string, setup: Setup, program: Program, temporary: boole
   const running = (async () => {
     try {
       // also tells the tab which tools only read.
-      const listed = await program.listTools(), talk = next(listed);
+      const listed = await program.listTools();
+      if (!temporary) await readAgain(project);
+      const talk = next(listed);
       const { list = [], running: mine } = of(project);
       put(project, { current: talk.id, running: mine && { ...mine, id: talk.id }, list: list.some(({ id }) => id === talk.id) ? list : [talk, ...list] });
       await run(project, talk, setup, program, listed, temporary, control.signal);
@@ -136,8 +144,7 @@ export const ask = (project: string, text: string, setup: Setup, program: Progra
 
 // asks the last question again, or lets it go on after a stop or many rounds.
 export function goOn(project: string, setup: Setup, program: Program, temporary: boolean): Promise<void> {
-  const talk = currentOf(of(project));
-  return talk ? begin(project, setup, program, temporary, () => goingOn(talk)) : Promise.resolve();
+  return currentOf(of(project)) ? begin(project, setup, program, temporary, () => goingOn(currentOf(of(project))!)) : Promise.resolve();
 }
 
 export const stop = (project: string) => of(project).running?.stop();

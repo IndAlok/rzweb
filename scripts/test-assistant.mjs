@@ -198,7 +198,11 @@ check('a proposal is applied or skipped, and the changes of a question are taken
   await until(() => named('main'), 'functions');
   await fresh();
   await ask('name it', naming('begins'), noting('skipped words'), words('Named.'));
-  await proposal('begins');
+  const row = await proposal('begins');
+  // a click that was meant for something else comes too early.
+  const soon = [...row.querySelectorAll('button')].filter(node => !node.disabled).length;
+  await until(() => button('Apply', row), 'buttons that can be pressed');
+  expect(!soon, soon + ' buttons could be pressed at once');
   // from the field back through the buttons of the proposal, nothing lies between them.
   const stops = [...view().parentElement.querySelectorAll('button, textarea, summary, a[href], [tabindex]')].filter(node => node.tabIndex >= 0 && node.getClientRects().length && !node.disabled);
   const last = stops.slice(0, stops.indexOf(field())).slice(-3).map(node => node.textContent);
@@ -260,7 +264,8 @@ check('a command waits until commands are allowed, and one that changes somethin
   await press('Allow commands in this conversation');
   const change = await proposal('afn owned');
   expect(results().some(text => text.includes('push')), 'the command returned ' + results());
-  expect(button('Apply', change) && named('inc') && !named('owned'), 'the row says ' + change.textContent);
+  await until(() => button('Apply', change), 'the way to apply it');
+  expect(named('inc') && !named('owned'), 'the row says ' + change.textContent);
   await press('Skip');
   await ended(2, 'done');
   expect(steps() === 'command done, command skipped' && named('inc') && !named('owned'), steps() + ': ' + results());

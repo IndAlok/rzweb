@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useTabStore } from '@/stores/tabStore';
 import { deleteContext } from '../../rizin/contextStore';
-import { talksOf } from '../kept';
+import { saveTalk, talksOf } from '../kept';
 import { chooseProvider, setupOf, useSetup } from '../setupStore';
 import { ask, choose, goOn, openTalks, remove, stop, useTalks, type Program } from '../talks';
 import { chatText, plain, setup } from './streams';
@@ -110,4 +110,45 @@ it('writes the key into the storage of the browser only when that is wanted', ()
   expect(text()).not.toContain('key-123');
   chooseProvider('ollama');
   expect(useSetup.getState()).toMatchObject({ key: '', model: null, told: ['openrouter.ai'] });
+});
+
+it('keeps what two windows ask in one conversation', async () => {
+  fetched.mockImplementation(async () => stream(chatText));
+  const asked = async () => (await talksOf('p7'))[0].questions.map(({ text, end }) => [text, end]);
+  await openTalks('p7', false);
+  await ask('p7', 'one', from, program, false);
+  // the other window has read the conversation here, and asks again after this one did.
+  const { list } = at('p7');
+  await ask('p7', 'two', from, program, false);
+  useTalks.setState(all => ({ p7: { ...all.p7, list } }));
+  await ask('p7', 'three', from, program, false);
+  expect(await asked()).toEqual([['one', 'done'], ['two', 'done'], ['three', 'done']]);
+  expect(JSON.parse(fetched.mock.lastCall![1].body).messages.map(({ content }: { content: string }) => content)).toContain('two');
+
+  fetched.mockImplementation(forever);
+  const running = ask('p7', 'four', from, program, false);
+  await vi.waitFor(async () => expect(await asked()).toHaveLength(4));
+  const [talk] = await talksOf('p7');
+  await saveTalk('p7', { ...talk, questions: [...talk.questions, { ...talk.questions[0], text: 'five', at: Date.now() + 1000 }] });
+  stop('p7');
+  await running;
+  expect((await asked()).slice(3)).toEqual([['four', 'stopped'], ['five', 'done']]);
+});
+
+it('follows another window that forgets a key, and gives a key to no other provider', async () => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal('window', { localStorage: { getItem: (name: string) => stored.get(name) ?? null, setItem: (name: string, value: string) => stored.set(name, value) } });
+  const other = (change: object) => {
+    const [[name, text]] = stored, { state, version } = JSON.parse(text);
+    stored.set(name, JSON.stringify({ state: { ...state, ...change }, version }));
+    return useSetup.persist.rehydrate();
+  };
+  chooseProvider('openrouter');
+  useSetup.setState({ key: 'key-123', model: from.model, keep: true });
+  await other({ keep: false, key: undefined });
+  useSetup.setState({ told: ['openrouter.ai'] });
+  expect(useSetup.getState().key).toBe('key-123');
+  expect([...stored.values()].join()).not.toContain('key-123');
+  await other({ provider: 'other', address: 'https://models.test/v1' });
+  expect(useSetup.getState()).toMatchObject({ provider: 'other', key: '' });
 });

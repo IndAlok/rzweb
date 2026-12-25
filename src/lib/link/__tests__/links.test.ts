@@ -84,3 +84,24 @@ test('an hour without a call ends the link', async () => {
   await vi.advanceTimersByTimeAsync(3 * 60_000);
   expect(link()).toMatchObject({ state: 'ended', reason: expect.stringContaining('after an hour') });
 });
+
+test('a client that sends one number twice, or no call at all, is let go', async () => {
+  for (const second of [{ id: 1, call: { name: 'rename', args: { name: 'other' } } }, { id: 2, call: { name: 'rename', args: null } }, { id: 2, call: null }, null]) {
+    const { tab, say, call, callTool, link, states } = await linked();
+    call(1, 'rename', { name: 'shown' });
+    await vi.waitFor(() => expect(states()).toEqual(['asks']));
+    say(second as never);
+    decide(tab, 1, true);
+    await vi.waitFor(() => expect(link()).toMatchObject({ state: 'ended', reason: 'The AI client sent something that is no message.' }));
+    expect(states()).toEqual(['stopped']);
+    expect(callTool).not.toHaveBeenCalled();
+  }
+});
+
+test('the name of a client leaves room for the question', async () => {
+  const { say, link } = await linked();
+  say({ hello: { version: 1, client: { name: 'n'.repeat(5000) } } });
+  expect(link().client!.name).toHaveLength(60);
+  say({ hello: { version: 1 } } as never);
+  expect(link().client!.name).toBe('AI client');
+});
