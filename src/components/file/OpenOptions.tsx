@@ -9,11 +9,11 @@ import { FactTable, TargetChoice } from '@/components/file/TargetChoice';
 import { TargetProposals } from '@/components/file/TargetProposals';
 import { useAnswer, useMembers, useTabLimit } from '@/hooks';
 import { codeSize, memoryNote } from '@/lib/deviceMemory';
-import { computeFileHash, createContext, listContexts, listContextsForHash, type RzwebContext } from '@/lib/rizin';
+import { createContext, listContexts, listContextsForHash, type RzwebContext } from '@/lib/rizin';
 import type { Member, Row } from '@/lib/rizin/containers';
 import { storageRefused, type StoredFile } from '@/lib/rizin/contextStore';
 import { fileHeader } from '@/lib/rizin/fileHeader';
-import { importFile, storedAlike } from '@/lib/rizin/fileImport';
+import { hashBytes, importFile, storedAlike } from '@/lib/rizin/fileImport';
 import { placeText, reasonOf } from '@/lib/rizin/projectInfo';
 import { automatic, draftOf, emptyDraft, otherProcessor, readDraft, wayOf, type OpeningDraft } from '@/lib/rizin/rawMapping';
 import { type Beginning, startOf } from '@/lib/rizin/startAgain';
@@ -221,10 +221,11 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     if (inMemory || await storageRefused()) {
       const data = large ? file : new Uint8Array(await file.arrayBuffer());
       return { id: crypto.randomUUID(), name: projectName(file.name), data, tab: {}, size, loadedAt: Date.now(), temporary: true,
-        artifactHash: data instanceof Uint8Array ? await computeFileHash(data) : undefined, analysisDepth, text, start, ...choice };
+        artifactHash: data instanceof Uint8Array ? await hashBytes(data) : undefined, analysisDepth, text, start, ...choice };
     }
     const add = async (data: Uint8Array | StoredFile) => {
-      const found = again ? [] : await listContextsForHash(data instanceof Uint8Array ? await computeFileHash(data) : data.hash);
+      const hash = data instanceof Uint8Array ? await hashBytes(data) : data.hash;
+      const found = again ? [] : await listContextsForHash(hash);
       const wanted = placeText(choice);
       const same = found.find(context => placeText(context) === wanted);
       if (resume && same) return savedFile(same);
@@ -234,7 +235,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       }
       const origin = member?.origin ?? (source && { kind: 'fork' as const, name: source.name });
       return savedFile(await createContext({
-        name: file.name, data, analysisDepth, origin, text, ...choice,
+        name: file.name, data, hash, analysisDepth, origin, text, ...choice,
         notes: source?.notes, tags: source?.tags, searches: source?.searches, editedFrom: source?.editedFrom, ...start,
       }));
     };

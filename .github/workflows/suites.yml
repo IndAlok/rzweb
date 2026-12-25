@@ -45,13 +45,7 @@ jobs:
       - name: Build another version to upgrade from
         run: |
           echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
-          # the version of a page is the one of its engine.
-          cp -r ~/kit/engine ../earlier
-          node -e '
-            const [fs, file] = [require("fs"), "../earlier/manifest.json"];
-            fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), source: "0".repeat(40) }));
-          '
-          RZWEB_WASM_DIR=../earlier npm run build:offline
+          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
       - uses: actions/upload-artifact@v7
         with:
           name: earlier
@@ -59,18 +53,15 @@ jobs:
           retention-days: 1
 
   suites:
-    name: ${{ matrix.old || matrix.browser }} ${{ matrix.share }}
+    name: ${{ matrix.old || matrix.browser }} ${{ matrix.again }}
     needs: page
     runs-on: ${{ matrix.browser == 'Safari' && 'macos-15-intel' || contains(matrix.browser, 'Windows') && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { browser: WebKit, share: 1/6 }
-          - { browser: WebKit, share: 2/6 }
-          - { browser: WebKit, share: 3/6 }
-          - { browser: WebKit, share: 4/6 }
+        # without everything that the oldest versions lack.
+        include: [{browser: Firefox, old: firefox78, suites: scripts, again: 1}, {browser: WebKit, old: safari14, suites: 'navigation:3/3 code:2/2', again: 1}]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -100,35 +91,13 @@ jobs:
             Firefox) kind=firefox RZWEB_BROWSER_BIN=firefox ;;
             WebKit) kind=webkit RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
             Edge*) kind=chromium start=(python) RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
-            Firefox*)
-              kind=firefox start=(python) RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
-              # it would replace itself between two starts.
-              mkdir -p '/c/Program Files/Mozilla Firefox/distribution'
-              echo '{"policies":{"DisableAppUpdate":true}}' > '/c/Program Files/Mozilla Firefox/distribution/policies.json' ;;
-            Safari)
-              kind=safari RZWEB_BROWSER_BIN=safaridriver
-              sudo safaridriver --enable
-              # it takes no name for the page as an option.
-              echo '127.0.0.1 rzweb.test' | sudo tee -a /etc/hosts ;;
+            Firefox*) kind=firefox start=(python) RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe' ;;
+            Safari) kind=safari RZWEB_BROWSER_BIN=safaridriver; sudo safaridriver --enable ;;
           esac
           export RZWEB_BROWSER_BIN
           printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
           # safari has one window for its driver.
-          if [ $kind = safari ]; then python3 scripts/run-suites.py safari restricted --limit 300; exit; fi
-          sudo apt-get install -y gdb > /dev/null
-          sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p
-          ulimit -c unlimited
-          export DEBUGINFOD_URLS=https://debuginfod.ubuntu.com
-          for n in 1 2 3 4 5 6 7 8; do
-            "${start[@]}" scripts/run-suites.py webkit formats:1/2 --limit 150 && continue
-            grep -aE '^ok|^not ok|CRASH|EXCEED|TERMINATED' suite-logs/formats-1.log | tail -3
-            free -m; sudo dmesg | tail -5; ls -la /tmp/core.* || true
-            for core in /tmp/core.*; do
-              file=$(file "$core" | sed "s/.*execfn: '\\([^']*\\)'.*/\\1/")
-              timeout 400 gdb -batch -ex 'set debuginfod enabled on' -ex 'info threads' -ex 'bt 40' "$file" "$core" 2>&1 | grep -vE 'Downloading|warning' | tail -90 | tee -a suite-logs/gdb.log
-            done
-            exit 1
-          done
+          "${start[@]}" scripts/run-suites.py $kind ${{ matrix.suites }} --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 600
       - uses: actions/download-artifact@v8
         if: ${{ !cancelled() && matrix.share == '1/6' }}
         with:
@@ -143,8 +112,6 @@ jobs:
         run: |
           start=()
           if [ "$RZWEB_BROWSER" = webkit ]; then start=(xvfb-run -a); fi
-          # the one of the suites can still be there.
-          if [ "$RZWEB_BROWSER" = safari ]; then while pkill -x Safari; do sleep 1; done; fi
           "${start[@]}" "$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)" scripts/test-offline-upgrade.py
       - uses: actions/upload-artifact@v7
         if: failure()

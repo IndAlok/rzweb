@@ -127,7 +127,8 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
   const instruction = useEngineData(instance, at, revision, rz => rz.describeInstruction(at));
   const facts = useEngineData(instance, start, revision, rz => rz.describeFunction(start!), start !== null);
   const references = useReferences(instance, at, revision);
-  const { value: comment, loading: reading } = useEngineData(instance, at, revision, rz => rz.readComment(at));
+  const { value: comment, loading: reading, error: unread } = useEngineData(instance, at, revision, rz => rz.readComment(at));
+  const unlisted = references.error ?? references.value?.error;
   const record = instruction.value?.record as Record<string, unknown> | undefined;
   const about = facts.value?.record as Record<string, unknown> | undefined;
   const effects = instruction.value?.effects;
@@ -169,6 +170,7 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
             {effects?.missing && <p className="mt-1 text-xs text-ink-2">{'reads' in effects ? effects.missing : 'What it reads and changes: ' + effects.missing}</p>}
           </> : <p className="text-ink-2">{instruction.error ?? (waiting ? 'Reading…' : 'There is no instruction at this address.')}</p>}
         </Part>
+        {facts.error && <Part title="Function"><p className="text-ink-2">{facts.error}</p></Part>}
         {about && start !== null && (
           <Part title="Function">
             <dl>
@@ -198,12 +200,12 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
             </ul>
           </Part>
         )}
-        {references.value && !references.value.error && <>
+        {unlisted ? <Part title="References"><p className="text-ink-2">{unlisted}</p></Part> : references.value && <>
           <References title="References to here" rows={references.value.to} open={open} more={onReferences} />
           <References title="References from here" rows={references.value.from} open={open} more={onReferences} />
         </>}
         <Part title="Comment" action={<Button variant="link" size="sm" className="h-5 text-ink-2" onClick={onComment}>{comment ? 'Edit' : 'Add'}</Button>}>
-          {comment ? <p className="select-text whitespace-pre-wrap [overflow-wrap:anywhere]">{comment}</p> : <p className="text-ink-2">{reading ? 'Reading…' : 'Nothing written here.'}</p>}
+          {comment ? <p className="select-text whitespace-pre-wrap [overflow-wrap:anywhere]">{comment}</p> : <p className="text-ink-2">{unread ?? (reading ? 'Reading…' : 'Nothing written here.')}</p>}
           {mark && <p className="mt-1 text-ink-2">Bookmarked as <span className="text-ink">{mark}</span></p>}
         </Part>
       </div>

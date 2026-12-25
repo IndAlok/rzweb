@@ -236,8 +236,7 @@ export const saved = savedProject;
 export const question = () => find('[role=alertdialog]:not([data-question])');
 
 export async function entered(name) {
-  // the first engine takes a minute in safari on an old mac.
-  await until(() => ready(name), 'workspace for ' + name, 180000);
+  await until(() => ready(name), 'workspace for ' + name, 60000);
   engines.set(name, workers.at(-1));
   return engines.get(name);
 }

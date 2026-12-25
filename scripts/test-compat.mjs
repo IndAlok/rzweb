@@ -174,8 +174,10 @@ check('a browser that cannot run the engine is told what to use', async () => {
   expect(/^RzWeb needs WebAssembly, which is turned off in this browser: .+\.$/.test(off.text), 'it says ' + off.text);
   const old = await notice('delete String.prototype.replaceAll;');
   expect(/^This browser is too old for RzWeb: open it in Chrome 87, .+\.$/.test(old.text), 'it says ' + old.text);
+  const early = await notice('WebAssembly.validate = () => false;');
+  expect(/^This browser is too old for RzWeb: /.test(early.text), 'without a part of webassembly it says ' + early.text);
   // the browser may look ahead and fetch the scripts of the page, but nothing starts them.
-  expect(!off.engine && !old.engine, 'the engine was loaded');
+  expect(!off.engine && !old.engine && !early.engine, 'the engine was loaded');
   const { text } = await notice('', 'allow-same-origin');
   expect(text.includes('RzWeb needs JavaScript: turn it on for this site.'), 'without scripts it says ' + text);
 });

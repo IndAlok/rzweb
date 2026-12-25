@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PrivateChoice } from '@/components/file/PrivateChoice';
-import { useProjectFiles } from '@/components/file/ProjectFiles';
+import { holdsProjects, useProjectFiles } from '@/components/file/ProjectFiles';
 import { useWork } from '@/components/file/Work';
 import { DropField } from '@/components/home/DropField';
 import { HomeBar } from '@/components/home/HomeBar';
@@ -63,14 +63,12 @@ export default function HomePage() {
   const files = useProjectFiles({ onOpen: launch, onAdded: refresh });
 
   const given = useRef<File>(undefined);
-  // a project file or an export of the library is no binary, however it comes.
   const take = async (next: File) => {
     given.current = next;
     try {
-      const holdsProjects = /\.rzwebprj$/i.test(next.name)
-        || /\.zip$/i.test(next.name) && await import('@/lib/rizin/library').then(({ isLibrary }) => isLibrary(next));
+      const projects = await holdsProjects(next);
       if (given.current !== next) return;
-      if (!holdsProjects) setFile(next);
+      if (!projects) setFile(next);
       else if (page.current.closed) toast.error(page.current.closed);
       else void files.read(next);
     } catch (error) {

@@ -59,6 +59,8 @@ check('a script that stops early says so, and one step takes back what it did', 
 check('the line that failed can be opened from the output', async () => {
   const engine = await workspace('alpha');
   const chosen = () => String(getSelection());
+  const seen = await play(engine, 'stack.js', 'rz.log(1);\ntry { throw Error("no"); } catch (error) { rz.log(String(error.stack) + " IS " + (error instanceof Error) + Object.getOwnPropertyNames(error)); }');
+  await fetch('/log?' + encodeURIComponent('STACK ' + seen));
   for (const [name, source, line] of [
     ['unknown.rz', 'afl\n\nnosuchcommand x\n%v 1', 3], ['throws.js', 'rz.log(1);\n\nthrow Error("no");', 3], ['broken.js', 'rz.log(1);\nrz.log(;\nrz.log(3);', 2],
   ]) {

@@ -5,7 +5,7 @@ import { packImage } from '../../../mcp/src/revisionImage';
 import { Sha256 } from '../../../mcp/src/sha256';
 import { hold } from './jobLock';
 import { openBytes } from './blobSource';
-import { getArtifact, listContexts, partLock, removeStrayParts, storePart, type StoredFile } from './contextStore';
+import { computeFileHash, getArtifact, listContexts, partLock, removeStrayParts, storePart, type StoredFile } from './contextStore';
 import type { ProjectBundle } from './projectBundle';
 
 const PART = 32 * 2 ** 20;
@@ -110,6 +110,9 @@ export function inWorker<K extends keyof Jobs>(kind: K, ask: Jobs[K]['ask'], { s
 }
 
 export const hashFile = (file: File, options?: ReadOptions) => inWorker('hash', { file }, options);
+
+// chromium hashes on the thread that asks, and 10 MiB would stop the page for 50 ms.
+export const hashBytes = (data: Uint8Array) => data.length > 4 * 2 ** 20 ? hashFile(new File([data as Uint8Array<ArrayBuffer>], '')) : computeFileHash(data);
 
 // hashes and stores a large file without holding it. its parts go away again when no project takes them.
 export async function importFile<T>(file: File, options: ReadOptions, use: (stored: StoredFile) => Promise<T>): Promise<T> {
