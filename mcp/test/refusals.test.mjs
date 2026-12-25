@@ -1,7 +1,7 @@
 // what a call that cannot work answers.
 import assert from 'node:assert/strict';
 import { chmod, mkdir, open, truncate, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { start } from './stdio.mjs';
 
@@ -38,7 +38,8 @@ test('a path that cannot be used is named as the client wrote it', { skip: !RZWE
     assert.equal((await call(name, { path: file }, 'file-unavailable')).message, `There is no file "${file}". Check the path.`);
   const save = path => call('context_export_bundle', { context_id, path }, 'file-unavailable').then(answer => answer.message);
   assert.equal(await save(file), `There is no folder "${nowhere}". Create it or choose another path.`);
-  assert.equal(await save(join(sample, 'a.rzwebprj')), `There is no folder "${sample}". Create it or choose another path.`);
+  const inside = join(sample, 'a.rzwebprj');
+  assert.equal(await save(inside), `There is no folder "${dirname(inside)}". Create it or choose another path.`);
   for (const name of ['context_create', 'context_import', 'list_members']) await call(name, { path: 'a\0b' }, 'invalid-path');
   await call('context_export_bundle', { context_id, path: 'a\0b.rzwebprj' }, 'invalid-path');
   // windows and root write into such a folder.

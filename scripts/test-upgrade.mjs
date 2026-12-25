@@ -6,7 +6,7 @@ const command = async name => {
   return response.json();
 };
 const wait = async (fn, description) => {
-  const deadline = performance.now() + 240000;
+  const deadline = performance.now() + 90000;
   while (performance.now() < deadline) {
     const value = await fn();
     if (value) return value;
@@ -98,8 +98,12 @@ const phases = {
     await launch('earlier');
     await command('OK earlier installation after a corrupted engine');
 
+    const states = () => JSON.stringify(['installing', 'waiting', 'active'].map(k => registration[k]?.state ?? null));
     await command('stall');
-    await registration.update();
+    await command('before ' + states());
+    registration.addEventListener('updatefound', () => { const w = registration.installing; void command('found ' + states()); w?.addEventListener('statechange', () => void command('now ' + w.state)); });
+    const late = setInterval(() => void command('late ' + states()), 10000);
+    await registration.update().then(() => command('updated ' + states()), e => command('refused ' + e.message + states()));
     await wait(async () => (await command('requests')).some(path => path.endsWith('/rizin.wasm')), 'waiting for half an update');
     await command('RESTART with half an update');
   },

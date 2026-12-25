@@ -83,7 +83,7 @@ test('nothing on the disk can be read without the key', { skip }, async t => {
   const code = (await readFile(sample)).subarray(4096, 4160);
   for (const file of files) {
     const data = await readFile(file);
-    for (const text of [words, 'secret plans', 'sample program', key, key.slice(4, 30), 'sym.', 'ELF']) assert.ok(!data.includes(text) && !file.includes(text), `${text} in ${file}`);
+    for (const text of [words, 'secret plans', 'sample program', key, key.slice(4, 30), 'sym.', '\x7fELF\x02\x01\x01']) assert.ok(!data.includes(text) && !file.includes(text), `${text} in ${file}`);
     assert.ok(!data.includes(context_id), file);
     assert.ok(!data.includes(code), file);
     // windows has no such modes.

@@ -9,6 +9,7 @@ from subprocess import DEVNULL, Popen, TimeoutExpired, run
 from sys import exc_info, platform
 import tarfile
 from tempfile import TemporaryDirectory
+from time import strftime
 from threading import Event, Thread
 from urllib.parse import unquote
 
@@ -73,6 +74,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.response('text/javascript', b'globalThis.upgradeFixture = ' + settings + b';\n' + probe)
         elif path == '/.rzweb/test-upgrade-control':
             name = unquote(query)
+            if name != 'requests': print(strftime('%T'), 'said', name[:300], flush=True)
             if name == 'break':
                 staging, broken = app, True
             elif name == 'disconnect':
@@ -111,6 +113,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.response('application/wasm', b'intentionally corrupted upgrade resource')
         else:
             requested.append(path)
+            if stalled: print(strftime('%T'), 'asked', path, flush=True)
             if stalled and path.endswith('/rizin.wasm'):
                 Event().wait(600)
             super().do_GET()
@@ -161,9 +164,10 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
     # the resumed update continues in the activate phase.
     for phase in ('install', 'resume', 'cold'):
         step.clear()
+        print(strftime('%T'), 'start', phase, flush=True)
         with Popen([*command, url + '?' + phase, *more], env=environ | {'XDG_DATA_HOME': profile, 'XDG_CACHE_HOME': profile}) as browser:
             try:
-                if not step.wait(300) or (result and not result.startswith('PASS ')):
+                if not step.wait(200) or (result and not result.startswith('PASS ')):
                     raise SystemExit(f'offline upgrade failed in {phase}: {result}')
             finally:
                 # half way through an update nothing gets a chance to finish.

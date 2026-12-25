@@ -338,6 +338,8 @@ check('a project file and an export of the library are no binaries when they are
     await until(() => projectRow('tiny'), 'the library');
     await projectChoice('tiny', 'Export');
     await until(() => saves.get('rzweb-projects.zip'), 'the export');
+    // the page takes no file while it says that it packs one.
+    await until(() => !find('[role=dialog]'), 'the end of the packing');
   } finally {
     HTMLAnchorElement.prototype.click = click;
   }
