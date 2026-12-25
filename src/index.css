@@ -122,6 +122,22 @@
     background-color: transparent !important;
     color: inherit !important;
   }
+
+  /* further lines of the instruction that the cursor is on. */
+  [aria-current='location'] {
+    outline: 1px dotted;
+    outline-offset: -1px;
+  }
+
+  /* a highlight is a colour that somebody chose, so its row keeps a stripe of it. */
+  .tinted::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 4px;
+    forced-color-adjust: none;
+    background: var(--tint);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -198,6 +214,22 @@
   .pane:not(:focus-within) .tinted,
   .pane:not(:focus-within) .tinted * {
     color: rgb(var(--ink));
+  }
+
+  /* names in letters that run from right to left stay in their places. */
+  .turned span {
+    unicode-bidi: isolate;
+  }
+
+  /* where a search hits. a box, because hues belong to the code. */
+  .found {
+    outline: 1px solid rgb(var(--ink-3));
+    outline-offset: -1px;
+    background: rgb(var(--line));
+  }
+
+  .block-cursor .found {
+    outline-color: currentColor;
   }
 
   .tab {

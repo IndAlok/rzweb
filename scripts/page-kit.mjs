@@ -42,9 +42,9 @@ export async function until(probe, step, limit = 60000) {
   }
 }
 
-window.addEventListener('unhandledrejection', event => problems.push('unhandled ' + event.reason + ' ' + event.reason?.stack));
+window.addEventListener('unhandledrejection', event => problems.push('unhandled ' + event.reason));
 // a resize observer that ran out of time reports no error object.
-window.addEventListener('error', event => event.error && problems.push('uncaught ' + event.error + ' ' + event.error.stack + ' ' + event.filename + ':' + event.lineno));
+window.addEventListener('error', event => event.error && problems.push('uncaught ' + event.error));
 window.confirm = message => {
   asked.push(message);
   return page.answer;

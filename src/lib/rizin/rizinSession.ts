@@ -12,10 +12,11 @@ import { alsoRemoved, requireRange, stillRemoved, takeStep, watchRemovals } from
 import { countAnalysis } from '../../../mcp/src/functionBlocks';
 import { readRecord, writeRecord, type AnalysisRecord } from '../../../mcp/src/analysisRecord';
 import { readCatalog } from '../../../mcp/src/commandHelp';
-import { prepareSetting, readSettings, settingValues } from '../../../mcp/src/settings';
+import { prepareSetting, readSettings, settingValues, textListing } from '../../../mcp/src/settings';
 import { countText, planSteps, stepsText, type AnalysisPlan, type Step, type StepId } from '../../../mcp/src/passes';
 import { dropChangedVariables, editTypedAddress, type TypedAddressEdit } from '../../../mcp/src/typedAddress';
 import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, type FunctionEdit, type InstructionEdit } from '../../../mcp/src/analysisInspection';
+import { evaluateInstructions, type StartState } from '../../../mcp/src/instructionState';
 import { describeAddress } from '../../../mcp/src/locationPath';
 import { editFlags, readFlags, type FlagEdit } from '../../../mcp/src/flags';
 import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotation';
@@ -27,7 +28,7 @@ import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
 import { scanBytes, type SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
-import { ScriptRunner, typedCalls } from './scripts';
+import { reasonOf, ScriptRunner, typedCalls } from './scripts';
 import { matchElfCompanion } from '../../../mcp/src/elfCompanion';
 import { readElfNotes } from '../../../mcp/src/elfNotes';
 import { EditHistory, type EditDirection, type EditSnapshot } from '../../../mcp/src/editHistory';
@@ -78,7 +79,9 @@ import {
 import { checkProjectFile, fileLayout, savedHere } from '../../../mcp/src/foreignProject';
 import { readBase, saveAtBase } from '../../../mcp/src/loadBase';
 import { placeStrings } from '../../../mcp/src/records';
+import { writeText, type TextLayout } from '../../../mcp/src/containers/hexText';
 import { describeProcessor, listProcessors, readDamage, readFacts } from '../../../mcp/src/targetFacts';
+import { proposeTargets } from '../../../mcp/src/raw/propose';
 import { automaticScanBytes, readScan, scanCommand, setScan, type StringScan } from '../../../mcp/src/stringScan';
 import { projectBase, projectKey } from '../../../mcp/src/revision';
 import {
@@ -398,7 +401,6 @@ function readFsBytes(module: RizinModule, path: string): Uint8Array | null {
 
 // Owns the Rizin module inside the worker: native calls, FS, JSON parsing, and
 // persistence. State reaches the facade via the injected `emit` and snapshot().
-const say = (text: string) => { void fetch('/log?' + encodeURIComponent('  ' + text + ' at ' + Math.round(performance.timeOrigin + performance.now()) % 1000000)); };
 export class RizinSession {
   private module: RizinModule;
   private emit: (event: RizinWorkerEvent) => void;
@@ -538,7 +540,7 @@ export class RizinSession {
     const calls = (edits: 'made' | 'checked') => typedCalls(this, report, this.savedText, list => this.renewList(list), edits);
     this.checkedCalls = calls('checked');
     this.scripts = new ScriptRunner({
-      files: module.FS, folder: this.workDir, stop: () => this.stop, interrupted: () => this.interrupted,
+      files: module.FS, folder: this.workDir, stop: () => this.stop, interrupted: () => this.interrupted, most: () => this.runtimeConfig.maxOutputBytes,
       run: command => this.runNativeCommand(command, {
         context: 'command', commandLabel: 'Script', suppressNotice: true, returnFailure: true, direct: true,
       }),
@@ -749,7 +751,7 @@ export class RizinSession {
           severity: 'error',
           code: 'output-truncated',
           message: (options.commandLabel || 'Command output') + ' exceeded ' + formatBytes(limit) + '.',
-          detail: 'Increase Max Output Size in Settings and reopen the binary for larger reports.',
+          detail: 'Raise the limit for command output in Settings and reopen the binary for larger reports.',
         });
       }
       // Failed and partial metadata must never become a valid-looking row set.
@@ -895,12 +897,13 @@ export class RizinSession {
     );
   }
 
-  // a project carries the i/o settings of the session that saved it. older runtimes keep them.
-  private keepIoSettings(writeMode: boolean): void {
+  // a project carries the i/o settings of the session that saved it, older runtimes keep them.
+  private settleProject(writeMode: boolean): void {
     const cache = writeMode && this.runtimeConfig.ioCache;
     this.runNativeCommand('e cfg.debug=false;e io.va=true;e io.cache=' + cache, {
       context: 'metadata', commandLabel: 'Session settings', suppressNotice: true, direct: true,
     });
+    this.runNativeCommand(textListing, { context: 'metadata', commandLabel: 'Session settings', suppressNotice: true });
   }
 
   private restoreNativeProject(projectData: Uint8Array | undefined, writeMode = false): boolean {
@@ -921,7 +924,7 @@ export class RizinSession {
       if (applied) {
         this.record = record;
         this.applyDisplayDefaults();
-        this.keepIoSettings(writeMode);
+        this.settleProject(writeMode);
         return true;
       }
       this.emitNotice({
@@ -943,7 +946,7 @@ export class RizinSession {
     if (loaded) {
       this.record = record;
       this.applyDisplayDefaults();
-      this.keepIoSettings(writeMode);
+      this.settleProject(writeMode);
     }
     return !!loaded;
   }
@@ -1398,13 +1401,19 @@ export class RizinSession {
     return imageHash(this._fileHash, packImage(this._fileHash, this.original!, image), image);
   }
 
-  async exportBinary(): Promise<{ data: Blob; name: string }> {
+  async exportBinary(text?: TextLayout): Promise<{ data: Blob; name: string }> {
     if (!this.file || !this.fileImage) throw new Error('No binary is open.');
     const image = this.fileImage;
     const contextId = this.runtimeConfig.contextId;
     if (contextId) await rememberDownload(contextId, await this.hashOf(image)).catch(() => false);
     this.downloaded = image;
-    return { data: toBlob(image), name: this.file.name };
+    const data = text ? new Blob([...writeText(text, this.original!, image)] as BlobPart[], { type: 'text/plain' }) : toBlob(image);
+    return { data, name: this.file.name };
+  }
+
+  async copyProject(): Promise<{ file: RizinFile; project: Uint8Array }> {
+    const project = await this.exportProject('raw');
+    return { file: { name: this.file!.name, target: this.file!.target, data: toBlob(this.fileImage!) }, project };
   }
 
   matchDebugFile(data: Uint8Array) {
@@ -1489,7 +1498,11 @@ export class RizinSession {
   scriptCall(name: ApiName, args: unknown[]): unknown {
     const issue = this.scriptIssue();
     if (issue) throw new Error(issue);
-    return (this.checkedCalls as Partial<Record<ApiName, (...args: unknown[]) => unknown>>)[name]!(...args);
+    try {
+      return (this.checkedCalls as Partial<Record<ApiName, (...args: unknown[]) => unknown>>)[name]!(...args);
+    } catch (error) {
+      throw new Error(reasonOf(error));
+    }
   }
 
   private beforeScriptStep(effect: CommandEffect): void {
@@ -1866,7 +1879,7 @@ export class RizinSession {
             severity: 'error',
             code: 'output-truncated',
             message: `${label} exceeded ${limitLabel} and was truncated.`,
-            detail: 'Increase Max Output Size in Settings and reopen the binary for larger reports.',
+            detail: 'Raise the limit for command output in Settings and reopen the binary for larger reports.',
           });
         }
       }
@@ -2029,7 +2042,7 @@ export class RizinSession {
         severity: 'error',
         code: 'metadata-unavailable',
         message: `${label} could not be fully loaded within the current output limit.`,
-        detail: 'Increase Max Output Size in Settings and reopen the binary to index this view completely.',
+        detail: 'Raise the limit for command output in Settings and reopen the binary to index this view completely.',
       });
     }
 
@@ -2183,7 +2196,7 @@ export class RizinSession {
           message: `This function's listing is ${formatBytes(listing.outputBytes)}, above the ${
             formatBytes(this.runtimeConfig.maxOutputBytes)} output limit. ` +
             (shown ? 'Showing its first 64 instructions. ' : '') +
-            'Increase Max Output Size in Settings and reopen the binary to see all of it.',
+            'Raise the limit for command output in Settings and reopen the binary to see all of it.',
         };
       }
       const listed = this.parseJSON(listing.output) ?? this.parseJSON(
@@ -2450,9 +2463,7 @@ export class RizinSession {
     const contextId = this.runtimeConfig.contextId;
     if (contextId) {
       if (!projectData?.length) return false;
-      say('save ' + reason);
       const project = await projectKey(projectData);
-      say('save: key');
       const unchanged = project === this.saved?.project && image === this.saved.image && depth === this.saved.depth;
       if (unchanged && (reason === 'edits' || reason === 'park')) return true;
       if (unchanged && job) {
@@ -2474,7 +2485,6 @@ export class RizinSession {
         achievedDepth: depth,
         changes: restoredFrom ? changes : [...changes, ...this.byteChanges(image)],
       });
-      say('save: committed');
       if (!rev) {
         this.reportSave({ kind: 'missing', message: 'The saved project was removed in another window.' });
         return false;
@@ -2483,7 +2493,6 @@ export class RizinSession {
       this.saved = { project, image, depth };
       if (isSnapshot(reason)) this.snapshotKey = project;
       await this.keepStorageLimit();
-      say('save: limit kept');
       return true;
     }
 
@@ -2767,7 +2776,16 @@ export class RizinSession {
     this.ensureWorkDir();
     this.stageImage(original);
     if (!this.startNativeFileSession()) throw new Error('This engine cannot describe a file before it is opened.');
-    return readFacts(this.readPlain, this.getCommandCatalog(), target);
+    return readFacts(this.readPlain, this.getCommandCatalog(), original, target);
+  }
+
+  // for the file of the last question, when it has no header.
+  proposeTargets() {
+    const work = proposeTargets(this.original!, this.readPlain);
+    for (;;) {
+      const step = work.next();
+      if (step.done) return step.value;
+    }
   }
 
   // rizin answers these with any file open. the form can ask before it has sent its own.
@@ -3024,6 +3042,10 @@ export class RizinSession {
 
   describeInstruction(address: Address) {
     return describeInstruction(this.annotationCommand, address);
+  }
+
+  evaluate(start: StartState) {
+    return evaluateInstructions(this.annotationCommand, start);
   }
 
   describeFunction(address: Address) {
@@ -3340,7 +3362,7 @@ export class RizinSession {
   listFunctions(query: { offset?: number; limit?: number; query?: string } = {}): Paginated<FunctionSummary> {
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
     const mapped = functions.filter(fn => addressValue(fn.offset) != null).map(fn => mapFunctionSummary(fn));
-    return paginate(selectFunctions(mapped, query.query), query.offset, query.limit);
+    return paginate(selectFunctions(mapped, query.query), query.offset, query.limit, Infinity);
   }
 
   listStrings(query: { offset?: number; limit?: number; contains?: string } = {}): Paginated<{ addr: Address | null; string: string; length?: number }> {
@@ -3351,7 +3373,7 @@ export class RizinSession {
       length: entry.length,
     }));
     const filtered = filterByQuery(mapped, query.contains, (item) => item.string);
-    return paginate(filtered, query.offset, query.limit);
+    return paginate(filtered, query.offset, query.limit, Infinity);
   }
 
   functionBriefing(address: Address): FunctionBriefing {
@@ -3441,13 +3463,10 @@ export class RizinSession {
 
   async close(): Promise<void> {
     this.cancelScheduledPersist();
-    if (this.file) say('session: waits for ' + this.pendingWrites + ' writes');
     await this.saving.catch(() => false);
     if (this.file) {
       try {
-        say('session: flush, dirty ' + this.persistDirty);
         if (this._isOpen) await this.flush();
-        say('session: flushed');
       } catch {
         // A failed final persist must not block teardown.
       }
@@ -3455,7 +3474,6 @@ export class RizinSession {
       if (this.nativeApi && this.nativeSessionId != null) {
         try {
           this.nativeApi.closeSession(this.nativeSessionId);
-          say('session: native closed');
         } catch {
           // Ignore native session teardown failures during cleanup.
         }

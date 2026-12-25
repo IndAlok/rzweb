@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { formatField } from '../format';
+import { formatField, textBlocks } from '../format';
 
 it('writes every address of a report in hexadecimal, however wide', () => {
   expect(formatField('vaddr', '18446603336221200384')).toBe('0xffff800000001000');
@@ -10,4 +10,14 @@ it('writes every address of a report in hexadecimal, however wide', () => {
   expect(formatField('name', '4096')).toBe('4096');
   expect(formatField('flags', ['a', 'b'])).toBe('a, b');
   expect(formatField('pf', [{ value: 1 }])).toBe('1 items');
+});
+
+it('cuts text after a number of lines without losing any of it', () => {
+  expect(textBlocks('a\nb\n\nc', 2)).toEqual(['a\nb\n', '\nc']);
+  expect(textBlocks('a\nb\n', 2)).toEqual(['a\nb\n']);
+  expect(textBlocks('a', 2)).toEqual(['a']);
+  expect(textBlocks('', 2)).toEqual([]);
+  const long = 'x\n'.repeat(100001);
+  expect(textBlocks(long, 500)).toHaveLength(201);
+  expect(textBlocks(long, 500).join('')).toBe(long);
 });

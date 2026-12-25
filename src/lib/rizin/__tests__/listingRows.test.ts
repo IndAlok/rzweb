@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
 import type { Address } from '../analysisModel';
-import { columnsFor, factsOf, fitting, lineAt, listingRows, mnemonicOf, MOST_LINES, referenceGroups, signatureOf, widestText } from '../listingRows';
+import { columnsFor, factsOf, fitting, holdsNote, lineAt, listingRows, mnemonicOf, MOST_LINES, referenceGroups, signatureOf, widestText } from '../listingRows';
 
 const line = (offset: Address, more: Partial<RzDisasmLine> = {}): RzDisasmLine =>
   ({ offset, size: 1, disasm: 'nop', bytes: '90', type: 'nop', refs: [], xrefs: [], flags: [], ...more });
@@ -57,11 +57,11 @@ it('says how large a function is and leaves out what rizin does not know', () =>
 });
 
 it('takes the width of the columns from the first page of the code', () => {
-  const show = { address: true, bytes: true, phone: false, touch: false };
+  const show = { address: true, bytes: true, phone: false };
   const short = [line(0x1139, { bytes: '55', disasm: 'push rbp' })];
-  expect(columnsFor(short, 200, show)).toEqual({ address: 10, bytes: 10, mnemonic: 8, arrows: true, notes: true });
+  expect(columnsFor(short, 200, show)).toEqual({ address: 10, bytes: 10, mnemonic: 8, arrows: true });
   const wide = [line('18446603336221200384', { bytes: '48c7473000000000', disasm: 'vpbroadcastb ymm0, xmm1' })];
-  expect(columnsFor(wide, 200, show)).toEqual({ address: 18, bytes: 18, mnemonic: 13, arrows: true, notes: true });
+  expect(columnsFor(wide, 200, show)).toEqual({ address: 18, bytes: 18, mnemonic: 13, arrows: true });
   // the rest of a long function moves nothing.
   const page = Array.from({ length: 64 }, (_, i) => line(i));
   expect(columnsFor([...page, ...wide], 200, show)).toEqual(columnsFor(page, 200, show));
@@ -69,22 +69,26 @@ it('takes the width of the columns from the first page of the code', () => {
   expect(columnsFor([line(1, { disasm: 'lock cmpxchg dword [rax], ecx' })], 200, show).mnemonic).toBe(8);
 });
 
-it('drops the bytes first, then the arrows, then the notes', () => {
+it('drops the bytes first, then the arrows', () => {
   const lines = [line(1, { bytes: '4889e54889' })];
-  const show = { address: true, bytes: true, phone: false, touch: false };
+  const show = { address: true, bytes: true, phone: false };
   const seen: string[] = [];
   for (let room = 120; room > 0; room--) {
-    const { bytes, arrows, notes } = columnsFor(lines, room, show);
-    const now = [bytes && 'bytes', arrows && 'arrows', notes && 'notes'].filter(Boolean).join(' ');
+    const { bytes, arrows } = columnsFor(lines, room, show);
+    const now = [bytes && 'bytes', arrows && 'arrows'].filter(Boolean).join(' ');
     if (seen[seen.length - 1] !== now) seen.push(now);
   }
-  expect(seen).toEqual(['bytes arrows notes', 'arrows notes', 'notes', '']);
+  expect(seen).toEqual(['bytes arrows', 'arrows', '']);
   expect(columnsFor(lines, 200, { ...show, bytes: false })).toMatchObject({ bytes: 0, arrows: true });
   expect(columnsFor(lines, 200, { ...show, address: false }).address).toBe(0);
   // a phone has no bytes and no arrows, and eight digits at most.
-  expect(columnsFor([line('18446603336221200384')], 48, { ...show, phone: true, touch: true })).toEqual({ address: 10, bytes: 0, mnemonic: 8, arrows: false, notes: true });
-  // without a mouse nothing shows the notes that were left out.
-  expect(columnsFor(lines, 40, { ...show, touch: true })).toMatchObject({ arrows: false, notes: true });
+  expect(columnsFor([line('18446603336221200384')], 48, { ...show, phone: true })).toEqual({ address: 10, bytes: 0, mnemonic: 8, arrows: false });
+});
+
+it('shows a note as long as it says something', () => {
+  // a short one whole, of a long one the start.
+  expect([holdsNote(5, 5), holdsNote(4, 5)]).toEqual([true, false]);
+  expect([holdsNote(12, 300), holdsNote(11, 300)]).toEqual([true, false]);
 });
 
 it('finds the widest text behind the mnemonics', () => {

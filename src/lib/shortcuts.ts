@@ -189,6 +189,15 @@ export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyS
     ],
   },
   {
+    view: 'decompiler',
+    items: [
+      { keys: ['Arrows'], description: 'Select a line, with Shift several' },
+      { keys: ['Enter'], description: 'Go where the line leads, or to its instruction' },
+      { keys: [MOD_KEY, 'F'], description: 'Find a line. Enter and Shift+Enter go through the matches' },
+      { keys: [MOD_KEY, 'C'], description: 'Copy the selected lines' },
+    ],
+  },
+  {
     view: 'scripts',
     items: [
       { keys: [MOD_KEY, 'Enter'], description: 'Run the script' },

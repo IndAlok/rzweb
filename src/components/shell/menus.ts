@@ -1,6 +1,6 @@
 import type { BarMenu, MenuEntry, MenuItem } from '@/components/ui/Menu';
 import { densities, type Appearance } from '@/lib/appearance';
-import type { Address } from '@/lib/rizin/analysisModel';
+import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
 import { ALT_KEY, KEYS, keyText, MOD_KEY } from '@/lib/shortcuts';
 import { THEMES } from '@/lib/themes';
@@ -215,44 +215,47 @@ export interface AddressActions extends Pick<Page, 'address' | 'marked' | 'shown
 
 // what the row of a listing knows and does itself.
 export interface LineActions {
-  // where the instruction leads, its jump first.
+  // opens the row itself, for example the instruction of a decompiled line.
+  first?: MenuItem;
+  // where the row leads, its jump first.
   targets: { to: Address; name?: string }[];
   follow: (to: Address) => void;
   beside?: { label: string; open: (to: Address) => void };
   // opens the field in the row. without it a dialog asks.
   comment?: Act;
-  highlight: MenuItem[];
-  // the selected rows, which a copy takes together.
-  rows: number;
-  copies: () => MenuEntry[];
+  highlight?: MenuItem[];
+  // of all selected rows together.
+  copy: MenuItem;
   select?: MenuItem;
 }
 
-const nowhere = 'This instruction leads nowhere.';
+const nowhere = 'This line leads nowhere.';
 
 // leads is null when the instruction on screen goes nowhere, undefined when that is not known.
 export function addressEntries({ act, address, marked, shown }: AddressActions, leads?: Address | null, row?: LineActions): MenuEntry[] {
   const targets = row?.targets ?? (leads == null ? [] : [{ to: leads }]);
   const target = targets[0]?.to;
   const goTo = row?.follow ?? act.goTo;
+  const beside = target ?? (row?.first && addressValue(address));
   return [
-    ...leads === undefined && !row ? [] : [target === undefined ? { label: 'Go to target', blocked: nowhere }
-      : { label: 'Go to ' + formatAddressShort(target), keys: row && 'Enter', run: () => goTo(target) }],
-    ...row?.beside ? [target === undefined ? { label: row.beside.label, blocked: nowhere } : { label: row.beside.label, keys: keyText([MOD_KEY, 'Enter']), run: () => row.beside!.open(target) }] : [],
+    ...row?.first ? [row.first] : [],
+    ...target !== undefined ? [{ label: 'Go to ' + formatAddressShort(target), keys: row && 'Enter', run: () => goTo(target) }]
+      : leads === undefined && !row || row?.first ? [] : [{ label: 'Go to target', blocked: nowhere }],
+    ...row?.beside ? [beside == null ? { label: row.beside.label, blocked: nowhere } : { label: row.beside.label, keys: keyText([MOD_KEY, 'Enter']), run: () => row.beside!.open(beside) }] : [],
     ...targets.length > 1 ? [{ label: 'All targets', items: () => targets.map(({ to, name }) => ({ label: formatAddressShort(to), hint: name, run: () => goTo(to) })) }] : [],
     { label: 'References', keys: row && keyText(KEYS.references), run: act.references },
     { label: 'Comment', keys: row && keyText(KEYS.comment), run: row?.comment ?? act.comment },
     line,
     { label: 'Rename', keys: row && keyText(KEYS.rename), run: act.rename },
     { label: 'Set type', keys: row && keyText(KEYS.type), run: act.type },
-    ...row ? [{ label: 'Highlight', items: () => row.highlight }] : [],
+    ...row?.highlight ? [{ label: 'Highlight', items: () => row.highlight! }] : [],
     { label: marked ? 'Remove bookmark' : 'Bookmark address', run: act.bookmark },
     line,
     { label: 'Show in hex', keys: row && keyText(KEYS.hex), run: act.bytes },
     ...act.decode ? [{ label: 'Decode overrides', run: act.decode }] : [],
     line,
     { label: 'Copy address', run: act.copyAddress, hint: address },
-    ...row ? [{ label: row.rows > 1 ? `Copy ${row.rows.toLocaleString()} instructions` : 'Copy instruction', items: row.copies }] : [],
+    ...row ? [row.copy] : [],
     ...row?.select ? [row.select] : [],
     line,
     { label: 'Inspector', run: () => act.toggle('inspector'), checked: shown.inspector },

@@ -235,7 +235,9 @@ try {
   const listingSearch = await until(() => sel('[aria-label="Search listing"]'), 'function listing');
   set(listingSearch, 'inc');
   await until(() => sel('[aria-label="Next matching line"]:not(:disabled)'), 'listing search result');
-  sel('[aria-label="Export listing with addresses"]').click();
+  // a narrow head has its actions in a menu.
+  const listingAction = name => btn(name) ? btn(name).click() : choice(() => sel('[aria-label="More for the listing"]'), name);
+  await listingAction('Save JSON');
   const listingData = await until(() => [...downloads].find(([key]) =>
     key.startsWith('function-') && key.endsWith('.json')), 'listing export');
   const listing = JSON.parse(listingData[1]);
@@ -249,9 +251,9 @@ try {
     engineSelect.dispatchEvent(new Event('change', { bubbles: true }));
     await until(() => sel('[aria-label="Function listing"]')?.textContent.includes('push'), 'pseudo selection');
   }
-  const previousListing = sel('[aria-label="Function listing"]');
-  btn('Retry').click();
-  await until(() => !previousListing.isConnected, 'listing refresh');
+  const refreshed = new Promise(done => new MutationObserver(done).observe(sel('[aria-label="Function listing"]'), { attributeFilter: ['aria-busy'] }));
+  await listingAction('Retry');
+  await refreshed;
   const instruction = await until(() => sel('[aria-label="Function listing"] [title^="Open instruction at "]'), 'mapped instruction');
   instruction.click();
   await until(() => btn('Disasm')?.getAttribute('aria-selected') === 'true', 'assembly link');

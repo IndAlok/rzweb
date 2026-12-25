@@ -7,7 +7,6 @@ from json import dumps
 from os import environ
 from pathlib import Path
 from re import M, findall
-from shutil import which
 from subprocess import STDOUT, TimeoutExpired, run
 from sys import executable
 from time import monotonic
@@ -39,24 +38,21 @@ def checks(name, part, count):
 def start(job):
     name, part, count = job
     log = logs / f'{name}-{part}.log'
-    env = {**environ, 'RZWEB_BROWSER': options.browser, 'RZWEB_LIMIT': str(options.limit), 'RZWEB_PICTURES': str(log.with_suffix('')), **SWITCHES.get(name, {})}
+    env = {**environ, 'RZWEB_BROWSER': options.browser, **SWITCHES.get(name, {})}
     if name not in SWITCHES:
         suite = logs / f'{name}-{part}.mjs'
         suite.write_text(checks(name, part, count))
         env['RZWEB_SUITE'] = str(suite)
         if name != 'panels':
             env['RZWEB_WORKBENCH'] = '1'
-    # a display of its own for each window, because a page without the focus closes its lists and menus.
-    screen = ['xvfb-run', '-a', '-s', '-screen 0 1600x1000x24'] if options.browser == 'webkit' and which('xvfb-run') else []
     began = monotonic()
     with log.open('w') as output:
         try:
-            # the launcher keeps to the limit itself, and still has to start and to close the browser.
-            code = run([*screen, executable, 'scripts/test-offline.py'], cwd=root, env=env, stdout=output, stderr=STDOUT, timeout=options.limit + 180).returncode
+            code = run([executable, 'scripts/test-offline.py'], cwd=root, env=env, stdout=output, stderr=STDOUT, timeout=options.limit).returncode
         except TimeoutExpired:
             code = 'no end'
     lines = log.read_text(errors='replace').splitlines()
-    failed = [line[:300] for line in lines if line.startswith(('not ok', 'FAIL', 'Error', 'picture', 'no picture', 'no end', 'the browser'))]
+    failed = [line[:300] for line in lines if line.startswith(('not ok', 'FAIL', 'Error'))]
     passed = sum(line.startswith('ok') for line in lines)
     result = 'pass' if code == 0 else f'failed ({code})'
     print(f'{result:12} {name} {part}/{count}  {passed} checks, {monotonic() - began:.0f} s', *failed, sep='\n    ', flush=True)
@@ -64,7 +60,7 @@ def start(job):
 
 
 parser = ArgumentParser()
-parser.add_argument('browser', choices=['chromium', 'firefox', 'webkit', 'safari'])
+parser.add_argument('browser', choices=['chromium', 'firefox', 'webkit'])
 parser.add_argument('suites', nargs='*', help='all of them, or names like page or page:2/3')
 parser.add_argument('--share', default='1/1', help='k/n runs every n-th part, beginning with k')
 parser.add_argument('--at-once', type=int, default=1)

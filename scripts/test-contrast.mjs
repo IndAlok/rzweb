@@ -41,7 +41,7 @@ check('what is selected differs from its neighbours', async () => {
   await differs(cell, cell.nextElementSibling, 'the byte');
   await go('0x40110d');
   await view(listingName());
-  const marked = await until(() => find('[aria-current=true]'), 'the line of the listing');
+  const marked = await until(() => find('[aria-label="Function listing"] [aria-current]'), 'the line of the listing');
   await differs(marked, marked.nextElementSibling, 'the line of the listing');
 
   type(await openPalette(), 'main');

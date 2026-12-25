@@ -317,15 +317,26 @@ withEngine('clears a setting that was empty, also one that rizin only replaces',
   expect(session.listFunctions({ limit: 100 })).toEqual(functions);
 });
 
-withEngine('lists a function with the names of its registers as they are set', async ({ onTestFinished }) => {
-  const { session } = await openTiny();
+parity('lists a function with the names of its registers as they are set, also in a project that is opened again', async ({ onTestFinished }) => {
+  const context = await createContext({ name: 'tiny', data: fixture('tiny'), analysisDepth: 1 });
+  const { session } = await openTiny(context.id);
   onTestFinished(() => session.close());
   await session.startAnalysisJob();
-  for (const [value, text] of [['true', 'push BP'], ['false', 'push rbp']]) {
-    await session.editSetting('asm.sub.reg', value);
-    const { disasm } = await session.getFunctionDetails(main);
-    expect((disasm as { ops: { disasm: string }[] }).ops[0].disasm).toBe(text);
-  }
+  const listed = async (from = session) => ((await from.getFunctionDetails(main)).disasm as { ops: { disasm: string }[] }).ops[0].disasm;
+  const [named] = reference(`${fixtures}/tiny`, [`pi 1 @ ${main}`], ['-e', 'asm.sub.reg=true']);
+  expect(named).toBe('push BP');
+  await session.editSetting('asm.sub.reg', 'true');
+  expect(await listed()).toBe(named);
+  const head = session.snapshot().head!;
+  await session.editSetting('asm.sub.reg', 'false');
+  expect(await listed()).toBe('push rbp');
+
+  await session.importProject((await getRevision(head))!.rzdb, head);
+  expect(await listed()).toBe(named);
+  await session.close();
+  const again = await openTiny(context.id);
+  onTestFinished(() => again.session.close());
+  expect(await listed(again.session)).toBe(named);
 });
 
 withEngine('shows the bytes of an address while px compares two places', async ({ onTestFinished }) => {

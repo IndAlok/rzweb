@@ -949,8 +949,8 @@ export default function AnalysisPage() {
   const help = activeInstance?.getCommandCatalog();
   const views = viewsOf(!!help && listingEngines(help).length > 0);
   const titleOf = (view: string) => views.find(({ id }) => id === view)?.title ?? 'Comparison';
-  const decompiled = activeInstance && <DecompilerView key={activeTabId} onSeek={navigation.openCode} rizin={activeInstance}
-    revision={analysisRevision} address={currentAddress} jump={seeks} onBeside={navigation.openBeside} />;
+  const decompiled = activeInstance && <DecompilerView key={activeTabId} rizin={activeInstance} revision={analysisRevision} address={currentAddress} jump={seeks}
+    names={functionNames} menu={onRow.menu} onSelect={navigation.select} onFollow={navigation.openFunction} onSeek={navigation.openCode} onBeside={navigation.openBeside} />;
 
   const addressText = address64(here) ?? 'Invalid address';
   const mainFunction = (fn ?? findFunctionAt(currentAddress, functions)) as RzFunction | undefined;
@@ -1262,7 +1262,9 @@ export default function AnalysisPage() {
           : disassembly)}
         {companion === 'decompiler' && (pinned
           ? <DecompilerView key={activeTabId} rizin={activeInstance} revision={analysisRevision} address={pinned.address} jump={pinned} pinned
-            onSeek={address => navigation.moveBeside({ ...pinned, address, listing: { address } })} onBeside={navigation.openCode} />
+            names={functionNames} menu={onRow.menu} onSelect={(address, byKey) => navigation.moveBeside({ ...pinned, address }, byKey)}
+            onFollow={address => navigation.moveBeside({ ...pinned, address, listing: { address } })}
+            onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" />
           : decompiled)}
         {companion === 'comparison' && <Suspense fallback={null}>
           <div className="grid h-full grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-auto p-3"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
@@ -1433,8 +1435,10 @@ export default function AnalysisPage() {
       </Suspense>}
 
       {inspector && activeInstance && <Suspense fallback={null}>
-        <AnalysisInspector key={activeTabId} instance={activeInstance} open={inspector}
-          revision={analysisRevision} address={inspected.address ?? here} part={inspected.part} close={() => { setInspector(false); setInspected({}); }} />
+        <ViewMemory value={keptViews(activeInstance)}>
+          <AnalysisInspector key={activeTabId} instance={activeInstance} open={inspector}
+            revision={analysisRevision} address={inspected.address ?? here} part={inspected.part} close={() => { setInspector(false); setInspected({}); }} />
+        </ViewMemory>
       </Suspense>}
 
       {declaring && activeInstance && <Suspense fallback={null}>
