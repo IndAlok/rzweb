@@ -38,8 +38,8 @@ export function FindingsReport({ projectId, rizin, revision, seek, close }: Prop
         text="Your comments, bookmarks and function names, and what is at each address. An exported report also has the notes of the project.">
         {error ? <p role="alert" className="text-danger">Could not read the findings. {error}</p>
           : !rows ? <p role="status" className="text-ink-2">Reading your comments and names…</p>
-          : <div className="-mx-5 flex min-h-44 flex-1 flex-col border-t border-rule">
-            <DataTable className="flex-1" heading title={findingsTable.table} noun={['finding', 'findings']} rows={rows} columns={columns} source={source} leftOut={findingsTable.leftOut}
+          : <div className="-mx-5 min-h-44 flex-1 border-t border-rule">
+            <DataTable heading title={findingsTable.table} noun={['finding', 'findings']} rows={rows} columns={columns} source={source} leftOut={findingsTable.leftOut}
               empty="Nothing here yet. Add a comment or a bookmark, or name a function." onNavigate={address => { seek(address); close(); }}
               tools={compared && <Check label={<>Add the comparison with <span translate="no">{compared.baseline.name}</span></>} checked={withComparison} onChange={event => setWithComparison(event.target.checked)} />} />
           </div>}

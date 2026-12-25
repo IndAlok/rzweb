@@ -52,3 +52,6 @@ export class Members {
     return archive;
   }
 }
+
+export const memberRow = ({ index, name, size, link, closed, kind }: Row) =>
+  ({ index, name, size, link, type: kind?.name, program: kind?.program, container: kind?.container ? true : undefined, closed: closed ?? kind?.damaged });

@@ -233,7 +233,7 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
           </Field>
         </div>
         <div className="flex min-h-[max(18rem,41vh)] flex-1 flex-col border border-rule">
-          <DataTable heading className="flex-1" title={shown.table} noun={['difference', 'differences']} rows={visible} columns={differences} source={source} forExport={withoutCommentText}
+          <DataTable heading title={shown.table} noun={['difference', 'differences']} rows={visible} columns={differences} source={source} forExport={withoutCommentText}
             empty={scope && notCompared(scope) || (filter === 'all' ? 'Neither side has any.' : 'No differences of this kind.')}
             options={{ Scope: domain || 'All records', Show: filter }} leftOut={shown.leftOut}
             menu={row => {

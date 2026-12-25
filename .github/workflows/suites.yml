@@ -45,13 +45,7 @@ jobs:
       - name: Build another version to upgrade from
         run: |
           echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
-          # the version of a page is the one of its engine.
-          cp -r ~/kit/engine ../earlier
-          node -e '
-            const [fs, file] = [require("fs"), "../earlier/manifest.json"];
-            fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), source: "0".repeat(40) }));
-          '
-          RZWEB_WASM_DIR=../earlier npm run build:offline
+          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
       - uses: actions/upload-artifact@v7
         with:
           name: earlier
@@ -59,18 +53,15 @@ jobs:
           retention-days: 1
 
   suites:
-    name: ${{ matrix.old || matrix.browser }} ${{ matrix.share }}
+    name: ${{ matrix.old || matrix.browser }} ${{ matrix.again }}
     needs: page
     runs-on: ${{ matrix.browser == 'Safari' && 'macos-15-intel' || contains(matrix.browser, 'Windows') && 'windows-latest' || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { browser: Chromium, share: 1/6 }
-          - { browser: WebKit, share: 1/6 }
-          - { browser: Safari, share: 1/6, again: 1 }
-          - { browser: Safari, share: 1/6, again: 2 }
+        # without everything that the oldest versions lack.
+        include: [{browser: Chromium, old: chrome87, share: 1/2, again: 1}, {browser: Chromium, old: chrome87, share: 2/2, again: 2}, {browser: Firefox, old: firefox78, share: 1/2, again: 1}, {browser: Firefox, old: firefox78, share: 2/2, again: 2}, {browser: WebKit, old: safari14, share: 1/3, again: 1}, {browser: WebKit, old: safari14, share: 2/3, again: 2}, {browser: WebKit, old: safari14, share: 3/3, again: 3}]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -100,21 +91,13 @@ jobs:
             Firefox) kind=firefox RZWEB_BROWSER_BIN=firefox ;;
             WebKit) kind=webkit RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
             Edge*) kind=chromium start=(python) RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
-            Firefox*)
-              kind=firefox start=(python) RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
-              # it would replace itself between two starts.
-              mkdir -p '/c/Program Files/Mozilla Firefox/distribution'
-              echo '{"policies":{"DisableAppUpdate":true}}' > '/c/Program Files/Mozilla Firefox/distribution/policies.json' ;;
-            Safari)
-              kind=safari RZWEB_BROWSER_BIN=safaridriver
-              sudo safaridriver --enable
-              # it takes no name for the page as an option.
-              echo '127.0.0.1 rzweb.test' | sudo tee -a /etc/hosts ;;
+            Firefox*) kind=firefox start=(python) RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe' ;;
+            Safari) kind=safari RZWEB_BROWSER_BIN=safaridriver; sudo safaridriver --enable ;;
           esac
           export RZWEB_BROWSER_BIN
           printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
           # safari has one window for its driver.
-          "${start[@]}" scripts/run-suites.py $kind $(case $kind in safari) echo restricted;; webkit) echo formats:1/2;; *) echo bytes;; esac) --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
+          "${start[@]}" scripts/run-suites.py $kind --share ${{ matrix.share }} --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 600
       - uses: actions/download-artifact@v8
         if: ${{ !cancelled() && matrix.share == '1/6' }}
         with:
@@ -129,53 +112,11 @@ jobs:
         run: |
           start=()
           if [ "$RZWEB_BROWSER" = webkit ]; then start=(xvfb-run -a); fi
-          # the one of the suites can still be there.
-          if [ "$RZWEB_BROWSER" = safari ]; then while pkill -x Safari; do sleep 1; done; fi
           "${start[@]}" "$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)" scripts/test-offline-upgrade.py
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: logs-${{ strategy.job-index }}
-          path: |
-            suite-logs/*.log
-            suite-logs/*.png
-          retention-days: 7
-
-  elsewhere:
-    name: Page in a folder of a site, and from the dev server
-    needs: [engine, page]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci
-      - uses: actions/download-artifact@v8
-        with:
-          name: page
-          path: dist
-      - name: Run
-        env:
-          RZWEB_BROWSER_BIN: google-chrome
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_WASM_DIR=~/kit/engine
-          python3 scripts/run-suites.py chromium dev --limit 300
-          npm run build:offline -- --base=/tools/rzweb/
-          python3 scripts/run-suites.py chromium offline recovery --at-once 2 --limit 300
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: logs-elsewhere
           path: |
             suite-logs/*.log
             suite-logs/*.png

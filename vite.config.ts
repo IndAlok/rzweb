@@ -145,7 +145,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           compat: ['src/lib/compat.ts'],
-          'react-vendor': ['react', 'react-dom', 'react-dom/client'],
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           // what the start page shows. tabs and popovers come with the pages that have them.
           'ui-vendor': ['@radix-ui/react-dialog'],
           terminal: [
