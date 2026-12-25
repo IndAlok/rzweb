@@ -13,7 +13,7 @@ import type { RizinInstanceConfig, RizinWorkerEvent } from '../rizinProtocol';
 import type { RizinSession } from '../rizinSession';
 import type { RzFunction } from '../../../types/rizin';
 import { stripAnsi } from '../../utils/format';
-import { fixture, startSession, withEngine } from './engine';
+import { fixture, later, startSession, withEngine } from './engine';
 import { FileReaderSync, largeFile } from './fileReaderSync';
 
 const main = '0x401115';
@@ -725,8 +725,8 @@ withEngine('does not repeat a first stage that was stopped by hand', async ({ on
 withEngine('stops a terminal command and runs the next one', async ({ onTestFinished }) => {
   const { session } = await open({}, 'optimized');
   onTestFinished(() => session.close());
-  // rizin asks 5,000 times before the first line.
-  stopAfter(session, 7_000);
+  // rizin 0.10 asks far more often, and thousands of times before the first line.
+  stopAfter(session, later ? 50_000 : 500);
   const stopped = await session.executeCommandDetailed('pd 5000');
   expect(stopped).toMatchObject({ interrupted: true, error: 'Stopped before it finished.' });
   expect(stopped.output.split('\n').length).toBeGreaterThan(10);

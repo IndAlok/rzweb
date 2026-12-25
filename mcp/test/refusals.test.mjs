@@ -49,7 +49,7 @@ test('a path that cannot be used is named as the client wrote it', { skip: !RZWE
   assert.match(await save(file), /a\.rzwebprj could not be written\. .* choose another path\.$/);
 });
 
-test('a text behind more bytes than rizin searches in one section is listed', { skip: !RZWEB_WASM_DIR }, async t => {
+test('a file with more bytes than rizin searches for strings names the setting that allows it', { skip: !RZWEB_WASM_DIR }, async t => {
   const { call, root } = await start(t, ['--allow-write']);
   const path = join(root, 'large.bin'), at = 101 * 2 ** 20;
   await writeFile(path, '');
@@ -58,5 +58,8 @@ test('a text behind more bytes than rizin searches in one section is listed', { 
   await file.write('hello strings', at);
   await file.close();
   const { context_id } = await call('context_create', { path });
+  const { message } = await call('list_strings', { context_id }, 'unavailable');
+  const [name] = /search\.str\.\w+/.exec(message);
+  await call('edit_setting', { context_id, name, value: '0x8000000' });
   assert.deepEqual((await call('list_strings', { context_id })).items.map(row => [row.string, row.file_offset]), [['hello strings', at]]);
 });

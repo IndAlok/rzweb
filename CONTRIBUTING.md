@@ -47,8 +47,8 @@ Click through UI changes in the running app. Keep the diff to the thing you came
 
 | workflow | pull request | `main`, or by hand |
 | --- | --- | --- |
-| [ci.yml](.github/workflows/ci.yml) | lint, types, the tests without an engine, the build on node 20 and 22, the online server on an empty machine, the digest in engine.json, the upgrade from the published build | the same |
-| [suites.yml](.github/workflows/suites.yml) | the tests with the engine, the local server and the page suites in Chromium, all on Linux | also Firefox, WebKit and Safari, Edge and Firefox on Windows, the server on Windows, macOS and ARM with node 20, 22 and 24, and both clients against native Rizin |
+| [ci.yml](.github/workflows/ci.yml) | lint, types, the tests without an engine, the build on node 20 and 22, the hosted worker, the upgrade from the published build | the same |
+| [suites.yml](.github/workflows/suites.yml) | the tests with the engine, the local server and the page suites in Chromium, all on Linux | also Firefox, WebKit and Safari, Edge and Firefox on Windows, the server on Windows, macOS and ARM with node 20, 22 and 24, and both clients against the native release |
 
 `gh workflow run suites.yml --ref <branch>` starts the long list by hand. a newer commit stops the runs of the one before.
 

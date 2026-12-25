@@ -248,7 +248,7 @@ To import headers that include each other, give `edit_type` all of them as `file
 `apply_signatures` names functions by their code, with a signature file (`.sig`, `.pat`) or pack that `attach_file` added. nothing is downloaded, and `runtime_info` lists in `data` what the engine has itself. a pack is a zip file with signatures in `sigdb/<format>/<processor>/<bits>/`, format files in `format/` and this `manifest.json`:
 
 ```json
-{ "format": "rzweb-data", "schema": 1, "name": "…", "version": "…", "engine": "0.10.0", "license": "…",
+{ "format": "rzweb-data", "schema": 1, "name": "…", "version": "…", "engine": "0.9.1", "license": "…",
   "files": { "sigdb/elf/x86/64/libc.sig": { "bytes": 1234, "sha256": "…" } } }
 ```
 

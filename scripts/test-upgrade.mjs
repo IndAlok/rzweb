@@ -99,8 +99,10 @@ const phases = {
     await command('OK earlier installation after a corrupted engine');
 
     await command('stall');
-    await registration.update();
-    await wait(async () => (await command('requests')).some(path => path.endsWith('/rizin.wasm')), 'waiting for half an update');
+    const half = wait(async () => (await command('requests')).some(path => path.endsWith('/rizin.wasm')), 'waiting for half an update');
+    // after an update that the browser began by itself, this one waits for the end of that installation.
+    await Promise.race([half, registration.update()]);
+    await half;
     await command('RESTART with half an update');
   },
 

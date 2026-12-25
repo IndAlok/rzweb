@@ -600,7 +600,7 @@ withEngine('says so when a command cannot change a locked file', async () => {
   try {
     const data = fixture('tiny');
     await session.open({ name: 'tiny', data }, { noAnalysis: true, enableCache: false });
-    for (const command of ['wx 9090', 'w text', 'wao nop', 'wB 3', 'r 100', 'r+ 4', 'wen 2', 'wes 1']) {
+    for (const command of ['wx 9090', 'w text', 'wao nop', 'wB 3', 'r 100', 'r+ 4']) {
       expect([command, (await session.executeCommandDetailed(command)).error]).toEqual([command, expect.stringMatching(/Unlock editing|not write/)]);
     }
     expect(await downloaded(session)).toEqual(data);

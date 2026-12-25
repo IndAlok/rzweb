@@ -246,9 +246,9 @@ export interface StopSignal {
 }
 const stopped = 'Stopped before it finished.';
 
-// rizin says only that the file cannot be written, resized or moved, 0.9 not even that.
+// rizin 0.9 says nothing about a write that a locked file refused, 0.10 only that it failed.
 const lockedReason = ({ error, stderr }: TimedCommand) =>
-  !error || /\bwrite\b|cannot (?:resize|extend)|open for reading only/i.test(error + stderr) ? [error, 'Unlock editing first.'].filter(Boolean).join('\n') : error;
+  !error || /\bwrite\b/i.test(error + stderr) ? [error, 'Unlock editing first.'].filter(Boolean).join('\n') : error;
 
 interface StageJob {
   id: string;
@@ -3445,8 +3445,7 @@ export class RizinSession {
     const data = await this.referenceData(file);
     const logged = (command: string) => {
       const result = this.runSessionCommand(command, { context: 'command', commandLabel: 'Signatures', suppressNotice: true, returnFailure: true, direct: true });
-      // what rizin logged says whether a failure means that nothing fits.
-      if (result.interrupted || !/^ERROR: /m.test(this.stripAnsi(result.stderr))) requireComplete(result);
+      requireComplete(result);
       return result.stderr;
     };
     return this.commitAnnotation(() => {

@@ -1315,7 +1315,7 @@ check('an engine that stops leaves its file readable about', async () => {
   await view('Disasm');
   engine.dispatchEvent(new ErrorEvent('error', { message: 'stopped by the check' }));
   const failure = await until(() => find('main [role=alert], [role=alert]') && says('Could not open tables') && find('[role=alert]'), 'what happened');
-  expect(failure.textContent.includes('Rizin stopped') && button('Retry opening'), 'it says ' + failure.textContent);
+  expect(failure.textContent.includes('Rizin worker stopped') && button('Retry opening'), 'it says ' + failure.textContent);
   expect(find('[aria-label="Open binaries"]').textContent.includes('stopped'), 'the tab hides it');
   expect(await blocked('Copy address') === 'This file is not open.', 'the menus say ' + await blocked('Copy address'));
   expect(field().disabled, 'the search can be used');

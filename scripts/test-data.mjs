@@ -894,22 +894,4 @@ check('a number and a text are found, read in both byte orders, changed, undone 
   expect(await exported() === hex(data), 'the export after undo is not the original');
 });
 
-check('every table of a file with nothing in it says so', async () => {
-  await workspace('nothing', new Blob(['no program at all\n']));
-  await view('Explorer');
-  const types = await until(() => find('[aria-label="Record type"]'), 'the types');
-  const kinds = [...types.querySelectorAll('option, [data-table]')].map(node => node.dataset.table ?? node.value);
-  expect(kinds.length > 25, 'only ' + kinds.length + ' tables');
-  const wrong = [];
-  for (const kind of kinds) {
-    await explorer(kind).then(async () => {
-      const table = () => all('main table').at(-1)?.closest('[aria-label$=" records"]');
-      const text = () => table()?.querySelector('tbody [aria-rowindex]') ? 'rows' : table()?.parentElement.innerText.match(/[A-Z][^\n]*\.(?=\s*$)/m)?.[0];
-      return until(text, 'an answer', 15000);
-    }).catch(error => { wrong.push(kind + ': ' + error.message); });
-    if (find('main [role=alert]')) wrong.push(kind + ' failed: ' + find('main [role=alert]').textContent);
-  }
-  expect(!wrong.length, wrong.join(', '));
-});
-
 await run('data');

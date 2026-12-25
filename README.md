@@ -365,7 +365,7 @@ RZWEB_TEST_ELF="$sample" npm test
 rm "$sample"
 ```
 
-With either variable missing, Vitest skips the runtime case. The [table of what is supported](docs/support.md) says what is compared with native Rizin.
+With either variable missing, Vitest skips the runtime case. See the [port plan](docs/port/README.md) for the native comparison and outstanding work.
 
 ### Native and workspace checks
 
@@ -409,7 +409,7 @@ VITE_ONLINE_SERVER_URL=http://127.0.0.1:8790 npm run build:offline
 python3 scripts/run-suites.py chromium online
 ```
 
-The native checks cover the Explorer on a debug ELF and compare raw maps, bytes and instructions for eight profiles. Raw mode bypasses format detection. Choose the architecture and base address before opening the file. The project keeps that interpretation through forks and v2 exports. The [table of what is supported](docs/support.md) lists the tested configurations.
+The native checks cover the Explorer on a debug ELF and compare raw maps, bytes and instructions for eight profiles. Raw mode bypasses format detection. Choose the architecture and base address before opening the file. The project keeps that interpretation through forks and v2 exports. The [coverage report](docs/port/implementation.md) lists tested configurations and remaining work.
 
 #### upgrade and benchmark
 
@@ -480,7 +480,7 @@ With Firefox and Python 3.9 or newer, run the following after building offline.
 
 ```sh
 npm run test:offline
-python3 scripts/package-offline.py ../rzwasi/rzweb-0.10.0-offline.zip
+python3 scripts/package-offline.py ../rzwasi/rzweb-0.9.1-offline.zip
 ```
 
 Firefox is the default. Set `RZWEB_BROWSER=chromium` for headless Chromium or `RZWEB_BROWSER=webkit` for WebKitGTK MiniBrowser on a graphical desktop. Keep that window in front, because WebKit shows no focus in any other. Set `RZWEB_BROWSER_BIN` to the executable path if the command is outside PATH.

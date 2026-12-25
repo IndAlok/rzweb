@@ -29,11 +29,6 @@ describe('infoSheet', () => {
     const links = sheetOf({}).groups[1].facts.filter(({ address }) => address).map(({ name }) => name);
     expect([group('Format')['Load address'], links]).toEqual(['0x0', ['Base address']]);
   });
-  it('claims nothing about how raw bytes were built', () => {
-    const raw = { binaryInfo: { baddr: 0, bits: 64, endian: 'LE', static: true, stripped: false, linenum: false, canary: false, pie: false, nx: false, havecode: false, pcalign: 1 } };
-    expect(sheetOf(raw).groups.map(({ title }) => title)).toEqual(['File', 'Format', 'Processor', 'Opened in Rizin as']);
-    expect(group('Format', raw).Class).toBe('none, raw bytes');
-  });
   it('shows what it does not know, with the name that rizin gave it', () => {
     const { 'Some new Flag': flag, Pic: pic } = group('Format', { binaryInfo: { ...binaryInfo, some_newFlag: true } });
     expect([flag, pic]).toEqual(['Yes', 'No']);

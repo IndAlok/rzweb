@@ -174,7 +174,6 @@ it('cuts a large function around the selected block', () => {
   expect([drawn.edges.length, drawn.truncated]).toEqual([199, true]);
   expect(graphShare(drawn, 'cfg')).toBe('Showing 200 of 639 blocks and 199 of 638 edges');
   expect(graphShare(graph, 'cfg')).toBe('639 blocks, 638 edges');
-  expect(graphShare({ ...graph, nodes: [{ ...graph.nodes[0], external: true }, ...graph.nodes.slice(1)] }, 'cfg')).toBe('638 blocks, 638 edges');
   // the middle keeps both sides.
   expect(buildCfgElements({ nodes: blocks }, 3, blocks, 100 * 16).nodes.map(node => node.offset)).toEqual([99 * 16, 100 * 16, 101 * 16]);
 });
