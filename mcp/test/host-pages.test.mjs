@@ -75,7 +75,8 @@ async function openBrowser(t, config) {
   const profile = await mkdtemp(join(tmpdir(), 'rzweb-browser-'));
   const args = {
     firefox: ['--headless', '--no-remote', '--profile', profile], webkit: [],
-    chromium: ['--headless', '--no-first-run', '--user-data-dir=' + profile],
+    // as narrow as a phone at 200 %.
+    chromium: ['--headless', '--no-first-run', '--window-size=195,640', '--user-data-dir=' + profile],
   }[kind];
   const browser = spawn(program, [...args, front.address + '/suite/start'], {
     // webkit has no option for its profile on many systems.
@@ -134,8 +135,12 @@ test('a visitor connects an app, sends files and deletes everything', { skip, ti
   const { call } = await connect(t, host, { key, token: access_token });
   const link = async who => (await who('file_upload_link')).link;
   // this browser signed in, so it is known.
-  const sent = await run(await link(call), 'upload', { files: [['first.bin', 1_500_000]], large: ['large.bin', 2 ** 21 + 1] });
+  const sent = await run(await link(call), 'upload', { files: [['first.bin', 1_500_000]], large: ['large.bin', 2 ** 21 + 1], slow: true });
   assert.equal(sent.asked, false);
+  // a screen reader hears the start, each quarter and the end. the number beside the button follows every step.
+  const [counter, ...heard] = sent.heard;
+  assert.equal(counter, '1.4 MiB of 1.4 MiB');
+  assert.deepEqual(heard, ['Sending first.bin, 1.4 MiB.', '25 % sent.', '50 % sent.', '75 % sent.', sent.text]);
   assert.match(sent.text, /^first\.bin is there, 1\.4 MiB\./);
   const other = await connect(t, host);
   const second = await run(await link(other.call), 'upload', { wrong: key, key: other.key, files: [['of the other.bin', 5]] });
@@ -147,7 +152,7 @@ test('a visitor connects an app, sends files and deletes everything', { skip, ti
   assert.deepEqual([before.files, before.apps], [['first.bin'], ['Editor <i>1</i>', 'Editor <i>1</i>']]);
   assert.deepEqual([after.files.sort(), after.apps], [['first.bin', long], ['Editor <i>1</i>']]);
   assert.match(before.room, /of 256 MiB used\. Everything is deleted on /);
-  assert.deepEqual({ broken, wide }, { broken: 0, wide: false });
+  assert.deepEqual({ broken, wide }, { broken: 0, wide: 0 });
   const mine = await connect(t, host, { key });
   const state = await (await fetch(host.url + '/account', { headers: { authorization: 'Bearer ' + key } })).json();
   assert.deepEqual([state.write, state.commands, state.apps.length], [true, false, 1]);

@@ -247,7 +247,7 @@ async function tap(at) {
 }
 const pressFor = async (at, name) => {
   await tap(at);
-  (await until(() => button(name), name + ' for ' + at)).click();
+  (await until(() => find('[aria-label="Selected function"]')?.textContent.includes(at.slice(2)) && button(name), name + ' for ' + at)).click();
 };
 
 check('a call graph keeps its functions while they are visited', async () => {

@@ -75,7 +75,7 @@ check('the inspector says what it could not read', async () => {
   await go('entry0');
   await view('Disasm');
   await until(() => part('Comment').includes('named .text'), 'the comment of rizin');
-  const failed = { readComment: 'no comment came', getXrefs: 'no references came' };
+  const failed = { readComment: 'no comment came', getXrefs: 'no references came', describeFunction: 'no function came' };
   page.alter = (data, worker) => {
     const words = failed[worker.sent.get(data.id)];
     if (words) Object.assign(data, { ok: false, error: words });
@@ -83,6 +83,9 @@ check('the inspector says what it could not read', async () => {
   await step('ArrowDown');
   await until(() => part('Comment').includes('no comment came') && part('References').includes('no references came'), 'what is missing, not ' + inspector().textContent);
   expect(!inspector().textContent.includes('Nothing written here.'), 'it says that there is no comment');
+  await workspace('short-chain', callChain(3));
+  await go('0x401010');
+  await until(() => part('Function').includes('no function came'), 'the function that is missing, not ' + inspector().textContent);
   page.alter = null;
 });
 
@@ -434,6 +437,24 @@ check('bookmarks and notes stand below the function list', async () => {
   fold(false);
   await until(() => !marks().querySelector('textarea'), 'the part closed');
   await settled(engine);
+});
+
+check('two bookmarks with one name are two rows of the search', async () => {
+  await workspace('twins', await fixture('tables'));
+  for (const place of ['0x402010', 'main']) await bookmark(place, 'twin');
+  type(await openPalette(), 'twin');
+  const twins = () => offers().filter(row => row.dataset.value.startsWith('command-'));
+  await until(() => twins().length === 2, 'both among the commands');
+  expect(twins()[0].textContent !== twins()[1].textContent, 'nothing tells them apart: ' + twins()[0].textContent);
+  const at = () => offers().findIndex(row => row.getAttribute('aria-selected') === 'true');
+  const seen = [at()];
+  while (seen.length < offers().length) {
+    press('ArrowDown');
+    await until(() => at() !== seen.at(-1), 'the row after ' + seen);
+    seen.push(at());
+  }
+  expect(seen.join() === offers().map((_, i) => i).join(), 'the arrow key went through ' + seen);
+  await dismiss();
 });
 
 const second = () => find('section[aria-label="Second pane"]');
@@ -1198,6 +1219,28 @@ check('a project file and an export of the library are no binaries on the workbe
   await until(() => dialog().includes('empty.zip') && !dialog().includes('Opening project files'), 'the ways to open it')
     .catch(error => { throw Error(error.message + ', but ' + (dialog() || document.body.innerText.slice(-300))); });
   await dismiss();
+});
+
+check('a file that is pasted or dropped into the script editor stays there', async () => {
+  await workspace('tiny');
+  await view('Scripts');
+  const editor = await until(() => find('.cm-content'), 'the editor');
+  const files = (text, name) => {
+    const data = new DataTransfer();
+    data.items.add(new File([text], name));
+    return data;
+  };
+  // a copied table comes as words and as a picture.
+  const clipboardData = files('a picture', 'table.png');
+  clipboardData.setData('text/plain', '# the copied words');
+  editor.dispatchEvent(Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData }));
+  await until(() => editor.textContent.includes('# the copied words'), 'the pasted words');
+  const { left, top } = editor.getBoundingClientRect();
+  const drop = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: left + 5, clientY: top + 5 });
+  editor.dispatchEvent(Object.assign(drop, { dataTransfer: files('# the dropped script', 'dropped.js') }));
+  await until(() => editor.textContent.includes('# the dropped script'), 'the text of the dropped file');
+  await pause(300);
+  expect(!find('[role=dialog]'), 'it is offered as a binary: ' + find('[role=dialog]')?.textContent.slice(0, 80));
 });
 
 check('a private file says so everywhere', async () => {

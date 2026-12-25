@@ -36,17 +36,18 @@ one json file, on the machine `/etc/rzweb/server.json`. no key is needed, and on
 | --- | --- | --- |
 | `account_mb`, `file_mb` | 256, 100 | everything in one account, and one file |
 | `idle_days` | 14 | days without use before an account is deleted |
+| `empty_idle_days` | 30 | the same for an account that never stored a file. whichever number is smaller counts for it |
 | `disk_reserve_mb` | 2048 | what stays free on the disk. below that nobody can store anything new |
-| `new_accounts_per_day` | 20 | of one network |
+| `new_accounts_per_day` | 5 | of one network, and here a whole /48 of ipv6 is one |
 | `engines`, `engines_mb`, `engine_mb` | 10, 3000, 900 | accounts that work at the same time, the memory of all engines, and of one |
 | `engine_idle_s`, `engine_hold_s`, `engine_turn_s` | 300, 2, 60 | seconds that an engine stays after its last call, that it is safe from others after a call, and that it may work while others wait |
 | `call_cpu_s`, `call_wait_s` | 300, 900 | processor time of one call, and how long a call may take in all |
 | `calls_per_account`, `line_s` | 8, 45 | calls of one account at a time, and seconds that a call waits for a free engine |
 | `connections` | 512 | open connections |
 
-a network is one ipv4 address or one /64 of ipv6. all networks of one /48 together get four times as much.
+a network is one ipv4 address or one /64 of ipv6. all networks of one /48 together get four times as much, but no more new accounts than one.
 
-anybody can make an account, so somebody who wants to can fill the disk within days: 20 accounts of 256 mb are 5 gb. nothing of others is lost then, but new files are refused until accounts end. `rzweb state` says so. smaller numbers for `new_accounts_per_day` and `account_mb` make it slower.
+anybody can make an account, so somebody who wants to can fill the disk with time: from one address 5 accounts of 256 mb, 1.3 gb a day. nothing of others is lost then, but new files are refused until accounts end. `rzweb state` says so. smaller numbers for `new_accounts_per_day` and `account_mb` make it slower.
 
 ## the machine
 

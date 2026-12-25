@@ -79,42 +79,28 @@ check('a large file is hashed once, and the page goes on meanwhile', async () =>
 });
 
 check('an opening can be left while the workbench still loads', async () => {
-  for (const name of await globalThis.caches?.keys() ?? []) {
-    const cache = await caches.open(name);
-    for (const kept of await cache.keys()) if (kept.url.includes('/assets/AnalysisPage-')) await cache.delete(kept);
-  }
-  await log('hold AnalysisPage');
-  try {
-    await sized(1200, 800, async (inside, view) => {
-      const named = label => [...inside.querySelectorAll('button')].find(node => node.textContent.trim() === label && !node.disabled);
-      const entries = view.history.length;
-      const field = await until(() => inside.querySelector('[aria-label="File upload"]'), 'the file field');
-      const files = new view.DataTransfer();
-      files.items.add(new view.File([page.tiny, 'left early'], 'left early'));
-      field.files = files.files;
-      field.dispatchEvent(new view.Event('change', { bubbles: true }));
-      (await until(() => named('Analyze'), 'the button')).click();
-      const cancel = await until(() => named('Cancel opening'), 'the way out');
-      expect(view.location.pathname === '/', 'the workbench is there already');
-      cancel.click();
-      await until(() => inside.querySelector('[aria-label="File upload"]'), 'the start page again');
-      await log('let go');
-      // the same file once more ends when the first one is there.
-      const started = inside.querySelector('script[type=module][src*="/assets/"]');
-      const [name] = /AnalysisPage-[\w-]+\.js/.exec(await (await fetch(started.src)).text());
-      const code = inside.createElement('script');
-      Object.assign(code, { type: 'module', nonce: 'suite', src: started.src.replace(/[^/]+$/, name) });
-      await new Promise((resolve, reject) => {
-        Object.assign(code, { onload: resolve, onerror: () => reject(Error('the code of the workbench does not load')) });
-        inside.head.append(code);
-      });
-      await new Promise(resolve => setTimeout(resolve, 300));
-      expect(view.location.pathname === '/' && inside.querySelector('[aria-label="File upload"]'), 'it stands at ' + view.location.pathname);
-      expect(view.history.length === entries, 'the browser has one more page to go back to');
-    });
-  } finally {
-    await log('let go');
-  }
+  await sized(1200, 800, async (inside, view) => {
+    const named = label => [...inside.querySelectorAll('button')].find(node => node.textContent.trim() === label && !node.disabled);
+    const entries = view.history.length;
+    let left = false;
+    // the file for the workbench can be here within a few milliseconds.
+    new view.MutationObserver(() => {
+      if (left || !named('Cancel opening')) return;
+      left = true;
+      named('Cancel opening').click();
+    }).observe(inside.body, { childList: true, subtree: true });
+    const field = await until(() => inside.querySelector('[aria-label="File upload"]'), 'the file field');
+    const files = new view.DataTransfer();
+    files.items.add(new view.File([page.tiny, 'left early'], 'left early'));
+    field.files = files.files;
+    field.dispatchEvent(new view.Event('change', { bubbles: true }));
+    (await until(() => named('Analyze'), 'the button')).click();
+    await until(() => left && inside.querySelector('[aria-label="File upload"]'), 'the start page again');
+    await until(() => view.performance.getEntriesByType('resource').some(({ name }) => /AnalysisPage-.*js$/.test(name)), 'the code of the workbench');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(view.location.pathname === '/' && inside.querySelector('[aria-label="File upload"]'), 'it stands at ' + view.location.pathname);
+    expect(view.history.length === entries, 'the browser has one more page to go back to');
+  });
 });
 
 check('the page has its words and its sponsor before any script runs, and robots may read all of it', async () => {

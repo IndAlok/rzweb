@@ -58,17 +58,17 @@ import {
   settingChange, typeChange, typedAddressChange, workChange,
 } from './changeLog.js';
 import { findCommands, readCatalog } from './commandHelp.js';
-import { changedFirst, findSettings, prepareSetting, readSettings } from './settings.js';
+import { changedFirst, findSettings, prepareSetting, readSettings, type SettingScope } from './settings.js';
 import { commandEffect, OutputTooLarge, textWindow, writesBytes, type CommandReport, requireComplete } from './command.js';
 import { EditHistory } from './editHistory.js';
 import { checkFileSize, FileBytes, readWhole, wholeFileBytes } from './fileBytes.js';
-import { z } from 'zod';
+import * as z from 'zod';
 import { mostRegions, placedTarget, type RawTarget } from './target.js';
 import {
   encodeProjectBundle, isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin,
 } from './projectBundle.js';
 import { hashFields, imageHash, isLarge, packImage } from './revisionImage.js';
-import { readWorking, type WorkingBytes } from './workingBytes.js';
+import { readWorking, type HeldRevision, type WorkingBytes } from './workingBytes.js';
 import { attachedTooLarge, decodeExtras, encodeExtras, notesLimit, packProject } from './projectExtras.js';
 import type { Drive, Members } from './members.js';
 import { memberRow } from './containers/archive.js';
@@ -81,7 +81,7 @@ import { findFormats } from './formatSearch.js';
 import { proposeTargets } from './raw/propose.js';
 import { lookAt } from './containers/look.js';
 import { checkProjectFile, fileLayout, savedHere } from './foreignProject.js';
-import type { AttachedFile, DiskContextStore, FileContents, ImportPart, JobStatus, RevisionReason, StoredContext, StoredRevision } from './store.js';
+import type { AttachedFile, DiskContextStore, FileContents, ImportPart, JobStatus, RevisionReason, StoredContext, StoredRevisionMeta } from './store.js';
 import type { WasmEngine } from './engine.js';
 import type { ClientFile, ClientFiles } from './fileScope.js';
 import { paginate } from './paginate.js';
@@ -154,11 +154,20 @@ const localWording: Wording = {
 
 // what the tools ask of the library and of the engine.
 export type ToolStore = Pick<DiskContextStore, 'reading' | 'autosaves' | 'budget' | 'list' | 'get' | 'update' | 'delete' | 'usage' | 'createContext' | 'fork'
-  | 'importFile' | 'hashBytes' | 'getArtifact' | 'hasArtifact' | 'putArtifact' | 'getExtras' | 'readExtras' | 'updateExtras' | 'getLog' | 'getHead' | 'getCurrentRzdb'
-  | 'listRevisions' | 'getRevision' | 'commitRevision' | 'pinRevision' | 'recordAnalysisJob'>;
+  | 'importFile' | 'hashBytes' | 'getArtifact' | 'hasArtifact' | 'putArtifact' | 'getExtras' | 'readExtras' | 'updateExtras' | 'getLog' | 'getCurrentRzdb'
+  | 'listRevisions' | 'recordAnalysisJob'> & {
+  pinRevision(...args: Parameters<DiskContextStore['pinRevision']>): Promise<StoredRevisionMeta>;
+  getHead(ctx: StoredContext): Promise<HeldRevision | null>;
+  getRevision(contextId: string, id: string): Promise<HeldRevision | null>;
+  // a project that nothing is saved for has no revisions, so their id is null.
+  commitRevision(...args: Parameters<DiskContextStore['commitRevision']>): Promise<Omit<StoredRevisionMeta, 'id'> & { id: string | null } | null>;
+};
 export type ToolEngine = Pick<WasmEngine, 'runtimeKey' | 'loadBase' | 'ownBase' | 'record' | 'lostMaps' | 'reportLimit' | 'stopRequested' | 'reading' | 'pdb'
-  | 'settingScope' | 'currentContextId' | 'profile' | 'openContext' | 'close' | 'saveRzdb' | 'applyProject' | 'cmd' | 'cmdj' | 'readReport' | 'commandResult'
-  | 'commandCatalog' | 'editFile' | 'followBase' | 'showMaps' | 'importTypes' | 'withFiles'>;
+  | 'currentContextId' | 'profile' | 'openContext' | 'close' | 'saveRzdb' | 'applyProject' | 'cmd' | 'cmdj' | 'readReport' | 'commandResult'
+  | 'commandCatalog' | 'followBase' | 'showMaps' | 'importTypes' | 'withFiles'> & {
+  readonly settingScope: SettingScope;
+  editFile(...args: Parameters<WasmEngine['editFile']>): { report: ReturnType<WasmEngine['commandResult']>; image?: FileBytes };
+};
 
 // what the place where the tools run brings along.
 export interface Platform {
@@ -179,7 +188,7 @@ export interface ToolOptions {
   platform: Platform;
   rights: Rights;
   files: ClientFiles;
-  transport?: 'local' | 'hosted';
+  transport?: 'local' | 'hosted' | 'tab';
   wording?: Wording;
   stop?: StopSignal;
 }
@@ -311,12 +320,12 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     try {
       place = debug && !ctx.target ? debugPlace(original, debug, programPath(ctx.id, ctx.artifactHash, ctx.ending)) : undefined;
     } catch { /* debug_companion_records tells why it is not used */ }
-    await engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, hash: ctx.artifactHash, ending: ctx.ending, debugFile: place });
+    await engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, hash: ctx.artifactHash, ending: ctx.ending, debugFile: place, files: ctx.files });
     if (!rzdb?.length) engine.record = { ...engine.record, files: ctx.files ?? [], work: ctx.work };
     if (live) live.headersOutdated = false;
   };
 
-  const load = async (ctx: StoredContext, original: FileBytes, revision: StoredRevision | null) => {
+  const load = async (ctx: StoredContext, original: FileBytes, revision: HeldRevision | null) => {
     const { image, edits } = revision ? await readWorking(revision, original) : { image: original };
     const history = new EditHistory();
     history.restore(edits, image);
@@ -1675,7 +1684,9 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     exclusive(async ({ context_id, domain, query, case_sensitive, exact, function_address, start, end, whole_file, page, limit, reverse,
       continue_from }, extra) => {
-      const { target, achievedDepth } = await ensureLive(context_id);
+      const ctx = await ensureLive(context_id);
+      if (domain === 'symbols') await freshHeaders(ctx);
+      const { target, achievedDepth } = ctx;
       const at = (value?: string) => value && hex(value);
       return jsonResult(await findRecords(run, { domain, query, caseSensitive: case_sensitive, exact, reverse, whole: whole_file,
         functionAddress: at(function_address), start: at(start), end: at(end), page, pageSize: limit, continueFrom: continue_from }, {

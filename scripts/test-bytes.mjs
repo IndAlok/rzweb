@@ -1,7 +1,7 @@
 // the hex view of the production ui: its grid, marks, values and ranges, and everything that writes bytes.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-bytes.mjs npm run test:offline
 import {
-  page, find, all, button, says, pause, check, expect, until, type, choose, fixture, workspace, view, select, unlock, run,
+  page, find, all, button, says, pause, check, expect, until, type, choose, fixture, workspace, view, select, unlock, run, painted,
   asked, bytesAt, byteAtCursor, byteCommand, runCommand, blocked, stroke, dismiss,
 } from '/suite/page-kit.mjs';
 
@@ -289,6 +289,19 @@ check('a value at the cursor is changed in the inspector, and in the view while 
   await until(() => shown(0x1010, 4) === hex(data.subarray(0x1010, 0x1014)), 'the original bytes');
 });
 
+check('the bytes never wait behind the marks of the whole file', async () => {
+  const engine = await opened();
+  await until(() => engine.done.includes('dataMarks'), 'the first marks');
+  await view('Disasm');
+  const before = engine.done.length;
+  await view('Hex');
+  const came = await until(() => {
+    const answers = engine.done.slice(before);
+    return answers.includes('dataMarks') && answers.includes('readFileSlice') && answers;
+  }, 'the bytes and their marks');
+  expect(came.indexOf('readFileSlice') < came.indexOf('dataMarks'), 'the answers came as ' + came);
+});
+
 check('data, texts and bookmarks of the listing are marked below their bytes, and names stand beside them', async () => {
   await opened('tables', await fixture('tables'));
   // str.north at 0x402012 with its zero, in a file that lies at 0x400000.
@@ -401,6 +414,19 @@ check('a drag through a large file asks for the place where it ends, not for tho
     find('[aria-label="Match case"]').click();
     await until(() => box.scrollTop === to && find(`[aria-label="File bytes"] [data-at="${row * 16}"]`), 'the rows further down');
   }
+  // the same while the pane gets another size.
+  const [to, high] = [box.scrollTop + 400, box.clientHeight];
+  const watch = new ResizeObserver(() => { if (box.clientHeight !== high) box.scrollTop = to; });
+  watch.observe(box);
+  box.style.bottom = '100px';
+  await until(() => box.clientHeight !== high && box.scrollTop === to, 'the new place in a lower pane');
+  await painted();
+  await painted();
+  const seen = box.scrollTop;
+  watch.disconnect();
+  box.style.bottom = '';
+  await painted();
+  expect(seen === to, 'the lower pane went back to ' + seen + ' from ' + to);
 });
 
 check('a finger takes a range, moves both of its ends and copies it', async () => {

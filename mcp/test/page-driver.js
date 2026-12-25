@@ -66,7 +66,7 @@ const steps = {
     const text = await tell('could not be read');
     return { text, connect: Boolean(button('Connect')) };
   },
-  async upload({ wrong, key, files, large, stop }) {
+  async upload({ wrong, key, files, large, stop, slow }) {
     const asked = shown(id('who'));
     if (wrong) {
       type('key', wrong);
@@ -87,8 +87,19 @@ const steps = {
       await press('Stop');
       await tell('Stopped.');
     }
+    // a slow connection: the browser tells many times a second how far it is.
+    const heard = [];
+    if (slow) {
+      const { send } = XMLHttpRequest.prototype;
+      XMLHttpRequest.prototype.send = function (body) {
+        for (let at = 1; at <= 200; at++) this.upload.dispatchEvent(new ProgressEvent('progress', { lengthComputable: true, loaded: body.size * at / 200, total: body.size }));
+        heard.push(id('sent').textContent);
+        send.call(this, body);
+      };
+      new MutationObserver(rows => { for (const row of rows) for (const node of row.addedNodes) heard.push(node.textContent); }).observe(id('said'), { childList: true });
+    }
     choose('file', files);
-    return { asked, text: await tell('is there') };
+    return { asked, text: await tell('is there'), heard };
   },
   async account({ key, files }) {
     type('key', key);
@@ -120,7 +131,7 @@ const steps = {
       await tell(first + ' is disconnected.');
       if (!document.activeElement.matches('#apps li')) throw new Error('the keyboard has left the apps');
     }
-    return { before, after: facts(), broken, wide: document.documentElement.scrollWidth > innerWidth };
+    return { before, after: facts(), broken, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
   },
   async everything({ key }) {
     type('key', key);

@@ -144,15 +144,15 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
     const tab = useMemo(() => rizin && tabOf(rizin), [rizin]);
     const session = tab?.session;
 
-    const { terminalFontSize, terminalScrollback, terminalCursorBlink, terminalScreenReader, terminalHistory, codeFont } = useSettingsStore();
+    const { terminalFontSize, terminalScrollback, terminalScreenReader, terminalHistory, codeFont } = useSettingsStore();
     const reducedMotion = useReducedMotion();
     const options = useMemo(() => ({
-      cursorBlink: terminalCursorBlink && !reducedMotion,
+      cursorBlink: !reducedMotion,
       scrollback: terminalScrollback,
       fontSize: terminalFontSize,
       fontFamily: codeFontFamily(codeFont),
       screenReaderMode: terminalScreenReader,
-    }), [terminalCursorBlink, reducedMotion, terminalScrollback, terminalFontSize, terminalScreenReader, codeFont]);
+    }), [reducedMotion, terminalScrollback, terminalFontSize, terminalScreenReader, codeFont]);
     const { resolvedThemeId } = useTheme();
 
     const project = useTabStore((state) => state.tabs.find(({ file }) => file.tab === rizin?.currentFile?.tab)?.file);

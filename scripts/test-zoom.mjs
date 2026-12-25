@@ -141,7 +141,7 @@ async function leave() {
   }
 }
 const listed = () => each('[data-menu]').at(-1);
-const labels = menu => each(':scope > [role=menuitem]:not([aria-haspopup], [aria-disabled=true])', menu).map(node => node.querySelector('.flex-1').textContent);
+const labels = menu => each(':scope > [role=menuitem]:not([aria-haspopup]):not([aria-disabled=true])', menu).map(node => node.querySelector('.flex-1').textContent);
 
 for (const [width, height] of [[320, 256], [640, 400]]) {
   const where = `${width} by ${height}: `;

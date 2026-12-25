@@ -1,6 +1,6 @@
 import { bandProfile, type BandView } from './band';
 import type { BandAnswer, BandQuestion } from './band.worker';
-import { runNow } from './idle';
+import { runInTurns } from './idle';
 
 interface Waiting { resolve: (values: Float32Array) => void; reject: (reason: Error) => void }
 
@@ -25,16 +25,19 @@ function start() {
 }
 
 // how full the bytes below each column are. each part of a file on the disk is a call that stops the page, so a worker reads it.
-export async function samplesOf(bytes: Uint8Array | Blob, view: BandView, columns: number, signal: AbortSignal): Promise<Float32Array> {
-  if (bytes instanceof Uint8Array) return runNow(bandProfile((at, length) => bytes.subarray(at, at + length), view, columns));
+export function samplesOf(bytes: Uint8Array | Blob, view: BandView, columns: number, signal: AbortSignal): Promise<Float32Array> {
   return new Promise((resolve, reject) => {
-    const reader = worker ??= start();
-    const id = ++last;
-    waiting.set(id, { resolve, reject });
-    reader.postMessage({ id, file: bytes, view, columns } satisfies BandQuestion);
+    let stop: () => void;
+    if (bytes instanceof Uint8Array) stop = runInTurns(bandProfile((at, length) => bytes.subarray(at, at + length), view, columns), resolve);
+    else {
+      const reader = worker ??= start();
+      const id = ++last;
+      waiting.set(id, { resolve, reject });
+      reader.postMessage({ id, file: bytes, view, columns } satisfies BandQuestion);
+      stop = () => { if (waiting.delete(id)) reader.postMessage({ id }); };
+    }
     signal.addEventListener('abort', () => {
-      if (!waiting.delete(id)) return;
-      reader.postMessage({ id });
+      stop();
       reject(new DOMException('Nobody waits any more.', 'AbortError'));
     });
   });

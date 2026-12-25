@@ -72,11 +72,14 @@ if large:
 
 
 def readable(suite):
-    # a suite runs in the page, where an old browser has no at().
-    return re.sub(rb'\.at\(-(\d)\)', rb'.slice(-\1)[0]', suite) if old else suite
+    # a suite runs in the page, where an old browser has no at() and not what old-browser.mjs keeps for it.
+    if not old:
+        return suite
+    suite = re.sub(rb'\b(requestSubmit|checkVisibility|CompressionStream|createImageBitmap|pipeThrough|(?<=indexedDB\.)databases)\(', rb'check_\1(', suite)
+    return re.sub(rb'\.at\(-(\d)\)', rb'.slice(-\1)[0]', suite)
 
 
-probe = readable(f'globalThis.refused = {refused}; globalThis.site = {json.dumps(site)};\n'.encode() + probe)
+probe = readable(f'globalThis.refused = {refused}; globalThis.site = {json.dumps(site)}; globalThis.old = {json.dumps(old or '')};\n'.encode() + probe)
 exchange_token = None
 benchmark_memory = []
 # memory after a number of tab cycles. it settles in the first ten.
@@ -94,8 +97,6 @@ shots, taken, session = environ.get('RZWEB_PICTURES'), 0, None
 # the content policy that the readme gives to hosts: a line for pages and one for the engine.
 page_policy, engine_policy = re.findall(r'^ +Content-Security-Policy: (.+)$', (repository / 'README.md').read_text(), re.M)
 broken_rules = set()
-# a part of the app that comes only when a check lets it go.
-late, arrives = None, Event()
 offline = False
 # the hosted server beside the page, at the address that the page was built with.
 online = environ.get('RZWEB_ONLINE') == '1'
@@ -276,7 +277,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        global offline, passed, sampler, late
+        global offline, passed, sampler
         if self.path.startswith('/log?'):
             message = unquote(self.path[5:])
             print(message, flush=True)
@@ -301,11 +302,6 @@ class Handler(SimpleHTTPRequestHandler):
                 offline = not {'offline', 'secure'}.intersection(refused)
             elif message == 'server online':
                 offline = False
-            elif message.startswith('hold '):
-                late = message[5:]
-                arrives.clear()
-            elif message == 'let go':
-                arrives.set()
             elif message == 'online server gone':
                 hosted.stop()
             elif message == 'online server back':
@@ -324,9 +320,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             pictures.reload(kind, tmp)
             return
-        held = late and f'/assets/{late}-' in self.path
-        if held:
-            arrives.wait(60)
         if measured and self.path.startswith('/benchmark/'):
             name = self.path.rsplit('/', 1)[-1]
             if name == 'inputs':
@@ -384,7 +377,7 @@ IDBObjectStore.prototype.put = function(...args) {
             data = sample.read_bytes()
         elif self.path in ('/objects.a', '/high.elf', '/tiny.debug'):
             data = (sample.parent / self.path[1:]).read_bytes()
-        elif offline and not held and self.path != '/robots.txt':
+        elif offline and self.path != '/robots.txt':
             self.send_error(503)
             return
         # hosts answer a reload of the open project with the same page.
