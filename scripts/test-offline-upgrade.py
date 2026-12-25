@@ -6,7 +6,6 @@ from os import environ
 from pathlib import Path
 import re
 from subprocess import DEVNULL, Popen, TimeoutExpired, run
-from sys import platform
 import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -134,9 +133,6 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
     }[kind]
     if kind == 'safari' and run(['pgrep', '-x', 'Safari'], stdout=DEVNULL).returncode == 0:
         raise SystemExit('quit safari first, this test starts and stops it')
-    if kind == 'firefox' and platform == 'win32':
-        # the program that is started there is only a launcher.
-        command.insert(1, '--wait-for-browser')
     if kind != 'safari':
         command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
     # the resumed update continues in the activate phase.
@@ -150,9 +146,6 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
                 # half way through an update nothing gets a chance to finish.
                 if kind == 'safari':
                     run(['pkill', '-KILL' if phase == 'install' else '-TERM', '-x', 'Safari'])
-                elif platform == 'win32':
-                    # the other processes of a browser would keep its profile.
-                    run(['taskkill', '/F', '/T', '/PID', str(browser.pid)], stdout=DEVNULL)
                 else:
                     (browser.kill if phase == 'install' else browser.terminate)()
                 try:

@@ -4,8 +4,8 @@ export async function sha256(data: Uint8Array) {
 }
 
 // web crypto needs the whole file in memory at once. this takes it in pieces.
-export const constants = new Int32Array(64);
-export const start = new Int32Array(8);
+const constants = new Int32Array(64);
+const start = new Int32Array(8);
 const fraction = (value: number) => (value - Math.floor(value)) * 2 ** 32;
 for (let candidate = 2, found = 0; found < 64; candidate++) {
   let prime = true;
