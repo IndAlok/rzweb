@@ -144,6 +144,24 @@ test('warns before it compares other processors or another depth', { skip }, asy
   assert.notEqual(summary, 'No differences.');
 });
 
+test('a project that was edited after its analysis still has one', { skip }, async t => {
+  const { call, open, compare } = await comparing(t, true);
+  const [old, next] = [await open('old', { data: before(), depth: 2 }), await open('next', { data: before(), depth: 2 })];
+  const { address } = (await compare(old, next, { table: 'functions', include_unchanged: true })).items.find(row => plain(row.current?.name) === 'pick').current;
+  await call('command', { context_id: next, command: 'wx 90 @ ' + address });
+  const { warnings, items } = await compare(old, next);
+  assert.deepEqual(warnings, ['This project was edited, moved to another base address or opened with another engine build after its analysis, Full (aaa). '
+    + 'What that analysis found is compared. Analyze it again to compare its present state.']);
+  assert.ok(items.some(row => plain(row.current?.name) === 'pick' && row.status === 'changed'));
+  assert.match((await compare(next, old)).warnings.join(), /^The baseline was edited, .* Full \(aaa\)\. What that analysis found is compared\.$/);
+
+  // the command leaves no record of its own.
+  const typed = await open('typed', { data: before() });
+  await call('command', { context_id: typed, command: 'aa' });
+  await call('command', { context_id: typed, command: 'wx 90 @ ' + address });
+  assert.match((await compare(old, typed)).warnings.join(), /^This project has functions, but no complete analysis of its present bytes\./);
+});
+
 test('leaves functions that share a name to the reader', { skip }, async t => {
   const { open, compare } = await comparing(t);
   const build = (...values) => elf([['_start', 'b83c000000 0f05'], ...values.map(value => ['helper', 'b80' + value + '000000 c3'])]);

@@ -140,6 +140,78 @@ jobs:
             suite-logs/*.png
           retention-days: 7
 
+  readers:
+    name: ${{ matrix.reader }} with ${{ matrix.browser }} on ${{ matrix.system }}
+    if: github.event_name != 'pull_request'
+    needs: page
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: ubuntu-24.04, reader: orca, browser: firefox}
+          - {system: ubuntu-26.04, reader: orca, browser: firefox}
+          - {system: ubuntu-26.04, reader: orca, browser: chrome}
+          - {system: windows-latest, reader: nvda, browser: firefox}
+          - {system: windows-latest, reader: nvda, browser: chrome}
+          - {system: windows-latest, reader: nvda, browser: edge}
+    env:
+      PYTHONUTF8: 1
+      RZWEB_BROWSER: ${{ matrix.browser == 'firefox' && 'firefox' || 'chromium' }}
+      RZWEB_LIMIT: 900
+      RZWEB_READER_LOG: reader.log
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - name: Unpack the samples
+        shell: bash
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          echo "RZWEB_FIXTURES=$PWD/suite-samples/files" >> $GITHUB_ENV
+          echo "RZWEB_CONTAINERS=$PWD/suite-samples/containers" >> $GITHUB_ENV
+      - name: Orca
+        if: matrix.reader == 'orca'
+        env:
+          RZWEB_BROWSER_BIN: ${{ matrix.browser == 'firefox' && 'firefox' || 'google-chrome' }}
+          GNOME_ACCESSIBILITY: 1
+          RZWEB_ACCESSIBILITY: 1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y orca at-spi2-core dbus-x11 xvfb speech-dispatcher openbox xdotool libglib2.0-bin
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1300x900x24' python3 scripts/test-readers.py orca
+      - name: NVDA
+        if: matrix.reader == 'nvda'
+        shell: bash
+        env:
+          VERSION: 2026.3.3
+          SHA256: 30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e
+        run: |
+          curl -sSfL https://github.com/nvaccess/nvda/releases/download/release-$VERSION/nvda_$VERSION.exe -o nvda-setup.exe
+          echo "$SHA256  nvda-setup.exe" | sha256sum -c
+          ./nvda-setup.exe --create-portable-silent --portable-path="$(cygpath -w $PWD/nvda)" || echo "ended with $?"
+          for i in $(seq 60); do [ -e nvda/nvda.exe ] && break; sleep 1; done; sleep 5
+          export NVDA="$(cygpath -w $PWD/nvda/nvda.exe)"
+          case ${{ matrix.browser }} in
+            firefox) export RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
+              # no update in the middle of a run.
+              mkdir -p '/c/Program Files/Mozilla Firefox/distribution'
+              echo '{"policies":{"DisableAppUpdate":true}}' > '/c/Program Files/Mozilla Firefox/distribution/policies.json' ;;
+            chrome) export RZWEB_BROWSER_BIN='C:\Program Files\Google\Chrome\Application\chrome.exe' ;;
+            edge) export RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
+          esac
+          python scripts/test-readers.py nvda
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-${{ matrix.reader }}-${{ matrix.browser }}-${{ matrix.system }}
+          path: reader.log
+          retention-days: 7
+
   pictures:
     name: Pictures of the views
     needs: page

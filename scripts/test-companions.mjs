@@ -276,6 +276,7 @@ check('memory banks at one address are switched, kept and used for the next imag
   const added = await opened('0xa000');
   await pressed('Remove range', added);
   await until(() => rows().length === 3, 'the removed range');
+  for (const [name, value] of [['File offset', '0xf0'], ['Address', '0xa000'], ['Length', '0x10']]) type(field(name, form), value);
   await pressed('Map range');
   await until(() => rows().length === 4, 'the range once more');
 

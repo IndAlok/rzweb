@@ -69,7 +69,7 @@ import { mostRegions, placedTarget, presentTarget, type RawTarget } from './targ
 import {
   encodeProjectBundle, isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin, notProject,
 } from './projectBundle.js';
-import { hashFields, imageHash, isLarge, packImage } from './revisionImage.js';
+import { imageHash, isLarge, packImage } from './revisionImage.js';
 import { readWorking, type HeldRevision, type WorkingBytes } from './workingBytes.js';
 import { attachedTooLarge, decodeExtras, encodeExtras, notesLimit, packProject } from './projectExtras.js';
 import type { Drive, Members } from './members.js';
@@ -519,7 +519,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     const { original, image, head } = live!;
     const { version } = engine.profile();
     const project = exportedProject(run, { name, size: image.size, hash: await hashOf(artifactHash, original, image), original: artifactHash, target, revision: head,
-      dirty: false, depth: achievedDepth, settings: readSettings(run, engine.settingScope), engine: { version, build: engine.runtimeKey } });
+      dirty: false, depth: achievedDepth, runs: engine.record.runs, settings: readSettings(run, engine.settingScope), engine: { version, build: engine.runtimeKey } });
     const revision = (await store.listRevisions(id)).find(row => row.id === head);
     return { ...project, savedBy: revision?.identity?.runtimeKey };
   };
@@ -553,10 +553,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     if (!before.analysis || !before.functions || !before.project) throw new ToolError('unavailable', 'The baseline analysis was unavailable.');
     const found = compareAnalysis(before.analysis, analysis);
     const report = finishComparison(found, before.functions, captureFunctions(run, unreadCode(found.rows).current));
-    const head = (await store.listRevisions(current.id)).find(row => row.id === live!.head);
-    const warnings = comparisonWarnings(report, { depth: saved.facts.depth, savedBy, ...hashFields(saved.facts.hash) },
-      { depth: current.achievedDepth ?? 0, savedBy: head?.identity?.runtimeKey, ...hashFields(await hashOf(current.artifactHash, live!.original, live!.image)) });
-    return { report, summary: comparisonSummary(report), warnings, baseline: { ...before.project, savedBy } };
+    const baseline = { ...before.project, savedBy };
+    return { report, summary: comparisonSummary(report), warnings: comparisonWarnings(report, baseline, await projectFacts(current)), baseline };
   };
 
   const formatOf = (file: string) => {

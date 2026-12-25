@@ -3277,7 +3277,7 @@ export class RizinSession {
     if (!file || !image) throw new Error('Open a file before exporting its records.');
     const project = exportedProject(this.settingCommand, {
       name: contextId && (await getContext(contextId))?.name || file.name, size: image.size, hash: await this.hashOf(image), original: this._fileHash, target: file.target, revision: head, dirty: !!contextId && !stored,
-      depth: this.achievedDepth, settings: this.settings(), engine: { version: profile?.version, build },
+      depth: this.achievedDepth, runs: this.record.runs, settings: this.settings(), engine: { version: profile?.version, build },
     });
     const revision = contextId && head ? (await listRevisionMeta(contextId)).find(row => row.id === head) : undefined;
     return { ...project, savedBy: revision?.identity?.runtimeKey };

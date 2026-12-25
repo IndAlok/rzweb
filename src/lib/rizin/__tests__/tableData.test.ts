@@ -119,7 +119,7 @@ it('exports a table with what it was made from, and the same bytes every time', 
   const reports: Record<string, string> = { oblj: '[{}]', iIj: '{"class":"ELF64","arch":"x86","bits":64,"endian":"LE","baddr":4194304}' };
   const setting = (name: string, value: string, opened?: string) => ({ name, type: 'string', value, opened });
   const write = async (format: 'json' | 'csv' | 'md') => exportTable(format, 'named-items.' + format, { project: exportedProject(command => reports[command], {
-    name: 'a`b.elf', size: 0, hash: fileHash, original: 'aa', revision: 'r1', dirty: true, depth: 2, engine: { version: '0.9.1', build: 'js:wasm' },
+    name: 'a`b.elf', size: 0, hash: fileHash, original: 'aa', revision: 'r1', dirty: true, depth: 2, runs: {}, engine: { version: '0.9.1', build: 'js:wasm' },
     settings: [setting('asm.syntax', 'att', 'intel'), setting('asm.bits', '64'), setting('flirt.sig.file', '/home/me/a.sig', '')],
   }) }, { table: 'Named items', command: 'izzj', options: { Encoding: 'utf8', 'Min length': '' }, filter: 'item', sort: { column: 'Address', descending: true }, leftOut: ['notes'] },
   tableContent(columns, tableRows(entries, columns)('item', { column: 1, descending: true })));

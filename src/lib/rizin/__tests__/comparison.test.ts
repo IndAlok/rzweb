@@ -112,6 +112,13 @@ it('warns when the sides were read or analyzed in different ways', () => {
   expect(warnings([2, 2], ['one', 'one'])).toEqual([]);
   expect(warnings([1, 2])).toEqual(['The analysis depths differ. The baseline has Basic (aa) and this project has Full (aaa). What only the deeper one finds is listed as a difference.']);
   expect(warnings([0, 3])).toEqual(['The analysis depths differ. The baseline has no analysis and this project has Deep (aaaa). What only the deeper one finds is listed as a difference.']);
+  const one = finish(side(x86), side(x86));
+  const later = 'This project was edited, moved to another base address or opened with another engine build after its analysis, Full (aaa). What that analysis found is compared. Analyze it again to compare its present state.';
+  expect(comparisonWarnings(one, { depth: 2 }, { depth: 0, outdated: 2 })).toEqual([later]);
+  expect(comparisonWarnings(one, { depth: 1 }, { depth: 0, outdated: 2 }))
+    .toEqual(['The analysis depths differ. The baseline has Basic (aa) and this project has Full (aaa). What only the deeper one finds is listed as a difference.', later]);
+  expect(comparisonWarnings(one, { depth: 0, outdated: 0 }, { depth: 2 }))
+    .toEqual(['The baseline has functions, but no complete analysis of its present bytes. The functions it has are compared.']);
   expect(warnings([2, 2], ['one', 'two'])).toEqual(['The two sides were saved by different builds of the engine, so some differences can come from the analysis and not from the file.']);
 
   const settings: Record<string, string> = { 'e asm.arch': 'x86', 'e asm.bits': '64', 'e cfg.bigendian': 'false' };

@@ -107,7 +107,7 @@ if (parentPort && workerData?.data) {
     if (input.current) {
       value.analysis = captureAnalysis(run, input.target);
       value.functions = captureFunctions(run, unreadCode(compareAnalysis(value.analysis, input.current).rows).baseline);
-      if (input.facts) value.project = exportedProject(run, { ...input.facts, size: image.size, dirty: false, target: input.target,
+      if (input.facts) value.project = exportedProject(run, { ...input.facts, size: image.size, dirty: false, target: input.target, runs: engine.record.runs,
         settings: readSettings(run, engine.settingScope), engine: { version: engine.profile().version, build: engine.runtimeKey } });
     }
     result = { ok: true, value: { ...value, runtime: engine.runtimeKey } };

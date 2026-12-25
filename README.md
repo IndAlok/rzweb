@@ -123,7 +123,7 @@ The available loaders depend on the Rizin build. The local runtime uses x86-64 a
 3. The worker mounts the file. Analysis runs as a job on that tab. On a program of 158 KB, `aa` took 0.1 seconds and covered 13% of the code, `aaa` 0.6 seconds and 79%, `aaaa` 0.5 more seconds and 94%. **Run analysis** shows the time and counts of the last runs. Names, comments and marks survive another run, and removed functions stay away.
 4. Snapshot or export `RZWEBPRJ` when you want a copy. History applies an older `.rzdb` onto the open file.
 
-The browser workspace saves projects in IndexedDB. Hosted MCP is a separate service. Back up important work before clearing browser storage.
+The browser workspace saves projects in IndexedDB. Back up important work before clearing browser storage.
 
 **Save project** downloads a `.rzwebprj` containing the current binary image, native project, runtime label, completed analysis depth and a SHA-256 checksum. Edited files also carry their original bytes and undo history, and every project its notes, tags, bookmarks, saved searches, attached debug records and list of edits. Older revisions stay in the browser. The checksum detects corruption. It does not authenticate the author. **Project history** also offers v1 export for older RzWeb clients and native `.rzdb` export for use with the matching binary. **Export without file** leaves the binary out, to share names, notes and analysis but not the program. It opens where the same file is in the library, and names that file where it is not. A project with changed bytes needs its file. Older bundles with a `.rzdb` extension still open. A native project saved here opens only with the file it was saved from. One saved elsewhere has no file identity, so verify the binary before applying it.
 
@@ -525,6 +525,8 @@ the same suites take these switches:
 `scripts/test-zoom.mjs` goes through every view, menu and dialog in a window of 1280 by 1024 at 400 % and one of 1280 by 800 at 200 %, also with the text spacing of wcag 1.4.12. it names what is cut, covered or out of reach.
 
 `python3 scripts/test-screen-reader.py` opens a file in webkit and works the page through the accessibility bus of linux, as a screen reader does. it runs on a display and a bus of its own. with `--orca` the screen reader itself runs beside it without a voice, and what it says is checked and printed. it needs `broadwayd`, `dbus-run-session`, webkitgtk 4.1, the python bindings of gtk 3 and at-spi, and the fixture variables of the workbench suite.
+
+`python3 scripts/test-readers.py orca` and `python scripts/test-readers.py nvda` go through the offline build in `dist` with nothing but the keyboard, while orca or nvda runs in the browser of `RZWEB_BROWSER` and `RZWEB_BROWSER_BIN`. what the reader says after each key is printed. orca needs `xdotool`, `openbox` and a display and bus of its own, nvda the path of its portable copy in `NVDA`. the job `readers` in `.github/workflows/suites.yml` shows both. [what works with which reader](docs/support.md#screen-readers).
 
 ### installed app
 
