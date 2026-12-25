@@ -5,7 +5,7 @@ import {
   find, all, button, says, check, expect, until as wait, type, choose, fixture, address, workspace, view, named, open, line, home, resume,
   heading, linkIn, select, go, pane, insert, submit, settled, openPalette, dismiss, engines, workers, launch, add, entered, analyzed, show, comment, rename, run,
   asked, page, pause, question, request, store, tab, spoken, views, runCommand, searching, offers, offer, mod, stroke, choice, rowChoice, notices, closeNotices,
-  callChain, functions, saved,
+  callChain, functions, saved, announced,
 } from '/suite/page-kit.mjs';
 
 // the prompt is read from the page, which takes the renderer without webgl.
@@ -794,6 +794,30 @@ check('closing a tab moves the focus to the one that opens', async () => {
     await until(() => !tab(name) && !question() && document.activeElement === tab('tables'), 'the focus on the open tab after closing ' + name,
       () => ', but on ' + document.activeElement.outerHTML.slice(0, 90));
   }
+});
+
+check('the keyboard stands on what a key or a closed part leads to', async () => {
+  await tables();
+  await pane('none');
+  await go('disasm');
+  const on = (node, step) => until(() => node() && document.activeElement === node(), step, () => ', but on ' + document.activeElement.outerHTML.slice(0, 90));
+  const field = find('[aria-label="Search functions"]');
+  field.focus();
+  press('3', 'Digit3', { altKey: true });
+  await on(bytes, 'the bytes after alt+3');
+  press('2', 'Digit2', { altKey: true });
+  await on(() => find('[role=grid][aria-label=Instructions]'), 'the listing after alt+2');
+  const undo = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', [mod]: true, bubbles: true, cancelable: true });
+  document.activeElement.dispatchEvent(undo);
+  expect(undo.defaultPrevented, 'the browser undoes what was typed in a field');
+  await until(() => announced('Only byte edits can be undone'), 'the word about undo');
+  const lock = find('[title="Unlock editing"]');
+  lock.focus();
+  lock.click();
+  await until(() => lock.title === 'Lock editing', 'unlocked bytes');
+  expect(document.activeElement === lock, 'the button for editing lost the focus');
+  lock.click();
+  await until(() => lock.title === 'Unlock editing', 'locked bytes');
 });
 
 check('a name or a comment that was typed gives the focus back', async () => {

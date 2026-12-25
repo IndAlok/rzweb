@@ -241,7 +241,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   if (stop) engine.stopRequested = () => stop.requested();
   const unwanted = (extra: Extra) => extra.signal.aborted || engine.stopRequested();
   const reads = new WeakSet<Extra>();
-  // one engine has one live core, so load, use and save go in one piece.
+  // One engine owns one live core. Serialize the entire load/use/save sequence.
   let pending = Promise.resolve();
   function exclusive<A>(task: (args: A, extra: Extra) => Promise<ToolAnswer>) {
     return (args: A, extra: Extra) => {
@@ -310,7 +310,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     return ctx;
   };
 
-  // another client may have saved meanwhile. the head that was seen is loaded, and compared again on save.
+  // The context id alone is insufficient when a second client has saved a
+  // revision. Load exactly the observed head, then compare it again on save.
   let live: Live | null = null;
   const ensureLive = async (contextId: string) => {
     const ctx = await requireContext(contextId);

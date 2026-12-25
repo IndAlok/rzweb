@@ -27,7 +27,7 @@ async function fetchVersion(): Promise<string> {
       }
     }
   } catch {
-    // asks the engine's host next.
+    // Local VERSION missing, fall through to the remote source.
   }
 
   try {
@@ -39,7 +39,7 @@ async function fetchVersion(): Promise<string> {
       }
     }
   } catch {
-    // an offline build has no such host.
+    // Remote VERSION unreachable (offline build), report unknown rather than throw.
   }
 
   return 'unknown';

@@ -47,7 +47,8 @@ export interface CachedAnalysis {
   };
 }
 
-// the file never changes, so it is written once in a store of its own, and a save of the analysis does not copy it.
+// The binary is immutable per entry, so it lives in its own store and is written
+// once and the frequently rewritten analysis/project record never reserializes it.
 type StoredAnalysis = Omit<CachedAnalysis, 'binaryData'> & {
   schemaVersion: number;
   hasBinary: boolean;
@@ -101,7 +102,8 @@ async function deleteEntry(db: IDBPDatabase, hash: string): Promise<void> {
   });
 }
 
-// project and file are read together, so a replacement in between cannot mix two of them.
+// Snapshot the project and its original together. A concurrent eviction or
+// replacement must not mix a project from one read with a later binary.
 export async function readRecoverySource(hash: string): Promise<CachedAnalysis | null> {
   const db = await getDB();
   const tx = db.transaction([STORE_NAME, BINARY_STORE_NAME]);
@@ -165,7 +167,7 @@ export async function setCachedAnalysis(entry: CachedAnalysis): Promise<void> {
       };
       await analyses.put(stored);
       let total = 0;
-      // only sizes and keys stay in memory.
+      // Keep only sizes and keys in memory while walking large checkpoints.
       const oldest: Array<Pick<StoredAnalysis, 'hash' | 'dataSize'>> = [];
       let cursor = await analyses.index('timestamp').openCursor();
       while (cursor) {
@@ -182,7 +184,7 @@ export async function setCachedAnalysis(entry: CachedAnalysis): Promise<void> {
       }
     });
   } catch {
-    // the analysis goes on without a write to the cache.
+    // IndexedDB writes are best-effort. Analysis still continues without a cache write.
   }
 }
 

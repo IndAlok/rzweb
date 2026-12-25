@@ -1,7 +1,8 @@
 import { BLOCK, FileBytes, joinBytes, sameBytes, wholeFileBytes } from './fileBytes.js';
 import { sha256 } from './sha256.js';
 
-// each checkpoint stands without its parents. a dense or resized one keeps the whole file, so a delta is never larger than it.
+// Each checkpoint is independent of its parents. Dense or resized images keep
+// the old full-image representation so the delta never exceeds the file size.
 const PAGE = 1024;
 export interface PageDelta {
   format: 'pages-v1';

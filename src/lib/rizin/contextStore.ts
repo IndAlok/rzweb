@@ -89,7 +89,8 @@ const logKey = (id: string) => 'log:' + id;
 const editsOf = ({ identity, editHistory }: Pick<StoredRevision, 'identity' | 'editHistory'>) =>
   !identity || identity.workingHash === identity.originalHash ? 0 : editHistory?.index || null;
 
-// the old cache knew files, not contexts. only a recovery that somebody asked for gives one an owner. earlier marks stay.
+// The old cache was keyed by file hash, not context. Only an explicit
+// recovery can establish a new owner. Keep prior migration markers intact.
 export async function recoverCachedProject(
   hash: string, timestamp: number, name: string,
   validateProject: (name: string, binary: Uint8Array, database: Uint8Array) => Promise<unknown>,
@@ -392,7 +393,7 @@ export const rememberSeek = (id: string, seek: string) => remember(id, { seek })
 export const rememberDownload = (id: string, downloadedHash: string) => remember(id, { downloadedHash });
 export const rememberBase = (id: string, loadBase: string | undefined) => remember(id, { loadBase });
 
-// only the worker that started a job writes how it ended.
+// Only the browser worker that started a job can publish its terminal state.
 export async function recordAnalysisJob(
   contextId: string,
   jobId: string,
@@ -779,7 +780,7 @@ export async function savedCounts(revisionId: string): Promise<ProjectCard> {
   return saved ? { functions: functionCount(saved.rzdb), edits: editsOf(saved) } : {};
 }
 
-// counts the data only. what the browser adds to it differs.
+// Count typed payloads only. IndexedDB encoding and filesystem overhead vary by browser.
 function revisionSize(row: StoredRevision) {
   const { image, editHistory } = row;
   const changes =
@@ -807,7 +808,8 @@ const lasting = (history: RevisionMeta[]) => [history.find(row => !row.identity)
 export async function storageReport() {
   await removeStrayParts();
   const db = await getDB();
-  // all heads and their histories are read at one moment. only old records without sizes are read whole, once.
+  // Read all heads and their lightweight history indexes at the same point
+  // in time. Only old records without sizes need a one-time payload scan.
   const tx = db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readonly');
   const contexts = await tx.objectStore('contexts').getAll() as StoredContext[];
   const index = tx.objectStore('analysisIndex');
@@ -872,7 +874,8 @@ export interface TrimGroup {
   ids: string[];
 }
 
-// only a preview. a new head, a new pin or a removal makes its group invalid, no other revision takes its place.
+// This is only a preview. A change to the head, a new pin, or a removal
+// invalidates the affected group instead of substituting another revision.
 export function planStorageCleanup(report: StorageReport, budget: number, asked = true) {
   if (!Number.isSafeInteger(budget) || budget < 0) throw new Error('Invalid storage budget.');
   const groups = new Map<string, TrimGroup>();

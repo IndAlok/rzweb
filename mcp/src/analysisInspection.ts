@@ -65,7 +65,8 @@ export type InstructionEdit =
   | MarkEdit;
 
 function holdDecoderBits(run: Run) {
-  // a seek for one command can activate a bits hint and leave asm.bits changed.
+  // Temporary native seeks can activate a bits hint and leave asm.bits
+  // changed after returning to the original address.
   const bits = run('e asm.bits').trim();
   if (!/^\d{1,3}$/.test(bits)) throw new Error('Could not read the decoder width.');
   return () => {

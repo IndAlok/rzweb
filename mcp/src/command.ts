@@ -48,7 +48,8 @@ export function byteLimit(limit: number) {
   return limit;
 }
 
-// stream mode holds back an incomplete code point at the end. a capped read drops it, malformed text anywhere else is an error.
+// Stream mode leaves any incomplete trailing code point buffered. Discard
+// that suffix on a capped read, but report malformed UTF-8 anywhere else.
 export function decodeOutput(bytes: Uint8Array, outputBytes: number) {
   const truncated = outputBytes > bytes.byteLength;
   try {
@@ -135,7 +136,7 @@ export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_qu
     const status = statuses[Number(getStatus(id))];
     const size = Number(getSize(id));
     const count = Math.min(limit, size);
-    // emscripten replaces HEAPU8 when the memory grows, so the view is never kept.
+    // Emscripten replaces HEAPU8 on memory growth. Never cache this view.
     const heap = mod.HEAPU8;
     if (!heap || !Number.isSafeInteger(ptr) || ptr <= 0 || !status ||
         !Number.isSafeInteger(size) || size < 0 || ptr + count > heap.length) {

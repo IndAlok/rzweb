@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { nextPane } from '@/lib/panes';
-import { codeCommand, findKey, historyKey, pageCommand, typesSymbol, viewDigit, type CodeCommand, type PageCommand } from '@/lib/shortcuts';
+import { codeCommand, findKey, historyKey, pageCommand, typesSymbol, undoKey, viewDigit, type CodeCommand, type PageCommand } from '@/lib/shortcuts';
 import { VIEWS } from '@/lib/views';
 import { useUIStore, type ActivePanel } from '@/stores';
 
@@ -8,6 +8,8 @@ interface Commands {
   page: Record<PageCommand, () => void>;
   view: (id: ActivePanel) => void;
   step: (by: -1 | 1) => void;
+  // outside a field.
+  undo: () => void;
   // false when the view has nothing to search in.
   find: () => boolean;
   // single letters in a view of code, which can be the one in the second pane.
@@ -55,6 +57,14 @@ export function useKeyboardShortcuts(commands: Commands) {
       if (event.defaultPrevented) return;
       if (event.key === 'F6' && !event.ctrlKey && !event.altKey && !event.metaKey) {
         if (nextPane(event.shiftKey ? -1 : 1)) event.preventDefault();
+        return;
+      }
+      // the browser would go to the last field and take back what was typed there.
+      if (undoKey(event)) {
+        if (historyKey(event, false) === 'go') {
+          event.preventDefault();
+          latest.current.undo();
+        }
         return;
       }
       if (findKey(event)) {

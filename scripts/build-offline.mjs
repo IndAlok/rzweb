@@ -43,7 +43,8 @@ if (process.env.RZWEB_INVENTORY) {
   assets.set('inventory.json', raw);
   process.env.VITE_RIZIN_INVENTORY_SHA256 = createHash('sha256').update(raw).digest('hex');
 }
-// manifest and report are part of the address, so two cached versions cannot mean different files by one.
+// Include the manifest and report in the URL identity so two cached app
+// releases cannot disagree about a resource at the same URL.
 const id = createHash('sha256')
   .update(buildId)
   .update(process.env.VITE_RIZIN_INVENTORY_SHA256)
@@ -60,7 +61,7 @@ for (const [file, data] of assets) await writeFile(resolve(dist, directory, file
 await writeFile(resolve(dist, directory, 'manifest.json'), manifestBytes);
 await writeFile(resolve(dist, 'VERSION'), process.env.VITE_RIZIN_VERSION);
 
-// a single worker owns this folder. the host sends COOP and COEP.
+// a single worker owns this folder. The offline host supplies COOP and COEP.
 const html = await readFile(resolve(dist, 'index.html'), 'utf8');
 const hosted = /<script src="[^"]*coi-serviceworker\.min\.js"><\/script>/;
 if (!hosted.test(html)) throw new Error('index.html no longer starts coi-serviceworker.min.js, whose place register-offline.js takes.');

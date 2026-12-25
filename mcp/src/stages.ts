@@ -25,7 +25,8 @@ export function runtimeKey(manifest: RuntimeManifest) {
   return manifest.assets['rizin.js'].sha256 + ':' + manifest.assets['rizin.wasm'].sha256;
 }
 
-// bytes and analysis belong to one revision. its marker only counts with the same engine, reading and base.
+// The byte image and analysis belong to one immutable revision. Only reuse
+// its completion marker with the same runtime, interpretation and base.
 export async function analysisKey(runtime: string | undefined, target?: RawTarget, loadBase?: string) {
   if (!runtime) return undefined;
   const profile = target

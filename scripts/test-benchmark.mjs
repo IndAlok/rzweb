@@ -1,4 +1,4 @@
-// measures the built worker and refuses wrong results in every run.
+// Measure the production worker and reject incorrect endpoint data on every run.
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const requestLimit = 600000;
 const now = () => performance.now();

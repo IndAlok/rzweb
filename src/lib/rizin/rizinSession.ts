@@ -255,20 +255,24 @@ interface StageJob {
   continues: boolean;
 }
 const ESC = String.fromCharCode(27);
-// csi sequences. those that end in 'm' are colours and stay, the ones that move or clear go.
+// CSI sequences (colours, cursor moves, line clears). SGR colour codes end in
+// 'm' and are kept so terminal output retains Rizin's syntax highlighting.
+// Every other CSI sequence (cursor positioning, clears) is dropped.
 const CSI_RE = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, 'g');
 // OSC sequences (e.g. window title) terminated by BEL or String Terminator.
 const OSC_RE = new RegExp(`${ESC}\\][^\\u0007]*(?:\\u0007|${ESC}\\\\)`, 'g');
-// runs last: removing one sequence can join the text around it into another.
+// Runs last: removing one sequence can join the text around it into another.
 const LONE_ESC_RE = new RegExp(`${ESC}(?!\\[[0-9;]*m)`, 'g');
-// control bytes, without tab, newline and the esc of colours.
+// Strip control/non-printable bytes but keep tab, newlines and ESC (for SGR).
 const NON_PRINTABLE_RE = /[\p{Cc}]/gu;
+// Removes all ANSI styling, used where output must be plain (e.g. decompiler).
 const ANSI_STRIP_RE = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, 'g');
 
-// debug lines of rizin's command parser.
+// Matches Rizin's command-parser debug lines so we can drop them from stderr.
 const PARSER_DEBUG_RE = /^\s*DEBUG:\s/;
 
-// stops at the first character that is no hex digit, such as a note about a cut.
+// Parses a `p8` hex dump into raw bytes. Skips whitespace and stops at the first
+// non-hex character (e.g. a truncation note), tolerating short or odd reads.
 function parseHexBytes(text: string): Uint8Array {
   const nibbles = new Uint8Array(text.length);
   let count = 0;
@@ -420,6 +424,8 @@ function readFsBytes(module: RizinModule, path: string): Uint8Array | null {
   }
 }
 
+// Owns the Rizin module inside the worker: native calls, FS, JSON parsing, and
+// persistence. State reaches the facade via the injected `emit` and snapshot().
 export class RizinSession {
   private module: RizinModule;
   private emit: (event: RizinWorkerEvent) => void;
@@ -495,7 +501,8 @@ export class RizinSession {
   private persistDirty = false;
   private pendingWrites = 0;
   private saveIssue: SaveIssue | null = null;
-  // of the last command that a person gave, without the errors of what the page asks behind it.
+  // Stderr from the most recent user (terminal) command only. Captured before the
+  // background refresh runs so the terminal never shows other commands' errors.
   private lastCommandStderr = '';
   private currentJob: AnalysisJob | null = null;
   private analysisCancelRequested = false;
@@ -559,6 +566,7 @@ export class RizinSession {
     this.module._printErrHandler = (text: string) => {
       const cleaned = this.cleanText(text);
       if (!cleaned) return;
+      // Drop the parser debug spew so it neither floods the terminal nor reads as an error.
       const filtered = cleaned
         .split('\n')
         .filter(line => !PARSER_DEBUG_RE.test(line))
@@ -587,7 +595,8 @@ export class RizinSession {
     });
   }
 
-  // keeps the colours of rizin.
+  // Sanitizes Rizin output for display while keeping SGR colour codes intact so
+  // the terminal renders Rizin's native syntax highlighting.
   private cleanText(text: string): string {
     return text
       .replace(OSC_RE, '')
@@ -596,7 +605,8 @@ export class RizinSession {
       .replace(LONE_ESC_RE, '');
   }
 
-  // for views that colour the text themselves.
+  // Fully removes ANSI styling for consumers that render their own highlighting
+  // (e.g. the decompiler view) or parse the text.
   private stripAnsi(text: string): string {
     return text.replace(ANSI_STRIP_RE, '');
   }
@@ -745,7 +755,7 @@ export class RizinSession {
     try {
       this.module.FS.mkdir(this.workDir);
     } catch {
-      // the folder is there already.
+      // The working directory already exists in the in-memory FS.
     }
   }
 
@@ -754,7 +764,8 @@ export class RizinSession {
       throw new Error('No active Rizin session.');
     }
 
-    // cleared for each command, so the errors of the views never show up in the terminal.
+    // Reset per-command so getLastStderr()/snapshot reflect only this command and
+    // background view-RPC errors never accumulate into the terminal's stderr view.
     this.stdoutBuffer = [];
     this.stderrBuffer = [];
 
@@ -784,7 +795,7 @@ export class RizinSession {
           detail: 'Raise the limit for command output in Settings and reopen the binary for larger reports.',
         });
       }
-      // a failed or partial answer must never look like complete rows.
+      // Failed and partial metadata must never become a valid-looking row set.
       const discard = !options.returnFailure && (result.error || result.invalidUtf8 || result.truncated);
       return {
         ...result,
@@ -926,8 +937,11 @@ export class RizinSession {
     return true;
   }
 
-  // the session resets these on every open. scr.color=3 writes true colours for the terminal, without scr.utf8 the output stays ascii. tools
-  // read without colours, as the server does.
+  // Display/runtime settings applied after any core (re)initialization. The C
+  // session resets these to defaults on every open/load, so re-apply them here.
+  // scr.color=3 enables truecolor SGR output so the terminal shows Rizin's
+  // native syntax highlighting. scr.utf8 stays off to keep output ASCII-safe.
+  // tools read without colors, as the server does.
   private plain = false;
 
   private applyDisplayDefaults(): void {
@@ -1132,7 +1146,8 @@ export class RizinSession {
       throw new Error('The selected project file is empty.');
     }
 
-    // a bare .rzdb names its file by path, so that file has to be open.
+    // Raw Rizin .rzdb: it references the binary by path, so the matching binary
+    // must already be open for the project to resolve.
     if (!this._isOpen || !this.file) {
       throw new Error('Open the matching binary first, then load this raw Rizin project, or load a project saved from RzWeb.');
     }
@@ -1147,7 +1162,8 @@ export class RizinSession {
     if (!image || !api?.applyProject || this.nativeSessionId == null || !this.runtimeConfig.contextId) {
       throw new Error('Safe restore requires a saved context and a runtime with project apply support.');
     }
-    // plug-ins share their state between cores. a copy is saved before the core is reset, and the new state counts only after the commit.
+    // The stock WASM module shares plugin state across cores. Save a rollback
+    // project before resetting the single core and publish only after commit.
     if (!await this.flush().catch(() => false)) {
       if (this.persistDirty) this.schedulePersist();
       throw new Error('Save or export your changes before restoring.');
@@ -1209,6 +1225,7 @@ export class RizinSession {
     this.emitAnalysisChanged();
   }
 
+  // Reopen the file read-write or read-only without losing analysis.
   setWriteMode(enable: boolean): boolean {
     if (!this._isOpen || !this.file) {
       throw new Error('Open a binary before toggling write mode.');
@@ -1234,6 +1251,7 @@ export class RizinSession {
       });
     }
 
+    // Reopening resets the core display settings, so restore them.
     this.applyDisplayDefaults();
     this.writeMode = enable;
     this.refreshCurrentAddress();
@@ -1404,7 +1422,8 @@ export class RizinSession {
     if (this.recordEdit(before, original)) this.markEdited();
   }
 
-  // loader and raw map see the new size only after opening it again. the original stays as it is when that fails.
+  // Reopen the descriptor so the loader and raw map see the new extent.
+  // The original artifact stays immutable even on a failed reopen.
   private replaceImage(next: FileBytes) {
     const api = this.nativeApi;
     const id = this.nativeSessionId;
@@ -1815,7 +1834,7 @@ export class RizinSession {
           }
         }
       } catch {
-        // the list of commands completes it below.
+        // Fall back to command-catalog completion below.
       }
     }
 
@@ -1875,7 +1894,8 @@ export class RizinSession {
     };
   }
 
-  // details of a function come later, through getFunctionDetails.
+  // The facade renders the lists, status and info, so heavy per-function detail
+  // is omitted here and fetched on demand through getFunctionDetails.
   snapshotAnalysis(): SentAnalysis | null {
     const { strings, ...rest } = this.analysisData ?? {};
     const known = strings === this.sentStrings;
@@ -2072,7 +2092,8 @@ export class RizinSession {
     try {
       this.module.callMain(args);
     } catch {
-      // the engine can throw after a command has ended. what it wrote counts.
+      // Rizin/Emscripten may throw after a command completes. The captured
+      // buffers are the source of truth.
     } finally {
       const capture = this.activeOutputCapture;
       this.activeOutputCapture = null;
@@ -2612,7 +2633,8 @@ export class RizinSession {
     return change ? [change] : [];
   }
 
-  // many commands in a row lead to one write.
+  // Coalesce cache writes: a burst of commands triggers at most one persist per
+  // throttle window instead of re-serializing the project after every command.
   private schedulePersist(): void {
     if (!this.runtimeConfig.contextId && !this.runtimeConfig.enableCache) return;
     if (!this.persistDirty) {
@@ -3099,7 +3121,8 @@ export class RizinSession {
           this.runNativeCommand(decoder, { context: 'metadata', commandLabel: 'Decoder', suppressNotice: true, direct: true });
         }
 
-        // before the refresh below runs commands of its own.
+        // Capture stderr now, before the background refresh below runs more
+        // commands, so the terminal surfaces only the user command's own errors.
         this.lastCommandStderr = result.stderr;
 
         if (removed) this.record.removed = removed();
@@ -3165,7 +3188,8 @@ export class RizinSession {
     return this.currentAddress;
   }
 
-  // gives fewer bytes where the map ends.
+  // Reads `size` bytes at `address` via a temporary `@` seek. Short reads at an
+  // unmapped tail return fewer bytes, which callers pad with placeholders.
   readMemory(address: Address, size: number): Uint8Array {
     const safeSize = Math.max(0, Math.min(Math.floor(size), 1 << 20));
     if (!safeSize || !this._isOpen) {
@@ -3191,7 +3215,8 @@ export class RizinSession {
     return readXrefSites(enrichXrefNames(result, run), this.readPlain);
   }
 
-  // from the references of aflj, or agcj of one function. agCj has no limit and is never run.
+  // Neighborhood/global call graph from cached aflj refs. Falls back to
+  // function-local `agc json` only. Never runs unbounded `agC json`.
   getCallGraph(address: Address, mode: CallGraphMode, expanded: Address[] = []): CallGraphResult {
     if (!this._isOpen) {
       return emptyGraph();
@@ -3947,7 +3972,8 @@ export class RizinSession {
     });
   }
 
-  // saves the live core, not a head from another window. later saves go to the new context once its first revision is written.
+  // Save the live core, not the head published by a different window. Only
+  // move future writes to the new context after its first revision commits.
   async forkLive(name: string) {
     const contextId = this.runtimeConfig.contextId;
     const file = this.file;
@@ -4025,7 +4051,7 @@ export class RizinSession {
         try {
           this.nativeApi.closeSession(this.nativeSessionId);
         } catch {
-          // the engine goes away anyway.
+          // Ignore native session teardown failures during cleanup.
         }
       }
 
@@ -4045,7 +4071,7 @@ export class RizinSession {
         try {
           this.module.FS.unlink(this.filePath);
         } catch {
-          // the file can be gone already.
+          // The file may already have been removed during teardown.
         }
       }
 
