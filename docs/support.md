@@ -42,13 +42,13 @@ on phones and tablets nobody has tried yet: how large a file can get, whether th
 
 | variant | state | how |
 | --- | --- | --- |
-| stock | tested | every answer compared with the native Rizin 0.9.1 by `test-profile.sh` of [rzwasi](https://github.com/IndAlok/rzwasi#native-comparison-matrix) |
+| stock | tested | every answer compared with a native build of the same Rizin commit by `test-profile.sh` of [rzwasi](https://github.com/IndAlok/rzwasi#native-comparison-matrix) |
 | jsdec | partly | an experiment to build yourself, the tests of the decompiler view run with it |
-| a newer Rizin | partly | builds of it are for trying, their answers have no native release to compare with |
+| a newer Rizin | partly | `follow.py` of rzwasi builds it and compares it with a native build of its commit. the page is not tested with it |
 
 ## formats
 
-each format that Rizin lists has a small file that the page opens (suite `formats`) and whose reports are compared with the native release (suite `kinds` of rzwasi). most of these files are written by hand from the reader of Rizin. compiled programs are compared in depth, with analysis, edits and saved projects:
+each format that Rizin lists has a small file that the page opens (suite `formats`) and whose reports are compared with native Rizin (suite `kinds` of rzwasi). most of these files are written by hand from the reader of Rizin. compiled programs are compared in depth, with analysis, edits and saved projects:
 
 | format | state | samples |
 | --- | --- | --- |
