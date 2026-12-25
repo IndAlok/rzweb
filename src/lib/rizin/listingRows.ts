@@ -1,3 +1,4 @@
+import { linesShown, type SourceLine } from '../../../mcp/src/sourceLines';
 import { formatAddressShort } from '@/lib/utils/format';
 import { visibleLine, visibleText } from '@/lib/visibleText';
 import type { RzDisasmLine, RzFunction, RzReference } from '@/types/rizin';
@@ -20,6 +21,13 @@ export interface Above {
   signature?: string;
   labels?: string[];
   from?: RzReference[];
+  source?: { text: string; at: SourceLine };
+}
+
+// the source lines that a file names, and how their paths are written.
+export interface Sources {
+  starts?: ReadonlyMap<Address, SourceLine>;
+  name: (file: string) => string;
 }
 
 export interface ListingRows {
@@ -53,18 +61,20 @@ export function factsOf({ realsz, size, nbbs, indegree }: RzFunction) {
 }
 
 // the rows of a listing, all of one height, so that nothing has to be measured.
-export function listingRows(lines: RzDisasmLine[], functions: ReadonlyMap<Address, RzFunction>): ListingRows {
+export function listingRows(lines: RzDisasmLine[], functions: ReadonlyMap<Address, RzFunction>, sources?: Sources): ListingRows {
   const starts = new Uint32Array(lines.length + 1);
   const lead = new Uint8Array(lines.length);
   const above = new Map<number, Above>();
   const changes = functionChanges(lines);
+  const written = sources?.starts && linesShown(lines.map(line => line.offset), sources.starts);
   let rows = 0;
   for (let i = 0; i < lines.length; i++) {
     const { offset, flags, xrefs, disasm, comment } = lines[i];
     starts[i] = rows;
     const owner = changes.get(i);
     let own = '';
-    if (owner !== undefined || flags.length || xrefs.length) {
+    const source = written?.get(offset);
+    if (owner !== undefined || flags.length || xrefs.length || source) {
       const parts: Above = {};
       if (owner !== undefined) {
         const fn = owner === null ? undefined : functions.get(owner);
@@ -78,6 +88,11 @@ export function listingRows(lines: RzDisasmLine[], functions: ReadonlyMap<Addres
       const labels = flags.filter(flag => flag !== own);
       if (labels.length) parts.labels = labels.map(visibleText);
       if (xrefs.length) parts.from = xrefs;
+      if (source) {
+        parts.source = { text: visibleText(sources!.name(source.file) + ':' + source.line), at: source };
+        // a second line at the same address does not name it again.
+        written!.delete(offset);
+      }
       lead[i] = Object.keys(parts).length;
       if (lead[i]) above.set(i, parts);
     }

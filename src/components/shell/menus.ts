@@ -52,13 +52,13 @@ export interface Page {
   analysis: { running: boolean; cancelling: boolean; unfinished: boolean; stuck: boolean };
   appearance: Pick<Appearance, 'theme' | 'density'>;
   // the columns of the listing.
-  columns: { addresses: boolean; bytes: boolean };
+  columns: { addresses: boolean; bytes: boolean; source: boolean };
   act: {
     open: Act; openProject: Act; openAnotherWay: Act; saveProject: (format?: 'without-file' | 'legacy' | 'raw') => void; saveBinary: Act;
     snapshot: Act; history: Act; closeTab: Act; home: Act;
     replay: (direction: 'undo' | 'redo') => void; lock: Act; rename: Act; comment: Act; type: Act; copyAddress: Act; copyBytes: Act; find: Act; references: Act; bytes: Act;
     view: (id: ActivePanel) => void; splitWith: (pane: Companion) => void; toggle: (part: 'functions' | 'inspector' | 'drawer') => void;
-    appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes') => void; resetLayout: Act; hideHits: Act;
+    appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes' | 'source') => void; resetLayout: Act; hideHits: Act;
     step: (by: -1 | 1) => void; search: (text?: string) => void; goTo: (address: Bookmark['address']) => void; revisit: (index: number) => void;
     entry: Act; start: Act; neighbour: (by: -1 | 1) => void; bookmark: Act; workspace: Act;
     analyze: Act; resume: Act; cancel: Act; restart: Act; compare: Act; inspect: Act; evaluate: Act; types: Act; strings: Act; debug: Act; typeList: Act;
@@ -152,6 +152,7 @@ export function menusOf(page: Page): BarMenu[] {
       { label: 'Columns of the listing', items: () => [
         item('Addresses', () => act.column('addresses'), undefined, { checked: page.columns.addresses }),
         item('Bytes', () => act.column('bytes'), undefined, { checked: page.columns.bytes }),
+        item('Source lines', () => act.column('source'), page.bare && 'Only a file with its detected processor names source lines.', { checked: page.columns.source }),
       ] },
       item('Hide search hits', act.hideHits, closed ?? (page.hits ? undefined : 'The band shows none.')),
       item('Reset layout', act.resetLayout),

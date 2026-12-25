@@ -1,0 +1,20 @@
+# install.sh fills in the ports of ssh. the table is replaced as a whole.
+table inet rzweb
+delete table inet rzweb
+table inet rzweb {
+    chain incoming {
+        type filter hook input priority filter; policy drop;
+        ct state established,related accept
+        ct state invalid drop
+        iif lo accept
+        meta l4proto { icmp, ipv6-icmp } accept
+        ip6 saddr fe80::/10 udp dport 546 accept
+        tcp dport { @SSH@, 80, 443 } accept
+    }
+    # these answer visitors and have nobody to call.
+    chain outgoing {
+        type filter hook output priority filter; policy accept;
+        oif lo accept
+        ct state new meta skuid { rzweb, rzweb-lab, www-data } drop
+    }
+}

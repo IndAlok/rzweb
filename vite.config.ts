@@ -9,7 +9,7 @@ const optOut = 'or set RZWEB_UNPINNED_ENGINE=1 to run whatever the engine host s
 
 // a normal build trusts the one engine in engine.json. build-offline.mjs brings its own pin.
 export async function pinEngine(
-  env: Record<string, string | undefined>, engine: { url: string; manifest: string }, request = fetch,
+  env: Record<string, string | undefined>, engine: { url: string; manifest: string; mirror?: string }, request = fetch,
 ) {
   if (env.VITE_RIZIN_MANIFEST_SHA256 || env.RZWEB_UNPINNED_ENGINE === '1') return {};
   if (env.VITE_WASM_BASE_URL)
@@ -29,6 +29,7 @@ export async function pinEngine(
   const { version, variant } = module.parseManifest(raw);
   return {
     VITE_WASM_BASE_URL: base,
+    ...engine.mirror && { VITE_WASM_MIRROR_URL: `${engine.mirror}/${id}` },
     VITE_RIZIN_MANIFEST_SHA256: engine.manifest,
     VITE_RIZIN_VERSION: `${version} ${variant} (${id})`,
   };
@@ -100,8 +101,10 @@ export default defineConfig({
     name: 'pinned-engine',
     apply: 'build',
     async config(_, { mode }) {
-      const engine = JSON.parse(await readFile(path.resolve(__dirname, 'engine.json'), 'utf8'));
-      Object.assign(process.env, await pinEngine(loadEnv(mode, __dirname, ['VITE_', 'RZWEB_']), engine));
+      const [engine, online] = await Promise.all(['engine.json', 'online.json']
+        .map(async name => JSON.parse(await readFile(path.resolve(__dirname, name), 'utf8'))));
+      const mirror = online.url + '/engine';
+      Object.assign(process.env, await pinEngine(loadEnv(mode, __dirname, ['VITE_', 'RZWEB_']), { ...engine, mirror }));
     },
   }],
 

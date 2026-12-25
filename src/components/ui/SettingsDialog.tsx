@@ -171,6 +171,8 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
                 checked={settings.showLineNumbers} onChange={settings.setShowLineNumbers} />
               <Switch {...setting('listing-bytes')} hint="Shows the bytes of an instruction where the pane has room for them."
                 checked={settings.showBytes} onChange={settings.setShowBytes} />
+              <Switch {...setting('source-lines')} hint="Names the file and line above the instruction where it starts, when the debug information has them."
+                checked={settings.showSourceLines} onChange={settings.setShowSourceLines} />
               <Switch {...setting('letter-keys')} hint="G, X, N and the others in views of code. Switch them off if you dictate text."
                 checked={settings.letterKeys} onChange={settings.setLetterKeys} />
               <SettingRow label="Layout" hint="Shows the function list and one pane in the open tab, in their first sizes.">

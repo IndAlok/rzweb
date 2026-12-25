@@ -43,7 +43,10 @@ it('pins a normal build to the engine that engine.json names', async () => {
     VITE_RIZIN_MANIFEST_SHA256: digest,
     VITE_RIZIN_VERSION: `0.9.1 stock (${id})`,
   });
-  expect(request.mock.calls.map(([target]) => target)).toEqual([`${url}/${id}/manifest.json`]);
+  expect(await pinEngine({}, { url, manifest: digest, mirror: 'https://second.test/engine' }, request))
+    .toMatchObject({ VITE_WASM_BASE_URL: `${url}/${id}`, VITE_WASM_MIRROR_URL: `https://second.test/engine/${id}` });
+  // the second place may be away while the site is built.
+  expect(new Set(request.mock.calls.map(([target]) => target))).toEqual(new Set([`${url}/${id}/manifest.json`]));
 });
 
 it('stops a build whose engine is missing, unpublished or different', async () => {

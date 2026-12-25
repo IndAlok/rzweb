@@ -76,3 +76,6 @@ export function toBlob(file: FileBytes) {
   flush();
   return new Blob(parts);
 }
+
+export const joinParts = (parts: (Uint8Array | FileBytes)[]) =>
+  new Blob(parts.map((part) => part instanceof FileBytes ? toBlob(part) : part as Uint8Array<ArrayBuffer>));

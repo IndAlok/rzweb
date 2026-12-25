@@ -4,6 +4,7 @@ import { Button } from '@/components/ui';
 import type { RizinInstance } from '@/lib/rizin';
 import { describeRequest } from '@/lib/rizin/closing';
 import { cn } from '@/lib/utils';
+import { formatPosition } from '@/lib/utils/format';
 import { useTabStore } from '@/stores';
 import { tabName } from '@/stores/tabStore';
 
@@ -23,6 +24,8 @@ interface Work {
   instance: RizinInstance;
   text: string;
   seconds: number;
+  // how far a large file is read.
+  read?: string;
 }
 
 // a shorter request would only make the word flicker.
@@ -44,7 +47,8 @@ export const EngineState = memo(function EngineState({ engines, missing, show, r
       const since = instance?.busySince;
       if (!instance || !ready || since == null || now - since < SHORT) return [];
       const stage = instance.job?.status === 'analyzing' ? ` (${instance.job.phase})` : '';
-      return [{ id, name: tabName(tab), instance, text: describeRequest(instance.waiting[0]) + stage, seconds: Math.round((now - since) / 1000) }];
+      return [{ id, name: tabName(tab), instance, text: describeRequest(instance.waiting[0]) + stage, seconds: Math.round((now - since) / 1000),
+        read: instance.reading ? formatPosition(instance.reading) : undefined }];
     });
     setWork(last => last.length || next.length ? next : last);
   }, [engines]);
@@ -76,7 +80,7 @@ export const EngineState = memo(function EngineState({ engines, missing, show, r
           <li key={item.id} className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
               <p translate="no" className="truncate font-mono text-xs" title={item.name}>{item.name}</p>
-              <p className="text-ink-2">Working on {item.text}, {time(item.seconds)}</p>
+              <p className="text-ink-2">Working on {item.text}, {time(item.seconds)}{item.read && ', ' + item.read}</p>
             </div>
             {label && <Button variant="outline" size="sm" disabled={label.endsWith('…')} onClick={() => end(item)}>{label}</Button>}
             {item.id !== activeId && <Button variant="outline" size="sm" onClick={() => {

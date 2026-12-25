@@ -11,7 +11,7 @@ import { addressParts, EDGE, hues, notesStart, type ListingLook } from './listin
 import { RowLink } from './RowLink';
 
 function Lead({ above, look, stop }: { above: Above; look: ListingLook; stop: boolean }) {
-  const { head, signature, labels, from } = above;
+  const { head, signature, labels, from, source } = above;
   const { columns, phone } = look;
   const indent = phone ? EDGE : EDGE + columns.address + (columns.arrows ? ARROWS : 0);
   const room = look.room - indent - 1;
@@ -37,6 +37,9 @@ function Lead({ above, look, stop }: { above: Above; look: ListingLook; stop: bo
           ))}</span>
         ))}
         {references.more > 0 && <RowLink stop={stop} data-references="" title="Show all in Xrefs" className="text-ink-2"> and {references.more} more</RowLink>}
+      </div>}
+      {source && <div className="h-row truncate">
+        <RowLink stop={stop} data-source="" title={`Show line ${source.at.line} of ${visibleLine(source.at.file)}`} className="text-code-comment">{source.text}</RowLink>
       </div>}
     </div>
   );
@@ -83,7 +86,7 @@ export const ListingLine = memo(function ListingLine({ line, index, top, height,
   const most = columns.bytes - 2;
   const tint = color && tintOf(color);
   const button = current && !phone && !editor;
-  const label = [above?.head?.name, ...above?.labels ?? [], formatAddress(offset, 32), [line.disasm.split('\n').map(visibleLine).join(' '), remarks.join(' ')].filter(Boolean).join(' ; ')].filter(Boolean).join(' ');
+  const label = [above?.head?.name, ...above?.labels ?? [], above?.source?.text, formatAddress(offset, 32), [line.disasm.split('\n').map(visibleLine).join(' '), remarks.join(' ')].filter(Boolean).join(' ; ')].filter(Boolean).join(' ');
 
   return (
     <div role="row" id={look.id + index} data-offset={offset} aria-rowindex={index + 1} aria-selected={current || picked}

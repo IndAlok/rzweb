@@ -20,6 +20,7 @@ C
 cc -ffreestanding -fno-pie -O0 -nostdlib -no-pie -fcf-protection=none \
     -Wl,--build-id=none,-Ttext=0xffff800000001000,-e,main -x c - -o high.elf <<< 'int main(void) { return 42; }'
 ar rcSD objects.a tiny
+objcopy --only-keep-debug tiny tiny.debug
 
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$folder" -cJf "$archive" containers files page
 ls -l "$archive"
