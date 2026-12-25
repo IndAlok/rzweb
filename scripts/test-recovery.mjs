@@ -97,6 +97,9 @@ try {
   const write = (store, use) => request(use(database.transaction(store, 'readwrite').objectStore(store)));
   for (const revision of spare) await write('revisions', rows => rows.put(revision));
   await write('contexts', rows => rows.put({ ...source, id: 'spare', name: 'spare', currentRevisionId: spare.at(-1).id }));
+  const state = async when => log(when + ' ' + JSON.stringify({ rows: (await readAll('revisions')).map(row => [row.id.slice(0, 8), row.contextId.slice(0, 8), row.reason, row.pinned, row.createdAt]),
+    index: (await readAll('analysisIndex')).map(row => [row.contextId.slice(0, 14), row.history?.map(({ id, reason, pinned, payloadBytes }) => [id.slice(0, 8), reason, pinned, payloadBytes])]) }));
+  await state('before');
   let watch = true;
   const seen = [];
   void (async () => {
@@ -111,9 +114,12 @@ try {
   await snapshot();
   (await wait(() => button('Free space'), 'quota warning')).click();
   window.confirm = message => /^Permanently remove \d older autosaves?\?/.test(message);
+  await wait(() => button('Remove autosaves'), 'autosaves that can go');
+  await state('measured');
   (await wait(() => button('Remove autosaves'), 'autosaves that can go')).click();
   await wait(async () => !query('[role=dialog]') && !button('Retry save') && await head() !== full, 'save after the cleanup');
   watch = false;
+  await state('after');
   await log('seen: ' + seen.join(' | '));
   await log('kept: ' + JSON.stringify((await readAll('revisions')).map(({ id, contextId, reason, createdAt }) => [id.slice(0, 8), contextId.slice(0, 8), reason, createdAt])));
   await log('heads: ' + JSON.stringify((await readAll('contexts')).map(({ id, name, currentRevisionId }) => [id.slice(0, 8), name, currentRevisionId.slice(0, 8)])));

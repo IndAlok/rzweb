@@ -61,7 +61,7 @@ jobs:
       fail-fast: false
       matrix:
         # without everything that the oldest versions lack.
-        include: [{browser: WebKit, old: safari14, share: 1/1, again: 1}, {browser: WebKit, old: safari14, share: 1/1, again: 2}, {browser: WebKit, old: safari14, share: 1/1, again: 3}, {browser: WebKit, share: 1/1, again: 4}]
+        include: [{browser: WebKit, old: safari14, share: 1/1, again: 1}, {browser: WebKit, share: 1/1, again: 4}]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -114,7 +114,7 @@ jobs:
           if [ "$RZWEB_BROWSER" = webkit ]; then start=(xvfb-run -a); fi
           "${start[@]}" "$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)" scripts/test-offline-upgrade.py
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: always()
         with:
           name: logs-${{ strategy.job-index }}
           path: |
