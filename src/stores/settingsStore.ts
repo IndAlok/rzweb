@@ -28,6 +28,7 @@ interface SettingsState extends Appearance {
   maxOutputSizeMb: number;
   showLineNumbers: boolean;
   showBytes: boolean;
+  showSourceLines: boolean;
   hexBytesPerRow: number;
   cacheVersions: boolean;
   noAnalysis: boolean;
@@ -61,6 +62,7 @@ interface SettingsState extends Appearance {
   setMaxOutputSizeMb: (size: number) => void;
   setShowLineNumbers: (show: boolean) => void;
   setShowBytes: (show: boolean) => void;
+  setShowSourceLines: (show: boolean) => void;
   setHexBytesPerRow: (bytes: number) => void;
   setCacheVersions: (cache: boolean) => void;
   setNoAnalysis: (enabled: boolean) => void;
@@ -96,6 +98,7 @@ const defaultSettings = {
   maxOutputSizeMb: 16,
   showLineNumbers: true,
   showBytes: true,
+  showSourceLines: false,
   hexBytesPerRow: 16,
   cacheVersions: true,
   noAnalysis: false,
@@ -148,6 +151,7 @@ export const useSettingsStore = create<SettingsState>()(
       setMaxOutputSizeMb: (maxOutputSizeMb) => set({ maxOutputSizeMb }),
       setShowLineNumbers: (showLineNumbers) => set({ showLineNumbers }),
       setShowBytes: (showBytes) => set({ showBytes }),
+      setShowSourceLines: (showSourceLines) => set({ showSourceLines }),
       setHexBytesPerRow: (hexBytesPerRow) => set({ hexBytesPerRow }),
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),
       setNoAnalysis: (noAnalysis) => set({ noAnalysis }),

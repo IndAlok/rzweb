@@ -37,6 +37,12 @@ async function readOwner(directory: string): Promise<Owner | null> {
   }
 }
 
+let only: string | undefined;
+// for a process that has the library to itself. every other owner is gone then, whoever has its pid now.
+export function workAlone() {
+  only = randomUUID();
+}
+
 // linux only. a crashed owner's pid can go to another process, its start time cannot.
 async function startTime(pid: number) {
   const stat = await fs.readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
@@ -44,10 +50,11 @@ async function startTime(pid: number) {
 }
 
 export async function currentProcess(): Promise<ProcessOwner> {
-  return { pid: process.pid, host, started: await startTime(process.pid), uptime: os.uptime() };
+  return { pid: process.pid, host, started: only ?? await startTime(process.pid), uptime: os.uptime() };
 }
 
 export async function stopped(owner: ProcessOwner) {
+  if (only) return owner.started !== only;
   if (owner.host !== host) return false;
   if (owner.uptime !== undefined && owner.uptime > os.uptime()) return true;
   try {

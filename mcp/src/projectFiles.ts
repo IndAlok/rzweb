@@ -1,0 +1,72 @@
+import { cleanName } from './names.js';
+import { ToolError } from './toolError.js';
+
+export const fileRoles = ['library', 'debug', 'source', 'other'] as const;
+export type FileRole = typeof fileRoles[number];
+
+// a file beside the program of a project. its bytes are stored once, under their hash.
+export interface ProjectFile {
+  path: string;
+  role: FileRole;
+  sha256: string;
+  size: number;
+  addedAt: number;
+  // the project in which a library is analyzed.
+  projectId?: string;
+  // of a debug file that came after other work. an analysis takes its names and types only in a new project.
+  late?: true;
+}
+
+const fileLimit = 2000;
+const pathLimit = 1024;
+
+// one spelling for the paths of all systems. it names a file inside the project, never one of the host.
+export function projectPath(path: string) {
+  const parts: string[] = [];
+  for (const part of path.split(/[\\/]+/)) {
+    const name = cleanName(part);
+    if (name === '..') parts.pop();
+    else if (name && name !== '.') parts.push(name);
+  }
+  return parts.join('/');
+}
+
+const isHash = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+
+// for a list that was read from a project.
+export function checkFiles(value: unknown): ProjectFile[] {
+  const files = value as ProjectFile[];
+  if (!Array.isArray(files) || files.length > fileLimit) throw new Error('Invalid list of files.');
+  const paths = new Set<string>();
+  return files.map(({ path, role, sha256, size, addedAt, projectId, late }) => {
+    if (typeof path !== 'string' || !path || path.length > pathLimit || path !== projectPath(path) || paths.has(path) || !isHash(sha256) ||
+        !isCount(size) || !isCount(addedAt) || (projectId !== undefined && typeof projectId !== 'string') || (late !== undefined && late !== true)) {
+      throw new Error('Invalid file entry.');
+    }
+    paths.add(path);
+    // a newer version can know more roles.
+    return { path, role: fileRoles.includes(role) ? role : 'other', sha256, size, addedAt, ...(projectId !== undefined && { projectId }), ...(late && { late }) };
+  });
+}
+
+// a program has one debug file.
+export const debugFile = <File extends ProjectFile>(files: File[]) => files.find(({ role }) => role === 'debug');
+
+export const afterWork = (files: ProjectFile[]) => files.map(file => file.role === 'debug' ? { ...file, late: true as const } : file);
+export const withoutWork = (files: ProjectFile[]) => files.map(({ late: _late, ...file }) => file);
+
+// a file with the same path is replaced, and so is the last debug file.
+export function addFiles(files: ProjectFile[], added: ProjectFile[]) {
+  const paths = new Set(added.map(({ path }) => path));
+  const debug = debugFile(added);
+  const next = [...files.filter(({ path, role }) => !paths.has(path) && !(debug && role === 'debug')), ...added];
+  if (next.length > fileLimit) throw new ToolError('too-large', `A project can list up to ${fileLimit.toLocaleString('en')} files.`);
+  return next;
+}
+
+export function removeFile(files: ProjectFile[], path: string) {
+  const next = files.filter(file => file.path !== path);
+  if (next.length === files.length) throw new ToolError('not-found', `This project has no file ${path}.`);
+  return next;
+}

@@ -119,7 +119,7 @@ try {
   select('[title="Back to Home"]').click();
   await open('shapes-stripped');
   await openView('Explorer');
-  const companion = await until(() => select('[aria-label="ELF debug companion"]'), 'companion selector');
+  const companion = await until(() => select('[aria-label="Debug file"]'), 'companion selector');
   await attach(companion, 'other.debug');
   await until(() => document.body.innerText.includes('build ID differs'), 'mismatched debug file');
   await attach(companion, 'shapes.debug');
@@ -130,7 +130,7 @@ try {
   await until(() => select('[aria-label="Go to virtual address"]')?.placeholder !== '0x0', 'source jump');
   await openView('Explorer');
   await until(() => document.body.innerText.includes('Verified GNU debug link'), 'persisted companion');
-  await press('Detach debug file');
+  (await until(() => select('[aria-label="Remove shapes.debug"]:not(:disabled)'), 'remove button')).click();
   await until(() => !document.body.innerText.includes('Verified GNU debug link'), 'detached companion');
   await log('strict ELF debug identity, native source lines and detach OK');
 

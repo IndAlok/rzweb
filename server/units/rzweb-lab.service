@@ -1,0 +1,49 @@
+# off unless `rzweb lab on` wrote its secrets. they are gone after a restart of the machine.
+[Unit]
+Description=RzWeb lab for real devices
+Documentation=https://github.com/IndAlok/rzweb/blob/main/docs/server.md
+ConditionPathExists=/run/rzweb-lab.env
+
+[Service]
+Type=exec
+User=rzweb-lab
+Group=rzweb
+EnvironmentFile=/run/rzweb-lab.env
+Environment=LAB_FOLDER=/var/lib/rzweb-lab LAB_LISTEN=/run/rzweb-lab/http.sock
+ExecStart=/opt/rzweb/node/bin/node /opt/rzweb/current/server/lab.mjs
+ExecStopPost=+/bin/rm -rf /run/rzweb-lab.env /var/lib/rzweb-lab/files
+StateDirectory=rzweb-lab
+StateDirectoryMode=0700
+RuntimeDirectory=rzweb-lab
+RuntimeDirectoryMode=0750
+UMask=0077
+TimeoutStopSec=10
+RuntimeMaxSec=73h
+MemoryMax=400M
+CPUQuota=100%
+TasksMax=64
+
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoExecPaths=/var/lib/rzweb-lab /run /tmp /var/tmp
+InaccessiblePaths=-/run/rzweb
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

@@ -12,6 +12,7 @@ interface Props {
   'data-open'?: string;
   'data-flags'?: string;
   'data-references'?: string;
+  'data-source'?: string;
   className?: string;
   children: ReactNode;
 }

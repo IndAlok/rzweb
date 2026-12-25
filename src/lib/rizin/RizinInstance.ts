@@ -1,6 +1,6 @@
 import { EngineLog } from './engineLog';
 import { ListReceiver } from './longLists';
-import { checkFileSize } from '../../../mcp/src/fileBytes';
+import { checkFileSize, type FilePart } from '../../../mcp/src/fileBytes';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import type { MappedSearch } from '../../../mcp/src/mappedSearch';
 import type { TypeCategory, TypeEdit } from '../../../mcp/src/typeWorkspace';
@@ -21,6 +21,8 @@ import { noteFailure } from '../failures';
 import { reads } from './closing';
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage } from './scriptApi';
+import type { MapEdit } from '../../../mcp/src/fileMaps';
+import type { FilesChange } from './sessionFiles';
 import type {
   AnalysisData,
   FunctionDetailCacheEntry,
@@ -29,6 +31,7 @@ import type {
   RizinCommandHelpEntry,
   RizinFile,
   RizinInstanceConfig,
+  FilePosition,
   RizinControl,
   RizinMethod,
   RizinNotice,
@@ -46,7 +49,7 @@ import type {
   XrefScope,
   XrefsResult,
 } from './rizinProtocol';
-import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated } from '../context/types';
+import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext } from '../context/types';
 
 export type {
   AnalysisData,
@@ -67,6 +70,7 @@ interface PendingRequest {
   method: RizinMethod;
   resolve: (value: RizinResult) => void;
   reject: (error: Error) => void;
+  reading?: FilePosition;
   // how often PATIENCE has passed since it was asked to end. timers count, because the clock of a page can be rounded.
   waited?: number;
 }
@@ -154,6 +158,12 @@ export class RizinInstance {
   // requests run in the order they were sent, only a cancel is answered out of turn.
   private get running(): number | undefined {
     return [...this.pending].find(([, request]) => request.method !== 'cancelAnalysis')?.[0];
+  }
+
+  // how far the running request has read a large file.
+  get reading(): FilePosition | null {
+    const { running } = this;
+    return running === undefined ? null : this.pending.get(running)!.reading ?? null;
   }
 
   // what the engine works on while this request waits.
@@ -438,9 +448,26 @@ export class RizinInstance {
     return this.send<'getDecompilation'>({ id: ++this.nextId, method: 'getDecompilation', address, engine });
   }
 
-  async exportProject(format: import('./projectBundle').ProjectFormat = 'bundle'): Promise<Uint8Array> {
-    const result = await this.send<'exportProject'>({ id: ++this.nextId, method: 'exportProject', format });
+  async exportProject(format: import('./projectBundle').ProjectFormat = 'bundle', attached = false, fileHash?: string): Promise<Uint8Array | Blob> {
+    const result = await this.send<'exportProject'>({ id: ++this.nextId, method: 'exportProject', format, attached, fileHash });
     return result.data;
+  }
+
+  // the files beside the program, after a change if there is one.
+  async projectFiles(change?: FilesChange) {
+    return (await this.send<'projectFiles'>({ id: ++this.nextId, method: 'projectFiles', change })).files;
+  }
+
+  ownWork(bookmarks?: RzwebContext['bookmarks']) {
+    return this.send<'ownWork'>({ id: ++this.nextId, method: 'ownWork', bookmarks });
+  }
+
+  async fileMaps(change?: MapEdit) {
+    return (await this.send<'fileMaps'>({ id: ++this.nextId, method: 'fileMaps', change })).maps;
+  }
+
+  async projectFile(hash: string) {
+    return (await this.send<'projectFile'>({ id: ++this.nextId, method: 'projectFile', hash })).data;
   }
 
   async importProject(data: Uint8Array, revisionId?: string): Promise<void> {
@@ -492,6 +519,8 @@ export class RizinInstance {
 
   imageSize = 0;
   loadBase: string | null = null;
+  // null for a file without one.
+  ownBase: string | null = null;
 
   resizeFile(size: number, fill: number) {
     return this.send<'resizeFile'>({ id: ++this.nextId, method: 'resizeFile', size, fill });
@@ -510,8 +539,8 @@ export class RizinInstance {
   }
 
   // with a layout, the bytes are written as the text that they came from.
-  async exportBinary(text?: TextLayout): Promise<{ data: Blob; name: string }> {
-    return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary', text });
+  async exportBinary(text?: TextLayout, part?: FilePart): Promise<{ data: Blob; name: string }> {
+    return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary', text, part });
   }
 
   // the file and the analysis as they are now, for an engine that is thrown away afterwards.
@@ -521,6 +550,11 @@ export class RizinInstance {
 
   matchDebugFile(data: Uint8Array) {
     return this.send<'matchDebugFile'>({ id: ++this.nextId, method: 'matchDebugFile', data });
+  }
+
+  // what the program says about a debug file that the project does not have.
+  async debugNote() {
+    return (await this.send<'debugNote'>({ id: ++this.nextId, method: 'debugNote' })).note;
   }
 
   runScript(source: string, language: ScriptLanguage) {
@@ -698,6 +732,7 @@ export class RizinInstance {
       noteFailure(entry.method, data.error);
       entry.reject(new Error(data.error));
     }
+    if (entry.reading) this.changed();
   }
 
   private takeAnalysis(sent: SentAnalysis | null): void {
@@ -726,6 +761,13 @@ export class RizinInstance {
         this.applyState(event.state);
         this.analysisCallbacks.forEach(cb => cb());
         break;
+      case 'reading': {
+        const { running } = this;
+        if (running === undefined) break;
+        this.pending.get(running)!.reading = { done: event.done, total: event.total };
+        this.changed();
+        break;
+      }
       case 'job':
         this._job = event.job;
         this.jobCallbacks.forEach(cb => cb(event.job));
@@ -745,6 +787,7 @@ export class RizinInstance {
     this.currentAddress = state.currentAddress;
     this.imageSize = state.imageSize;
     this.loadBase = state.loadBase;
+    this.ownBase = state.ownBase;
     this._cacheHit = state.cacheHit;
     this.analysisState = state.analysisState;
     this.analyzed = state.analyzed;

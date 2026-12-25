@@ -1,15 +1,16 @@
 import { bytePattern, PAGE_HITS, textEncodings, type TextEncoding } from '@/lib/rizin/fileSearch';
 import { ByteChanges } from './ByteChanges';
 import { CopyRange } from './CopyRange';
-import { stepCursor } from './byteCursor';
+import { bytesAround, stepCursor } from './byteCursor';
 import { downloadBytes } from '@/lib/utils/download';
 import { useState, useMemo, useCallback, useId, useRef, useEffect, useLayoutEffect } from 'react';
+import { useReading } from '@/hooks';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
 import { useSettingsStore, useUIStore } from '@/stores';
 import { composes } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
-import { formatAddress } from '@/lib/utils/format';
+import { formatAddress, formatPosition } from '@/lib/utils/format';
 import type { RizinInstance } from '@/lib/rizin';
 import { Input } from '@/components/ui';
 import { Search, ArrowUp, ArrowDown, ChevronDown, ChevronUp, Pencil, Binary } from 'lucide-react';
@@ -95,12 +96,12 @@ export function HexView({ rizin, baseAddress, totalSize, className, writeMode = 
   const [searchHitLen, setSearchHitLen] = useState(1);
   const [currentSearchIndex, setCurrentSearchIndex] = useState(0);
   const [searching, setSearching] = useState(false);
+  const reading = useReading(rizin);
   const [hasSearched, setHasSearched] = useState(false);
   const [showInspector, setShowInspector] = useState(false);
   const [inspectorBE, setInspectorBE] = useState(false);
 
   const bpr = hexBytesPerRow;
-  const windowBytes = Math.min(Math.max(bpr * 256, 8192), 65536);
   const totalRows = Math.ceil(totalSize / bpr);
   // Keep the physical scrollbar below browser layout limits.
   const logicalHeight = totalRows * ROW_HEIGHT;
@@ -138,11 +139,7 @@ export function HexView({ rizin, baseAddress, totalSize, className, writeMode = 
       viewEndAddr <= memWindow.start + memWindow.length;
     if (covered) return;
 
-    const center = (viewStartByte + viewEndByte) / 2;
-    let startByte = Math.floor(center - windowBytes / 2);
-    startByte = Math.max(0, Math.min(startByte, Math.max(0, totalSize - windowBytes)));
-    startByte = Math.floor(startByte / bpr) * bpr;
-    const length = Math.min(windowBytes, totalSize - startByte);
+    const { start: startByte, length } = bytesAround(viewStartByte, viewEndByte, totalSize, bpr);
     const startAddr = baseAddress + startByte;
 
     const seq = ++fetchSeqRef.current;
@@ -156,7 +153,7 @@ export function HexView({ rizin, baseAddress, totalSize, className, writeMode = 
         if (seq !== fetchSeqRef.current || rizin.closed) return;
         toast.error('Bytes not loaded', { id: 'hex-bytes', description: error instanceof Error ? error.message : String(error) });
       });
-  }, [rizin, baseAddress, totalSize, bpr, windowBytes, startRow, endRow, memWindow, revision]);
+  }, [rizin, baseAddress, totalSize, bpr, startRow, endRow, memWindow, revision]);
 
   const visibleRows = useMemo(() => {
     const rows: Array<{ index: number; offset: number; bytes: (number | null)[] }> = [];
@@ -483,7 +480,8 @@ export function HexView({ rizin, baseAddress, totalSize, className, writeMode = 
         }}>
           {selection == null ? 'Start selection' : 'Clear selection'}
         </button>
-        <CopyRange length={rangeLength} name={'range-' + rangeStart.toString(16)} read={async () => rizin.readFileSlice(rangeStart, rangeLength)} />
+        <CopyRange length={rangeLength} name={'range-' + rangeStart.toString(16)} read={() => rizin.readFileSlice(rangeStart, rangeLength)}
+          file={async () => (await rizin.exportBinary(undefined, { offset: rangeStart, size: rangeLength })).data} />
         <select aria-label="Search alignment" className="rounded border bg-background p-1" value={alignment}
           onChange={e => { setAlignment(Number(e.target.value)); resetSearch(); }}>
           {[1,2,4,8,16].map(n => <option key={n} value={n}>Align {n}</option>)}
@@ -634,6 +632,7 @@ export function HexView({ rizin, baseAddress, totalSize, className, writeMode = 
           </button>
 
           {searching && <button className="text-xs" onClick={resetSearch}>Cancel</button>}
+          {searching && reading && <span className="whitespace-nowrap text-xs tabular-nums text-ink-2">{formatPosition(reading)}</span>}
           <span role="status" className="whitespace-nowrap text-[10px] tabular-nums text-muted-foreground">
             {!searching && hasSearched && (searchResults.length ? searchPage * PAGE_HITS + currentSearchIndex + 1 + '/' + count : 'No matches')}
           </span>

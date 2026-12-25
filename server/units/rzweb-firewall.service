@@ -1,0 +1,18 @@
+[Unit]
+Description=RzWeb firewall
+Documentation=https://github.com/IndAlok/rzweb/blob/main/docs/server.md
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/rzweb/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/rzweb/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet rzweb
+
+[Install]
+WantedBy=sysinit.target

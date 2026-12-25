@@ -7,7 +7,7 @@ import { copyText } from '@/lib/copy';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { jumpLanes } from '@/lib/rizin/jumpLanes';
 import { leadsTo, rowAt, rowsByAddress } from '@/lib/rizin/listing';
-import { ARROWS, columnsFor, lineAt, listingRows, widestText } from '@/lib/rizin/listingRows';
+import { ARROWS, columnsFor, lineAt, listingRows, widestText, type Sources } from '@/lib/rizin/listingRows';
 import { listingText, type RowText } from '@/lib/rizin/listingText';
 import { useRowActions } from '@/lib/rowActions';
 import { SMALL } from '@/lib/screens';
@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { formatAddressShort } from '@/lib/utils/format';
 import { useSettingsStore } from '@/stores';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
+import type { SourceLine } from '../../../mcp/src/sourceLines';
 import { CommentField } from './CommentField';
 import { copyEntries } from './copyEntries';
 import { highlightEntries } from './highlightEntries';
@@ -49,6 +50,8 @@ export interface DisassemblyViewProps {
   onRead: (address: Address, length: number) => Promise<Uint8Array>;
   onXrefs: (address: Address) => void;
   onFlags: (address: Address) => void;
+  sourceLines?: Sources;
+  onSource?: (at: SourceLine) => void;
 }
 
 // a listing that comes back stands where it was left.
@@ -61,7 +64,7 @@ const FIELD = 64;
 const same = (address: Address) => address;
 
 export function DisassemblyView(props: DisassemblyViewProps) {
-  const { lines, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags } = props;
+  const { lines, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags, sourceLines, onSource } = props;
   const showAddress = useSettingsStore(state => state.showLineNumbers);
   const showBytes = useSettingsStore(state => state.showBytes);
   const rowHeight = useRowHeight();
@@ -72,7 +75,7 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   const [saving, setSaving] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
-  const rows = useMemo(() => listingRows(lines, functions), [lines, functions]);
+  const rows = useMemo(() => listingRows(lines, functions, sourceLines), [lines, functions, sourceLines]);
   const jumps = useMemo(() => jumpLanes(lines), [lines]);
   const known = useMemo(() => ({ names, strings }), [names, strings]);
   const total = rows.starts[lines.length];
@@ -148,7 +151,7 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     void copyText(listingText([...named.keys()], form, line => {
       const { head, labels = [] } = named.get(line) ?? {};
       return [...head?.address != null && !head.continues ? [head.name] : [], ...labels];
-    }), start < end ? `${(end - start + 1).toLocaleString()} instructions` : undefined);
+    }, line => named.get(line)?.source?.text), start < end ? `${(end - start + 1).toLocaleString()} instructions` : undefined);
   };
   const copies = (start: number, end: number): MenuEntry[] => {
     const text = window.getSelection()?.toString();
@@ -184,10 +187,11 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   };
 
   const act = (link: HTMLElement, index: number, beside: boolean) => {
-    const { to: target, more, references, flags } = link.dataset;
+    const { to: target, more, references, flags, source } = link.dataset;
     if (more !== undefined) openMenuBelow(index);
     else if (references !== undefined) onXrefs(lines[index].offset);
     else if (flags !== undefined) onFlags(lines[index].offset);
+    else if (source !== undefined) onSource?.(rows.above.get(index)!.source!.at);
     else (beside ? onBeside : onNavigate)(addressValue(target)!);
   };
   const input = useRowInput({
