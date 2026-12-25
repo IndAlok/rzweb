@@ -26,20 +26,16 @@ vi.setConfig({ testTimeout: 300_000 });
 export const withEngine = it.skipIf(!runtime || !fixtures);
 export const fixture = (name: string) => Uint8Array.from(readFileSync(resolve(fixtures!, name)));
 
-// a module holds one session at a time. fresh loads another one.
-export async function startSession(folder = runtime!, fresh = false) {
+export async function startSession(folder = runtime!) {
   // the engine keeps the console of its load for errors. the page gives them to the session.
   const { error } = console;
   console.error = (text: string) => mod._printErrHandler?.(text);
-  const load = createRequire(import.meta.url);
-  if (fresh) delete load.cache[load.resolve(resolve(folder, 'rizin.js'))];
-  const mod = load(resolve(folder, 'rizin.js')) as RizinModule & { calledRun?: boolean };
+  const mod = createRequire(import.meta.url)(resolve(folder, 'rizin.js')) as RizinModule & { calledRun?: boolean };
   console.error = error;
   if (!mod.calledRun) await new Promise<void>(done => { mod.onRuntimeInitialized = done; });
   const description = resolve(folder, 'manifest.json');
   if (!existsSync(description)) return new RizinSession(mod, () => {});
   const manifest = parseManifest(readFileSync(description, 'utf8'));
-  mod.manifest = manifest;
   mod.runtimeKey = runtimeKey(manifest);
   mod.profile = { version: manifest.version, variant: manifest.variant, build: '' };
   mod.hasHeaderImport = hasPatch(manifest, 'header-status');

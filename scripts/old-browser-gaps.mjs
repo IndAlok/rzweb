@@ -41,8 +41,8 @@ function scripts(id, node, member) {
 }
 for (const [id, node] of Object.entries(data.api)) scripts(id, node, (owner, key) =>
   /[^\w$]|_(event|support|parameter|required|context|values?)$|^returns_/.test(key) ? [] : key.endsWith('_static') ? [key.slice(0, -7), owner] : [key, owner + '.prototype']);
-// the data does not say which of these are static. a new browser without a limit for the stack keeps none at all, an old one does.
-for (const [id, node] of Object.entries(data.javascript.builtins)) scripts(id, node, (owner, key) => /[^a-z0-9]|^stackTraceLimit$/i.test(key) ? [] : [key, owner, owner + '.prototype']);
+// the data does not say which of these are static.
+for (const [id, node] of Object.entries(data.javascript.builtins)) scripts(id, node, (owner, key) => /[^a-z0-9]/i.test(key) ? [] : [key, owner, owner + '.prototype']);
 // its methods stay on every iterator when the name is gone.
 for (const [key, node] of children(data.javascript.builtins.Iterator)) if (/^[a-z]+$/i.test(key)) add('names', 'Iterator.prototype', lacking(node), key);
 

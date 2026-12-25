@@ -284,19 +284,6 @@ parity('follows an indirect jump to the target from a hint', async () => {
   expect(session.describeDecodeOverrides('0x100f').hint?.jump).toBeUndefined();
 });
 
-withEngine('a target inside of marked data is code from then on', async () => {
-  const { session } = await recorded(sample(indirect).file);
-  await session.editFunction('0x1000', { kind: 'create', name: 'start' });
-  const pairs = (rows: { addr?: number; offset?: number; size: number }[]) => rows.map(({ addr, offset, size }) => [addr ?? offset, size]);
-  for (const [marked, left] of [[0x1014, []], [0x1011, [[0x1011, 3]]]] as const) {
-    await session.editInstruction('0x' + marked.toString(16), { kind: 'mark-data', bytes: 0x101c - marked });
-    await session.editInstruction('0x100f', { kind: 'target', target: { type: 'jump', address: '0x1014' } });
-    expect(pairs((await shape(session, '0x1000')).blocks)).toEqual([[0x1000, 17], [0x1014, 8]]);
-    expect(pairs(parseNativeJson(await session.executeCommand('Cdlj') || '[]'))).toEqual(left);
-    await session.editInstruction('0x100f', { kind: 'target', target: null });
-  }
-});
-
 parity('a corrected function stays corrected in a deep analysis, and a comparison names exactly what changed', async () => {
   const { native, file } = sample(calls);
   const { session, sent } = await recorded(file);

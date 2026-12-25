@@ -125,9 +125,6 @@ check('views of the headers say that the file changed, and read it again on requ
   await entry('40');
   const first = await explorer('iej');
   await until(() => first()?.textContent.includes('401030'), 'the entry point from before');
-  await until(old, 'the note in entry points');
-  const file = await download('entry-points-read-before-the-last-change.json', () => choice(() => find('[aria-label="Export Entry points"]'), 'Export Entry points as JSON, read before the last change'));
-  expect(JSON.parse(new TextDecoder().decode(file)).manifest.part === 'read before the last change', 'the file does not say that its rows are old');
   await again('entry points', () => first()?.textContent.includes('401040'));
   expect(!shown('0x401030'), 'the entry point from before is still listed');
   await explorer('tj');

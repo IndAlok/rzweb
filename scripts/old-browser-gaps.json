@@ -578,11 +578,13 @@
    "7": "toTemporalInstant"
   },
   "Error": {
+   "2": "stackTraceLimit",
    "5": "columnNumber fileName lineNumber",
    "6": "captureStackTrace",
    "7": "cause isError"
   },
   "Error.prototype": {
+   "2": "stackTraceLimit",
    "5": "columnNumber fileName lineNumber",
    "6": "captureStackTrace",
    "7": "cause isError"

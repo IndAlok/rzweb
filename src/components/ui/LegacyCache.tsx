@@ -54,7 +54,7 @@ export function LegacyCache() {
           </Button>
         )}
         <Button variant="destructive" size="sm" disabled={busy || !stats?.entryCount} onClick={() => stats && void clear(stats.entries, clearAnalysisCache)}>
-          Clear all
+          Clear All
         </Button>
       </div>
     </SettingRow>

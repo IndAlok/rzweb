@@ -860,7 +860,7 @@ try {
     await until(() => dialog.textContent.includes('2 cached binaries'), 'two entries');
     questions.length = 0;
     answer = false;
-    await press('Clear all', dialog);
+    await press('Clear All', dialog);
     await asked();
     assert(questions[0].includes('only-copy.bin'), 'the question does not name the analysis without a project: ' + questions[0]);
     assert(dialog.textContent.includes('2 cached binaries'), 'deleted without a yes');
@@ -868,7 +868,7 @@ try {
     const { clear } = IDBObjectStore.prototype;
     IDBObjectStore.prototype.clear = () => { throw new DOMException('Fixture refusal', 'UnknownError'); };
     try {
-      await press('Clear all', dialog);
+      await press('Clear All', dialog);
       await until(() => says('Cached analysis not deleted'), 'error message');
     } finally {
       IDBObjectStore.prototype.clear = clear;
@@ -879,7 +879,7 @@ try {
     await until(() => !current.disabled, 'enabled button');
     current.click();
     await until(() => dialog.textContent.includes('1 cached binary'), 'one entry left');
-    await press('Clear all', dialog);
+    await press('Clear All', dialog);
     await until(() => dialog.textContent.includes('0 cached binaries'), 'empty cache');
   });
 
@@ -1059,11 +1059,11 @@ try {
     });
     const dialog = await settings('I/O & Storage');
     answer = true;
-    (await until(() => all('button', dialog).find(item => /^Clear (?!all$)/.test(item.textContent.trim()) && !item.disabled), 'button for one analysis')).click();
+    (await until(() => all('button', dialog).find(item => /^Clear (?!All)/.test(item.textContent.trim()) && !item.disabled), 'button for one analysis')).click();
     await until(async () => (await names()).length === 1, 'one entry left');
     assert((await names())[0] === 'tiny', 'the analysis of the other project was deleted');
     db.close();
-    await press('Clear all', dialog);
+    await press('Clear All', dialog);
     await until(() => dialog.textContent.includes('0 cached binaries'), 'empty cache');
     await closeSettings();
   });

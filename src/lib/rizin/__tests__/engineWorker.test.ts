@@ -4,40 +4,30 @@ import { resolve } from 'node:path';
 import { setFlagsFromString } from 'node:v8';
 import { createContext, runInContext, runInNewContext, type Context } from 'node:vm';
 import { build, type Rollup } from 'vite';
-import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
-import { hasUnsavedWork } from '../closing';
-import { RizinInstance } from '../RizinInstance';
-import { createRizinWorker } from '../RizinLoader';
+import { afterAll, beforeAll, expect } from 'vitest';
 import type { LoadedRuntime, RizinInbound, RizinOutbound, RizinResponse } from '../rizinProtocol';
-import toolScript from '../tools.worker.ts?worker&url';
 import { fixture, runtime, withEngine } from './engine';
-
-vi.mock('../RizinLoader', () => ({ createRizinWorker: vi.fn() }));
-afterEach(() => vi.unstubAllGlobals());
 
 type Served = Record<string, Uint8Array | undefined>;
 type Fetch = (name: string, init?: RequestInit, url?: string) => Response;
 
 const read = (name: string) => new Uint8Array(readFileSync(resolve(runtime!, name)));
 const bundles: Record<'pinned' | 'unpinned', string> = { pinned: '', unpinned: '' };
-let tools = '';
 let files: Served;
 
 beforeAll(async () => {
   if (!runtime) return;
   files = Object.fromEntries(['manifest.json', 'rizin.js', 'rizin.wasm'].map(name => [name, read(name)]));
-  const bundle = async (entry: string, name: string) => ((await build({
-    configFile: false, logLevel: 'silent', mode: 'production',
-    resolve: { alias: { '@': resolve('src') } },
-    define: { 'import.meta.env.PROD': 'true' },
-    build: { write: false, minify: false, lib: { entry, formats: ['iife'], name } },
-  }) as Rollup.RollupOutput[])[0]).output[0].code;
-  tools = await bundle('src/lib/rizin/tools.worker.ts', 'tools');
   for (const kind of ['pinned', 'unpinned'] as const) {
     process.env.VITE_RIZIN_MANIFEST_SHA256 = kind === 'pinned'
       ? createHash('sha256').update(files['manifest.json']!).digest('hex') : '';
     process.env.VITE_WASM_MIRROR_URL = 'https://second.test/engine/1';
-    bundles[kind] = await bundle('src/lib/rizin/rizin.worker.ts', 'worker');
+    const { output } = (await build({
+      configFile: false, logLevel: 'silent', mode: 'production',
+      resolve: { alias: { '@': resolve('src') } },
+      build: { write: false, minify: false, lib: { entry: 'src/lib/rizin/rizin.worker.ts', formats: ['iife'], name: 'worker' } },
+    }) as Rollup.RollupOutput[])[0];
+    bundles[kind] = output[0].code;
   }
 }, 120_000);
 afterAll(() => {
@@ -48,7 +38,6 @@ afterAll(() => {
 // the shipped worker in a scope that has what a classic browser worker offers.
 function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime) {
   const messages: RizinOutbound[] = [];
-  const heard = new Set<(message: RizinOutbound) => void>();
   const scripts = new Map<string, Uint8Array>();
   const digested: WeakRef<ArrayBuffer>[] = [];
   let receive: (event: object) => void = () => {};
@@ -63,30 +52,27 @@ function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime
     setTimeout, clearTimeout, setInterval, clearInterval,
     WebAssembly, ArrayBuffer, Uint8Array, atob, btoa, Crypto, AbortController, AbortSignal, DOMException,
     location: { href: 'https://site.test/assets/worker.js', origin: 'https://site.test' },
-    Blob: class extends Blob {
-      content: Uint8Array;
-      constructor([part]: ArrayBuffer[]) {
-        super([part]);
-        this.content = new Uint8Array(part).slice();
-      }
+    Blob: class {
+      bytes: Uint8Array;
+      constructor([part]: ArrayBuffer[]) { this.bytes = new Uint8Array(part).slice(); }
+      async text() { return new TextDecoder().decode(this.bytes); }
     },
     URL: Object.assign(class extends URL {}, {
-      createObjectURL: (blob: { content: Uint8Array }) => {
-        scripts.set('blob:' + scripts.size, blob.content);
+      createObjectURL: (blob: { bytes: Uint8Array }) => {
+        scripts.set('blob:' + scripts.size, blob.bytes);
         return 'blob:' + (scripts.size - 1);
       },
       revokeObjectURL: (url: string) => scripts.delete(url),
     }),
     importScripts: (url: string) => {
       const script = scripts.get(url);
-      if (!script && url !== toolScript) throw new Error('blocked the worker to load ' + url);
-      runInContext(script ? new TextDecoder().decode(script) : tools, scope);
+      if (!script) throw new Error('blocked the worker to load ' + url);
+      runInContext(new TextDecoder().decode(script), scope);
     },
     fetch: async (url: string, init?: RequestInit) => answer(url.split('/').pop()!, init, url),
     addEventListener: (_: string, listener: typeof receive) => { receive = listener; },
     postMessage: (message: RizinOutbound) => {
       messages.push(message);
-      heard.forEach(listener => listener(message));
       if ('event' in message && (message.event === 'ready' || (message.event === 'progress' && message.phase === 'error'))) settle();
     },
   });
@@ -95,35 +81,7 @@ function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime
   receive({ data: { control: 'init', runtime: loaded }, origin: '' });
   const send = (data: RizinInbound) => receive({ data, origin: '' });
   const reply = (id: number) => (messages as RizinResponse[]).find(message => message.id === id);
-  return { scope, messages, heard, settled, digested, send, reply };
-}
-
-// the same worker as the page sees it: only copies pass between the two.
-async function startWorker() {
-  const { messages, heard, settled, send } = start('pinned', serve(files));
-  await settled;
-  expect(last(messages)).toEqual({ event: 'ready' });
-  return {
-    addEventListener: (type: string, listener: (event: { data: RizinOutbound }) => void) => {
-      if (type === 'message') heard.add(message => listener({ data: structuredClone(message) }));
-    },
-    removeEventListener: () => {},
-    postMessage: (message: RizinInbound) => send(structuredClone(message)),
-    terminate: () => heard.clear(),
-  } as unknown as Worker;
-}
-
-async function openTiny(isolated = true) {
-  vi.stubGlobal('crossOriginIsolated', isolated);
-  vi.mocked(createRizinWorker).mockImplementation(startWorker);
-  const tab = new RizinInstance(await startWorker());
-  await tab.open({ name: 'tiny', data: fixture('tiny') }, { enableCache: false, deferAnalysis: true });
-  const call = async (name: string, args?: Record<string, unknown>, signal?: AbortSignal) => {
-    const { content: [content], isError = false } = await tab.callTool(name, args, signal);
-    const text = content.type === 'text' ? content.text : '';
-    return { isError, ...text.startsWith('{') ? JSON.parse(text) : { text } };
-  };
-  return { tab, call };
+  return { scope, messages, settled, digested, send, reply };
 }
 
 const serve = (served: Served): Fetch => name => {
@@ -186,7 +144,7 @@ withEngine('starts a second engine from the first one without loading it again',
 
 withEngine('says so when the engine does not start', async () => {
   const { settled, messages } = start('pinned', serve({}), {
-    script: Object.assign(new Blob([read('rizin.js')]), { content: read('rizin.js') }), manifest: JSON.parse(new TextDecoder().decode(files['manifest.json'])),
+    script: new Blob([read('rizin.js')]), manifest: JSON.parse(new TextDecoder().decode(files['manifest.json'])),
     // no exports.
     module: new WebAssembly.Module(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0)),
   });
@@ -260,50 +218,5 @@ withEngine('refuses engine files that do not belong together', async () => {
     const { messages, settled } = start('pinned', serve({ ...files, [name]: other }));
     await settled;
     expect(last(messages)).toMatchObject({ phase: 'error', message: expect.stringContaining('mismatch: ' + name) });
-  }
-});
-
-withEngine('answers the tools through the worker of a tab', async () => {
-  const { tab, call } = await openTiny();
-  const listed = await tab.listTools();
-  expect(listed.find(({ name }) => name === 'list_functions')).toMatchObject({ effect: 'reads', inputSchema: { type: 'object' } });
-  expect(await call('read_bytes', { space: 'mapped', address: '0x401115', length: 4 })).toMatchObject({ isError: false });
-  expect(await call('analysis_start', { depth: 1 })).toMatchObject({ isError: false, depth: 1, cancelled: false });
-  const names = () => tab.analysis!.functions.map(row => (row as { name: string }).name);
-  expect(names()).toContain('main');
-
-  // a second engine runs the code, the one of the tab stays where it is.
-  const before = vi.mocked(createRizinWorker).mock.calls.length;
-  expect(await call('evaluate_instructions', { address: '0x401115', steps: 2 })).toMatchObject({ isError: false });
-  expect(vi.mocked(createRizinWorker).mock.calls.length).toBe(before + 1);
-
-  expect(await call('rename_function', { address: '0x401115', name: 'begin' })).toMatchObject({ isError: false });
-  expect(names()).toContain('begin');
-  expect(await call('context_list')).toMatchObject({ isError: true });
-  const reading = tab.callTool('binary_info');
-  expect(hasUnsavedWork(tab)).toBe(false);
-  await reading;
-  expect(tab.waiting).toEqual([]);
-  tab.discard();
-});
-
-withEngine('stops the analysis of a tool', async () => {
-  for (const isolated of [true, false]) {
-    for (const way of ['abort', 'cancel']) {
-      const { tab, call } = await openTiny(isolated);
-      const stop = new AbortController();
-      let cancel: Promise<unknown> | undefined;
-      tab.onJob(({ status }) => {
-        if (status !== 'analyzing') return;
-        if (way === 'abort') stop.abort();
-        else cancel ??= call('analysis_cancel');
-      });
-      expect(await call('analysis_start', { depth: 3 }, stop.signal), `${way} ${isolated}`).toMatchObject({ isError: false, cancelled: true });
-      if (way === 'cancel') expect(await cancel).toMatchObject({ isError: false });
-      expect(await call('analysis_status')).toMatchObject({ isError: false, job: 'idle' });
-      // the tab goes on.
-      expect(await call('analysis_start', { depth: 1 })).toMatchObject({ isError: false, depth: 1, cancelled: false });
-      tab.discard();
-    }
   }
 });

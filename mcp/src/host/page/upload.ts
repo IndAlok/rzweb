@@ -24,15 +24,9 @@ function send(file: File) {
   // fetch cannot tell how much of a body has left.
   const request = new XMLHttpRequest();
   request.open('PUT', `${here}/${encodeURIComponent(name || file.name)}`);
-  // a screen reader reads each new line, so it gets the quarters only.
-  let quarter = 0;
   request.upload.onprogress = ({ loaded, total }) => {
     bar.value = loaded / total;
-    part('sent').textContent = `${sizeText(loaded)} of ${sizeText(total)}`;
-    const now = Math.floor(loaded / total * 4);
-    if (now <= quarter || now > 3) return;
-    quarter = now;
-    say(`${quarter * 25} % sent.`);
+    say(`${sizeText(loaded)} of ${sizeText(total)}`);
   };
   const failed = (text: string) => {
     part('running').hidden = true;
@@ -59,8 +53,6 @@ function send(file: File) {
   part('running').hidden = false;
   stop.focus();
   bar.value = 0;
-  part('sent').textContent = '';
-  say(`Sending ${file.name}, ${sizeText(file.size)}.`);
   request.send(file);
 }
 

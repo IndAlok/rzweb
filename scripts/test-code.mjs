@@ -247,7 +247,7 @@ async function tap(at) {
 }
 const pressFor = async (at, name) => {
   await tap(at);
-  (await until(() => find('[aria-label="Selected function"]')?.textContent.includes(at.slice(2)) && button(name), name + ' for ' + at)).click();
+  (await until(() => button(name), name + ' for ' + at)).click();
 };
 
 check('a call graph keeps its functions while they are visited', async () => {
@@ -697,15 +697,6 @@ for (const [name, type, last] of [['dwarf', 'Point', 'shape'], ['names', 'P<1u>'
     await until(() => !find('[aria-label="Native type record"]'), 'the closed type');
     expect(link.isConnected && inspector.isConnected, 'the inspector closed with the type');
   }
-
-  // a key that comes before the next frame belongs to the dialog that just opened.
-  links[0].click();
-  await null;
-  const opened = all('[role=dialog]').at(-1);
-  expect(opened !== inspector, 'the type is not open yet');
-  opened.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-  await until(() => !opened.isConnected, 'the closed type');
-  expect(inspector.isConnected, 'a quick key closed the inspector too');
   await dismiss();
 });
 

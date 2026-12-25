@@ -71,9 +71,8 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
             <div className="mt-2 space-y-1 pl-3">
               <p>{row.reason}</p>
               <p className="text-ink-2">{row.interface}, {row.family}</p>
-              {row.owner && <p className="text-ink-2">Owner {row.owner}{row.review && ', look at it again with Rizin ' + row.review}</p>}
               {row.checks?.map((test, i) => (
-                <p key={i}>{[test.fixture ?? test.assertion, test.suite, test.stage, test.command, test.status].filter(Boolean).join(', ')}</p>
+                <p key={i}>{[test.fixture, test.suite, test.stage, test.command, test.status].filter(Boolean).join(', ')}</p>
               ))}
               {row.declaration && <pre className="whitespace-pre-wrap font-mono text-xs">{JSON.stringify(row.declaration, null, 2)}</pre>}
               {row.nativeDeclaration && <pre className="whitespace-pre-wrap font-mono text-xs">Native {JSON.stringify(row.nativeDeclaration, null, 2)}</pre>}

@@ -1,7 +1,6 @@
 import { ToolError } from './toolError.js';
 import { address64, addressValue, requireAddress, requireMapped, visibleMapping, type Address } from './location.js';
 import { decodeInstructionComment, escapedBytes } from './annotation.js';
-import { flagsAt } from './flags.js';
 import { list, parseNativeJson, reportsAt } from './nativeJson.js';
 import { variableLines, type Variable } from './typeLayout.js';
 
@@ -63,8 +62,7 @@ function describeBare(rows: Op[], command: ReadCommand) {
   const at = bare.map(row => requireAddress(row.offset));
   const bytes = command('p8 @@@= ' + bare.map((row, i) => at[i] + ' ' + Math.min(row.size, 256)).join(' ')).trim().split('\n');
   if (bytes.length !== bare.length) throw new Error('Incomplete mapped byte read.');
-  const flags = flagsAt(command, at);
-  const [from, to, notes] = ['axfj', 'axtj', 'C.j'].map(report => reportsAt(command, report, at));
+  const [flags, from, to, notes] = ['fl.j', 'axfj', 'axtj', 'C.j'].map(report => reportsAt(command, report, at));
   bare.forEach((row, i) => {
     const note = notes[i].find(({ type }) => type === 'CCu')?.name;
     row.bytes = bytes[i];
@@ -90,9 +88,7 @@ function variables(command: ReadCommand, project?: () => string) {
 // it goes on too early behind a variable with padding, so the rows end there.
 function listedPart(start: bigint, end: bigint, stored: bigint, count: number, command: ReadCommand, globals: ReturnType<typeof variables>) {
   const lines = arrayReport(`pdJ ${count + 1} @! ${end - start} @ ${place(start)} ${bareLines}`, command)
-    .map(({ offset, text }) => ({ at: BigInt(requireAddress(offset)), text: String(text) }))
-    // rizin 0.10 goes on behind the block.
-    .filter(({ at }) => at < end);
+    .map(({ offset, text }) => ({ at: BigInt(requireAddress(offset)), text: String(text) }));
   const marks = reportsAt(command, 'C.j', lines.map(({ at }) => place(at)));
   const rows: Op[] = [];
   let next = start;

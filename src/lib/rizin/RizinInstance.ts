@@ -19,10 +19,6 @@ import { requireComplete } from '../../../mcp/src/command';
 
 import { noteFailure } from '../failures';
 import { reads } from './closing';
-import type { ErrorCode } from '../../../mcp/src/toolError';
-import type { ToolAnswer } from '../../../mcp/src/reply';
-import { atOnce, type Aside, type ListedTool } from './toolHost';
-import toolScript from './tools.worker.ts?worker&url';
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage } from './scriptApi';
 import type { MapChanges, MapEdit } from '../../../mcp/src/fileMaps';
@@ -77,14 +73,10 @@ interface PendingRequest {
   method: RizinMethod;
   resolve: (value: RizinResult) => void;
   reject: (error: Error) => void;
-  // answered out of turn.
-  atOnce: boolean;
   reading?: FilePosition;
   // how often PATIENCE has passed since it was asked to end. timers count, because the clock of a page can be rounded.
   waited?: number;
   ended?: boolean;
-  // ends the second engine that its tool uses.
-  aside?: AbortController;
 }
 
 // its sender can stop the request with the id.
@@ -94,7 +86,7 @@ const STOP_SLOTS = 1024;
 // a request that goes on longer than this after a stop ends only with its engine.
 export const PATIENCE = 3000;
 // an edit, a restore or a save is never left half done.
-const stoppable = new Set<RizinMethod>([...reads, 'startAnalysis', 'executeCommand', 'runScript', 'callTool']);
+const stoppable = new Set<RizinMethod>([...reads, 'startAnalysis', 'executeCommand', 'runScript']);
 
 export class RizinInstance {
   private readonly worker: Worker;
@@ -149,8 +141,6 @@ export class RizinInstance {
   private readonly searching = new Map<number, (done: number) => void>();
   private _hasApplyProject = false;
   hasHeaderImport = false;
-  // known once the tools are listed. until then each call counts as a change.
-  private readonly readingTools = new Set<string>();
 
   private noticeCallbacks: Array<(notice: RizinNotice) => void> = [];
   private analysisCallbacks: Array<() => void> = [];
@@ -173,7 +163,7 @@ export class RizinInstance {
 
   // requests run in the order they were sent, only a cancel is answered out of turn.
   private get running(): number | undefined {
-    return [...this.pending].find(([, request]) => !request.atOnce)?.[0];
+    return [...this.pending].find(([, request]) => request.method !== 'cancelAnalysis')?.[0];
   }
 
   // how far the running request has read a large file.
@@ -671,26 +661,6 @@ export class RizinInstance {
     return next;
   }
 
-  // what a client of the page can ask of this tab, with the names and schemas of the server.
-  async listTools(): Promise<ListedTool[]> {
-    const { tools } = await this.send<'listTools'>({ id: ++this.nextId, method: 'listTools', script: toolScript });
-    for (const { name, effect } of tools) if (effect === 'reads') this.readingTools.add(name);
-    return tools;
-  }
-
-  async callTool(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<ToolAnswer> {
-    signal?.throwIfAborted();
-    const id = ++this.nextId;
-    const cancel = () => { if (!this.stop(id)) this.control({ control: 'cancelSearch', id }); };
-    signal?.addEventListener('abort', cancel);
-    try {
-      const request = { id, script: toolScript, name, args, atOnce: atOnce.includes(name) };
-      return await (this.readingTools.has(name) ? this.send<'readTool'>({ ...request, method: 'readTool' }) : this.send<'callTool'>({ ...request, method: 'callTool' }));
-    } finally {
-      signal?.removeEventListener('abort', cancel);
-    }
-  }
-
   async flush(): Promise<boolean> {
     const result = await this.send<'flush'>({ id: ++this.nextId, method: 'flush' });
     return result.ok;
@@ -777,7 +747,6 @@ export class RizinInstance {
       if (!this.pending.size) this.answeredAt = performance.now();
       this.pending.set(request.id, {
         method: request.method,
-        atOnce: request.method === 'cancelAnalysis' || 'atOnce' in request && !!request.atOnce,
         resolve: value => resolve(value as RizinResultMap[M]),
         reject,
       });
@@ -805,9 +774,8 @@ export class RizinInstance {
     const entry = this.pending.get(data.id);
     if (!entry) return;
     this.pending.delete(data.id);
-    entry.aside?.abort();
     // a cancel is answered out of turn.
-    if (!entry.atOnce) this.answeredAt = performance.now();
+    if (entry.method !== 'cancelAnalysis') this.answeredAt = performance.now();
     if (data.ok) {
       // Refresh cached state before resolving so callers
       try {
@@ -818,16 +786,9 @@ export class RizinInstance {
       }
     } else {
       noteFailure(entry.method, data.error);
-      entry.reject(Object.assign(new Error(data.error), { code: data.errorInfo?.code }));
+      entry.reject(new Error(data.error));
     }
     if (entry.reading) this.changed();
-  }
-
-  // for a tool that reads something without touching the project. it ends with the request of the tool.
-  private async readAside(request: number, ask: Aside) {
-    const { signal } = this.pending.get(request)!.aside ??= new AbortController();
-    const { readAside } = await import('./aside');
-    return readAside(ask, signal);
   }
 
   private noteAnalysis(sent: SentAnalysis | null): void {
@@ -869,13 +830,6 @@ export class RizinInstance {
         if (running === undefined) break;
         this.pending.get(running)!.reading = { done: event.done, total: event.total };
         this.changed();
-        break;
-      }
-      case 'aside': {
-        const { asked: id, request, ask } = event;
-        void this.readAside(request, ask).then(
-          result => this.control({ control: 'aside', id, result }),
-          (error: Error & { code?: ErrorCode }) => this.control({ control: 'aside', id, error: error.message, code: error.code }));
         break;
       }
       case 'job':
@@ -942,10 +896,7 @@ export class RizinInstance {
     this.worker.removeEventListener('messageerror', this.fail);
     this.worker.removeEventListener('message', this.listener);
     this.worker.terminate();
-    this.pending.forEach(entry => {
-      entry.aside?.abort();
-      entry.reject(reason);
-    });
+    this.pending.forEach(entry => entry.reject(reason));
     this.file = null;
     this.analysisData = null;
     this.lists = new ListReceiver();

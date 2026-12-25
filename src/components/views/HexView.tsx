@@ -107,6 +107,7 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
 
   const [names, setNames] = useState<ByteNames>(() => new Map());
   useEffect(() => runInTurns(byteNames(named), setNames, true), [named]);
+  const marks = useByteMarks(rizin, revision, named);
 
   const goTo = (offset: number) => {
     select(moveTo(latest.current, offset));
@@ -301,7 +302,6 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
 
   useEffect(() => blocks.hold(cursor, cursor + VALUE_BYTES), [blocks, cursor]);
   const ahead = blocks.piece(cursor, Math.min(cursor + VALUE_BYTES, size))?.bytes ?? null;
-  const marks = useByteMarks(rizin, revision, named, ahead !== null);
   // the same bytes stay the same array, so that nothing around the view renders for an answer that changed nothing.
   const values = useMemo(() => ahead && ahead.slice(), [cursor, ahead && hexOf(ahead)]); // eslint-disable-line react-hooks/exhaustive-deps
   useShowBytes(pane, useMemo(() => ({ cursor, from, to, size, bytes: values, big: bigEndian, addresses, open: onCode, write: writable ? on.write : null }),

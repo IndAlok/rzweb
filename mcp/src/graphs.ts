@@ -14,7 +14,7 @@ import {
   type FunctionLike,
 } from './analysisModel.js';
 import { address64 } from './location.js';
-import { flagsAt } from './flags.js';
+import { reportsAt } from './nativeJson.js';
 import { stripAnsi } from './command.js';
 import { highlightColors, type HighlightColor } from './annotation.js';
 
@@ -356,7 +356,7 @@ export function buildCallGraphFromFunctions(
 export function nameCallTargets(graph: GraphElements, run: (command: string) => string): GraphElements {
   const nodes = [...graph.nodes];
   const unnamed = nodes.flatMap((node, i) => node.offset != null && node.label === requireAddress(node.offset) ? i : []);
-  flagsAt(run, unnamed.map(i => nodes[i].label)).forEach((flags, i) => {
+  reportsAt(run, 'fl.j', unnamed.map(i => nodes[i].label)).forEach((flags, i) => {
     const name = flags[flags.length - 1]?.name;
     if (name) nodes[unnamed[i]] = { ...nodes[unnamed[i]], label: String(name) };
   });

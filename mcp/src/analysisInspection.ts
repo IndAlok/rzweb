@@ -2,7 +2,7 @@ import { address64, addressValue, requireAddress, visibleMapping, type Address }
 import { functionAt, functionVariables, type FunctionLike } from './analysisModel.js';
 import { byteArray, checkFunctionName, escapedBytes } from './annotation.js';
 import { displayText, literal } from './command.js';
-import { editMarks, endDataAt, marksInRange, type DataMark, type MarkEdit } from './dataMarks.js';
+import { editMarks, marksInRange, type DataMark, type MarkEdit } from './dataMarks.js';
 import { addBlock, blocksOf, countAnalysis, dropLostBlocks, everyBlock, findReferences, markNoReturn, moveEnd, ownersOf, rebuildFunctions, removeBlock,
   type NewBlock, type ProjectText } from './functionBlocks.js';
 import { hasCode, instructionEffects, registerProfile, type InstructionEffects } from './instructionEffects.js';
@@ -135,8 +135,6 @@ async function editTarget(run: Run, project: ProjectText, at: string, target: { 
   const owner = owners.length ? describeFunction(run, owners[0]) : null;
   const counts = countAnalysis(run);
   if (old) run('ax- ' + old + ' ' + at);
-  // rizin 0.10 builds no block in marked data.
-  if (next) endDataAt(run, next.jump);
   run(next ? 'aho ' + next.type + suffix + ';ahc ' + next.jump + suffix : 'aho-' + suffix + ';ahc-' + suffix);
   await rebuildFunctions(run, project, owners);
   if (next && !owners.length) findReferences(run, [[BigInt(at), BigInt(at) + 1n]]);

@@ -97,7 +97,7 @@ An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MC
 
 - Tabs, each with its own worker
 - Project search, rename, fork and revision history. Each revision says what was edited, and a list keeps the last 1,000 edits by name
-- Explorer with filter, order and export for types, calling conventions, symbols, entry points, header fields, file hashes, versions, segments, mapped ranges, relocations, libraries, classes with their members, highlights, analysis hints and marks for data, text and records. Each table tells where its rows come from
+- Explorer with filtering, pagination and export for types, calling conventions, symbols, entry points, header fields, file hashes, versions, segments, mapped ranges, relocations, libraries, classes with their members, highlights, analysis hints and marks for data, text and records. Each table tells where its rows come from
 - Analysis in three depths, or as single passes on the whole file or a range. An open project can go deeper or run again with **Run analysis**
 - Edits of functions, blocks, prototypes, variables and C types, and of how an instruction is decoded and shown
 - Comparison with a saved revision or another project: functions with their blocks, instructions and variables, references, comments, names, types, hints and marks

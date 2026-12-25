@@ -116,11 +116,11 @@ export class Visitors {
     return [...groups, ...Array<string>(Math.max(0, missing)).fill('0'), ...(tail ?? '').split(':')].slice(0, 4).map(group => group.replace(/^0+(?=.)/, '') || '0').join(':');
   }
 
-  // counts one more and tells whether it is still within the limit. one customer can have the 65536 networks of a /48, which together get as much as so many networks.
-  allow(req: IncomingMessage, what: string, most: number, seconds: number, networks = 4): boolean {
+  // counts one more and tells whether it is still within the limit. one customer can have the 65536 networks of a /48, which get as much as four.
+  allow(req: IncomingMessage, what: string, most: number, seconds: number): boolean {
     const network = this.of(req);
     return this.count(`${what} ${network}`, most, seconds)
-      && (!network.includes(':') || this.count(`${what} ${network.split(':').slice(0, 3).join(':')}`, most * networks, seconds));
+      && (!network.includes(':') || this.count(`${what} ${network.split(':').slice(0, 3).join(':')}`, most * 4, seconds));
   }
 
   private count(name: string, most: number, seconds: number): boolean {

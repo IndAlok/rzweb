@@ -8,10 +8,9 @@ import type { RizinInstance } from '@/lib/rizin';
 
 const NONE: Awaited<ReturnType<RizinInstance['dataMarks']>> = [];
 
-// ready says that the bytes are here. they would wait behind the marks of the whole file.
-export function useByteMarks(rizin: RizinInstance, revision: number, { bookmarks, offsetOf }: NamedParts, ready: boolean): Spans<ByteMark> {
+export function useByteMarks(rizin: RizinInstance, revision: number, { bookmarks, offsetOf }: NamedParts): Spans<ByteMark> {
   // typed bytes change nothing here, so the engine is asked when the typing ended.
-  const { value = NONE } = useEngineData(rizin, 'marks', useSettled(revision, 600), instance => instance.dataMarks(), ready);
+  const { value = NONE } = useEngineData(rizin, 'marks', useSettled(revision, 600), instance => instance.dataMarks());
   const [marks, setMarks] = useState<Spans<ByteMark>>(() => spansOf([]));
   useEffect(() => runInTurns(byteMarks(value, bookmarks, offsetOf), setMarks, true), [value, bookmarks, offsetOf]);
   return marks;
