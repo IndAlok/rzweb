@@ -279,7 +279,7 @@ test('SDK distinguishes missing reports, empty pages and absent functions', asyn
   const { readReport } = engine;
   const answer = output => {
     engine.cmdj = () => output ? JSON.parse(output) : null;
-    engine.readReport = command => command.startsWith('izzj') ? { output } : readReport.call(engine, command);
+    engine.readReport = command => ['aflj', 'izzj'].includes(command.slice(0, 4)) ? { output } : readReport.call(engine, command);
   };
   answer('');
   for (const name of ['list_functions', 'list_strings']) {
@@ -731,7 +731,28 @@ test('the save kept while tools only read equals a new one, an edit makes anothe
     assert.ok(sameProject(kept, now), tool);
     kept = now;
   }
-  await call('set_comment', { context_id, address, text: 'mine' });
+  // so do the long lists, which stay while other tools read.
+  const lists = ['aflj', 'axlj', 'izzj'];
+  const texts = () => lists.map(list => engine.readReport(list));
+  const listed = texts();
+  for (const tool of ['xrefs', 'decompile', 'function_briefing', 'function_graph', 'disasm']) {
+    await call(tool, { context_id, address, ...tool === 'disasm' && { count: 50 } });
+    texts().forEach((report, i) => assert.equal(report, listed[i], tool + ' ' + lists[i]));
+  }
+  lists.forEach((list, i) => assert.equal(engine.commandResult(list, 'query').output, listed[i].output, list));
+  // pages come from the list that was read once, another scan reads its own.
+  const strings = async more => (await call('list_strings', { context_id, limit: 1000, ...more })).items.map(({ string }) => string);
+  const all = await strings();
+  assert.deepEqual([...await strings({ limit: 2 }), ...await strings({ offset: 2 })], all);
+  assert.ok((await strings({ min_length: 9 })).every(text => text.length >= 9) && all.some(text => text.length < 9));
+  assert.deepEqual(await strings(), all);
+  // the way back is the save that is there, so an edit makes only its own.
+  const { saveRzdb } = engine;
+  let saves = 0;
+  engine.saveRzdb = () => { saves++; return saveRzdb.call(engine); };
+  for (const text of ['mine', 'mine again']) await call('set_comment', { context_id, address, text });
+  assert.equal(saves, 2);
+  engine.saveRzdb = saveRzdb;
   assert.ok(!sameProject(kept, engine.savedRzdb()));
   await call('rename_function', { context_id, address, name: 'chosen' });
   assert.equal((await call('list_functions', { context_id })).items.find(row => row.address === address).name, 'chosen');

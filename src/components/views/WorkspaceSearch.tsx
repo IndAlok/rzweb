@@ -253,7 +253,8 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
             <Button type="submit" disabled={!!busy}>Find</Button>
             {busy && <Button type="button" variant="outline" disabled={busy === 'stopping'} onClick={() => {
               abort.current?.abort();
-              setBusy('stopping');
+              // the search may have ended before this button went away.
+              setBusy(now => now && 'stopping');
             }}>Cancel search</Button>}
           </div>
           <div className="grid items-end gap-2 max-sm:grid-cols-2 sm:[grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr))]">

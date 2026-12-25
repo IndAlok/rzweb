@@ -20,7 +20,5 @@ export function sameNames(files: File[]) {
   return labels;
 }
 
-export const tabPlace = (file: File) => placeText(file) ?? 'Opened as detected';
-
 export const tabTitle = (file: File, name = file.name) =>
-  [name, file.artifactHash && 'SHA-256 ' + file.artifactHash, tabPlace(file)].filter(Boolean).join('\n');
+  [name, file.artifactHash && 'SHA-256 ' + file.artifactHash, placeText(file) ?? 'Opened as detected'].filter(Boolean).join('\n');

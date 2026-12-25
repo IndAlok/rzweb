@@ -33,8 +33,7 @@ export function SaveRecovery({ instance, id, name, exportProject, fork, reload }
       issue = instance.saveIssue;
       setProblem(issue);
     });
-    // Recheck when another window may have committed a newer revision.
-    // A later save still compares heads inside the write transaction.
+    // another window may have saved a newer revision. a later save still compares heads inside the write.
     async function check() {
       const head = instance.head;
       if (instance.failure || instance.saveIssue || !head) return;

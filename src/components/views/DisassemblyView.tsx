@@ -58,7 +58,7 @@ export interface DisassemblyViewProps {
 }
 
 // a listing that comes back stands where it was left.
-const places = new WeakMap<RzDisasmLine[], { jump: unknown; top: number }>();
+const places = new WeakMap<RzDisasmLine[], { jump: unknown; top: number; height: number }>();
 // rows that stay visible around the target of a jump.
 const AROUND = 6;
 // the least width of the field for a comment, in characters.
@@ -92,7 +92,7 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   const jumps = useMemo(() => jumpLanes(lines), [lines]);
   const known = useMemo(() => ({ names, strings }), [names, strings]);
   const total = rows.starts[lines.length];
-  const { box, ruler, first, last, top, height, room, character, onScroll, scrollTo, reveal } = useCodeWindow(total, rowHeight);
+  const { box, ruler, first, last, top, cursor, leave, comeBack, height, room, character, onScroll, scrollTo, reveal } = useCodeWindow(total, rowHeight);
   const columns = useMemo(() => columnsFor(lines, room - EDGE, { address: showAddress, bytes: showBytes, phone }), [lines, room, showAddress, showBytes, phone]);
   // long lines scroll sideways, all of them together.
   const widest = useMemo(() => widestText(lines, touch ? strings : null), [lines, strings, touch]);
@@ -121,6 +121,8 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     if (byKey) reveal(rows.starts[index], rows.starts[index + 1]);
   };
 
+  useLayoutEffect(() => { cursor.current = { from: rows.starts[current] ?? -1, to: rows.starts[current + 1] ?? -1 }; }, [cursor, rows, current]);
+
   // follows a jump, and keeps what is on screen in its place when the same listing is read again or its rest arrives.
   const followed = useRef<unknown>(null);
   const drawn = useRef({ lines, rows, rowHeight, current });
@@ -136,11 +138,11 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     } else if (current >= 0) {
       const place = followed.current === null ? places.get(lines) : undefined;
       followed.current = jump;
-      if (place && place.jump === jump) scrollTo(place.top);
+      if (place && place.jump === jump) comeBack(place);
       else reveal(rows.starts[current], rows.starts[current + 1], AROUND);
     }
-  }, [lines, rows, rowHeight, current, jump, height, top, scrollTo, reveal]);
-  useLayoutEffect(() => () => { places.set(lines, { jump: followed.current, top: top.current }); }, [lines, top]);
+  }, [lines, rows, rowHeight, current, jump, height, top, scrollTo, comeBack, reveal]);
+  useLayoutEffect(() => () => { places.set(lines, { jump: followed.current, ...leave() }); }, [lines, leave]);
 
   useHandedFocus(box);
 

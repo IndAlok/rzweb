@@ -3,8 +3,7 @@ set -e
 
 echo "=== RzWeb Build Script ==="
 
-# Vite 7 needs Node 20.19+ (crypto.hash). Cloudflare Pages v2 still injects
-# Node 18 via NODE_VERSION even when .nvmrc pins 22.12.0.
+# vite 7 needs node 20.19 or newer. cloudflare pages can still bring node 18, whatever .nvmrc says.
 node_ok() {
     node -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit((maj===20&&min>=19)||maj>=22?0:1)'
 }

@@ -581,11 +581,14 @@ check('instructions of all functions come in parts, and a cancelled search keeps
   const inFirst = names.filter(name => name === names[0]).length;
   page.alter = (data, worker) => {
     if (worker.sent.get(data.id) !== 'searchRecords') return;
-    page.alter = null;
+    page.alter = (next, engine) => {
+      if (engine.sent.get(next.id) !== 'searchRecords') return;
+      page.alter = null;
+      engine.hold('searchRecords');
+    };
     const { result } = data;
     const next = result.hits[inFirst].source.split('@ ')[1];
     Object.assign(result, { hits: result.hits.slice(0, inFirst), total: inFirst, state: 'partial', message: 'Searched 1 of 12 functions.', next });
-    setTimeout(() => worker.hold('searchRecords'));
   };
   button('Find').click();
   await until(() => says(inFirst + (inFirst === 1 ? ' match' : ' matches') + '. Searched 1 of 12 functions.') && says('Searching…'), 'the first part');
@@ -597,6 +600,26 @@ check('instructions of all functions come in parts, and a cancelled search keeps
   expect(matches('Function').join() === names.join(), 'the parts hold ' + matches('Function'));
   choose(field('Functions'), '1');
   expect(field('Function start').value.startsWith('0x'), 'no function to start with');
+});
+
+check('a search that ends while it is cancelled leaves the form free', async () => {
+  const engine = await opened('debug-pie');
+  await searchIn('instructions', 'lea');
+  choose(field('Functions'), '0');
+  const before = engine.count('searchRecords');
+  let cancelled = false;
+  const cancel = async () => {
+    if (engine.count('searchRecords') === before) return;
+    engine.removeEventListener('message', cancel);
+    // the page has the answer and did not draw it yet.
+    for (let turn = 0; turn < 50; turn++) await null;
+    button('Cancel search').click();
+    cancelled = true;
+  };
+  engine.addEventListener('message', cancel);
+  button('Find').click();
+  await until(() => cancelled, 'the end of the search');
+  await until(() => button('Find') && !says('Waiting for Rizin to finish this report…'), 'a free form');
 });
 
 check('memory is searched by address, with an expression too', async () => {

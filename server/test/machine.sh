@@ -3,7 +3,7 @@
 # usage, as root: server/test/machine.sh <archive of server/pack.sh>
 set -Eeuo pipefail
 export LC_ALL=C
-trap 'echo "not ok: line $LINENO: $BASH_COMMAND" >&2; cat /tmp/said >&2 2>/dev/null || true' ERR
+trap 'echo "not ok: line $LINENO: $BASH_COMMAND" >&2; cat /tmp/said >&2 2>/dev/null || true; journalctl -b -n 40 -o cat -u nginx -u rzweb -u rzweb-firewall >&2' ERR
 archive=$(realpath "$1")
 [ ! -e /etc/rzweb ] || { echo 'this machine is in use already.' >&2; exit 2; }
 work=$(mktemp -d)
@@ -34,6 +34,9 @@ version() {
 
 mkdir first
 tar -xzf "$archive" -C first --strip-components=1 --no-same-owner
+# only this test starts the mirror. five minutes after the start of the machine it would ask for the published engine.
+mkdir -p /run/systemd/system/rzweb-mirror.timer.d
+printf '[Timer]\nOnCalendar=\nOnCalendar=2100-01-01\n' > /run/systemd/system/rzweb-mirror.timer.d/test.conf
 says 2 'give the host name' bash first/server/install.sh
 says 0 'is set up' bash first/server/install.sh --name server.test --certificate self-signed --ssh-port 22
 ok 'sets an empty machine up'
@@ -128,8 +131,9 @@ says 1 'unknown directive "nonsense"' rzweb update refused.tar.gz "$(sum refused
 ok 'an update that fails goes back'
 says 0 'version good runs' rzweb update good.tar.gz "$(sum good.tar.gz)"
 [ "$(now)" = /opt/rzweb/good ] && [ "$(readlink /opt/rzweb/previous)" = "$running" ] && [ -z "$(find /opt/rzweb -maxdepth 1 -name '.*')" ]
+[ -z "$(find /opt/rzweb/good -type f -size +0 -exec filefrag -v {} + | sed -n /delalloc/p)" ]
 says 0 'all is well.' rzweb state
-ok 'an update takes the place'
+ok 'an update takes the place, and is on the disk'
 
 digest=$(sum first/engine/manifest.json)
 mkdir -p site/engine /run/systemd/system/rzweb-mirror.service.d
@@ -148,4 +152,14 @@ grep -q "^engines .*${digest:0:16}" /tmp/said
 [ "$(site "https://server.test/engine/${digest:0:16}/manifest.json" | sha256sum | cut -d' ' -f1)" = "$digest" ]
 ok 'the pinned engine is there, in every encoding'
 kill %%
+
+# without the line for let's encrypt, this certificate is self-signed.
+sed -n '/^## taking it away/,$p' first/docs/server.md | sed -n '/^```sh/,/^```$/p' | grep -v -e '^```' -e certbot\ delete > away.sh
+rm -r /run/systemd/system/rzweb-mirror.service.d
+bash -ex away.sh
+[ -z "$(find /etc /opt /usr/local /var/lib -name '*rzweb*' -not -path '/var/lib/systemd/*')" ]
+fails grep -q ^rzweb /etc/passwd /etc/group
+fails nft list table inet rzweb
+fails systemctl is-active nginx rzweb rzweb-mirror.timer
+ok 'nothing of it is left'
 echo 'everything works.'

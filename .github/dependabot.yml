@@ -22,8 +22,7 @@ updates:
           - react-router
           - react-router-dom
     ignore:
-      # Stop the post-merge flood of breaking majors (Vite 8, ESLint 10, Tailwind 4, …).
-      # Security updates are not affected.
+      # no major versions of these. security updates still come.
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@xterm/*"

@@ -55,7 +55,7 @@ interface ViewState {
   start?: Address;
   query: string;
   // where the lines stood when the view was left.
-  place?: { target: string; jump: unknown; address: Address; top: number };
+  place?: { target: string; jump: unknown; address: Address; top: number; height: number };
 }
 
 const create = () => createStore<ViewState>(() => ({ engine: 'auto', query: '' }));
@@ -110,7 +110,7 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
   const margin = useSettingsStore(state => state.showLineNumbers) && !phone && own.size > 0;
   const id = useId();
   const [open, setOpen] = useState<ContextMenuState | null>(null);
-  const { box, ruler, first, last, top, height, room, character, onScroll, scrollTo, reveal } = useCodeWindow(lines.length, rowHeight);
+  const { box, ruler, first, last, top, cursor, leave, comeBack, height, room, character, onScroll, scrollTo, reveal } = useCodeWindow(lines.length, rowHeight);
   const longest = useMemo(() => lines.reduce((most, line) => Math.max(most, widthOf(line)), 0), [lines]);
   const look = useMemo<CodeLook>(() => ({
     id, names: code, numbers: Math.max(3, String(lines.length).length), rowHeight, term,
@@ -131,6 +131,8 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
     if (byKey) reveal(line, line + 1);
   };
 
+  useLayoutEffect(() => { cursor.current = { from: current, to: current + 1 }; }, [cursor, current]);
+
   // follows a jump and the row that another view selected. a view that comes back stands where it was left.
   const followed = useRef<{ target: string; jump: unknown; home: number }>(undefined);
   useLayoutEffect(() => {
@@ -138,15 +140,15 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
     const last = followed.current;
     followed.current = { target, jump, home };
     const place = last ? undefined : store.getState().place;
-    if (place && place.target === target && place.jump === jump && place.address === address) scrollTo(place.top);
+    if (place && place.target === target && place.jump === jump && place.address === address) comeBack(place);
     else if (last?.target !== target || last.jump !== jump || (last.home !== home && current === home)) {
       if (home >= 0) reveal(home, home + 1, AROUND);
       else if (last?.target !== target) scrollTo(0);
     }
-  }, [lines, target, jump, home, current, address, store, scrollTo, reveal]);
+  }, [lines, target, jump, home, current, address, store, scrollTo, comeBack, reveal]);
   const left = useRef({ target, jump, address });
   useLayoutEffect(() => { left.current = { target, jump, address }; });
-  useLayoutEffect(() => () => { store.setState({ place: { ...left.current, top: top.current } }); }, [store, top]);
+  useLayoutEffect(() => () => { store.setState({ place: { ...left.current, ...leave() } }); }, [store, leave]);
 
   const field = useRef<HTMLInputElement>(null);
   const find = (line: number) => {

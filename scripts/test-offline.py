@@ -110,7 +110,7 @@ link_port = 8791
 
 
 def browser_memory(pid):
-    # Use the whole disposable profile. JS heap sizes miss WASM and workers.
+    # the memory of all processes of the profile. the js heap leaves out wasm and workers.
     try:
         import psutil
         parent = psutil.Process(pid)
@@ -273,7 +273,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_response(204)
             self.end_headers()
             return
-        # Enable the fixture handoff only for this run of the local test.
+        # the samples are handed over only in this run.
         if (not exchange_token or self.path != '/exchange' or
                 self.headers.get('X-RzWeb-Test') != exchange_token or
                 self.headers.get('Origin') != url[:-len(base)]):
@@ -381,9 +381,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_error(404)
                 return
         elif recovery and self.path == '/fixture.worker.js':
-            # Test-only wrapper. Fail the metadata write after the revision
-            # and head writes, inside a genuine browser IndexedDB transaction.
-            # The store tries a refused save twice.
+            # the metadata write fails after those of revision and head, inside a real transaction of the browser. the store tries a refused
+            # save twice.
             worker, = (root / 'assets').glob('rizin.worker-*.js')
             data = b'''
 let refusals = 0;
@@ -426,7 +425,7 @@ IDBObjectStore.prototype.put = function(...args) {
         # hosts answer a reload of the open project with the same page.
         elif self.path in (base, base + 'analyze'):
             asked.set()
-            # Preserve the exact release index for the service worker.
+            # the service worker needs the index of the release unchanged.
             data = from_source(base)[1] if source else (root / 'index.html').read_bytes()
             if translation:
                 script = Path(__file__).with_name('translator.js').read_bytes() + f'translator({json.dumps(translation)});'.encode()
@@ -518,9 +517,6 @@ if __name__ == '__main__':
             'safari': [*pictures.DRIVER],
         }
         command = profiles[kind]
-        if environ.get('RZWEB_WINDOWED') == '1' and kind != 'webkit':
-            # a screen reader needs a window.
-            command = [part for part in command if part != '--headless']
         if kind == 'webkit':
             # its option for this is newer than many systems.
             environ.update(XDG_DATA_HOME=tmp, XDG_CACHE_HOME=tmp, XDG_CONFIG_HOME=tmp)
@@ -529,9 +525,6 @@ if __name__ == '__main__':
             Path(tmp, 'gtk-3.0/gtk.css').write_text(f'notebook > stack {{ min-width: {width}px; min-height: {height}px }}\n')
         command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
         settings = {}
-        if environ.get('RZWEB_WINDOWED') == '1':
-            # the questions of a new firefox would stand before the page.
-            settings.update({'browser.preonboarding.enabled': False, 'termsofuse.bypassNotification': True, 'browser.aboutwelcome.enabled': False, 'datareporting.policy.dataSubmissionPolicyBypassNotification': True})
         if host == 'rzweb.test':
             if kind == 'firefox':
                 settings['network.dns.localDomains'] = host

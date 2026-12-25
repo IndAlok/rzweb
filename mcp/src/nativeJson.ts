@@ -1,5 +1,4 @@
-// Preserve wide Rizin integers in portable JSON without relying on reviver
-// context.source, which is unavailable in some supported browser engines.
+// keeps wide integers without context.source of a reviver, which some supported browsers lack.
 export function parseNativeJson(text: string) {
   const strings = /"[^"\\]*(?:\\.[^"\\]*)*"/g;
   let [open, end, copied] = [-1, 0, 0];
