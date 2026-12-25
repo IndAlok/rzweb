@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: suites-${{ github.run_id }}
+  group: suites-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
