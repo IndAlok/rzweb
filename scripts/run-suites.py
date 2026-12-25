@@ -26,7 +26,7 @@ SWITCHES = {'policy': {'RZWEB_WITHOUT': 'policy'}, 'plain': {'RZWEB_WITHOUT': 'i
 SUITES = list(dict.fromkeys([*SWITCHES, *(path.stem[5:] for path in sorted((root / 'scripts').glob('test-*.mjs'))
                                          if f'RZWEB_SUITE=scripts/{path.name}' in path.read_text())]))
 # what a file with checks is meant for.
-PLACES = dict(online={'RZWEB_ONLINE': '1'}, restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'})
+PLACES = dict(online={'RZWEB_ONLINE': '1'}, restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'}, memory={'RZWEB_MEMORY_MAX': '2048M'})
 # a check can also stand behind a condition or in a loop.
 CHECK = re.compile(r"""\bcheck(?:Sample)?\((?!name, run\b)(?:(?:'[^']*', )?(?:'([^']+)'|`([^`]+)`|"([^"]+)")|)""")
 
@@ -35,6 +35,9 @@ def jobs(names):
     if not names and not (root / 'node_modules/vite').exists():
         print('left out dev: the dev server needs npm ci', flush=True)
         SUITES.remove('dev')
+    if not names and (not which('systemd-run') or run(['systemd-run', '--user', '--scope', '--quiet', 'true'], capture_output=True).returncode):
+        print('left out memory: this system cannot limit the memory of a browser', flush=True)
+        SUITES.remove('memory')
     # webkit has no colours of the system here, and online needs a page that knows the address of its server.
     for name in names or [name for name in SUITES if name != 'online' and (name != 'contrast' or options.browser in ('chromium', 'firefox'))]:
         name, _, part = name.partition(':')

@@ -407,6 +407,14 @@ check('bookmarks and notes stand below the function list', async () => {
   markRows()[0].focus();
   press('ArrowDown');
   expect(document.activeElement === markRows()[1], 'the arrow key does not move');
+  // a mark that turns the writing around stays visible.
+  window.prompt = () => 'sum\u202egnp.exe';
+  press('n', document.activeElement, { code: 'KeyN' });
+  const turned = String.raw`sum\u202egnp.exe`;
+  await until(() => markRows()[1]?.textContent.endsWith(turned), 'the mark in the list');
+  expect((await menuItem('sum\u202egnp.exe')).textContent.includes(turned), 'the menu hides the mark');
+  stroke(document.activeElement, 'Escape');
+  markRows()[1].focus();
   window.prompt = () => 'palette';
   press('n', document.activeElement, { code: 'KeyN' });
   await until(() => names() === 'start here,palette', 'the new name in its place');

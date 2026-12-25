@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Event, Thread
 from time import monotonic, sleep
 from urllib.error import HTTPError
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
 import benchmark_program
@@ -37,6 +37,8 @@ old = environ.get('RZWEB_OLD')
 kind = environ.get('RZWEB_BROWSER', 'firefox')
 # the sources from the dev server, with the engine of the build.
 dev = environ.get('RZWEB_DEV') == '1'
+# the address of a published site. its files pass through this server, which adds the suite to the page.
+site = environ.get('RZWEB_SITE', '')
 # what a place refuses: isolation (the headers), types (of wasm and json files), policy (what the readme's content policy leaves out),
 # scripts (from memory), secure (https), and the parts that restricted-place.mjs knows.
 refused = [part for part in environ.get('RZWEB_WITHOUT', '').split(',') if part]
@@ -56,7 +58,7 @@ if measured and not environ.get('RZWEB_NATIVE'):
 if workbench and not (environ.get('RZWEB_FIXTURES') and environ.get('RZWEB_CONTAINERS')):
     raise ValueError('Set RZWEB_FIXTURES and RZWEB_CONTAINERS for the workbench suite')
 suite = ('test-recovery.mjs' if recovery else 'test-lifecycle.mjs' if cycles
-         else 'test-benchmark.mjs' if bench else 'test-latency.mjs' if latency else 'test-dev.mjs' if dev else 'test-workbench.mjs' if workbench else 'test-offline.mjs')
+         else 'test-benchmark.mjs' if bench else 'test-latency.mjs' if latency else 'test-dev.mjs' if dev or site else 'test-workbench.mjs' if workbench else 'test-offline.mjs')
 probe = Path(environ.get('RZWEB_SUITE') or Path(__file__).with_name(suite)).read_bytes()
 if cycles:
     probe = f'globalThis.lifecycleCycles = {cycles};\n'.encode() + probe
@@ -74,7 +76,7 @@ def readable(suite):
     return re.sub(rb'\.at\(-(\d)\)', rb'.slice(-\1)[0]', suite) if old else suite
 
 
-probe = readable(f'globalThis.refused = {refused};\n'.encode() + probe)
+probe = readable(f'globalThis.refused = {refused}; globalThis.site = {json.dumps(site)};\n'.encode() + probe)
 exchange_token = None
 benchmark_memory = []
 # memory after a number of tab cycles. it settles in the first ten.
@@ -176,9 +178,10 @@ class Server(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address
 
 
-def from_dev_server(path, accept='text/html'):
+def from_source(path, accept='text/html'):
     try:
-        with urlopen(Request(f'http://127.0.0.1:{dev_port}{path}', headers={'Accept': accept})) as answer:
+        # some hosts refuse the name that python gives itself.
+        with urlopen(Request(source + path, headers={'Accept': accept, 'User-Agent': 'Mozilla/5.0'})) as answer:
             return answer.status, answer.read(), answer.headers['Content-Type']
     except HTTPError as error:
         return error.code, error.read(), 'text/plain'
@@ -378,13 +381,13 @@ IDBObjectStore.prototype.put = function(...args) {
         elif self.path in (base, base + 'analyze'):
             asked.set()
             # Preserve the exact release index for the service worker.
-            data = from_dev_server(base)[1] if dev else (root / 'index.html').read_bytes()
+            data = from_source(base)[1] if source else (root / 'index.html').read_bytes()
             if translation:
                 script = Path(__file__).with_name('translator.js').read_bytes() + f'translator({json.dumps(translation)});'.encode()
                 data = data.replace(b'<head>', b'<head><script nonce="suite">' + script + b'</script>', 1)
             data += b'<script type="module" nonce="suite">' + probe + b'</script>'
-        elif dev and not self.path.startswith('/runtime/'):
-            code, data, content = from_dev_server(self.path, self.headers.get('Accept', '*/*'))
+        elif source and not (dev and self.path.startswith('/runtime/')):
+            code, data, content = from_source(self.path, self.headers.get('Accept', '*/*'))
             self.send_response(code)
             self.send_header('Content-Type', content)
             self.send_header('Content-Length', str(len(data)))
@@ -402,7 +405,7 @@ IDBObjectStore.prototype.put = function(...args) {
 
 
 if __name__ == '__main__':
-    if not (root / 'offline.js').exists():
+    if not site and not (root / 'offline.js').exists():
         raise SystemExit('Run npm run build:offline first')
     # on windows a process of the browser can still hold a file.
     with TemporaryDirectory(ignore_cleanup_errors=True) as tmp, Server(('127.0.0.1', 0), Handler) as server:
@@ -410,12 +413,14 @@ if __name__ == '__main__':
             if change:
                 built, root = root, Path(tmp) / script
                 run(['node', Path(__file__).with_name(script), built, root, change], check=True)
-        base = re.search(r'src="([^"]*)register-offline\.js"', (root / 'index.html').read_text())[1]
+        source = f'{urlsplit(site).scheme}://{urlsplit(site).netloc}' if site else ''
+        base = urlsplit(site).path.rstrip('/') + '/' if site else re.search(r'src="([^"]*)register-offline\.js"', (root / 'index.html').read_text())[1]
         if dev:
             engine, = (root / 'runtime').iterdir()
-            sources = Popen(['node', Path(__file__).with_name('dev-server.mjs'), Path(tmp) / 'vite', f'/runtime/{engine.name}'],
+            sources = Popen(['node', Path(__file__).with_name('dev-server.mjs'), Path(tmp) / 'vite', f'/runtime/{engine.name}',
+                             sha256((engine / 'manifest.json').read_bytes()).hexdigest()],
                             cwd=repository, stdout=PIPE, text=True)
-            dev_port = int(sources.stdout.readline())
+            source = f'http://127.0.0.1:{int(sources.stdout.readline())}'
         # the same programs on every system. not every one has a compiler for them.
         with tarfile.open(repository / '.github/samples.tar.xz') as samples:
             samples.extractall(tmp, [item for item in samples if item.name.startswith('page/')], filter='data')
@@ -503,6 +508,10 @@ if __name__ == '__main__':
             command += ['--force-renderer-accessibility', '--enable-blink-features=ComputedAccessibilityInfo']
         if exchange_token:
             run(['npm', '--prefix', repository / 'mcp', 'run', 'build'], check=True)
+        most = environ.get('RZWEB_MEMORY_MAX')
+        if most:
+            # like a small computer: when the browser needs more the system ends all of it.
+            command = ['systemd-run', '--user', '--scope', '--quiet', '-p', 'OOMPolicy=stop', '-p', 'MemoryMax=' + most, '-p', 'MemorySwapMax=0', *command]
         with Popen(command if kind == 'safari' else [*command, url]) as browser:
             try:
                 if kind == 'safari':
@@ -513,9 +522,13 @@ if __name__ == '__main__':
                     if browser.poll() or monotonic() > opened + 120:
                         raise SystemExit('the browser did not open the page')
                 limit = int(environ.get('RZWEB_LIMIT') or 0) or 600 + 45 * cycles + (90 if exchange_token or workbench else 0) + (bench or 2 * latency) * sum(60 + 6 * int(size) for size in bench_inputs) + large
-                if not complete.wait(limit):
-                    show()
-                    raise SystemExit(f'no end after {limit} s')
+                opened = monotonic()
+                while not complete.wait(1):
+                    if most and browser.poll() is not None:
+                        raise SystemExit(f'the browser ended, it needs more memory than {most}')
+                    if monotonic() > opened + limit:
+                        show()
+                        raise SystemExit(f'no end after {limit} s')
                 if not passed:
                     raise SystemExit('offline smoke failed')
             finally:

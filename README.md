@@ -297,6 +297,22 @@ earlier directories stay online, so a deployed site keeps its engine when a newe
 
 to serve the site below another path, add it to the build: `npm run build -- --base=/tools/rzweb/`, or `npm run build:offline -- --base=/tools/rzweb/`, and put `dist/` into that folder. every path of one origin shares the saved projects and settings, the offline files are kept apart.
 
+### check what was published
+
+```sh
+node scripts/check-site.mjs https://example.org/ dist
+RZWEB_SITE=https://example.org/ RZWEB_BROWSER=chromium npm run test:offline
+```
+
+the first compares every file, both licenses, the engine and the headers with the build in `dist/`, or without it with the list of an offline build. the second opens a sample with the files of the site in a browser.
+
+### go back to an earlier build
+
+keep the hashed files of the build before in `assets/`: a browser that comes back can still ask for them.
+
+- to an earlier offline build: publish its `dist/`. visitors get it like an update, once all tabs are closed. their projects stay.
+- to a build without offline use: also publish `scripts/remove-offline.js` as `offline.js`. without it, visitors with an offline copy never see the change. it removes that copy once their tabs are closed, projects and settings stay.
+
 ### content policy
 
 nothing in RzWeb needs a content policy. a site that sets one needs at least this, written for a `_headers` file:
@@ -355,7 +371,7 @@ For a complete run of the synthetic comparison suites, install dependencies in R
 RZWEB_NATIVE=/path/to/native/bin/rizin npm run test:native
 ```
 
-The command verifies the runtime, generates fresh fixtures, runs the seven tools and both client suites, then compares native CLI, native session and restored project results. It prints the directory containing the JSON lines, CSV files and fixtures. Offline browser tests run separately (see [below](#upgrade-and-benchmark)). The generated `inventory.json` ties each recorded check to a specific runtime manifest. Set `RZWEB_PREVIOUS_INVENTORY` to a prior report to detect regressions.
+The command verifies the runtime, generates fresh fixtures, runs the packaged tools and both client suites, then compares native CLI, native session and restored project results. It prints the directory containing the JSON lines, CSV files and fixtures. Offline browser tests run separately (see [below](#upgrade-and-benchmark)). The generated `inventory.json` ties each recorded check to a specific runtime manifest. Set `RZWEB_PREVIOUS_INVENTORY` to a prior report to detect regressions.
 
 To include the report in Settings, point the offline build at the report and the same runtime used for the comparison.
 
@@ -421,6 +437,24 @@ RZWEB_BENCH_RUNS=20 RZWEB_BENCH_RESULT=benchmark.json npm run test:offline
 
 `RZWEB_BENCH_SIZES=1,10` limits the sizes. all of them use firefox unless `RZWEB_BROWSER` says `chromium` or `webkit`.
 
+## When something fails
+
+| message | cause and what to do |
+| --- | --- |
+| `Incompatible Rizin session ABI.` | The engine is older or newer than the page. Build both from the same release, or leave `VITE_WASM_BASE_URL` unset. |
+| `Runtime manifest mismatch.` | The host serves another engine than the one the page was built with. Publish that engine again, or build the page with the digest of the new one. |
+| `engine.json names no engine.` | The build has no digest to trust. Enter the one that the rzwasi deploy printed, or set `RZWEB_UNPINNED_ENGINE=1` for local work. |
+| `Runtime does not match the manifest` | The package in `RZWEB_WASM_DIR` was changed or is not complete. Extract it again. |
+| `This engine package has no LICENSES.txt.` | The package is from an older rzwasi. Package it again. |
+| `There is no room left in this browser.` | Free space under **Project storage** on the home page. What is saved stays. |
+| `An older RzWeb window still uses this storage.` | Close the other windows of this site and retry. |
+| `A newer RzWeb has opened this storage.` | This window is from before an update. Reload it. |
+| `This project was saved by a newer version of RzWeb.` | Update the page, or export the project as v1 where it was saved. |
+| `Project checksum mismatch.` | The project file is damaged. Take another copy of it, or an older revision in **Context history**. |
+| ` is still running. Press Ctrl+C again to restart the engine.` | The command does not look for a stop, or the site is served without the headers in `public/_headers`. The restart opens the last save. |
+
+Tests that say `skipped` need an engine or samples. Set the variables under [running individual checks](#running-individual-checks).
+
 ## Community
 
 [Telegram](https://telegram.dog/rizinweb)
@@ -438,7 +472,7 @@ License: LGPL-3.0
 
 Serve the offline build on localhost or HTTPS, best at the root of an origin of its own, or in the folder that it was built for. Use the COOP and COEP headers in `public/_headers` and a fallback to `index.html` for `/analyze`. The first visit installs a service worker that verifies and caches the app, worker, runtime and manifest. Keep the server available until installation finishes. Close all tabs on that origin to allow a newer worker to activate. Browser storage limits and eviction can remove offline data.
 
-On Linux x86-64 with Firefox, Python 3.9+ and a C compiler, run the following after building offline.
+With Firefox and Python 3.9 or newer, run the following after building offline.
 
 ```sh
 npm run test:offline
@@ -451,8 +485,17 @@ The smoke test uses a temporary profile. Its server stops serving app resources 
 
 Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_DIR` set to add a local SDK round trip. Install the dependencies under `mcp/` first. The harness exchanges its own synthetic project over loopback and compares the saved function list, comments and main instruction with the matching native session driver. This test-only route is absent from the application.
 
+`python3 scripts/run-suites.py chromium` runs every suite, or the ones you name, each with a fresh profile, and lists at the end what failed. it needs `RZWEB_FIXTURES` and `RZWEB_CONTAINERS`, the folders in `.github/samples.tar.xz`. one after the other they take about 20 minutes in chromium, 28 in firefox and 45 in webkit on a machine of github. a new `scripts/test-<name>.mjs` is found by its first lines.
+
+`python3 scripts/qualify.py <engine package> <offline build> <new folder>` runs all checks of a release and writes one report. it builds nothing. what could not run is listed, and then the answer is not good but incomplete.
+
+`python3 scripts/release.py <folder of all releases> <reports>` makes a new folder there out of such a report, or one of each variant: the engine, the offline build, the report, the native inventory, the differences, the compressed comparison, the changes, what is supported and `SHA256SUMS`. it refuses a report with a failed check and archives of another engine, says what was not checked, and never touches an earlier release. nothing is uploaded.
+
 the same suites take these switches:
 
+- `RZWEB_DEV=1` opens a sample with the dev server.
+
+- `RZWEB_MEMORY_MAX=2048M` limits the memory of the browser on linux with systemd. `scripts/test-memory.mjs` is the suite for it. firefox uses 1.4 GiB with its file of 50 MiB.
 - `RZWEB_OLD=chrome87`, `firefox78` or `safari14` (with `RZWEB_BROWSER` as chromium, firefox or webkit) takes away what that version lacks before the page starts.
 - `RZWEB_WITHOUT=all`, or some of `isolation,types,policy,scripts,secure,projects,room,settings,clipboard,webgl,offline,windows`, refuses these. `scripts/test-restricted.mjs` is the suite for it.
 - `RZWEB_TRANSLATE=fonts` or `texts` translates the page while it works, the way chrome or the others do. `scripts/test-translate.mjs` checks that nothing gets lost and that names, addresses and commands stay as they are.

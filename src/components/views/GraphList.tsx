@@ -10,7 +10,7 @@ import { visibleLine, visibleText } from '@/lib/visibleText';
 export function NodeLink({ node, onSeek, className }: { node: GraphNode; onSeek: (address: Address) => void; className?: string }) {
   const offset = addressValue(node.offset);
   return (
-    <button type="button" translate="no" className={cn('max-w-full truncate text-left align-bottom font-mono text-xs underline-offset-2 enabled:hover:underline', className)} disabled={offset == null} onClick={() => onSeek(offset!)}>
+    <button type="button" translate="no" className={cn('max-w-full truncate text-left align-bottom font-mono text-xs underline-offset-2 enabled:hover:underline pointer-coarse:py-2', className)} disabled={offset == null} onClick={() => onSeek(offset!)}>
       {visibleText(node.label)}
     </button>
   );
@@ -71,7 +71,7 @@ export function GraphList({ box, nodes, rows, current, picking, onStart, onEnd, 
             {node.body && <pre translate="no" className="code whitespace-pre-wrap px-1 leading-normal [overflow-wrap:anywhere]">{visibleLines(node.body)}</pre>}
             {(['incoming', 'outgoing'] as const).map(direction => (
               <details key={direction} className="px-1 text-xs text-ink-2">
-                <summary className="w-fit">{direction} ({row[direction].length})</summary>
+                <summary className="w-fit pointer-coarse:py-2">{direction} ({row[direction].length})</summary>
                 {row[direction].map((edge, i) => (
                   <div key={i} className="flex flex-wrap items-baseline gap-x-3 pl-4">
                     <span>{edge.label || edge.type || 'edge'}</span>

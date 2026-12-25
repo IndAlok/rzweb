@@ -5,6 +5,7 @@ import { useCloseRequest } from '@/hooks/useCloseRequest';
 import { useMedia } from '@/hooks/useMedia';
 import { SMALL } from '@/lib/screens';
 import { cn } from '@/lib/utils';
+import { visibleText } from '@/lib/visibleText';
 import { SheetHead } from './Sheet';
 
 export interface MenuItem {
@@ -189,7 +190,7 @@ function Popup({ id, label, entries, place, focus, close, step, press }: {
           </span>
           {item.swatch && <span aria-hidden="true" className="h-3 w-3 shrink-0 border border-edge" style={{ background: item.swatch }} />}
           <span translate={item.code === 'all' ? 'no' : undefined} className={cn('min-w-0 flex-1', sheet ? '[overflow-wrap:anywhere]' : 'truncate')}>
-            {item.label}
+            {visibleText(item.label)}
             {sheet && item.blocked && <span className="block text-sm" aria-hidden="true">{item.blocked}</span>}
           </span>
           {item.blocked && <span hidden id={`${id}-why-${index}`}>{item.blocked}</span>}
@@ -204,7 +205,7 @@ function Popup({ id, label, entries, place, focus, close, step, press }: {
       {why && <p aria-hidden="true" className="pointer-events-none fixed z-50 max-w-[260px] rounded border border-edge bg-raised px-2 py-1 text-xs text-ink shadow-md" style={why.place}>{why.text}</p>}
       {!sheet ? rows : (
         <div data-sheet="" className="safe-bottom fixed inset-x-0 bottom-0 z-50 flex max-h-[85%] animate-sheet flex-col rounded-t-lg border-t border-edge bg-raised text-ink shadow-md">
-          <SheetHead title={label} back={place.side === 'right' ? () => close('back') : undefined} close={() => close('all')} />
+          <SheetHead title={visibleText(label)} back={place.side === 'right' ? () => close('back') : undefined} close={() => close('all')} />
           {rows}
         </div>
       )}

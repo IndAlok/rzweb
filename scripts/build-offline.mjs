@@ -63,8 +63,9 @@ await writeFile(resolve(dist, 'VERSION'), process.env.VITE_RIZIN_VERSION);
 
 // a single worker owns this folder. The offline host supplies COOP and COEP.
 const html = await readFile(resolve(dist, 'index.html'), 'utf8');
-await writeFile(resolve(dist, 'index.html'), html.replace(`<script src="${base}coi-serviceworker.min.js"></script>`,
-  `<script defer src="${base}register-offline.js"></script>`));
+const hosted = /<script src="[^"]*coi-serviceworker\.min\.js"><\/script>/;
+if (!hosted.test(html)) throw new Error('index.html no longer starts coi-serviceworker.min.js, whose place register-offline.js takes.');
+await writeFile(resolve(dist, 'index.html'), html.replace(hosted, `<script defer src="${base}register-offline.js"></script>`));
 const installed = JSON.parse(await readFile(resolve(dist, 'manifest.webmanifest'), 'utf8'));
 await writeFile(resolve(dist, 'manifest.webmanifest'), JSON.stringify({ ...installed, name: 'RzWeb Offline' }));
 for (const name of ['register-offline.js', 'offline-recovery.html', 'offline-recovery.js']) {
