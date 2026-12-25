@@ -49,7 +49,7 @@ export function TableDetails<T>({ name, sheet, columns, row, record, onNavigate,
           return (
             <div key={column.title} className="group/value contents">
               <dt className="leading-5 text-ink-2">{column.title}</dt>
-              <dd className={cn('flex min-w-0 items-start gap-2 font-mono text-xs leading-5', COPIED)}>
+              <dd translate="no" className={cn('flex min-w-0 items-start gap-2 font-mono text-xs leading-5', COPIED)}>
                 <span className="max-h-40 min-w-0 select-text overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {places ? places.map((place, i) => <button key={i} type="button" className="mr-[1ch] underline-offset-2 hover:underline" onClick={event => follow(event, place, file)}>{place}</button>) : <VisibleText text={text} />}
                 </span>
@@ -60,7 +60,7 @@ export function TableDetails<T>({ name, sheet, columns, row, record, onNavigate,
         })}
       </dl>
       {children}
-      <pre className="mx-3 mb-3 select-text whitespace-pre-wrap border-t border-rule pt-2 font-mono text-xs leading-5 text-ink-2 [overflow-wrap:anywhere]">{JSON.stringify(record, null, 2)}</pre>
+      <pre translate="no" className="mx-3 mb-3 select-text whitespace-pre-wrap border-t border-rule pt-2 font-mono text-xs leading-5 text-ink-2 [overflow-wrap:anywhere]">{JSON.stringify(record, null, 2)}</pre>
     </>
   );
   if (sheet) return <Sheet title={name} open close={close}>{body}</Sheet>;
@@ -75,7 +75,7 @@ export function TableDetails<T>({ name, sheet, columns, row, record, onNavigate,
           close();
         }}>
         <div className="flex h-control shrink-0 items-center gap-2 pl-3 pr-0.5">
-          <h3 className="min-w-0 flex-1 truncate font-mono text-xs font-semibold">{name}</h3>
+          <h3 translate="no" className="min-w-0 flex-1 truncate font-mono text-xs font-semibold">{name}</h3>
           <Button variant="ghost" size="icon-sm" className="h-[calc(var(--control)-2px)]" aria-label="Close details" onClick={close}><X size={14} strokeWidth={1.5} aria-hidden="true" /></Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{body}</div>

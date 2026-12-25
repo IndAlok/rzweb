@@ -3,6 +3,15 @@ const controlName = 'rzweb-offline-control-v1';
 const failurePath = '/.rzweb/offline-failure';
 const removedKey = 'rzweb-offline-removed';
 
+function remember(removed: boolean) {
+  try {
+    if (removed) localStorage.setItem(removedKey, '1');
+    else localStorage.removeItem(removedKey);
+  } catch {
+    // without site data the next visit installs again.
+  }
+}
+
 export async function getCachedVersions(): Promise<string[]> {
   try {
     if (!globalThis.caches) return [];
@@ -65,7 +74,7 @@ export async function offlineFailure(running?: () => void): Promise<string | und
 }
 
 async function install(): Promise<void> {
-  localStorage.removeItem(removedKey);
+  remember(false);
   await (await caches.open(controlName)).delete(failurePath);
   const registration = await navigator.serviceWorker.register('/offline.js');
   if (registration.active) await registration.update();
@@ -81,11 +90,7 @@ export function installOffline(): Promise<void> {
 // Explicit offline removal only. Do not unregister unrelated service workers
 // or clear the project database, preferences, or other applications' caches.
 export async function clearCache(): Promise<void> {
-  try {
-    localStorage.setItem(removedKey, '1');
-  } catch {
-    // without site data the next visit installs again.
-  }
+  remember(true);
   if (globalThis.navigator?.serviceWorker) {
     for (const registration of await navigator.serviceWorker.getRegistrations()) {
       const script = registration.active ?? registration.waiting ?? registration.installing;

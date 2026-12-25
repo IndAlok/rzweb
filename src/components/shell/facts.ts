@@ -1,4 +1,6 @@
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
+import { byteCount } from '../../../mcp/src/changeLog';
+import type { InstructionEffects } from '../../../mcp/src/instructionEffects';
 
 export interface Bit { on: boolean; fixed: boolean }
 
@@ -37,6 +39,14 @@ export function operandValues(record: Record<string, unknown>): Operand[] {
 
 // with its sign, as the listing writes it.
 export const signedHex = (value: bigint) => value < 0n ? '-0x' + (-value).toString(16) : '0x' + value.toString(16);
+
+// what an instruction does to registers, memory and the stack, in words.
+export const effectWords = ({ reads, writes, conditional, memory, stack, missing }: InstructionEffects) => ({
+  reads: reads.join(', '),
+  changes: writes.map(name => name + (conditional.includes(name) ? ' (under a condition)' : '')).join(', '),
+  memory: memory.map(kind => kind === 'read' ? 'read' : 'written').join(', '),
+  stack: stack === null ? missing ? 'unknown' : 'depends on a value' : stack ? (stack > 0 ? '+' : '') + byteCount(stack) : 'unchanged',
+});
 
 export interface Forms { hex: string; decimal: string; signed?: string; text?: string }
 

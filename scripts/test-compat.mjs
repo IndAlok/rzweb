@@ -1,0 +1,208 @@
+// what the page has to do in the oldest browsers as well. run it with
+// RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compat.mjs npm run test:offline, alone and with RZWEB_OLD=chrome87, firefox78 or safari14.
+import {
+  all, button, check, dismiss, expect, find, frame, give, home, listingName, longFunction, openSettings, page, pause, project, run, saved, says, stroke, until, upload, view, workspace,
+} from '/suite/page-kit.mjs';
+import { closeMenus } from '/suite/frame-kit.mjs';
+
+// a click event was a mouse event in every browser once and does not say what pressed.
+function press(node) {
+  const at = { bubbles: true, cancelable: true, button: 0, detail: 1 };
+  const pointer = { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+  node.dispatchEvent(new PointerEvent('pointerdown', pointer));
+  node.dispatchEvent(new MouseEvent('mousedown', at));
+  node.dispatchEvent(new PointerEvent('pointerup', pointer));
+  node.dispatchEvent(new MouseEvent('mouseup', at));
+  node.dispatchEvent(new PointerEvent('click', pointer));
+}
+
+check('a menu opens and closes with its button', async () => {
+  await workspace('compat');
+  const menu = () => find('[data-menu]');
+  for (const node of [all('[role=menubar] > [role=menuitem]')[0], all('button[aria-haspopup=menu]')[0]].filter(Boolean)) {
+    press(node);
+    await until(menu, 'the menu of ' + node.textContent);
+    press(node);
+    await until(() => !menu(), 'the end of the menu');
+    await pause(100);
+    expect(!menu(), 'the button opened its menu again');
+  }
+});
+
+check('the control with the keyboard is marked', async () => {
+  await workspace('compat');
+  document.activeElement.blur();
+  const node = find('[title="Back to Home"]');
+  node.focus();
+  await frame();
+  const { outlineStyle, outlineWidth } = getComputedStyle(node);
+  expect(outlineStyle === 'solid' && parseFloat(outlineWidth) >= 2, `the outline is ${outlineStyle} ${outlineWidth}`);
+});
+
+check('the page and its dialogs fill the window and no more', async () => {
+  await workspace('compat');
+  const app = find('.app-height').getBoundingClientRect();
+  expect(Math.abs(app.height - innerHeight) < 2 && document.documentElement.scrollHeight <= innerHeight, `the page is ${app.height} high in ${innerHeight}`);
+  await openSettings();
+  await pause(300);
+  const { top, bottom, height } = find('[role=dialog]').getBoundingClientRect();
+  expect(top >= 0 && bottom <= innerHeight && height > 200, `the dialog goes from ${top} to ${bottom} in ${innerHeight}`);
+  await dismiss();
+});
+
+check('hidden parts are hidden and buttons have no border of the browser', async () => {
+  await workspace('compat');
+  const node = document.createElement('div');
+  node.innerHTML = '<p hidden>away</p><button type="button">plain</button>';
+  find('#root').append(node);
+  const [away, plain] = node.children;
+  const { borderTopWidth, backgroundColor } = getComputedStyle(plain);
+  const seen = `${away.getClientRects().length} ${borderTopWidth} ${backgroundColor}`;
+  node.remove();
+  expect(seen === '0 0px rgba(0, 0, 0, 0)', 'they look like ' + seen);
+});
+
+check('single letters can be switched off', async () => {
+  await workspace('compat');
+  const asks = () => find('[role=dialog]');
+  const listing = await until(() => find('[aria-label="Instructions"]'), 'the listing');
+  const letters = async on => {
+    await openSettings();
+    const box = await until(() => find('#letter-keys'), 'the setting');
+    if (box.checked !== on) box.click();
+    await dismiss();
+    listing.focus();
+    stroke(listing, 'n');
+    await pause(300);
+  };
+  await letters(false);
+  stroke(listing, ';');
+  await pause(300);
+  expect(!asks() && !find('[aria-label="Instruction comment"]'), 'the letter still does something');
+  stroke(listing, 'F10', { shiftKey: true });
+  listing.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const rename = await until(() => all('[data-menu] [role=menuitem]').find(row => row.textContent.startsWith('Rename')), 'the menu of the row');
+  expect(rename.textContent === 'Rename', 'the menu shows ' + rename.textContent);
+  closeMenus();
+  await letters(true);
+  await until(asks, 'the question for a name');
+  await dismiss();
+});
+
+// a russian keyboard types letters of its own at the places of the latin ones.
+check('keys of the views work on a keyboard with other letters', async () => {
+  await workspace('compat');
+  let copied;
+  const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { copied = text; } } });
+  const mod = /mac/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+  const keys = { a: ['\u0444', 'KeyA'], c: ['\u0441', 'KeyC'], f: ['\u0430', 'KeyF'] };
+  const press = (node, letter) => {
+    node.focus();
+    stroke(node, keys[letter][0], { code: keys[letter][1], ...mod });
+    return pause();
+  };
+  const copies = async node => {
+    copied = undefined;
+    void press(node, 'c');
+    return until(() => copied, 'a copy');
+  };
+  const rows = await until(() => find('[aria-label="Instructions"]'), 'the listing');
+  await press(rows, 'a');
+  // the names of functions have lines of their own.
+  expect((await copies(rows)).split('\n').filter(line => line.startsWith('0x')).length === Number(rows.getAttribute('aria-rowcount')), 'not every instruction was copied: ' + copied);
+  stroke(rows, 'Escape');
+  await view(listingName());
+  const code = (await until(() => find('[aria-label="Function listing"] [aria-rowindex]'), 'the lines')).closest('[role=grid]');
+  await press(code, 'a');
+  expect((await copies(code)).split('\n').length === Number(code.getAttribute('aria-rowcount')), 'not every line was copied: ' + copied);
+  await press(code, 'f');
+  await until(() => document.activeElement === find('[aria-label="Search listing"]'), 'the search of the listing');
+  await view('Strings');
+  const table = (await until(() => find('[aria-label="Strings records"] td'), 'the strings')).closest('[role=grid]');
+  table.focus();
+  stroke(table, 'Home');
+  await pause();
+  await copies(table);
+  await press(table, 'f');
+  await until(() => document.activeElement === find('[aria-label="Filter Strings"]'), 'the filter of the table');
+  if (own) Object.defineProperty(navigator, 'clipboard', own);
+  else delete navigator.clipboard;
+});
+
+check('a small device is told when a file needs more memory than it has', async () => {
+  await home();
+  const { prototype } = Navigator;
+  const own = Object.getOwnPropertyDescriptor(prototype, 'deviceMemory');
+  const device = size => Object.defineProperty(prototype, 'deviceMemory', { configurable: true, get: () => size });
+  const words = 'This needs about 0.5 GiB of memory, and this device has 0.5 GiB. The browser may close the page.';
+  device(0.5);
+  give(upload(), page.tiny, 'small');
+  await until(() => says(words), 'the word about the memory');
+  find('[aria-label="Clear file"]').click();
+  const facts = () => find('[aria-label="File facts"]');
+  await until(() => !facts(), 'the empty form');
+  device(8);
+  give(upload(), page.tiny, 'small');
+  await until(facts, 'the facts of the file');
+  expect(!says(words), 'a large device is warned as well');
+  if (own) Object.defineProperty(prototype, 'deviceMemory', own);
+  else delete prototype.deviceMemory;
+});
+
+const notice = async (forget, sandbox, start) => {
+  const frame = document.createElement('iframe');
+  if (sandbox) frame.sandbox = sandbox;
+  const page = await (await fetch('/index.html')).text();
+  frame.srcdoc = page.replace(/<head>/i, found => found + (forget ? `<script>${forget}<\/script>` : ''))
+    .replace(/<script type="module"[^>]*><\/script>/g, found => start ?? found);
+  document.body.append(frame);
+  await new Promise(resolve => { frame.onload = resolve; });
+  const { contentDocument: inside, contentWindow } = frame;
+  await pause(500);
+  const loaded = contentWindow.performance.getEntriesByType('resource');
+  const seen = { text: inside.body.innerText.trim(), engine: loaded.some(({ name }) => name.includes('/runtime/')) };
+  frame.remove();
+  return seen;
+};
+
+check('a browser that cannot run the engine is told what to use', async () => {
+  const off = await notice('delete window.WebAssembly;');
+  expect(/^RzWeb needs WebAssembly, which is turned off in this browser: .+\.$/.test(off.text), 'it says ' + off.text);
+  const old = await notice('delete String.prototype.replaceAll;');
+  expect(/^This browser is too old for RzWeb: open it in Chrome 87, .+\.$/.test(old.text), 'it says ' + old.text);
+  // the browser may look ahead and fetch the scripts of the page, but nothing starts them.
+  expect(!off.engine && !old.engine, 'the engine was loaded');
+  const { text } = await notice('', 'allow-same-origin');
+  expect(text.includes('RzWeb needs JavaScript: turn it on for this site.'), 'without scripts it says ' + text);
+});
+
+check('a page that does not start says why', async () => {
+  const { text } = await notice('', '', '<script type="module">a ||<\/script>');
+  expect(/RzWeb could not start\. .*Firefox 78.* The browser says: .*syntax/i.test(text), 'it says ' + text);
+  const lost = await notice('', '', '<script type="module" src="/assets/lost.js"><\/script>');
+  expect(lost.text.includes('RzWeb could not start, because a part of it did not load. Reload the page.'), 'without a file it says ' + lost.text);
+});
+
+check('an analysis in another window counts as running until that window is gone', async () => {
+  await home();
+  const other = Object.assign(document.createElement('iframe'), { src: '/', width: 1280, height: 800 });
+  document.body.append(other);
+  const inside = selector => other.contentDocument?.querySelector(selector);
+  give(await until(() => inside('[aria-label="File upload"]'), 'the second window'), longFunction(6000), 'elsewhere');
+  (await until(() => button('Analyze', other.contentDocument), 'analyze in the second window')).click();
+  await until(async () => (await project('elsewhere'))?.jobDetail, 'the running analysis');
+  // the list is read when the page opens.
+  const read = async () => {
+    await workspace('compat');
+    await home();
+    return (await until(() => projectRow('elsewhere'), 'the project')).innerText;
+  };
+  const before = await read();
+  expect((await project('elsewhere')).job === 'analyzing', 'the analysis was too short for this check');
+  expect(before.includes('The analysis runs in another window.'), 'the list says ' + before);
+  other.remove();
+  await until(async () => (await read()).includes('Analysis ended unexpectedly'), 'the end of the analysis');
+});
+
+await run('compat');

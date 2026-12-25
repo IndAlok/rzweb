@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import type { RzwebContext } from '@/lib/context/types';
 import { KINDS } from '@/lib/band';
-import { contentsText, fingerprint, formatOf, openedText, sortProjects, stateOf } from '../projectText';
+import { engineWords } from '@/lib/rizin/projectCard';
+import { contentsText, detailsOf, fingerprint, formatOf, openedText, sortProjects, stateOf } from '../projectText';
 
 const project = (more: Partial<RzwebContext>) => ({
   id: 'a', name: 'a', artifactHash: '', fileSize: 1, createdAt: 0, updatedAt: 0, currentRevisionId: 'one', analysisDepth: 3, runtimeVersion: '', ...more,
@@ -47,6 +48,19 @@ it('says what a file is and how far its project is', () => {
   expect(stateOf(project({}), { edits: null })).toEqual(['edited', true]);
   expect(stateOf(project({ currentRevisionId: null }))).toEqual(['not analyzed', false]);
   expect(stateOf(project({ job: 'analyzing' }))).toEqual(['analyzing', false]);
+  expect(detailsOf(project({ job: 'analyzing' }))).toContain('The analysis runs in another window.');
+  expect(detailsOf(project({}))).toEqual([]);
+});
+
+it('takes the words of the engine for a file whose first bytes say little', () => {
+  const said = (format?: string, arch?: string, bits?: number) => {
+    const words = engineWords({ overview: { core: { format } }, binaryInfo: { arch, bits } });
+    return words && formatOf(project({}), { format: words });
+  };
+  expect(said('nes', '6502', 8)).toEqual(['Nintendo NES 6502', '8-bit']);
+  expect(said('java', 'java', 32)).toEqual(['Java binary', '32-bit']);
+  expect(said('any')).toBeUndefined();
+  expect(engineWords(null)).toBeUndefined();
 });
 
 it('draws and names the parts of a file', () => {

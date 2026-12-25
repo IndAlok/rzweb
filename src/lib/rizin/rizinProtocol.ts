@@ -92,6 +92,9 @@ export interface AnalysisData {
   functionDetails: Record<string, FunctionDetailCacheEntry>;
 }
 
+// without strings, those of the last message still count. the many of a large file hold the page up while they arrive.
+export type SentAnalysis = Omit<AnalysisData, 'strings'> & Partial<Pick<AnalysisData, 'strings'>>;
+
 export interface RizinNotice {
   id: string;
   severity: 'info' | 'warning' | 'error';
@@ -239,7 +242,7 @@ export type RizinMethod = RizinRequest['method'];
 
 export interface RizinResultMap {
   open: {
-    analysis: AnalysisData | null;
+    analysis: SentAnalysis | null;
     commandCatalog: Record<string, RizinCommandHelpEntry>;
   };
   describeTarget: TargetFacts;
@@ -281,7 +284,7 @@ export interface RizinResultMap {
   getDecompilation: FunctionListing;
   exportProject: { data: Uint8Array };
   importProject: {
-    analysis: AnalysisData | null;
+    analysis: SentAnalysis | null;
     commandCatalog: Record<string, RizinCommandHelpEntry>;
   };
   setWriteMode: { writeMode: boolean };
@@ -330,7 +333,7 @@ export type RizinWorkerEvent =
   | { event: 'progress'; phase: RizinLoadPhase; loaded?: LoadedBytes; message?: string }
   | { event: 'persistence'; issue: SaveIssue | null; head: string | null; pending: boolean }
   | { event: 'notice'; notice: RizinNotice }
-  | { event: 'analysisChanged'; analysis: AnalysisData | null; state: RizinStateSnapshot }
+  | { event: 'analysisChanged'; analysis: SentAnalysis | null; state: RizinStateSnapshot }
   | { event: 'job'; job: AnalysisJob };
 
 // each request has a slot in the shared flag. the page writes its id there to stop it, the worker the negative id

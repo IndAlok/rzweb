@@ -82,6 +82,15 @@ it('reads data as rizin prints it', () => {
   const text = '(struct pad padded)\n0x00404084 : at.x = 3\n0x00404088 : at.y = -4';
   const { mnemonic, operands } = lineText(line(text, data), nothing);
   expect([mnemonic.text, operands.map(token => token.text).join('')]).toEqual(['', text]);
+  // the words of a dump mean nothing.
+  const dump = 'hex length=1633 delta=0\n0x00001c4f  0028 ed01 0008  "main a';
+  expect(lineText(line(dump, data), nothing).operands).toEqual([{ text: dump }]);
+});
+
+it('follows a pointer in data to what is behind it', () => {
+  const pointer = line('.qword 0x0000000000402012 ; str.north', { type: 'data', refs: [{ addr: 0x402012, type: 'DATA' }] });
+  expect(shown(pointer, { ...nothing, strings: new Map([[0x402012, 'north']]) }))
+    .toBe('<.qword|ink-2> / <0x0000000000402012|data DATA 4202514> <; |ink-2><str.north|text> / <"north"|text>');
 });
 
 it('keeps the text of a hostile file on its line', () => {

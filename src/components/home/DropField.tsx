@@ -55,7 +55,7 @@ export function DropField({ input, file, onFile, onClear }: Props) {
             event.target.value = '';
           }} />
         <span {...head?.bytes?.length ? { role: 'img', 'aria-label': 'It begins with ' + Array.from(head.bytes, hex).join(' ') } : { 'aria-hidden': true }}
-          className="grid grid-cols-[repeat(16,minmax(0,1fr))] gap-[3px] font-mono text-2xs max-sm:gap-0.5">
+          translate="no" className="grid grid-cols-[repeat(16,minmax(0,1fr))] gap-[3px] font-mono text-2xs max-sm:gap-0.5">
           {places.map(i => {
             const byte = head?.bytes?.[i];
             const mark = marks?.[i];
@@ -71,7 +71,7 @@ export function DropField({ input, file, onFile, onClear }: Props) {
         {/* both states have two lines, so that nothing below moves. */}
         <span className="mt-3 flex items-baseline gap-3 pr-7">
           {file ? <>
-            <span className="min-w-0 flex-1 truncate font-mono font-semibold" title={projectName(file.name)}>{projectName(file.name)}</span>
+            <span translate="no" className="min-w-0 flex-1 truncate font-mono font-semibold" title={projectName(file.name)}>{projectName(file.name)}</span>
             <span className="shrink-0 font-mono text-xs text-ink-3">{formatSize(file.size)}</span>
           </> : over ? <b className="font-semibold">Let it go to look inside</b> : <>
             <span className="pointer-coarse:hidden"><b className="font-semibold">Drop a file here</b><span className="text-ink-2">, or paste it</span></span>

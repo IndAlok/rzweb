@@ -118,7 +118,7 @@ The available loaders depend on the Rizin build. The local runtime uses x86-64 a
 ## How it works
 
 1. Open the app.
-2. Drop a binary. Resume the old context or start a new one.
+2. Drop a binary, or take **Try a sample**, a small program built from `samples/harbour.c`. Resume the old context or start a new one.
 3. The worker mounts the file. Analysis runs as a job on that tab. On a program of 158 KB, `aa` took 0.1 seconds and covered 13% of the code, `aaa` 3 seconds and 79%, `aaaa` 2 more seconds and 94%. **Run analysis** shows the time and counts of the last runs. Names, comments and marks survive another run, and removed functions stay away.
 4. Snapshot or export `RZWEBPRJ` when you want a copy. History applies an older `.rzdb` onto the open file.
 
@@ -214,6 +214,37 @@ RzWeb asks before the first run of an extension, and again when its text has cha
 - Live restore requires `rzweb_apply_project`. Cold open can use the older path-based loader.
 - Explorer JSON preserves integers above JavaScript's safe range as decimal strings.
 - jsdec is an opt-in rzwasi build. Point `VITE_WASM_BASE_URL` at that dist. Do not make it the default Pages build.
+
+## browsers
+
+| browser | oldest version | systems it reaches | how it was checked | what is missing there |
+| --- | --- | --- | --- | --- |
+| chrome, edge, opera, samsung internet | 87 | windows 7 and 8, android 5, macos 10.11 | suites in chromium 156 without everything that 87 lacks | nothing |
+| firefox | 78 | windows 7, macos 10.9 | suites in firefox 153 without everything that 78 lacks | a running command cannot be stopped, only the engine restarted (from 79 on it can) |
+| safari | 14.1 | macos 10.14, ios 14.5 | suites in webkitgtk 2.54 without everything that 14.1 lacks | the same until 15.2 |
+
+none of the three was run itself in its oldest version. the build turns the syntax down to es2020, reads every script that it wrote with a parser of that year, and stops when one of them holds anything newer. styles that these browsers would drop get a plain rule beside them (`scripts/css-fallbacks.mjs`). what they lack is listed in `scripts/old-browser-gaps.json`, taken from the browser data of mdn. an older browser, or one without webassembly, gets a sentence that says which one to use, before it loads anything else.
+
+the first releases of safari 14.1 can hang when a site opens its database for the first time. reload the page then.
+
+### places that refuse something
+
+opening, reading, searching and exporting work in all of them, also when they come together.
+
+| what is refused | what happens | what the page says |
+| --- | --- | --- |
+| the isolation headers, shared memory | a long command or script ends with a restart of the engine, which opens the last save | the button and the terminal offer the restart |
+| scripts from memory, by the content policy | the engine loads from its address | nothing |
+| https | no offline use, a copy goes the old way | settings: not possible without https |
+| the database, for example in a private window | files and project files open in memory, exports work | this browser saves nothing for this site |
+| room for another project | the file opens in memory when you want | there is no room for it, with the way to free some |
+| local storage | settings last until the page closes | the settings say so |
+| the clipboard | the copy goes the old way | could not access the clipboard, when that is refused too |
+| webgl | the terminal draws without it | nothing |
+| service workers | every start needs the server | settings: not possible here |
+| new windows | the licenses are saved as a file | nothing |
+
+file system access and web locks are not needed. without locks a job holds a small database open instead, so that two windows still do not write one project at the same time.
 
 ## Manual checks
 
@@ -386,7 +417,20 @@ The smoke test uses a temporary profile. Its server stops serving app resources 
 
 Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_DIR` set to add a local SDK round trip. Install the dependencies under `mcp/` first. The harness exchanges its own synthetic project over loopback and compares the saved function list, comments and main instruction with the matching native session driver. This test-only route is absent from the application.
 
+the same suites take these switches:
+
+- `RZWEB_OLD=chrome87`, `firefox78` or `safari14` (with `RZWEB_BROWSER` as chromium, firefox or webkit) takes away what that version lacks before the page starts.
+- `RZWEB_WITHOUT=all`, or some of `isolation,scripts,secure,projects,room,settings,clipboard,webgl,offline,windows`, refuses these. `scripts/test-restricted.mjs` is the suite for it.
+- `RZWEB_TRANSLATE=fonts` or `texts` translates the page while it works, the way chrome or the others do. `scripts/test-translate.mjs` checks that nothing gets lost and that names, addresses and commands stay as they are.
+- `RZWEB_WINDOW=390x844` starts with a window of that size.
+
+`scripts/test-zoom.mjs` goes through every view, menu and dialog in a window of 1280 by 1024 at 400 % and one of 1280 by 800 at 200 %, also with the text spacing of wcag 1.4.12. it names what is cut, covered or out of reach.
+
 `python3 scripts/test-screen-reader.py` opens a file in webkit and works the page through the accessibility bus of linux, as a screen reader does. it runs on a display and a bus of its own. with `--orca` the screen reader itself runs beside it without a voice, and what it says is checked and printed. it needs `broadwayd`, `dbus-run-session`, webkitgtk 4.1, the python bindings of gtk 3 and at-spi, and the fixture variables of the workbench suite.
+
+### installed app
+
+chrome, edge and other chromium browsers can install the page. it then has a window and an icon of its own, stands under **Open with** for programs, libraries and `.rzwebprj` files, and every file opens in its own window. on android it is in the share menu. safari puts it on the home screen or into the dock (macos 14). nothing in the app needs this. only the offline build also starts without its server.
 
 ### Projects and navigation
 
@@ -396,7 +440,7 @@ Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_
 - Before a file opens, the form shows what Rizin makes of it: format, processor, base address, entry point, mapped range and the types, calling conventions and decompilers there are. Choose another base, processor or raw mapping there. **Open in another way** in the library does the same with the file of a saved project. Each project keeps its analysis depth. Settings has the one for new files.
 - Private workspaces keep files, terminal history, scripts and bookmarks in memory. Close the workspace to discard them. App preferences and runtime caches remain. Explicit downloads persist. Only run trusted scripts.
 - **Context history** has room for notes about the whole project. They are saved as you type, and forks and project files take them along. Comments belong to one address.
-- Search the library by name, file hash or tags. Export matches includes every filtered project across pages, current revisions only, up to 256 MiB. **Open project** accepts the ZIP, adds what is missing and skips projects that are already there. Files without a saved revision export as binaries. `projects.json` lists every project, including damaged ones that could not be exported.
+- The library lists every project with a strip of what its file holds, and sorts by name, format, functions, size or the last opening. Search it by name, format, file hash, notes or tags (`#tag`). Export matches includes every filtered project, current revisions only, up to 256 MiB. **Open project** accepts the ZIP, adds what is missing and skips projects that are already there. Files without a saved revision export as binaries. `projects.json` lists every project, including damaged ones that could not be exported.
 - The address field and the palette take the same text: a virtual address in decimal or with `0x`, the name of a function, flag or symbol, one of them plus or minus a number, or `file:` and an offset in the file. A name that several symbols share opens the search. The palette also finds strings, imports, exports, sections and bookmarks.
 - The page, the terminal and the engine stand at one address. A project opens where it was left. Back and forward follow each tab's history and return to the view, the row, the byte in Hex and the filter of a table. The footer names the file, the section, the function or the closest flag, and the distance from there. Each part leads to its start.
 - In Disasm, use **Linear from selection** to read 64 rows from any address, then **Previous 64** or **Next 64**. Strings and ranges marked as data have a row of their own. A label opens Flags and a reference opens its address.

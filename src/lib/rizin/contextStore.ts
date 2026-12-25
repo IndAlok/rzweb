@@ -6,8 +6,9 @@ import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
 import { FileBytes, wholeFileBytes } from '../../../mcp/src/fileBytes';
 import { projectName } from '../../../mcp/src/names';
 import { checkRevision, functionCount, projectBase, untouchedAnalysis, type RevisionOrigin } from '../../../mcp/src/revision';
+import { heldOf, runningJobs } from './jobLock';
 import { address64 } from './mappedPage';
-import { atomicRemoval, atomicWrite, isStorageFull, sharedDatabase } from './transaction';
+import { atomicRemoval, atomicWrite, isStorageFull, isStorageRefused, sharedDatabase } from './transaction';
 import { imageHash, isLarge, packImage, unpackImage, type StoredImage } from '../../../mcp/src/revisionImage';
 import { readRecoverySource, computeFileHash } from './analysisCache';
 import { openBytes } from './blobSource';
@@ -77,16 +78,22 @@ const getDB = sharedDatabase(DB_NAME, DB_VERSION, (db) => {
   }
 });
 
-// a worker holds this lock while its job runs. a job without it ended with its worker.
-export const jobLock = (jobId: string | undefined) => 'rzweb-job:' + jobId;
+export const storageRefused = (): Promise<boolean> => getDB().then(() => false, isStorageRefused);
 
+// a job that no worker runs any more ended with its worker, unless its result came in since.
 export async function settleJobs(contexts: RzwebContext[]): Promise<RzwebContext[]> {
-  if (!navigator.locks || !contexts.some((ctx) => ctx.job === 'analyzing')) return contexts;
-  const running = new Set((await navigator.locks.query()).held?.map((lock) => lock.name));
-  return contexts.map((ctx) => ctx.job !== 'analyzing' || running.has(jobLock(ctx.analysisJobId)) ? ctx : {
-    ...ctx, job: 'failed',
-    jobDetail: `Analysis ended unexpectedly${ctx.jobDetail ? ' during ' + ctx.jobDetail : ''}.`,
-  });
+  const jobs = contexts.filter(ctx => ctx.job === 'analyzing').map(ctx => ctx.analysisJobId ?? '');
+  if (!jobs.length) return contexts;
+  const running = await runningJobs(jobs);
+  const db = await getDB();
+  return Promise.all(contexts.map(async (ctx) => {
+    if (ctx.job !== 'analyzing' || running.has(ctx.analysisJobId ?? '')) return ctx;
+    const now = await db.get('contexts', ctx.id) as StoredContext | undefined;
+    return now && (now.job !== 'analyzing' || now.analysisJobId !== ctx.analysisJobId) ? now : {
+      ...ctx, job: 'failed' as const,
+      jobDetail: `Analysis ended unexpectedly${ctx.jobDetail ? ' during ' + ctx.jobDetail : ''}.`,
+    };
+  }));
 }
 
 export async function listContexts(): Promise<RzwebContext[]> {
@@ -151,12 +158,13 @@ export async function removeStrayParts() {
   const db = await getDB();
   const keys = await db.getAllKeys('artifacts', partKeys());
   if (!keys.length) return;
-  const held = new Set((await navigator.locks.query()).held?.map((lock) => lock.name));
   const large = ((await db.getAll('contexts')) as StoredContext[]).filter(({ fileSize }) => fileSize > wholeFileBytes);
   const used = new Set<string>();
   for (const { artifactHash } of large) used.add((await db.get('artifacts', artifactHash))?.parts);
-  for (const id of new Set(keys.map((key) => String(key).split(':')[1])))
-    if (!used.has(id) && !held.has(partLock(id))) await atomicRemoval(() => db.transaction('artifacts', 'readwrite'), tx => tx.store.delete(partKeys(id)));
+  const left = [...new Set(keys.map((key) => String(key).split(':')[1]))].filter((id) => !used.has(id));
+  const held = await heldOf(left.map(partLock));
+  for (const id of left)
+    if (!held.has(partLock(id))) await atomicRemoval(() => db.transaction('artifacts', 'readwrite'), tx => tx.store.delete(partKeys(id)));
 }
 
 async function readArtifact(hash: string) {
@@ -444,6 +452,8 @@ export async function commitRevision(
     original?: FileBytes;
     // the bytes are those of the expected head, so its stored copy can be reused.
     sameImage?: boolean;
+    // nobody changes the bytes of the project later, so they need no copy.
+    lasting?: boolean;
     loadBase?: string;
   } = {},
 ): Promise<ContextRevision | null> {
@@ -455,7 +465,7 @@ export async function commitRevision(
     ? await db.get('revisions', options.expectedHead) : undefined;
   const kept = head?.image && head.identity ? { image: head.image, ...head.identity } : undefined;
   // never await non-IDB work in the write transaction.
-  const database = rzdb.slice();
+  const database = options.lasting ? rzdb : rzdb.slice();
   const image = kept ? undefined : options.image;
   let packed = kept?.image ?? options.stored;
   if (image && !packed) {

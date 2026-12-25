@@ -13,7 +13,7 @@ interface Places<P> {
 }
 
 // the current line of a listing and the lines that are selected around it. it moves at once, and the page follows.
-// with another text the cursor goes back to the address of the page.
+// in another text the cursor stands at the address of the page.
 export function useListingCursor<P>(address: Address, onSelect: (address: Address, byKey: boolean) => void, { placeOf, addressOf, lineOf }: Places<P>, text?: unknown) {
   // told is the last address that the page heard from here.
   const [own, setOwn] = useState<{ at: P; told?: Address }>();
@@ -28,24 +28,25 @@ export function useListingCursor<P>(address: Address, onSelect: (address: Addres
   }
   const at = own ? own.at : placeOf(address);
 
-  const page = useRef({ address, addressOf, onSelect });
-  useLayoutEffect(() => { page.current = { address, addressOf, onSelect }; });
-  const step = useRef<{ at: P; since: number; timer: ReturnType<typeof setTimeout> }>(undefined);
+  const page = useRef({ address, onSelect });
+  useLayoutEffect(() => { page.current = { address, onSelect }; });
+  // where the last keys led, and where the page was then.
+  const step = useRef<{ to: Address | null; from: Address; since: number; timer: ReturnType<typeof setTimeout> }>(undefined);
   const forget = useCallback(() => {
     clearTimeout(step.current?.timer);
     step.current = undefined;
   }, []);
   const tell = useCallback(() => {
     if (!step.current) return;
-    const next = step.current.at;
+    const { to, from } = step.current;
     forget();
-    const to = page.current.addressOf(next);
-    if (to === null || to === page.current.address) return;
-    setOwn({ at: next, told: to });
+    // the page can have gone somewhere else by itself.
+    if (to === null || to === from || page.current.address !== from) return;
+    setOwn(old => old && { ...old, told: to });
     page.current.onSelect(to, true);
   }, [forget]);
-  // the page went somewhere else. before the next key, which starts a step of its own.
-  useLayoutEffect(() => { if (!own) forget(); }, [own, forget]);
+  // the lines of another text are others, the address of the last step counts there too.
+  useLayoutEffect(tell, [text, tell]);
   useEffect(() => forget, [forget]);
 
   const moveTo = (next: P, byKey: boolean) => {
@@ -56,7 +57,7 @@ export function useListingCursor<P>(address: Address, onSelect: (address: Addres
     const told = own?.told;
     if (byKey) {
       setOwn({ at: next, told });
-      step.current = { at: next, since, timer: setTimeout(tell, Math.max(0, Math.min(REST, since + PATIENCE - performance.now()))) };
+      step.current = { to: addressOf(next), from: address, since, timer: setTimeout(tell, Math.max(0, Math.min(REST, since + PATIENCE - performance.now()))) };
       return;
     }
     const to = addressOf(next);

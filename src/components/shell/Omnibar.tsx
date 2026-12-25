@@ -1,7 +1,7 @@
 import { Search, Star, X } from 'lucide-react';
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Busy, Kbd } from '@/components/ui';
-import { isPlace, isWhole, MAX_RESULTS } from '@/components/ui/paletteSearch';
+import { isNumber, isPlace, isWhole, MAX_RESULTS } from '@/components/ui/paletteSearch';
 import { useEngineData, type Bookmark } from '@/hooks';
 import { useCloseRequest } from '@/hooks/useCloseRequest';
 import type { RizinInstance } from '@/lib/rizin';
@@ -21,7 +21,13 @@ import { findCommandsNamed, foundIn, LEAST_TEXT, restOf, viewMatches, wholeFirst
 import type { NamedPlace } from './places';
 
 interface OmnibarProps {
+  // the open file. another one closes the field.
+  tab: string | null;
+  // null while the file opens, and after its engine stopped.
   rizin: RizinInstance | null;
+  // why nothing of the file can be opened.
+  closed?: string;
+  failed: boolean;
   revision: number;
   address: Address;
   // the function at the address, when the listing shows one.
@@ -60,7 +66,7 @@ const named = <T extends { name: string }>(title: string, rows: readonly T[], at
 
 // where the page is, and the way to every address, name, view and command.
 export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
-  const { rizin, revision, address, here, views, functions, strings, imports, exports, sections, marks, help } = props;
+  const { tab, rizin, closed, failed, revision, address, here, views, functions, strings, imports, exports, sections, marks, help } = props;
   const open = useUIStore(state => state.commandPaletteOpen);
   const paletteText = useUIStore(state => state.paletteText);
   const { openPalette, closePalette } = useUIStore.getState();
@@ -113,15 +119,15 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   }, [open, paletteText]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => lookup.current?.abort(), [address, rizin]);
-  // the next engine knows other names.
-  useEffect(() => () => useUIStore.getState().closePalette(), [rizin]);
+  useEffect(() => () => useUIStore.getState().closePalette(), [tab]);
 
   const text = query.trim();
-  const command = text.startsWith('>') ? text.slice(1).trim() : null;
-  const wantedHelp = help && text.startsWith('?') ? text.slice(1).trim() : null;
+  // the second one is what an input method for chinese or japanese types.
+  const command = /^[>＞]/.test(text) ? text.slice(1).trim() : null;
+  const wantedHelp = help && /^[?？]/.test(text) ? text.slice(1).trim() : null;
   const searching = open && command === null && wantedHelp === null && text !== '';
-
-  const { value: flags, loading } = useEngineData(rizin, 'flags', revision, async rz => (await rz.flags('*')).flags, searching);
+  // an address would wait behind all names of a large file.
+  const { value: flags, loading } = useEngineData(rizin, 'flags', revision, async rz => (await rz.flags('*')).flags, searching && !isNumber(text));
   const lists = useMemo<Lists>(() => ({
     functions, strings,
     places: [
@@ -131,8 +137,8 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   }), [functions, strings, marks, imports, exports, sections, flags]);
   useLayoutEffect(() => searching ? runInTurns(foundIn(lists, text), answer => setFound({ ...answer, lists })) : undefined, [searching, lists, text]);
   const foundHelp = useMemo(() => help && wantedHelp ? findCommands(help, wantedHelp) : [], [help, wantedHelp]);
-  const { recent: readRecent, commands } = props;
-  const [recent, menuCommands] = useMemo(() => open ? [readRecent(), commands()] : [[], []], [open, readRecent, commands]);
+  const recent = open && !text ? props.recent() : [];
+  const menuCommands = searching ? props.commands() : [];
 
   const finish = (act: () => void) => {
     closePalette();
@@ -167,8 +173,8 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   const typed = found.text.toLowerCase();
   const whole = (name?: string) => name !== undefined && isWhole(typed, name);
   const placeGroup: OfferGroup = { title: 'Go to', offers: [
-    { id: 'place', label: text, code: true, run: () => void look(props.open) },
-    ...isPlace(text) ? [{ id: 'memory', label: 'Inspect mapped bytes there', run: () => void look(inspect) }] : [],
+    { id: 'place', label: text, more: closed, blocked: closed, code: true, run: () => void look(props.open) },
+    ...isPlace(text) ? [{ id: 'memory', label: 'Inspect mapped bytes there', more: closed, blocked: closed, run: () => void look(inspect) }] : [],
   ] };
   const functionGroup: OfferGroup = { title: 'Functions', whole: whole(found.functions[0]?.name),
     offers: found.functions.map(fn => row(`fn-${fn.offset}-${fn.name}`, fn.name, fn.offset, () => props.onSelectFunction(fn))) };
@@ -185,10 +191,10 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   // what the page can do comes before a text of the file.
   const stringGroup: OfferGroup = { title: 'Strings', whole: found.strings[0]?.string.toLowerCase() === typed && !viewGroup.whole && !commandGroup.whole,
     offers: found.strings.map((text, i) => row(`str-${text.vaddr}-${i}`, text.string, text.vaddr!, () => props.onString(text.vaddr!))) };
-  const placeOnTop = isPlace(text) && !functionGroup.whole;
+  const placeOnTop = isPlace(text) && !(functionGroup.whole && found.text === text);
 
   const groups: OfferGroup[] = !open ? []
-    : command !== null ? [{ title: 'Run in the terminal', offers: command ? [{ id: 'run-command', label: command, code: true, run: () => finish(() => props.onRunCommand(command)) }] : [] }]
+    : command !== null ? [{ title: 'Run in the terminal', offers: command ? [{ id: 'run-command', label: command, more: failed ? closed : undefined, blocked: failed ? closed : undefined, code: true, run: () => finish(() => props.onRunCommand(command)) }] : [] }]
     : wantedHelp !== null ? [{ title: 'Rizin commands', rest: restOf(foundHelp.length), offers: foundHelp.slice(0, MAX_RESULTS).map(({ name, args, summary }) => ({
       id: 'help-' + name, label: name + (args ?? ''), more: summary, code: true, run: () => finish(() => props.onTypeCommand(args ? name + ' ' : name)),
     })) }]
@@ -201,14 +207,15 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
       ...placeOnTop ? [placeGroup] : [],
       ...wholeFirst([functionGroup, ...nameGroups, stringGroup, viewGroup, commandGroup]),
       ...placeOnTop ? [] : [placeGroup],
-      { title: 'Everything in this project', offers: [{ id: 'workspace', label: `Search the workspace for ${text}`, note: keyText(KEYS.workspace), run: () => finish(() => props.onSearch(text)) }] },
+      { title: 'Everything in this project', offers: [{ id: 'workspace', label: `Search the workspace for ${text}`, note: keyText(KEYS.workspace), more: closed, blocked: closed, run: () => finish(() => props.onSearch(text)) }] },
     ];
   const shown = groups.filter(({ offers }) => offers.length);
   const offers = shown.flatMap(group => group.offers);
   const at = Math.max(offers.length ? 0 : -1, offers.findIndex(({ id }) => id === chosen));
   const described = foundHelp.find(({ name }) => offers[at]?.id === 'help-' + name);
-  // the flags are read with the first letter.
-  const complete = !searching || chosen !== null || (found.text === text && found.lists === lists && (!loading || placeOnTop || !!shown[0]?.whole));
+  // the flags are read with the first letter, and a file that is still opening has no names yet.
+  const complete = !searching || chosen !== null || !!shown[0]?.whole && found.text === text
+    || (failed || !closed) && (placeOnTop || !loading && found.text === text && found.lists === lists);
 
   const choose = (offer?: Offer) => { if (offer && offer.blocked === undefined) offer.run(); };
   const move = (next: number, turn = false) => {
@@ -244,7 +251,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
 
   let index = -1;
   const busy = looking || entered;
-  const place = address64(address) ?? 'Invalid address';
+  const place = rizin ? address64(address) ?? 'Invalid address' : 'Address or name';
   const note = wantedHelp === '' ? 'Type what the command does, such as rename or references.'
     : command === '' ? 'Type a Rizin command, such as pdf or iS. It runs in the terminal.'
     : searching && text.length < LEAST_TEXT ? 'Strings are searched from three characters on.' : !offers.length ? 'Nothing has this name.' : '';
@@ -257,11 +264,11 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
         if (open && document.activeElement !== input.current && !box.current!.contains(event.relatedTarget)) closePalette();
       }}>
       <div className={cn('flex h-control min-w-0 flex-1 items-center gap-2 rounded border border-edge bg-sheet pl-2 pr-1 text-ink-3 focus-within:outline focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-ink',
-        'max-sm:m-2 max-sm:flex-none')}>
+        'max-sm:m-2 max-sm:flex-none')} onClick={() => { if (!rizin && !open) openPalette(); }}>
         <Search size={14} strokeWidth={1.5} className="shrink-0" aria-hidden="true" />
         <input ref={input} role="combobox" aria-label="Go to virtual address" aria-expanded={open} aria-controls={open ? id : undefined} aria-autocomplete="list"
-          aria-activedescendant={open && offers.length ? `${id}-${at}` : undefined} aria-busy={busy} aria-describedby={id + '-hint'} disabled={!rizin}
-          className={cn('h-full min-w-0 bg-transparent font-mono text-xs text-ink outline-none', open ? 'placeholder:text-ink-3' : 'placeholder:text-ink', open || !here ? 'flex-1' : 'flex-none')}
+          aria-activedescendant={open && offers.length ? `${id}-${at}` : undefined} aria-busy={busy} aria-describedby={id + '-hint'} disabled={!rizin && !open}
+          className={cn('h-full min-w-0 bg-transparent font-mono text-xs text-ink outline-none disabled:pointer-events-none', open ? 'placeholder:text-ink-3' : 'placeholder:text-ink', open || !here ? 'flex-1' : 'flex-none')}
           style={open || !here ? undefined : { width: place.length + 'ch' }}
           autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="go"
           placeholder={place} value={query}
@@ -269,7 +276,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
           onClick={() => { if (!open) openPalette(); }}
           onChange={event => { if (!open) openPalette(event.target.value); else change(event.target.value); }} onKeyDown={onKeyDown} />
         <span id={id + '-hint'} hidden>An address, a name, a name plus or minus a number, file: and an offset, or &gt; and a Rizin command. ? finds commands.</span>
-        {!open && here && <span className="min-w-0 flex-1 truncate font-mono text-xs" aria-hidden="true" title={here} onClick={() => input.current?.click()}>{here}</span>}
+        {!open && here && <span translate="no" className="min-w-0 flex-1 truncate font-mono text-xs" aria-hidden="true" title={here} onClick={() => input.current?.click()}>{here}</span>}
         {busy && <Busy className="mr-1 shrink-0" />}
         {!open && <Kbd keys={KEYS.search} className="max-lg:hidden" />}
         {open
@@ -302,7 +309,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
               {described.details?.map(({ title, lines }, i) => (
                 <Fragment key={i}>
                   <p className="mt-2 font-semibold text-ink">{title}</p>
-                  {lines.map(({ text: example, comment }, j) => <p key={j}><span className="font-mono text-xs text-ink">{example}</span> {comment}</p>)}
+                  {lines.map(({ text: example, comment }, j) => <p key={j}><span translate="no" className="font-mono text-xs text-ink">{example}</span> {comment}</p>)}
                 </Fragment>
               ))}
             </div>
@@ -326,10 +333,10 @@ function Row({ id, index, offer, active, mark, choose }: { id: string; index: nu
       className={cn('flex min-h-control cursor-default items-center gap-4 px-3', blocked !== undefined && 'text-ink-3', active && 'bg-ink text-sheet')}
       onPointerMove={() => { if (!active) mark(); }} onClick={choose}>
       <span className="min-w-0 flex-1">
-        <span className={cn('block truncate', code && 'font-mono text-xs leading-5')}>{label}</span>
+        <span translate={code ? 'no' : undefined} className={cn('block truncate', code && 'font-mono text-xs leading-5')}>{label}</span>
         {more && <span className={cn('block truncate pb-1 text-xs', !active && 'text-ink-2')}>{more}</span>}
       </span>
-      {note && <span className={cn('max-w-[45%] shrink-0 truncate font-mono text-xs', !active && 'text-ink-3')}>{note}</span>}
+      {note && <span translate="no" className={cn('max-w-[45%] shrink-0 truncate font-mono text-xs', !active && 'text-ink-3')}>{note}</span>}
     </div>
   );
 }

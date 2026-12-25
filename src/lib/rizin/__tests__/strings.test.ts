@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { parseNativeJson } from '../../../../mcp/src/nativeJson';
-import { fixture, parity, reference, startSession } from './engine';
+import { RizinInstance } from '../RizinInstance';
+import type { RizinWorkerEvent } from '../rizinProtocol';
+import { fixture, parity, reference, startSession, withEngine } from './engine';
 
 type Started = Awaited<ReturnType<typeof startSession>>;
 
@@ -13,7 +15,7 @@ function saved(data: Uint8Array, cleanup: (done: () => void) => void) {
   writeFileSync(join(dir, 'file'), data);
   return join(dir, 'file');
 }
-const listed = (session: Started) => session.snapshotAnalysis()!.strings;
+const listed = (session: Started) => session.analysis!.strings;
 
 parity('keeps the address and the reference of a string in a raw file when the list is read again', async ({ onTestFinished }) => {
   const data = new Uint8Array(0x40);
@@ -77,4 +79,28 @@ parity('reads shorter strings and strings in another encoding like native', asyn
 
   expect(session.reloadReport('strings', { minimum: 4, encoding: 'guess' })).toEqual({ status: 'ready', command: 'izzj' });
   expect(text()).not.toContain('abc');
+});
+
+withEngine('sends the strings to the page again only when they were read again', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  const worker = Object.assign(new EventTarget(), { postMessage: () => {}, terminate: () => {} });
+  const page = new RizinInstance(worker as unknown as Worker);
+  const sent: boolean[] = [];
+  Reflect.set(session, 'emit', (event: RizinWorkerEvent) => {
+    if (event.event === 'analysisChanged') sent.push(Boolean(event.analysis?.strings));
+    worker.dispatchEvent(new MessageEvent('message', { data: structuredClone(event) }));
+  });
+  await session.open({ name: 'tiny', data: fixture('tiny') }, { deferAnalysis: true, enableCache: false });
+  expect(sent).toEqual([true]);
+  const { strings } = page.analysis!;
+  expect(strings).toEqual(session.analysis!.strings);
+  await session.startAnalysisJob();
+  expect(sent.slice(1)).toContain(false);
+  expect(sent.slice(1)).not.toContain(true);
+  expect(page.analysis!.strings).toBe(strings);
+  expect(page.analysis!.functions).toEqual(session.analysis!.functions);
+  session.reloadReport('strings', { minimum: 3, encoding: 'guess' });
+  expect(page.analysis!.strings.length).toBeGreaterThan(strings.length);
+  expect(page.analysis!.strings).toEqual(session.analysis!.strings);
 });

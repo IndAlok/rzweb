@@ -6,12 +6,14 @@ import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { describeChanges, describeRequest, hasUnsavedWork, saveTogether } from '@/lib/rizin/closing';
 import { unsavedScript } from '@/stores/scriptPanel';
 import { emptyGraph } from '@/lib/rizin/graphs';
+import { leadsTo } from '@/lib/rizin/listing';
 import { locate, neighbour, noTrail, type Located } from '@/lib/rizin/navigation';
 import { useShownRow } from '@/lib/rowActions';
 import { LARGE, MEDIUM, ROOMY, ROOMY_SPLIT, SHORT, SMALL } from '@/lib/screens';
 import { historyKey, type CodeCommand } from '@/lib/shortcuts';
 import { askText, confirmed } from '@/lib/ask';
 import { copyText } from '@/lib/copy';
+import type { InspectorPart } from '@/components/views/AnalysisInspector';
 import { besideFunction } from '@/components/views/functionRows';
 import { ActionBar } from '@/components/shell/ActionBar';
 import { AnalysisState } from '@/components/shell/AnalysisState';
@@ -21,7 +23,7 @@ import { EngineNotes } from '@/components/shell/EngineNotes';
 import { EngineState } from '@/components/shell/EngineState';
 import { FileTabs } from '@/components/shell/FileTabs';
 import { Inspector } from '@/components/shell/Inspector';
-import { addressEntries, commandsOf, lastingMenus, paneEntries, type AddressActions, type LineActions, type Page } from '@/components/shell/menus';
+import { addressEntries, commandsOf, lastingMenus, paneEntries, settingCommands, type AddressActions, type LineActions, type Page } from '@/components/shell/menus';
 import { Omnibar } from '@/components/shell/Omnibar';
 import { FirstLoad, OpenFailed, OpeningNext } from '@/components/shell/Opening';
 import { PaneHead } from '@/components/shell/PaneHead';
@@ -54,7 +56,7 @@ import { address64 } from '@/lib/rizin/mappedPage';
 import { stringsByAddress } from '@/lib/rizin/operands';
 import { fileLinks } from '../../mcp/src/fileLinks';
 import type { LoadedFile } from '@/stores/fileStore';
-import { downloadBytes } from '@/lib/utils/download';
+import { downloadBytes, openText } from '@/lib/utils/download';
 import { formatAddress } from '@/lib/utils/format';
 import { tabState } from '@/lib/utils/tabState';
 import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, useCallback, useMemo, Suspense, type ChangeEvent } from 'react';
@@ -68,7 +70,7 @@ import { useFileStore, useRizinStore, useUIStore, useSettingsStore, useTabStore,
 import { tabName, type AnalysisTab, type Companion } from '@/stores/tabStore';
 import { createRizinWorker, destroyRizinWorker, RizinInstance, findFunctionAt, type RizinNotice, type RzwebContext } from '@/lib/rizin';
 import { useKeyboardRoom } from '@/hooks/useKeyboardRoom';
-import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, ViewMemory, type Bookmark, type Screen } from '@/hooks';
+import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, useWindowTitle, ViewMemory, type Bookmark, type Screen } from '@/hooks';
 import { useProjectCard } from '@/hooks/useProjectCard';
 import { RizinTerminal, type RizinTerminalRef } from '@/components/terminal';
 import { lazyView } from '@/components/ui/lazyView';
@@ -82,6 +84,7 @@ const ProjectComparison = lazyView(() => import('@/components/views/ProjectCompa
 const ComparisonDialog = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ComparisonDialog));
 const AnalysisDialog = lazyView(() => import('@/components/views/AnalysisDialog').then(m => m.AnalysisDialog));
 const AnalysisInspector = lazyView(() => import('@/components/views/AnalysisInspector').then(m => m.AnalysisInspector));
+const FormatsDialog = lazyView(() => import('@/components/file/FormatsDialog').then(m => m.FormatsDialog));
 const EngineLogDialog = lazyView(() => import('@/components/shell/EngineLogDialog').then(m => m.EngineLogDialog));
 const TypeWorkspace = lazyView(() => import('@/components/views/TypeWorkspace').then(m => m.TypeWorkspace));
 const ExplorerView = lazyView(() => import('@/components/views/ExplorerView').then(m => m.ExplorerView));
@@ -89,7 +92,7 @@ const ScriptsView = lazyView(() => import('@/components/views/ScriptsView').then
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Sheet } from '@/components/ui';
 import { SettingsDialog } from '@/components/ui/SettingsDialog';
 import { ShortcutsDialog } from '@/components/ui/ShortcutsDialog';
-import { ProblemReport } from '@/components/ui/ProblemReport';
+import { ProblemDialog } from '@/components/ui/ProblemReport';
 import { enter, finderOf, findIn } from '@/lib/panes';
 import { cn } from '@/lib/utils';
 import type { RzFunction, RzString, RzImport, RzExport, RzSection } from '@/types/rizin';
@@ -157,6 +160,7 @@ export default function AnalysisPage() {
   const { tabs, sizeCompanion, setCompanion, activeTabId, openTab, closeTab, setActiveTab, updateTab, replaceProject, reset: resetTabs } = useTabStore();
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
   const currentFile = activeTab?.file ?? null;
+  useWindowTitle(currentFile?.name, currentFile?.temporary);
   const { isLoading, setLoading, loadPhase, loaded, setLoadPhase, error: loadError, setError } = useRizinStore();
   const { currentAddress, asked, seeks, currentView, viewFilter } = useUIStore(useShallow(state => ({
     currentAddress: state.currentAddress, asked: state.listing, seeks: state.seeks, currentView: state.currentView, viewFilter: state.viewFilter,
@@ -193,11 +197,11 @@ export default function AnalysisPage() {
   const [searchOpen, setSearchOpen] = useState<boolean | WorkspaceQuery>(false);
   const [comparison, setComparison] = useState(false);
   const [analysisOpen, setAnalysisOpen] = useState(false);
-  const [inspector, setInspector] = useState(false);
-  // the row and the part that the analysis dialog was opened for.
-  const [inspected, setInspected] = useState<{ address?: Address; part?: 'instruction' | 'overrides' }>({});
+  // the analysis dialog, with the row and the part that it was opened for.
+  const [inspector, setInspector] = useState<{ address?: Address; part?: InspectorPart } | null>(null);
   const [declaring, setDeclaring] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [formatsOpen, setFormatsOpen] = useState(false);
   const [problemOpen, setProblemOpen] = useState(false);
   // for what is no state of the page: a byte without an address, the time of a save, a closed note.
   const [, renew] = useReducer((count: number) => count + 1, 0);
@@ -281,11 +285,9 @@ export default function AnalysisPage() {
   const fileBytes = useFileBytes(currentFile);
   const rawTarget = Boolean(activeInstance?.currentFile?.target);
   const links = useMemo(() => linksOf(infoPayload, imageSize, rawTarget), [infoPayload, imageSize, rawTarget]);
-  const { bintype, arch, bits } = (infoPayload?.binaryInfo ?? {}) as { bintype?: string; arch?: string; bits?: number };
   useProjectCard({
-    id: currentFile?.temporary ? undefined : currentFile?.id, sections, functions, strings, offsetOf: links.offsetOf,
+    id: currentFile?.temporary ? undefined : currentFile?.id, sections, functions, strings, offsetOf: links.offsetOf, info: infoPayload,
     bytes: analysisReady && activeInstance?.currentFile === currentFile ? fileBytes : null,
-    engineFormat: bintype ? [bintype.toUpperCase(), [arch, bits && bits + '-bit'].filter(Boolean).join(' ')] : [],
   });
   const linkedOffset = activeTab?.pinnedOffset ?? links.offsetOf(currentAddress);
   // the byte in the second pane, until what it follows moves.
@@ -430,7 +432,7 @@ export default function AnalysisPage() {
     if (!currentFile) return;
     setAttached(null);
     setMappedAddress(null);
-    setInspector(false);
+    setInspector(null);
     setDeclaring(false);
     setLogOpen(false);
     setOver(null);
@@ -941,7 +943,7 @@ export default function AnalysisPage() {
   const rowActions = { functions: functionsByStart, names: functionNames, strings: stringTexts, highlights, ...onRow };
   const disassembly = <CodeView key={activeTabId} code={code} address={currentAddress} jump={seeks} {...rowActions}
     onSelect={navigation.select} onNavigate={navigation.openCode} onBeside={navigation.openBeside}
-    onPage={navigation.openPage} onInspect={() => setInspector(true)} />;
+    onPage={navigation.openPage} onInspect={() => setInspector({})} />;
   const graphs = { ...rowActions, onListing: navigation.openCode, onBeside: navigation.openBeside };
   const flowGraph = activeInstance && {
     ...graphs, rizin: activeInstance, graph: code.graph.value ?? NO_GRAPH, owner: target?.address, name: fn?.name, currentAddress, onSelect: navigation.select,
@@ -1004,7 +1006,7 @@ export default function AnalysisPage() {
   // where the instruction on screen leads.
   const leads = useMemo(() => {
     const at = small ? code.lines.find(({ offset }) => addressValue(offset) === currentAddress) : undefined;
-    return at && (at.jump ?? at.refs[0]?.addr ?? null);
+    return at && (leadsTo(at)[0] ?? null);
   }, [small, code.lines, currentAddress]);
   const openReferences = (address: Address = here) => navigation.seek(address, 'xrefs');
   // the same key goes back to the listing.
@@ -1047,6 +1049,9 @@ export default function AnalysisPage() {
     else mainRef.current?.closest('[data-work]')?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus();
   };
 
+  // a function has a prototype and variables, other bytes are marked as data.
+  const typeAt = (address: Address) => setInspector({ address, part: findFunctionAt(address, functions) ? 'function' : 'overrides' });
+
   const act: Page['act'] = useSteady({
     open: handleAddBinary, openProject: projectFiles.choose, openAnotherWay: () => void openAnotherWay(),
     saveProject: format => void handleSaveProject(format), saveBinary: () => void handleExportBinary(),
@@ -1057,7 +1062,7 @@ export default function AnalysisPage() {
       if (edit && shown.current.instance === activeInstance) goToByte(edit.offset);
     }).catch(report),
     lock: () => void handleToggleWriteMode(), rename: () => void renameAt(here).catch(report), comment: () => void commentAt(here).catch(report),
-    type: () => setInspector(true), copyAddress: () => void copyText(addressText), references: () => openReferences(), bytes: () => navigation.openHex(here),
+    type: () => typeAt(here), copyAddress: () => void copyText(addressText), references: () => openReferences(), bytes: () => navigation.openHex(here),
     copyBytes: () => void copyBytes().catch(report), find: () => { if (mainRef.current) findIn(mainRef.current); }, hideHits: () => activeInstance?.markHits([]),
     view, splitWith: pane => { if (activeTabId) setCompanion(activeTabId, pane); }, toggle: togglePart,
     appearance: change => { if (change.theme) setTheme(change.theme); if (change.density) setDensity(change.density); }, resetLayout,
@@ -1070,12 +1075,12 @@ export default function AnalysisPage() {
     entry: () => { if (entry) navigation.openCode(entry); }, start: () => navigation.openFile(0), neighbour: openNeighbour,
     bookmark: () => void toggleBookmark(here), workspace: () => setSearchOpen(true),
     analyze: () => setAnalysisOpen(true), resume: handleStartAnalysis, cancel: handleCancelJob, restart: restartEngine, compare,
-    inspect: () => setInspector(true), types: () => setDeclaring(true),
+    inspect: () => setInspector({}), evaluate: () => setInspector({ part: 'evaluate' }), types: () => setDeclaring(true),
     strings: () => void activeInstance?.reloadReport('strings').then(() => succeeded(activeInstance, 'Strings read')).catch(report),
     debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), problem: () => setProblemOpen(true),
     log: () => setLogOpen(true), memory: () => setMappedAddress(addressText),
-    settings: section => setSettingsDialogOpen(true, section), shortcuts: () => setShortcutsDialogOpen(true),
-    licenses: () => window.open('licenses.txt', '_blank', 'noopener'),
+    settings: (section, row) => setSettingsDialogOpen(true, section, row), shortcuts: () => setShortcutsDialogOpen(true), formats: () => setFormatsOpen(true),
+    licenses: () => openText('licenses.txt'),
   });
   const page: Page = {
     closed: activeInstance ? undefined : loadError ? 'This file is not open.' : 'The file is still opening.',
@@ -1129,7 +1134,7 @@ export default function AnalysisPage() {
     searchStrings: (query: string) => setSearchOpen({ mode: 'records', search: { domain: 'strings', query } }),
     openScript, goToByte, typeCommand,
     focusDrawer: () => drawerRef.current?.focus(),
-    commands: () => commandsOf(menus),
+    commands: () => [...commandsOf(menus), ...settingCommands(act.settings)],
     recent, panes: () => paneEntries(page),
     // where the keyboard goes when nothing had it before.
     main: () => { if (mainRef.current) enter(mainRef.current); },
@@ -1137,12 +1142,11 @@ export default function AnalysisPage() {
   // the menu of a row is about the address of the row.
   const actionsAt = (address: Address): AddressActions => {
     const at = address64(address)!;
-    const inspectAt = (part: typeof inspected.part) => { setInspected({ address, part }); setInspector(true); };
     return {
       address: at, marked: marks.some(mark => address64(mark.address) === at), shown: parts,
       act: {
         ...act, rename: () => void renameAt(address).catch(report), comment: () => void commentAt(address).catch(report),
-        type: () => inspectAt('instruction'), decode: () => inspectAt('overrides'), copyAddress: () => void copyText(at),
+        type: () => typeAt(address), decode: () => setInspector({ address, part: 'overrides' }), evaluate: () => setInspector({ address, part: 'evaluate' }), copyAddress: () => void copyText(at),
         references: () => openReferences(address), bytes: () => navigation.openHex(address), bookmark: () => void toggleBookmark(address),
       },
     };
@@ -1160,7 +1164,7 @@ export default function AnalysisPage() {
   };
   useKeyboardShortcuts({
     page: {
-      search: () => { if (useUIStore.getState().commandPaletteOpen) closePalette(); else if (activeInstance) openPalette(); },
+      search: () => { if (useUIStore.getState().commandPaletteOpen) closePalette(); else openPalette(); },
       open: act.open, save: () => { if (activeInstance && !savingProject) act.saveProject(); }, workspace: () => { if (activeInstance) act.workspace(); },
       functions: () => togglePart('functions'), inspector: () => togglePart('inspector'), drawer: () => togglePart('drawer'),
       settings: () => act.settings(), shortcuts: act.shortcuts,
@@ -1296,7 +1300,7 @@ export default function AnalysisPage() {
   const row = small && !parts.functions ? shownRow ?? (rowEntries ? { label: addressText, entries: () => rowEntries } : null) : null;
 
   const search = (
-    <Omnibar rizin={activeInstance} revision={analysisRevision} address={currentAddress} views={views}
+    <Omnibar tab={activeTabId} rizin={activeInstance} closed={page.closed} failed={page.failed} revision={analysisRevision} address={currentAddress} views={views}
       here={fn && target ? (functionNames.get(target.address) ?? '') + distance(target.address, currentAddress) : undefined}
       functions={functions} strings={strings} imports={imports} exports={exports} sections={sections} marks={marks} recent={on.recent}
       commands={on.commands} help={help} locate={locateText} open={openPlace} revisit={navigation.move}
@@ -1307,7 +1311,7 @@ export default function AnalysisPage() {
 
   return (
     <div className="app-height flex flex-col overflow-hidden bg-chrome text-ink">
-      <h1 className="sr-only">{currentFile?.name}</h1>
+      <h1 translate="no" className="sr-only">{currentFile?.name}</h1>
       <input aria-label="Debug file" ref={debugInput} type="file" className="hidden" onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
@@ -1317,7 +1321,7 @@ export default function AnalysisPage() {
       {small ? (
         <SmallBar menus={menus} tabs={tabs} active={activeTabId} onSelect={handleSwitchTab} onClose={on.closeTab} onAdd={handleAddBinary}
           full={atTabLimit ? `Up to ${maxTabs} binaries can be open at once.` : undefined} back={page.steps.back ? () => navigation.step(-1) : undefined}
-          find={() => openPalette()} ready={!!activeInstance} showStatus={() => setStatusOpen(true)} changed={!!activeInstance?.changes.download}>{search}</SmallBar>
+          find={() => openPalette()} showStatus={() => setStatusOpen(true)} changed={!!activeInstance?.changes.download}>{search}</SmallBar>
       ) : (
         <Bar menus={menus} narrow={!functionsBeside} home={act.home} steps={page.steps} step={navigation.step} search={search}
           tabs={<FileTabs row={fileTabs} tabs={tabs} active={activeTabId} most={maxTabs} onSelect={handleSwitchTab} onClose={on.closeTab} onAdd={handleAddBinary} />} />
@@ -1439,8 +1443,8 @@ export default function AnalysisPage() {
 
       {inspector && activeInstance && <Suspense fallback={null}>
         <ViewMemory value={keptViews(activeInstance)}>
-          <AnalysisInspector key={activeTabId} instance={activeInstance} open={inspector}
-            revision={analysisRevision} address={inspected.address ?? here} part={inspected.part} close={() => { setInspector(false); setInspected({}); }} />
+          <AnalysisInspector key={activeTabId} instance={activeInstance} open revision={analysisRevision}
+            address={inspector.address ?? here} part={inspector.part} close={() => setInspector(null)} />
         </ViewMemory>
       </Suspense>}
 
@@ -1456,12 +1460,8 @@ export default function AnalysisPage() {
 
       <Settings project={project} />
       <Shortcuts />
-      <Dialog open={problemOpen} onOpenChange={setProblemOpen}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Report a problem</DialogTitle></DialogHeader>
-          <ProblemReport />
-        </DialogContent>
-      </Dialog>
+      {problemOpen && <ProblemDialog close={() => setProblemOpen(false)} />}
+      {formatsOpen && <Suspense fallback={null}><FormatsDialog close={() => setFormatsOpen(false)} /></Suspense>}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto">
           <DialogHeader>

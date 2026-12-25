@@ -2,14 +2,21 @@ import { ToolError } from './toolError.js';
 
 export type Address = number | string;
 
+// an input method for chinese or japanese writes letters, digits and signs twice as wide.
+export const halfWidth = (text: string) => text.replace(/[\uff01-\uff5e]/g, sign => String.fromCharCode(sign.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ');
+
+const digits = /^(?:0x[0-9a-f]{1,16}|[0-9]{1,20})$/i;
+
 // Never send a wide integer through JSON as a JavaScript number.
 export function address64(value: unknown): string | null {
   if (typeof value === 'number') {
     if (!Number.isSafeInteger(value) || value < 0) return null;
-  } else if (typeof value !== 'string' || !/^(?:0x[0-9a-f]{1,16}|[0-9]{1,20})$/i.test(value)) {
-    return null;
+  } else {
+    if (typeof value !== 'string') return null;
+    if (!digits.test(value)) value = halfWidth(value);
+    if (!digits.test(value as string)) return null;
   }
-  const n = BigInt(value);
+  const n = BigInt(value as string | number);
   return n <= 0xffffffffffffffffn ? '0x' + n.toString(16) : null;
 }
 

@@ -11,7 +11,7 @@ import { codeTokens, functionWords, labelLines, type CodeNames } from '@/lib/riz
 import { listingLine } from '@/lib/rizin/listing';
 import { useRowActions } from '@/lib/rowActions';
 import { SMALL } from '@/lib/screens';
-import { opensBeside } from '@/lib/shortcuts';
+import { findKey, latinKey, opensBeside } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import { downloadBytes } from '@/lib/utils/download';
 import { formatAddressShort } from '@/lib/utils/format';
@@ -185,7 +185,7 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
     const copy: MenuItem = { label: end > start ? `Copy ${(end - start + 1).toLocaleString()} lines` : 'Copy line', run: () => copyLines(start, end) };
     const select = before === undefined ? undefined : { label: `Select from line ${before + 1} to here`, run: () => setRange({ from: before, to: line }) };
     const targets = targetsOf(line).map(to => ({ to, name: names.get(to) }));
-    if (at === null) return [...targets.map(({ to, name }) => ({ label: 'Go to ' + formatAddressShort(to), hint: name, run: () => follow(to) })), copy, ...select ? [select] : []];
+    if (at === null) return [...targets.map(({ to, name }) => ({ label: 'Go to ' + formatAddressShort(to), code: 'hint' as const, hint: name, run: () => follow(to) })), copy, ...select ? [select] : []];
     return menu(at, {
       first: { label: 'Open instruction', keys: targets.length ? undefined : 'Enter', run: () => onSeek(at) },
       targets, follow, beside: phone ? undefined : { label: besideTitle, open: onBeside }, copy, select,
@@ -220,8 +220,8 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
       // what the line leads to, or its instruction.
       const [leads = addresses[current]] = targetsOf(current);
       if (leads !== null) (beside ? onBeside : leads === addresses[current] ? onSeek : follow)(leads);
-    } else if (beside && !event.shiftKey && key.toLowerCase() === 'a') setRange({ from: 0, to: lines.length - 1 });
-    else if (beside && !event.shiftKey && key.toLowerCase() === 'c' && current >= 0 && !window.getSelection()?.toString()) copyLines(from, to);
+    } else if (beside && !event.shiftKey && latinKey(event) === 'a') setRange({ from: 0, to: lines.length - 1 });
+    else if (beside && !event.shiftKey && latinKey(event) === 'c' && current >= 0 && !window.getSelection()?.toString()) copyLines(from, to);
     else if (key === 'Escape' && several) setRange(null);
     else return;
     event.preventDefault();
@@ -239,6 +239,8 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
   const middle = useWiderThan(head, ROOM);
   const available = listingEngines(rizin.getCommandCatalog());
   const engines = (['auto', ...available, 'pseudo'] as const);
+  // without a plugin there is only rizin's own listing, and the title of the view says so.
+  const single = !available.length;
   const choose = (choice: DecompilerChoice) => store.setState({ engine: choice });
   const save = (content: string, suffix: string) =>
     downloadBytes(new TextEncoder().encode(content), 'function-' + requireAddress(shown!.start).slice(2) + '-' + result!.engine + suffix);
@@ -261,31 +263,31 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
   if (character && current >= 0 && current < lines.length && (current < first || current >= last)) shownLines.push(current);
   return (
     <div className="flex h-full min-w-0 flex-col bg-sheet" onKeyDown={event => {
-      if (!opensBeside(event) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'f' || !field.current) return;
+      if (!findKey(event) || !field.current) return;
       event.preventDefault();
       event.stopPropagation();
       field.current.select();
     }}>
       <div ref={head} data-head="" className={cn(headLine, 'pl-3')}>
-        <span title={name} className="min-w-0 truncate font-mono text-xs leading-[inherit]">{name}</span>
+        <span title={name} translate="no" className="min-w-0 truncate font-mono text-xs leading-[inherit]">{name}</span>
         <span className="ml-3 mr-auto shrink-0 pr-3 tabular-nums text-ink-3">
-          <span role="status">{lines.length ? `${lines.length.toLocaleString()} ${lines.length === 1 ? 'line' : 'lines'}${middle && engine === result!.engine ? '' : ', ' + labels[result!.engine]}` : !problem && loading && 'Rendering function'}</span>
+          <span role="status">{lines.length ? `${lines.length.toLocaleString()} ${lines.length === 1 ? 'line' : 'lines'}${single || middle && engine === result!.engine ? '' : ', ' + labels[result!.engine]}` : !problem && loading && 'Rendering function'}</span>
           {lines.length > 0 && loading && <span className="late">, updating</span>}
         </span>
-        {middle && <select aria-label="Listing engine" value={engine} className="shrink-0 bg-transparent px-2 text-ink-2 hover:bg-line hover:text-ink focus-visible:-outline-offset-2" onChange={event => choose(event.target.value as DecompilerChoice)}>
+        {middle && !single && <select aria-label="Listing engine" value={engine} className="shrink-0 bg-transparent px-2 text-ink-2 hover:bg-line hover:text-ink focus-visible:-outline-offset-2" onChange={event => choose(event.target.value as DecompilerChoice)}>
           {engines.map(id => <option key={id} value={id}>{labels[id]}</option>)}
         </select>}
         {middle && finder}
-        <HeadActions wide={wide} actions={actions} first={middle ? [] : [
+        <HeadActions wide={wide} actions={actions} first={middle || single ? [] : [
           { label: 'Listing engine', items: () => engines.map(id => ({ label: labels[id], choice: true, checked: id === engine, run: () => choose(id) })) }, null,
         ]} />
       </div>
       {!middle && finder}
       {problem && lines.length > 0 && <CodeProblem text={problem} onRetry={retry} />}
-      {result?.notice && lines.length > 0 && <p className="shrink-0 border-b border-rule px-3 py-1 text-ink-2 [overflow-wrap:anywhere]">{result.notice}</p>}
+      {result?.notice && !(single && result.pseudo) && lines.length > 0 && <p className="shrink-0 border-b border-rule px-3 py-1 text-ink-2 [overflow-wrap:anywhere]">{result.notice}</p>}
       <div className="pane relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <span ref={ruler} aria-hidden="true" className="code invisible absolute">{'0'.repeat(100)}</span>
-        <div ref={box} role="grid" tabIndex={lines.length ? 0 : -1} aria-label="Function listing" aria-busy={loading} aria-multiselectable="true" aria-rowcount={lines.length} aria-activedescendant={current < 0 || current >= lines.length ? undefined : id + current}
+        <div ref={box} role="grid" translate="no" tabIndex={lines.length ? 0 : -1} aria-label="Function listing" aria-busy={loading} aria-multiselectable="true" aria-rowcount={lines.length} aria-activedescendant={current < 0 || current >= lines.length ? undefined : id + current}
           data-scroll="" dir="ltr" className={cn('code min-h-0 flex-1 cursor-default overflow-auto overscroll-contain outline-none pointer-coarse:select-none', input.dragging && 'select-none')}
           {...input.handlers} onScroll={() => { input.cancel(); onScroll(); }} onKeyDown={onKeyDown} onBlur={tell}>
           <div role="presentation" className="relative min-w-full" style={{ height: lines.length * rowHeight, width: lines.length && width > room ? width + 'ch' : undefined }}>

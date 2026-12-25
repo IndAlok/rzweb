@@ -11,17 +11,21 @@ export function useRowWindow(scroller: RefObject<HTMLElement | null>, body: RefO
   const [view, setView] = useState(400);
   const [top, setTop] = useState(0);
   const { full, height, scale } = rowSpace(count, rowHeight, view);
-  const most = Math.max(0, full - view);
+  // what was measured last, also before the page was drawn with it.
+  const room = useRef(view);
   // the exact position. the scrollbar of a very long list only holds a rounded one.
   const exact = useRef(0);
 
   useLayoutEffect(() => {
     const element = scroller.current!;
-    const look = () => setView(Math.max(rowHeight, element.clientHeight - body.current!.offsetTop));
+    const look = () => {
+      room.current = Math.max(rowHeight, element.clientHeight - (body.current?.offsetTop ?? 0));
+      setView(room.current);
+    };
     look();
     const watch = new ResizeObserver(look);
     watch.observe(element);
-    if (body.current!.previousElementSibling) watch.observe(body.current!.previousElementSibling);
+    if (body.current?.previousElementSibling) watch.observe(body.current.previousElementSibling);
     return () => watch.disconnect();
   }, [scroller, body, rowHeight]);
 
@@ -38,15 +42,15 @@ export function useRowWindow(scroller: RefObject<HTMLElement | null>, body: RefO
   }, [scroller, scale, set]);
 
   const scrollTo = useCallback((next: number) => {
-    const to = Math.max(0, Math.min(next, most));
+    const to = Math.max(0, Math.min(next, full - room.current));
     set(to);
     scroller.current!.scrollTop = to / scale;
-  }, [scroller, most, scale, set]);
+  }, [scroller, full, scale, set]);
 
   const show = useCallback((index: number) => {
-    const next = topFor(index, exact.current, rowHeight, view);
+    const next = topFor(index, exact.current, rowHeight, room.current);
     if (next !== null) scrollTo(next);
-  }, [rowHeight, view, scrollTo]);
+  }, [rowHeight, scrollTo]);
 
   // the same row stays on top when all rows get another height.
   const drawn = useRef(rowHeight);
@@ -69,7 +73,7 @@ export function useRowWindow(scroller: RefObject<HTMLElement | null>, body: RefO
     return () => element.removeEventListener('wheel', onWheel);
   }, [scroller, scale, rowHeight, view, scrollTo]);
 
-  const at = Math.min(top, most);
+  const at = Math.min(top, Math.max(0, full - view));
   const { first, last } = rowsAt(at, count, rowHeight, view);
   const base = first - first % BLOCK;
   return {
