@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { workspace } from './client.mjs';
 
@@ -226,6 +226,16 @@ test('marks and highlights belong to the revision that made them', without('tabl
   assert.deepEqual(log.items.slice(0, 8).map(({ text }) => text), ['Highlight removed at 0x401107', 'Restored: Highlight at 0x401107: green',
     'Restored: an earlier revision', 'Highlight at 0x401107: green', 'Record marked at 0x402050: x4d2 id count',
     '2 numbers of 4 bytes marked at 0x402040', 'Text marked at 0x402012: nort', 'Mark removed at 0x402012']);
+});
+
+test('a search finds a symbol by the name that was written into the file', without('tiny'), async t => {
+  const { call } = await workspace(t, true, true);
+  const { context_id } = await call('context_create', { path: sample('tiny') });
+  const at = readFileSync(sample('tiny')).indexOf('\0inc\0') + 1;
+  const found = async query => (await call('search_records', { context_id, domain: 'symbols', query, exact: true })).total;
+  assert.deepEqual([await found('inc'), await found('new')], [1, 0]);
+  await call('command', { context_id, command: `e io.va=false;w new @ ${at};e io.va=true` });
+  assert.deepEqual([await found('inc'), await found('new')], [0, 1]);
 });
 
 test('a changed header is in the tables and the file info of the next question', without('tiny'), async t => {

@@ -1675,7 +1675,9 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     exclusive(async ({ context_id, domain, query, case_sensitive, exact, function_address, start, end, whole_file, page, limit, reverse,
       continue_from }, extra) => {
-      const { target, achievedDepth } = await ensureLive(context_id);
+      const ctx = await ensureLive(context_id);
+      if (domain === 'symbols') await freshHeaders(ctx);
+      const { target, achievedDepth } = ctx;
       const at = (value?: string) => value && hex(value);
       return jsonResult(await findRecords(run, { domain, query, caseSensitive: case_sensitive, exact, reverse, whole: whole_file,
         functionAddress: at(function_address), start: at(start), end: at(end), page, pageSize: limit, continueFrom: continue_from }, {
