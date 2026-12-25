@@ -411,6 +411,46 @@ check('the menu of a row opens by mouse, key and finger', async () => {
   await until(() => !line(main).textContent.includes('the first line') && line(main).offsetHeight === high, 'no comment');
 });
 
+check('a comment that is not saved waits for its function', async () => {
+  const engine = await workspace('unsaved');
+  const field = () => find('[aria-label="Instruction comment"]');
+  const main = await select('main');
+  await comment(main, 'for main');
+  await until(() => document.activeElement === field(), 'the keyboard in the field');
+  const other = functions().map(node => node.dataset.functionName.split('.').pop()).find(name => name !== 'main');
+  const at = await select(other);
+  expect(!field(), 'the field stands in another function');
+  stroke(instructions(), ';');
+  type(await until(field, 'the field of ' + other), 'for the other');
+  await view('Strings');
+  await until(() => !instructions(), 'the strings');
+  await select(other);
+  expect(field()?.value === 'for the other', 'the text is lost with the view');
+  await select('main');
+  expect(field()?.value === 'for main', 'the text is lost with the function');
+  expect(document.activeElement !== field(), 'the field took the keyboard');
+  stroke(instructions(), ';');
+  expect(document.activeElement === field(), 'the letter leads to the field');
+  // it is saved while another view is open.
+  engine.hold('editAnnotation');
+  stroke(field(), 'Enter');
+  await until(() => engine.held, 'the comment on its way');
+  await view('Strings');
+  engine.release();
+  await until(() => engine.done.includes('editAnnotation'), 'the saved comment');
+  await runCommand('Comment');
+  const words = await until(() => find('[role=dialog] textarea'), 'the comment in a dialog');
+  expect(words.value === 'for main', 'the comment is ' + words.value);
+  type(words, 'changed since');
+  words.closest('form').requestSubmit();
+  await select('main');
+  await until(() => line(main).textContent.includes('; changed since'), 'the changed comment');
+  expect(!field(), 'the saved text came back as an open one');
+  await select(other);
+  stroke(field(), 'Escape');
+  await until(() => !field() && !line(at).textContent.includes('for the other'), 'no comment');
+});
+
 check('a narrow listing leaves out bytes, arrows and comments', async () => {
   await workspace('pages', longFunction(100));
   const noted = await select('entry0');

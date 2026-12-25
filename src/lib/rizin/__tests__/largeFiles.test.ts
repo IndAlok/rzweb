@@ -177,7 +177,7 @@ describe('a file that is too large for the memory', () => {
   }, 180_000);
 
   // blobs of older node versions end at four gibibytes, those of browsers don't.
-  it.skipIf(parseInt(process.versions.node) < 26)('goes above four gibibytes', async () => {
+  it.skipIf(parseInt(process.versions.node) < 24)('goes above four gibibytes', async () => {
     const size = 4 * GiB + 5;
     const ctx = await stored(size, 'huge');
     const original = (await openOriginal(ctx.artifactHash))!;

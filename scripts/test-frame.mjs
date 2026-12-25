@@ -1020,6 +1020,32 @@ check('a question takes the keyboard and gives it back', async () => {
   await until(() => document.activeElement === rows, 'the listing again');
 });
 
+check('settings and keys are found by their words, and one setting goes back alone', async () => {
+  await workspace('tiny');
+  await openSettings();
+  const search = find('[aria-label="Search settings"]');
+  type(search, 'addresses in the');
+  await until(() => find('[role=dialog] [role=status]')?.textContent === '1 setting', 'one setting, not ' + find('[role=dialog] [role=status]')?.textContent);
+  find('[role=dialog] [role=status]').parentElement.querySelector('button').click();
+  const box = await until(() => document.activeElement.matches('[type=checkbox]') && document.activeElement, 'the setting with the keyboard');
+  expect(!search.value, 'the search still says ' + search.value);
+  const before = box.checked;
+  const reset = () => all('[role=dialog] button').find(node => /^Reset Addresses in the listing/.test(node.getAttribute('aria-label') ?? ''));
+  expect(!reset(), 'a setting as it was at first can be reset');
+  box.click();
+  (await until(reset, 'the way back')).click();
+  await until(() => box.checked === before && !reset(), 'the setting as before');
+  type(search, 'nosuchsetting');
+  await until(() => says('No setting has these words.'), 'word that there is none');
+  await dismiss();
+  (await menuItem('Keyboard shortcuts')).click();
+  const keys = () => all('[role=dialog] dl > div').length;
+  const whole = await until(keys, 'the shortcuts');
+  type(find('[aria-label="Search shortcuts"]'), 'rename');
+  await until(() => keys() && keys() < whole && all('[role=dialog] dl > div').every(node => /rename/i.test(node.textContent)), 'only what renames');
+  await dismiss();
+});
+
 check('a private file says so everywhere', async () => {
   await home();
   const box = await until(() => all('input[type=checkbox]').find(node => /private/i.test(node.closest('label')?.textContent ?? node.getAttribute('aria-label') ?? '')), 'the choice for a private file');

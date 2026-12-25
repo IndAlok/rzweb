@@ -201,7 +201,7 @@ test('a pack is checked against its manifest and applies what fits the file', { 
   assert.equal((await call('project_files', on)).total, 0);
 
   const { file } = await add(pack(files));
-  assert.deepEqual([file.role, file.pack], ['data', { name: 'authored', version: '1.2', engine: '0.9.1', license: 'CC0-1.0' }]);
+  assert.deepEqual([file.role, file.signatures, file.pack], ['data', 2, { name: 'authored', version: '1.2', engine: '0.9.1', license: 'CC0-1.0' }]);
   assert.equal((await call('read_format', { ...on, name: 'start', address: '0x0' })).source, 'pack.zip/format/start');
   const folder = join(root, 'sigdb', 'elf', 'x86', '64');
   await mkdir(folder, { recursive: true });

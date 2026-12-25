@@ -4,6 +4,7 @@ import { Button } from '@/components/ui';
 import { VisibleText } from '@/components/ui/VisibleText';
 import { useEngineData, useKept, useMedia } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
+import type { Address } from '@/lib/rizin/analysisModel';
 import type { ListedFile } from '@/lib/rizin/sessionFiles';
 import { SMALL } from '@/lib/screens';
 import { downloadBytes } from '@/lib/utils/download';
@@ -11,6 +12,7 @@ import { formatSize } from '@/lib/utils/format';
 import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
 import { debugFile } from '../../../mcp/src/projectFiles';
 import { ChooseFiles } from './ChooseFiles';
+import { SignatureFile } from './SignatureFile';
 import { SourceChoice } from './SourceText';
 import { bytesOf, type Attaching } from './useAttaching';
 
@@ -30,11 +32,12 @@ interface Props {
   onDebug: () => void;
   // records of an earlier version, without the file that they came from.
   onForget: () => void;
+  onSeek: (address: Address) => void;
   onOpen: (file: File) => void;
   onAnalyzeAgain: () => void;
 }
 
-export function AttachedFiles({ rizin, projectId, files, attaching, companion, companionError, withRecords, onWithRecords, onDebug, onForget, onOpen, onAnalyzeAgain }: Props) {
+export function AttachedFiles({ rizin, projectId, files, attaching, companion, companionError, withRecords, onWithRecords, onDebug, onForget, onSeek, onOpen, onAnalyzeAgain }: Props) {
   const { busy, error, work, change, read } = attaching;
   // a small screen has the records first.
   const [open, setOpen] = useKept('Explorer/files', !useMedia(SMALL));
@@ -88,6 +91,7 @@ export function AttachedFiles({ rizin, projectId, files, attaching, companion, c
                   : <>its bytes are not stored here, SHA-256 <span className="font-mono text-xs">{file.sha256}</span></>}
               </span>
               {file === debug && <>{identity}{records}</>}
+              {file.role === 'data' && <SignatureFile rizin={rizin} file={file} attaching={attaching} onSeek={onSeek} />}
               <span className="ml-auto flex flex-wrap gap-1.5">
                 {file.stored ? <>
                   {file !== debug && <Button size="sm" variant="ghost" disabled={!!busy} aria-label={'Open ' + file.path}

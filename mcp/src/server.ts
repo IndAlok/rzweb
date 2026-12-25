@@ -1854,8 +1854,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       if (!name) return errorResult('invalid-path', 'A file needs a name in the project.');
       const file: ProjectFile = { path: name, role: role ?? roleOf(name, data, live!.original, run, ctx.target), sha256, size: data.length, addedAt: Date.now() };
       if (file.role === 'data') {
-        const { pack } = await readReferenceData(name, data, engine.profile().version);
+        const { pack, signatures } = await readReferenceData(name, data, engine.profile().version);
         if (pack) file.pack = pack;
+        file.signatures = signatures.length;
       }
       const records = file.role === 'debug' ? await readCompanion(data, ctx.target) : undefined;
       return commitAnnotation(ctx, async () => {

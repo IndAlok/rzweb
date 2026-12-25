@@ -65,7 +65,7 @@ it('holds more than 65,535 files', async () => {
 }, 60_000);
 
 // blobs of older node versions end at four gibibytes, those of browsers don't.
-it.skipIf(parseInt(process.versions.node) < 26)('holds a file above four gibibytes, and one behind it', async () => {
+it.skipIf(parseInt(process.versions.node) < 24)('holds a file above four gibibytes, and one behind it', async () => {
   // one block that is repeated. its checksum would take a minute.
   vi.mocked(crc32).mockReturnValue(0);
   const size = 4 * 2 ** 30 + 10;

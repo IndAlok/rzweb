@@ -57,10 +57,12 @@ function openTab(tab) {
 
 const panel = (name, root = document) => openView(name, root);
 
+// a message that goes by itself stands over the page for a moment.
+const passing = root => all('[role=status].bottom-full, [data-whole]', root).some(node => node.textContent);
 async function closeToasts(root = document) {
   await until(() => {
     for (const item of all('[data-notice] [aria-label="Close message"]', root)) item.click();
-    return !one('[data-notice]', root);
+    return !one('[data-notice]', root) && !passing(root);
   }, 'end of notifications');
 }
 

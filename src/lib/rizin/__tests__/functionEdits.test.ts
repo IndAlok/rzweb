@@ -348,3 +348,28 @@ withEngine('a prototype does not take the name whose signature another function 
   expect(await session.describeFunction(sum)).toEqual(before);
   expect((await session.editFunction(main, { ...prototype, name: 'start' })).function!.record.name).toBe('start');
 });
+
+parity('a function can end between two blocks', async () => {
+  const { session } = await recorded({ name: 'libexample.so', data: fixture('libexample.so') }, { analysisDepth: 1 });
+  await session.startAnalysisJob();
+  const [name, end] = ['sym.register_tm_clones', '0x10a8'];
+  const blocks = 'afbj @ ' + name;
+  const [native] = reference(resolve(fixtures!, 'libexample.so'), ['aa;afu ' + end + ' @ ' + name + ';' + blocks]);
+  const cut = await session.editFunction((await startOf(session, name))!, { kind: 'resize', end });
+  expect(cut).toMatchObject({ changed: true, delta: { beforeBlocks: 4, afterBlocks: 3, beforeBytes: 57, afterBytes: 50 } });
+  expect(parseNativeJson(await session.executeCommand(blocks))).toEqual(parseNativeJson(native));
+});
+
+withEngine('arguments that the code never reads stay when the variables are found again', async () => {
+  for (const [name, fn, place] of [['mac.o', 'main', { type: 'reg', reg: 'x1' }], ['i386.o', 'sym.main', { type: 'stack', stack: 8 }]] as const) {
+    const { session } = await recorded({ name, data: fixture(name) }, { analysisDepth: 1 });
+    await session.startAnalysisJob();
+    const at = (await startOf(session, fn))!;
+    const parameters = [{ name: 'a', type: 'int' }, { name: 'names', type: 'char *[4]' }];
+    const typed = await session.editFunction(at, { kind: 'prototype', returns: 'int', parameters });
+    const found = await session.editFunction(at, { kind: 'recover-variables' });
+    expect(found.function!.variables).toEqual(typed.function!.variables);
+    expect(found.function!.variables).toContainEqual({ name: 'names', type: expect.stringMatching(/^char \*/), arg: true, storage: place });
+    session.close();
+  }
+});

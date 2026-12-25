@@ -97,6 +97,7 @@ const SendDialog = lazyView(() => import('@/components/online/SendDialog').then(
 const ShareDialog = lazyView(() => import('@/components/online/ShareDialog').then(m => m.ShareDialog));
 const AnalysisInspector = lazyView(() => import('@/components/views/AnalysisInspector').then(m => m.AnalysisInspector));
 const FormatsDialog = lazyView(() => import('@/components/file/FormatsDialog').then(m => m.FormatsDialog));
+const FormatReader = lazyView(() => import('@/components/views/FormatReader').then(m => m.FormatReader));
 const EngineLogDialog = lazyView(() => import('@/components/shell/EngineLogDialog').then(m => m.EngineLogDialog));
 const TypeWorkspace = lazyView(() => import('@/components/views/TypeWorkspace').then(m => m.TypeWorkspace));
 const ExplorerView = lazyView(() => import('@/components/views/ExplorerView').then(m => m.ExplorerView));
@@ -214,6 +215,7 @@ export default function AnalysisPage() {
   const [inspector, setInspector] = useState<{ address?: Address; part?: InspectorPart } | null>(null);
   const [declaring, setDeclaring] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [readingFormat, setReadingFormat] = useState(false);
   const [formatsOpen, setFormatsOpen] = useState(false);
   const [problemOpen, setProblemOpen] = useState(false);
   // for what is no state of the page: a byte without an address, the time of a save, a closed note.
@@ -468,6 +470,7 @@ export default function AnalysisPage() {
     setInspector(null);
     setDeclaring(false);
     setLogOpen(false);
+    setReadingFormat(false);
     setOver(null);
     setStatusOpen(false);
     setComparison(false);
@@ -1025,7 +1028,7 @@ export default function AnalysisPage() {
   });
   const rowActions = { functions: functionsByStart, names: functionNames, strings: stringTexts, highlights, ...onRow };
   const written = { sourceLines: currentFile?.target ? undefined : sourceLines, onSource: setSourceAt };
-  const disassembly = <CodeView key={activeTabId} code={code} address={currentAddress} jump={seeks} {...rowActions}
+  const disassembly = <CodeView key={activeTabId} code={code} address={currentAddress} jump={seeks} keepAs="Disasm/comments" {...rowActions}
     onSelect={navigation.select} onNavigate={navigation.openCode} onBeside={navigation.openBeside}
     onPage={navigation.openPage} onInspect={() => setInspector({})} {...written} />;
   const graphs = { ...rowActions, onListing: navigation.openCode, onBeside: navigation.openBeside };
@@ -1166,7 +1169,7 @@ export default function AnalysisPage() {
     analyze: () => setAnalysisOpen(true), resume: handleStartAnalysis, cancel: handleCancelJob, restart: restartEngine, compare,
     inspect: () => setInspector({}), evaluate: () => setInspector({ part: 'evaluate' }), types: () => setDeclaring(true),
     strings: () => void activeInstance?.reloadReport('strings').then(() => succeeded(activeInstance, 'Strings read')).catch(report),
-    debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), problem: () => setProblemOpen(true),
+    debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), readFormat: () => setReadingFormat(true), problem: () => setProblemOpen(true),
     analyzeOnline: () => setServerDialog('analysis'), send: () => setServerDialog('send'), share: () => setServerDialog('share'),
     log: () => setLogOpen(true), memory: () => setMappedAddress(addressText),
     settings: (section, row) => setSettingsDialogOpen(true, section, row), shortcuts: () => setShortcutsDialogOpen(true), formats: () => setFormatsOpen(true),
@@ -1559,6 +1562,10 @@ export default function AnalysisPage() {
       {declaring && activeInstance && <Suspense fallback={null}>
         <TypeWorkspace key={activeTabId} rizin={activeInstance} selection="import" address={here} close={() => setDeclaring(false)}
           onEdit={next => { if (!next) setDeclaring(false); }} />
+      </Suspense>}
+
+      {readingFormat && activeInstance && <Suspense fallback={null}>
+        <FormatReader key={activeTabId} rizin={activeInstance} address={here} close={() => setReadingFormat(false)} />
       </Suspense>}
 
       {logOpen && activeInstance && <Suspense fallback={null}>

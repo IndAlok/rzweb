@@ -101,10 +101,13 @@ const tabOf = tabState(() => ({ session: new TerminalSession(), history: createT
 
 const dim = (text: string) => `\x1b[90m${text}\x1b[0m`;
 
-function greeting({ analysis, currentFile }: RizinInstance) {
+// the terminal itself breaks a line in the middle of a word.
+const wrapped = (text: string, columns: number) => text.replace(new RegExp(`(.{1,${columns}})(?: |$)`, 'g'), '$1\n').trimEnd().split('\n');
+
+function greeting({ analysis, currentFile }: RizinInstance, columns: number) {
   const file = plainText(currentFile?.name || 'No file');
   const kind = engineWords(analysis?.info)?.filter(Boolean).join(', ');
-  return [file + (kind ? dim(', ' + kind) : ''), dim('afl lists functions, pdf shows one, ? explains commands, ?*~word finds one.'), ''];
+  return [file + (kind ? dim(', ' + kind) : ''), ...wrapped('afl lists functions, pdf shows one, ? explains commands, ?*~word finds one.', columns).map(dim), ''];
 }
 
 // chromium without a graphics card draws webgl with swiftshader, several times slower than plain rows.
@@ -289,7 +292,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
             restart: () => latest.current.onRestart?.(),
             changed,
           });
-          if (first) session.print(greeting(rizin));
+          if (first) session.print(greeting(rizin, opened.cols));
           opened.onData((data) => session.key(data));
           opened.onResize(() => session.draw());
         } else {

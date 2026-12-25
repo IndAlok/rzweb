@@ -394,6 +394,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return await active.formatSources();
     case 'readFormats':
       return { formats: active.readFormats(request.own, request.query, request.maps) };
+    case 'calculate':
+      return { found: active.calculate(request.text, request.expression, request.address) };
     case 'checksums':
       return active.checksums(request.range, request.algorithms);
     case 'copyProject':

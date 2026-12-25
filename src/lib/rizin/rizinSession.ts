@@ -16,6 +16,7 @@ import { roleOf, withFiles } from '../../../mcp/src/attachedFiles';
 import { readReferenceData, type DataFile } from '../../../mcp/src/referenceData';
 import { applySignatures } from '../../../mcp/src/signatures';
 import { attachedFormats, readFormats, stagedFormats, type FormatQuery } from '../../../mcp/src/formatDescriptions';
+import { calculate } from '../../../mcp/src/calculator';
 import { checksumAlgorithms, checksums, type ChecksumRange } from '../../../mcp/src/checksum';
 import { placeWork, takeWork } from '../../../mcp/src/ownWork';
 import { addFiles, afterWork, debugFile, projectPath, removeFile, type ProjectFile } from '../../../mcp/src/projectFiles';
@@ -3360,7 +3361,11 @@ export class RizinSession {
       addedAt: Date.now(), projectId,
     };
     if (file.role === 'debug') this.matchDebugFile(data);
-    if (file.role === 'data') file.pack = (await readReferenceData(name, data, this.module.profile?.version)).pack;
+    if (file.role === 'data') {
+      const { pack, signatures } = await readReferenceData(name, data, this.module.profile?.version);
+      file.pack = pack;
+      file.signatures = signatures.length;
+    }
     this.files.add(file, data);
     return file;
   }
@@ -3402,6 +3407,14 @@ export class RizinSession {
   readFormats(own: DataFile[], query: FormatQuery, maps?: MapChanges) {
     restoreMaps(this.mapCommand, this.openedMaps, maps);
     return withFiles(this.module.FS, stagedFormats(own), folder => readFormats(this.annotationCommand, folder, own, query));
+  }
+
+  calculate(text: string, expression: string | undefined, address: Address) {
+    // a line that is not finished fails often, and that is no notice.
+    return calculate(command => {
+      const { output, stderr, error } = this.runSessionCommand(command, { context: 'command', suppressNotice: true, returnFailure: true, direct: true });
+      return { stdout: output, stderr: stderr || (error ?? '') };
+    }, text, expression, address);
   }
 
   checksums(range?: ChecksumRange, algorithms: readonly string[] = []) {
