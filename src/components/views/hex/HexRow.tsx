@@ -66,6 +66,10 @@ export const HexRow = memo(function HexRow({ id, index, offset, top, shape, byte
     if (last?.look === shown) last.text += text; else letters.push({ text, look: shown, on: on(i) });
   }
 
+  const pair = (column: number) => bytes ? HEX[bytes.charCodeAt(column)] : '··';
+  // for the mouse only: a reader would say it after every byte.
+  const tip = writable && bytes ? 'Double-click to edit' : undefined;
+
   return (
     <div role="row" aria-rowindex={index + 1} className="byte-row" style={{ top }}>
       {cursor >= 0 && <i className="byte-ground inset-x-0 bg-line" />}
@@ -79,8 +83,8 @@ export const HexRow = memo(function HexRow({ id, index, offset, top, shape, byte
       <span role="presentation" className={'byte-cells' + late}>
         {COLUMNS.slice(0, length).map(column => (
           <span key={column} id={id + (offset + column)} role="gridcell" aria-selected={on(column)} aria-label={column === cursor ? spoken : undefined}
-            title={writable && bytes ? 'Double-click to edit' : undefined} className={look(column) + (column && column % 8 === 0 ? ' ml-[1ch]' : '')}>
-            {bytes ? HEX[bytes.charCodeAt(column)] : '··'}
+            title={column === cursor ? undefined : tip} className={look(column) + (column && column % 8 === 0 ? ' ml-[1ch]' : '')}>
+            {column === cursor && tip ? <span aria-hidden="true" title={tip}>{pair(column)}</span> : pair(column)}
           </span>
         ))}
       </span>

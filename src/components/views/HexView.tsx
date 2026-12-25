@@ -17,7 +17,7 @@ import { PAGE_HITS } from '@/lib/rizin/fileSearch';
 import { reasonOf } from '@/lib/rizin/library';
 import { useRowActions } from '@/lib/rowActions';
 import { SMALL } from '@/lib/screens';
-import { composes, findKey, keyText, MOD_KEY } from '@/lib/shortcuts';
+import { codeCommand, composes, findKey, keyText, MOD_KEY } from '@/lib/shortcuts';
 import { useShowBytes } from '@/lib/shownBytes';
 import { toast } from '@/lib/toast';
 import { useSettingsStore, useUIStore } from '@/stores';
@@ -288,6 +288,7 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
       else if (key === 'Insert') edit(() => setForm('insert'));
       else if (key === 'Delete') edit(() => void remove());
       else if (writable && !composes(event.nativeEvent) && (part === 'text' ? event.key.length === 1 : /^[0-9a-f]$/.test(key))) open(cursor, part, event.key);
+      else if (locked && (part === 'text' ? event.key.length === 1 : /^[0-9a-f]$/.test(key)) && !codeCommand(event.nativeEvent, 'hex')) toast.info(locked);
       else return;
       event.preventDefault();
     },

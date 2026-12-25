@@ -44,6 +44,9 @@ export function findIn(view: ParentNode): boolean {
   return !!finder;
 }
 
+// for what comes in the place of the element that had the focus.
+export const takeFocus = (element: HTMLElement | null) => { if (document.activeElement === document.body) element?.focus(); };
+
 // moves the focus to the next part of the page. false after the last one, where the browser goes on.
 export function nextPane(by: 1 | -1): boolean {
   const parts = [...document.querySelectorAll<HTMLElement>(pane)].filter(visible);

@@ -20,7 +20,7 @@ export function AssistantAsks({ onScreen, current, nameOf, open }: { onScreen?: 
   const asking = useAsking();
   const first = Object.keys(asking).find(tab => asking[tab] && tab !== onScreen);
   return (
-    <section aria-label="Proposal of the assistant" aria-live="polite" data-pane={first ? '' : undefined} className="shrink-0">
+    <section aria-label={first && 'Proposal of the assistant'} aria-live="polite" data-pane={first ? '' : undefined} className="shrink-0">
       {first && <Waiting key={first} file={first === current ? undefined : nameOf(first)} open={() => open(first)} />}
     </section>
   );
