@@ -206,7 +206,7 @@ export default function AnalysisPage() {
   const [over, setOver] = useState<'functions' | 'inspector' | null>(null);
   const [statusOpen, setStatusOpen] = useState(false);
   const lastViews = useRef<Partial<Record<PlaceId, ActivePanel>>>({});
-  // every tab has an engine of its own.
+  // Each tab holds a full WASM worker, so cap the count (tighter on mobile).
   const maxTabs = useTabLimit();
   const atTabLimit = tabs.length >= maxTabs;
 

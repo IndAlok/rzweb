@@ -121,7 +121,7 @@ class Transition(SimpleHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        # the waiting worker takes over once the origin is left.
+        # Leaving the controlled origin lets the waiting worker activate.
         data = ('<!doctype html><title>Activating offline update</title>'
                 f'<meta http-equiv="refresh" content="3; url={escape(url)}?{"removed" if retired else "activate"}">').encode()
         self.send_response(200)

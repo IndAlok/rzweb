@@ -12,7 +12,8 @@ export function languageOf(name: string): ScriptLanguage {
   return name.trim().toLowerCase().endsWith('.js') ? 'js' : 'rz';
 }
 
-// colours for scripts of rizin commands: comments, commands, addresses, operators, strings and $variables.
+// Lightweight highlighter for rizin cmd scripts: comments, cmd words,
+// addrs, operators (@ seek, ~ grep, | pipe), strs, and $vars.
 const rizinStream = StreamLanguage.define<{ start: boolean }>({
   startState: () => ({ start: true }),
   token(stream, state) {

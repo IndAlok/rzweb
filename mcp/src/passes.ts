@@ -86,12 +86,12 @@ export function planSteps(plan: AnalysisPlan, reached: number, runs: Runs, depth
 type Measure = 'Bytes' | 'Blocks' | 'Functions' | 'References';
 export type Delta = Record<`before${Measure}` | `after${Measure}`, number>;
 
-const count = (value: number) => value.toLocaleString('en-US');
+const number = new Intl.NumberFormat('en-US');
 
 export function countText({ functions, references, coverage }: Counts, before?: Counts) {
   const amount = (name: 'function' | 'reference', now: number, then = 0) => {
     const more = now - then;
-    return `${count(now)} ${name}${now === 1 ? '' : 's'}` + (then && more ? ` (${count(Math.abs(more))} ${more > 0 ? 'more' : 'fewer'})` : '');
+    return `${number.format(now)} ${name}${now === 1 ? '' : 's'}` + (then && more ? ` (${number.format(Math.abs(more))} ${more > 0 ? 'more' : 'fewer'})` : '');
   };
   return [amount('function', functions, before?.functions), amount('reference', references, before?.references),
     ...(coverage === null ? [] : [coverage + '% of the code in functions'])].join(', ');
@@ -99,7 +99,7 @@ export function countText({ functions, references, coverage }: Counts, before?: 
 
 export function withDelta(text: string, delta?: Delta) {
   if (!delta) return text;
-  const from = (key: Measure) => `from ${count(delta[`before${key}`])} to ${count(delta[`after${key}`])}`;
+  const from = (key: Measure) => `from ${number.format(delta[`before${key}`])} to ${number.format(delta[`after${key}`])}`;
   const differs = (key: Measure) => delta[`before${key}`] !== delta[`after${key}`];
   // a new or removed function has no size to compare.
   const both = delta.beforeBlocks && delta.afterBlocks;
@@ -119,7 +119,7 @@ export function stepsText(steps: Step[], before?: Counts) {
   const again = new Set(steps.flatMap(step => step.again)).size;
   return `${countText(result, before)}. Took ${timeText(time)}.` + (!again ? ''
     : again === 1 ? ' A function that you removed was found again and removed.'
-      : ` ${count(again)} functions that you removed were found again and removed.`);
+      : ` ${number.format(again)} functions that you removed were found again and removed.`);
 }
 
 // what the stages after the last finished one would add.

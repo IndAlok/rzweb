@@ -1,4 +1,4 @@
-// the built page on the generated samples.
+// Exercise the production UI on Rizin's synthetic fixture set.
 import { answerQuestions, choice, command, details, goTo, openView, rowChoice } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));

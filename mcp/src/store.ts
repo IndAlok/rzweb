@@ -138,7 +138,7 @@ function validId(id: string) {
   return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
 }
 
-// clients of this process queue before the lock between processes.
+// Queue local clients before acquiring the cross-process library lock.
 const writers = new Map<string, Promise<void>>();
 async function serialize<T>(root: string, task: () => Promise<T>) {
   const key = path.resolve(root);
@@ -479,7 +479,7 @@ export class DiskContextStore {
         await this.writeContext(ctx);
         return ctx;
       }
-      // an imported context appears once its first revision is written.
+      // Publish an imported context only after writing its initial revision.
       const head = await this.saveRevision(ctx, params.rzdb, 'open', undefined, undefined, params);
       return { ...ctx, currentRevisionId: head.id, updatedAt: head.createdAt };
     });
@@ -675,7 +675,7 @@ export class DiskContextStore {
       await this.dropUnneeded(options.attached?.length ? meta.files ?? [] : []).catch(() => undefined);
       throw error;
     }
-    // a failure here cannot undo a committed head. snapshots made by hand are pinned.
+    // Retention failures cannot undo a committed head. Manual snapshots are pinned.
     try {
       const old = await this.autosavesOf(contextId, meta.id);
       await this.removeRevisions(old.slice(this.autosaves - Number(automatic(meta))));

@@ -1,7 +1,8 @@
 import { address64, addressValue, requireAddress, type Address } from './location.js';
 import { reportsAt } from './nativeJson.js';
 export { addAddress, addressValue, requireAddress, type Address } from './location.js';
-// helpers for the json of aflj, axt, axf and ag. free of the engine, so that tests need none.
+// Shared helpers for Rizin JSON (aflj / axt / axf / ag*). Kept free of the
+// WASM session so parsers can be unit-tested against fixtures.
 
 export const CALL_GRAPH_NODE_CAP = 250;
 export const CALL_GRAPH_EDGE_CAP = 400;

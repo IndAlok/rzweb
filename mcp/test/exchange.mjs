@@ -1,4 +1,5 @@
-// only the loopback test calls this. both paths and all bytes belong to its throwaway sample.
+// Called only from the loopback offline test. Both paths and all bytes belong
+// to its disposable, freshly built fixture.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -77,7 +78,8 @@ async function verify(project, expected) {
   for (let i = 4; i < commands.length; i++) assert.deepEqual(exported[commands[i]], reports[i], 'UI ' + commands[i]);
   const main = reports[0].find(f => f.name === 'main' || f.name === 'dbg.main');
   assert.ok(main);
-  // CClj shows bytes outside of ascii as \xHH here, so the original text of CC. and pdj is checked too.
+  // Rizin 0.9.1 displays non-ASCII bytes as \xHH in CClj on this fixture.
+  // Verify that presentation as well as the original UTF-8 from CC. and pdj.
   const escaped = Array.from(Buffer.from(expected), byte =>
     byte < 128 ? String.fromCharCode(byte) : '\\x' + byte.toString(16).padStart(2, '0')).join('');
   assert.equal(reports[1].find(row => row.offset === main.offset)?.name, escaped);

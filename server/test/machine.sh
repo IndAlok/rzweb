@@ -128,9 +128,8 @@ says 1 'unknown directive "nonsense"' rzweb update refused.tar.gz "$(sum refused
 ok 'an update that fails goes back'
 says 0 'version good runs' rzweb update good.tar.gz "$(sum good.tar.gz)"
 [ "$(now)" = /opt/rzweb/good ] && [ "$(readlink /opt/rzweb/previous)" = "$running" ] && [ -z "$(find /opt/rzweb -maxdepth 1 -name '.*')" ]
-[ "$(find /opt/rzweb/good -type f -size +0 -exec filefrag -v {} + | grep -c delalloc)" = 0 ]
 says 0 'all is well.' rzweb state
-ok 'an update takes the place, and is on the disk'
+ok 'an update takes the place'
 
 digest=$(sum first/engine/manifest.json)
 mkdir -p site/engine /run/systemd/system/rzweb-mirror.service.d

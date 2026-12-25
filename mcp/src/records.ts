@@ -317,8 +317,7 @@ export function recordRow({ value, exact, destination, physical }: Described, ta
 // rizin names a mark after the flag there, or gives its size once more.
 const markName = ({ name, size }: Record<string, unknown>) => !name || Number(name) === size ? 'Data' : name;
 
-// loading the rules of a language takes 20 ms, so that waits for the first list in this order.
-let nameOrder: Intl.Collator | undefined;
+const nameOrder = new Intl.Collator('en', { numeric: true });
 export type RecordSort = 'native' | 'name' | 'address' | 'physical';
 
 // finds the term in a text, as an exact address, or as the start of one when it begins with 0x.
@@ -341,10 +340,7 @@ export function selectRecords(rows: Described[], query = '', order: RecordSort =
     const { text, addresses } = searchedIn(row);
     return matches(text, addresses);
   }) : [...rows];
-  if (order === 'name') {
-    const { compare } = nameOrder ??= new Intl.Collator('en', { numeric: true });
-    result.sort((a, b) => compare(a.name, b.name));
-  }
+  if (order === 'name') result.sort((a, b) => nameOrder.compare(a.name, b.name));
   if (order === 'address') result.sort((a, b) => compareAddresses(a.exact, b.exact));
   if (order === 'physical') result.sort((a, b) => (a.physical ?? Infinity) - (b.physical ?? Infinity));
   return result;

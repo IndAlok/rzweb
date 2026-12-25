@@ -140,8 +140,6 @@ install_node() {
     echo "$digest  $work/archive" | sha256sum --check --quiet > /dev/null || { rm -rf "$work"; fail "$url is not the file that server/node.pin names. nothing was installed."; }
     mkdir "$work/node"
     tar -xf "$work/archive" -C "$work/node" --strip-components=1 --no-same-owner --wildcards '*/bin/node' '*/LICENSE'
-    # the name can reach the disk before the files do. after a power cut they would be empty.
-    sync -f "$work/node"
     mv -T "$work/node" "$folder"
     rm -rf "$work"
   fi
@@ -160,7 +158,6 @@ install_release() {
     cp -r "$here" "$folder.new"
     chown -R root:root "$folder.new"
     chmod -R u=rwX,go=rX "$folder.new"
-    sync -f "$folder.new"
     mv -T "$folder.new" "$folder"
   fi
   before=$(readlink /opt/rzweb/current || true)

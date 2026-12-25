@@ -1,4 +1,4 @@
-// loaded by the test server in a throwaway profile, never shipped.
+// Loaded by the loopback test server in a disposable profile, never shipped.
 import { answerQuestions } from '/suite/frame-kit.mjs';
 
 const live = new Map();

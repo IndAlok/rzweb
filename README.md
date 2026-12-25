@@ -369,8 +369,6 @@ With either variable missing, Vitest skips the runtime case. The [table of what 
 
 ### Native and workspace checks
 
-[from an empty folder to a release](docs/reproduce.md) has every step in one text.
-
 For a complete run of the synthetic comparison suites, install dependencies in RzWeb and `mcp/`, build the [native session adapter](https://github.com/IndAlok/rzwasi#native-session-adapter) in the matching Linux release and use Node 22 or newer. The runner uses the sibling rzwasi checkout by default. Set `RZWASI_DIR` to use another checkout.
 
 ```sh
@@ -447,13 +445,6 @@ RZWEB_BENCH_RUNS=20 RZWEB_BENCH_RESULT=benchmark.json npm run test:offline
 
 | message | cause and what to do |
 | --- | --- |
-| `This browser is too old for RzWeb:` | The sentence names the oldest versions that work, see [browsers](#browsers). Every browser on an iPhone or iPad depends on the version of iOS. |
-| `RzWeb needs WebAssembly, which is turned off` | Allow WebAssembly for this site, for example outside of Lockdown Mode. |
-| `Rizin could not be loaded.` | The end of the message says why. When it is the network, reload the page once, then look [behind a proxy](#behind-a-proxy). A `HTTP` number is the answer of the host or of a proxy. |
-| `Rizin initialization timed out` | Nothing has arrived for 90 seconds. Reload the page on a better connection, or use an [offline build](#local-runtime-and-offline-build). |
-| `Rizin can use 2 GiB of memory in a browser` | Open the file with a smaller analysis depth, or without analysis, and analyze single functions. Close other files. |
-| `Rizin used all of its` | The engine is full and has stopped. Reopen the last saved revision and analyze or list less at once. |
-| `This browser saves nothing for this site.` | A private window, or a setting that blocks site data. Allow it for this site, or export the project before you close the page. |
 | `Incompatible Rizin session ABI.` | The engine is older or newer than the page. Build both from the same release, or leave `VITE_WASM_BASE_URL` unset. |
 | `Runtime manifest mismatch.` | The host serves another engine than the one the page was built with. Publish that engine again, or build the page with the digest of the new one. |
 | `engine.json names no engine.` | The build has no digest to trust. Enter the one that the rzwasi deploy printed, or set `RZWEB_UNPINNED_ENGINE=1` for local work. |
@@ -465,14 +456,6 @@ RZWEB_BENCH_RUNS=20 RZWEB_BENCH_RESULT=benchmark.json npm run test:offline
 | `This project was saved by a newer version of RzWeb.` | Update the page, or export the project as v1 where it was saved. |
 | `Project checksum mismatch.` | The project file is damaged. Take another copy of it, or an older revision in **Project history**. |
 | ` is still running. Press Ctrl+C again to restart the engine.` | The command does not look for a stop, or the site is served without the headers in `public/_headers`. The restart opens the last save. |
-
-### behind a proxy
-
-- the page loads the engine from the host in `engine.json`, and from the one in `online.json` when that fails. a proxy or blocker has to let one of them through, with files of 48 mb. an [offline build](#local-runtime-and-offline-build) on a server of your own network needs neither.
-- `Runtime manifest mismatch.` on one network only means that something there changes the files or answers with a page of its own. ask for an exception for the host.
-- a proxy in front of your own copy has to pass on the headers in `public/_headers`. `node scripts/check-site.mjs <address> dist` names each one that is missing.
-- a proxy that opens https needs its certificate among the trusted ones of the system, or of firefox.
-- `npm install` follows `HTTPS_PROXY`. for the server see [its own list](mcp/README.md#behind-a-proxy).
 
 Tests that say `skipped` need an engine or samples. Set the variables under [running individual checks](#running-individual-checks).
 
