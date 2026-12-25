@@ -1,0 +1,136 @@
+// programs that a page sends to be analyzed: the same result as here, the line, the limits, and nothing that stays.
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import test from 'node:test';
+import { readRecord } from '../dist/analysisRecord.js';
+import { startHost } from './host.mjs';
+import { start } from './stdio.mjs';
+
+const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample, RZWEB_FIXTURES } = process.env;
+const skip = !RZWEB_WASM_DIR || !sample || !RZWEB_FIXTURES;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// what a page sends: the program with its project.
+async function projectOf(t, file, prepare = async () => {}) {
+  const local = await start(t, ['--allow-write']);
+  const { context_id } = await local.call('context_create', { path: file });
+  await prepare(local, context_id);
+  const path = join(local.root, 'sent.rzwebprj');
+  await local.call('context_export_bundle', { context_id, path });
+  return { local, context_id, data: await readFile(path) };
+}
+
+function visitor(host, from = '192.0.2.1') {
+  const ask = async (path, options = {}) => {
+    const response = await fetch(host.url + path, { ...options, headers: { 'x-real-ip': from, ...options.headers } });
+    const body = new Uint8Array(await response.arrayBuffer());
+    const type = response.headers.get('content-type') ?? '';
+    return { status: response.status, headers: response.headers, body, ...type.startsWith('application/json') && JSON.parse(new TextDecoder().decode(body)) };
+  };
+  const send = (data, plan = { depth: 2 }) => ask('/jobs?plan=' + encodeURIComponent(JSON.stringify(plan)), { method: 'POST', body: data });
+  const end = async id => {
+    for (;; await pause(100)) {
+      const now = await ask('/jobs/' + id);
+      if (!['waiting', 'running'].includes(now.state)) return now;
+    }
+  };
+  return { ask, send, end, stop: id => ask('/jobs/' + id, { method: 'DELETE' }) };
+}
+
+const limits = more => ({ visitor_header: 'x-real-ip', limits: more });
+const stored = async host => (await readdir(join(host.store, 'jobs'), { recursive: true }));
+
+test('a program comes back analyzed as it is analyzed here, and nothing of it stays', { skip }, async t => {
+  const { local, context_id, data } = await projectOf(t, sample);
+  const host = await startHost(t, limits());
+  const page = visitor(host);
+  const { status, id } = await page.send(data);
+  assert.equal(status, 201);
+  const done = await page.end(id);
+  const here = await local.call('analysis_start', { context_id, depth: 2 });
+  assert.equal(done.state, 'done');
+  assert.deepEqual([done.complete, done.depth, done.functions, done.references, done.coverage], [true, 2, here.functions, here.references, here.coverage]);
+  // the program is gone before the result is fetched.
+  assert.deepEqual((await stored(host)).map(name => name.split('/').length).sort(), [1, 2, 3]);
+  const { body } = await page.ask(`/jobs/${id}/result`);
+  const path = join(local.root, 'here.rzdb');
+  await local.call('context_export_bundle', { context_id, path, format: 'raw' });
+  const own = await readFile(path);
+  const text = bytes => new TextDecoder().decode(bytes).replaceAll(/[0-9a-f-]{36}(?=\.(?:bin|rzdb))/g, 'id').replace(/\n\/rzweb\n[^]*$/, '');
+  assert.equal(text(body), text(own));
+  assert.deepEqual(Object.keys(readRecord(body).runs), Object.keys(readRecord(own).runs));
+  assert.equal((await page.stop(id)).status, 200);
+  assert.deepEqual(await stored(host), []);
+  assert.equal((await page.ask('/jobs/' + id)).status, 404);
+});
+
+test('names, comments and removed functions of the project go along', { skip }, async t => {
+  const { data } = await projectOf(t, sample, async ({ call }, context_id) => {
+    await call('analysis_start', { context_id, depth: 1 });
+    await call('rename_function', { context_id, address: '0x401106', name: 'start_here' });
+    await call('set_comment', { context_id, address: '0x401106', text: 'mine' });
+  });
+  const page = visitor(await startHost(t, limits()));
+  const { id } = await page.send(data);
+  assert.equal((await page.end(id)).depth, 2);
+  const text = new TextDecoder().decode((await page.ask(`/jobs/${id}/result`)).body);
+  assert.match(text, /start_here/);
+  assert.match(text, /mine/);
+});
+
+test('the line shows a place, a stop frees it, and one network has a limit', { skip }, async t => {
+  const { data } = await projectOf(t, join(RZWEB_FIXTURES, 'tiny'));
+  const host = await startHost(t, limits({ jobs: 1, jobs_waiting: 2 }));
+  const pages = ['192.0.2.1', '192.0.2.2', '192.0.2.3'].map(from => visitor(host, from));
+  const again = { depth: 3, again: true };
+  const first = await pages[0].send(data, again);
+  const second = await pages[0].send(data, again);
+  assert.deepEqual([second.state, second.place], ['waiting', 1]);
+  const refused = await pages[0].send(data, again);
+  assert.deepEqual([refused.status, refused.code], [429, 'busy']);
+  const third = await pages[1].send(data, again);
+  assert.equal(third.place, 2);
+  assert.equal((await visitor(host).ask('/health')).jobs_waiting, 2);
+  const full = await pages[2].send(data, again);
+  assert.match(full.message, /wait for the server already/);
+  await pages[0].stop(second.id);
+  assert.notEqual((await pages[1].ask('/jobs/' + third.id)).place, 2);
+  await pages[0].stop(first.id);
+  assert.equal((await pages[1].end(third.id)).state, 'done');
+  await pages[1].stop(third.id);
+  assert.deepEqual(await stored(host), []);
+});
+
+test('time and memory have a limit that is told, and a page that is gone leaves nothing', { skip }, async t => {
+  const { data } = await projectOf(t, sample);
+  const { data: large } = await projectOf(t, '/bin/bash');
+  const slow = visitor(await startHost(t, limits({ call_cpu_s: 6 })));
+  const { id } = await slow.send(large, { depth: 3 });
+  const ended = await slow.end(id);
+  if (ended.state === 'done') assert.ok(!ended.complete && ended.depth < 3);
+  else assert.match(ended.message, /more time than this server gives/);
+  const small = visitor(await startHost(t, limits({ engine_mb: 40 })));
+  const poor = await small.send(data);
+  assert.equal((await small.end(poor.id)).state, 'failed');
+  const host = await startHost(t, limits({ job_kept_s: 1 }));
+  assert.equal((await visitor(host).send(data)).status, 201);
+  for (const end = Date.now() + 60_000; (await stored(host)).length; await pause(200)) assert.ok(Date.now() < end, 'still stored');
+});
+
+test('what is no program of a page is refused', { skip }, async t => {
+  const host = await startHost(t, limits({ file_mb: 1 }));
+  const page = visitor(host);
+  for (const plan of [{}, { depth: 4 }, { depth: 1, passes: ['aac'] }, { passes: ['!id'] }, { depth: 1, context_id: 'x' }, { passes: ['aac'], range: { from: '0;x', to: '1' } }]) {
+    assert.equal((await page.send(new Uint8Array(9), plan)).code, 'invalid-argument', JSON.stringify(plan));
+  }
+  assert.equal((await page.send(new Uint8Array(2 ** 20 + 1))).status, 413);
+  const { id } = await page.send(new Uint8Array(100));
+  const failed = await page.end(id);
+  assert.deepEqual([failed.state, failed.code], ['failed', 'invalid-bundle']);
+  assert.equal((await page.ask(`/jobs/${id}/result`)).status, 404);
+  assert.equal((await page.ask('/jobs/..%2f..%2fsecret')).status, 404);
+  assert.equal((await page.ask('/jobs', { method: 'POST', headers: { origin: 'https://other.test' } })).status, 403);
+  await page.stop(id);
+  assert.deepEqual(await stored(host), []);
+});

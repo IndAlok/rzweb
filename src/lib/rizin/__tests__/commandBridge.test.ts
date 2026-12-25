@@ -43,6 +43,17 @@ it('reads the current WASM buffer, not the pre-growth view', () => {
   expect(() => requireComplete(run(1, 'pr 4', 2))).toThrow('truncated');
 });
 
+it('reads an answer that lies above two gibibytes', () => {
+  const at = 2 ** 31 + 16;
+  const mod = {
+    _rzweb_abi_version: () => 2,
+    HEAPU8: { length: 2 ** 32, subarray: (from: number, to: number) => new TextEncoder().encode(from === at && to === at + 2 ? 'ok' : '??') } as Uint8Array,
+    // the engine returns its pointers as signed numbers.
+    cwrap: (name: string) => () => ({ rzweb_abi_version: 2, rzweb_get_output_size: 2, rzweb_cmd_checked: at | 0 })[name] ?? 0,
+  };
+  expect(commandBridge(mod)(1, 'echo ok', 10)).toMatchObject({ status: 'ok', output: 'ok' });
+});
+
 it('refuses every call after the engine crashed inside one', () => {
   const calls: string[] = [];
   const mod = { cwrap: (name: string) => () => {
@@ -58,6 +69,14 @@ it('refuses every call after the engine crashed inside one', () => {
   expect(save).toThrow('Reopen the last saved revision');
   expect(calls).toEqual(['save', 'crash']);
   expect(faults).toHaveLength(1);
+});
+
+it('says how much memory the engine had when it ran out of it', () => {
+  const mod = { HEAPU8: { length: 2 ** 31 } as Uint8Array, cwrap: () => () => { throw new Error('out of memory'); } };
+  const told: string[] = [];
+  guardCalls(mod, error => told.push(error.message));
+  expect(mod.cwrap()).toThrow();
+  expect(told).toEqual(['Rizin used all of its 2.0 GiB of memory and stopped. Reopen the last saved revision and analyze or list less at once.']);
 });
 
 it('labels legacy output as unchecked and refuses to round raw bases', () => {
@@ -114,6 +133,8 @@ it('reads the choices of a form for opening a file', () => {
   // the base that the file has anyway, and a file without one.
   expect(read({ loadBase: '0x00400000' }, '0x400000')).toEqual({});
   expect(read({ loadBase: '0x500000' }, null)).toEqual({});
+  // the base of a saved project is known before rizin looked at the file.
+  expect(read({ loadBase: '0x500000' })).toEqual({ loadBase: '0x500000' });
   expect(() => read({ loadBase: 'main' }, '0x0')).toThrow('Use a decimal or hexadecimal unsigned 64-bit address.');
 
   expect(read({ loader: 2, base: '0x10000', loadBase: '0x500000' }, '0x0'))

@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
+import { visibleText } from '@/lib/visibleText';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
+import type { SourceLine } from '../../../../mcp/src/sourceLines';
 import type { Address } from '../analysisModel';
 import { columnsFor, factsOf, fitting, holdsNote, lineAt, listingRows, mnemonicOf, MOST_LINES, referenceGroups, signatureOf, widestText } from '../listingRows';
 
@@ -32,6 +34,18 @@ it('gives a function, its signature, its labels and the references rows of their
   expect([...rows.lead]).toEqual([4, 0, 1, 2, 2, 1]);
   expect([...rows.starts]).toEqual([0, 5, 6, 8, 11, 14, 16]);
   expect(Array.from({ length: 17 }, (_, row) => lineAt(rows, row))).toEqual([0, 0, 0, 0, 0, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5]);
+});
+
+it('names the source line above the instruction where it changes', () => {
+  const lines = [line(16, { fn: 16 }), line(17, { fn: 16 }), line(18, { fn: 16, flags: ['again'] }), line(18, { fn: 16 }), line(19, { fn: 16 })];
+  const at = (row: number) => ({ file: '/build/src/main\u202ec', line: row });
+  const starts = new Map<Address, SourceLine>([[16, at(3)], [17, at(3)], [18, at(4)], [19, at(4)]]);
+  const rows = listingRows(lines, known(fn(16)), { starts, name: path => path.slice(7) });
+  expect(rows.above.get(0)).toMatchObject({ source: { text: visibleText('src/main\u202ec:3'), at: at(3) } });
+  expect(rows.above.get(2)).toEqual({ labels: ['again'], source: { text: visibleText('src/main\u202ec:4'), at: at(4) } });
+  expect([...rows.lead]).toEqual([2, 0, 2, 0, 0]);
+  expect([...rows.starts]).toEqual([0, 3, 4, 7, 8, 9]);
+  expect(listingRows(lines, known(fn(16)), { starts: undefined, name: path => path })).toEqual(listingRows(lines, known(fn(16))));
 });
 
 it('shows a function without a name by its address', () => {

@@ -104,13 +104,15 @@ function decodeListedComment(listed: string) {
   }
 }
 
+// what rizin writes by itself, with the name of the section.
+export const nativeComment = /^(?:\[\d+\] \S+ (?:section|segment) size \d+ named (.*)|switch table \(\d+ cases\) at 0x[0-9a-f]+)$/;
+
 // tells which comments of CClj rizin wrote itself: at the start of each section and segment, and at each switch.
 // with more text behind it, it is somebody's own. raw is set for a file without a header, which has no sections.
 export function nativeComments(run: Run, raw: boolean) {
   const names = new Set((raw ? [] : ['iSj', 'iSSj']).flatMap(report => (parseNativeJson(run(report)) as { name: string }[]).map(row => row.name)));
   return (listed: string) => {
-    const [found, section] = /^(?:\[\d+\] \S+ (?:section|segment) size \d+ named (.*)|switch table \(\d+ cases\) at 0x[0-9a-f]+)$/
-      .exec(decodeListedComment(listed)) ?? [];
+    const [found, section] = nativeComment.exec(decodeListedComment(listed)) ?? [];
     return found !== undefined && (section === undefined || names.has(section));
   };
 }

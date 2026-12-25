@@ -55,10 +55,10 @@ it('uses jsdec JSON when advertised and never changes the seek', () => {
 it('shows plain disassembly when pseudo syntax has no text for any instruction', () => {
   const { state, run: set } = profile();
   const run = (command: string) => !command.startsWith('pdf @') ? set(command) : state.get('asm.pseudo') === 'true'
-    ? 'main();\n0x0010                          ; first\n0x0014      \n'
-    : 'main();\n0x0010      addiw a0, a0, 1     ; first\n0x0014      ret\n';
+    ? 'main();\n0x0010                          ; first\n0x0012      ~   \n0x0014      \n'
+    : 'main();\n0x0010      addiw a0, a0, 1     ; first\n0x0012      ~   nop\n0x0014      ret\n';
   expect(functionListing(run, {}, 16)).toEqual({
-    code: 'main();\naddiw a0, a0, 1     ; first\nret', addresses: [null, '0x10', '0x14'], engine: 'pseudo', pseudo: false,
+    code: 'main();\naddiw a0, a0, 1     ; first\n~   nop\nret', addresses: [null, '0x10', '0x12', '0x14'], engine: 'pseudo', pseudo: false,
     notice: 'This build has no decompiler plugin. Rizin has no pseudo syntax for these instructions. Showing plain disassembly.',
   });
   expect(new Set(state.values())).toEqual(new Set(['false']));

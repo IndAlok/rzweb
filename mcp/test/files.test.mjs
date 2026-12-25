@@ -1,0 +1,286 @@
+// the files beside the program of a project, and what its debug file changes.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { FileBytes } from '../dist/fileBytes.js';
+import { readProject } from '../dist/projectBundle.js';
+import { decodeExtras } from '../dist/projectExtras.js';
+import { workspace } from './client.mjs';
+
+const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE, RZWEB_CONTAINERS: containers } = process.env;
+const skip = !RZWEB_WASM_DIR || !fixtures || !containers;
+const stripped = containers && join(containers, 'shapes-stripped');
+const debug = containers && join(containers, 'shapes.debug');
+
+const sample = name => containers && join(containers, name);
+const without = name => skip || !RZWEB_NATIVE || !existsSync(sample(name));
+const native = (file, ...args) => execFileSync(RZWEB_NATIVE, ['-N', '-qq', '-e', 'scr.color=0', ...args, file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+
+const reports = ['aflj', 'afvlj @@F', 'ixj', 'tsj', 'avglj'];
+const answersOf = engine => reports.map(command => engine.cmd(command).trim());
+// native finds a debug file by its place beside the program, and is told about a pdb.
+async function nativeAnswers(root, program = 'shapes-stripped', file = 'shapes.debug') {
+  const folder = join(root, 'native');
+  const place = join(folder, file === 'point.dsym' ? program + '.dSYM/Contents/Resources/DWARF/' + program : file);
+  await mkdir(dirname(place), { recursive: true });
+  await copyFile(sample(program), join(folder, program));
+  await copyFile(sample(file), place);
+  const marked = reports.flatMap(command => ['-c', 'echo __MARK__', '-c', command]);
+  const text = native(join(folder, program), '-c', (file.endsWith('.pdb') ? `idp ${place};` : '') + 'aa;aaa', ...marked);
+  return text.split('__MARK__').slice(1).map(part => part.trim());
+}
+
+test('a project lists files, stores each once and gives them back', { skip, timeout: 300000 }, async t => {
+  const { call, store, root } = await workspace(t, true);
+  const text = join(root, 'util.c');
+  await writeFile(text, 'int main;\n');
+  const ctx = await call('context_create', { path: join(fixtures, 'dwarf4') });
+  const on = { context_id: ctx.context_id };
+  assert.equal((await call('project_files', on)).total, 0);
+  const { file, revision_id } = await call('attach_file', { ...on, path: text, as: 'src\\a/../util.c' });
+  assert.deepEqual([file.path, file.role, file.size], ['src/util.c', 'other', 10]);
+  assert.equal((await call('attach_file', { ...on, path: join(fixtures, 'libmaths.so'), role: 'library' })).file.role, 'library');
+  await call('attach_file', { ...on, path: text, as: 'copy.c', role: 'source' });
+  const list = await call('project_files', on);
+  assert.deepEqual(list.items.map(({ path, role, stored }) => [path, role, stored]),
+    [['src/util.c', 'other', true], ['libmaths.so', 'library', true], ['copy.c', 'source', true]]);
+  assert.equal((await call('project_files', { ...on, role: 'source' })).total, 1);
+  const about = await call('context_get', on);
+  assert.equal(about.log.items[0].text, 'Source file copy.c attached');
+  // the list can be long, so only project_files repeats it.
+  for (const answer of [about, await call('context_list'), await call('context_checkpoint', on), await call('context_update', { ...on, notes: 'n' })]) {
+    assert.ok(!JSON.stringify(answer).includes(file.sha256));
+  }
+  const stored = await readdir(join(root, 'artifacts'));
+  assert.equal(stored.length, 6);
+  assert.equal((await store.usage()).originals, (await readFile(join(fixtures, 'dwarf4'))).length + (await readFile(join(fixtures, 'libmaths.so'))).length + 10);
+
+  await writeFile(join(root, 'empty.h'), '');
+  await call('attach_file', { ...on, path: join(root, 'empty.h') });
+  assert.deepEqual((await call('project_files', { ...on, query: 'empty' })).items.map(({ size, stored }) => [size, stored]), [[0, true]]);
+
+  assert.equal((await call('detach_file', { ...on, path: 'libmaths.so' })).removed.path, 'libmaths.so');
+  assert.equal((await call('detach_file', { ...on, path: 'libmaths.so' }, true)).code, 'not-found');
+  assert.equal((await call('attach_file', { ...on, path: text, as: '..' }, true)).code, 'invalid-path');
+  assert.equal((await call('attach_file', { ...on, path: root }, true)).code, 'invalid-path');
+
+  // an earlier revision, a copy and a project in a closed library list what they listed.
+  assert.ok(!JSON.stringify(await call('context_restore_revision', { ...on, revision_id })).includes(file.sha256));
+  await call('context_close', on);
+  assert.deepEqual((await call('project_files', on)).items.map(({ path }) => path), ['src/util.c']);
+  const fork = await call('context_fork', on);
+  await call('context_delete', { ...on, name: (await call('context_get', on)).name });
+  assert.equal((await readdir(join(root, 'artifacts'))).length, 4);
+  assert.deepEqual((await call('project_files', { context_id: fork.id })).items.map(({ path, stored }) => [path, stored]), [['src/util.c', true]]);
+});
+
+test('a debug file gives the names, variables and lines of native rizin', { skip: skip || !RZWEB_NATIVE, timeout: 300000 }, async t => {
+  const { call, engine, root } = await workspace(t, true);
+  const expected = await nativeAnswers(root);
+  const { context_id } = await call('context_create', { path: stripped });
+  const on = { context_id };
+  const wrong = await call('attach_file', { ...on, path: join(containers, 'other.debug'), role: 'debug' }, true);
+  assert.equal(wrong.code, 'invalid-debug-file');
+  assert.match(wrong.detail, /build ID/);
+  assert.equal((await call('project_files', on)).total, 0);
+  const { file } = await call('attach_file', { ...on, path: debug });
+  assert.deepEqual([file.path, file.role, file.late], ['shapes.debug', 'debug', undefined]);
+  assert.equal(engine.cmd('ixj').trim(), expected[2]);
+  await call('context_close', on);
+  await call('analysis_start', { ...on, depth: 2 });
+  assert.deepEqual(answersOf(engine), expected);
+  await call('context_close', on);
+  await call('list_functions', on);
+  const [functions, , lines] = answersOf(engine);
+  assert.deepEqual([functions, lines], [expected[0], expected[2]]);
+  const fork = await call('context_fork', on);
+  await call('list_functions', { context_id: fork.id });
+  assert.equal(engine.cmd('ixj').trim(), expected[2]);
+  await call('detach_file', { context_id: fork.id, path: 'shapes.debug' });
+  assert.match(engine.cmd('ixj'), /^No source info/);
+  await call('list_functions', on);
+  assert.equal(engine.cmd('ixj').trim(), expected[2]);
+
+  // a note from before the debug file needs a new project.
+  const early = { context_id: (await call('context_create', { path: stripped })).context_id };
+  const address = engine.cmd('s').trim();
+  await call('set_comment', { ...early, address, text: 'first' });
+  assert.equal((await call('attach_file', { ...early, path: debug })).file.late, true);
+  const { context_id: next } = await call('context_start_again', early);
+  assert.equal((await call('project_files', { context_id: next })).items[0].late, undefined);
+  await call('analysis_start', { context_id: next, depth: 2 });
+  assert.deepEqual(answersOf(engine), expected);
+  assert.equal(engine.cmd('CC. @ ' + address).trim(), 'first');
+});
+
+for (const [program, file, lines] of [['point.exe', 'point.pdb', 0], ['point.macho', 'point.dsym', 10]]) {
+  test(`${program} takes the names and types of ${file} like native rizin`, { skip: without(file), timeout: 300000 }, async t => {
+    const { call, engine, root } = await workspace(t, true);
+    const expected = await nativeAnswers(root, program, file);
+    const on = { context_id: (await call('context_create', { path: sample(program) })).context_id };
+    const wrong = await call('attach_file', { ...on, path: debug, role: 'debug' }, true);
+    assert.equal(wrong.code, 'invalid-debug-file');
+    assert.equal((await call('attach_file', { ...on, path: sample(file) })).file.role, 'debug');
+    await call('analysis_start', { ...on, depth: 2 });
+    assert.deepEqual(answersOf(engine), expected);
+    const records = table => call('debug_companion_records', { ...on, table });
+    const { items, identity } = await records('isj');
+    assert.deepEqual(items.map(({ name }) => name.replace(/^_/, '')).slice(0, 2), ['area', 'main']);
+    assert.equal(BigInt(items[0].vaddr), BigInt(JSON.parse(expected[0])[0].offset));
+    assert.match(identity.source, file.endsWith('.pdb') ? /^PDB GUID/ : /^Mach-O UUID/);
+    assert.equal((await records('ixj')).total, lines);
+  });
+}
+
+test('a project travels with the list of its files, and with their bytes on request', { skip, timeout: 300000 }, async t => {
+  const { call, engine, root } = await workspace(t, true);
+  const { context_id } = await call('context_create', { path: stripped });
+  await call('attach_file', { context_id, path: debug });
+  const lines = await call('debug_companion_records', { context_id });
+  assert.equal(lines.role, 'debug');
+  assert.equal(lines.items[0].file, '/fixture/shapes.c');
+  const [light, full] = [join(root, 'light.rzwebprj'), join(root, 'full.rzwebprj')];
+  assert.equal((await call('context_export_bundle', { context_id, path: light })).missing_files, undefined);
+  assert.deepEqual((await call('context_export_bundle', { context_id, path: full, attached: true })).missing_files, []);
+  assert.equal((await call('context_export_bundle', { context_id, path: join(root, 'x.rzdb'), format: 'raw', attached: true }, true)).code, 'invalid-argument');
+  const extrasOf = async path => {
+    const project = await readProject(new Uint8Array(await readFile(path)));
+    return decodeExtras(project, FileBytes.of(project.binary));
+  };
+  assert.equal((await extrasOf(light)).attached, undefined);
+  assert.deepEqual((await extrasOf(full)).attached.map(({ data }) => data), [new Uint8Array(await readFile(debug))]);
+
+  // at another base the lines are those of the project, with the file attached and without.
+  const moved = { context_id: (await call('context_create', { path: stripped, load_base: '0x700000' })).context_id };
+  const rows = (await call('debug_companion_records', { ...moved, path: debug })).items;
+  assert.deepEqual(rows.map(({ addr }) => addr - 0x700000), lines.items.map(({ addr }) => addr - Number(engine.ownBase)));
+  const code = (await call('list_records', { ...moved, table: 'iSj', query: '.text' })).items[0].record;
+  assert.ok(rows[0].addr >= code.vaddr && rows[0].addr < code.vaddr + code.size);
+  await call('attach_file', { ...moved, path: debug });
+  assert.deepEqual(engine.cmdj('ixj').map(({ addr }) => addr), rows.map(({ addr }) => addr));
+
+  // the bytes stay for as long as one project lists them.
+  await call('context_delete', { context_id, name: 'shapes-stripped' });
+  const { context_id: shared } = await call('context_import', { path: light });
+  assert.equal((await call('project_files', { context_id: shared })).items[0].stored, true);
+  for (const id of [shared, moved.context_id]) await call('context_delete', { context_id: id, name: (await call('context_get', { context_id: id })).name });
+  const without = await call('context_import', { path: light });
+  assert.deepEqual((await call('project_files', without)).items.map(({ path, stored }) => [path, stored]), [['shapes.debug', false]]);
+  // its records came along, so the lines can be read without the file.
+  assert.deepEqual((await call('debug_companion_records', without)).items, lines.items);
+  assert.match(engine.cmd('ixj'), /^No source info/);
+  assert.deepEqual((await call('context_export_bundle', { ...without, path: join(root, 'again.rzwebprj'), attached: true })).missing_files, ['shapes.debug']);
+  assert.deepEqual((await extrasOf(join(root, 'again.rzwebprj'))).debug, (await extrasOf(light)).debug);
+  assert.equal((await call('attach_file', { ...without, path: debug })).found_again, true);
+  assert.equal((await call('project_files', without)).items[0].stored, true);
+  await call('list_functions', without);
+  assert.ok(engine.cmdj('ixj').length);
+  const complete = await call('context_import', { path: full });
+  assert.ok(engine.cmdj('ixj').length);
+  assert.equal((await call('project_files', complete)).items[0].stored, true);
+});
+
+const paged = async (call, on, table) => (await call('list_records', { ...on, table, limit: 100 })).items.map(({ record }) => record);
+
+test('source files with the same name stay apart, and their text is found below a folder', { skip: without('two-utils'), timeout: 300000 }, async t => {
+  const { call, root } = await workspace(t, true);
+  const on = { context_id: (await call('context_create', { path: sample('two-utils') })).context_id };
+  const lines = await paged(call, on, 'ixj');
+  const row = ({ addr, file = '-', line, column = 0 }) => ['0x' + addr.toString(16).padStart(8, '0'), file, line, column].join('\t');
+  assert.deepEqual(lines.map(row), native(sample('two-utils'), '-c', 'ix').trim().split('\n'));
+  assert.deepEqual(await paged(call, on, 'ixfj'), ['/build/main.c', '/build/net/util.c', '/build/ui/util.c']);
+
+  const at = file => '0x' + lines.find(line => line.file === file && line.line === 2).addr.toString(16);
+  const [net, ui] = [at('/build/net/util.c'), at('/build/ui/util.c')];
+  assert.deepEqual((await call('describe_location', { ...on, kind: 'instruction', address: ui })).source, { file: '/build/ui/util.c', line: 2 });
+  const src = join(root, 'src');
+  for (const folder of ['net', 'ui']) {
+    await mkdir(join(src, folder), { recursive: true });
+    await writeFile(join(src, folder, 'util.c'), `${folder} one\n${folder} two\n${folder} three\n`);
+  }
+  const text = await call('source_lines', { ...on, address: ui, root: src, radius: 1 });
+  assert.deepEqual([text.path, text.name_only, text.lines.map(line => line.text)], [join(src, 'ui', 'util.c'), undefined, ['ui one', 'ui two', 'ui three']]);
+  assert.equal((await call('source_lines', { ...on, address: net, root: join(src, 'net') })).name_only, true);
+  assert.equal((await call('source_lines', { ...on, address: '0x401110', root: src }, true)).code, 'not-found');
+  assert.equal((await call('source_lines', { ...on, address: '0x10' }, true)).code, 'not-found');
+
+  assert.equal((await call('source_lines', { ...on, address: net }, true)).code, 'not-found');
+  await call('attach_file', { ...on, path: join(src, 'net', 'util.c'), as: '/build/net/util.c', role: 'source' });
+  assert.equal((await call('source_lines', { ...on, address: net })).lines[1].text, 'net two');
+  assert.equal((await call('source_lines', { ...on, address: ui }, true)).code, 'not-found');
+});
+
+test('a project starts again at another base with its files and notes', { skip: skip || !RZWEB_NATIVE, timeout: 300000 }, async t => {
+  const { call, engine, root } = await workspace(t, true);
+  const file = join(fixtures, 'debug-pie');
+  const own = { context_id: (await call('context_create', { path: file })).context_id };
+  await call('analysis_start', { ...own, depth: 2 });
+  const { items } = await call('list_functions', { ...own, query: 'sum', limit: 1 });
+  const { address } = items[0];
+  await call('set_comment', { ...own, address, text: 'adds up' });
+  await call('rename_function', { ...own, address, name: 'add_up' });
+  await call('attach_file', { ...own, path: file, as: 'copy' });
+
+  const base = 0x500000n;
+  const moved = '0x' + (BigInt(address) - BigInt(engine.ownBase) + base).toString(16);
+  const again = await call('context_start_again', { ...own, load_base: '0x500000' });
+  assert.deepEqual([again.placed, again.waiting], [0, 2]);
+  const on = { context_id: again.context_id };
+  const fork = await call('context_fork', on);
+  const copy = { context_id: fork.id };
+  for (const answer of [fork, await call('context_get', on), await call('context_list')]) assert.ok(!JSON.stringify(answer).includes('adds up'));
+  await call('context_close', on);
+  await call('analysis_start', { ...on, depth: 2 });
+  const check = async context => {
+    await call('list_functions', context);
+    assert.equal(engine.cmd('CC. @ ' + moved).trim(), 'adds up');
+    const [bytes, functions] = native(file, '-B', '0x500000', '-c', `aa;aaa;p8 32 @ ${moved};echo;aflj`).trim().split('\n\n');
+    assert.equal(engine.cmd('p8 32 @ ' + moved).trim(), bytes);
+    const settled = rows => rows.map(({ offset, size, nbbs, name }) => [offset, size, nbbs, '0x' + offset.toString(16) === moved ? 'add_up' : name.replace(/^(?:dbg|sym)\./, '')]);
+    assert.deepEqual(settled(engine.cmdj('aflj')), settled(JSON.parse(functions)));
+    assert.deepEqual((await call('project_files', context)).items.map(item => item.path), ['copy']);
+  };
+  await check(on);
+  assert.match((await call('context_get', on)).log.items.map(line => line.text).join('\n'), /^2 notes taken over from the earlier project$/m);
+  await call('context_close', on);
+  await check(on);
+  const bundle = join(root, 'moved.rzwebprj');
+  await call('context_export_bundle', { ...on, path: bundle, attached: true });
+  await check({ context_id: (await call('context_import', { path: bundle })).context_id });
+  // a copy from before the analysis waited for the same notes.
+  await call('analysis_start', { ...copy, depth: 2 });
+  await check(copy);
+  assert.equal((await call('context_start_again', { ...own, load_base: '0x1', target: { arch: 'x86', bits: 64, bigEndian: false, base: 0 } }, true)).code, 'invalid-base');
+});
+
+test('an import is followed into the linked library, and not into another file with its name', { skip: without('greeter'), timeout: 300000 }, async t => {
+  const { call, root } = await workspace(t, true);
+  const on = { context_id: (await call('context_create', { path: sample('greeter') })).context_id };
+  const library = await call('context_create', { path: sample('libgreet.so') });
+  // another program under the same name.
+  const false_friend = join(root, 'libgreet.so');
+  await copyFile(join(fixtures, 'libexample.so'), false_friend);
+  const other = await call('context_create', { path: false_friend });
+  const greet = async () => (await call('list_records', { ...on, table: 'iij', query: 'greet' })).items[0].found_in;
+  assert.equal(await greet(), undefined);
+
+  assert.equal((await call('link_library', { ...on, library: 'libnone.so', project_id: library.context_id }, true)).code, 'not-found');
+  await call('link_library', { ...on, library: 'libgreet.so', project_id: other.context_id });
+  assert.equal(await greet(), undefined);
+  await call('link_library', { ...on, library: 'libgreet.so', project_id: library.context_id });
+  const found = await greet();
+  const exported = JSON.parse(native(sample('libgreet.so'), '-c', 'iEj')).find(({ name }) => name === 'greet');
+  assert.deepEqual([found.project_id, BigInt(found.address)], [library.context_id, BigInt(exported.vaddr)]);
+  const { linked } = (await call('list_records', { ...on, table: 'ilj', query: 'libgreet' })).items[0];
+  assert.equal(linked.project_id, library.context_id);
+
+  // the place moves with the base of the linked project.
+  const moved = await call('context_start_again', { context_id: library.context_id, load_base: '0x700000' });
+  await call('link_library', { ...on, library: 'libgreet.so', project_id: moved.context_id });
+  assert.equal(BigInt((await greet()).address), BigInt(exported.vaddr) + 0x700000n);
+  await call('detach_file', { ...on, path: 'libgreet.so' });
+  assert.equal(await greet(), undefined);
+});

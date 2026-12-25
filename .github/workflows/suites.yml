@@ -121,6 +121,60 @@ jobs:
             suite-logs/*.png
           retention-days: 7
 
+  online:
+    name: Page with the online server, ${{ matrix.browser }}
+    if: github.event_name != 'pull_request'
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci && npm --prefix mcp ci && npm --prefix mcp run build
+      - name: Install WebKitGTK
+        if: matrix.browser == 'webkit'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
+      - name: Run
+        env:
+          VITE_ONLINE_SERVER_URL: http://127.0.0.1:8790
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_WASM_DIR=~/kit/engine
+          case ${{ matrix.browser }} in
+            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
+            firefox) RZWEB_BROWSER_BIN=firefox ;;
+            webkit) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+          esac
+          export RZWEB_BROWSER_BIN
+          npm run build:offline
+          python3 scripts/run-suites.py ${{ matrix.browser }} online --limit 300
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-online-${{ matrix.browser }}
+          path: |
+            suite-logs/*.log
+            suite-logs/*.png
+          retention-days: 7
+
   tests:
     name: Tests with the engine ${{ matrix.share }}
     needs: engine

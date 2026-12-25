@@ -71,8 +71,8 @@ export async function runtimeReport(base: string, pin: string, evidence?: string
 }
 
 // Verify the exact bytes that the worker will execute on first use and offline.
-export async function verifiedRuntime(
-  base: string, pin: string, request = fetch, received?: (bytes: number, total: number) => void,
+async function runtimeFrom(
+  base: string, pin: string, request: typeof fetch, received?: (bytes: number, total: number) => void,
 ) {
   const { manifest } = await verifiedManifest(base, pin, request);
   const total = manifest.assets['rizin.js'].bytes + manifest.assets['rizin.wasm'].bytes;
@@ -80,4 +80,51 @@ export async function verifiedRuntime(
     (size, digest) => checkAsset(manifest, name, size, digest), bytes => received?.(bytes, total), manifest.assets[name].bytes);
   const [glue, wasm] = await Promise.all([asset('rizin.js'), asset('rizin.wasm')]);
   return { glue, wasm, manifest };
+}
+
+// at this pace the engine takes five minutes.
+const patience = 10_000;
+const slow = 2 * 2 ** 20;
+
+// the next place is asked when one fails or hardly moves. the first complete engine counts.
+export function verifiedRuntime(
+  places: string | string[], pin: string, request = fetch, received?: (bytes: number, total: number) => void,
+) {
+  const waiting = [places].flat();
+  const running = new Set<AbortController>();
+  let failure: unknown;
+  let most = 0;
+  return new Promise<Awaited<ReturnType<typeof runtimeFrom>>>((resolve, reject) => {
+    const next = () => {
+      const base = waiting.shift();
+      if (base === undefined) return;
+      const own = new AbortController();
+      running.add(own);
+      let size = 0;
+      let before = 0;
+      let all = Infinity;
+      const watch = setInterval(() => {
+        if (size - before < Math.min(slow, all - before)) next();
+        before = size;
+      }, patience);
+      own.signal.addEventListener('abort', () => clearInterval(watch));
+      runtimeFrom(base, pin, (url, init) => request(url, { ...init, signal: own.signal }), (bytes, total) => {
+        size += bytes;
+        all = total;
+        if (size <= most) return;
+        received?.(size - most, total);
+        most = size;
+      }).then(resolve, error => {
+        failure ??= error;
+        own.abort();
+        running.delete(own);
+        next();
+        if (!running.size) reject(failure);
+      });
+    };
+    next();
+  }).finally(() => {
+    waiting.length = 0;
+    running.forEach(place => place.abort());
+  });
 }

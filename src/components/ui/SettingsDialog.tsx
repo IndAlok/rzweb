@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { resetLayout, useSettingsStore, useUIStore } from '@/stores';
 import { defaultSettings as usual } from '@/stores/settingsStore';
 import { keepsSettings } from '@/stores/siteStorage';
+import { OnlineSettings } from '@/components/online/OnlineSettings';
 import { depths } from '../../../mcp/src/passes';
 import { stages } from '../../../mcp/src/stages';
 import { EngineSettings } from './EngineSettings';
@@ -201,6 +202,8 @@ function OpenSettings({ project }: SettingsProps) {
                 checked={settings.showBytes} usual={usual.showBytes} onChange={settings.setShowBytes} />
               <Switch {...setting('letter-keys')}
                 checked={settings.letterKeys} usual={usual.letterKeys} onChange={settings.setLetterKeys} />
+              <Switch {...setting('source-lines')}
+                checked={settings.showSourceLines} usual={usual.showSourceLines} onChange={settings.setShowSourceLines} />
               <SettingRow label="Layout" hint="Shows the function list and one pane in the open tab, in their first sizes.">
                 <Button size="sm" variant="outline" onClick={() => {
                   resetLayout();
@@ -276,6 +279,7 @@ function OpenSettings({ project }: SettingsProps) {
               <StorageLimits />
               <LegacyCache />
             </>)}
+            {settingsPages.online && pane('online', <OnlineSettings />)}
             {pane('runtime', <RuntimeReport />)}
             {pane('engine', project ? <EngineSettings {...project} />
               : <p className="text-ink-2">Open a file to see the settings that Rizin uses for it.</p>)}

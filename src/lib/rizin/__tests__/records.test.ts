@@ -134,6 +134,22 @@ it('splits header, hash, version and map reports into rows', () => {
   expect(describe(whole, 'omlj')).toMatchObject({ exact: '0x4000', physical: 0 });
 });
 
+it('lists system calls, registers and instruction descriptions', () => {
+  const [call] = parseRecords('aslj', '[{"name":"mmap","swi":128,"num":9}]').map(row => describe(row, 'aslj'));
+  expect(call).toMatchObject({ name: 'mmap', detail: '9', address: null, exact: null });
+  const profile = { alias_info: [{ role: 0, role_str: 'PC', reg: 'rip' }, { role: 23, role_str: 'SN', reg: 'rax' }],
+    reg_info: [{ type: 0, type_str: 'gpr', name: 'rax', size: 64, offset: 640 }, { type: 4, type_str: 'flg', name: 'cf', size: 1, offset: 1088 }] };
+  const registers = parseRecords('arpj', JSON.stringify(profile));
+  expect(registers).toEqual([{ name: 'rax', type: 'gpr', size: 64, bit_offset: 640, roles: ['SN'] }, { name: 'cf', type: 'flg', size: 1, bit_offset: 1088 }]);
+  expect(registers.map(row => describe(row, 'arpj'))).toMatchObject([
+    { name: 'rax', detail: 'gpr, 64 bits, SN', exact: null }, { name: 'cf', detail: 'flg, 1 bit', exact: null },
+  ]);
+  const words = parseRecords('aoda', 'streq=store if Z set (a=b)\nnop=no operation\n').map(row => describe(row, 'aoda'));
+  expect(selectRecords(words, 'a=b')).toMatchObject([{ name: 'streq', detail: 'store if Z set (a=b)' }]);
+  expect([parseRecords('aslj', '[]'), parseRecords('aoda', '\n')]).toEqual([[], []]);
+  expect(() => parseRecords('aoda', 'no description here')).toThrow('Unexpected table format');
+});
+
 it('names the versions that a file needs and defines, and the texts of a windows resource', () => {
   const versym = [{ address: 1012, offset: 1012, entries: ['0 (*local*)', '1 (*global*)', '3 (V_1.1)', '2 (V_1.0)', '4 (V_1.0)', '3 (V_1.1)']
     .map((value, idx) => ({ idx, value })) }];

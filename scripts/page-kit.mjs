@@ -214,7 +214,9 @@ export function callChain(count) {
   for (let i = 0; i < count; i++) code.set(i < count - 1 ? [0xe8, 11, 0, 0, 0, 0xc3] : [0xc3], i * 16);
   return program(code);
 }
-export const tab = name => find('button[aria-pressed][title="' + name + '"]');
+// the title of a tab starts with the name of its file.
+export const tabs = name => all('button[aria-pressed][title]').filter(node => node.title.split('\n')[0] === name);
+export const tab = name => tabs(name)[0];
 export const active = name => tab(name)?.getAttribute('aria-pressed') === 'true';
 // nothing while the file of the tab is still opening.
 export const address = () => /^0x/.exec(field()?.placeholder)?.input;

@@ -122,7 +122,7 @@ function* entries(source: ByteSource, { count, start, from, to }: NonNullable<Re
   }
 }
 
-function open(source: ByteSource): Container {
+export function openZip(source: ByteSource): Container {
   const found = directory(source);
   if (!found) throw damaged('The directory at its end is missing. The file is cut off, or a part of a larger archive.');
   const notes: string[] = [];
@@ -178,7 +178,7 @@ export const zip: Format = {
   name: 'Zip',
   endings: ['.zip', '.apk', '.ipa', '.jar', '.aar', '.war', '.msix', '.appx', '.nupkg', '.xpi', '.whl', '.vsix', '.docx', '.xlsx', '.epub'],
   matches: (head) => sameText(head, 'PK\x03\x04') || sameText(head, 'PK\x05\x06') || sameText(head, 'PK\x07\x08PK'),
-  open,
+  open: openZip,
 };
 
 // an archive that follows a program, for example a setup file.

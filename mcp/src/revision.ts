@@ -104,11 +104,18 @@ export function projectBase(rzdb: Uint8Array) {
   return base && base !== noBase ? base : undefined;
 }
 
-export async function projectKey(rzdb: Uint8Array) {
+// what each client sets by itself whenever it opens a project, and the name that the file has there.
+const ofClient: Record<string, RegExp> = {
+  '/core/config': /^(?:log\.level|cfg\.debug|io\.va|file\.(?:path|lastpath)|scr\.(?:color|color\.args|color\.bytes|prompt|utf8|utf8\.curvy|pager))=.*\n/gm,
+  '/core/file': /^(?:absolute|raw|relative)=.*\n/gm,
+};
+
+// between clients leaves out what differs from one to the other without anybody's doing.
+export async function projectKey(rzdb: Uint8Array, betweenClients = false) {
   const sections = sectionsOf(rzdb);
   const settled = sections.map((section) => {
-    const moving = passing[section.slice(0, section.indexOf('\n'))];
-    return moving ? section.replace(moving, '') : section;
+    const name = section.slice(0, section.indexOf('\n'));
+    return [passing, ...betweenClients ? [ofClient] : []].reduce((text, { [name]: moving }) => moving ? text.replace(moving, '') : text, section);
   });
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settled.join('')));
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');

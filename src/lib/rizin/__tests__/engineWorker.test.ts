@@ -9,7 +9,7 @@ import type { LoadedRuntime, RizinInbound, RizinOutbound, RizinResponse } from '
 import { fixture, runtime, withEngine } from './engine';
 
 type Served = Record<string, Uint8Array | undefined>;
-type Fetch = (name: string, init?: RequestInit) => Response;
+type Fetch = (name: string, init?: RequestInit, url?: string) => Response;
 
 const read = (name: string) => new Uint8Array(readFileSync(resolve(runtime!, name)));
 const bundles: Record<'pinned' | 'unpinned', string> = { pinned: '', unpinned: '' };
@@ -21,6 +21,7 @@ beforeAll(async () => {
   for (const kind of ['pinned', 'unpinned'] as const) {
     process.env.VITE_RIZIN_MANIFEST_SHA256 = kind === 'pinned'
       ? createHash('sha256').update(files['manifest.json']!).digest('hex') : '';
+    process.env.VITE_WASM_MIRROR_URL = 'https://second.test/engine/1';
     const { output } = (await build({
       configFile: false, logLevel: 'silent', mode: 'production',
       resolve: { alias: { '@': resolve('src') } },
@@ -29,7 +30,10 @@ beforeAll(async () => {
     bundles[kind] = output[0].code;
   }
 }, 120_000);
-afterAll(() => { delete process.env.VITE_RIZIN_MANIFEST_SHA256; });
+afterAll(() => {
+  delete process.env.VITE_RIZIN_MANIFEST_SHA256;
+  delete process.env.VITE_WASM_MIRROR_URL;
+});
 
 // the shipped worker in a scope that has what a classic browser worker offers.
 function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime) {
@@ -44,7 +48,8 @@ function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime
       digested.push(new WeakRef(data));
       return crypto.subtle.digest(name, data);
     } }, getRandomValues: crypto.getRandomValues.bind(crypto), randomUUID: () => crypto.randomUUID() },
-    TextDecoder, TextEncoder, Response, performance, setTimeout, clearTimeout, queueMicrotask, structuredClone,
+    TextDecoder, TextEncoder, Response, performance, queueMicrotask, structuredClone,
+    setTimeout, clearTimeout, setInterval, clearInterval,
     WebAssembly, ArrayBuffer, Uint8Array, atob, btoa, Crypto, AbortController, AbortSignal, DOMException,
     location: { href: 'https://site.test/assets/worker.js', origin: 'https://site.test' },
     Blob: class {
@@ -64,7 +69,7 @@ function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime
       if (!script) throw new Error('blocked the worker to load ' + url);
       runInContext(new TextDecoder().decode(script), scope);
     },
-    fetch: async (url: string, init?: RequestInit) => answer(url.split('/').pop()!, init),
+    fetch: async (url: string, init?: RequestInit) => answer(url.split('/').pop()!, init, url),
     addEventListener: (_: string, listener: typeof receive) => { receive = listener; },
     postMessage: (message: RizinOutbound) => {
       messages.push(message);
@@ -100,6 +105,22 @@ withEngine('frees the engine file once the engine runs', async () => {
     collect();
     expect(digested.map(buffer => buffer.deref()?.byteLength ?? 0).filter(size => size > 1e6)).toEqual([]);
   }
+});
+
+withEngine('loads the engine from the second place when the first one is away', async () => {
+  const asked: string[] = [];
+  const away: Fetch = (name, init, url) => {
+    asked.push(url!);
+    return url!.startsWith('https://second.test/engine/1/') ? serve(files)(name, init) : new Response(null, { status: 503 });
+  };
+  const { messages, settled } = start('pinned', away);
+  await settled;
+  expect(last(messages)).toEqual({ event: 'ready' });
+  expect(asked).toHaveLength(4);
+  // an engine that nobody checks comes from one place only.
+  const unpinned = start('unpinned', away);
+  await unpinned.settled;
+  expect(last(unpinned.messages)).toMatchObject({ phase: 'error', message: expect.stringContaining('HTTP 503') });
 });
 
 withEngine('starts a second engine from the first one without loading it again', async () => {

@@ -85,7 +85,8 @@ function pseudoListing(run: Run, target: string): FunctionListing {
   try {
     for (const [name, requested] of Object.entries(settings)) set(name, requested);
     const { lines, addresses } = read();
-    const instructions = lines.filter((_, i) => addresses[i]);
+    // a row inside of another instruction starts with a tilde.
+    const instructions = lines.filter((_, i) => addresses[i]).map(line => line.replace(/^~\s*/, ''));
     if (!instructions.length || instructions.some(line => line && !line.startsWith(';'))) {
       return { code: lines.join('\n'), pseudo: true, engine: 'pseudo', addresses };
     }
