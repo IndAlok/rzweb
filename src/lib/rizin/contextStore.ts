@@ -7,7 +7,7 @@ import { extendLog, restoreChange, summarize, type LogEntry } from '../../../mcp
 import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
 import { FileBytes, wholeFileBytes } from '../../../mcp/src/fileBytes';
 import { withoutWork, type ProjectFile } from '../../../mcp/src/projectFiles';
-import { projectName } from '../../../mcp/src/names';
+import { endingOf, projectName } from '../../../mcp/src/names';
 import { checkRevision, functionCount, projectBase, untouchedAnalysis, type RevisionOrigin } from '../../../mcp/src/revision';
 import { cardKey, getContext, getDB, hasArtifact, listContexts, type ProjectCard, type StoredContext } from './contextList';
 import { heldOf } from './jobLock';
@@ -220,6 +220,7 @@ type RevisionDetails = {
 type NewContext = RevisionDetails & Workspace & Pick<RzwebContext, 'pinned' | 'archived' | 'editedFrom' | 'loadBase' | 'origin' | 'files' | 'work'> & {
   target?: RzwebContext['target'];
   name: string;
+  ending?: string;
   data: Uint8Array | StoredFile;
   // of the data, when somebody knows it already.
   hash?: string;
@@ -268,6 +269,7 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
     name: projectName(params.name),
     target: params.target,
     loadBase: params.loadBase,
+    ending: params.ending ?? endingOf(projectName(params.name)) ?? '',
     artifactHash: hash,
     editedFrom: params.editedFrom,
     origin: params.origin && { ...params.origin, name: projectName(params.origin.name) },
@@ -371,7 +373,8 @@ export async function updateContext(
     const current = await tx.store.get(id);
     if (!current) throw new Error('Project no longer exists.');
     const name = projectName(patch.name ?? current.name);
-    await tx.store.put({ ...current, ...patch, name, updatedAt: Math.max(Date.now(), current.updatedAt + 1) });
+    const ending = current.ending ?? endingOf(current.name) ?? '';
+    await tx.store.put({ ...current, ...patch, name, ending, updatedAt: Math.max(Date.now(), current.updatedAt + 1) });
   });
 }
 
@@ -716,6 +719,7 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
   const current = !head && source.currentRevisionId ? await getProjectData(source.currentRevisionId) : undefined;
   return createContext({
     name: name ?? `${source.name} (fork)`,
+    ending: source.ending ?? endingOf(source.name),
     data: { hash: source.artifactHash, size: source.fileSize },
     analysisDepth: source.analysisDepth,
     target: source.target,

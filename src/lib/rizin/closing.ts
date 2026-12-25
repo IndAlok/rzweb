@@ -6,7 +6,7 @@ export const reads = new Set<RizinMethod>([
   'getFunctionDetails', 'getXrefs', 'getCallGraph', 'getDecompilation', 'getAutocomplete', 'readMemory', 'readFileSlice',
   'mappedPage', 'searchFileBytes', 'searchRecords', 'searchMapped', 'analysisSnapshot', 'describeInstruction', 'describeFunction',
   'describeAddress', 'readComment', 'describeDecodeOverrides', 'inspectType', 'listFunctions', 'listStrings', 'readRecords', 'functionBriefing', 'compareRevision',
-  'exportProject', 'exportedProject', 'findings', 'dataMarks', 'exportBinary', 'exportRange', 'copyProject', 'exportForAnalysis', 'projectFile', 'ownWork', 'matchDebugFile', 'debugNote',
+  'exportProject', 'exportedProject', 'findings', 'dataMarks', 'exportBinary', 'exportRange', 'copyProject', 'exportForAnalysis', 'projectFile', 'ownWork', 'matchDebugFile', 'debugNote', 'debugQuery',
   'formatSources', 'readFormats', 'calculate', 'checksums', 'reloadReport', 'setWriteMode', 'settings', 'seek', 'scriptCall', 'listTools', 'readTool',
 ]);
 

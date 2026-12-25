@@ -1,5 +1,6 @@
 import type { RzwebContext } from '../context/types';
 import { address64 } from '../../../mcp/src/location';
+import { programName } from '../../../mcp/src/names';
 import { targetLabel } from '../../../mcp/src/target';
 
 export function filterProjects(contexts: RzwebContext[], query: string, archived: boolean, more: (context: RzwebContext) => string = () => '') {
@@ -46,5 +47,5 @@ export async function originalOf(ctx: RzwebContext) {
   const { getArtifact } = await import('./contextStore');
   const artifact = await getArtifact(ctx.artifactHash);
   if (!artifact) throw new Error('The original file of this project is no longer stored.');
-  return new File([artifact.data as BlobPart], ctx.name);
+  return new File([artifact.data as BlobPart], programName(ctx.name, ctx.ending));
 }

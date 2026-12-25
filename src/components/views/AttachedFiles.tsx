@@ -30,6 +30,8 @@ interface Props {
   onWithRecords: (on: boolean) => void;
   // asks for a debug file.
   onDebug: () => void;
+  // asks a symbol server for it.
+  onFindDebug: () => void;
   // records of an earlier version, without the file that they came from.
   onForget: () => void;
   onSeek: (address: Address) => void;
@@ -37,7 +39,7 @@ interface Props {
   onAnalyzeAgain: () => void;
 }
 
-export function AttachedFiles({ rizin, projectId, files, attaching, companion, companionError, withRecords, onWithRecords, onDebug, onForget, onSeek, onOpen, onAnalyzeAgain }: Props) {
+export function AttachedFiles({ rizin, projectId, files, attaching, companion, companionError, withRecords, onWithRecords, onDebug, onFindDebug, onForget, onSeek, onOpen, onAnalyzeAgain }: Props) {
   const { busy, error, work, change, read } = attaching;
   // a small screen has the records first.
   const [open, setOpen] = useKept('Explorer/files', !useMedia(SMALL));
@@ -71,6 +73,7 @@ export function AttachedFiles({ rizin, projectId, files, attaching, companion, c
           <ChooseFiles label="Add files" multiple disabled={!!busy} onFiles={chosen => void read(chosen)}>Add files</ChooseFiles>
           {!raw && <Button size="sm" variant="outline" disabled={!!busy} onClick={onDebug}
             title="An ELF debug file, a PDB, or the file in Contents/Resources/DWARF of a .dSYM folder">Attach debug file</Button>}
+          {!raw && <Button size="sm" variant="outline" disabled={!!busy} onClick={onFindDebug}>Find debug file</Button>}
           {!raw && <SourceChoice rizin={rizin} projectId={projectId} files={files} />}
         </>}
       </div>

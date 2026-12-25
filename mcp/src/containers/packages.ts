@@ -99,12 +99,22 @@ export const rpm: Format = {
     const places = new Map(files.map((name, i) => [name, i]));
     const modes = header.numbers(1030, 2);
     const targets = header.texts(1036);
+    // the bytes of a file with several names stand behind the last of them.
+    const [devices, inodes, flags] = [1095, 1096, 1037].map((tag) => header.numbers(tag, 4));
+    const isFile = (i: number) => (modes[i] & 0xf000) === 0x8000;
+    const last = new Map<string, number>();
+    const inode = (i: number) => devices[i] + ':' + inodes[i];
+    // a file with the flag 64 is not in the package.
+    files.forEach((_, i) => { if (isFile(i) && inodes[i] && !(flags[i] & 64)) last.set(inode(i), i); });
+    const holder = (i: number) => isFile(i) ? last.get(inode(i)) ?? i : i;
+    const sizeOf = (i: number) => (modes[i] & 0xf000) !== 0x4000 && holder(i) === i ? all[i] ?? 0 : 0;
     const digests = header.numbers(5011, 4)[0] === 8 ? header.texts(1035) : [];
     const bare = (name: string) => name.replace(/^\.?\//, '');
     return {
       end: size && start + size,
       *members() {
-        for (const entry of cpioMembers(payload, tools, (index) => all[index] ?? 0)) {
+        const waiting = new Map<number, CpioEntry[]>();
+        for (const entry of cpioMembers(payload, tools, sizeOf)) {
           const { index } = entry ?? {};
           if (entry && index !== undefined) {
             check(index < files.length, broken);
@@ -112,6 +122,9 @@ export const rpm: Format = {
             const type = modes[index] & 0xf000;
             if (type === 0x4000) entry.kind = 'folder';
             else if (type === 0xa000) Object.assign(entry, { kind: 'link', link: targets[index] });
+            const from = holder(index);
+            if (from !== index) waiting.set(from, [...waiting.get(from) ?? [], entry]);
+            else for (const other of waiting.get(index) ?? []) Object.assign(other, { size: entry.size, at: entry.at });
           }
           if (entry) entry.name = bare(entry.name);
           yield entry;

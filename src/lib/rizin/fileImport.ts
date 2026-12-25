@@ -3,6 +3,7 @@ import { BLOCK, fileGone, sameBytes } from '../../../mcp/src/fileBytes';
 import { checkWorkspace, decodeExtras } from '../../../mcp/src/projectExtras';
 import { packImage } from '../../../mcp/src/revisionImage';
 import { Sha256 } from '../../../mcp/src/sha256';
+import { ToolError } from '../../../mcp/src/toolError';
 import { hold } from './jobLock';
 import { openBytes } from './blobSource';
 import { computeFileHash, getArtifact, listContexts, partLock, removeStrayParts, storePart, type StoredFile } from './contextStore';
@@ -77,8 +78,7 @@ interface Jobs {
 }
 export type Job = { [K in keyof Jobs]: { kind: K } & Jobs[K]['ask'] }[keyof Jobs];
 
-// what the worker does.
-export async function runJob(job: Job, onProgress: (done: number) => void) {
+async function runJob(job: Job, onProgress: (done: number) => void) {
   switch (job.kind) {
     case 'store': return readIn(job.file, job.id, onProgress);
     case 'hash': return readParts(job.file, onProgress);
@@ -86,6 +86,10 @@ export async function runJob(job: Job, onProgress: (done: number) => void) {
     case 'workspace': return checkWorkspace(job.workspace, await openBytes(job.original));
   }
 }
+
+// what the worker does. an error arrives without its code, so that goes beside it.
+export const answerJob = (job: Job, post: (message: unknown) => void) =>
+  runJob(job, (done) => post({ done })).then((answer) => post({ answer }), (error) => post({ error, code: error instanceof ToolError ? error.code : undefined }));
 
 export interface ReadOptions {
   signal?: AbortSignal;
@@ -102,7 +106,7 @@ export function inWorker<K extends keyof Jobs>(kind: K, ask: Jobs[K]['ask'], { s
     worker.onerror = (event) => reject(new Error(event.message || 'The file could not be read.'));
     worker.onmessage = ({ data }) => {
       if ('answer' in data) resolve(data.answer);
-      else if ('error' in data) reject(data.error);
+      else if ('error' in data) reject(data.code ? new ToolError(data.code, data.error.message) : data.error);
       else onProgress?.(data.done);
     };
     worker.postMessage({ kind, ...ask });

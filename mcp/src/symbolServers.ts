@@ -85,7 +85,7 @@ async function request<Result>(address: string, signal: AbortSignal, use: (respo
   signal.addEventListener('abort', stop);
   alive();
   try {
-    const response = await fetch(address, { signal: control.signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' }).catch((error: Error) => {
+    const response = await fetch(address, { signal: control.signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' }).catch((error: Error & { cause?: unknown }) => {
       const { code, message } = (error.cause ?? {}) as { code?: string; message?: string };
       throw new NoAnswer(`${host} could not be reached.`, code ?? message);
     });

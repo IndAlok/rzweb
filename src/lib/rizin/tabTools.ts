@@ -213,7 +213,7 @@ export class TabStore implements ToolStore {
   private async described(saved?: RzwebContext): Promise<StoredContext> {
     const { host } = this;
     const now = {
-      target: host.file.target, loadBase: host.loadBase, ending: endingOf(host.file.name), achievedDepth: host.depth,
+      target: host.file.target, loadBase: host.loadBase, ending: host.file.ending ?? endingOf(host.file.name), achievedDepth: host.depth,
       analysisKey: host.depth ? await host.analysisKey() : undefined, currentRevisionId: host.head,
     };
     if (!saved) {
@@ -355,7 +355,7 @@ export const startTabTools: StartTabTools = (host, { aside, canStop }) => {
     } } : {};
     const { own = [], maps, ...query } = format ?? {};
     return await aside({
-      file: { name: host.file.name, data: toBlob(data), target, loadBase, ...beside }, project: rzdb ?? undefined, start, exports, debug, format: format && { own, maps, query },
+      file: { name: host.file.name, ending: host.file.ending, data: toBlob(data), target, loadBase, ...beside }, project: rzdb ?? undefined, start, exports, debug, format: format && { own, maps, query },
     }, signal).catch((error: Error & { code?: ErrorCode }) => { throw new ToolError(error.code ?? 'failed', error.message); });
   };
 

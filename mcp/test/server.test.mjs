@@ -1,6 +1,6 @@
 // the stdio server as its owner and its client see it: what it may do, which files it reaches and what it tells.
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import { start } from './stdio.mjs';
@@ -70,7 +70,12 @@ test('allowed folders limit what a client can read and write', { skip }, async t
     await call('context_import', { path: saved });
     for (const path of [join(outside, 'out.rzwebprj'), join(inside, 'way-out', 'out.rzwebprj'), join(outside, 'none', 'out.rzwebprj')])
       await call('context_export_bundle', { context_id, path }, 'not-permitted');
+    for (const folder of [outside, join(inside, 'way-out')]) {
+      await call('export_table', { context_id, table: 'iSj', path: join(folder, 'out.csv') }, 'not-permitted');
+      await call('export_report', { context_id, path: join(folder, 'out.md') }, 'not-permitted');
+    }
   }
+  assert.deepEqual(await readdir(outside), ['tiny', 'way-in']);
   const { call } = await start(t, []);
   assert.equal((await call('runtime_info')).permissions.files, undefined);
   await call('context_create', { path: secret });

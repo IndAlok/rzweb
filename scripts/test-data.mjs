@@ -522,7 +522,7 @@ check('a small window shows a row in two lines and keeps the tools behind one bu
     await until(() => inside('[aria-label="Symbols records"] tbody tr'), 'symbols');
     button('Tools', inside('main')).click();
     const more = await until(() => inside('[role=dialog]'), 'the tools of the explorer');
-    expect(['Refresh', 'Findings report', 'Attach debug file', 'Export'].every(name => button(name, more)), 'it has ' + more.textContent);
+    expect(['Refresh', 'Findings report', 'Attach debug file', 'Find debug file', 'Export'].every(name => button(name, more)), 'it has ' + more.textContent);
   } finally {
     other.remove();
   }

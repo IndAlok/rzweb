@@ -19,3 +19,5 @@ export const shownName = (name: string) => name.replace(/[\p{Cc}\p{Cf}\u2028\u20
 export const programPath = (contextId: string, hash?: string, ending = '.bin') => `/work/${hash ? hash.slice(0, 16) + '-' : ''}${contextId}${ending}`;
 // rizin knows these files by the ending of their name alone.
 export const endingOf = (name: string) => /\.(bf|mdt)$/i.exec(name)?.[0].toLowerCase();
+// a project that was renamed keeps the ending that its file was opened with. an empty one is none, a missing one is not known.
+export const programName = (name: string, ending = endingOf(name) ?? '') => (endingOf(name) ?? '') === ending ? name : name + (ending || '.bin');

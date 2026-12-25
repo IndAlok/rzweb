@@ -29,7 +29,7 @@ export async function debugRecords(rizin: RizinInstance, projectId: string, file
   const pdb = pdbPath(identity);
   const beside = { files: [listed], attached: [{ hash: listed.sha256, data, fileName: listed.path, fileSize: listed.size }] };
   const bytes = pdb && (rizin.temporary ? program.data : (await getArtifact(rizin.fileHash))?.data);
-  const reports = await withReadOnlyFile(bytes ? { name: program.name, data: bytes, start: beside } : { name: listed.path, data: part }, probe => debugReports(probe, identity), signal);
+  const reports = await withReadOnlyFile(bytes ? { name: program.name, ending: program.ending, data: bytes, start: beside } : { name: listed.path, data: part }, probe => debugReports(probe, identity), signal);
   const records = describeRecords(listed, identity, reports);
   signal.throwIfAborted();
   if (rizin.temporary) privateRecords.set(rizin, records);

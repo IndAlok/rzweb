@@ -482,6 +482,16 @@ if __name__ == '__main__':
         url = f'http://{host}:{server.server_port}{base}'
         hosted = OnlineServer(tmp, url[:-len(base)]) if online else None
         clients = link_clients(url) if link else None
+        symbols = None
+        if b'symbolServer' in probe:
+            # a pretend symbol server for the suite that asks one.
+            symbols = Popen(['node', repository / 'mcp/test/symbol-server.mjs', environ['RZWEB_CONTAINERS']], stdout=PIPE, text=True)
+            symbol_server = symbols.stdout.readline().strip()
+            if not symbol_server:
+                raise SystemExit('the symbol server did not start')
+            probe = f'globalThis.symbolServer = "{symbol_server}";\n'.encode() + probe
+            # a site names the servers that its page may ask.
+            page_policy = page_policy.replace('connect-src', 'connect-src ' + symbol_server)
         # every browser starts with the window of a small laptop.
         width, height = environ.get('RZWEB_WINDOW', '1280x800').split('x')
         environ.update(MOZ_HEADLESS_WIDTH=width, MOZ_HEADLESS_HEIGHT=height)
@@ -574,6 +584,9 @@ if __name__ == '__main__':
                     browser.kill()
                 if hosted:
                     hosted.stop()
+                if symbols:
+                    symbols.terminate()
+                    symbols.communicate()
                 if clients:
                     clients.terminate()
                     clients.communicate()

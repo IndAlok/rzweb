@@ -53,7 +53,8 @@ it('says why a command cannot be used', () => {
   expect([find('Previous address').blocked, find('Next address').blocked]).toEqual([undefined, 'This is the last place.']);
   expect([find('Find in this view').blocked, find('Find in this view', { finds: false }).blocked]).toEqual([undefined, 'This view has no search of its own.']);
   expect([find('Hide search hits').blocked, find('Hide search hits', { hits: 3 }).blocked]).toEqual(['The band shows none.', undefined]);
-  expect([find('Attach debug file').blocked, find('Attach debug file', { bare: 'raw' }).blocked]).toEqual([undefined, 'raw']);
+  for (const name of ['Attach debug file', 'Find debug file'])
+    expect([find(name).blocked, find(name, { bare: 'raw' }).blocked]).toEqual([undefined, 'raw']);
   expect(find('Source lines', { bare: 'raw' }).blocked).toContain('detected processor');
 });
 

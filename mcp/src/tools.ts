@@ -100,8 +100,8 @@ const codeAddress = z.string().regex(/^0x[0-9a-f]{1,16}$/i);
 const sourceLimit = 4 * 2 ** 20;
 
 const hex = (address: string) => /^0x/i.test(address) ? address : '0x' + address;
-// a stored row without its lists of attached files and waiting notes. project_files and context_start_again tell about those.
-const brief = <Row extends object>(row: Row) => ({ ...row, files: undefined, work: undefined });
+// a stored row without what only the engine needs, and without its lists of attached files and waiting notes. project_files and context_start_again tell about those.
+const brief = <Row extends object>(row: Row) => ({ ...row, ending: undefined, files: undefined, work: undefined });
 
 // a failed step keeps the code of its cause, such as a conflict or a full disk.
 function failedStep(step: ErrorCode, message: string, error: unknown) {
@@ -473,7 +473,9 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       return readTable(table, engine.readReport(commandOf(table)), target);
     } catch (error) {
       if (error instanceof OutputTooLarge) throw error;
-      throw new ToolError('unavailable', 'Could not read ' + tables[table] + '.', String(error));
+      const reason = reasonOf(error);
+      const help = reason.includes('exceeds max region size') ? ' The file is larger than Rizin searches in one go. Raise the setting search.str.max_region_size with edit_setting and repeat the call.' : '';
+      throw new ToolError('unavailable', `Could not read the list "${tables[table]}".${help}`, reason);
     }
   };
   // an entry gets the exact address of its other end and the name of the function there.
@@ -905,10 +907,10 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   const addProject = async (bundle: ProjectBundle, file: FileBytes, from: string, artifactHash?: string) => {
     const { name, rzdb, metadata } = bundle;
     const { original = file, image = file, edits, notes, log, attached = [], ...workspace } = await decodeExtras(bundle, file);
-    const { target, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey } = metadata ?? {};
+    const { target, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey, ending = endingOf(name) } = metadata ?? {};
     const history = new EditHistory();
     history.restore(edits, image);
-    const opened = { id: crypto.randomUUID(), ending: endingOf(name), target, artifactHash: artifactHash ?? await store.hashBytes(original.whole()) };
+    const opened = { id: crypto.randomUUID(), ending: ending || undefined, target, artifactHash: artifactHash ?? await store.hashBytes(original.whole()) };
     live = null;
     await openImage(opened, image, rzdb, original, attached);
     const names = new Map(engine.record.files.map(({ sha256, path }) => [sha256, path]));
@@ -1173,7 +1175,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       return write(await packProject({
         name: ctx.name, rzdb, original, image,
         metadata: {
-          runtime: 'local-mcp', originalHash: ctx.artifactHash, editedFrom: ctx.editedFrom, origin: ctx.origin,
+          runtime: 'local-mcp', originalHash: ctx.artifactHash, editedFrom: ctx.editedFrom, origin: ctx.origin, ending: ctx.ending ?? '',
           runtimeKey: engine.runtimeKey, analysisKey: ctx.analysisKey, achievedDepth: ctx.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth, target: ctx.target,
         },
         extras: {

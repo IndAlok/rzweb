@@ -27,6 +27,7 @@ import type { DecompilerChoice, FunctionListing } from '../../../mcp/src/decompi
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
 import type { DebugIdentity } from '../../../mcp/src/debugMatch';
+import type { DebugQuery } from '../../../mcp/src/symbolServers';
 import type { EditDirection } from '../../../mcp/src/editHistory';
 import type { ComparedFile, Comparison, ImageDiff } from './changes';
 import type { OwnWork, Start } from '../../../mcp/src/ownWork';
@@ -47,6 +48,8 @@ import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebCo
 export interface RizinFile {
   target?: import('../../../mcp/src/target').RawTarget;
   loadBase?: string;
+  // when it is not the one of the name.
+  ending?: string;
   name: string;
   // of a file without a saved project. a project reads its own from the store.
   data?: Uint8Array | Blob;
@@ -285,6 +288,7 @@ export type RizinRequest =
   | { id: number; method: 'takeAnalysis'; data: Uint8Array; depth: number; wanted: number }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'debugNote' }
+  | { id: number; method: 'debugQuery' }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
   | { id: number; method: 'scriptCall'; name: ApiName; args: unknown[] }
   | { id: number; method: 'undoScript' }
@@ -376,6 +380,7 @@ export interface RizinResultMap {
   takeAnalysis: RizinResultMap['importProject'];
   matchDebugFile: { identity: DebugIdentity; data: Uint8Array };
   debugNote: { note: string | null };
+  debugQuery: { query: DebugQuery };
   runScript: ScriptResult;
   scriptCall: { value: unknown };
   undoScript: Record<string, never>;

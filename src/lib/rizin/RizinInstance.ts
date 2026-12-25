@@ -626,6 +626,11 @@ export class RizinInstance {
     return (await this.send<'debugNote'>({ id: ++this.nextId, method: 'debugNote' })).note;
   }
 
+  // what a symbol server has to know to find the debug file of the program.
+  async debugQuery() {
+    return (await this.send<'debugQuery'>({ id: ++this.nextId, method: 'debugQuery' })).query;
+  }
+
   runScript(source: string, language: ScriptLanguage) {
     return this.send<'runScript'>({ id: ++this.nextId, method: 'runScript', source, language });
   }

@@ -21,12 +21,14 @@ import { checksumAlgorithms, checksums, type ChecksumRange } from '../../../mcp/
 import { placeWork, takeWork } from '../../../mcp/src/ownWork';
 import { addFiles, afterWork, debugFile, projectPath, removeFile, type ProjectFile } from '../../../mcp/src/projectFiles';
 import { debugNote, matchDebugFile } from '../../../mcp/src/debugMatch';
+import { debugQuery } from '../../../mcp/src/symbolServers';
 import { currentRecords } from '../../../mcp/src/elfCompanion';
 import { SessionFiles, type FilesChange, type NewFile } from './sessionFiles';
 import { editMaps, knownMaps, lostText, mapChanges, readMaps, restoreMaps, type MapChanges, type MapEdit, type OpenMap } from '../../../mcp/src/fileMaps';
 import { readCatalog } from '../../../mcp/src/commandHelp';
 import { prepareSetting, readSettings, settingValues, textListing } from '../../../mcp/src/settings';
 import { countText, planSteps, stepsText, type AnalysisPlan, type Step, type StepId } from '../../../mcp/src/passes';
+import { endingOf, programName } from '../../../mcp/src/names';
 import { dropChangedVariables, editTypedAddress, type TypedAddressEdit } from '../../../mcp/src/typedAddress';
 import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, type FunctionEdit, type InstructionEdit } from '../../../mcp/src/analysisInspection';
 import { evaluateInstructions, type StartState } from '../../../mcp/src/instructionState';
@@ -458,6 +460,8 @@ export class RizinSession {
   // rizin reads the headers only when it opens a file.
   private headersOutdated = false;
   private filePath = '';
+  // the end of it, with the name that the file had when it was opened.
+  private shownPath = '';
   private analysisCompleted = false;
   private _fileHash = '';
   private _cacheHit = false;
@@ -752,9 +756,9 @@ export class RizinSession {
     }
   }
 
-  private buildStablePaths(file: RizinFile, hash: string): void {
-    const safeName = sanitizeFileName(file.name);
-    this.filePath = `${this.workDir}/${hash.slice(0, 16)}-${safeName}`;
+  private buildStablePaths({ name, ending }: RizinFile, hash: string): void {
+    this.shownPath = '-' + sanitizeFileName(programName(name, ending));
+    this.filePath = `${this.workDir}/${hash.slice(0, 16)}${this.shownPath}`;
     this.projectPath = `${this.workDir}/${hash}.rzdb`;
   }
 
@@ -1068,18 +1072,20 @@ export class RizinSession {
       throw new Error(this.getNativeLastError() || 'Rizin did not produce project data for this binary.');
     }
     if (format === 'raw') return data;
-    if (format === 'legacy') {
-      if (isLarge(original, image)) throw new Error('The older format can hold a file of up to 100 MiB.');
-      return encodeProjectBundle(file.name, image.whole(), data);
-    }
-    this._fileHash = fileHash;
     const contextId = this.runtimeConfig.contextId;
     const context = contextId ? await getContext(contextId) : undefined;
+    // a project can get another name while it is open.
+    const name = context?.name ?? file.name;
+    if (format === 'legacy') {
+      if (isLarge(original, image)) throw new Error('The older format can hold a file of up to 100 MiB.');
+      return encodeProjectBundle(name, image.whole(), data);
+    }
+    this._fileHash = fileHash;
     const withFile = format !== 'without-file';
     const { files } = this.record;
     const workspace = contextId ? await readWorkspace(contextId) : {};
     return joinParts(await packProject({
-      name: file.name, rzdb: data, original, image,
+      name, rzdb: data, original, image,
       metadata: {
         target: file.target,
         analysisKey: await this.analysisKey(),
@@ -1088,6 +1094,7 @@ export class RizinSession {
         originalHash: fileHash,
         editedFrom: context?.editedFrom,
         origin: context?.origin,
+        ending: file.ending,
         achievedDepth: this.achievedDepth,
         analysisDepth: this.runtimeConfig.analysisDepth,
       },
@@ -1111,13 +1118,13 @@ export class RizinSession {
     if (!rzdb?.length) throw new Error(this.getNativeLastError() || 'Rizin did not produce project data for this binary.');
     const debug = debugFile(this.record.files);
     const unnamed = ['/core/config', '/core/file'].reduce((project, section) => editSection(project, section, text =>
-      text.split('-' + sanitizeFileName(file.name)).join('-program')), rzdb);
+      text.split(this.shownPath).join('-program')), rzdb);
     const files = debug ? [{ ...debug, path: 'debug' }] : [];
     const parts = await packProject({
       name: 'program', original, image, rzdb: replaceRecord(unnamed, { ...this.record, files }),
       metadata: {
         target: file.target, analysisKey: await this.analysisKey(), runtime: 'page', runtimeKey: this.module.runtimeKey,
-        originalHash: this._fileHash, achievedDepth: this.achievedDepth, analysisDepth: this.runtimeConfig.analysisDepth,
+        originalHash: this._fileHash, ending: file.ending ?? endingOf(file.name), achievedDepth: this.achievedDepth, analysisDepth: this.runtimeConfig.analysisDepth,
       },
       extras: { edits: this.edits.snapshot(), attached: debug ? await this.files.collect([debug]) : [] },
     });
@@ -1605,7 +1612,7 @@ export class RizinSession {
 
   async copyProject(): Promise<{ file: RizinFile; project: Uint8Array }> {
     const project = await this.exportProject('raw');
-    return { file: { name: this.file!.name, target: this.file!.target, data: toBlob(this.fileImage!) }, project };
+    return { file: { name: this.file!.name, ending: this.file!.ending, target: this.file!.target, data: toBlob(this.fileImage!) }, project };
   }
 
   // of any size, because nothing is read for it.
@@ -1613,9 +1620,17 @@ export class RizinSession {
     return (await this.exportBinary(undefined, { offset, size: length })).data;
   }
 
-  matchDebugFile(data: Uint8Array) {
+  private get debugged() {
     if (!this.original || this.file?.target) throw new Error('Debug files require a program that was opened with its detected target.');
-    return matchDebugFile(this.original, data);
+    return this.original;
+  }
+
+  matchDebugFile(data: Uint8Array) {
+    return matchDebugFile(this.debugged, data);
+  }
+
+  debugQuery() {
+    return debugQuery(this.debugged);
   }
 
   debugNote() {
@@ -2839,7 +2854,8 @@ export class RizinSession {
 
     // hashing a large file takes a minute, and a private one is known by nothing else.
     this._fileHash = context?.artifactHash ?? (isLarge(original) ? '' : await computeFileHash(original.whole()));
-    this.buildStablePaths(file, this._fileHash || 'private');
+    const { target, ending } = context ?? file;
+    this.buildStablePaths({ ...file, ending }, this._fileHash || 'private');
     this.ensureWorkDir();
     this.files.library = Boolean(contextId);
     // a project keeps the depth that was chosen for it. 0 is none.
@@ -2855,12 +2871,11 @@ export class RizinSession {
         message: settled.jobDetail ?? 'The last analysis did not finish.', status: failed ? 'failed' : 'idle',
       };
     }
-    const target = context ? context.target : file.target;
     if (target) {
       validateTarget(target, original.size);
       this.runtimeConfig.enableCache = false;
     }
-    this.file = { ...file, target };
+    this.file = { ...file, target, ending };
     this.head = context?.currentRevisionId ?? null;
     const revision = this.head ? await getRevision(this.head, original) : undefined;
     if (this.head && (!revision || revision.contextId !== contextId)) throw new Error('Missing project revision.');
@@ -3295,7 +3310,7 @@ export class RizinSession {
     const { file, fileImage: image, head, module: { profile, runtimeKey: build }, runtimeConfig: { contextId } } = this;
     if (!file || !image) throw new Error('Open a file before exporting its records.');
     const project = exportedProject(this.settingCommand, {
-      name: file.name, size: image.size, hash: await this.hashOf(image), original: this._fileHash, target: file.target, revision: head, dirty: !!contextId && !stored,
+      name: contextId && (await getContext(contextId))?.name || file.name, size: image.size, hash: await this.hashOf(image), original: this._fileHash, target: file.target, revision: head, dirty: !!contextId && !stored,
       depth: this.achievedDepth, settings: this.settings(), engine: { version: profile?.version, build },
     });
     const revision = contextId && head ? (await listRevisionMeta(contextId)).find(row => row.id === head) : undefined;
@@ -3458,7 +3473,7 @@ export class RizinSession {
     if (!file || !image) throw new Error('Open a file first.');
     const attached = record.files.filter(({ role }) => role === 'data');
     const own = (await Promise.all(attached.map(async entry => attachedFormats(entry.path, await this.referenceData(entry))))).flat();
-    return { file: { name: file.name, target: file.target, loadBase, data: toBlob(image) }, own, maps: mapChanges(this.mapCommand, this.openedMaps)?.changes ?? record.maps };
+    return { file: { name: file.name, ending: file.ending, target: file.target, loadBase, data: toBlob(image) }, own, maps: mapChanges(this.mapCommand, this.openedMaps)?.changes ?? record.maps };
   }
 
   readFormats(own: DataFile[], query: FormatQuery, maps?: MapChanges) {
@@ -3980,7 +3995,7 @@ export class RizinSession {
       const rzdb = this.persistNativeProject();
       if (!rzdb?.length) throw new Error('Rizin could not create the project copy.');
       const copy = await createContext({
-        name: name.trim(), data: { hash: this._fileHash, size: this.original!.size }, original: this.original!, target: file.target, rzdb,
+        name: name.trim(), ending: file.ending ?? endingOf(file.name), data: { hash: this._fileHash, size: this.original!.size }, original: this.original!, target: file.target, rzdb,
         source: contextId, seek: this.getCurrentAddress(),
         analysisDepth: this.runtimeConfig.analysisDepth,
         achievedDepth: this.achievedDepth, analysisKey: await this.analysisKey(),

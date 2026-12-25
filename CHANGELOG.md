@@ -8,7 +8,7 @@
 - projects have a library with search, tags, copies and a history that says what each edit was. analysis runs in steps, can be stopped inside a step and goes on later.
 - tables for symbols, types, classes, relocations, headers and more, each with filters and export. searches in the file and in memory. comparison of two files or two states of a project.
 - edits of functions, blocks, variables, types and how an instruction is read, all with a way back.
-- archives, packages, disk and firmware images open by the files inside. debug files, libraries and sources can be attached to a project.
+- archives, packages, disk and firmware images open by the files inside. debug files, libraries and sources can be attached to a project, and a debug file can be looked up on a symbol server.
 - scripts are undone in one step. extensions run apart from the page and get only the access that you allow.
 - the page works offline once its offline build is installed, on phones, with the keyboard and with a screen reader, and in [older browsers](README.md#browsers).
 - an assistant answers questions about the open program with your own key or a model on your computer. it changes nothing without your click, unless you allow that for a conversation.

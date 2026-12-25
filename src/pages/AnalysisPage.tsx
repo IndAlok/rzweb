@@ -105,6 +105,7 @@ const LinkDialog = lazyView(() => import('@/components/link/LinkDialog').then(m 
 const AnalysisInspector = lazyView(() => import('@/components/views/AnalysisInspector').then(m => m.AnalysisInspector));
 const FormatsDialog = lazyView(() => import('@/components/file/FormatsDialog').then(m => m.FormatsDialog));
 const FormatReader = lazyView(() => import('@/components/views/FormatReader').then(m => m.FormatReader));
+const FindDebugFile = lazyView(() => import('@/components/views/FindDebugFile').then(m => m.FindDebugFile));
 const EngineLogDialog = lazyView(() => import('@/components/shell/EngineLogDialog').then(m => m.EngineLogDialog));
 const TypeWorkspace = lazyView(() => import('@/components/views/TypeWorkspace').then(m => m.TypeWorkspace));
 const ExplorerView = lazyView(() => import('@/components/views/ExplorerView').then(m => m.ExplorerView));
@@ -1026,6 +1027,7 @@ export default function AnalysisPage() {
     await handleRestoreRevision(saved.id, saved.rzdb);
   };
 
+  const [findingDebug, setFindingDebug] = useState(false);
   const [serverDialog, setServerDialog] = useState<'analysis' | 'send' | 'share' | null>(null);
   const takenOnline = (instance: RizinInstance) => () => {
     if (activeTabId) updateTab(activeTabId, { stopped: undefined });
@@ -1220,7 +1222,7 @@ export default function AnalysisPage() {
     analyze: () => setAnalysisOpen(true), resume: handleStartAnalysis, cancel: handleCancelJob, restart: restartEngine, compare,
     inspect: () => setInspector({}), evaluate: () => setInspector({ part: 'evaluate' }), types: () => setDeclaring(true),
     strings: () => void activeInstance?.reloadReport('strings').then(() => succeeded(activeInstance, 'Strings read')).catch(report),
-    debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), readFormat: () => setReadingFormat(true), link: () => setLinkOpen(true), problem: () => setProblemOpen(true),
+    debug: () => debugInput.current?.click(), findDebug: () => setFindingDebug(true), typeList: () => explore({ table: 'tj' }), readFormat: () => setReadingFormat(true), link: () => setLinkOpen(true), problem: () => setProblemOpen(true),
     analyzeOnline: () => setServerDialog('analysis'), send: () => setServerDialog('send'), share: () => setServerDialog('share'),
     log: () => setLogOpen(true), memory: () => setMappedAddress(addressText),
     settings: (section, row) => setSettingsDialogOpen(true, section, row), shortcuts: () => setShortcutsDialogOpen(true), formats: () => setFormatsOpen(true),
@@ -1402,7 +1404,7 @@ export default function AnalysisPage() {
       {currentView === 'explorer' && activeInstance && <Suspense fallback={<Opening>Loading Explorer…</Opening>}>
         <ExplorerView projectId={activeTabId!} currentAddress={currentAddress} inspect={setMappedAddress} key={activeTabId} rizin={activeInstance} revision={analysisRevision}
           wanted={activeTab?.explore} onWantedTaken={exploreTaken} onPhysical={navigation.openFile} onSeek={navigation.openCode} onBeside={navigation.openBeside} onHex={navigation.openHex}
-          onDebug={act.debug} onOpen={file => setOpening({ file })} onLibrary={file => void openLibrary(file)} onAnalyzeAgain={() => void analyzeAgain()} {...headers} />
+          onDebug={act.debug} onFindDebug={act.findDebug} onOpen={file => setOpening({ file })} onLibrary={file => void openLibrary(file)} onAnalyzeAgain={() => void analyzeAgain()} {...headers} />
       </Suspense>}
       {currentView === 'flags' && activeInstance && <FlagsView key={activeTabId + viewFilter} rizin={activeInstance} revision={analysisRevision} filter={viewFilter} onSeek={navigation.openCode} onBeside={navigation.openBeside} />}
       {currentView === 'callgraph' && activeInstance && <Suspense fallback={<Opening>Loading the graph…</Opening>}><CallGraphView key={activeTabId} {...graphs} rizin={activeInstance} revision={analysisRevision} address={currentAddress}
@@ -1646,6 +1648,11 @@ export default function AnalysisPage() {
 
       {readingFormat && activeInstance && <Suspense fallback={null}>
         <FormatReader key={activeTabId} rizin={activeInstance} address={here} close={() => setReadingFormat(false)} />
+      </Suspense>}
+
+      {findingDebug && activeInstance && <Suspense fallback={null}>
+        <FindDebugFile key={activeTabId} rizin={activeInstance} close={() => setFindingDebug(false)}
+          onFound={debug => { setFindingDebug(false); explore({ debug }); }} />
       </Suspense>}
 
       {logOpen && activeInstance && <Suspense fallback={null}>

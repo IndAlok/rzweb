@@ -101,6 +101,75 @@ check('a windows program takes the names of its own pdb', async () => {
   await until(() => named('area'), 'the function');
 });
 
+// the pretend symbol server. the first part of its address says how it behaves.
+const lookUp = async how => {
+  type(await until(() => find('[role=dialog] input[type=url]:not(:read-only)'), 'the field for the address'), symbolServer + '/' + how);
+  await pressed('Look up', dialog());
+};
+const answer = words => until(() => !button('Stop', dialog()) && dialog()?.innerText.includes(words), words);
+const requests = async () => (await (await fetch(symbolServer + '/asked')).json()).map(({ address }) => address);
+
+check('a symbol server is asked for a debug file only on request', async () => {
+  await home();
+  await analyzed(await launch('asking', await fixture('shapes-stripped')));
+  await records('ixj');
+  await pressed('Find debug file');
+  const server = await until(() => find('[role=dialog] input[type=url]'), 'the field for the address');
+  expect(server.value === 'https://debuginfod.elfutils.org', 'the usual server is ' + server.value);
+  type(server, 'ftp://example.test');
+  await until(() => dialog().innerText.includes('begins with https:// or http://') && !button('Look up', dialog()), 'the refused address');
+  type(server, symbolServer + '/missing');
+  await until(() => /gets the build ID [0-9a-f]{40} and nothing else of this program/.test(dialog().innerText), 'what the server gets');
+  const [asks] = dialog().innerText.match(new RegExp(symbolServer + '/missing/buildid/[0-9a-f]{40}/debuginfo')) ?? [];
+  expect(asks, 'the address is not shown');
+  expect(!(await requests()).length, 'the server was asked without a click');
+  await pressed('Look up', dialog());
+  await answer('has no debug file of this build');
+  expect((await requests()).join() === asks.slice(symbolServer.length), 'the server was asked for ' + await requests());
+
+  await lookUp('closed');
+  await answer('This page got no answer from ' + new URL(symbolServer).host);
+  expect(find('[role=dialog] a[target=_blank]').href === asks.replace('/missing/', '/closed/'), 'the link to download it by hand');
+  await lookUp('large');
+  await answer('reads debug files up to 32 MiB');
+  expect(!button('Download', dialog()), 'a file that is too large can be downloaded');
+  await lookUp('broken');
+  await answer('answered with the status 503');
+  await lookUp('wrong');
+  await pressed('Download', dialog());
+  await answer('build ID differs');
+  await lookUp('cut');
+  await pressed('Download', dialog());
+  await answer('was cut off after');
+  await lookUp('slow');
+  await pressed('Download', dialog());
+  await until(() => find('[role=dialog] [role=progressbar]')?.getAttribute('aria-valuenow') > 0, 'the progress');
+  await pressed('Stop', dialog());
+  await until(() => button('Download', dialog()) && button('Cancel', dialog()) && !find('[role=dialog] [role=progressbar]'), 'the stopped download');
+  expect(!find('[role=dialog] [role=alert]') && beside().innerText.includes('can stay with this project'), 'something was kept of the stopped download');
+
+  await lookUp('found');
+  await answer('shapes.debug');
+  await pressed('Download', dialog());
+  await until(() => !dialog() && beside().innerText.includes('Verified GNU'), 'the debug file');
+  await opened('shapes.c:5');
+  await runCommand('Find debug file');
+  expect((await until(() => find('[role=dialog] input[type=url]'), 'the dialog')).value === symbolServer + '/found', 'the address was forgotten');
+  await dismiss();
+});
+
+check('a windows program finds its pdb on a symbol server, also in a cabinet', async () => {
+  await home();
+  await analyzed(await launch('asking.exe', await fixture('point.exe')));
+  await records('isj', 'area');
+  await pressed('Find debug file');
+  await until(() => /gets the name point\.pdb with the GUID and age [0-9A-F]{33,} and nothing else/i.test(dialog()?.innerText), 'what the server gets');
+  await lookUp('packed');
+  await answer('point.pd_');
+  await pressed('Download', dialog());
+  await until(() => !dialog() && beside().innerText.includes('Verified PDB GUID and age') && row('area'), 'the symbols');
+});
+
 check('source lines are shown in the listing on request and open their text', async () => {
   await home();
   await analyzed(await launch('lines', await fixture('dwarf4')));

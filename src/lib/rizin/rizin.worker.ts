@@ -448,6 +448,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return active.matchDebugFile(request.data);
     case 'debugNote':
       return { note: active.debugNote() };
+    case 'debugQuery':
+      return { query: active.debugQuery() };
     case 'runScript':
       return active.runScriptAndRefresh(request.source, request.language);
     case 'scriptCall':

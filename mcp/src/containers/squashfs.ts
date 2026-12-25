@@ -101,7 +101,7 @@ export const squashfs: Format = {
       const file = (at: number, size: number, index: number, offset: number): Partial<Entry> => {
         const tail = index === 0xffffffff ? undefined : { index, at: offset };
         const count = tail ? Math.floor(size / blockSize) : Math.ceil(size / blockSize);
-        check(size <= source.size * 2048 + blockSize && count <= 1 << 24, broken);
+        check(count <= 1 << 24, broken);
         const list = read(count * 4);
         return { at, size, tail, blocks: Array.from({ length: count }, (_, i) => list.getUint32(i * 4, true)) };
       };
@@ -137,13 +137,13 @@ export const squashfs: Format = {
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         const { path, folder } = next;
         check(folder, broken);
+        // the size counts three bytes that are not there. an empty folder has the place of the next one.
+        let left = folder.size - 3;
+        if (left <= 0) continue;
         const key = folder.block + ':' + folder.offset + ':' + path.length;
         check(!seen.has(key), broken);
         seen.add(key);
         check(path.length < 65536, broken);
-        // the size counts three bytes that are not there.
-        let left = folder.size - 3;
-        if (left <= 0) continue;
         const read = reader(folders + folder.block, folder.offset);
         while (left > 0) {
           const head = read(12);

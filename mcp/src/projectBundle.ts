@@ -1,5 +1,5 @@
 import { checkFileSize, FileBytes, wholeFileBytes } from './fileBytes.js';
-import { projectName, shownName } from './names.js';
+import { endingOf, projectName, shownName } from './names.js';
 import { sha256 } from './sha256.js';
 import { ToolError } from './toolError.js';
 import { validateTarget, type RawTarget } from './target.js';
@@ -170,8 +170,15 @@ export function checkOrigin(value: unknown): ProjectOrigin | undefined {
   return { kind, name: projectName(name), hash, path: path && originPath(path.map(shownName)) };
 }
 
+// for programName.
+export function checkEnding(value: unknown): string | undefined {
+  if (value !== undefined && value !== '' && endingOf(String(value)) !== value) throw new Error('Invalid ending of a project.');
+  return value as string | undefined;
+}
+
 export interface ProjectMetadata {
   origin?: ProjectOrigin;
+  ending?: string;
   target?: RawTarget;
   runtime: string;
   runtimeKey?: string;
@@ -207,6 +214,7 @@ function checkMetadata(value: ProjectMetadata) {
     throw new Error('Invalid project runtime identity.');
   if (value?.analysisKey !== undefined && !/^[a-f0-9]{64}$/.test(value.analysisKey)) throw new Error('Invalid analysis key.');
   if (value?.target !== undefined) validateTarget(value.target);
+  checkEnding(value?.ending);
   checkOrigin(value?.origin);
   if (!value || typeof value.runtime !== 'string' || !value.runtime.length ||
       !isDepth(value.achievedDepth) || (value.analysisDepth !== undefined && !isDepth(value.analysisDepth))) {

@@ -30,10 +30,11 @@ function sumOf(bytes: Uint8Array, sum: number) {
   return sum ^ rest;
 }
 
-function* unpackFolder(source: ByteSource, { at, blocks, kind }: Folder, reserved: number): Chunks {
+function* unpackFolder(source: ByteSource, { at, blocks, kind, size: whole }: Folder, reserved: number): Chunks {
   const lzx = (kind & 15) === 3 ? new Lzx(kind >> 8 & 31) : undefined;
   const out = new Output(1 << 15);
-  for (let i = 0; i < blocks; i++) {
+  // the block behind the last whole file can end in another cabinet.
+  for (let i = 0, done = 0; i < blocks && done < whole; i++) {
     const head = bytesOf(source, at, 8 + reserved).slice();
     const view = viewOf(head);
     const [sum, packed, size] = [view.getUint32(0, true), view.getUint16(4, true), view.getUint16(6, true)];
@@ -57,6 +58,7 @@ function* unpackFolder(source: ByteSource, { at, blocks, kind }: Folder, reserve
       yield data;
     }
     check(written === size, 'A block has the wrong size. The file is damaged.');
+    done += size;
   }
 }
 
