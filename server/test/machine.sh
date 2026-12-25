@@ -3,7 +3,7 @@
 # usage, as root: server/test/machine.sh <archive of server/pack.sh>
 set -Eeuo pipefail
 export LC_ALL=C
-trap 'echo "not ok: line $LINENO: $BASH_COMMAND" >&2; cat /tmp/said >&2 2>/dev/null || true' ERR
+trap 'echo "not ok: line $LINENO: $BASH_COMMAND" >&2; cat /tmp/said >&2 2>/dev/null || true; journalctl -b -n 40 -o cat -u nginx -u rzweb -u rzweb-firewall >&2' ERR
 archive=$(realpath "$1")
 [ ! -e /etc/rzweb ] || { echo 'this machine is in use already.' >&2; exit 2; }
 work=$(mktemp -d)
