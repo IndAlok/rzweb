@@ -34,6 +34,9 @@ version() {
 
 mkdir first
 tar -xzf "$archive" -C first --strip-components=1 --no-same-owner
+# only this test starts the mirror. five minutes after the start of the machine it would ask for the published engine.
+mkdir -p /run/systemd/system/rzweb-mirror.timer.d
+printf '[Timer]\nOnCalendar=\nOnCalendar=2100-01-01\n' > /run/systemd/system/rzweb-mirror.timer.d/test.conf
 says 2 'give the host name' bash first/server/install.sh
 says 0 'is set up' bash first/server/install.sh --name server.test --certificate self-signed --ssh-port 22
 ok 'sets an empty machine up'
