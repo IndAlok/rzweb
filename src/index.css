@@ -350,6 +350,7 @@
     border-radius: 3px;
     background: rgb(var(--sheet));
     color: rgb(var(--ink));
+    text-overflow: ellipsis;
   }
 
   .field:disabled {

@@ -1,7 +1,7 @@
 // scripts and extensions in the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-scripts.mjs npm run test:offline
 import {
-  find, all, button, says, check, expect, until, page, asked, tab, active, address, upload, question, functions, named, view, give, choose, unlock,
+  find, all, button, choice, says, check, expect, until, page, asked, tab, active, address, upload, question, functions, named, view, give, choose, unlock,
   launch, entered, resume, settled, analyzed, workspace, home, dismiss, openSettings, run, ready, workers, engines, painted,
 } from '/suite/page-kit.mjs';
 
@@ -229,7 +229,7 @@ check('an extension asks once for its text, then shows a table that leads into t
   expect(!ran('Largest functions') && button('Run'), 'it ran without permission');
   await start(true);
   const table = await until(() => ran('Largest functions'), 'the table');
-  const file = await saved(() => table.querySelector('[aria-label$=" as JSON"]').click());
+  const file = await saved(() => choice(() => table.querySelector('[aria-label="Export Largest functions"]:enabled'), 'Export Largest functions as JSON'));
   const { manifest, rows } = JSON.parse(file.text);
   expect(file.name === 'largest-functions.json' && manifest.options?.Extension === 'Largest functions 1.0' && manifest.project.name === 'alpha'
     && rows.length === manifest.rows, 'its export says ' + JSON.stringify(manifest));

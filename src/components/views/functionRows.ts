@@ -13,6 +13,10 @@ const tones = [[/^(fcn|sym|dbg|method|main|entry\d*)(\.|$)/, 'text-func'], [/^st
 // the colour of a name, as in the listing.
 export const nameTone = (name = '') => isLibrary(name) ? 'text-lib' : tones.find(([kind]) => kind.test(name))?.[1];
 
+// the colour of a symbol, by what the file says it stands for.
+export const symbolTone = ({ type, is_imported: imported }: { type?: string; is_imported?: boolean }) =>
+  imported ? 'text-lib' : type === 'FUNC' ? 'text-func' : type === 'OBJ' ? 'text-data' : undefined;
+
 const byAddress = (a: Address, b: Address) => typeof a === 'number' && typeof b === 'number' ? a - b : BigInt(a) < BigInt(b) ? -1 : Number(BigInt(a) > BigInt(b));
 
 // the functions with the text in their name or address, in the wanted order.

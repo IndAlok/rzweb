@@ -1,7 +1,7 @@
 // drives the production ui like a user: files, tabs, views, terminal and projects.
 // a suite imports it from /suite/page-kit.mjs, adds checks and ends with run('its name').
-import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, rowChoice, savedProject, stroke } from './frame-kit.mjs';
-export { blocked, choice, libraryChoice, menuItem, offers, places, projectChoice, projectRow, rowChoice, stroke, views } from './frame-kit.mjs';
+import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, recordType, rowChoice, savedProject, stroke } from './frame-kit.mjs';
+export { blocked, choice, details, libraryChoice, menuItem, offers, places, projectChoice, projectRow, recordType, rowChoice, stroke, views } from './frame-kit.mjs';
 export { runCommand, view };
 
 export const log = message => fetch('/log?' + encodeURIComponent(message));
@@ -208,6 +208,9 @@ export const address = () => field()?.disabled ? undefined : field()?.placeholde
 export const ready = name => active(name) && address();
 // the cells of the rows that a table has on the screen, and of a few around them.
 export const records = title => all(`[aria-label="${title} records"] tbody tr`).map(row => [...row.querySelectorAll('[data-column]')].map(cell => cell.textContent.trim()));
+// what a row says, by the heads of its columns.
+export const reads = row => Object.fromEntries([...row.querySelectorAll('[data-column]')].map((cell, i) => (
+  [row.closest('table').tHead.rows[0].cells[i].textContent.trim(), cell.textContent.trim()])));
 export const upload = () => find('[aria-label="File upload"]');
 export const saved = savedProject;
 export const question = () => find('[role=alertdialog]:not([data-question])');
@@ -278,6 +281,15 @@ export async function dialogTab(name) {
   const control = await until(() => all('[role=dialog] [role=tab]').find(node => node.textContent.trim() === name), name + ' in the dialog');
   control.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
   control.click();
+}
+// the records of one type, and the first of them with these words.
+export async function explorer(kind, query = '') {
+  await view('Explorer');
+  const title = (await recordType(kind)).getAttribute('aria-label');
+  type(find('[aria-label="Filter records"]'), query);
+  const first = () => all(`[aria-label="${title}"] tbody [aria-rowindex="2"]`).find(row => row.textContent.toLowerCase().includes(query.toLowerCase()));
+  if (query) await until(first, kind + ' records for ' + query);
+  return first;
 }
 export const listingName = () => all('[role=tablist][aria-label=Views] [role=tab]').some(node => node.textContent.trim() === 'Decompiler') ? 'Decompiler' : 'Pseudo-disassembly';
 export const functions = () => all('[data-function-name]');

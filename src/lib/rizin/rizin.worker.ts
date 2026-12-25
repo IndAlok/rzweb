@@ -8,6 +8,7 @@ import { checkSessionExports, type RuntimeManifest } from '../../../mcp/src/runt
 
 import { RizinSession } from './rizinSession';
 import type { RizinModule } from './RizinLoader';
+import { ListSender } from './longLists';
 import type {
   LoadedBytes,
   LoadedRuntime,
@@ -37,8 +38,12 @@ interface WorkerScope {
 
 const ctx = self as unknown as WorkerScope;
 
-function post(message: RizinResponse | RizinWorkerEvent): void {
+const lists = new ListSender();
+
+function post(whole: RizinResponse | RizinWorkerEvent): void {
   const trace = session?.trace.take();
+  const { parts, message } = lists.cut(whole);
+  for (const part of parts) ctx.postMessage(part);
   ctx.postMessage(trace ? { ...message, trace } : message);
 }
 
@@ -229,6 +234,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return active.describeProcessor(request.arch);
     case 'flags':
       return active.flags(request.space, request.change);
+    case 'readRecords':
+      return active.readRecords(request.table);
     case 'settings':
       return active.settings();
     case 'editSetting':

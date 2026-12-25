@@ -1,11 +1,11 @@
-import { Copy, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useId, type MouseEvent, type ReactNode } from 'react';
 import { useKept } from '@/hooks/useKept';
-import { copyText } from '@/lib/copy';
 import { displayCell } from '@/lib/rizin/tableData';
 import { opensBeside } from '@/lib/shortcuts';
-import { visibleText } from '@/lib/visibleText';
+import { cn } from '@/lib/utils';
 import { Button } from './Button';
+import { COPIED, CopyButton } from './CopyButton';
 import { Sheet } from './Sheet';
 import { Splitter } from './Splitter';
 import type { DataColumn } from './tableLayout';
@@ -18,18 +18,20 @@ interface TableDetailsProps<T> {
   sheet: boolean;
   columns: DataColumn<T>[];
   row: T;
+  // the row as rizin has it.
+  record: unknown;
   onNavigate?: (address: string) => void;
   onBeside?: (address: string) => void;
   onFile?: (offset: number) => void;
   close: () => void;
-  // instead of the record.
+  // between the values and the record.
   children?: ReactNode;
 }
 
 const USUAL = 208;
 
 // every value of the selected row in full.
-export function TableDetails<T>({ name, sheet, columns, row, onNavigate, onBeside, onFile, close, children }: TableDetailsProps<T>) {
+export function TableDetails<T>({ name, sheet, columns, row, record, onNavigate, onBeside, onFile, close, children }: TableDetailsProps<T>) {
   const [height, setHeight] = useKept('Row details/height', USUAL);
   const id = useId();
   const follow = (event: MouseEvent, place: string, file: boolean) => {
@@ -47,20 +49,18 @@ export function TableDetails<T>({ name, sheet, columns, row, onNavigate, onBesid
           return (
             <div key={column.title} className="group/value contents">
               <dt className="leading-5 text-ink-2">{column.title}</dt>
-              <dd className="flex min-w-0 items-start gap-2 font-mono text-xs leading-5">
+              <dd className={cn('flex min-w-0 items-start gap-2 font-mono text-xs leading-5', COPIED)}>
                 <span className="max-h-40 min-w-0 select-text overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {places ? places.map((place, i) => <button key={i} type="button" className="mr-[1ch] underline-offset-2 hover:underline" onClick={event => follow(event, place, file)}>{place}</button>) : <VisibleText text={text} />}
                 </span>
-                <button type="button" aria-label={'Copy ' + column.title.toLowerCase()} title="Copy" onClick={() => void copyText(text, visibleText(text))}
-                  className="grid h-5 w-5 shrink-0 place-items-center rounded-sm text-ink-3 opacity-0 hover:bg-line hover:text-ink focus-visible:opacity-100 group-hover/value:opacity-100 pointer-coarse:h-6 pointer-coarse:w-6 pointer-coarse:opacity-100">
-                  <Copy size={12} strokeWidth={1.5} aria-hidden="true" />
-                </button>
+                <CopyButton name={column.title} text={text} />
               </dd>
             </div>
           );
         })}
       </dl>
-      {children ?? <pre className="mx-3 mb-3 select-text whitespace-pre-wrap border-t border-rule pt-2 font-mono text-xs leading-5 text-ink-2 [overflow-wrap:anywhere]">{JSON.stringify(row, null, 2)}</pre>}
+      {children}
+      <pre className="mx-3 mb-3 select-text whitespace-pre-wrap border-t border-rule pt-2 font-mono text-xs leading-5 text-ink-2 [overflow-wrap:anywhere]">{JSON.stringify(record, null, 2)}</pre>
     </>
   );
   if (sheet) return <Sheet title={name} open close={close}>{body}</Sheet>;

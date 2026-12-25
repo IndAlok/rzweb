@@ -7,6 +7,8 @@ export interface DataColumn<T> extends Column<T> {
   main?: boolean;
   // a class for the colour of what the bytes are.
   tone?: string | ((row: T) => string | undefined);
+  // not on the screen as long as no row has a value.
+  optional?: boolean;
   // drawn instead of the plain text.
   render?: (row: T, text: string) => ReactNode;
   // what the drawing needs beside its text, in characters.

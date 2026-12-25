@@ -2,29 +2,47 @@ import { mainCommand, type EngineCommand, type EngineLog, type LoggedRequest } f
 import type { RizinMethod } from '@/lib/rizin/rizinProtocol';
 import type { ActivePanel } from '@/stores';
 
-// the questions that fill each view. null is work of the engine itself, such as opening the file.
-const SOURCES: Record<ActivePanel, readonly (RizinMethod | null)[]> = {
+// the questions that fill each view.
+const SOURCES: Partial<Record<ActivePanel, readonly RizinMethod[]>> = {
   terminal: ['executeCommand'],
   disasm: ['getFunctionDetails'],
   graph: ['getFunctionDetails'],
   decompiler: ['getDecompilation'],
   hex: ['readFileSlice', 'searchFileBytes', 'patchFile'],
-  strings: ['reloadReport', 'open', null],
-  imports: ['reloadReport', 'open', null],
-  exports: ['reloadReport', 'open', null],
-  sections: ['reloadReport', 'open', null],
-  info: ['reloadReport', 'open', null],
   flags: ['flags'],
-  explorer: ['reloadReport', 'searchRecords', 'open', null],
+  explorer: ['readRecords'],
   xrefs: ['getXrefs'],
   callgraph: ['getCallGraph'],
   scripts: ['runScript', 'undoScript'],
 };
 
+// the lists that the engine reads by itself, each with the commands that one of them comes from.
+const REPORTS: Partial<Record<ActivePanel, readonly string[]>> = {
+  strings: ['izzj', 'izj'], imports: ['iij'], exports: ['iEj'], sections: ['iSj'], info: ['ij', 'iIj'],
+};
+
+// where the biggest answer is not the one with the rows.
+const ANSWERS: Partial<Record<ActivePanel, (commands: readonly EngineCommand[]) => EngineCommand | undefined>> = {
+  // settings come first, and the maps behind the records only check their places.
+  explorer: commands => commands.find(({ command }) => !command.startsWith('e ')),
+  // names and instructions are read for what these found.
+  xrefs: commands => [...commands].reverse().find(({ command }) => /^a(fi|fx|xt)j /.test(command)),
+};
+
 // what rizin ran for the view on screen.
 export function commandOf(log: EngineLog, view: ActivePanel): { request: LoggedRequest; command: EngineCommand } | null {
-  const request = log.last(SOURCES[view]);
-  const command = request && mainCommand(request.commands);
+  const report = REPORTS[view];
+  if (report) {
+    // the others in its request filled other views.
+    for (const request of [...log.requests].reverse()) {
+      const command = request.commands.find(({ command }) => report.includes(command));
+      if (command) return { request: { ...request, ms: command.ms, size: command.size }, command };
+    }
+    return null;
+  }
+  const request = log.last(SOURCES[view] ?? []);
+  if (!request) return null;
+  const command = ANSWERS[view]?.(request.commands) ?? mainCommand(request.commands);
   return command ? { request, command } : null;
 }
 

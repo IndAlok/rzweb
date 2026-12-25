@@ -2,7 +2,7 @@ import { CommandTrace } from './engineLog';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import { findRecords } from '../../../mcp/src/instructionSearch';
 import { searchMapped, type MappedSearch } from '../../../mcp/src/mappedSearch';
-import { selectFunctions } from '../../../mcp/src/records';
+import { readTable, selectFunctions, type Table } from '../../../mcp/src/records';
 import { captureFunctions } from '../../../mcp/src/functionComparison';
 import { captureAnalysis } from '../../../mcp/src/semanticComparison';
 import { exportedProject, type ExportedProject } from '../../../mcp/src/exportManifest';
@@ -3034,6 +3034,11 @@ export class RizinSession {
     });
     const revision = contextId && head ? (await listRevisionMeta(contextId)).find(row => row.id === head) : undefined;
     return { ...project, savedBy: revision?.identity?.runtimeKey };
+  }
+
+  async readRecords(table: Table) {
+    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(id), this.file?.target);
+    return { items: await read(table), maps: await read('omlj') };
   }
 
   findings(bookmarks: { address: Address; name: string }[]) {

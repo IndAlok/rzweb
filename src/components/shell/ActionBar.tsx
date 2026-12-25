@@ -17,9 +17,9 @@ export function RowMenu({ row, className }: { row: RowActions; className?: strin
 export function ActionBar({ row }: { row: RowActions }) {
   return (
     <div role="toolbar" aria-label={row.label} className="places box-content flex h-11 shrink-0 items-stretch border-t border-rule bg-chrome">
-      {row.entries().filter((entry): entry is MenuItem => entry !== null).slice(0, 3).map(({ label, run, blocked }) => (
-        <button key={label} type="button" title={blocked} disabled={blocked !== undefined} onClick={run}
-          className="min-w-0 flex-1 truncate border-r border-rule px-2 active:bg-line disabled:text-ink-3 focus-visible:-outline-offset-2">{label}</button>
+      {row.entries().filter((entry): entry is MenuItem => entry !== null).slice(0, 3).map(({ label, brief, run, blocked }) => (
+        <button key={label} type="button" aria-label={brief && label} title={blocked} disabled={blocked !== undefined} onClick={run}
+          className="min-w-0 flex-1 truncate border-r border-rule px-2 active:bg-line disabled:text-ink-3 focus-visible:-outline-offset-2">{brief ?? label}</button>
       ))}
       <RowMenu row={row} className="w-12" />
     </div>

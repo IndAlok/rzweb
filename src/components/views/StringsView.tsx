@@ -23,7 +23,7 @@ function ScanForm({ scan, busy, onScan }: { scan: StringScan; busy: boolean; onS
     onScan({ minimum: Number(minimum), encoding });
   }}>
     <label className="flex items-center gap-1.5">Read strings of
-      <Input type="number" aria-label="Shortest string to read" value={minimum} min={1} max={longestMinimum} required className="sm w-14" onChange={event => setMinimum(event.target.value)} />
+      <Input type="number" aria-label="Shortest string to read" value={minimum} min={1} max={longestMinimum} required className="sm w-12" onChange={event => setMinimum(event.target.value)} />
       or more characters</label>
     <label className="flex items-center gap-1.5">as
       <Select className="sm" aria-label="Read strings as" value={encoding} onChange={event => setEncoding(event.target.value)}>
@@ -64,15 +64,16 @@ export function StringsView({ strings, imageSize, onReferences, state, onReload,
   return <DataTable title="Strings" noun={['string', 'strings']} rows={rows} columns={columns} empty="This file has no strings of this length."
     options={{ Encoding: encoding, 'Min length': minimum, 'Read strings of': scan.minimum + ' or more characters', 'Read strings as': scan.encoding }}
     state={reading ? { ...state, status: 'loading', message: 'Reading the strings again…' } : state} onReload={onReload}
-    tools={<>
-      <Select className="sm" aria-label="String encoding" value={encoding} onChange={event => setEncoding(event.target.value)}>
-        <option value="">All encodings</option>
-        {encodings.map(value => <option key={value}>{value}</option>)}
-      </Select>
+    tools={<Select className="sm" aria-label="String encoding" value={encoding} onChange={event => setEncoding(event.target.value)}>
+      <option value="">All encodings</option>
+      {encodings.map(value => <option key={value}>{value}</option>)}
+    </Select>}
+    form={<div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
       <label className="flex items-center gap-1.5">Min length
-        <Input type="number" value={minimum} min={0} placeholder="0" className="sm w-14" onChange={event => setMinimum(event.target.value)} />
+        <Input type="number" value={minimum} min={0} placeholder="0" className="sm w-12" onChange={event => setMinimum(event.target.value)} />
       </label>
-    </>} form={<ScanForm key={scan.minimum + scan.encoding} scan={scan} busy={reading} onScan={wanted => void read(wanted)} />}
+      <ScanForm key={scan.minimum + scan.encoding} scan={scan} busy={reading} onScan={wanted => void read(wanted)} />
+    </div>}
     menu={row => {
       const address = tableAddress(row.vaddr);
       return onReferences && address ? [{ label: 'References', run: () => onReferences(address) }] : [];
