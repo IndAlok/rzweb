@@ -33,6 +33,8 @@ export function usePicture<T extends Shape>(shape: T, calls: boolean) {
   const [laid, setLaid] = useState<{ shape: T; picture: T & Drawing }>();
   const [failed, setFailed] = useState<T>();
   let shown = laid;
+  // the graph went away, and the next one is about something else.
+  if (laid && !shape.blocks.length) setLaid(shown = undefined);
   // other names and colours leave every block where it is.
   const known = laid?.shape === shape ? undefined : drawingOf(graph);
   if (known) {

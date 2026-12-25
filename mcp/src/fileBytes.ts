@@ -92,6 +92,12 @@ export function sameBytes(a: Uint8Array, b: Uint8Array) {
 // a stretch of the source, bytes that were written, or a number of zeros.
 export type Piece = { from: number; size: number } | { data: Uint8Array } | { zeros: number };
 
+export function readWhole(source: ByteSource) {
+  const data = new Uint8Array(source.size);
+  source.read(0, data);
+  return data;
+}
+
 // a source and the blocks that were written over it. past the end of its source a file reads as zeros.
 // a copy costs next to nothing, and writing to one never changes the other.
 export class FileBytes {

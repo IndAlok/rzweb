@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { storageRefused } from '@/lib/rizin/contextStore';
+import { storageRefused } from '@/lib/rizin/contextList';
 
 // true where the browser keeps nothing for this site. files open in memory there.
 let known = false;

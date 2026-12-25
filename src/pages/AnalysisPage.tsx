@@ -12,6 +12,7 @@ import { unsavedScript } from '@/stores/scriptPanel';
 import { emptyGraph } from '@/lib/rizin/graphs';
 import { leadsTo } from '@/lib/rizin/listing';
 import { locate, neighbour, noTrail, type Located } from '@/lib/rizin/navigation';
+import { navigate, useBlocker } from '@/lib/router';
 import { useShownRow } from '@/lib/rowActions';
 import { LARGE, MEDIUM, ROOMY, ROOMY_SPLIT, SHORT, SMALL } from '@/lib/screens';
 import { historyKey, type CodeCommand } from '@/lib/shortcuts';
@@ -67,7 +68,6 @@ import { formatAddress } from '@/lib/utils/format';
 import { tabState } from '@/lib/utils/tabState';
 import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, useCallback, useMemo, Suspense, type ChangeEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { useBlocker, useNavigate } from 'react-router-dom';
 import { useShallow } from 'zustand/react/shallow';
 import { toast } from '@/lib/toast';
 import { listingEngines } from '../../mcp/src/decompiler';
@@ -168,7 +168,6 @@ function describeTab(id: string, { instance, head, savedAt }: TabRuntime, failed
 }
 
 export default function AnalysisPage() {
-  const navigate = useNavigate();
 
   const { clearCurrentFile, currentFile: launchedFile } = useFileStore();
   const { tabs, sizeCompanion, setCompanion, activeTabId, openTab, closeTab, setActiveTab, updateTab, replaceProject, reset: resetTabs } = useTabStore();
@@ -645,17 +644,16 @@ export default function AnalysisPage() {
     }
   }, [ask]);
 
-  const blocker = useBlocker(useCallback(() => [...instancesRef.current.values()].some(({ ready, instance }) =>
+  const held = useBlocker(useCallback(() => [...instancesRef.current.values()].some(({ ready, instance }) =>
     ready && (instance.temporary || hasUnsavedWork(instance) || unsavedScript(instance))), []));
-  const blockerRef = useRef(blocker);
-  blockerRef.current = blocker;
-  const blocked = blocker.state === 'blocked';
+  const heldRef = useRef(held);
+  heldRef.current = held;
+  const blocked = !!held;
   useEffect(() => {
     if (!blocked) return;
     void leave([...instancesRef.current.keys()]).then(left => {
-      const { proceed, reset } = blockerRef.current;
-      if (left) proceed?.();
-      else reset?.();
+      if (left) heldRef.current?.proceed();
+      else heldRef.current?.reset();
     });
   }, [blocked, leave]);
 
@@ -870,23 +868,24 @@ export default function AnalysisPage() {
     if (!useTabStore.getState().tabs.length) navigate('/');
     // the button that had the focus is gone.
     fileTabs.current?.querySelector<HTMLElement>('[aria-pressed=true]')?.focus();
-  }, [leave, closeTab, navigate]);
+  }, [leave, closeTab]);
 
   const roomForTab = useCallback(() => {
     if (atTabLimit) toast.error(`Up to ${maxTabs} binaries can be open at once.`);
     return !atTabLimit;
   }, [atTabLimit, maxTabs]);
   const handleAddBinary = useCallback(() => { if (roomForTab()) addInputRef.current?.click(); }, [roomForTab]);
-  // a browser would leave the page and every open tab for it.
-  useFileTaking(file => {
-    if (file.name.endsWith('.rzwebprj')) void projectFiles.read(file);
+  const take = (file: File) => {
+    if (/\.rzwebprj$/i.test(file.name)) void projectFiles.read(file);
     else if (roomForTab()) setOpening({ file });
-  });
+  };
+  // a browser would leave the page and every open tab for it.
+  useFileTaking(take);
 
   const handleAddFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (file) setOpening({ file });
+    if (file) take(file);
   };
 
   const openAnotherWay = async () => {
@@ -920,7 +919,7 @@ export default function AnalysisPage() {
     if (!await leave([...instancesRef.current.keys()])) return;
     resetTabs();
     navigate('/');
-  }, [leave, resetTabs, navigate]);
+  }, [leave, resetTabs]);
 
   const handleSnapshot = useCallback(async () => {
     if (!activeInstance) return;
@@ -1070,9 +1069,16 @@ export default function AnalysisPage() {
     const name = (await askText('Bookmark name', { value: at }))?.trim();
     if (name) await setBookmark(address, name).catch(report);
   };
+  // the engine can be slow. a question belongs to the last key and to the file on screen.
+  const lastAsked = useRef(0);
+  const asksFor = (rizin: RizinInstance) => {
+    const mine = ++lastAsked.current;
+    return () => mine === lastAsked.current && shown.current.instance === rizin;
+  };
   const renameAt = async (at: Address) => {
     if (!activeInstance) return;
     const rizin = activeInstance;
+    const wanted = asksFor(rizin);
     const known = functionsByStart.get(at);
     if (known) {
       const name = (await askText('New function name', { accept: 'Rename', value: known.name, code: true }))?.trim();
@@ -1081,7 +1087,7 @@ export default function AnalysisPage() {
     }
     const address = address64(at)!;
     const { flag } = await rizin.describeAddress(at);
-    if (shown.current.instance !== rizin) return;
+    if (!wanted()) return;
     const old = flag && addressValue(flag.address) === at ? flag.name : '';
     const name = (await askText('Name of ' + address, { accept: old ? 'Rename' : 'Save', value: old, code: true, hint: 'Letters, digits, dots, colons, dashes and underscores.' }))?.trim();
     if (!name || name === old) return;
@@ -1091,9 +1097,9 @@ export default function AnalysisPage() {
   const commentAt = async (at: Address) => {
     if (!activeInstance) return;
     const address = address64(at)!;
+    const wanted = asksFor(activeInstance);
     const value = await activeInstance.readComment(at);
-    // the engine can be slow, and a question belongs to the file on screen.
-    if (shown.current.instance !== activeInstance) return;
+    if (!wanted()) return;
     const next = await askText('Comment at ' + address, { value, lines: true, hint: 'An empty text removes the comment.' });
     if (next !== null && next !== value) await handleSetComment(at, next);
   };
@@ -1269,10 +1275,12 @@ export default function AnalysisPage() {
     ...codeKeys, graph: () => pinned ? navigation.seek(here, 'graph') : turnPane('graph'),
     decompiler: () => turnPane('decompiler'), back: () => pane ? navigation.stepBeside(-1) : navigation.step(-1),
   };
+  // the browser's own answer to these keys is held back, so they never do nothing.
+  const sayOr = (why: string | undefined, run: () => void) => { if (why) toast.info(why); else run(); };
   useKeyboardShortcuts({
     page: {
       search: () => { if (useUIStore.getState().commandPaletteOpen) closePalette(); else openPalette(); },
-      open: act.open, save: () => { if (activeInstance && !savingProject) act.saveProject(); }, workspace: () => { if (activeInstance) act.workspace(); },
+      open: act.open, save: () => sayOr(page.closed ?? (savingProject ? 'The project is being saved.' : undefined), act.saveProject), workspace: () => sayOr(page.closed, act.workspace),
       functions: () => togglePart('functions'), inspector: () => togglePart('inspector'), drawer: () => togglePart('drawer'),
       settings: () => act.settings(), shortcuts: act.shortcuts,
     },

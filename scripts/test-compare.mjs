@@ -68,6 +68,8 @@ async function compare(baseline, revision = 'analysis ·') {
 function fits(place) {
   const { scrollWidth, clientWidth } = labeled('Baseline project', 'select').closest('form').parentElement;
   expect(scrollWidth <= clientWidth, 'the comparison is ' + (scrollWidth - clientWidth) + ' px too wide for the ' + place);
+  const list = [...document.querySelectorAll('[role=grid]')].find(node => /differences records$/.test(node.getAttribute('aria-label')));
+  expect(list.clientHeight > 80, 'the list of the ' + place + ' is ' + list.clientHeight + ' px high');
 }
 
 // the two known builds, the newer one in front.
@@ -153,6 +155,7 @@ check('a comparison says how the two sides were read', async () => {
   await known();
   await compare('known-before', '');
   const found = await until(() => warnings().length && warnings(), 'warnings');
+  fits('dialog with warnings');
   expect(/^The analysis depths differ\. The baseline has no analysis and this project has /.test(found[0]), found[0]);
   same(found.slice(1), ['The baseline has no analyzed functions. Select an analyzed revision to compare functions, variables and references.'], 'warnings');
   expect(says('Not compared: functions, variables, references.'), 'what was left out');

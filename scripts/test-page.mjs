@@ -518,6 +518,11 @@ check('private tabs are asked about once on every way out', async () => {
   const engine = await launch('secret');
   await analyzed(engine);
   const start = asked.length;
+  window.location.hash = 'here';
+  await pause(300);
+  window.history.back();
+  await pause(300);
+  expect(!upload() && !window.location.hash && asked.length === start, 'another hash of the same page counts as a way out');
   window.history.back();
   await pause(600);
   expect(!upload(), 'browser back dropped the private tab');

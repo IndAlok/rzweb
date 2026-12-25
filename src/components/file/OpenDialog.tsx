@@ -11,15 +11,16 @@ interface Props {
   source?: RzwebContext;
   beginning?: Beginning;
   onOpen: (file: LoadedFile) => void;
+  onLeft?: () => void;
   close: () => void;
 }
 
-export function OpenDialog({ file, privately = false, source, beginning, onOpen, close }: Props) {
+export function OpenDialog({ file, privately = false, source, beginning, onOpen, onLeft, close }: Props) {
   const [temporary, setTemporary] = useState(privately);
   const openButton = useRef<HTMLButtonElement>(null);
   return (
     <Dialog open onOpenChange={close}>
-      <OpenOptions file={file} temporary={temporary} onTemporary={setTemporary} source={source} beginning={beginning} onOpen={onOpen} openButton={openButton}
+      <OpenOptions file={file} temporary={temporary} onTemporary={setTemporary} source={source} beginning={beginning} onOpen={onOpen} onLeft={onLeft} openButton={openButton}
         frame={(options, actions, listed) => (
           <DialogPanel title={<>Open <span translate="no">{file.name}</span></>} focusFirst={openButton} actions={actions}
             text={beginning ? 'Opens the original file again as a new project. Notes, tags, attached files, bookmarks, comments, highlights, and function names and signatures that you set come along to the same place in the file. Byte edits and other changes stay in the project they are in.'

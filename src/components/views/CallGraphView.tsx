@@ -76,8 +76,9 @@ export function CallGraphView({ rizin, revision, address, ...page }: CallGraphVi
   }, [rizin, store, center, mode, expanded, revision]);
 
   const failure = asked.error ?? error;
-  const loading = !failure && (owner === undefined || reading);
-  const shown = !failure && (stays || !loading);
+  const loading = !failure && (owner === undefined || reading || around !== center);
+  // the graph of the last function never stands below this one.
+  const shown = !failure && (stays || around === center);
   return (
     <GraphView {...page} rizin={rizin} variant="call" graph={shown ? graph : NO_GRAPH} scope={drawn + around} currentAddress={owner} loading={loading}
       problem={failure} emptyHint="Select a function to view callers and callees. The global program graph is never dumped in full."

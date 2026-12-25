@@ -17,6 +17,7 @@ import { useWidth } from '@/hooks/useWidth';
 import { SHORT } from '@/lib/screens';
 import { useTheme } from '@/providers';
 import { cn, stripAnsi } from '@/lib/utils';
+import { visibleText } from '@/lib/visibleText';
 import { tabState } from '@/lib/utils/tabState';
 import { languageExtension, editorTheme, completionSource, languageOf } from '@/lib/codemirror';
 import { Button, Input, MenuButton, ScrollArea, Splitter } from '@/components/ui';
@@ -394,8 +395,8 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
               return (
                 <div key={script.id} className={cn('group flex h-row items-stretch pointer-coarse:h-11', current ? 'bg-ink text-sheet' : 'hover:bg-line')}>
                   <button type="button" onClick={() => loadScript(script)} aria-current={current} translate="no"
-                    className="min-w-0 flex-1 truncate pl-3 text-left focus-visible:-outline-offset-2" title={script.name}>
-                    {script.name}
+                    className="min-w-0 flex-1 truncate pl-3 text-left focus-visible:-outline-offset-2" title={visibleText(script.name)}>
+                    {visibleText(script.name)}
                   </button>
                   <button
                     type="button"
@@ -406,7 +407,7 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
                       remove(script);
                     }}
                     className="grid w-7 shrink-0 place-items-center opacity-0 focus:opacity-100 focus-visible:-outline-offset-2 group-hover:opacity-100 pointer-coarse:w-11 [@media(hover:none)]:opacity-100"
-                    aria-label={`Delete ${script.name}`}
+                    aria-label={`Delete ${visibleText(script.name)}`}
                     title="Delete"
                   >
                     <Trash2 {...icon} />
