@@ -210,4 +210,40 @@ test('firmware text opens at its addresses, and an edited one is written in its 
   assert.equal(now[2], record(0, 0x1010, other));
   const program = await call('context_create', { path: join(fixtures, 'tiny') });
   assert.equal((await call('context_export_bundle', { context_id: program.context_id, path: same + '.hex', format: 'text' }, true)).code, 'unsupported');
+
+  // the same inside an archive.
+  const update = join(root, 'update.zip');
+  await writeFile(update, zip([['fw/board.hex', Buffer.from(lines.join(''))]]));
+  const inside = { path: update, member: 'fw/board.hex' };
+  assert.deepEqual((await call('context_create', inside, true)).detail, refused.detail);
+  const packed = await call('context_create', { ...inside, target: { arch: 'arm', bits: 16, bigEndian: false } });
+  const { name, fileSize, target, origin } = await call('context_get', { context_id: packed.context_id });
+  assert.deepEqual([name, fileSize, target.regions.length, origin.path], ['update.zip · board.hex', 48, 2, ['fw/board.hex', 'board.bin']]);
+});
+
+test('a packed file in an archive stands for the one inside, with a target too', { skip }, async t => {
+  const { root, call } = await workspace(t, true, true);
+  const path = join(root, 'packs.zip');
+  const tiny = await readFile(join(fixtures, 'tiny'));
+  const packed = zlib.gzipSync(tiny);
+  const damaged = Buffer.from(packed);
+  damaged[damaged.length - 6] ^= 1;
+  await writeFile(path, zip([['bin/tiny.gz', packed], ['bin/twice.gz', zlib.gzipSync(packed)], ['bin/bad.gz', damaged]]));
+  const target = { arch: 'x86', bits: 64, bigEndian: false };
+  const made = async wanted => {
+    const { context_id } = await call('context_create', wanted);
+    const { name, fileSize, origin } = await call('context_get', { context_id });
+    return [name, fileSize, origin?.path];
+  };
+  assert.deepEqual(await made({ path, member: 'bin/tiny.gz' }), ['packs.zip · tiny.gz', tiny.length, ['bin/tiny.gz', 'tiny']]);
+  assert.deepEqual(await made({ path, member: 'bin/tiny.gz', target }), ['packs.zip · tiny.gz', tiny.length, ['bin/tiny.gz', 'tiny']]);
+  assert.deepEqual((await made({ path, member: 'bin/twice.gz' })).slice(0, 2), ['packs.zip · twice.gz', tiny.length]);
+  const error = await call('context_create', { path, member: 'bin/bad.gz' }, true);
+  assert.deepEqual([error.code, /damaged/.test(error.message)], ['open-failed', true]);
+
+  // a target alone is for what is inside, and an empty list for the file itself.
+  const single = join(root, 'tiny.gz');
+  await writeFile(single, packed);
+  assert.equal((await made({ path: single, target }))[1], tiny.length);
+  assert.equal((await made({ path: single, target, member: [] }))[1], packed.length);
 });
