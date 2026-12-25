@@ -246,8 +246,8 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
                       if (event.key === 'Enter') void submitRename();
                       else if (event.key === 'Escape') endRename(offset);
                     }} />
-                  <button type="button" disabled={saving} className="h-full px-1.5 font-sans hover:bg-rule" onClick={() => void submitRename()}>Save</button>
-                  <button type="button" disabled={saving} className="h-full px-1.5 font-sans hover:bg-rule" onClick={() => endRename(offset)}>Cancel</button>
+                  <button type="button" disabled={saving} className="h-full px-1.5 font-sans hover:bg-press" onClick={() => void submitRename()}>Save</button>
+                  <button type="button" disabled={saving} className="h-full px-1.5 font-sans hover:bg-press" onClick={() => endRename(offset)}>Cancel</button>
                 </li>
               );
               return (

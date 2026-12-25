@@ -10,8 +10,8 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: 'bg-ink text-sheet enabled:hover:bg-ink-2 enabled:active:bg-ink-3 disabled:border-rule disabled:bg-transparent',
-        outline: 'border-edge enabled:hover:bg-line enabled:active:bg-rule disabled:border-rule aria-pressed:bg-ink aria-pressed:text-sheet',
-        ghost: 'text-ink-2 enabled:hover:bg-line enabled:hover:text-ink enabled:active:bg-rule aria-pressed:bg-line aria-pressed:text-ink aria-expanded:bg-line aria-expanded:text-ink',
+        outline: 'border-edge enabled:hover:bg-line enabled:active:bg-press disabled:border-rule aria-pressed:bg-ink aria-pressed:text-sheet',
+        ghost: 'text-ink-2 enabled:hover:bg-line enabled:hover:text-ink enabled:active:bg-press aria-pressed:bg-line aria-pressed:text-ink aria-expanded:bg-line aria-expanded:text-ink',
         link: 'px-0 underline underline-offset-2 enabled:hover:text-ink-2',
         destructive: 'border-danger text-danger enabled:hover:bg-danger enabled:hover:text-sheet disabled:border-rule',
       },

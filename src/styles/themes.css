@@ -1,4 +1,4 @@
-/* red green blue. sheet holds content, chrome the bars around it, raised menus and dialogs, line the row under the pointer.
+/* red green blue. sheet holds content, chrome the bars around it, raised menus and dialogs, line the row under the pointer, press what is held down and marked text in an editor.
    the seven hues belong to the binary and mean the same in every view. fill-* is for areas that are drawn, not read. */
 :root,
 [data-theme='rizin-dark'] {
@@ -6,6 +6,7 @@
   --chrome: 28 30 27;
   --raised: 38 41 37;
   --line: 38 42 36;
+  --press: 45 49 43;
   --rule: 45 49 43;
   --edge: 119 126 114;
   --ink: 230 232 227;
@@ -32,6 +33,7 @@
   --chrome: 18 23 41;
   --raised: 27 33 56;
   --line: 26 33 64;
+  --press: 35 42 69;
   --rule: 35 42 69;
   --edge: 107 119 163;
   --ink: 228 232 244;
@@ -58,6 +60,7 @@
   --chrome: 54 61 74;
   --raised: 64 73 89;
   --line: 63 72 89;
+  --press: 70 80 100;
   --rule: 70 80 100;
   --edge: 143 155 180;
   --ink: 236 239 244;
@@ -84,6 +87,7 @@
   --chrome: 48 50 63;
   --raised: 58 61 77;
   --line: 58 61 79;
+  --press: 68 71 90;
   --rule: 68 71 90;
   --edge: 136 141 176;
   --ink: 248 248 242;
@@ -110,6 +114,7 @@
   --chrome: 22 22 22;
   --raised: 34 34 34;
   --line: 31 31 31;
+  --press: 43 43 43;
   --rule: 43 43 43;
   --edge: 119 119 119;
   --ink: 242 242 242;
@@ -136,6 +141,7 @@
   --chrome: 0 0 0;
   --raised: 13 13 13;
   --line: 28 28 28;
+  --press: 46 46 46;
   --rule: 122 122 122;
   --edge: 196 196 196;
   --ink: 255 255 255;
@@ -162,6 +168,7 @@
   --chrome: 236 238 234;
   --raised: 255 255 255;
   --line: 231 234 227;
+  --press: 214 218 209;
   --rule: 214 218 209;
   --edge: 129 136 123;
   --ink: 25 27 24;
@@ -188,6 +195,7 @@
   --chrome: 238 232 213;
   --raised: 255 251 239;
   --line: 240 233 212;
+  --press: 221 214 193;
   --rule: 221 214 193;
   --edge: 124 127 112;
   --ink: 7 48 59;
@@ -214,6 +222,7 @@
   --chrome: 255 255 255;
   --raised: 255 255 255;
   --line: 236 236 236;
+  --press: 222 222 222;
   --rule: 107 107 107;
   --edge: 58 58 58;
   --ink: 0 0 0;

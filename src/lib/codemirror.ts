@@ -66,7 +66,7 @@ export function editorTheme(dark: boolean): Extension {
       '.cm-content': { fontFamily: 'var(--code-font)', caretColor: cssVarHex('--ink') },
       '.cm-cursor, .cm-dropCursor': { borderLeftColor: cssVarHex('--ink') },
       '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-        backgroundColor: cssVarHex('--rule'),
+        backgroundColor: cssVarHex('--press'),
       },
       '.cm-gutters': { backgroundColor: cssVarHex('--sheet'), color: cssVarHex('--ink-3'), border: 'none' },
       '.cm-activeLineGutter': { backgroundColor: 'transparent', color: cssVarHex('--ink') },
