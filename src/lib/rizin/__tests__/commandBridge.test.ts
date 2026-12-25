@@ -114,6 +114,8 @@ it('reads the choices of a form for opening a file', () => {
   // the base that the file has anyway, and a file without one.
   expect(read({ loadBase: '0x00400000' }, '0x400000')).toEqual({});
   expect(read({ loadBase: '0x500000' }, null)).toEqual({});
+  // the base of a saved project is known before rizin looked at the file.
+  expect(read({ loadBase: '0x500000' })).toEqual({ loadBase: '0x500000' });
   expect(() => read({ loadBase: 'main' }, '0x0')).toThrow('Use a decimal or hexadecimal unsigned 64-bit address.');
 
   expect(read({ loader: 2, base: '0x10000', loadBase: '0x500000' }, '0x0'))

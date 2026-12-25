@@ -1,10 +1,12 @@
 import type { FunctionEdit, FunctionEditReceipt, InstructionEdit, InstructionEditReceipt } from './analysisInspection.js';
 import type { AnnotationReceipt } from './annotation.js';
 import { sameBytes, type FileBytes } from './fileBytes.js';
+import type { FileMap, MapEdit } from './fileMaps.js';
 import type { FlagEdit } from './flags.js';
 import { requireAddress, type Address } from './location.js';
 import { operandText } from './operandHints.js';
 import { stepsText, withDelta, type AnalysisPlan, type Step } from './passes.js';
+import type { FileRole, ProjectFile } from './projectFiles.js';
 import type { SettingReceipt } from './settings.js';
 import type { TypedAddressReceipt } from './typedAddress.js';
 import { listNames, type TypeEdit, type TypeReceipt } from './typeWorkspace.js';
@@ -44,6 +46,14 @@ export function analysisChange(steps: Step[], range?: AnalysisPlan['range']) {
 
 export function restoreChange({ reason, change }: { reason: string; change?: string }) {
   return 'Restored: ' + (change?.replace(/^Restored: /, '') ?? (reason === 'open' ? 'initial project' : 'an earlier revision'));
+}
+
+export const workChange = (placed: number, waiting: number) =>
+  `${placed} ${placed === 1 ? 'note' : 'notes'} taken over from the earlier project` + (waiting ? `, ${waiting} without a place in this one yet` : '');
+
+export function mapChange({ kind }: MapEdit, { offset, address, size, fd }: FileMap) {
+  const range = fd === undefined ? `File range 0x${offset.toString(16)} to 0x${(offset + size).toString(16)}` : 'Range';
+  return `${range} ${{ add: 'mapped', show: 'put on top', remove: 'no longer mapped' }[kind]} at ${address}`;
 }
 
 export const byteCount = (count: number) => count === 1 ? '1 byte' : count + ' bytes';
@@ -96,6 +106,16 @@ export function typeChange(edit: TypeEdit, receipt: TypeReceipt) {
     case 'replace': return `Definition of ${edit.name} replaced`;
     case 'remove': return `Type ${edit.name} removed`;
   }
+}
+
+const roleNames: Record<FileRole, string> = { library: 'Library', debug: 'Debug file', source: 'Source file', other: 'File' };
+
+export function filesChange({ added = [], removed }: { added?: ProjectFile[]; removed?: ProjectFile }) {
+  if (removed) return `${roleNames[removed.role]} ${removed.path} removed from the project`;
+  if (added.length === 1) return `${roleNames[added[0].role]} ${added[0].path} attached`;
+  const more = added.length - 3;
+  return `${added.length.toLocaleString('en')} files attached: ${added.slice(0, 3).map(({ path }) => path).join(', ')}` +
+    (more > 0 ? ` and ${more.toLocaleString('en')} more` : '');
 }
 
 export const typedAddressChange = ({ before, after }: TypedAddressReceipt) =>

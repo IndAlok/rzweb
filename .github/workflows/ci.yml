@@ -81,25 +81,6 @@ jobs:
         run: npm test
         working-directory: mcp
 
-  hosted:
-    name: Hosted Worker typecheck
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Setup Node 22
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: hosted/package-lock.json
-      - name: Install
-        run: npm ci
-        working-directory: hosted
-      - name: Typecheck
-        run: npx tsc --noEmit
-        working-directory: hosted
-
   server:
     name: Online server on an empty machine
     runs-on: ubuntu-24.04

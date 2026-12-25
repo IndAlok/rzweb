@@ -9,7 +9,7 @@ import { stripAnsi } from '../../utils/format';
 import { parseNativeJson } from '../nativeJson';
 import { flagName } from '../../../../mcp/src/flags';
 import { visibleMapping } from '../../../../mcp/src/location';
-import { targets } from '../../../../mcp/src/target';
+import { targets, type RawTarget } from '../../../../mcp/src/target';
 import { containers, downloaded, fixture, fixtures, native, older, parity, reference, runtime, startSession, withEngine } from './engine';
 
 // pe64.exe ends with an empty import directory. give it a module, two names and their slots.
@@ -319,7 +319,7 @@ parity(
         if (!round) expect(await session.checkpoint()).toBe(true);
       }
       session.setWriteMode(true);
-      expect(() => session.resizeFile(100)).toThrow('file ranges');
+      expect(() => session.resizeFile(100)).toThrow('Region 2 ends at file offset 0xe0, but the file ends at 0x64.');
       expect(session.snapshot().imageSize).toBe(256);
       expect(session.patchFile(96, 'ea').ok).toBe(true);
       expect(session.readMemory(32768, 2)).toEqual(Uint8Array.of(234, 97));
@@ -600,4 +600,58 @@ withEngine('says so when a command cannot change a locked file', async () => {
   } finally {
     await session.close();
   }
+});
+
+withEngine('keeps two files with the same name apart when one is mapped again, copied, restored and exported', async ({ onTestFinished }) => {
+  const { createContext, forkContext, getArtifact, getContext, getRevision, listContextsForHash, listRevisionMeta } = await import('../contextStore');
+  const { readProject } = await import('../projectBundle');
+  const { startFrom } = await import('../../../../mcp/src/ownWork');
+  const name = 'sample.bin';
+  const high = '0xffff800000001000';
+  const mapped = (second: string): RawTarget => ({ arch: 'x86', bits: 64, bigEndian: false, base: high,
+    regions: [{ offset: 0, address: high, size: 128 }, { offset: 128, address: second, size: 128 }] });
+  const elf = await createContext({ name, data: fixture('tiny') });
+  const raw = await createContext({ name, data: Uint8Array.from({ length: 256 }, (_, i) => i), target: mapped('0x9000') });
+  expect(elf.artifactHash).not.toBe(raw.artifactHash);
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  const open = async (id: string) => {
+    await session.close();
+    const { artifactHash, target } = (await getContext(id))!;
+    await session.open({ name, data: (await getArtifact(artifactHash))!.data, target }, { contextId: id, deferAnalysis: true, enableCache: false });
+  };
+  const comment = async (address: string) => (await session.executeCommand('CC. @ ' + address)).trim();
+  const byte = (address: string) => session.readMemory(address, 1)[0];
+
+  await open(elf.id);
+  await session.startAnalysisJob();
+  const inside = (await session.executeCommand('s main;s')).trim();
+  await session.editAnnotation({ kind: 'comment', address: inside, value: 'of the elf file' });
+  const functions = await session.executeCommand('aflj');
+  await open(raw.id);
+  await session.editAnnotation({ kind: 'comment', address: '0x9004', value: 'of the raw file' });
+  const [first] = await listRevisionMeta(raw.id);
+  await session.editAnnotation({ kind: 'comment', address: high, value: 'later' });
+  const { files, work } = session.ownWork([]);
+  const target = mapped('0x20000');
+  const again = await createContext({ name, data: { hash: raw.artifactHash, size: raw.fileSize }, target, ...startFrom(files, work, { target }) });
+
+  await open(again.id);
+  await session.startAnalysisJob();
+  expect([await comment('0x20004'), await comment(high), await comment('0x9004'), byte('0x20004')]).toEqual(['of the raw file', 'later', '', 0x84]);
+  const bundle = (await readProject(await session.exportProject()))!;
+  expect([bundle.metadata!.target, bundle.binary.length]).toEqual([target, 256]);
+  const copy = (await forkContext(raw.id))!;
+  for (const id of [raw.id, copy.id]) {
+    await open(id);
+    expect([await comment('0x9004'), await comment(high), byte('0x9004')]).toEqual(['of the raw file', 'later', 0x84]);
+  }
+  await open(raw.id);
+  await session.importProject((await getRevision(first.id))!.rzdb, first.id);
+  expect([await comment('0x9004'), await comment(high)]).toEqual(['of the raw file', '']);
+  await open(elf.id);
+  expect(await comment(inside)).toBe('of the elf file');
+  expect(await session.executeCommand('aflj')).toBe(functions);
+  const known = (await listContextsForHash(elf.artifactHash)).map(({ id }) => id);
+  expect([elf, raw, again, copy].map(({ id }) => known.includes(id))).toEqual([true, false, false, false]);
 });

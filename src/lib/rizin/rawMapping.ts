@@ -1,12 +1,12 @@
 import { address64 } from '../../../mcp/src/location';
 import { parseLocation } from '@/lib/rizin/navigation';
-import type { Placement } from '../../../mcp/src/containers/container';
 import { targets, validateTarget, type RawTarget } from '../../../mcp/src/target';
 
 export interface RegionDraft {
   offset: string;
   address: string;
   size: string;
+  overlay?: boolean;
 }
 
 export function rawMapping(
@@ -24,10 +24,11 @@ export function rawMapping(
   const first = virtual(base, length);
   const target: RawTarget = { ...profile, base: first };
   if (rows.length) {
-    target.regions = rows.map(({ offset, address, size }, i) => ({
+    target.regions = rows.map(({ offset, address, size, overlay }, i) => ({
       offset: parseLocation(offset) ?? -1,
       address: i ? virtual(address, parseLocation(size) ?? 0) : first,
       size: parseLocation(size) ?? -1,
+      ...(overlay && { overlay: true as const }),
     }));
   }
   if (entry.trim()) target.entry = virtual(entry, 0);
@@ -59,11 +60,15 @@ export const emptyDraft: OpeningDraft = {
   loader: automatic, arch: '', cpu: '', bits: 0, bigEndian: false, base: '0x0', regions: [], entry: '', loadBase: '',
 };
 
+// the form for the way that a project was opened.
+export const wayOf = ({ target, loadBase = '' }: { target?: RawTarget; loadBase?: string } = {}): OpeningDraft =>
+  target ? draftOf(target) : { ...emptyDraft, loadBase };
+
 export function readDraft(draft: OpeningDraft, length: number, ownBase?: string | null): { target?: RawTarget; loadBase?: string } {
   const { loader, arch, cpu, bits, bigEndian, base, regions, entry } = draft;
   if (loader === automatic) {
     const text = draft.loadBase.trim();
-    if (!text || !ownBase) return {};
+    if (!text || ownBase === null) return {};
     const loadBase = address64(text);
     if (!loadBase) throw new Error('Use a decimal or hexadecimal unsigned 64-bit address.');
     return loadBase === ownBase ? {} : { loadBase };
@@ -73,14 +78,12 @@ export function readDraft(draft: OpeningDraft, length: number, ownBase?: string 
   return { target: rawMapping(profile, base, regions, length, entry) };
 }
 
-type Placed = Partial<Omit<Placement, 'base' | 'entry'>> & { base?: number | string; entry?: number | string };
-
-// what a container says about a file inside it, or a proposal. the processor can be missing.
-export function draftOf({ arch = '', bits = 0, bigEndian = false, cpu = '', base = 0, regions = [], entry }: Placed): OpeningDraft {
-  const hex = (value: number | string) => typeof value === 'string' ? value : '0x' + value.toString(16);
+// a target, a proposal, or what a container says about a file inside it. the processor can be missing.
+export function draftOf({ arch = '', bits = 0, bigEndian = false, cpu = '', base = 0, regions = [], entry }: Partial<RawTarget>): OpeningDraft {
+  const hex = (value: number | string) => address64(value) ?? '';
   const common = targets.findIndex((target) => !cpu && target.arch === arch && target.bits === bits && target.bigEndian === bigEndian);
   return {
     loader: common < 0 ? otherProcessor : common, arch, cpu, bits, bigEndian, base: hex(base), entry: entry === undefined ? '' : hex(entry), loadBase: '',
-    regions: regions.map(({ offset, address, size }) => ({ offset: hex(offset), address: hex(address), size: hex(size) })),
+    regions: regions.map(({ offset, address, size, overlay }) => ({ offset: hex(offset), address: hex(address), size: hex(size), overlay })),
   };
 }

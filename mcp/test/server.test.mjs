@@ -14,14 +14,14 @@ test('a client learns what each tool may change', { skip }, async t => {
     const { client } = await start(t, flags, noReport);
     const tools = Object.fromEntries((await client.listTools()).tools.map(tool => [tool.name, tool]));
     const names = pick => Object.keys(tools).filter(name => pick(tools[name])).sort();
-    const edits = ['context_delete', 'context_pin_revision', 'context_update', 'edit_decode_overrides', 'edit_flag',
-      'edit_function_analysis', 'edit_setting', 'edit_type', 'edit_typed_address', 'rename_function', 'set_comment', 'set_highlight'];
+    const edits = ['attach_file', 'context_delete', 'context_pin_revision', 'context_update', 'detach_file', 'edit_decode_overrides', 'edit_flag',
+      'edit_function_analysis', 'edit_mapping', 'edit_setting', 'edit_type', 'edit_typed_address', 'link_library', 'rename_function', 'set_comment', 'set_highlight'];
     assert.deepEqual(names(tool => tool.description.startsWith('Disabled')),
       flags.length === 2 ? [] : flags.length ? ['command'] : ['command', ...edits].sort());
     assert.deepEqual(names(tool => tool.description.startsWith('Unavailable')), ['runtime_inventory']);
     assert.ok(Object.values(tools).every(tool => tool.annotations.openWorldHint === false));
     const library = ['analysis_cancel', 'analysis_start', 'context_checkpoint', 'context_close', 'context_create',
-      'context_export_bundle', 'context_fork', 'context_import', 'context_restore_revision', 'export_report', 'export_table'];
+      'context_export_bundle', 'context_fork', 'context_import', 'context_restore_revision', 'context_start_again', 'export_report', 'export_table'];
     // without edit access a raw command leaves nothing behind.
     const raw = flags.length ? ['command'] : [];
     assert.deepEqual(names(tool => !tool.annotations.readOnlyHint), [...library, ...edits, ...raw].sort());

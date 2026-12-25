@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import { RawRegions } from '@/components/file/RawRegions';
 import { useAnswer } from '@/hooks';
-import { automatic, otherProcessor, type OpeningDraft } from '@/lib/rizin/rawMapping';
+import type { RzwebContext } from '@/lib/rizin';
+import { placeText } from '@/lib/rizin/library';
+import { automatic, otherProcessor, wayOf, type OpeningDraft } from '@/lib/rizin/rawMapping';
 import type { TargetPreview } from '@/lib/rizin/targetPreview';
 import { factRows, type TargetFacts } from '../../../mcp/src/targetFacts';
 import { targetLabel, targets } from '../../../mcp/src/target';
@@ -35,11 +37,13 @@ interface Props {
   onChange: (change: Partial<OpeningDraft>) => void;
   preview: TargetPreview | null;
   ownBase?: string | null;
+  // projects with a raw target.
+  mapped: RzwebContext[];
   length: number;
   disabled: boolean;
 }
 
-export function TargetChoice({ draft, onChange, preview, ownBase, length, disabled }: Props) {
+export function TargetChoice({ draft, onChange, preview, ownBase, mapped, length, disabled }: Props) {
   const { loader, arch, cpu, bits, bigEndian, base, regions, loadBase } = draft;
   const other = loader === otherProcessor;
   const processors = useAnswer(preview, other ? 'all' : null, engine => engine.listProcessors());
@@ -71,6 +75,13 @@ export function TargetChoice({ draft, onChange, preview, ownBase, length, disabl
         {loader !== automatic && <label>Map at{' '}
           <input aria-label="Raw base address" className={'w-32 font-mono ' + box} value={base}
             onChange={event => onChange({ base: event.target.value })} />
+        </label>}
+        {mapped.length > 0 && <label>Use mapping from{' '}
+          <select aria-label="Use mapping from" className={'max-w-64 ' + box} value=""
+            onChange={event => onChange(wayOf(mapped.find(({ id }) => id === event.target.value)))}>
+            <option value="">Choose a project</option>
+            {mapped.map(project => <option key={project.id} value={project.id}>{project.name} · {placeText(project)}</option>)}
+          </select>
         </label>}
       </div>
       {other && <div className="flex flex-wrap items-center gap-2">

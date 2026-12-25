@@ -163,16 +163,20 @@ function editEntries(project: Uint8Array, starts: string[], change: (entry: Func
   }).join('\n'));
 }
 
-// the functions that somebody gave a name. only the saved project tells them apart.
-export function namedFunctions(project: Uint8Array) {
+// the functions with a name or a type that was set by hand. only the saved project tells them apart.
+export function functionsByHand(project: Uint8Array) {
   return (readSection(project, '/core/analysis/functions') ?? '').split('\n').flatMap(line => {
-    if (!line.includes('"manual_name":true')) return [];
+    if (!line.includes('"manual_')) return [];
     const at = line.slice(0, line.indexOf('='));
     // a variable can have such a name too.
-    const { name, manual_name: named } = parseEntry(line.slice(at.length + 1));
-    return named ? [{ address: requireAddress(at), name: String(name) }] : [];
+    const { name, manual_name, manual_type } = parseEntry(line.slice(at.length + 1));
+    return manual_name || manual_type
+      ? [{ address: requireAddress(at), name: manual_name ? String(name) : undefined, typed: Boolean(manual_type) }] : [];
   });
 }
+
+export const namedFunctions = (project: Uint8Array) =>
+  functionsByHand(project).flatMap(({ address, name }) => name === undefined ? [] : [{ address, name }]);
 
 // the extent of a function comes from its code, its name, type and variables from what is known about it.
 const kept = ['name', 'type', 'cc', 'manual_name', 'manual_type', 'debuginfo', 'variadic', 'imports', 'labels'];

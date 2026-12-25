@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { writeRecord } from '../../../../mcp/src/analysisRecord';
 import {
   commitRevision, createContext, deleteContext, forkContext, getArtifact, getContext, getCurrentRzdb, getRevision, listContexts, listRevisionMeta,
   openOriginal, restoreRevision, storageReport, storePart,
@@ -113,6 +114,18 @@ describe('a file that is too large for the memory', () => {
     expect((await storageReport()).unused).toEqual([]);
     expect(await keys()).toEqual([]);
   });
+
+  it('keeps a library that another project links to when its own project is deleted', async () => {
+    const { id, artifactHash: sha256, fileSize: size } = await stored(105 * MiB, 'linked');
+    const files = [{ path: 'libgreet.so', role: 'library' as const, sha256, size, addedAt: 1 }];
+    const text = new TextEncoder().encode('; rizin project\n/core\nraw=x\n');
+    const app = await createContext({ name: 'app', data: bytes(1), rzdb: writeRecord(text, { removed: [], runs: {}, files }) });
+    await deleteContext(id);
+    expect(await storageReport()).toMatchObject({ unused: [], originalBytes: size + 1 });
+    expect((await getArtifact(sha256))!.data).toHaveProperty('size', size);
+    await deleteContext(app.id);
+    expect(await keys()).toEqual([]);
+  }, 60_000);
 
   it('keeps only what was changed in a revision, a fork and a restored state', async () => {
     const ctx = await stored(104 * MiB, 'edited');

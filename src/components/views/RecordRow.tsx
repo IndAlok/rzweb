@@ -58,7 +58,7 @@ export function RecordRow({ row, table, inspect, onSeek, onHex, onPhysical, onTy
           <Button size="sm" variant="outline" onClick={() => setLimit(limit + step)}>Show {Math.min(step, members.length - limit)} more</Button>
         </li>}
       </ul>}
-      {children}
+      {open && children}
       <pre className="overflow-auto bg-muted/30 p-3">{JSON.stringify(value, null, 2)}</pre>
     </details>
   );

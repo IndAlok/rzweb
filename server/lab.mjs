@@ -20,7 +20,7 @@ const address = env.LAB_ADDRESS || 'http://127.0.0.1:' + listen;
 const store = path.resolve(env.LAB_FOLDER || 'lab', 'files');
 
 const MiB = 2 ** 20;
-const limits = { file: 128 * MiB, total: 1024 * MiB, files: 5000, runs: 200, script: 8 * MiB, lines: 20000, line: 8000, wait: 50 };
+const limits = { file: 128 * MiB, total: (env.LAB_LIMIT_MB || 1024) * MiB, files: 5000, runs: 200, script: 8 * MiB, report: 4 * MiB, line: 8000, wait: 50 };
 const types = {
   html: 'text/html; charset=utf-8', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', wasm: 'application/wasm',
   json: 'application/json', map: 'application/json', webmanifest: 'application/manifest+json', svg: 'image/svg+xml',
@@ -62,7 +62,7 @@ async function* body(req, check) {
 }
 
 async function receiveFile(name, req) {
-  const before = files.get(name)?.bytes ?? 0;
+  const before = () => files.get(name)?.bytes ?? 0;
   if (!files.has(name) && files.size >= limits.files) throw new Refused(413, `The lab takes ${limits.files} files.`);
   const temporary = path.join(store, random(8));
   const hash = createHash('sha256');
@@ -70,21 +70,26 @@ async function receiveFile(name, req) {
   try {
     await pipeline(body(req, size => {
       if (size > limits.file) throw new Refused(413, `A file can have ${limits.file / MiB} MiB.`);
-      if (used + size - before > limits.total) throw new Refused(413, `The lab holds ${limits.total / MiB} MiB.`);
     }), async function* (chunks) {
       for await (const chunk of chunks) {
         hash.update(chunk);
+        // several files can arrive at once.
         bytes += chunk.length;
+        used += chunk.length;
+        if (used - before() > limits.total) throw new Refused(413, `The lab holds ${limits.total / MiB} MiB.`);
         yield chunk;
       }
     }, createWriteStream(temporary));
     const target = path.join(store, name);
     await mkdir(path.dirname(target), { recursive: true });
     await rename(temporary, target);
+  } catch (error) {
+    used -= bytes;
+    throw error;
   } finally {
     await rm(temporary, { force: true });
   }
-  used += bytes - (files.get(name)?.bytes ?? 0);
+  used -= before();
   const file = { bytes, sha256: hash.digest('hex') };
   files.set(name, file);
   return file;
@@ -151,7 +156,7 @@ async function manage(req, res, [kind, ...rest], query) {
   if (req.method === 'PUT' && kind === 'run') {
     if (!/^[\w-]{1,64}$/.test(name)) throw new Refused(400, 'A name has up to 64 letters, digits, - and _.');
     if (!runs.has(name) && runs.size >= limits.runs) throw new Refused(413, `The lab takes ${limits.runs} runs. Delete one.`);
-    runs.set(name, { script: await receiveScript(req), lines: [], result: null, seen: null, offline: false, news: new EventEmitter() });
+    runs.set(name, { script: await receiveScript(req), lines: [], size: 0, result: null, seen: null, offline: false, news: new EventEmitter() });
     return answer(res, 200, { open: `${address}/lab/${secret}/run/${name}` });
   }
   if (!known?.has(name)) throw new Refused(404, 'There is nothing with this name.');
@@ -173,7 +178,10 @@ function record(run, search) {
   } catch {
     throw new Refused(400, 'This text is damaged.');
   }
-  if (run.lines.length < limits.lines) run.lines.push({ at: Date.now(), text: text.slice(0, limits.line) });
+  const line = { at: Date.now(), text: text.slice(0, limits.line) };
+  // an empty line needs room too.
+  run.size += 100 + line.text.length;
+  if (run.size <= limits.report) run.lines.push(line);
   if (text.startsWith('cached ')) run.offline = true;
   if (text === 'server online') run.offline = false;
   if (/^(PASS|FAIL)/.test(text)) run.result = text;
@@ -234,7 +242,7 @@ async function handle(req, res) {
 }
 
 const server = createServer({ maxHeaderSize: 2 ** 16, requestTimeout: 15 * 60e3 }, (req, res) => handle(req, res).catch(error => {
-  if (res.headersSent || req.destroyed) return res.destroy();
+  if (res.headersSent || res.destroyed) return res.destroy();
   if (!error.status) console.error(error);
   // a refused body was not read to its end.
   answer(res, error.status ?? 500, { error: error.status ? error.message : 'The lab failed.' }, { connection: 'close' });
