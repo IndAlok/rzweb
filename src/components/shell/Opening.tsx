@@ -1,7 +1,6 @@
 import { Check } from 'lucide-react';
 import { OfflineRecoveryLink } from '@/components/OfflineRecoveryLink';
 import { Busy, Button, Progress } from '@/components/ui';
-import { takeFocus } from '@/lib/panes';
 import type { LoadedBytes } from '@/lib/rizin/rizinProtocol';
 import { cn } from '@/lib/utils';
 import { formatSize } from '@/lib/utils/format';
@@ -14,6 +13,9 @@ const STAGES = ['Downloading Rizin', 'Initializing Rizin', 'Opening the file'];
 const WORKBENCH = 'Loading the workbench';
 const HOST = new URL(ENGINE_BASE, location.href);
 const PLACES: Partial<Record<LoadPhase, number>> = { processing: 1, opening: 2 };
+
+// what had the focus is gone.
+const takeFocus = (element: HTMLElement | null) => { if (document.activeElement === document.body) element?.focus(); };
 
 interface Load {
   size?: number;

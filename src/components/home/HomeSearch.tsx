@@ -107,7 +107,7 @@ export function HomeSearch({ projects, menus, onOpen }: Props) {
           value={query} onPointerDown={() => { if (!open) before.current = document.activeElement as HTMLElement | null; }}
           onClick={() => { if (!open) openPalette(); }}
           onChange={event => { if (!open) openPalette(); setQuery(event.target.value); setChosen(0); }} onKeyDown={onKeyDown} />
-        {!open && <Kbd aria-hidden="true" keys={KEYS.search} className="pointer-coarse:hidden" />}
+        {!open && <Kbd keys={KEYS.search} className="pointer-coarse:hidden" />}
         {open && <button type="button" aria-label="Close search" className="grid h-11 w-11 shrink-0 place-items-center text-ink-2 sm:hidden" onClick={close}><X size={18} strokeWidth={1.5} aria-hidden="true" /></button>}
       </div>
       {open && (

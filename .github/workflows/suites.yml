@@ -18,7 +18,7 @@ jobs:
   engine:
     uses: ./.github/workflows/engine.yml
     with:
-      commit: 4d84a5168c7b0c98696e42fda385745bbd018658
+      commit: ed5f7bd72175b53d4cafaa00413606a2faaa6d2a
 
   page:
     name: Offline page
@@ -58,140 +58,127 @@ jobs:
           path: dist/
           retention-days: 1
 
-
-  orca:
-    name: orca ${{ matrix.browser }} ${{ matrix.system }}
-    runs-on: ${{ matrix.system }}
+  suites:
+    name: ${{ matrix.old || matrix.browser }} ${{ matrix.share }}
+    needs: page
+    runs-on: ${{ matrix.browser == 'Safari' && 'macos-15-intel' || contains(matrix.browser, 'Windows') && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {system: ubuntu-24.04, browser: firefox}
-          - {system: ubuntu-26.04, browser: firefox}
-          - {system: ubuntu-26.04, browser: chromium}
-    needs: page
-    timeout-minutes: 25
+        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Edge on Windows", "Firefox on Windows", "Safari"]') }}
+        share: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: page
           path: dist
-      - shell: bash
+      - name: Install what the old versions are made with
+        if: matrix.old
+        run: npm ci
+      - name: Install WebKitGTK
+        if: matrix.browser == 'WebKit'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
+      - name: Run
+        shell: bash
+        env:
+          RZWEB_OLD: ${{ matrix.old }}
+          PYTHONUTF8: 1
         run: |
           mkdir suite-samples
           tar -xf .github/samples.tar.xz -C suite-samples
           export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
-          mkdir -p out
-          export RZWEB_READER_LOG=$PWD/out/reader.log PYTHONUTF8=1 RZWEB_LIMIT=900
-          sudo apt-get update -q > /dev/null
-          sudo apt-get install -y -q orca at-spi2-core dbus-x11 xvfb speech-dispatcher openbox xdotool scrot libglib2.0-bin > /dev/null
-          dpkg-query -W orca at-spi2-core
-          export RZWEB_BROWSER=${{ matrix.browser }} GNOME_ACCESSIBILITY=1 RZWEB_ACCESSIBILITY=1
-          if [ $RZWEB_BROWSER = chromium ]; then RZWEB_BROWSER_BIN=google-chrome; else RZWEB_BROWSER_BIN=firefox; fi
-          export RZWEB_BROWSER_BIN; $RZWEB_BROWSER_BIN --version
-          cat > start.sh <<'S'
-          (while sleep 20; do scrot -o out/last.png; done) &
-          scrot out/first.png; python3 scripts/test-readers.py orca; code=$?; scrot out/end.png; kill %1; exit $code
-          S
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1300x900x24' bash start.sh
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: logs-orca-${{ strategy.job-index }}
-          path: out/
-          retention-days: 3
-
-  nvda:
-    name: nvda ${{ matrix.browser }}
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [firefox, chrome, edge]
-    needs: page
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: page
-          path: dist
-      - shell: bash
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
-          mkdir -p out
-          export RZWEB_READER_LOG=$PWD/out/reader.log PYTHONUTF8=1 RZWEB_LIMIT=900
-          curl -sSf https://api.github.com/repos/nvaccess/nvda/releases/latest > release.json
-          python - <<'P'
-          import json, re
-          row = json.load(open('release.json', encoding='utf-8'))
-          print(row['tag_name'], [(a['name'], a.get('digest')) for a in row['assets']])
-          print([line for line in row['body'].splitlines() if re.search('sha', line, re.I)])
-          one = next(a for a in row['assets'] if re.fullmatch(r'nvda_[\d.]+\.exe', a['name']))
-          open('nvda.txt', 'w', newline='\n').write(one['browser_download_url'] + '\n' + one['digest'].removeprefix('sha256:') + '\n')
-          P
-          curl -sSfL "$(sed -n 1p nvda.txt)" -o nvda-setup.exe
-          echo "$(sed -n 2p nvda.txt)  nvda-setup.exe" | sha256sum -c
-          ./nvda-setup.exe --create-portable-silent --portable-path="$(cygpath -w $PWD/nvda)" || echo "ended with $?"
-          for i in $(seq 60); do [ -e nvda/nvda.exe ] && break; sleep 1; done; sleep 5; ls nvda | head -50
-          export NVDA="$(cygpath -w $PWD/nvda/nvda.exe)"
-          case ${{ matrix.browser }} in
-            firefox) export RZWEB_BROWSER=firefox RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
+          start=(python3)
+          case '${{ matrix.browser }}' in
+            Chromium) kind=chromium RZWEB_BROWSER_BIN=google-chrome ;;
+            Firefox) kind=firefox RZWEB_BROWSER_BIN=firefox ;;
+            WebKit) kind=webkit RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+            Edge*) kind=chromium start=(python) RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
+            Firefox*)
+              kind=firefox start=(python) RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
+              # it would replace itself between two starts.
               mkdir -p '/c/Program Files/Mozilla Firefox/distribution'
               echo '{"policies":{"DisableAppUpdate":true}}' > '/c/Program Files/Mozilla Firefox/distribution/policies.json' ;;
-            chrome) export RZWEB_BROWSER=chromium RZWEB_BROWSER_BIN='C:\Program Files\Google\Chrome\Application\chrome.exe' ;;
-            edge) export RZWEB_BROWSER=chromium RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
+            Safari)
+              kind=safari RZWEB_BROWSER_BIN=safaridriver
+              sudo safaridriver --enable
+              # it takes no name for the page as an option.
+              echo '127.0.0.1 rzweb.test' | sudo tee -a /etc/hosts ;;
           esac
-          powershell -c "(Get-Item '$RZWEB_BROWSER_BIN').VersionInfo.ProductVersion"
-          code=0; python scripts/test-readers.py nvda || code=$?
-          powershell -c "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=New-Object Drawing.Bitmap 1920,1080; [Drawing.Graphics]::FromImage(\$b).CopyFromScreen(0,0,0,0,\$b.Size); \$b.Save('out/end.png')"
-          exit $code
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+          export RZWEB_BROWSER_BIN
+          printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
+          # safari has one window for its driver.
+          "${start[@]}" scripts/run-suites.py $kind ${{ matrix.old && 'compat workbench code data library console recovery' }} --share ${{ matrix.share }} --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
+      - uses: actions/download-artifact@v8
+        if: ${{ !cancelled() && matrix.share == '1/6' }}
         with:
-          name: logs-nvda-${{ strategy.job-index }}
-          path: out/
-          retention-days: 3
+          name: earlier
+          path: earlier
+      - name: Upgrade an open page
+        if: ${{ !cancelled() && matrix.share == '1/6' }}
+        shell: bash
+        env:
+          PYTHONUTF8: 1
+          RZWEB_OFFLINE_UPGRADE_FROM: earlier
+        run: |
+          start=()
+          if [ "$RZWEB_BROWSER" = webkit ]; then start=(xvfb-run -a); fi
+          # the one of the suites can still be there.
+          if [ "$RZWEB_BROWSER" = safari ]; then while pkill -x Safari; do sleep 1; done; fi
+          "${start[@]}" "$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)" scripts/test-offline-upgrade.py
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-${{ strategy.job-index }}
+          path: |
+            suite-logs/*.log
+            suite-logs/*.png
+          retention-days: 7
 
-  voiceover:
-    name: voiceover ${{ matrix.system }}
-    runs-on: ${{ matrix.system }}
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [macos-15-intel, macos-latest]
-    needs: page
-    timeout-minutes: 25
+  native:
+    name: Both clients against the native release
+    if: github.event_name != 'pull_request'
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: page
-          path: dist
-      - shell: bash
+          repository: IndAlok/rzwasi
+          ref: ${{ needs.engine.outputs.commit }}
+          path: rzwasi
+      - uses: actions/setup-node@v7
+        with:
+          # node 24 ends when a blob has more than four gibibytes.
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci && npm --prefix mcp ci
+      - name: Compare
         run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
-          mkdir -p out
-          export RZWEB_READER_LOG=$PWD/out/reader.log PYTHONUTF8=1 RZWEB_LIMIT=900
-          sw_vers; csrutil status
-          defaults read com.apple.VoiceOver4/default 2>&1 | head -20
-          defaults write com.apple.VoiceOverTraining doNotShowSplashScreen -bool true
-          (while sleep 5; do screencapture -x out/last.png; done) &
-          export RZWEB_BROWSER=safari RZWEB_BROWSER_BIN=safaridriver
-          sudo safaridriver --enable
-          echo '127.0.0.1 rzweb.test' | sudo tee -a /etc/hosts
-          code=0; python3 scripts/test-readers.py voiceover || code=$?
-          pgrep -lx VoiceOver || echo 'voiceover ended'
-          screencapture -x out/end.png || true
-          exit $code
+          sudo apt-get update
+          sudo apt-get install -y libllvm19 musl-tools
+          CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
+          export RZWASI_DIR=rzwasi RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older
+          TMPDIR=$RUNNER_TEMP RZWEB_BROWSER_BIN=google-chrome npm run test:native
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: failure()
         with:
-          name: logs-voiceover-${{ strategy.job-index }}
-          path: out/
-          retention-days: 3
+          name: native-reports
+          path: |
+            ${{ runner.temp }}/rzweb-reports.*/*.json
+            ${{ runner.temp }}/rzweb-reports.*/*.jsonl
+            ${{ runner.temp }}/rzweb-reports.*/*.csv
+            ${{ runner.temp }}/rzweb-reports.*/*.log
+          retention-days: 7

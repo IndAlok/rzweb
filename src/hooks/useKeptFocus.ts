@@ -11,7 +11,7 @@ export function useKeptFocus(pane: RefObject<HTMLElement | null>, content: strin
   }, [pane]);
   useEffect(() => {
     const next = pane.current ?? other?.current;
-    // the focus is nowhere once its element is gone. on the pane itself it waits for the content.
-    if (inside.current && next && (document.activeElement === document.body || document.activeElement === next)) return enter(next);
+    // the focus is nowhere once its element is gone.
+    if (inside.current && next && document.activeElement === document.body) return enter(next);
   }, [pane, content, other]);
 }

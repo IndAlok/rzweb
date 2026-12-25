@@ -7,7 +7,7 @@ export const halfWidth = (text: string) => text.replace(/[\uff01-\uff5e]/g, sign
 
 const digits = /^(?:0x[0-9a-f]{1,16}|[0-9]{1,20})$/i;
 
-// Never send a wide integer through JSON as a JavaScript number.
+// a wide integer never goes through json as a number.
 export function address64(value: unknown): string | null {
   if (typeof value === 'number') {
     if (!Number.isSafeInteger(value) || value < 0) return null;
@@ -28,7 +28,7 @@ export function compareAddresses(a: string | null, b: string | null) {
   return difference < 0n ? -1 : difference > 0n ? 1 : 0;
 }
 
-// Preserve the native decimal form in JSON and offer hex for round trips.
+// json keeps the decimal form of rizin, with hex beside it for the way back.
 export function location(value: unknown) {
   const address = address64(value);
   if (!address) throw new Error('Missing or invalid native address');
@@ -37,8 +37,7 @@ export function location(value: unknown) {
 }
 
 
-// Keep the native decimal representation for wide values. Rizin uses UT64_MAX
-// as a missing-address marker, distinct from a valid zero address.
+// wide values stay decimal text. UT64_MAX marks a missing address, zero is a valid one.
 export function addressValue(input: unknown): Address | null {
   if (typeof input === 'number') return Number.isSafeInteger(input) && input >= 0 ? input : null;
   const address = address64(input);

@@ -146,6 +146,13 @@ export function distribution(dir: string, pin?: string) {
 
 const longLists = ['aflj', 'axlj', 'izzj'];
 const longestKept = 32 << 20;
+// what the tools run between two reads of these lists, and what cannot change them.
+const besideLists = /^(?:olj|af[bx]j|CC\.|Cs?\.j|tf '[^'`\\]+'|e asm\.(?:pseudo|offset|bytes|lines|xrefs)=(?:true|false))$/;
+
+function keepsLists(command: string) {
+  const read = command.replace(/ @(?:@@?=)? [\w ]+$/, '');
+  return besideLists.test(read) || commandEffect(read) === 'none';
+}
 
 export class WasmEngine {
   runtimeKey?: string;
@@ -404,7 +411,7 @@ export class WasmEngine {
   commandResult(command: string, call: 'command' | 'query' = 'command', limit = 16 * 1024 * 1024) {
     if (this.sessionId == null || !this.api) throw new Error('No live context. Call context_create or open a context first.');
     if (call === 'command' || commandEffect(command) !== 'none') {
-      this.lists.clear();
+      if (call === 'command' || !keepsLists(command)) this.lists.clear();
       if (call === 'command' || !this.onlyReads) this.lastSave = undefined;
     }
     if (this.lastSave) this.lastSave.used = true;

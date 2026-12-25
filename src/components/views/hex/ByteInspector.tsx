@@ -34,7 +34,7 @@ export function ByteInspector({ pane, instance, revision, close }: { pane: HexPa
         <ByteOrder pane={pane} />
         {close && <Button variant="ghost" size="icon-sm" aria-label="Close inspector" onClick={close}><X size={16} strokeWidth={1.5} aria-hidden="true" /></Button>}
       </div>
-      <div tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <section aria-label="Values" className="border-b border-rule px-3.5 pb-3 pt-2.5">
           <h3 className="mb-1 font-semibold">Values</h3>
           <ValueTable pane={pane} />

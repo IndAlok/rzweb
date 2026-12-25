@@ -196,7 +196,7 @@ function OpenSettings({ project }: SettingsProps) {
               {project && <p className="border-t border-rule py-2 text-ink-2">Rizin has settings of its own. <Button variant="link" className="h-auto" onClick={() => show('engine')}>Open Engine</Button> to search them.</p>}
             </ScrollArea>
           )}
-          <ScrollArea tabIndex={-1} className={cn('min-h-0 sm:col-start-2 sm:row-span-2 sm:row-start-1', found && 'hidden')}>
+          <ScrollArea className={cn('min-h-0 sm:col-start-2 sm:row-span-2 sm:row-start-1', found && 'hidden')}>
             {pane('general', <>
               <Scope files=", for every file" />
               <ThemePicker />

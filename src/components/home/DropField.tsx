@@ -51,7 +51,7 @@ export function DropField({ input, file, onFile, onClear }: Props) {
   return (
     <div className="relative">
       <label className={cn('block cursor-pointer rounded border bg-sheet px-4 py-3.5 max-sm:px-3', over ? 'border-ink outline outline-1 outline-ink' : 'border-edge hover:border-ink-3')}>
-        <input ref={input} type="file" aria-label="File upload" aria-hidden="true" tabIndex={-1} className="sr-only" onClick={prepare}
+        <input ref={input} type="file" aria-label="File upload" tabIndex={-1} className="sr-only" onClick={prepare}
           onChange={event => {
             const [chosen] = event.target.files ?? [];
             if (chosen) onFile(chosen);
