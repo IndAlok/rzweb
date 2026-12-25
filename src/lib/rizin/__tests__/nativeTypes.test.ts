@@ -1,8 +1,8 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it, type TestContext } from 'vitest';
 import type { FunctionEdit } from '../../../../mcp/src/analysisInspection';
-import type { TypeEdit } from '../../../../mcp/src/typeWorkspace';
+import { listTaken, type TypeEdit } from '../../../../mcp/src/typeWorkspace';
 import { stripAnsi } from '../../utils/format';
 import { parseNativeJson } from '../nativeJson';
 import { fixture, fixtures, later, parity, reference, startSession, withEngine } from './engine';
@@ -357,4 +357,110 @@ withSample('layouts', parity)('an imported header, a structure in data and a cha
   expect((await read('afij @ sym.dispatch'))[0].signature).not.toContain('entry');
   await back(finished);
   await same();
+});
+
+parity('a program that only declares types of the system opens with the types of rizin', async ({ onTestFinished }) => {
+  const path = resolve('mcp/test/debug/declared.o');
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  await session.open({ name: 'declared.o', data: Uint8Array.from(readFileSync(path)) }, { enableCache: false, deferAnalysis: true });
+  const [known] = reference(path, ['tj']);
+  expect(parseNativeJson(known)).toContainEqual({ type: 'tm', kind: 'struct', size: 0 });
+  expect(await session.executeCommand('tj').then(parseNativeJson)).toEqual(parseNativeJson(known));
+});
+
+const jobHeader = `struct job {
+  int id;
+  struct { unsigned short lo, hi; } range;
+  union { int i; float f; } u;
+  struct { int a; struct { char x; } deep; } arr[3];
+  enum { IDLE = -3, BUSY } mode;
+};
+enum level { LOW = -2, MID = 0, TOP = 64 };
+typedef struct { enum level at; } limits_t;
+int run(struct job *next);
+`;
+
+withEngine('a definition with unnamed parts and negative values can be saved as it is offered', async context => {
+  const { session, reopen } = await analyzed('tiny', context, 1);
+  const type = (name: string) => session.inspectType('type', name);
+  const unnamed = async () => (parseNativeJson(await session.executeCommand('tj')) as { type: string }[])
+    .filter(row => row.type.startsWith('anonymous ')).length;
+  await session.editType({ kind: 'import', source: jobHeader });
+  expect(type('job').declaration!.trim()).toBe(`struct job {
+	int id;
+	struct {
+		unsigned short lo;
+		unsigned short hi;
+	} range;
+	union {
+		int i;
+		float f;
+	} u;
+	struct {
+		int a;
+		struct {
+			char x;
+		} deep;
+	} arr[3];
+	enum {
+		IDLE = -3,
+		BUSY = -2
+	} mode;
+};`);
+  expect(type('level').declaration).toContain('LOW = -2,');
+  expect(type('limits_t').declaration!.trim()).toBe('typedef struct {\n\tenum level at;\n} limits_t;');
+  // rizin prints it without a sign.
+  expect(type('level').members).toMatchObject({ values: { LOW: '18446744073709551614' } });
+
+  const before = ['job', 'level', 'limits_t'].map(type);
+  const parts = await unnamed();
+  for (const { name, declaration } of before) {
+    expect((await session.editType({ kind: 'replace', name, source: declaration!, confirm: true })).changed, name).toBe(false);
+  }
+  expect(['job', 'level', 'limits_t'].map(type)).toEqual(before);
+  const wider = before[0].declaration!.replace('char x;', 'long x;');
+  expect(await session.editType({ kind: 'replace', name: 'job', source: wider })).toMatchObject({ needsConfirm: true, callables: ['run'] });
+  expect((await session.editType({ kind: 'replace', name: 'job', source: wider, confirm: true })).types).toEqual(['job']);
+  expect([type('job').declaration, await unnamed()]).toEqual([wider, parts]);
+  await expect(session.editType({ kind: 'replace', name: type('limits_t').target!.slice(7), source: 'struct other { int a; };' }))
+    .rejects.toThrow('This type has no name of its own. Change it in the definition of limits_t.');
+  await reopen();
+  expect(type('job').declaration).toBe(wider);
+
+  // the second instruction of the entry reads as a negative number.
+  const at = BigInt(parseNativeJson(await session.executeCommand('iej'))[0].vaddr) + 4n;
+  const bytes = stripAnsi(await session.executeCommand('p8 4 @ ' + at)).trim();
+  const value = Buffer.from(bytes, 'hex').readInt32LE();
+  expect(value).toBeLessThan(0);
+  await session.editType({ kind: 'import', source: 'enum code { FIRST = ' + value + ' };\nstruct start { enum code code; };' });
+  expect(session.inspectType('type', 'start', `0x${at.toString(16)}`).values).toMatchObject([{ name: 'code', value: 'FIRST' }]);
+});
+
+withEngine('a changed header replaces what it defined before after a question', async context => {
+  const { session, reopen } = await analyzed('tiny', context, 1);
+  const load = (source: string, confirm?: boolean) => session.editType({ kind: 'import', source, confirm });
+  const all = () => session.executeCommand('tj;tsj;tej;tfj');
+  await load(jobHeader);
+  expect(await load(jobHeader)).toMatchObject({ changed: false, types: [] });
+  expect((await load(jobHeader + 'struct spare { int z; };')).types).toEqual(['spare']);
+  await session.editType({ kind: 'remove', name: 'spare' });
+
+  const changed = jobHeader.replace('TOP = 64', 'TOP = 65').replace('struct job *next', 'struct job *next, int count') + 'struct spare { int z; };';
+  const known = await all();
+  const head = session.snapshot().head;
+  const asked = await load(changed);
+  expect(asked).toMatchObject({ changed: false, needsConfirm: true, types: ['level', 'limits_t'], callables: ['run'] });
+  expect(listTaken(asked)).toBe('Rizin already has types named level, limits_t and a function type named run.');
+  expect([await all(), session.snapshot().head]).toEqual([known, head]);
+  expect(await load(changed, true)).toMatchObject({ changed: true, types: ['level', 'spare'], callables: ['run'] });
+  await reopen();
+  expect(session.inspectType('type', 'level').declaration).toContain('TOP = 0x41');
+  expect(session.inspectType('callable', 'run').record).toMatchObject({ args: [{ name: 'next' }, { name: 'count' }] });
+
+  await expect(load('struct twice { int a; };\nstruct twice { int b; };')).rejects.toThrow('"twice" already exists');
+  for (const field of ['unsigned : 3;', 'int a : 2, : 0;', 'uint32_t : 4;', 'unsigned long int:5;']) {
+    await expect(load('struct bits {\n  int first : 3;\n  ' + field + '\n};')).rejects
+      .toThrow('Rizin needs a name for every bit field. Name the one at line 3 and import again.');
+  }
 });

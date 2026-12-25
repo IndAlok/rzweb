@@ -1,7 +1,7 @@
 import { colorName, decodeComments, decodeMarkedText } from './annotation.js';
 import { requireComplete, stripAnsi, type CommandReport } from './command.js';
 import { address64, addressValue, compareAddresses, mappingOf, visibleSpans, type Address } from './location.js';
-import { fileOffsetOf } from './mappedPage.js';
+import { fileOffsetOf, type OpenFile } from './mappedPage.js';
 import { parseNativeJson } from './nativeJson.js';
 import { hintParts, sentence } from './operandHints.js';
 import { rawAddress, type RawTarget } from './target.js';
@@ -40,7 +40,8 @@ export const tableSources: Record<Table, string> = {
   tccj: 'Rizin database for this architecture', isj: fromFile, iej: fromFile, ieej: fromFile,
   iMj: 'Worked out by Rizin from symbols or the code at the entry point', iAj: fromFile,
   iIj: 'Read from the file. Rizin works out the language', ihj: fromFile, iTj: 'Calculated from the bytes of the file', iVj: fromFile,
-  iSSj: fromFile, iSj: fromFile, omlj: 'Set up by Rizin when it opened the file', irj: fromFile, ilj: fromFile,
+  iSSj: fromFile, iSj: fromFile, omlj: 'Set up by Rizin when it opened the file',
+  irj: 'Read from the file. A Windows program counts base relocations from its start, their address adds the image base to vaddr', ilj: fromFile,
   icj: 'Read from the class records or symbol names of the file',
   aclj: 'Recovered by a full analysis (aaa) from virtual tables and symbols', iRj: fromFile,
   imj: 'Known to Rizin for this file format', iwj: fromFile, ixfj: fromDebug, ixj: fromDebug, flj: setLater, fslj: setLater,
@@ -58,26 +59,36 @@ export function placeStrings<Row extends object>(rows: Row[], target?: RawTarget
 }
 
 // the offset in the file, for the maps that read it, and whether others lie over a map.
-function placeMaps(rows: Record<string, unknown>[], raw: boolean) {
+function placeMaps(rows: Record<string, unknown>[], files: OpenFile[], raw: boolean) {
   const maps = rows.map(mappingOf);
   const visible = maps.map(() => 0n);
   for (const { height, start, end } of visibleSpans(rows)) visible[height] += end - start;
   return rows.map((row, i) => {
     const map = maps[i];
     const covered = map && visible[i] < BigInt(map.to) - BigInt(map.from) ? visible[i] ? 'partly' : 'all' : undefined;
-    return { ...row, paddr: map && addressValue(fileOffsetOf({ map, rows, at: BigInt(map.from) }, raw)), covered };
+    return { ...row, paddr: map && addressValue(fileOffsetOf({ map, rows, at: BigInt(map.from) }, files, raw)), covered };
   });
 }
 
 // rizin works the file offset of these out from the address, even for a place outside of the file.
 const derivedOffsets = new Set<Table>(['isj', 'iEj', 'iij', 'iej', 'ieej', 'iMj', 'irj', 'iRj']);
 
+// rizin counts the base relocations of a windows program from its start. address says where they are.
+export function placeRelocations<Row>(rows: readonly Row[], base: unknown): Row[] {
+  const start = address64(base);
+  return rows.map(row => {
+    const { type, vaddr } = row as { type?: unknown; vaddr?: Address };
+    const at = start && /^IMAGE_REL_BASED_/.test(String(type)) ? address64(vaddr) : null;
+    return at ? { ...row, address: '0x' + BigInt.asUintN(64, BigInt(at) + BigInt(start!)).toString(16) } : row;
+  });
+}
+
 // checks the file offset of a record against what the maps show at its address. maps are the rows of omlj.
 export function offsetsIn(maps: unknown[], size: number, raw = false) {
   const spans = visibleSpans(maps).map(({ map, start, end }) => {
     // the loader fills in addresses in a copy of the file.
     const copy = map.name.startsWith('vmap.') && map.name !== 'vmap.reloc-targets' && map.delta;
-    const offset = copy ? BigInt(copy) + start - BigInt(map.from) : fileOffsetOf({ map, rows: maps as Record<string, unknown>[], at: start }, raw);
+    const offset = copy ? BigInt(copy) + start - BigInt(map.from) : fileOffsetOf({ map, rows: maps as Record<string, unknown>[], at: start }, [], raw);
     return { start, end, offset: offset === null ? null : BigInt(offset) };
   });
   return (table: Table, address: Address | null, offset: number) => {
@@ -129,10 +140,11 @@ function versionRows({ versym = [], verneed = [], VS_FIXEDFILEINFO: fixed = {}, 
 }
 
 // the reports about a file format fail for a raw file, and iMj fails without a word when there is no main function.
-export function readTable(table: Table, report: CommandReport, target?: RawTarget) {
+// omlj needs the rows of olj to know which maps show the file.
+export function readTable(table: Table, report: CommandReport, target?: RawTarget, files?: OpenFile[]) {
   const none = target ? table[0] === 'i' && table !== 'izzj' : table === 'iMj' && !report.output.trim();
   if (none && report.status === 'error') return [];
-  return parseRecords(table, stripAnsi(requireComplete(report)), target);
+  return parseRecords(table, stripAnsi(requireComplete(report)), target, files);
 }
 
 interface RegisterProfile {
@@ -148,7 +160,7 @@ function registerRows({ alias_info: aliases, reg_info: registers }: RegisterProf
   });
 }
 
-export function parseRecords(table: Table, output: string, target?: RawTarget): unknown[] {
+export function parseRecords(table: Table, output: string, target?: RawTarget, files: OpenFile[] = []): unknown[] {
   const text = output.trim();
   if (table === 'aoda') {
     return text.split('\n').filter(Boolean).map(line => {
@@ -167,7 +179,7 @@ export function parseRecords(table: Table, output: string, target?: RawTarget): 
     if (table === 'ahlj') return result.filter(hint => hintParts(hint).length);
     if (table === 'ecHj') return result.map(row => ({ ...row, color: colorName(row.color) }));
     if (table === 'Cslj') return result.map(row => ({ ...row, name: decodeMarkedText(row.name) }));
-    if (table === 'omlj') return placeMaps(result, Boolean(target));
+    if (table === 'omlj') return placeMaps(result, files, Boolean(target));
     // rizin decodes pf at the file offset as if it were an address, so it holds the value of other bytes.
     if (table === 'ihj') return result.map(({ pf: _pf, ...field }) => field);
     return table === 'izzj' || table === 'izj' ? placeStrings(result, target) : result;
@@ -273,7 +285,7 @@ export function describe(value: unknown, table: Table, offsetIn?: ReturnType<typ
   const line = addressOf(fields.line);
   const placed = hasPlace(fields, table);
   // the vaddr of a header field is its file offset once more.
-  const location = !placed || table === 'ihj' ? undefined : fields.vaddr ?? fields.addr ?? fields.address ?? fields.from ??
+  const location = !placed || table === 'ihj' ? undefined : table === 'irj' && fields.address ? fields.address : fields.vaddr ?? fields.addr ?? fields.address ?? fields.from ??
     (table === 'iij' ? fields.plt : ['flj', 'CClj', 'ecHj', 'Cdlj', 'Cslj', 'Cflj'].includes(table) ? fields.offset : undefined);
   const address = addressValue(location);
   const zeroFill = (table === 'iSj' || table === 'iSSj') && (fields.size === 0 || /nobits/i.test(String(fields.type)));
@@ -286,7 +298,7 @@ export function describe(value: unknown, table: Table, offsetIn?: ReturnType<typ
   const bases = isClass(table) ? basesOf(fields).map(({ name }) => name).join(', ') : '';
   const detail = bases ? ': ' + bases : table === 'Cdlj' ? fields.size + ' bytes'
     : table === 'arpj' ? [fields.type, fields.size + (fields.size === 1 ? ' bit' : ' bits'), ...(fields.roles as string[] ?? [])].join(', ')
-    : String(table === 'aslj' ? fields.num : table === 'aoda' ? fields.description : table === 'ihj' ? fields.comment ?? '' : table === 'avglj' ? fields.type : table === 'Cslj' ? fields.enc : fields.kind ?? fields.bind ?? fields.perm ??
+    : String(table === 'aslj' ? fields.num : table === 'aoda' ? fields.description : table === 'ihj' ? fields.comment ?? '' : table === 'avglj' || table === 'irj' ? fields.type : table === 'iRj' ? [fields.type, fields.lang].filter(Boolean).join(', ') : table === 'Cslj' ? fields.enc : fields.kind ?? fields.bind ?? fields.perm ??
     fields.ret ?? fields.machine ?? fields.value ?? fields.file_name ?? '');
   const exact = exactAddress(location);
   const destination = exactAddress(goal(fields, table));
@@ -301,9 +313,12 @@ export function searchedIn({ value, name, placed }: Described) {
   return { text: texts.join('\n').toLowerCase(), addresses: placed ? addresses : [] };
 }
 
+export const baseOf = (properties: unknown[]) => (properties[0] as { baddr?: unknown } | undefined)?.baddr;
+
 // all rows of a table with their exact places. read gives the rows of rizin.
 export function rowsOf(read: (table: Table) => unknown[], table: Table, imageSize: number, raw: boolean) {
-  const entries = table === 'iij' ? linkImports(read(table) as { name?: unknown }[], read('irj')) : read(table);
+  const entries = table === 'iij' ? linkImports(read(table) as { name?: unknown }[], read('irj'))
+    : table === 'irj' ? placeRelocations(read(table), baseOf(read('iIj'))) : read(table);
   const offsetIn = offsetsIn(read('omlj'), imageSize, raw);
   return entries.map(entry => describe(entry, table, offsetIn));
 }

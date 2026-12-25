@@ -38,6 +38,35 @@ test('code is read by page before any analysis', { skip }, async t => {
   await call('disasm', { context_id, address: '0xdead0000', count: 4 }, true);
 });
 
+test('data that the loader changes has the place in the file that its row names', { skip }, async t => {
+  const { call } = await workspace(t);
+  const { context_id } = await call('context_create', { path: join(fixtures, 'debug-pie') });
+  const records = async table => (await call('list_records', { context_id, table, limit: 250 })).items;
+  const data = await readFile(join(fixtures, 'debug-pie'));
+  const [start, last] = (await records('omlj')).filter(({ record }) => record.name.startsWith('vmap.LOAD'));
+  assert.deepEqual([last, start.file_offset], [undefined, start.record.delta]);
+  for (const name of ['.init_array', '.data']) {
+    const { record, address, file_offset } = (await records('iSj')).find(row => row.record.name === name);
+    const read = await call('read_bytes', { context_id, space: 'mapped', address, length: record.size });
+    assert.deepEqual([read.file_offset, read.stored], [hex(file_offset), true], name);
+    if (name === '.data') assert.equal(read.hex.slice(0, 16), data.subarray(file_offset, file_offset + 8).toString('hex'));
+    const { matches } = await call('search_file', { context_id, space: 'mapped', kind: 'hex', query: read.hex.slice(0, 32), start: address });
+    assert.equal(matches[0].file_offset, file_offset);
+  }
+});
+
+test('the relocations of a windows program lead to their bytes', { skip }, async t => {
+  const { call } = await workspace(t);
+  const { context_id } = await call('context_create', { path: join(fixtures, 'pe32.exe') });
+  const { items, source } = await call('list_records', { context_id, table: 'irj' });
+  assert.match(source, /adds the image base to vaddr/);
+  assert.deepEqual(items.map(({ record: { address: _, ...record } }) => record), native('pe32.exe', 'irj'));
+  assert.deepEqual(items.map(row => row.address), items.map(({ record }) => hex(0x400000 + record.vaddr)));
+  for (const { address, file_offset } of items) {
+    assert.equal((await call('read_bytes', { context_id, space: 'mapped', address, length: 4 })).file_offset, hex(file_offset));
+  }
+});
+
 test('a file that was cut inside its code lists its bytes and what rizin prints behind them', { skip }, async t => {
   const { call, root } = await workspace(t, true);
   const plain = '@e:asm.tabs=0,' + ['offset', 'bytes', 'lines', 'xrefs', 'flags', 'comments', 'functions'].map(name => `asm.${name}=false`).join();
@@ -207,6 +236,33 @@ test('graphs match the blocks and calls of the native release', { skip }, async 
   const ends = (side, other) => [...new Set(calls.map(call => call.split(',')).filter(call => call[side] === main).map(call => call[other]))];
   assert.deepEqual([sides.callers.sort(), sides.callees.sort()], [ends(1, 0).sort(), ends(0, 1).sort()]);
   assert.equal((await call('call_graph', { context_id, address: '0x0' }, true)).code, 'not-found');
+});
+
+test('the graphs name what rizin did not find the way to', { skip }, async t => {
+  const { call } = await workspace(t);
+  const open = async name => {
+    const { context_id } = await call('context_create', { path: join(fixtures, name) });
+    await call('analysis_start', { context_id, depth: 2 });
+    return (tool, args) => call(tool, { context_id, ...args });
+  };
+  const classes = await open('classes');
+  const blocks = native('classes', 'aaa', 'ablj').filter(block => block.fcns.length);
+  const outside = native('classes', 'aaa', 'axlj').filter(({ from, type }) => type === 'CALL' && !blocks.some(({ addr, size }) => from >= addr && from < addr + size))
+    .map(({ from, to }) => ({ from: hex(from), to: hex(to) }));
+  assert.ok(outside.length);
+  assert.deepEqual((await classes('call_graph')).outside_calls, { total: outside.length, first: outside });
+  const [{ from, to }] = outside;
+  assert.deepEqual((await classes('call_graph', { address: to, direction: 'callers' })).outside_calls.first.map(row => row.from), [from]);
+  assert.equal((await classes('call_graph', { address: to, direction: 'callees' })).outside_calls, undefined);
+
+  const { address } = (await classes('list_functions', { query: 'sym.register_tm_clones' })).items[0];
+  const jump = native('classes', 'aaa', 'pdfj @ sym.register_tm_clones').ops.find(op => op.type === 'rjmp');
+  assert.deepEqual((await classes('function_graph', { address })).unresolved_jumps, [hex(jump.offset)]);
+  assert.equal((await classes('function_graph', { address: (await classes('list_functions', { query: 'main' })).items[0].address })).unresolved_jumps, undefined);
+  // the jump to an import is no question.
+  const { items } = await classes('list_functions', { query: 'sym.imp.' });
+  assert.ok(items.length);
+  for (const item of items) assert.equal((await classes('function_graph', { address: item.address })).unresolved_jumps, undefined, item.name);
 });
 
 test('a chosen flag space hides no name from the call graph and from data', { skip }, async t => {

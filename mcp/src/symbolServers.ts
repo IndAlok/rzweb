@@ -1,3 +1,4 @@
+import { readerOf } from './answerReader.js';
 import { wantedDebug } from './debugMatch.js';
 import { companionByteLimit } from './elfCompanion.js';
 import { hexOf, isElf } from './elfNotes.js';
@@ -140,7 +141,7 @@ export async function loadDebug({ address }: FoundDebug, signal: AbortSignal, on
       if (tooLarge(size)) throw new ToolError('too-large', `The file of ${host} is larger than ${companionByteLimit / 2 ** 20} MiB. ${limitNote}`);
     };
     refuseSize(size ?? 0);
-    const reader = response.body?.getReader();
+    const reader = readerOf(response);
     while (reader) {
       const step = await reader.read().catch(() => { throw cut(); });
       if (step.done) break;

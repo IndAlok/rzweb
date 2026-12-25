@@ -65,7 +65,7 @@ export function Notices() {
 
   const more = notices.length - shownAtOnce;
   return <>
-    <p role="status" className="sr-only">{offer && <span key={offer.id}>{offer.title}. {offer.description}</span>}</p>
+    <p aria-live="polite" aria-atomic="true" className="sr-only">{offer && <span key={offer.id}>{offer.title}. {offer.description}</span>}</p>
     <ul ref={list} aria-label="Messages" data-pane={some ? '' : undefined}
       className="pointer-events-none fixed bottom-8 right-2 z-50 grid w-[min(420px,calc(100%-16px))] gap-2 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom,0px))] max-sm:short:bottom-2">
       {more > 0 && (
@@ -85,9 +85,10 @@ export function LastMessage({ look }: { look: 'line' | 'box' | 'unseen' }) {
   const line = useRef<HTMLSpanElement>(null);
   const cut = useOverflow(line, message);
   // webkit gives a reader no text from a span inside a row, so the words are right in the region.
+  // orca 50 is silent about role status, so it is only a live region.
   return <>
     {message?.busy && look === 'line' && <Busy />}
-    <span ref={line} role="status" className={{
+    <span ref={line} aria-live="polite" aria-atomic="true" className={{
       line: cn('min-w-0 truncate', cut && 'opacity-0'), unseen: 'sr-only',
       // it goes by itself, so what lies below can be used meanwhile.
       box: 'pointer-events-none absolute inset-x-0 bottom-full z-20 border-rule bg-raised px-3 [overflow-wrap:anywhere] [&:not(:empty)]:border-t [&:not(:empty)]:py-2',

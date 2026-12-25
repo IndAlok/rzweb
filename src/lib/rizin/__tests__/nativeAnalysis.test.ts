@@ -702,6 +702,10 @@ parity('gives everything that uses a type its new definition, as natively', asyn
   const same = { kind: 'replace', name: 'point', source: '// kept\n' + before.declaration, confirm: true } as const;
   expect((await session.editType(same)).changed).toBe(false);
   expect(type('point')).toEqual(before);
+  // so does a header that has it next to something new.
+  const more = await session.editType({ kind: 'import', source: before.declaration + 'struct corner { struct point at; };' });
+  expect([more.types, type('point')]).toEqual([['corner'], before]);
+  await session.editType({ kind: 'remove', name: 'corner' });
 
   const source = before.declaration!.replace('int y;', 'long y[2];');
   const users = await session.editType({ kind: 'replace', name: 'point', source });

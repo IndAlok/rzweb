@@ -5,7 +5,7 @@ import { namedFunctions } from './functionBlocks.js';
 import { sectionPositions } from './functionComparison.js';
 import { compareAddresses, requireAddress, visibleMapping, type Address, type Mapping } from './location.js';
 import { distance } from './locationPath.js';
-import { fileOffsetOf, listedAt } from './mappedPage.js';
+import { fileOffsetOf, listedAt, type OpenFile } from './mappedPage.js';
 import { list } from './nativeJson.js';
 import type { AnalysisDifference } from './semanticComparison.js';
 import { tableContent, type Column } from './tableContent.js';
@@ -50,12 +50,13 @@ export function readFindings(run: (command: string) => string, project: Uint8Arr
   const owners = ownerNames(run, names, addresses);
   const sectionAt = sectionPositions(raw ? [] : list(run, 'iSj') as Record<string, unknown>[]);
   const rows = list(run, 'omlj') as Mapping[];
+  const files = list(run, 'olj') as OpenFile[];
   const listed = listedAt(addresses, run);
   return found.map(row => {
     const at = BigInt(row.address);
     const owner = owners.get(row.address);
     const map = visibleMapping(rows, row.address)?.map;
-    const offset = map && fileOffsetOf({ map, rows, at }, raw);
+    const offset = map && fileOffsetOf({ map, rows, at }, files, raw);
     const section = sectionAt(row.address);
     const instruction = listed.get(row.address);
     return { ...row, ...(owner && { function: owner + distance(starts.get(owner)!, row.address) }), ...(section && { section }),

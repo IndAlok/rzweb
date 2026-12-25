@@ -65,7 +65,7 @@ function platform(run: Command) {
 }
 
 // the offsets in a saved project, in the order of the members. they are all zero for a type from a header.
-function savedOffsets(project: string, name: string) {
+export function savedOffsets(project: string, name: string) {
   const text = '\n' + project;
   const key = '\nstruct.' + name;
   const list = text.indexOf(key + '=');
@@ -116,8 +116,9 @@ export function typeReader(run: Command, project?: () => string) {
       // rizin has one wchar_t for all systems.
       shape = pe && name === 'wchar_t' ? scalar(name, 2) : shapeOf(type, depth + 1);
     } else if (kind === 'enum') {
-      const { values } = parseNativeJson(run('tej ' + literal(name))) as { values: Record<string, unknown> };
-      shape = { kind: 'enum', size: size / 8, align: Math.min(size / 8, limit), names: new Map(Object.entries(values).map(([label, value]) => [String(value), label])) };
+      const { values } = parseNativeJson(run('tej ' + literal(name))) as { values: Record<string, string | number> };
+      // rizin lists -2 as 0xfffffffffffffffe.
+      shape = { kind: 'enum', size: size / 8, align: Math.min(size / 8, limit), names: new Map(Object.entries(values).map(([label, value]) => [String(BigInt.asIntN(64, BigInt(value))), label])) };
     } else if (kind === 'struct' || kind === 'union') shape = record(name, kind === 'union', depth + 1);
     records.set(name, shape);
     return shape;
@@ -245,7 +246,7 @@ export function typeReader(run: Command, project?: () => string) {
   }
 
   return {
-    layoutOf, sizeOf: (type: string) => shapeOf(type).size,
+    layoutOf, sizeOf: (type: string) => shapeOf(type).size, isUnsigned: (type: string) => shapeOf(type).kind === 'unsigned',
     values: (name: string, data: Uint8Array) => valuesIn(named(name, 0), data),
     // a variable with its members, or with its only value.
     variable(type: string, data: Uint8Array) {

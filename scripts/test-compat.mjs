@@ -92,6 +92,21 @@ check('the page and its dialogs fill the window and no more', async () => {
   await dismiss();
 });
 
+check('a column is as wide as a letter, also after greek letters and lines were shown', async () => {
+  for (const text of ['0a', 'π┌', '0a']) {
+    const box = document.body.appendChild(document.createElement('div'));
+    box.className = 'font-mono text-xs fixed left-0 top-0 whitespace-pre';
+    box.innerHTML = '<div style="width: 100ch"></div><span></span>';
+    box.lastChild.textContent = text.repeat(50);
+    const { fontSize, fontFamily } = getComputedStyle(box);
+    await document.fonts.load(fontSize + ' ' + fontFamily, text);
+    await pause(300);
+    const [column, letters] = [...box.children].map(node => node.getBoundingClientRect().width);
+    box.remove();
+    expect(Math.abs(column - letters) < 2, `100 columns have ${column} px, 100 letters ${letters} px at ${text}`);
+  }
+});
+
 check('hidden parts are hidden and buttons have no border of the browser', async () => {
   await workspace('compat');
   const node = document.createElement('div');

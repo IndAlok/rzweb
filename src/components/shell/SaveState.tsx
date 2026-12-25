@@ -49,7 +49,7 @@ export const SaveState = memo(function SaveState({ text, pending, changes, steps
         className="flex h-full w-[26ch] shrink-0 items-center border-l border-rule px-3 enabled:hover:bg-line enabled:hover:text-ink aria-expanded:bg-line focus-visible:-outline-offset-2">
         {pending ? waiting : text}
       </Popover.Trigger>
-      <span role="status" className="sr-only">{pending && waiting}</span>
+      <span aria-live="polite" aria-atomic="true" className="sr-only">{pending && waiting}</span>
       <Popover.Portal>
         <Popover.Content side="top" align="end" sideOffset={4} collisionPadding={8} aria-label="Project state"
           className="z-50 max-w-[calc(100vw-16px)] rounded-lg border border-edge bg-raised p-3 text-ink shadow-md outline-none">

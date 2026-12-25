@@ -177,8 +177,9 @@ export class TerminalSession {
     let out = '';
     let at = old.caret;
     if (same < Math.max(text.length, old.text.length)) {
-      // go back until a mark can join its letter and a full row wraps by itself.
-      do same = moveCaret(text, same, -1);
+      // go back only for a mark that joins its letter and for a full row, which wraps by itself. a letter written twice is read twice.
+      const joins = (line: string) => same < line.length && moveCaret(line, moveCaret(line, same, -1), 1) !== same;
+      if (joins(text) || joins(old.text) || !cell(same).column) do same = moveCaret(text, same, -1);
       while (same > prompt.length && !cell(same).column);
       if (same < prompt.length) same = 0;
       out = moveCursor(at, cell(same)) + '\x1b[J';

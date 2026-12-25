@@ -359,6 +359,11 @@ async function resizeFunction(run: Run, project: ProjectText, fn: FunctionInfo, 
     const start = address64(candidate.offset);
     return start && BigInt(start) > first && BigInt(start) < last;
   })) throw new Error('The requested range includes the start of another function.');
+  const earlier = fn.blocks.map(block => requireAddress(block.address)).filter(at => BigInt(at) < first);
+  if (earlier.length) {
+    throw new Error('This function also has the ' + (earlier.length > 1 ? 'blocks' : 'block') + ' at ' + earlier.join(', ') +
+      ' before its start, which no end can cut off. Remove ' + (earlier.length > 1 ? 'them' : 'it') + ' first. If it is a function of its own, create that afterwards.');
+  }
   await moveEnd(run, project, fn.address, requireAddress(fn.record.maxbound), last);
   const functionInfo = describeFunction(run, fn.address);
   const reached = BigInt(address64(functionInfo?.record.maxbound) ?? 0);

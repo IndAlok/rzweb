@@ -1,9 +1,26 @@
 import { create } from 'zustand';
 import { noTrail, type Trail } from '@/lib/rizin/navigation';
 import type { LoadedFile } from './fileStore';
+import { projectSession } from './sessionStore';
 import type { ActivePanel } from './uiStore';
 
 export type Companion = 'none' | 'terminal' | 'hex' | 'graph' | 'disasm' | 'decompiler' | 'assistant' | 'comparison';
+
+// a comparison and a talk begin anew when a project is opened again.
+const kept: (Companion | undefined)[] = ['none', 'terminal', 'hex', 'graph', 'disasm', 'decompiler'];
+
+function keepPane(id: string, pane: Companion) {
+  if (!kept.includes(pane)) return;
+  try {
+    projectSession(id).setState({ pane });
+  } catch { /* without storage the pane changes for this time only */ }
+}
+
+function keptPane({ id, temporary }: LoadedFile) {
+  if (temporary) return undefined;
+  const { pane } = projectSession(id).getState();
+  return kept.includes(pane) ? pane : undefined;
+}
 
 export interface AnalysisTab {
   companion?: Companion;
@@ -72,7 +89,7 @@ export const useTabStore = create<TabState>((set, get) => ({
     const id = file.id;
     const exists = get().tabs.some((t) => t.id === id);
     if (!exists) {
-      set((state) => ({ tabs: [...state.tabs, { id, file, copy: copyNumber(file.name, state.tabs), trail: noTrail }] }));
+      set((state) => ({ tabs: [...state.tabs, { id, file, copy: copyNumber(file.name, state.tabs), trail: noTrail, companion: keptPane(file) }] }));
     }
     set({ activeTabId: id });
     return id;
@@ -105,9 +122,11 @@ export const useTabStore = create<TabState>((set, get) => ({
     set(state => ({ tabs: state.tabs.map(tab => tab.id === id ? { ...tab, paneWidth } : tab) })),
 
   // the other way to read code keeps its place.
-  setCompanion: (id, companion, pinnedOffset) =>
+  setCompanion: (id, companion, pinnedOffset) => {
+    if (get().tabs.some(tab => tab.id === id && !tab.file.temporary)) keepPane(id, companion);
     set(state => ({ tabs: state.tabs.map(tab => tab.id === id
-      ? { ...tab, companion, pinnedOffset, pane: companion === 'disasm' || companion === 'decompiler' ? tab.pane : undefined } : tab) })),
+      ? { ...tab, companion, pinnedOffset, pane: companion === 'disasm' || companion === 'decompiler' ? tab.pane : undefined } : tab) }));
+  },
 
   reset: () => set({ tabs: [], activeTabId: null }),
 }));

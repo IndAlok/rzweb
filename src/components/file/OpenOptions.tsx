@@ -368,7 +368,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     <MemberList browser={browser!} view={list!} name={picked.name} disabled={busy} className={direct ? 'h-[clamp(180px,calc(100vh-630px),460px)] max-sm:h-[45vh]' : 'h-[min(320px,45vh)]'}
       onOpen={row => void openRow(row)} onOptions={row => void openRow(row, { options: true })} onWhole={() => members.show({ view: 'file', member: undefined })}>{unpacking}</MemberList>
   ) : view === 'looking' ? !taking && <p role="status" className="late text-ink-2">Looking for files inside {projectName(picked.name)}…</p> : <>
-    {members.problem && <p role="status">{members.problem} Only the whole file is available.</p>}
+    {members.problem && <p role="alert">{members.problem} Only the whole file is available.</p>}
     {back}
     {(members.single || member?.packed) && (
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
@@ -392,10 +392,10 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     </div>
     <div>
       {(!direct || member) && <p className="flex"><span className="w-[124px] shrink-0 text-ink-2">Header preview</span><span className="min-w-0">{header?.join(', ') ?? 'Reading…'}</span></p>}
-      {!!size && (detected?.problem ? <p role="status">Rizin could not look at this file. {detected.problem}</p>
+      {!!size && (detected?.problem ? <p role="alert">Rizin could not look at this file. {detected.problem}</p>
         : <FactTable detected={detected?.value} opened={differs ? opened?.value : undefined} />)}
       {!!size && !detected && <p role="status" className="sr-only">Rizin is looking at the file…</p>}
-      {damage && <p role="status" className="pt-1">{damage}</p>}
+      {damage && <p role="alert" className="pt-1">{damage}</p>}
     </div>
     {member && !members.single && <p className="text-ink-2">The project and its exports contain only this file.</p>}
     {!members.container && !!size && <Button variant="outline" size="sm" className="justify-self-start" disabled={busy} onClick={members.search}>Look for files inside</Button>}

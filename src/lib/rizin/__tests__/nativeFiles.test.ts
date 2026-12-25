@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import type { RizinModule } from '../RizinLoader';
 import { RizinSession } from '../rizinSession';
+import { createContext } from '../contextStore';
 import { describe, linkImports, offsetsIn, readTable, tables, type Table, parseRecords } from '../records';
 import { stripAnsi } from '../../utils/format';
 import { parseNativeJson } from '../nativeJson';
@@ -99,6 +100,22 @@ parity(
     });
   },
 );
+
+withEngine('leads from the relocations of a windows program to their bytes', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  const data = fixture('pe32.exe');
+  for (const loadBase of [undefined, '0x10000000']) {
+    const file = { name: 'pe32.exe', data };
+    await session.open(file, { deferAnalysis: true, contextId: (await createContext({ ...file, loadBase })).id });
+    const { items, maps } = await session.readRecords('irj');
+    const offsetIn = offsetsIn(maps, data.length);
+    const rows = items.map(row => describe(row, 'irj', offsetIn));
+    expect(rows.map(({ exact, physical }) => [exact, physical])).toEqual(
+      [0x1000, 0x10ec, 0x10f4, 0x1117].map(at => ['0x' + (Number(loadBase ?? 0x400000) + at).toString(16), at - 0xc00]));
+    for (const { exact, physical } of rows) expect(session.mappedPage(exact!).fileOffset).toBe('0x' + physical!.toString(16));
+  }
+});
 
 withEngine('gives a record a file offset only where the file holds the bytes of its address', async ({ onTestFinished }) => {
   const session = await startSession();
@@ -663,4 +680,13 @@ withEngine('keeps two files with the same name apart when one is mapped again, c
   expect(await session.executeCommand('aflj')).toBe(functions);
   const known = (await listContextsForHash(elf.artifactHash)).map(({ id }) => id);
   expect([elf, raw, again, copy].map(({ id }) => known.includes(id))).toEqual([true, false, false, false]);
+});
+
+withEngine('an address outside of the memory is in no section', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  // rizin takes a file offset for a place in a section.
+  await session.open({ name: 'machintel.o', data: fixture('machintel.o') }, { deferAnalysis: true, enableCache: false });
+  expect(session.describeAddress('0x288').section).toBeNull();
+  expect(session.describeAddress('0x10').section).toEqual({ name: '0..__text', address: 0 });
 });

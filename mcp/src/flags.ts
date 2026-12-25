@@ -179,12 +179,13 @@ export function editFlags(run: Run, space: string, edit: FlagEdit): FlagPage {
       verify(!!row && address64(row.offset) === at && row.size === edit.size);
     } else if (edit.kind === 'alias') {
       available(edit.name);
-      const match = aliasExpression.exec(edit.expression);
+      const expression = edit.expression.replace(/\s*([+-])\s*/, '$1').trim();
+      const match = aliasExpression.exec(expression);
       if (!match || !all.some(item => item.name === match[1] && item.offset != null) ||
           (match[2] && !address64(match[2]))) throw new Error('Use an existing flag and an optional numeric offset.');
       // the listing shows an alias where it was made.
-      run(`fa ${edit.name} ${edit.expression} @ ${requireAddress(run('%v ' + edit.expression).trim())}`);
-      verify(records(run, 'flj').some(item => item.name === edit.name && item.alias === edit.expression));
+      run(`fa ${edit.name} ${expression} @ ${requireAddress(run('%v ' + expression).trim())}`);
+      verify(records(run, 'flj').some(item => item.name === edit.name && item.alias === expression));
     } else if (edit.kind === 'change' || edit.kind === 'rename' || edit.kind === 'remove') {
       const old = records(run, 'flj').find(item => item.name === edit.name);
       if (!old) throw new Error('This flag no longer exists in the selected space.');

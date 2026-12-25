@@ -226,6 +226,7 @@ check('a packed file in an archive opens as it is too, and a damaged one says wh
   await pressed('Back to packs.zip');
   (await listed('bin/bad.gz')).click();
   await until(() => says('The file is damaged. Only the whole file is available.'), 'what is wrong');
+  expect([...document.querySelectorAll('[role=alert]')].some(node => node.textContent.includes('The file is damaged.')), 'no reader hears what is wrong');
   await looked();
   await pressed('Back to packs.zip');
   await listed('bin/good.gz');

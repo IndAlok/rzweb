@@ -23,8 +23,11 @@ export function describeAddress(run: (command: string) => string, address: Addre
   };
   const part = (row: { name?: string } | undefined, at: unknown): PathPart | null =>
     row ? { name: String(row.name), address: addressValue(at)! } : null;
-  // the empty first section of an elf file has no address.
-  const section = hasHeader(run) ? read('iS.j')?.find((row: { vaddr?: unknown }) => addressValue(row.vaddr) !== null) : undefined;
+  // the empty first section of an elf file has no address, and rizin also takes the file offset of a section for its place.
+  const section = hasHeader(run) ? read('iS.j')?.find((row: { vaddr?: unknown; vsize?: number }) => {
+    const start = addressValue(row.vaddr);
+    return start !== null && BigInt(address) >= BigInt(start) && BigInt(address) < BigInt(start) + BigInt(row.vsize ?? 0);
+  }) : undefined;
   const fn = functionAt(() => read('afij'), address);
   const flag = read('fdj');
   return { section: part(section, section?.vaddr), fn: part(fn, fn?.offset), flag: part(flag, flag?.offset) };

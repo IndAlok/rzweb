@@ -1,4 +1,5 @@
 import { ToolError } from './toolError.js';
+import { unavailableIn } from './unavailable.js';
 
 // RzCmdStatus is an enum, not a Boolean. A silent command can succeed.
 const statuses = ['ok', 'wrong-arguments', 'error', 'invalid', 'unknown', 'exit'] as const;
@@ -131,6 +132,8 @@ export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_qu
   const getSize = mod.cwrap('rzweb_get_output_size', 'number', ['number']);
   return (id, command, limit) => {
     checkCommand(command);
+    const reason = unavailableIn(command);
+    if (reason) return { output: '', outputBytes: 0, truncated: false, invalidUtf8: false, status: 'error', error: reason };
     const ptr = Number(checked(id, command, byteLimit(limit))) >>> 0;
     const status = statuses[Number(getStatus(id))];
     const size = Number(getSize(id));
@@ -174,9 +177,6 @@ export const statements = (source: string): string[] => source
 export function writesBytes(source: string): boolean {
   return statements(source).some(command => /^(?:w(?!hich|[cm]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b)/.test(command));
 }
-
-// a comment changes no list of the reports.
-export const onlyComments = (source: string) => statements(source).every(command => command.startsWith('CC'));
 
 export function commandEffect(command: string, report?: Pick<CommandReport, 'status' | 'error'>): CommandEffect {
   if (/[`"\\|>]|\$\(|@@/.test(command)) return 'file';

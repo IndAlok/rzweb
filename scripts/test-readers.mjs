@@ -162,7 +162,7 @@ const steps = {
     await press('Ctrl', '`');
     await until(() => find('.xterm-helper-textarea'), 'terminal');
     await hear('terminal', 2);
-    await write('?e hello');
+    await write('echo hello');
     await press('Enter');
     await write('afl~main');
     await press('Enter');

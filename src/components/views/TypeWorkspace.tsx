@@ -4,7 +4,7 @@ import { asTyped } from '@/lib/asTyped';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
 import { joinHeaders, type HeaderFile } from '../../../mcp/src/headerText';
-import { headerByteLimit, listNames, namedType, type TypeCategory, type TypeEdit } from '../../../mcp/src/typeWorkspace';
+import { headerByteLimit, listNames, listTaken, namedType, type TypeCategory, type TypeEdit } from '../../../mcp/src/typeWorkspace';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { readTable } from '@/lib/rizin/records';
 import { formatAddressShort, stripAnsi } from '@/lib/utils/format';
@@ -92,13 +92,14 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
     try {
       setBusy(true);
       const receipt = await rizin.editType(change);
-      if (receipt.needsConfirm && change.kind !== 'import') {
+      if (receipt.needsConfirm) {
         const [question, accept] = {
+          import: ['Replace the definitions that differ?', 'Replace'],
           rename: ['Use the new name there too?', 'Rename everywhere'],
           replace: ['Change them too?', 'Change everywhere'],
           remove: ['They will show unknown_t instead. Remove it anyway?', 'Remove'],
         }[change.kind];
-        if (await confirmed(change.name + ' is used by ' + listNames(receipt) + '.', { accept, text: question, danger: change.kind === 'remove' }))
+        if (await confirmed(change.kind === 'import' ? listTaken(receipt) : change.name + ' is used by ' + listNames(receipt) + '.', { accept, text: question, danger: change.kind === 'remove' }))
           await edit({ ...change, confirm: true });
         return;
       }

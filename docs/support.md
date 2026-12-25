@@ -30,6 +30,20 @@ a file of 50 MiB opens in a browser that has 2 GiB of memory for itself (suite `
 
 on phones and tablets nobody has tried yet: how large a file can get, whether the system removes saved projects, the file picker, and use without a network.
 
+## screen readers
+
+`scripts/test-readers.py` works with the keyboard alone: open the sample, find a function, comment, rename, graph, bytes, strings, command palette, settings, a damaged file, terminal, assistant, close with unsaved work. it checks where the keyboard is and that the reader speaks.
+
+| reader | browser | state | what does not work |
+| --- | --- | --- | --- |
+| nvda 2026.3.3, windows server 2025 | firefox 162, chrome, edge | tested | chrome and edge name a wrong row for the field over a byte that is edited |
+| orca 50.3, ubuntu 26.04 | firefox 162, chrome 159 | tested | it leaves its focus mode in the graph, so the arrows leave the diagram too. **List and paths** has the graph as text |
+| orca 46.1, ubuntu 24.04 | firefox 161 | tested | the same in the graph. a few short messages are not said, and the first row of the listing is said after each row |
+| voiceover | safari | untested | macos asks for a permission that nobody can give on a test machine |
+| talkback, jaws, narrator | | untested | |
+
+the output of the terminal is read in **Screen reader mode**, a setting of the terminal.
+
 ## local server
 
 | system | node | state | how |

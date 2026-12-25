@@ -2,6 +2,7 @@ import { decodeComments, decodeMarkedText, nativeComments } from './annotation.j
 import { compareVariables, typeRows, variableRows, type VariablePair } from './annotationComparison.js';
 import { comparedTarget, sameProcessor, sideWarnings, targetWarnings, type ComparedSide, type ComparedTarget } from './comparedSide.js';
 import { address64, addressValue, requireAddress, type Address } from './location.js';
+import type { FlagName } from './flagNames.js';
 import { withSpace } from './flags.js';
 import { align, compareFunctionEvidence, filePositions, hasHeader, sectionPositions, type FunctionEvidence, type UnreadFunction } from './functionComparison.js';
 import { parseNativeJson } from './nativeJson.js';
@@ -125,14 +126,21 @@ export function captureAnalysis(run: Run, raw?: RawTarget): AnalysisSnapshot {
   const native = nativeComments(run, Boolean(raw));
   const comments = table(run, commands.comments, rowLimit, ({ name }) => !native(String(name)));
   comments.rows = decodeComments(comments.rows);
-  const targets = new Map<string, unknown>();
-  const flags = withSpace(run, '*', () => table(run, commands.flags, rowLimit, ({ addr, space, name }) => {
+  const targets = new Map<string, FlagName[]>();
+  const flags = withSpace(run, '*', () => table(run, commands.flags, rowLimit, ({ addr, size, space, name }) => {
     const at = address64(addr);
-    if (at && !targets.has(at) && space !== 'sections' && space !== 'segments') targets.set(at, name);
+    if (at && space !== 'sections' && space !== 'segments') {
+      const names = targets.get(at) ?? [];
+      names.push({ name: String(name), size: Number(size ?? 0) });
+      targets.set(at, names);
+    }
     return !(space ? fileFlags[String(space)] : caseFlag)?.test(String(name));
   }));
+  // names of one address come in any order.
+  const placed = flags.rows.map(row => ({ row, at: BigInt(address64(row.addr) ?? 0), name: String(row.name) }));
+  flags.rows = placed.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.name < b.name ? -1 : 1).map(({ row }) => row);
   const references = table(run, commands.references, referenceLimit);
-  references.rows = references.rows.map(row => ({ ...row, name: targets.get(address64(row.to)!) }));
+  references.rows = references.rows.map(row => ({ ...row, names: targets.get(address64(row.to)!) }));
   if (reason) references.reason ??= reason;
   return {
     target: readTarget(run, raw),

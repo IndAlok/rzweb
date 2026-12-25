@@ -69,6 +69,26 @@ test('the mapping of a project is used for another file', { skip: !RZWEB_WASM_DI
   const refused = await call('context_create', { path: short, target_from }, true);
   assert.match(JSON.stringify(refused), /Region 3 ends at file offset 0xc0, but the file ends at 0x90/);
   assert.equal((await call('context_create', { path: next, target_from, target }, true)).code, 'invalid-argument');
+
+  // a range that was added, and the other bank on top.
+  const listed = async () => (await call('list_records', { context_id: target_from, table: 'omlj' })).items.map(({ record }) => record);
+  await call('edit_mapping', { context_id: target_from, change: { kind: 'add', offset: 0x10, address: '0xa000', size: 0x10 } });
+  await call('edit_mapping', { context_id: target_from, change: { kind: 'show', id: (await listed())[1].map } });
+  await listed();
+  const present = engine.cmd('omlj').replace(/"map":\d+/g, '');
+  await call('context_create', { path: next, target_from });
+  assert.equal(engine.cmd('omlj').replace(/"map":\d+/g, ''), present);
+  assert.equal(engine.cmd('p8 2 @ 0x9000').trim(), 'bfbe');
+
+  // a file that is mapped as a whole is, whatever its length.
+  const { context_id: whole } = await call('context_create', { path: file, target: { ...target, regions: undefined } });
+  await call('edit_mapping', { context_id: whole, change: { kind: 'add', offset: 0x10, address: '0xa000', size: 0x10 } });
+  await call('context_create', { path: short, target_from: whole });
+  assert.deepEqual(JSON.parse(engine.cmd('omlj')).map(({ from, to }) => [from, to]), [[0x1000, 0x1090], [0xa000, 0xa010]]);
+  const [{ record: { map: id } }] = (await call('list_records', { context_id: whole, table: 'omlj' })).items;
+  await call('edit_mapping', { context_id: whole, change: { kind: 'remove', id } });
+  assert.match(JSON.stringify(await call('context_create', { path: next, target_from: whole }, true)), /no longer begins with the start of the file/);
+
   const plain = await call('context_create', { path: next });
   assert.equal((await call('context_create', { path: next, target_from: plain.context_id }, true)).code, 'invalid-argument');
 });

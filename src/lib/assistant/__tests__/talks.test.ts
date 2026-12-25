@@ -140,6 +140,8 @@ it('writes the key into the storage of the browser only when that is wanted', ()
 
 it('keeps what two windows ask in one conversation', async () => {
   fetched.mockImplementation(async () => stream(chatText));
+  // a fast answer ends within the same millisecond.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
   const asked = async () => (await talksOf('p7'))[0].questions.map(({ text, end }) => [text, end]);
   await openTalks('p7', false);
   await ask('p7', 'one', from, program, false);
@@ -150,6 +152,7 @@ it('keeps what two windows ask in one conversation', async () => {
   await ask('p7', 'three', from, program, false);
   expect(await asked()).toEqual([['one', 'done'], ['two', 'done'], ['three', 'done']]);
   expect(JSON.parse(fetched.mock.lastCall![1].body).messages.map(({ content }: { content: string }) => content)).toContain('two');
+  clock.mockRestore();
 
   fetched.mockImplementation(forever);
   const running = ask('p7', 'four', from, program, false);

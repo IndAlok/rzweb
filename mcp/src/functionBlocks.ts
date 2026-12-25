@@ -433,6 +433,12 @@ async function growFunction(run: Run, project: ProjectText, at: string, end: big
 // afu leaves a function alone on arm.
 async function cutFunction(run: Run, project: ProjectText, at: string, end: bigint) {
   const every = everyBlock(run);
+  const cut = blocksOf(run, at).filter(block => startOf(block) < end && endOf(block) > end);
+  const split = codeOf(run, cut).flat().find(({ offset, size }) => BigInt(offset) < end && BigInt(offset) + BigInt(size) > end);
+  if (split) {
+    throw new Error('The instruction at ' + address64(split.offset) + ' goes on to ' + hex(BigInt(split.offset) + BigInt(split.size)) +
+      '. Take the start or the end of it.');
+  }
   run('afu ' + hex(end) + ' @ ' + at);
   const inside = (target?: Address) => (target != null && BigInt(target) < end ? BigInt(target) : undefined);
   const old = blocksOf(run, at).filter(block => endOf(block) > end || [block.jump, block.fail].some(target => target != null && inside(target) == null));

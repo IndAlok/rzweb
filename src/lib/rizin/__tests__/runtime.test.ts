@@ -247,7 +247,7 @@ it.skipIf(!dir || !sample)('verifies flag names, aliases, scoped spaces and rest
     const edit = { kind: 'add' as const, name: 'note_one', address: '0x0', size: 3 };
     const added = await session.flags('notebook', edit);
     expect(added.flags).toMatchObject([{ name: 'note_one', size: 3, offset: 0 }]);
-    const alias = await session.flags('notebook', { kind: 'alias', name: 'note_two', expression: 'note_one+0x1' });
+    const alias = await session.flags('notebook', { kind: 'alias', name: 'note_two', expression: ' note_one + 0x1 ' });
     expect(alias.flags.find(f => f.name === 'note_two')).toMatchObject({ alias: 'note_one+0x1' });
     expect(await selection()).toBe('[]');
     await open();

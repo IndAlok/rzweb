@@ -409,3 +409,17 @@ withEngine('variables that changed names with each other keep them when they are
   await session.editFunction('0x1139', { kind: 'recover-variables' });
   expect(named()).toEqual([['var_ch', 'rdi'], ['arg1', -12]]);
 });
+
+test('an end that cannot be the end of a function says what to do', async () => {
+  // xor eax, eax; ret at 0x1000. test edi, edi; je 0x1000; mov eax, 1; ret at 0x1010.
+  const { file } = sample('31c0c3'.padEnd(32, 'c') + '85ff74ecb801000000c3');
+  const { session } = await recorded(file);
+  await session.editFunction('0x1010', { kind: 'create', name: 'later' });
+  const cut = (end: string) => session.editFunction('0x1010', { kind: 'resize', end });
+  await expect(cut('0x1014')).rejects.toThrow('This function also has the block at 0x1000 before its start, which no end can cut off. ' +
+    'Remove it first. If it is a function of its own, create that afterwards.');
+  await session.editFunction('0x1010', { kind: 'remove-block', address: '0x1000' });
+  await session.editFunction('0x1000', { kind: 'create', name: 'earlier' });
+  await expect(cut('0x1016')).rejects.toThrow('The instruction at 0x1014 goes on to 0x1019. Take the start or the end of it.');
+  expect((await cut('0x1019')).function!.blocks.map(({ address, size }) => [address, size])).toEqual([['0x1010', 4], ['0x1014', 5]]);
+});

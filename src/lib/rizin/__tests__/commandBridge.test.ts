@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { tables } from '../../../../mcp/src/records';
 import { commandBridge, commandEffect, decodeOutput, guardCalls, requireComplete, statements, textWindow, writesBytes } from '../../../../mcp/src/command';
+import { unavailableIn } from '../../../../mcp/src/unavailable';
 import { depthAfter } from '../../../../mcp/src/stages';
 import { projectKey, sameProject } from '../../../../mcp/src/revision';
 import { rawBridge, validateTarget } from '../../../../mcp/src/target';
@@ -118,7 +119,7 @@ it('validates high virtual ranges and maps physical bytes in both directions', (
   expect(offsetOf('0xffff800000001081')).toBeNull();
   expect(fileLinks([map, { ...map, from: '1', to: '129' }], [], 128, true).addressesOf(1)).toEqual(['0x2', '0xffff800000001002']);
   expect(fileLinks([{ ...map, from: '18446744073709551600', to: '18446744073709551615' }], [], 128, true).addressesOf(15)).toEqual([]);
-  expect(() => validateTarget({ ...target, base: '0xffffffffffffffff' }, 1)).toThrow('Invalid raw');
+  expect(() => validateTarget({ ...target, base: '0xffffffffffffffff' }, 1)).toThrow('does not fit above 0xffffffffffffffff. Choose an address up to 0xfffffffffffffffe.');
   expect(() => validateTarget({
     ...target, regions: [
       { offset: 0, address: base, size: 64 }, { offset: 64, address: '18446603336221200386', size: 3 },
@@ -219,4 +220,18 @@ it('tells without a hash whether two projects have the same key', async () => {
     expect(new Set(keys).size).toBe(betweenClients ? 6 : 7);
     all.forEach((one, i) => all.forEach((other, j) => expect(sameProject(one, other, betweenClients), `${i} ${j}`).toBe(keys[i] === keys[j])));
   }
+});
+
+it('says what does the same instead of running a command that needs a terminal or another program', () => {
+  for (const line of ['V', 'Vpp @ main', 'pd 3; VV @ main', 'p==ev', 'p==v', 'v', 'vs mine', 'CCe', 'Cve t @ main', 'pkill probe', 'pCD 4'])
+    expect(unavailableIn(line), line).toMatch(/ here[ .,]/);
+  for (const line of ['V?', 'VH', 'VHH', 'ver', 'verj', 'p==', 'p==e 8', 'p=e', 'CC V', '"V"', 'CC a; pd 1 # ; V', 'pCd 4', 'vl?'])
+    expect(unavailableIn(line), line).toBeUndefined();
+  let ran = 0;
+  const run = commandBridge({
+    _rzweb_abi_version: () => 2, HEAPU8: new Uint8Array(1),
+    cwrap: (name: string) => name === 'rzweb_abi_version' ? () => 2 : () => ran++,
+  } as never);
+  expect(run(1, 'pd 3; V', 100)).toMatchObject({ status: 'error', output: '', error: expect.stringContaining('Disasm') });
+  expect(ran).toBe(0);
 });

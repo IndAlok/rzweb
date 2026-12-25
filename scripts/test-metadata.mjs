@@ -194,6 +194,15 @@ check('headers that include each other are joined for a review and imported', as
   await until(() => !dialog(), 'the import');
   await press(await record('tsj', 'a_shape'), 'Type details');
   await until(() => says('32 bytes, aligned to 4'), 'the size of the structure');
+  await dismiss();
+  await choice(() => button('More', find('main')), 'Import C header');
+  type(await until(() => field('C declarations', 'textarea'), 'the header form'),
+    'struct a_point { char tag; long x; };\nstruct a_shape { struct a_point at[4]; };');
+  await agree(() => press(dialog, 'Import declarations'));
+  expect(JSON.stringify(asked).includes('Rizin already has types named a_point, a_shape.'), 'the question reads ' + JSON.stringify(asked));
+  await until(() => !dialog(), 'the second import');
+  await press(await record('tsj', 'a_shape'), 'Type details');
+  await until(() => says('64 bytes, aligned to 8'), 'the new size of the structure');
   await agree(async () => {
     await press(dialog, 'Remove type');
     await until(() => !dialog(), 'the first removal');

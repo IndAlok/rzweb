@@ -102,7 +102,7 @@ check('a linear page names the functions in it and has one on each side', async 
   await until(() => address() === start && heading().startsWith('sym._init'), 'the first function');
   button('Linear from selection').click();
   await until(() => heading().startsWith('Linear · 64') && link('0x401020', 'entry0'), 'the function that starts in the page');
-  expect(link(start, 'sym._init') && line('0x401017').textContent.includes('No function'), 'no bounds around the first function');
+  expect(link(start, 'sym._init') && all('[data-offset]').some(row => row.dataset.offset > BigInt(start) && row.dataset.offset < 0x401020 && row.textContent.includes('No function')), 'no bounds around the first function');
 
   button('Next 64').click();
   await until(() => first() > Number(start), 'next page');

@@ -50,9 +50,6 @@ export function stopper(cancelled: () => boolean, message = 'Search cancelled') 
   };
 }
 
-// how many bytes are read before others get their turn.
-const PAUSE = 1 << 16;
-
 export async function scanBytes(
   file: FileBytes,
   needle: Uint8Array,
@@ -81,7 +78,6 @@ export async function scanBytes(
   const fits = fittingBytes(needle, words, foldAscii, { mask, encoding, reverse });
   const running = new Int32Array(words);
   const ending = 1 << ((length - 1) & 31);
-  const second = length > 1 ? 2 : 0;
   const step = reverse ? -1 : 1;
   const matches: number[] = [];
   let begun = 0;
@@ -89,57 +85,36 @@ export async function scanBytes(
   let count = 0;
   const rest = stopper(cancelled);
   const part = new Uint8Array(Math.min(CHUNK, end - start));
-  // its state is in variables of its own, which is several times faster.
-  const scan = (first: number, at: number, stop: number) => {
-    let now = begun;
-    let reach = longer;
-    for (; at !== stop; at += step) {
-      // nothing has begun: goes straight to the next two bytes that can begin a match.
-      if (!now && reach === 1) {
-        for (let here = fits[part[at]]; at !== stop - step; at += step) {
-          const next = fits[part[at + step]];
-          if (here & 1 && (next & second) === second) break;
-          here = next;
-        }
+  for (let done = 0; done < end - start; done += part.length) {
+    const size = Math.min(part.length, end - start - done);
+    const first = reverse ? end - done - size : start + done;
+    file.read(first, part.subarray(0, size));
+    for (let left = size, at = reverse ? size - 1 : 0; left > 0; left--, at += step) {
+      if ((left & 65535) === 0) {
+        await rest();
+        progress?.(done + size - left, end - start);
       }
       const row = part[at];
-      let carry = now >>> 31;
-      now = ((now << 1) | 1) & fits[row];
-      let ended = now;
+      let carry = begun >>> 31;
+      begun = ((begun << 1) | 1) & fits[row];
+      let ended = begun;
       if (words > 1) {
-        if (!carry && reach === 1) continue;
-        const last = Math.min(reach + 1, words);
-        reach = 1;
+        if (!carry && longer === 1) continue;
+        const last = Math.min(longer + 1, words);
+        longer = 1;
         for (let word = 1; word < last; word++) {
           const state = running[word];
           running[word] = ((state << 1) | carry) & fits[word * 256 + row];
           carry = state >>> 31;
-          if (running[word]) reach = word + 1;
+          if (running[word]) longer = word + 1;
         }
-        ended = reach === words ? running[words - 1] : 0;
+        ended = longer === words ? running[words - 1] : 0;
       }
       if (!(ended & ending)) continue;
       const match = first + (reverse ? at : at - length + 1);
       if ((base + match) % alignment) continue;
       if (count >= skip && matches.length < PAGE_HITS) matches.push(match);
       count++;
-    }
-    begun = now;
-    longer = reach;
-  };
-  for (let done = 0; done < end - start; done += part.length) {
-    const size = Math.min(part.length, end - start - done);
-    const first = reverse ? end - done - size : start + done;
-    file.read(first, part.subarray(0, size));
-    for (let left = size; left > 0;) {
-      if (left % PAUSE === 0) {
-        await rest();
-        progress?.(done + size - left, end - start);
-      }
-      const next = left - (left % PAUSE || PAUSE);
-      if (reverse) scan(first, left - 1, next - 1);
-      else scan(first, size - left, size - next);
-      left = next;
     }
   }
   if (cancelled()) throw new Error('Search cancelled');

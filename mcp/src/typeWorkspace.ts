@@ -5,7 +5,7 @@ import { requireAddress, requireMapped, type Address } from './location.js';
 import type { ProjectText } from './functionBlocks.js';
 import { parseNativeJson } from './nativeJson.js';
 import { editSection } from './revision.js';
-import { spellings, typeReader, type TypeLayout, type TypeMember, type TypeValue } from './typeLayout.js';
+import { savedOffsets, spellings, typeReader, type TypeLayout, type TypeMember, type TypeValue } from './typeLayout.js';
 
 type Command = (command: string) => string;
 type RecordValue = Record<string, unknown>;
@@ -15,7 +15,8 @@ export type TypeCategory = 'type' | 'callable' | 'convention';
 // confirm accepts that everything using the type changes with it.
 export type TypeEdit =
   // one text, or files that include each other.
-  | { kind: 'import'; source?: string; files?: HeaderFile[] }
+  // confirm accepts that it replaces what exists already.
+  | { kind: 'import'; source?: string; files?: HeaderFile[]; confirm?: boolean }
   | { kind: 'rename'; name: string; next: string; confirm?: boolean }
   // everything that uses the type gets its new definition.
   | { kind: 'replace'; name: string; source: string; confirm?: boolean }
@@ -36,7 +37,7 @@ type Definitions = Record<typeof kinds[number], Map<string, Definition>>;
 
 export interface TypeReceipt extends Names {
   changed: boolean;
-  // nothing was changed. the names use the type.
+  // nothing was changed. the names use the type, or an import would replace them.
   needsConfirm?: boolean;
   // system headers that an import did without.
   left_out?: string[];
@@ -53,12 +54,13 @@ function readObject(run: Command, command: string, absent = 'Rizin returned no r
   return result;
 }
 
-// one type and one prototype that only this set of databases defines.
+// one type and one prototype that only this set of databases defines. debug information that declares a struct
+// or union without its members takes the place of the database's own, so the type is an enum that few programs know.
 const databaseNames: Record<string, [type: string, callable: string]> = {
-  libc: ['tm', 'strtod'],
-  linux: ['sigval', '__cxa_throw'],
-  macos: ['NSString', '__assert_rtn'],
-  windows: ['_SYSTEMTIME', 'CreateThread'],
+  libc: ['sock_domain', 'strtod'],
+  linux: ['access_perm', '__cxa_throw'],
+  macos: ['__idtype', '__assert_rtn'],
+  windows: ['__DPI_HOSTING_BEHAVIOR', 'CreateThread'],
   android: ['androidLogPriority', '__android_log_print'],
 };
 
@@ -122,6 +124,21 @@ export interface TypeInfo {
   values?: TypeValue[];
 }
 
+// what rizin calls a struct, union or enum without a name.
+const unnamed = /\banonymous (?:struct|union|enum) \d+\b/g;
+const isUnnamed = (name: string) => /^anonymous (?:struct|union|enum) \d+$/.test(name);
+
+// a type in c that can be imported again. rizin writes the unnamed parts as "struct anonymous struct 0" and -2 as 0xfffffffffffffffe.
+function declarationOf(run: Command, isUnsigned: (type: string) => boolean, command: string, name: string): string {
+  const text = stripAnsi(run(command + literal(name)));
+  const [, base] = /^enum [^{\n]*? : ([^{\n]+) \{/.exec(text) ?? [];
+  const signed = !text.startsWith('enum ') || (base && isUnsigned(base)) ? text
+    : text.replace(/ = (0x[89a-f][0-9a-f]{15})(?=,?$)/gm, (_, value) => ' = ' + BigInt.asIntN(64, BigInt(value)));
+  return signed.replace(/\b(struct|union|enum) (anonymous \1 \d+)\b(?! \{)/g, (_, kind, part, at) =>
+    declarationOf(run, isUnsigned, 'tc ', part).trim().replace(kind + ' ' + part, kind).replace(/;$/, '')
+      .replace(/\n/g, '\n' + /^\t*/.exec(signed.slice(signed.lastIndexOf('\n', at) + 1))![0]));
+}
+
 export function inspectType(run: Command, category: TypeCategory, name: string, input?: Address, project?: () => string): TypeInfo {
   if (category === 'convention') {
     if (input != null) throw new ToolError('invalid-argument', 'A calling convention has no memory layout.');
@@ -155,8 +172,8 @@ export function inspectType(run: Command, category: TypeCategory, name: string, 
   const placed = reader.layoutOf(name);
   const target = record.kind === 'typedef' ? String(readObject(run, 'ttj ' + argument).type) : undefined;
   // tc prints only the name of a typedef, and ttc puts it behind the sizes of an array.
-  const declaration = record.kind === 'atomic' ? undefined : stripAnsi(run((target ? 'ttc ' : 'tc ') + argument))
-    .replace(/^typedef (.*?) ?((?:\[\d+\])+) (\w+);$/m, 'typedef $1 $3$2;');
+  const declaration = record.kind === 'atomic' ? undefined : declarationOf(run, reader.isUnsigned, target ? 'ttc ' : 'tc ', name)
+    .replace(/^typedef ([^]*?) ?((?:\[\d+\])+) (\w+);$/m, 'typedef $1 $3$2;');
   const type: TypeInfo = {
     category, name, command, record, members, layout: placed?.members, size: placed?.size, align: placed?.align,
     offsets: placed?.offsets, target, declaration,
@@ -215,31 +232,82 @@ function readDefinitions(run: Command): Definitions {
 const eachKind = (names: (kind: typeof kinds[number]) => string[]) =>
   Object.fromEntries(kinds.map(kind => [kind, names(kind).sort()])) as Names;
 
-function findUsers(definitions: Definitions, name: string) {
+function findUsers(definitions: Definitions, name: string): Names {
   const escaped = name.replace(/[^\w ]/g, '\\$&');
   const uses = new RegExp('(?:^|[(,] ?|\\b(?:const|struct|union|enum) )' + escaped + '(?=$|[ *[(),])', 'm');
-  return eachKind(kind => [...definitions[kind].values()].filter(({ type, ret, members, args }) =>
+  const users = eachKind(kind => [...definitions[kind].values()].filter(({ type, ret, members, args }) =>
     uses.test([type, ret, ...Object.values(members ?? {}), ...(args ?? []).map(arg => arg.type)].join('\n')))
-    .map(row => row.name).filter(user => kind !== 'types' || user !== name));
+    .map(row => row.name));
+  // an unnamed type stands for the one around it.
+  const around = users.types.filter(isUnnamed).map(part => findUsers(definitions, part));
+  return eachKind(kind => [...new Set([users, ...around].flatMap(found => found[kind]))]
+    .filter(user => kind !== 'types' || (user !== name && !isUnnamed(user))));
+}
+
+// the unnamed types that others are made of.
+const usedParts = ({ types, callables }: Definitions) => new Set([...types.values(), ...callables.values()]
+  .flatMap(({ name: _, ...row }) => JSON.stringify(row).match(unnamed) ?? []));
+
+// a definition with its unnamed parts, whose numbers change with each import.
+const written = (definitions: Definitions, row?: Definition): string | undefined => row && JSON.stringify(row)
+  .replace(unnamed, part => {
+    const { name: _, ...rest } = definitions.types.get(part) ?? { name: part };
+    return written(definitions, rest as Definition)!;
+  });
+
+// a changed type leaves its old unnamed parts behind.
+function dropParts(run: Command, before: Definitions, after: Definitions) {
+  const known = usedParts(before);
+  for (;;) {
+    const used = usedParts(after);
+    const left = [...after.types.keys()].filter(name => isUnnamed(name) && !used.has(name) && (known.has(name) || !before.types.has(name)));
+    if (!left.length) return after;
+    for (const name of left) {
+      run('t- ' + literal(name));
+      after.types.delete(name);
+    }
+  }
 }
 
 function compareDefinitions(before: Definitions, after: Definitions): TypeReceipt {
+  const parts = new Set([...usedParts(before), ...usedParts(after)]);
   const names = eachKind(kind => [...new Set([...before[kind].keys(), ...after[kind].keys()])]
-    .filter(name => JSON.stringify(before[kind].get(name)) !== JSON.stringify(after[kind].get(name))));
+    .filter(name => !parts.has(name) && written(before, before[kind].get(name)) !== written(after, after[kind].get(name))));
   return { changed: kinds.some(kind => names[kind].length > 0), ...names };
 }
 
+const shorten = (names: string[]) => names.slice(0, 12).join(', ') + (names.length > 12 ? ' and ' + (names.length - 12) + ' more' : '');
+
 // names what a receipt lists for a question or an error.
 export function listNames({ types, callables, functions, globals }: Names) {
-  const names = [...types, ...callables.map(name => name + '()'), ...globals, ...functions.map(name => 'variables in ' + name)];
-  return names.slice(0, 12).join(', ') + (names.length > 12 ? ' and ' + (names.length - 12) + ' more' : '');
+  return shorten([...types, ...callables.map(name => name + '()'), ...globals, ...functions.map(name => 'variables in ' + name)]);
+}
+
+// says what an import would replace.
+export function listTaken({ types, callables, functions, globals }: Names) {
+  const named = (kind: string, names: string[]) => names.length ? [(names.length > 1 ? kind + 's' : 'a ' + kind) + ' named ' + shorten(names)] : [];
+  const users = listNames({ types: [], callables: [], functions, globals });
+  return 'Rizin already has ' + [...named('type', types), ...named('function type', callables)].join(' and ') + '.' +
+    (users && ' Used by ' + users + '.');
 }
 
 // rizin reads no enum with a type of its own, but a project can hold one.
 const enumType = /\b(enum\s+(\w+))\s*:\s*(\w[\w ]*?)(?=\s*\{)/g;
 
+// the line of the first bit field without a name.
+function unnamedBits(source: string) {
+  const code = blankComments(source);
+  const field = [...code.matchAll(/([;{,])\s*((?:\w+\s+)*\w+)?\s*:\s*\w+\s*(?=[;,])/g)].find(([, start, text = '']) => {
+    const words = text.split(/\s+/).filter(word => !/^(?:const|volatile|enum|)$/.test(word));
+    return start === ',' ? !words.length : words.length < 2 || words.every(word => /^(?:unsigned|signed|short|long|int|char)$/.test(word));
+  });
+  return field && code.slice(0, field.index + field[0].indexOf(':')).split('\n').length;
+}
+
+type ImportHeader = (data: Uint8Array) => void | Promise<void>;
+
 async function importSource(
-  run: Command, project: ProjectText, { source: text, files }: { source?: string; files?: HeaderFile[] }, importHeader: (data: Uint8Array) => void,
+  run: Command, project: ProjectText, { source: text, files }: { source?: string; files?: HeaderFile[] }, importHeader: ImportHeader,
 ): Promise<Pick<TypeReceipt, 'left_out'>> {
   if ((text === undefined) === (files === undefined)) throw new ToolError('invalid-argument', 'Give the declarations as source or as files.');
   const { source, places, leftOut } = joinHeaders(files ?? [{ name: '', text: text! }]);
@@ -251,14 +319,14 @@ async function importSource(
     }
   }
   try {
-    importHeader(headerBytes(source.replace(enumType, '$1')));
+    await importHeader(headerBytes(source.replace(enumType, '$1')));
   } catch (error) {
     const reason = String(error);
     const line = files && / on line (\d+)/.exec(reason);
-    const unnamed = reason.includes('should contain at least one declarator');
-    const taken = /storing the new callable type: "(.+?)"/.exec(reason);
-    if (unnamed) throw new Error('Rizin needs a name for every struct or union member. Name the unnamed ones and import again.');
-    if (taken) throw new Error('Rizin already has a function type named ' + taken[1] + '. Rename it or leave it out, then import again.');
+    const bits = unnamedBits(source);
+    const nameless = reason.includes('should contain at least one declarator');
+    if (nameless) throw new Error('Rizin needs a name for every struct or union member. Name the unnamed ones and import again.');
+    if (bits) throw new Error('Rizin needs a name for every bit field. Name the one at ' + (files ? places[bits - 1] : 'line ' + bits) + ' and import again.');
     if (line) throw new Error('Rizin cannot read the declaration at ' + places[Number(line[1]) - 1] + '.');
     throw error;
   }
@@ -277,17 +345,57 @@ function checkMembers(run: Command, { types }: Definitions, names: string[]) {
   }
 }
 
+// rizin refuses a header with a name it has already, so the old definitions go first.
+async function importOver(
+  run: Command, project: ProjectText, change: TypeEdit & { kind: 'import' }, importHeader: ImportHeader, before: Definitions,
+): Promise<TypeReceipt> {
+  const backup = project.save();
+  const old = { types: new Set<string>(), callables: new Set<string>() };
+  const leftOut = await importSource(run, project, change, async data => {
+    for (;;) {
+      try {
+        return await importHeader(data);
+      } catch (error) {
+        const names = [...String(error).matchAll(/(?:type|Typedef) "([^"]+)" already exists|storing the new callable type: "([^"]+)"/g)];
+        const types = names.flatMap(([, name]) => before.types.has(name) && !old.types.has(name) ? name : []);
+        const callables = names.flatMap(([, , name]) => before.callables.has(name) && !old.callables.has(name) ? name : []);
+        if (!types.length && !callables.length) throw error;
+        types.forEach(name => old.types.add(name));
+        callables.forEach(name => old.callables.add(name));
+        // a part of the header can be in already.
+        await project.load(backup);
+        for (const name of old.types) run('t- ' + literal(name));
+        for (const name of old.callables) run('tf- ' + literal(name));
+      }
+    }
+  });
+  let after = readDefinitions(run);
+  // a header has no offsets from debug information.
+  const text = new TextDecoder('latin1').decode(backup);
+  const placed = [...old.types].filter(name => savedOffsets(text, name) && written(before, before.types.get(name)) === written(after, after.types.get(name)));
+  if (placed.length) {
+    const lines = (name: string) => new RegExp('^struct\\.' + name + '[.=].*\n', 'gm');
+    await project.load(editSection(project.save(), '/core/analysis/types', now => placed.reduce((all, name) =>
+      all.replace(lines(name), '') + (text.match(lines(name)) ?? []).join(''), now)));
+    after = readDefinitions(run);
+  }
+  after = dropParts(run, before, after);
+  const receipt = compareDefinitions(before, after);
+  checkMembers(run, after, receipt.types);
+  const types = receipt.types.filter(name => old.types.has(name)), callables = receipt.callables.filter(name => old.callables.has(name));
+  const asks = !change.confirm && types.length + callables.length > 0;
+  if (asks || !receipt.changed) await project.load(backup);
+  if (!asks) return { ...receipt, ...leftOut };
+  const users = types.map(name => findUsers(before, name));
+  return { changed: false, needsConfirm: true,
+    ...eachKind(kind => [...new Set([{ types, callables, functions: [], globals: [] }, ...users].flatMap(found => found[kind]))]) };
+}
+
 export async function editTypes(
   run: Command, project: ProjectText, change: TypeEdit, importHeader: (data: Uint8Array) => void,
 ): Promise<TypeReceipt> {
   const before = readDefinitions(run);
-  if (change.kind === 'import') {
-    const leftOut = await importSource(run, project, change, importHeader);
-    const after = readDefinitions(run);
-    const receipt = compareDefinitions(before, after);
-    checkMembers(run, after, receipt.types);
-    return { ...receipt, ...leftOut };
-  }
+  if (change.kind === 'import') return importOver(run, project, change, importHeader, before);
   if (change.kind !== 'rename' && change.kind !== 'remove' && change.kind !== 'replace') throw new Error('Unknown type change.');
   const argument = literal(change.name);
   const current = before.types.get(change.name);
@@ -296,12 +404,15 @@ export async function editTypes(
   if (next === change.name) return compareDefinitions(before, before);
   if (next && before.types.has(next)) throw new Error('A type already uses that name.');
   const users = findUsers(before, change.name);
+  if (change.kind === 'replace' && isUnnamed(change.name)) {
+    throw new Error('This type has no name of its own.' + (users.types.length ? ' Change it in the definition of ' + users.types.join(', ') + '.' : ''));
+  }
   if (!change.confirm && kinds.some(kind => users[kind].length)) return { changed: false, needsConfirm: true, ...users };
   if (change.kind === 'replace') {
     const backup = project.save();
     run('t- ' + argument);
     const leftOut = await importSource(run, project, change, importHeader);
-    const after = readDefinitions(run);
+    const after = dropParts(run, before, readDefinitions(run));
     if (!after.types.has(change.name)) throw new Error('The text has to define ' + change.name + '. Rename the type to give it another name.');
     const receipt = compareDefinitions(before, after);
     checkMembers(run, after, [change.name, ...receipt.types]);
@@ -310,7 +421,7 @@ export async function editTypes(
     return { ...receipt, ...leftOut };
   }
   run(next ? 'tr ' + argument + ' ' + next : 't- ' + argument);
-  const after = readDefinitions(run);
+  const after = dropParts(run, before, readDefinitions(run));
   const renamed = next && after.types.get(next);
   if (after.types.has(change.name) || (next && (!renamed || renamed.kind !== current.kind || renamed.size !== current.size))) {
     throw new Error('Rizin could not verify the type ' + (next ? 'rename.' : 'removal.'));

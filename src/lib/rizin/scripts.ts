@@ -4,7 +4,7 @@ import {
   commandEffect, OutputTooLarge, requireComplete, statements, stripAnsi, type CommandEffect, type TimedCommand,
 } from '../../../mcp/src/command';
 import type { DecompilerChoice } from '../../../mcp/src/decompiler';
-import { instructionPage, instructionRow } from '../../../mcp/src/mappedPage';
+import { instructionPage, instructionRow, type OpenFile } from '../../../mcp/src/mappedPage';
 import { readTable, recordRow, rowsOf, selectRecords, tables, type Table } from '../../../mcp/src/records';
 import { paginate } from '../context/pagination';
 import { formatSize } from '../utils/format';
@@ -109,7 +109,7 @@ export function typedCalls(
       const chosen = known.find(name => name === table);
       if (!chosen) throw new Error(`Unknown table ${table}. Use one of ${known.join(', ')}.`);
       const target = session.currentFile?.target;
-      const rows = rowsOf(name => readTable(name, report(name), target), chosen, session.imageSize, Boolean(target));
+      const rows = rowsOf(name => readTable(name, report(name), target, name === 'omlj' ? parseNativeJson(run('olj')) as OpenFile[] : undefined), chosen, session.imageSize, Boolean(target));
       const page = paginate(selectRecords(rows, query), offset, limit, Infinity);
       return { ...page, items: page.items.map(row => recordRow(row, chosen)) };
     },

@@ -1,5 +1,7 @@
 import { decodeInstructionComment } from './annotation.js';
 import { armLeads } from './armOperands.js';
+import { byRank, shareName, type FlagName } from './flagNames.js';
+import { withSpace } from './flags.js';
 import { address64, addressValue, requireAddress, visibleMapping, type Address } from './location.js';
 import { parseNativeJson } from './nativeJson.js';
 
@@ -14,6 +16,8 @@ interface Place {
   address: string;
   name: string;
   exact: boolean;
+  // every name of the address, when flags name it.
+  names?: FlagName[];
 }
 
 interface Instruction {
@@ -137,10 +141,9 @@ function placeReader(run: Run, header: boolean) {
     if (record(string) && addressValue(string.offset) === addressValue(address)) {
       return { address, name: JSON.stringify(decodeInstructionComment(text(string.name)) ?? ''), exact: true };
     }
-    const names = records(run, 'fd.j @ ' + address).map(row => text(row.name))
-      .filter(name => name && !/^(section|segment|str|sym\.)\./.test(name) && !automatic(name, address))
-      .sort((a, b) => Number(b.startsWith('sym.')) - Number(a.startsWith('sym.')) || (a < b ? -1 : 1));
-    if (names.length) return { address, name: names[0], exact: true };
+    const names = records(run, 'fl.j @ ' + address).map(row => ({ name: text(row.name), size: Number(row.size) }))
+      .filter(({ name }) => name && !/^(section|segment|str|sym\.)\./.test(name) && !automatic(name, address)).sort(byRank);
+    if (names.length) return { address, name: names[0].name, exact: true, names };
     return { address, name: position(address) ?? address, exact: false };
   };
   return (address: string) => {
@@ -230,7 +233,7 @@ export function captureFunctions(run: Run, addresses: Address[]): (FunctionEvide
   // 64-bit position-independent code never holds an address in an immediate.
   const target = { arch: text(file.arch), immediates: !(file.pie === true && file.bits === 64) };
   let left = totalLimit;
-  return addresses.map(input => {
+  return withSpace(run, '*', () => addresses.map(input => {
     const address = requireAddress(input);
     if (left <= 0) return { address, reason: 'More than ' + totalLimit + ' instructions differ.' };
     try {
@@ -240,7 +243,7 @@ export function captureFunctions(run: Run, addresses: Address[]): (FunctionEvide
     } catch (error) {
       return { address, reason: error instanceof Error ? error.message : String(error) };
     }
-  });
+  }));
 }
 
 // pairs of indexes that form a longest common subsequence, or null when the
@@ -329,7 +332,7 @@ export function compareFunctionEvidence(baseline: FunctionEvidence, current: Fun
     if (inside(a) && inside(b)) return left.get(a.name) === right.get(b.name) ? 'same' : 'different';
     const counterpart = counterparts?.get(a.address);
     if (counterpart) return counterpart === b.address ? 'same' : 'different';
-    if (a.name === b.name) return 'same';
+    if (a.names && b.names ? shareName(a.names, b.names) : a.name === b.name) return 'same';
     return a.exact && b.exact ? 'different' : 'unknown';
   };
   const judge = (a: Instruction, b: Instruction): InstructionStatus => {

@@ -13,6 +13,15 @@
   src: url('../assets/fonts/national-park-600.woff2') format('woff2');
 }
 
+/* before the font with the digits: firefox 78 takes the width of `ch` from the last one that is loaded. */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/jetbrains-mono-more-400.woff2') format('woff2');
+  unicode-range: U+370-3ff, U+400-52f, U+2500-25ff;
+}
+
 @font-face {
   font-family: 'JetBrains Mono';
   font-weight: 400;
@@ -25,12 +34,4 @@
   font-weight: 600 700;
   font-display: swap;
   src: url('../assets/fonts/jetbrains-mono-600.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'JetBrains Mono';
-  font-weight: 400;
-  font-display: swap;
-  src: url('../assets/fonts/jetbrains-mono-more-400.woff2') format('woff2');
-  unicode-range: U+370-3ff, U+400-52f, U+2500-25ff;
 }

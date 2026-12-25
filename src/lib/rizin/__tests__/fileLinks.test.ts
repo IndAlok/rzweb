@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { fileLinks } from '../../../../mcp/src/fileLinks';
+import type { OpenFile } from '../../../../mcp/src/mappedPage';
 import { visibleSpans } from '../../../../mcp/src/location';
 import { parseNativeJson } from '../../../../mcp/src/nativeJson';
 import type { RawTarget } from '../../../../mcp/src/target';
@@ -14,7 +15,7 @@ async function linksOf(cleanup: Cleanup, name: string, data: Uint8Array, target?
   const session = await startSession();
   cleanup(() => session.close());
   await session.open({ name, data, target }, { deferAnalysis: true, enableCache: false, noAnalysis: Boolean(target) });
-  const { maps, files } = session.analysis!.info as { maps: { name: string; from: number; to: number }[]; files: unknown[] };
+  const { maps, files } = session.analysis!.info as { maps: { name: string; from: number; to: number }[]; files: OpenFile[] };
   await session.close();
   return { ...fileLinks(maps, files, data.length, Boolean(target)), maps };
 }

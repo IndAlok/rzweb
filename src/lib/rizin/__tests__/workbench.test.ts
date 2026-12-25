@@ -21,6 +21,7 @@ import { readProject } from '../projectBundle';
 import { createTemporarySession } from '../../../stores/sessionStore';
 import { createTemporaryScript } from '../../../stores/scriptStore';
 import { fileLinks } from '../../../../mcp/src/fileLinks';
+import type { OpenFile } from '../../../../mcp/src/mappedPage';
 import { locationPath } from '../../../../mcp/src/locationPath';
 import { addressValue, type Address } from '../analysisModel';
 import { neighbour, noTrail, parseLocation, splitTypes, stay, visit, type Place } from '../navigation';
@@ -448,7 +449,7 @@ parity('names section, function and offset of an address', async ({ onTestFinish
     const data = fixture(file);
     await session.open({ name: file, data }, { deferAnalysis: true, enableCache: false });
     await session.startAnalysisJob();
-    const { maps, files } = session.snapshotAnalysis()!.info as Record<string, unknown[]>;
+    const { maps, files } = session.snapshotAnalysis()!.info as { maps: unknown[]; files: OpenFile[] };
     const around = addresses.map(address => session.describeAddress(address));
     const answers = reference(process.env.RZWEB_FIXTURES + '/' + file,
       ['aa', ...addresses.flatMap(address => ['iS.j', 'afij', 'fdj'].map(report => `${report} @ ${address}`))]).slice(1)

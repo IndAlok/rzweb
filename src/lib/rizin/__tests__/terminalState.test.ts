@@ -4,6 +4,7 @@ import { stripAnsi } from '../../utils/format';
 import { findCommands, readCatalog } from '../../../../mcp/src/commandHelp';
 import type { RzFunction } from '@/types/rizin';
 import { fileLinks } from '../../../../mcp/src/fileLinks';
+import type { OpenFile } from '../../../../mcp/src/mappedPage';
 import { addressValue } from '../analysisModel';
 import { locate } from '../navigation';
 import { downloaded, fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
@@ -185,6 +186,7 @@ parity('changes a setting for good and refuses what the engine does not take', a
     ['e asm.syntax=zzz', 'asm.syntax takes one of these: att, intel, jz, masm, regnum.'],
     ['e asm.pcalign=7', "Alignment is only defined for '>0' and 'n^2'. Is = 7"],
     ['e asm.pcalign = 7', 'core: No string specified before `=`. Make sure to use the format <key>=<value> without spaces.'],
+    ['e nosuch.key=1', "config: variable 'nosuch.key' does not exist."],
   ]) expect(await session.executeCommandDetailed(command)).toMatchObject({ status: 'error', error: reason });
 
   const changed = [
@@ -276,7 +278,7 @@ parity('finds the place of a typed number, name, sum or byte of the file, and re
   onTestFinished(() => session.close());
   await session.startAnalysisJob();
   const { functions, info } = session.snapshotAnalysis()!;
-  const { maps, files } = info as Record<string, unknown[]>;
+  const { maps, files } = info as { maps: unknown[]; files: OpenFile[] };
   const size = fixture('tiny').length;
   const sent: string[] = [];
   const names = {
