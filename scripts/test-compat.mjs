@@ -76,7 +76,7 @@ check('the page and its dialogs fill the window and no more', async () => {
   const { content } = wide;
   if (content === 'width=1280') {
     wide.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
-    await until(() => innerWidth <= screen.width, 'the width of the device');
+    await until(() => innerWidth <= Math.max(screen.width, screen.height), 'the width of the device');
     await pause(500);
   }
   const app = find('.app-height').getBoundingClientRect();

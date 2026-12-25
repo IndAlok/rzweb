@@ -71,6 +71,7 @@ it('reads the table of a panel', () => {
 
 it('takes text and bytes for the file of an exporter', () => {
   expect(readResult('exporter', { name: '../a:b\u202e.txt', content: 'é' })).toEqual({ name: '.._a_b_.txt', content: new Uint8Array([0xc3, 0xa9]) });
+  expect(readResult('exporter', { name: '\u{1f6b2}\ud83d?', content: '' })).toMatchObject({ name: '\u{1f6b2}_' });
   expect(readResult('exporter', { name: 'a', content: new Uint8Array([0, 1]) })).toEqual({ name: 'a', content: new Uint8Array([0, 1]) });
 });
 

@@ -184,7 +184,7 @@ curl https://<host name>/health   # the short answer for a monitor: 200 or 503
 
 ## the second place for the engine
 
-the page loads its engine from github: 62 mb, 9 mb on the way with gzip. this machine keeps a copy below `/engine/<id>/`, packed once as small as it gets: 6 mb with brotli or zstd, and gzip for old browsers. page and `npm run engine` ask this copy only when github fails or brings less than 2 mb in ten seconds, and check the same digests. `online.json` has the address.
+the page loads its engine from github: 48 mb, 9 mb on the way with gzip. this machine keeps a copy below `/engine/<id>/`, packed once as small as it gets: 6 mb with brotli or zstd, and gzip for old browsers. page and `npm run engine` ask this copy only when github fails or brings less than 2 mb in ten seconds, and check the same digests. `online.json` has the address.
 
 `rzweb-mirror` reads the pinned digest from `engine.json` on the main branch every hour, loads that engine from the address in the `engine.json` of its own release, compares every digest and keeps the last five. packing takes five minutes and up to 500 mb of memory.
 

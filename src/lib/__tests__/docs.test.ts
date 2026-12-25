@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
-const pages = ['README.md', 'CHANGELOG.md', 'mcp/README.md', 'docs/server.md', 'docs/support.md'];
+const pages = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'mcp/README.md', 'docs/design.md', 'docs/relay.md', 'docs/server.md', 'docs/support.md'];
 const anchors = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, title]) => title.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/ /g, '-'));
 
 it('every link, script and command in the documentation leads somewhere', () => {
@@ -30,7 +30,7 @@ it('every tested row of the support table names suites and samples that exist', 
   const samples = process.env.RZWEB_FIXTURES && process.env.RZWEB_CONTAINERS
     ? [...readdirSync(process.env.RZWEB_FIXTURES), ...readdirSync(process.env.RZWEB_CONTAINERS)] : undefined;
   // those that only the comparison of rzwasi has.
-  const elsewhere = ['test-profile.sh', 'kinds', 'targets', 'mcp/test'];
+  const elsewhere = ['test-profile.sh', 'follow.py', 'kinds', 'targets', 'mcp/test'];
   const suites = readFileSync('scripts/run-suites.py', 'utf8');
   const missing: string[] = [];
   for (const row of read('docs/support.md').split('\n').filter(line => /\| (tested|partly) \|/.test(line))) {
@@ -66,4 +66,31 @@ it('the readme of the local server names every tool', () => {
   const names = [...read('mcp/src/tools.ts').matchAll(/^ {4}'([a-z]+(?:_[a-z]+)+|decompile|disasm|xrefs|checksum|command)',$/gm)].map(([, name]) => name);
   expect(names.length).toBeGreaterThan(40);
   expect(names.filter(name => !text.includes('`' + name + '`'))).toEqual([]);
+});
+
+it('the tables of the online server list every setting with its default', () => {
+  const shape = /const shape = ([\s\S]*?)\n}\);/.exec(read('mcp/src/host/config.ts'))![1];
+  const limits = [...shape.matchAll(/^ {4}(\w+): .*\.default\((\d+)\),$/gm)].map(([, name, value]) => [name, value]);
+  const listed = [...read('docs/server.md').matchAll(/^\| (`\w+`(?:, `\w+`)*) \| ([\d, ]+) \|/gm)]
+    .flatMap(([, names, values]) => names.split(', ').map((name, at) => [name.slice(1, -1), values.split(', ')[at]])).filter(([name]) => name !== 'listen');
+  expect(limits.length).toBeGreaterThan(20);
+  expect(listed.sort()).toEqual(limits.sort());
+  const keys = [...shape.matchAll(/^ {2}(\w+): /gm)].map(([, name]) => name);
+  expect(keys.filter(name => !read('docs/server.md').includes('| `' + name + '` |'))).toEqual([]);
+});
+
+it.skipIf(!existsSync('docs/port'))('every proof of a finding names a test that exists', () => {
+  const tests = ['src', 'mcp/test', 'scripts'].flatMap(place => readdirSync(place, { recursive: true }).map(String)
+    .filter(name => /^test-.*\.(mjs|py)$|\.test\.(tsx?|mjs)$|^exchange\.mjs$/.test(name.split('/').at(-1)!)).map(name => join(place, name)));
+  const missing: string[] = [];
+  const rows = read('docs/port/findings.md').split('\n').filter(line => /^\| P\d/.test(line));
+  for (const row of rows) {
+    let from: string[] = [];
+    for (const [, file, name] of row.split(' | ').at(-1)!.matchAll(/`(?!rzwasi\/)([^`]+\.\w+)`|"([^"]+)"/g)) {
+      if (file) from = tests.filter(path => path.endsWith('/' + file));
+      if (file ? !from.length : !from.some(path => read(path).replaceAll("\\'", "'").includes(name))) missing.push(`${row.slice(2, 7)}: ${file ?? name}`);
+    }
+  }
+  expect(missing).toEqual([]);
+  expect(rows.length).toBe(27);
 });

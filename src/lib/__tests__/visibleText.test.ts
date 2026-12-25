@@ -17,6 +17,7 @@ it.each(['', 'two words', '漢字 العربية', '\u{1f600}', 'e\u0301', '<b>&
 });
 
 it('tells the escapes from the text', () => {
+  expect(visibleParts('\u{1f6b2}\0\u{1f6b2}\udeb2')).toEqual(['\u{1f6b2}', String.raw`\0`, '\u{1f6b2}', String.raw`\udeb2`, '']);
   expect(visibleParts('a\x1b\x1bb')).toEqual(['a', String.raw`\x1b\x1b`, 'b']);
 });
 

@@ -172,7 +172,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
   const differs = !!(choice?.target || choice?.loadBase);
   const opened = useAnswer(preview, detected && differs ? JSON.stringify(choice) : null,
     engine => engine.describe(choice?.target, choice?.loadBase), 250);
-  const refusal = problem ?? (detected?.value && opened?.problem);
+  const refusal = file && !size ? 'An empty file cannot be opened.' : problem ?? (detected?.value && opened?.problem);
 
   // what had the focus is gone when a file is chosen or the list goes. the keys of the main button belong to the list as soon as it is there.
   useEffect(() => {
@@ -286,7 +286,8 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
   useEffect(() => {
     if (!early || view === 'looking' || undecided) return;
     setEarly(undefined);
-    if (view === 'file') void open(early);
+    // the reason why it cannot open stands under the fields by now.
+    if (view === 'file' && !refusal) void open(early);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [early, view, undecided]);
 
@@ -493,7 +494,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       <div className="flex flex-wrap gap-2">
         {main}
         {depth > 0 && <Button variant="outline" disabled={blocked || !!early || !!single && !single.kind?.program} onClick={() => start(true)}>Open without analysis</Button>}
-        {view !== 'list' && <Button variant="outline" className="aria-pressed:border-ink aria-pressed:bg-line aria-pressed:text-ink" aria-pressed={raw} disabled={busy || view === 'looking'} onClick={toggleRaw}>As raw bytes</Button>}
+        {view !== 'list' && <Button variant="outline" className="aria-pressed:border-ink aria-pressed:bg-line aria-pressed:text-ink" aria-pressed={raw} disabled={busy || view === 'looking' || !size} onClick={toggleRaw}>As raw bytes</Button>}
       </div>
       {answers}
       {privacy}

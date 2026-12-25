@@ -120,7 +120,7 @@ The available loaders depend on the Rizin build. The local runtime uses x86-64 a
 
 1. Open the app.
 2. Drop a binary, or take **Try a sample**, a small program built from `samples/harbour.c`. Resume the old project or start a new one.
-3. The worker mounts the file. Analysis runs as a job on that tab. On a program of 158 KB, `aa` took 0.1 seconds and covered 13% of the code, `aaa` 3 seconds and 79%, `aaaa` 2 more seconds and 94%. **Run analysis** shows the time and counts of the last runs. Names, comments and marks survive another run, and removed functions stay away.
+3. The worker mounts the file. Analysis runs as a job on that tab. On a program of 158 KB, `aa` took 0.1 seconds and covered 13% of the code, `aaa` 0.6 seconds and 79%, `aaaa` 0.5 more seconds and 94%. **Run analysis** shows the time and counts of the last runs. Names, comments and marks survive another run, and removed functions stay away.
 4. Snapshot or export `RZWEBPRJ` when you want a copy. History applies an older `.rzdb` onto the open file.
 
 The browser workspace saves projects in IndexedDB. Hosted MCP is a separate service. Back up important work before clearing browser storage.
@@ -342,7 +342,7 @@ Use a packaged [rzwasi](https://github.com/IndAlok/rzwasi) build with `manifest.
 
 The offline worker verifies the packaged manifest against a digest embedded in the app and checks both runtime files before loading them. Export important projects separately. The browser may evict local storage.
 
-Settings, Storage shows whether the installation is complete, still running or failed, and why. it needs about 62 MB of site storage, and an update needs that much again next to the installed version. an install that the browser stopped goes on where it was. "Remove offline files" lasts until you choose "Install for offline use".
+Settings, Storage shows whether the installation is complete, still running or failed, and why. it needs about 53 MB of site storage, and an update needs that much again next to the installed version. an install that the browser stopped goes on where it was. "Remove offline files" lasts until you choose "Install for offline use".
 
 if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay.
 
@@ -365,7 +365,7 @@ RZWEB_TEST_ELF="$sample" npm test
 rm "$sample"
 ```
 
-With either variable missing, Vitest skips the runtime case. See the [port plan](docs/port/README.md) for the native comparison and outstanding work.
+With either variable missing, Vitest skips the runtime case. The [table of what is supported](docs/support.md) says what is compared with native Rizin.
 
 ### Native and workspace checks
 
@@ -409,7 +409,7 @@ VITE_ONLINE_SERVER_URL=http://127.0.0.1:8790 npm run build:offline
 python3 scripts/run-suites.py chromium online
 ```
 
-The native checks cover the Explorer on a debug ELF and compare raw maps, bytes and instructions for eight profiles. Raw mode bypasses format detection. Choose the architecture and base address before opening the file. The project keeps that interpretation through forks and v2 exports. The [coverage report](docs/port/implementation.md) lists tested configurations and remaining work.
+The native checks cover the Explorer on a debug ELF and compare raw maps, bytes and instructions for eight profiles. Raw mode bypasses format detection. Choose the architecture and base address before opening the file. The project keeps that interpretation through forks and v2 exports. The [table of what is supported](docs/support.md) lists the tested configurations.
 
 #### upgrade and benchmark
 
@@ -480,7 +480,7 @@ With Firefox and Python 3.9 or newer, run the following after building offline.
 
 ```sh
 npm run test:offline
-python3 scripts/package-offline.py ../rzwasi/rzweb-0.9.1-offline.zip
+python3 scripts/package-offline.py ../rzwasi/rzweb-0.10.0-offline.zip
 ```
 
 Firefox is the default. Set `RZWEB_BROWSER=chromium` for headless Chromium or `RZWEB_BROWSER=webkit` for WebKitGTK MiniBrowser on a graphical desktop. Keep that window in front, because WebKit shows no focus in any other. Set `RZWEB_BROWSER_BIN` to the executable path if the command is outside PATH.

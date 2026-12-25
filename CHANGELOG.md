@@ -16,6 +16,7 @@
 
 ### different
 
+- the engine is rizin 0.10.0 from its dev branch, before it was 0.9.1. its patches and how it is compared with a native build are in [rzwasi](https://github.com/IndAlok/rzwasi). a pack of signatures for 0.9.1 is refused.
 - the engine is pinned: a site loads exactly the engine that it was built with, and refuses another.
 - hosted MCP is gone. [docs/server.md](docs/server.md) describes the online server that you can run yourself.
 - JavaScript scripts see a fixed set of calls, `rz.apiVersion` counts their changes.

@@ -30,7 +30,7 @@ function elf(name: string, content: string) {
 it('names the split debug files of a program and refuses to read one', () => {
   const program = FileBytes.of(elf('.debug_str', ['main.c', 'a.dwo', 'x', 'lib/b.dwo', 'a.dwo'].join('\0')));
   const note = (data: Uint8Array) => splitNote(FileBytes.of(data));
-  const unread = 'Rizin 0.9.1 does not read split debug files. Use a file with complete debug information.';
+  const unread = 'Rizin does not read split debug files. Use a file with complete debug information.';
   expect(splitNote(program)).toBe('The names and types of this program are in a.dwo, lib/b.dwo. ' + unread);
   expect(note(elf('.debug_str', ['a', 'b', 'c', 'd', 'e'].join('.dwo\0') + '.dwo'))).toContain('in a.dwo, b.dwo, c.dwo and 2 more. ');
   expect(note(elf('.debug_str', 'main.c'))).toBeNull();

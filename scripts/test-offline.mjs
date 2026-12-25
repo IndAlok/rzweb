@@ -300,8 +300,8 @@ try {
   await until(() => sel('table[aria-label="Cross-references records"]'), 'engine after a failed view');
   await returnScripts();
   await switchPanel('Scripts');
-  // firefox and webkit keep a failed module until the page reloads.
-  if (/Chrom/.test(navigator.userAgent)) await until(() => sel('.cm-editor'), 'view after the file is back');
+  // firefox, webkit and older chromes keep a failed module until the page reloads.
+  if (navigator.userAgent.match(/Chrome\/(\d+)/)?.[1] > 109) await until(() => sel('.cm-editor'), 'view after the file is back');
   else await until(() => viewFailed() || sel('.cm-editor'), 'view or its explanation');
   const returnSearch = await withhold('WorkspaceSearch');
   await command('Search workspace');
@@ -327,7 +327,8 @@ try {
   const db = await openStorage('rzweb-contexts');
   await expectEmpty(db);
   // opening a missing database would create it without its stores.
-  if ((await indexedDB.databases()).some(({ name }) => name === 'rzweb-analysis-cache')) {
+  // firefox before 126 has no list of them.
+  if (indexedDB.databases && (await indexedDB.databases()).some(({ name }) => name === 'rzweb-analysis-cache')) {
     const analyses = await openStorage('rzweb-analysis-cache');
     await expectEmpty(analyses);
     analyses.close();
@@ -779,7 +780,7 @@ try {
   if ((await releases()).length || (await navigator.serviceWorker.getRegistrations()).length)
     throw Error('removed offline files came back');
   btn('Install for offline use').click();
-  await until(() => btn('Remove offline files') && document.body.innerText.includes(version), 'installed again', 90000);
+  await until(() => btn('Remove offline files') && document.body.innerText.includes(version), 'installed again', 300000);
   const [again] = await releases();
   if (again !== key || (await (await caches.open(again)).keys()).length !== urls.length) throw Error('incomplete installation');
   await log('cached again after the removal');

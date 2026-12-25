@@ -76,7 +76,7 @@ export function readElfDebugIdentity(file: FileBytes) {
   return { ...base, buildId, debugLink, hasDebugInfo, split, strings: debugStrings };
 }
 
-const noSplit = 'Rizin 0.9.1 does not read split debug files. Use a file with complete debug information.';
+const noSplit = 'Rizin does not read split debug files. Use a file with complete debug information.';
 
 // why a program has lines, but no names and types.
 export function splitNote(program: FileBytes) {

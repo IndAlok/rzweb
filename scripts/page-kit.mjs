@@ -438,7 +438,7 @@ export async function pretendModel(...answers) {
   globalThis.fetch = async (input, init) => {
     const url = String(input?.url ?? input);
     if (!url.startsWith(host)) return real(input, init);
-    if (url.endsWith('/models')) return Response.json({ data: [{ id: 'pretend' }] });
+    if (url.endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'pretend' }] }));
     heard.push(JSON.parse(init.body));
     const next = answers.shift();
     return new Response(typeof next === 'string' ? said({ content: next }, 'stop')

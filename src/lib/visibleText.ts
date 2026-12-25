@@ -1,5 +1,6 @@
 // characters that change the line or cannot be seen, and single halves of a pair.
-const hidden = /([\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+)/u;
+// whole pairs match as well: safari before 18 goes on in the middle of a pair that did not, and finds a half there.
+const hidden = /([\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+)|[\u{10000}-\u{10ffff}]/gu;
 const short: Record<string, string> = { '\0': '\\0', '\t': '\\t', '\n': '\\n', '\r': '\\r' };
 
 function escape(character: string) {
@@ -9,8 +10,17 @@ function escape(character: string) {
 }
 
 // a text in pieces. every second one is an escape for characters that nobody would see.
-export const visibleParts = (text: string) => /^ +$/.test(text) ? ['', '\\x20'.repeat(text.length), '']
-  : text.split(hidden).map((part, i) => i % 2 ? Array.from(part, escape).join('') : part);
+export function visibleParts(text: string) {
+  if (/^ +$/.test(text)) return ['', '\\x20'.repeat(text.length), ''];
+  const parts: string[] = [];
+  let from = 0;
+  for (const { 1: found, index } of text.matchAll(hidden)) {
+    if (!found) continue;
+    parts.push(text.slice(from, index), Array.from(found, escape).join(''));
+    from = index + found.length;
+  }
+  return [...parts, text.slice(from)];
+}
 
 export const visibleText = (text: string) => visibleParts(text).join('');
 

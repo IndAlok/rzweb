@@ -118,7 +118,8 @@ test('time and memory have a limit that is told, and a page that is gone leaves 
   assert.match((await small.end(poor.id)).message, /more memory than this server gives/);
   const host = await startHost(t, limits({ job_kept_s: 1 }));
   assert.equal((await visitor(host).send(data)).status, 201);
-  for (const end = Date.now() + 60_000; (await stored(host)).length; await pause(200)) assert.ok(Date.now() < end, 'still stored');
+  // a folder that is on its way out can't be read into.
+  for (const end = Date.now() + 60_000; (await readdir(join(host.store, 'jobs'))).length; await pause(200)) assert.ok(Date.now() < end, 'still stored');
 });
 
 test('what is no program of a page is refused', { skip }, async t => {

@@ -298,14 +298,16 @@ check('each tab keeps the filter and the place of its function list', async () =
   const wrong = [];
   list().scrollTop = 90;
   await pause(100);
-  expect(list().scrollTop === 90, 'the list cannot scroll');
+  // a screen with a scale of its own stops between two pixels.
+  const place = list().scrollTop;
+  expect(Math.abs(place - 90) < 1, 'the list cannot scroll, it stands at ' + place);
   await show('alpha');
   if (list().scrollTop) wrong.push('the place moved to the other tab');
   type(search(), 'main');
   await until(() => functions().length === 1, 'filtered functions');
   await show('pie');
   if (search().value) wrong.push('the filter moved to the other tab');
-  await until(() => list().scrollTop === 90, 'the place', 3000).catch(() => wrong.push('the place was lost'));
+  await until(() => list().scrollTop === place, 'the place', 3000).catch(() => wrong.push('the place was lost'));
   await show('alpha');
   if (search().value !== 'main' || functions().length !== 1) wrong.push('the filter was lost');
   expect(!wrong.length, wrong.join(', '));
@@ -687,6 +689,7 @@ check('home page: empty file, link name and recent files', async () => {
   await until(() => says('Header preview'), 'preview');
   await until(() => button('Analyze'), 'analyze button').then(node => node.click());
   await until(() => says('An empty file cannot be opened.'), 'the reason').catch(() => wrong.push('no reason for the empty file'));
+  if (find('[data-notice=error]')?.textContent.includes('empty file')) wrong.push('the reason stays when another file opens');
   if (await project('empty.bin')) wrong.push('the empty file became a project');
   await home();
   await launch('kept');

@@ -49,7 +49,7 @@ async function digest(algorithm, data) {
 async function pack(path, text, described = text) {
   const data = new TextEncoder().encode(described);
   return zip({
-    'manifest.json': JSON.stringify({ format: 'rzweb-data', schema: 1, name: 'authored', version: '1.2', engine: '0.9.1', license: 'CC0-1.0',
+    'manifest.json': JSON.stringify({ format: 'rzweb-data', schema: 1, name: 'authored', version: '1.2', engine: '0.10.0', license: 'CC0-1.0',
       files: { [path]: { bytes: data.length, sha256: await digest('SHA-256', data) } } }),
     [path]: text,
   });
@@ -74,7 +74,7 @@ check('a signature file names a function, says which one, and a pack shows its l
   give(field('Add files'), await pack(place, signature, signature.replace('answer', 'another')), 'changed.zip');
   await until(() => beside().innerText.includes(place + ' is not the file that the manifest describes.'), 'the refused pack');
   give(field('Add files'), await pack(place, signature), 'windows.zip');
-  await until(() => beside().innerText.includes('authored 1.2, for Rizin 0.9.1, license CC0-1.0'), 'the description of the pack');
+  await until(() => beside().innerText.includes('authored 1.2, for Rizin 0.10.0, license CC0-1.0'), 'the description of the pack');
   await applies('windows.zip');
   await until(() => beside().innerText.includes('Nothing matched. This pack has signatures for pe x86 64.'), 'why nothing matched');
   give(field('Add files'), 'pfn start "[4]cx1 magic class"\n', 'my formats');

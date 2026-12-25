@@ -86,7 +86,7 @@ check('ctrl-c ends a long command, keeps the typed line and the session goes on'
 
 check('a command that waits behind the analysis is taken back and never runs', async () => {
   await home();
-  const engine = await launch('waiting', calls(3000));
+  const engine = await launch('waiting', calls(10000));
   await pane('terminal');
   await until(() => bar()?.textContent.includes('Running'), 'the running analysis');
   submit('CCu too_late @ entry0');
@@ -187,7 +187,7 @@ check('work in another tab is shown, can be cancelled there and goes away', asyn
   await workspace('calls', calls(1000));
   await until(() => status().textContent === 'Ready', 'an idle engine');
   const started = workers.length;
-  await add('behind', calls(3000));
+  await add('behind', calls(20000));
   const engine = await until(() => workers[started], 'the second engine');
   engines.set('behind', engine);
   await until(() => tab('behind')?.textContent.includes('aaa'), 'the stage in the tab');

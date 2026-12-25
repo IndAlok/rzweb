@@ -43,7 +43,7 @@ export function readHeader(source: string): Extension {
   }
   const text = (key: string, most: number) => {
     const value = given.get(key) ?? '';
-    if (!value || value.length > most || /\p{C}/u.test(value)) throw new Error(`Write 1 to ${most} visible characters after @${key}.`);
+    if (value.length > most || !/^\P{C}+$/u.test(value)) throw new Error(`Write 1 to ${most} visible characters after @${key}.`);
     return value;
   };
   const limit = (key: keyof typeof limits) => {
@@ -104,7 +104,7 @@ function readPanel({ columns, rows }: { columns?: unknown; rows?: unknown }): Ex
 function readFile({ name, content }: { name?: unknown; content?: unknown }): ExtensionResult {
   if (typeof name !== 'string' || !name.trim() || !(typeof content === 'string' || content instanceof Uint8Array))
     throw new Error('An exporter returns { name, content }, where content is text or a Uint8Array.');
-  return { name: name.replace(/[\\/:*?"<>|\p{C}]+/gu, '_'), content: typeof content === 'string' ? new TextEncoder().encode(content) : content };
+  return { name: name.replace(/([\\/:*?"<>|\p{C}]+)|[\u{10000}-\u{10ffff}]/gu, (whole, wrong) => wrong ? '_' : whole), content: typeof content === 'string' ? new TextEncoder().encode(content) : content };
 }
 
 export const readResult = (kind: Extension['kind'], value: unknown) => kind === 'panel' ? readPanel(Object(value)) : readFile(Object(value));
