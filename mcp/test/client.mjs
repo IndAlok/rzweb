@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { WasmEngine } from '../dist/engine.js';
+import { diskFiles } from '../dist/fileScope.js';
 import { createRzwebMcpServer } from '../dist/server.js';
 import { DiskContextStore } from '../dist/store.js';
 
@@ -13,7 +14,7 @@ export async function workspace(t, allowWrite = false, allowRaw = false, limits)
   const root = await mkdtemp(join(tmpdir(), 'rzweb-mcp-'));
   const store = new DiskContextStore(root, limits);
   const engine = new WasmEngine();
-  const server = createRzwebMcpServer({ store, engine, allowRaw, allowWrite });
+  const server = createRzwebMcpServer({ store, engine, rights: { write: allowWrite, raw: allowRaw }, files: diskFiles() });
   const client = new Client({ name: 'test', version: '1' });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);

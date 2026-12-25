@@ -8,6 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { DiskContextStore } from '../dist/store.js';
 import { WasmEngine } from '../dist/engine.js';
+import { diskFiles } from '../dist/fileScope.js';
 import { createRzwebMcpServer } from '../dist/server.js';
 import { readProject } from '../dist/projectBundle.js';
 import { FileBytes } from '../dist/fileBytes.js';
@@ -29,7 +30,7 @@ const analyzed = parseNativeJson(execFileSync(native, ['-N', '-qq', '-e', 'scr.c
 const withoutSignature = ({ signature, nargs, nlocals, regvars, ...fn }) => fn;
 const driver = join(dirname(native), runtime.variant === 'jsdec' ? 'rzweb-native-jsdec' : 'rzweb-native-session');
 const server = createRzwebMcpServer({
-  store: new DiskContextStore(join(root, 'contexts')), engine, allowRaw: false, allowWrite: true,
+  store: new DiskContextStore(join(root, 'contexts')), engine, rights: { write: true, raw: false }, files: diskFiles(),
 });
 const client = new Client({ name: 'offline-exchange', version: '1' });
 const [first, second] = InMemoryTransport.createLinkedPair();

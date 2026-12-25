@@ -4,7 +4,7 @@ export const errorCodes = [
   'file-unavailable', 'import-failed', 'invalid-annotation', 'invalid-argument', 'invalid-base', 'invalid-bundle', 'invalid-comparison',
   'invalid-debug-file',
   'invalid-name', 'invalid-path', 'invalid-pattern', 'invalid-project', 'library-locked', 'name-mismatch', 'no-runtime', 'not-found',
-  'not-permitted', 'open-failed', 'park-failed', 'restore-failed', 'runtime-mismatch', 'storage-full', 'too-large', 'type-in-use',
+  'not-permitted', 'open-failed', 'over-limit', 'park-failed', 'restore-failed', 'runtime-mismatch', 'storage-full', 'too-large', 'type-in-use',
   'unavailable', 'unsupported',
 ] as const;
 export type ErrorCode = typeof errorCodes[number];
