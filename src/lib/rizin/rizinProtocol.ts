@@ -8,11 +8,13 @@ import type { FunctionEdit, InstructionEdit, editFunction, editInstruction, desc
 import type { describeAddress } from '../../../mcp/src/locationPath';
 import type { AnalysisPlan, Runs } from '../../../mcp/src/passes';
 import type { Processor, ProcessorOptions, TargetFacts } from '../../../mcp/src/targetFacts';
+import type { Proposal } from '../../../mcp/src/raw/propose';
 import type { XrefsResult, XrefScope } from './xrefs';
 import type { Address, CallGraphMode } from './analysisModel';
 import type { BasicBlock, GraphElements, GraphNode, GraphEdge } from './graphs';
 import type { CommandHelp } from '../../../mcp/src/commandHelp';
 import type { FlagEdit, FlagPage } from '../../../mcp/src/flags';
+import type { TextLayout } from '../../../mcp/src/containers/hexText';
 import type { RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 import type { EngineSetting, SettingReceipt } from '../../../mcp/src/settings';
 import type { AnnotationEdit, AnnotationReceipt } from '../../../mcp/src/annotation';
@@ -159,6 +161,7 @@ export interface RizinStateSnapshot {
 export type RizinRequest =
   | { id: number; method: 'open'; file: RizinFile; config?: RizinInstanceConfig; restoreProjectData?: Uint8Array }
   | { id: number; method: 'describeTarget'; question: TargetQuestion }
+  | { id: number; method: 'proposeTargets' }
   | { id: number; method: 'listProcessors' }
   | { id: number; method: 'describeProcessor'; arch: string }
   | { id: number; method: 'flags'; space: string; change?: FlagEdit }
@@ -200,7 +203,7 @@ export type RizinRequest =
   | { id: number; method: 'replayEdit'; direction: EditDirection }
   | { id: number; method: 'resetImage' }
   | { id: number; method: 'patchFile'; offset: number; hex: string }
-  | { id: number; method: 'exportBinary' }
+  | { id: number; method: 'exportBinary'; text?: TextLayout }
   | { id: number; method: 'copyProject' }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
@@ -224,6 +227,7 @@ export interface RizinResultMap {
     commandCatalog: Record<string, RizinCommandHelpEntry>;
   };
   describeTarget: TargetFacts;
+  proposeTargets: { proposals: Proposal[] };
   listProcessors: { processors: Processor[] };
   describeProcessor: ProcessorOptions;
   flags: FlagPage;

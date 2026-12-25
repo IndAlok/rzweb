@@ -903,6 +903,8 @@ try {
     if (room < 80) lost.push('a function name has ' + room + ' px');
     for (const view of ['Terminal', 'Disasm', 'Hex', 'Strings', 'Scripts', 'Explorer', 'Sections', 'Graph', 'Call Graph', 'Xrefs', 'Flags']) {
       await panel(view, doc);
+      // a new terminal moves its input to the cursor with the first prompt.
+      if (view === 'Terminal') await until(() => one('.xterm-helper-textarea', doc)?.style.left, 'prompt in the second window');
       await sleep(500);
       if (view.includes('Graph')) await until(() => button('Map', doc), 'diagram in ' + view);
       await closeToasts(doc);

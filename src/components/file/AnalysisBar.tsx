@@ -37,7 +37,7 @@ export function AnalysisBar({ instance, stopped, onStart, onCancel, onRestart }:
   const cancelling = !!instance?.cancelling;
   const step = instance?.stopStep() ?? 'restart';
   const stuck = step === 'restart' && (!!slow || cancelling);
-  const restart = stuck ? ' Restarting the engine ends it now and opens the last save.' : '';
+  const restart = stuck ? ' Restarting the engine ends it now.' : '';
   const note = running ? {
       text: cancelling ? 'Cancelling the analysis…' : job.message,
       detail: (step === 'restart' ? 'Cancel takes effect after the current stage.'

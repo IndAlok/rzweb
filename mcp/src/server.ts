@@ -54,23 +54,31 @@ import type { CallToolResult, ServerNotification, ServerRequest } from '@modelco
 import { EditHistory } from './editHistory.js';
 import { checkFileSize, FileBytes, wholeFileBytes } from './fileBytes.js';
 import { z } from 'zod';
-import { openAsBlob } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { validateTarget, type RawTarget } from './target.js';
-import { encodeProjectBundle, isProjectBundle, readProject, writeProject, type ProjectBundle } from './projectBundle.js';
+import { mostRegions, placedTarget, validateTarget, type RawTarget } from './target.js';
+import {
+  encodeProjectBundle, isProjectBundle, originPath, readProject, writeProject, type ProjectBundle, type ProjectOrigin,
+} from './projectBundle.js';
 import { imageHash, isLarge, packImage } from './revisionImage.js';
 import { decodeExtras, encodeExtras, notesLimit } from './projectExtras.js';
-import { fileMembers, type FileMember } from './fileMembers.js';
+import { memberRow, Members, type Drive } from './members.js';
+import type { Archive } from './containers/archive.js';
+import { grows, whole, type Placement } from './containers/container.js';
+import { writeText } from './containers/hexText.js';
+import { inside } from './containers/inside.js';
+import { findFormats } from './formatSearch.js';
+import { proposeTargets } from './raw/propose.js';
+import { lookAt } from './containers/look.js';
 import { checkProjectFile, fileLayout, savedHere } from './foreignProject.js';
 import {
   atomicWrite, DiskContextStore, readWorking,
-  type JobStatus, type RevisionReason, type StoredContext, type StoredRevision, type WorkingBytes,
+  type FilePart, type JobStatus, type RevisionReason, type StoredContext, type StoredRevision, type WorkingBytes,
 } from './store.js';
 import { WasmEngine, paginate } from './engine.js';
 import { permittedPath } from './fileScope.js';
 import { cleanName } from './names.js';
-import { readFacts, type TargetFacts } from './targetFacts.js';
+import { lookText, readFacts, type TargetFacts } from './targetFacts.js';
 import { ANALYZE_FUNCTION_PROMPT, FIND_VULNS_PROMPT, TRIAGE_PROMPT } from './prompts.js';
 
 const rawLocation = z.union([z.number().int().nonnegative(), z.string().regex(/^(?:0x[0-9a-f]{1,16}|[0-9]{1,20})$/i)]);
@@ -480,6 +488,23 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   );
 
   tool(
+    'list_formats',
+    {
+      description: 'What can be opened: file formats, containers whose files list_members shows, and processors for files without a header. '
+        + 'filter keeps the rows that hold each of its words.',
+      inputSchema: { filter: z.string().max(200).optional() },
+    },
+    async ({ filter }) => {
+      const found = findFormats(filter);
+      return jsonResult({
+        file_formats: found.fileFormats.map(([id, name]) => ({ id, name })),
+        containers: found.containers.map(([id, name, endings]) => ({ id, name, endings })),
+        processors: found.processors.map(([arch, name, bits]) => ({ arch, name, bits })),
+      });
+    },
+  );
+
+  tool(
     'context_list',
     {
       description: 'Stored projects, pinned ones first. The query matches names, tags and file hashes.',
@@ -560,40 +585,170 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   const summary = ({ id, name, target, loadBase, achievedDepth, updatedAt }: StoredContext) => (
     { context_id: id, name, target, loadBase, achievedDepth, updatedAt });
 
+  // containers are read here, and not by the engine.
+  const members = new Members();
+  const drive = (extra: Extra): Drive => async (work, message) => {
+    let told = Date.now();
+    for (let step = work.next(), count = 0; ; step = work.next()) {
+      if (step.done) return step.value;
+      if (++count % 64 || Date.now() - told < 500) continue;
+      if (unwanted(extra)) throw new ToolError('cancelled', 'Stopped.');
+      told = Date.now();
+      await report(extra, count, 0, message);
+    }
+  };
+  const growth = (name: string, size: number, packed: number) => new ToolError('too-large',
+    `${name} grows from ${(packed / 2 ** 20).toFixed(1)} MiB to ${Math.round(size / 2 ** 20)} MiB or more when it is unpacked. Repeat the call with allow_growth to open it all the same.`);
+  const step = z.union([z.string().min(1).max(4096), z.number().int().nonnegative()]);
+  const memberPath = z.union([step, z.array(step).max(8)]);
+  const stepsOf = (member: z.output<typeof memberPath>) => Array.isArray(member) ? member : [member];
+  const chooseFile = async (chosen: string) => {
+    const filePath = await permittedPath(chosen, files);
+    if (!(await fs.stat(filePath)).isFile()) throw new ToolError('invalid-path', 'Choose a file.');
+    return filePath;
+  };
+  const listMembers = async (archive: Archive, extra: Extra, { filter = '', programs_only = false, offset = 0, limit = 50 }) => {
+    // what a file is shows in its first bytes. in a large archive this goes on with the next call.
+    const until = Date.now() + 15_000;
+    await drive(extra)((function* () {
+      for (const _ of archive.identify()) {
+        yield;
+        if (Date.now() > until) return;
+      }
+    })(), 'Looking at the files');
+    const { total, items, ...page } = paginate(archive.find({ filter, programs: programs_only }), offset, limit);
+    return {
+      container: archive.format.name, inside: archive.trail.length ? archive.trail : undefined, total, items: items.map(index => memberRow(archive.row(index))), ...page,
+      notes: [...archive.notes, ...(archive.identified ? [] : ['Not every file was looked at yet, so programs can be missing at the front. Repeat the call to go on.'])],
+    };
+  };
+  tool(
+    'list_members',
+    {
+      description: 'List the files inside an archive, package, disc or firmware image, programs first. Any other file is searched for programs and archives inside it. Nothing is unpacked to the disk. '
+        + 'member enters a file that is a container itself: its name or index, or a list of them for several levels. '
+        + 'Open one of them with context_create and the same path and member.',
+      inputSchema: {
+        path: z.string(), member: memberPath.optional(), filter: z.string().max(200).optional(), programs_only: z.boolean().optional(),
+        offset: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(500).optional(),
+      },
+    },
+    exclusive(async ({ path: chosen, member = [], ...options }, extra) => {
+      const archive = (await members.open(await chooseFile(chosen), stepsOf(member), drive(extra), true))!;
+      if (archive.format === inside && !archive.members.length) return errorResult('unsupported', 'No files were found inside this one. context_create opens it as it is.');
+      return jsonResult(await listMembers(archive, extra, options));
+    }),
+  );
+
+  tool(
+    'propose_targets',
+    {
+      description: 'For a file without a header, which Rizin opened as raw bytes: up to three proposals for its processor, bits, byte order, base and entry, the best first, each with its reasons. '
+        + 'Nothing is changed. context_create with the same path and one of them as target opens the file that way.',
+      inputSchema: { context_id: z.string() },
+    },
+    exclusive(async ({ context_id }, extra) => {
+      await ensureLive(context_id);
+      const { original } = live!;
+      // the project keeps its processor. the next call opens it again.
+      live = null;
+      await openImage({ id: randomUUID(), artifactHash: '' }, FileBytes.of(new Uint8Array(1)));
+      try {
+        const proposals = await drive(extra)(proposeTargets(original, run), 'Trying the processors');
+        const look = lookAt(original);
+        return jsonResult(proposals.length ? { proposals } : {
+          proposals, note: lookText(look) + (look.kind ? ' Such a file is not tried.' : ' No processor that Rizin knows reads it like a program.'),
+        });
+      } finally {
+        engine.close();
+      }
+    }),
+  );
+
   tool(
     'context_create',
     {
       changes: 'adds',
-      description: 'Create a context from a local file path. An archive or universal binary answers with its members first. '
-        + 'Repeat the call with the index of one. existing lists saved projects of the same file. detected tells what Rizin makes of the file: '
+      description: 'Create a context from a local file path. A container, such as an archive, a package or a universal binary, answers with its members first. '
+        + 'Repeat the call with the index or the name of one, or with a list of them for files in files. An empty list opens the container itself. '
+        + 'existing lists saved projects of the same file. detected tells what Rizin makes of the file: '
         + 'its format, processor, base, entries, maps and the resources that exist for it. With a target or load_base, opened_as tells the same for the chosen way.',
       inputSchema: {
         path: z.string(), name: z.string().trim().min(1).max(255).optional(),
         analysis_depth: z.number().int().min(1).max(3).optional(),
-        member: z.number().int().nonnegative().optional(), load_base: hexAddress.optional(),
-        target: z.strictObject({ arch: z.string(), bits: z.number().int(), bigEndian: z.boolean(), cpu: z.string().optional(), base: rawLocation,
-          regions: z.array(z.strictObject({offset: z.number().int().nonnegative(), address: rawLocation, size: z.number().int().positive()})).min(1).max(32).optional()
+        member: memberPath.optional(), allow_growth: z.boolean().optional(), load_base: hexAddress.optional(),
+        target: z.strictObject({ arch: z.string(), bits: z.number().int(), bigEndian: z.boolean(), cpu: z.string().optional(), base: rawLocation.optional(),
+          entry: rawLocation.optional(),
+          regions: z.array(z.strictObject({offset: z.number().int().nonnegative(), address: rawLocation, size: z.number().int().positive()})).min(1).max(mostRegions).optional()
         }).optional(),
       },
     },
-    exclusive(async ({ path: chosen, name, analysis_depth, target, member, load_base }, extra) => {
+    exclusive(async ({ path: chosen, name, analysis_depth, target: wanted, member, allow_growth, load_base }, extra) => {
       const file = path.basename(chosen) || 'binary';
-      const filePath = await permittedPath(chosen, files);
-      if (!(await fs.stat(filePath)).isFile()) return errorResult('invalid-path', 'Choose a file.');
-      const blob = await openAsBlob(filePath);
-      let part: FileMember | undefined;
-      if (!target || member !== undefined) {
-        const members = await fileMembers(blob);
-        if (members.length && member === undefined) {
-          return jsonResult({ members: members.map(({ name, length }, index) => ({ index, name, size: length })) });
+      const filePath = await chooseFile(chosen);
+      let from: FilePart = { offset: 0, size: (await fs.stat(filePath)).size };
+      let title = file;
+      let behind: string | undefined;
+      let place: Placement | undefined;
+      // it has a header of its own.
+      let program = false;
+      let origin: ProjectOrigin | undefined;
+      const steps = member === undefined ? undefined : stepsOf(member);
+      // an empty list and a raw target stand for the file as it is, but not for text that writes down bytes.
+      if (steps?.length || !steps && (!wanted || (await members.format(filePath))?.text)) {
+        const archive = await members.open(filePath, steps?.slice(0, -1) ?? [], drive(extra), !!steps).catch(error => {
+          if (steps?.length || codeOf(error) !== 'open-failed') throw error;
+          throw new ToolError('open-failed', error.message + ' An empty list as member opens the file as it is.');
+        });
+        let index: number | undefined;
+        if (archive && steps?.length) {
+          index = archive.resolve(steps[steps.length - 1]);
+        } else if (archive?.behind) {
+          behind = `${archive.format.name} data follows this file. list_members shows what is in it.`;
+        } else if (archive?.wraps) index = 0;
+        else if (archive?.members.length) {
+          const { container, inside, items, ...list } = await listMembers(archive, extra, { limit: 200 });
+          return jsonResult({ container, inside, members: items, ...list });
         }
-        if (member !== undefined) {
-          part = members[member];
-          if (!part) return errorResult('not-found', members.length ? 'No member has this index.' : 'This file has no members.');
+        if (archive && index !== undefined) {
+          const { name } = archive.row(index);
+          const content = archive.content(index);
+          const { size, packed = from.size } = content;
+          const known = size ?? 0;
+          if (grows(known, packed) && !allow_growth) throw growth(name, known, packed);
+          from = {
+            size,
+            *unpack() {
+              let done = 0;
+              for (const chunk of content.unpack()) {
+                done += chunk.length;
+                if (grows(done, packed) && !allow_growth) throw growth(name, done, packed);
+                yield chunk;
+              }
+            },
+          };
+          await drive(extra)(archive.look(index), 'Looking at the file');
+          program = !!archive.row(index).kind?.program;
+          place = archive.placement(index);
+          // libraries and universal files keep the record that they always had.
+          if (['ar', 'macho'].includes(archive.format.id) && !archive.trail.length) {
+            title += ' · ' + name.replace(/[\\/]/g, '_').slice(0, 180);
+            origin = { kind: 'member', name: file };
+          } else {
+            if (steps) title += ' · ' + name.replace(/^.*\//, '');
+            origin = { kind: 'member', name: file, hash: await members.hash(filePath, () => unwanted(extra)), path: originPath([...archive.trail, name]) };
+          }
         }
       }
-      const { offset, length: size } = part ?? { offset: 0, length: blob.size };
-      checkFileSize(size);
+      if (from.size !== undefined) checkFileSize(from.size);
+      // what the container says about a file counts when nothing else was chosen.
+      const { arch, bits, bigEndian = false, cpu } = place ?? {};
+      const said = !program && arch && bits ? { arch, bits, bigEndian, cpu } : undefined;
+      const target = wanted ? placedTarget(wanted, place) : said && placedTarget(said, place);
+      if (place?.text && !target) {
+        return errorResult('invalid-argument', 'The file names its addresses, but no processor. Repeat the call with a target of arch, bits and bigEndian.',
+          { base: place.base, regions: place.regions?.length ?? 1, entry: place.entry });
+      }
       const loadBase = load_base && address64(hex(load_base))!;
       if (target && loadBase) return errorResult('invalid-base', 'A raw target has its own base.');
       let told = 0;
@@ -601,15 +756,15 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
         if (unwanted(extra)) throw new ToolError('cancelled', 'Stopped.');
         if (done - told < 64 * 2 ** 20) return;
         told = done;
-        await report(extra, done, size, 'Reading the file');
+        await report(extra, done, from.size ?? 0, 'Reading the file');
       };
-      return store.importFile(filePath, { offset, size }, step, async (data, hash) => {
+      return store.importFile(filePath, from, step, async (data, hash) => {
         const opened = { id: randomUUID(), target, loadBase, artifactHash: hash };
         type Facts = TargetFacts | { error: string };
         const describe = async (as: Opened): Promise<Facts> => {
           await openImage(as, data);
           try {
-            return readFacts(run, engine.commandCatalog(), as.target);
+            return readFacts(run, engine.commandCatalog(), data, as.target);
           } catch (error) {
             // the file is open all the same.
             if (error instanceof OutputTooLarge) return { error: error.message };
@@ -631,15 +786,17 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
         const existing = (await store.list()).contexts.filter(ctx => ctx.artifactHash === hash).map(summary);
         try {
           await store.createContext({
-            id: opened.id, name: name ?? (part ? file + ' · ' + part.name : file), data, analysisDepth: analysis_depth, target,
-            loadBase: engine.loadBase, origin: part && { kind: 'member', name: file },
+            id: opened.id, name: name ?? title, data, analysisDepth: analysis_depth, target, loadBase: engine.loadBase, origin,
+            extras: place?.text && encodeExtras({ text: place.text }, data),
           });
         } catch (error) {
           engine.close();
           throw error;
         }
         live = { head: null, original: data, image: data, history: new EditHistory() };
-        return jsonResult({ context_id: opened.id, job: 'idle', existing, ...facts });
+        const unknown = !target && 'look' in facts.detected && facts.detected.look
+          ? 'Rizin does not recognize this file and opened it as raw bytes at 0. propose_targets looks for its processor and its base, list_members for files inside it.' : undefined;
+        return jsonResult({ context_id: opened.id, job: 'idle', existing, ...facts, suggested_target: target || !place ? undefined : place, behind, unknown });
       });
     })
   );
@@ -794,14 +951,15 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   const formats = {
     bundle: ['.rzwebprj', /\.rzwebprj$/i], 'without-file': ['.rzwebprj', /\.rzwebprj$/i], legacy: ['.rzwebprj', /\.rzwebprj$/i], raw: ['.rzdb', /\.rzdb$/i],
     binary: ['.patched or .patched.<extension>', /\.patched(?:\.\w+)?$/i],
+    text: ['.hex, .srec, .s19, .s28, .s37, .mot or .txt', /\.(?:i?hex|srec|s19|s28|s37|mot|txt)$/i],
   } as const;
   tool(
     'context_export_bundle',
     {
       changes: allowWrite ? 'replaces' : 'adds',
       description: 'Write the project to a local path. bundle is a .rzwebprj file with the binary. without-file leaves the binary out, so that importing it '
-        + 'needs a context of the same file. legacy is a bundle for older RzWeb releases, without history of byte edits. raw is a .rzdb for Rizin. binary is the file itself with its changed bytes. Replacing a file needs --allow-write.',
-      inputSchema: { context_id: z.string(), path: z.string(), format: z.enum(['bundle', 'without-file', 'legacy', 'raw', 'binary']).optional() },
+        + 'needs a context of the same file. legacy is a bundle for older RzWeb releases, without history of byte edits. raw is a .rzdb for Rizin. binary is the file itself with its changed bytes, and text writes them in the form of the Intel hex, S-record or TI-TXT file that they came from. Replacing a file needs --allow-write.',
+      inputSchema: { context_id: z.string(), path: z.string(), format: z.enum(['bundle', 'without-file', 'legacy', 'raw', 'binary', 'text']).optional() },
     },
     exclusive(async ({ context_id, path: outPath, format = 'bundle' }) => {
       const [ending, pattern] = formats[format];
@@ -812,6 +970,12 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
         return jsonResult({ path: outPath });
       };
       if (format === 'binary') return write((await currentBytes(context_id)).image);
+      if (format === 'text') {
+        const { ctx, original, image } = await currentBytes(context_id);
+        const { text: layout } = await decodeExtras({ extras: await store.getExtras(ctx.id) ?? undefined }, original);
+        if (!layout) return errorResult('unsupported', 'This project was not opened from Intel hex, S-records or TI-TXT.');
+        return write(whole(writeText(layout, original, image), 2 ** 30));
+      }
       const ctx = await ensureLive(context_id);
       const rzdb = engine.saveRzdb();
       if (!live || !rzdb?.length) return errorResult('export-failed', 'Could not export the current project.');

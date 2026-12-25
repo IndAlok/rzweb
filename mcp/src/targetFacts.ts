@@ -1,5 +1,7 @@
 import { OutputTooLarge } from './command.js';
+import { lookAt, type Look } from './containers/look.js';
 import { listingEngines } from './decompiler.js';
+import type { ByteSource } from './fileBytes.js';
 import { address64, compareAddresses, mappingOf } from './location.js';
 import { list, parseNativeJson } from './nativeJson.js';
 import type { RawTarget } from './target.js';
@@ -33,6 +35,8 @@ export interface TargetFacts {
   mapCount: number;
   // what is missing in a file that was cut short.
   damage: string | null;
+  // only of bytes that rizin does not recognize.
+  look?: Look;
   resources: Resources;
 }
 
@@ -72,7 +76,7 @@ export function readDamage(run: Run): string | null {
   return `This file was cut short or its headers are damaged. Missing or incomplete: ${[...names].slice(0, 3).join(', ')}${more}.`;
 }
 
-export function readFacts(run: Run, commands: Record<string, unknown>, target?: RawTarget): TargetFacts {
+export function readFacts(run: Run, commands: Record<string, unknown>, bytes: ByteSource, target?: RawTarget): TargetFacts {
   const { core, bin } = parseNativeJson(run('ij')) as Summary;
   const setting = (name: string) => run('e ' + name).trim();
   const count = (command: string) => Number(run(command + '~?'));
@@ -88,8 +92,9 @@ export function readFacts(run: Run, commands: Record<string, unknown>, target?: 
   const base = target ? address64(target.base) : bin?.bintype ? address64(bin.baddr) : null;
   const os = setting('asm.os');
   const arch = setting('asm.arch');
+  const format = target ? 'raw' : core?.format && core.format !== 'any' ? core.format : null;
   return {
-    format: target ? 'raw' : core?.format && core.format !== 'any' ? core.format : null,
+    format, look: format ? undefined : lookAt(bytes),
     machine: (!target && bin?.machine) || null,
     arch, cpu: setting('asm.cpu'), bits: Number(setting('asm.bits')), bigEndian: setting('cfg.bigendian') === 'true',
     os: os && os !== 'none' ? os : null,
@@ -118,9 +123,21 @@ export const processorPlugins = (run: Run) =>
   parseNativeJson('{' + run('Laj').trim().slice(1, -1) + '}') as Record<string, { bits: string; description: string; features: string }>;
 
 export function listProcessors(run: Run): Processor[] {
+  // the names say how the decoder is made as well.
+  const tail = /(?: \S+-based)? (?:disassembler|disassembly plugin)$/;
   return Object.entries(processorPlugins(run)).filter(([arch, { features }]) => arch !== 'null' && features.includes('d'))
-    .map(([arch, { bits, description }]) => ({ arch, description, bits: bits.trim().split(' ').map(Number) }));
+    .map(([arch, { bits, description }]) => ({ arch, description: description.replace(tail, ''), bits: bits.trim().split(' ').map(Number) }));
 }
+
+const orders: Record<Look['order'], string> = {
+  empty: 'It is almost empty', regular: 'It repeats itself, like text or tables', mixed: 'It is as varied as code or data', packed: 'It looks packed or encrypted',
+};
+
+// the look at an unknown file, for people.
+export const lookText = ({ kind, entropy, order }: Look) =>
+  `${kind ? `Its first bytes are those of: ${kind}. ` : ''}${orders[order]}, with ${entropy} of 8 bits a byte.`;
+
+export const listFormats = (run: Run) => (list(run, 'Lij') as { name: string; description: string }[]).filter(({ name }) => name !== 'any');
 
 export interface ProcessorOptions {
   cpus: string[];

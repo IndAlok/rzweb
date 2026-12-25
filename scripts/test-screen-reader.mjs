@@ -3,7 +3,8 @@ import { check, find, fixture, run, until, workspace } from '/suite/page-kit.mjs
 
 check('the workspace is worked over the accessibility bus', async () => {
   await workspace('tables', await fixture('tables'));
-  await until(() => find('[role=dialog]'), 'the dialog that the script opens', 400000);
+  // every step of the script has a limit of its own.
+  await until(() => find('[role=dialog]'), 'the dialog that the script opens', 1200000);
   await until(() => !find('[role=dialog]'), 'its end', 100000);
 });
 
