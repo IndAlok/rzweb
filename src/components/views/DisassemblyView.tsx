@@ -11,7 +11,7 @@ import { ARROWS, columnsFor, lineAt, listingRows, widestText } from '@/lib/rizin
 import { listingText, type RowText } from '@/lib/rizin/listingText';
 import { useRowActions } from '@/lib/rowActions';
 import { SMALL } from '@/lib/screens';
-import { opensBeside } from '@/lib/shortcuts';
+import { codeCommand, latinKey, opensBeside } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import { formatAddressShort } from '@/lib/utils/format';
 import { useSettingsStore } from '@/stores';
@@ -210,10 +210,10 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     if (key === 'Enter' && link) act(link, input.lineOf(link), beside);
     else if (key === 'Enter' && beside && line && targetsOf(line).length) onBeside(targetsOf(line)[0]);
     else if (key === 'Enter' && !beside && line?.jump !== undefined) onNavigate(line.jump);
-    else if (beside && !event.shiftKey && key.toLowerCase() === 'a') setRange({ from: lines[0].offset, to: lines[lines.length - 1].offset });
-    else if (beside && !event.shiftKey && key.toLowerCase() === 'c' && line && !window.getSelection()?.toString()) copy(from, to, 'rows');
+    else if (beside && !event.shiftKey && latinKey(event) === 'a') setRange({ from: lines[0].offset, to: lines[lines.length - 1].offset });
+    else if (beside && !event.shiftKey && latinKey(event) === 'c' && line && !window.getSelection()?.toString()) copy(from, to, 'rows');
     else if (key === 'Escape' && several) setRange(null);
-    else if (key === ';' && !beside && line && !phone) edit(current);
+    else if (line && !phone && codeCommand(event.nativeEvent, 'disasm') === 'comment') edit(current);
     else return;
     event.preventDefault();
   };
@@ -239,7 +239,7 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   return (
     <div className="pane relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <span ref={ruler} aria-hidden="true" className="code invisible absolute">{'0'.repeat(100)}</span>
-      <div ref={box} role="grid" tabIndex={0} aria-label="Instructions" aria-multiselectable="true" aria-rowcount={lines.length} aria-activedescendant={current < 0 ? undefined : id + current}
+      <div ref={box} role="grid" translate="no" tabIndex={0} aria-label="Instructions" aria-multiselectable="true" aria-rowcount={lines.length} aria-activedescendant={current < 0 ? undefined : id + current}
         data-scroll="" dir="ltr" className={cn('code min-h-0 flex-1 cursor-default overflow-auto overscroll-contain outline-none pointer-coarse:select-none', input.dragging && 'select-none')}
         {...input.handlers} onScroll={() => { input.cancel(); onScroll(); }} onKeyDown={onKeyDown} onBlur={tell}>
         <div role="presentation" className="relative min-w-full" style={{ height: total * rowHeight, width: width > room ? width + 'ch' : undefined }}>

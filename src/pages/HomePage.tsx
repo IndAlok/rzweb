@@ -14,9 +14,10 @@ import { useLibrary } from '@/components/home/useLibrary';
 import { FirstLoad } from '@/components/shell/Opening';
 import { Button } from '@/components/ui';
 import { lazyView } from '@/components/ui/lazyView';
+import { useHandedFile } from '@/hooks/useHandedFile';
 import type { RzwebContext } from '@/lib/context/types';
 import { whenIdle } from '@/lib/idle';
-import { hasArtifact } from '@/lib/rizin/contextStore';
+import { hasArtifact, storageRefused } from '@/lib/rizin/contextStore';
 import { reasonOf } from '@/lib/rizin/projectInfo';
 import { toast } from '@/lib/toast';
 import { downloadBytes } from '@/lib/utils/download';
@@ -51,13 +52,14 @@ export default function HomePage() {
   const picker = useRef<HTMLInputElement>(null);
   const chooser = useRef<HTMLButtonElement>(null);
   const storage = useRef<HTMLDetailsElement>(null);
-  const { projects, cards, problem, refresh } = useLibrary();
+  const { projects, cards, problem, refused, refresh } = useLibrary();
 
   const launch = useCallback((next: LoadedFile) => {
     setCurrentFile(next);
     navigate('/analyze');
   }, [navigate, setCurrentFile]);
   const files = useProjectFiles({ onOpen: launch, onAdded: refresh });
+  useHandedFile(file => file.name.endsWith('.rzwebprj') ? void files.read(file) : setFile(file));
 
   const resume = async (project: RzwebContext) => {
     if (opening) return;
@@ -92,7 +94,7 @@ export default function HomePage() {
     setSampling(true);
     try {
       const { openSample } = await import('@/lib/sample');
-      launch(await openSample(temporary, noAnalysis ? 0 : analysisDepth));
+      launch(await openSample(temporary || await storageRefused(), noAnalysis ? 0 : analysisDepth));
     } catch (error) {
       toast.error('The sample could not be opened. ' + reasonOf(error));
       setSampling(false);
@@ -102,7 +104,7 @@ export default function HomePage() {
   const closed = temporary ? 'A project file cannot be opened privately.' : files.busy ? 'A project file is being read.' : undefined;
   const page = useRef<Home>(null!);
   page.current = {
-    closed, projects: projects?.length ?? 0, exporting, appearance: { theme, density },
+    closed, refused, projects: projects?.length ?? 0, exporting, appearance: { theme, density },
     act: {
       open: () => picker.current?.click(), openProject: files.choose, exportAll: () => void pack(projects ?? []),
       appearance: change => { if (change.theme) setTheme(change.theme); if (change.density) setDensity(change.density); },
@@ -139,9 +141,6 @@ export default function HomePage() {
                 <h1 id="open-title" className="text-2xl font-semibold">Open a binary</h1>
                 <p className="mt-1 max-w-[46ch] text-ink-2">RzWeb runs the Rizin engine inside this browser. Your files stay on this device.</p>
               </div>
-              {!window.isSecureContext && (
-                <p role="alert" className="text-danger">Files cannot be opened here because this address is not secure. Open the site over HTTPS or on localhost.</p>
-              )}
               <DropField input={picker} file={file} onFile={setFile} onClear={() => { setFile(null); setTimeout(() => chooser.current?.focus()); }} />
             </div>
             <div className="grid grid-cols-1 content-start gap-4">
@@ -161,7 +160,7 @@ export default function HomePage() {
             </div>
             {!file && <Reads showAll={() => setFormatsOpen(true)} />}
           </section>
-          <Library projects={projects} cards={cards} problem={problem} refresh={refresh} opening={opening} exporting={exporting} storage={storage}
+          <Library projects={projects} cards={cards} problem={problem} refused={refused} refresh={refresh} opening={opening} exporting={exporting} storage={storage}
             onOpen={project => void resume(project)} onExport={chosen => void pack(chosen)} onAgain={setAgain} onSample={() => void trySample()} />
         </main>
         <HomeFoot showOffline={() => setSettingsDialogOpen(true, 'io')} />

@@ -114,6 +114,19 @@ describe('a file that is too large for the memory', () => {
     expect(await keys()).toEqual([]);
   });
 
+  it('is stored without web locks too, and a second window leaves the parts of a running import alone', async () => {
+    vi.stubGlobal('navigator', {});
+    const ctx = await importFile(largeFile(105 * MiB), {}, async (data) => {
+      await storePart('left', 0, new Blob([bytes(1)]));
+      await storageReport();
+      expect((await keys()).every((key) => key.startsWith(`part:${data.parts}:`))).toBe(true);
+      return createContext({ name: 'a', data, rzdb: bytes(1) });
+    });
+    expect((await getArtifact(ctx.artifactHash))!.data).toHaveProperty('size', 105 * MiB);
+    await deleteContext(ctx.id);
+    expect(await keys()).toEqual([]);
+  }, 60_000);
+
   it('keeps only what was changed in a revision, a fork and a restored state', async () => {
     const ctx = await stored(104 * MiB, 'edited');
     const original = (await openOriginal(ctx.artifactHash))!;

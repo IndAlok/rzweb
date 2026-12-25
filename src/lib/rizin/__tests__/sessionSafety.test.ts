@@ -532,7 +532,9 @@ withEngine('tells changed bytes, new analysis, open saves and missing downloads 
   expect(flags(session)).not.toContain('changedBytes');
 });
 
-(navigator.locks ? withEngine : withEngine.skip)('does not repeat an analysis that ended with its worker', async ({ onTestFinished }) => {
+withEngine.for(['with', 'without'])('does not repeat an analysis that ended with its worker, %s web locks', async (kind, { onTestFinished }) => {
+  if (kind === 'without') vi.stubGlobal('navigator', {});
+  onTestFinished(() => { vi.unstubAllGlobals(); });
   const { id } = await saved();
   await recordAnalysisJob(id, 'gone', 'analyzing');
   await recordAnalysisStage(id, 'gone', 'aaa');

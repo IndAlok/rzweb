@@ -9,7 +9,7 @@ import '@xterm/xterm/css/xterm.css';
 
 import { useSettingsStore, useSessionStore, useTabStore } from '@/stores';
 import { createTemporarySession, projectSession } from '@/stores/sessionStore';
-import { composes, copiesOrPastes } from '@/lib/shortcuts';
+import { composes, copiesOrPastes, findKey } from '@/lib/shortcuts';
 import { cn, cssVarHex, plainText } from '@/lib/utils';
 import { tabState } from '@/lib/utils/tabState';
 import { useTheme } from '@/providers';
@@ -242,7 +242,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         let leaving = false;
         opened.attachCustomKeyEventHandler((event) => {
           if (event.type !== 'keydown') return true;
-          if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === 'f' || event.key === 'F')) {
+          if (findKey(event)) {
             event.preventDefault();
             setSearchOpen(true);
             return false;
@@ -383,7 +383,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
 
     const screen = (
       <div className="relative min-h-0 flex-1">
-        <div ref={containerRef} className="h-full w-full" onPasteCapture={event => {
+        <div ref={containerRef} translate="no" className="h-full w-full" onPasteCapture={event => {
           const text = event.clipboardData.getData('text/plain');
           if (!/[\r\n]/.test(text)) return;
           event.preventDefault();
@@ -469,8 +469,8 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
                     )}
                   >
                     <div className="flex items-center justify-between gap-4">
-                      <span className="truncate text-sm">{option}</span>
-                      {help?.args && <span className="truncate text-[10px] text-muted-foreground">{help.args}</span>}
+                      <span translate="no" className="truncate text-sm">{option}</span>
+                      {help?.args && <span translate="no" className="truncate text-[10px] text-muted-foreground">{help.args}</span>}
                     </div>
                     {(help?.summary || help?.description) && (
                       <div className="mt-1 truncate text-[10px] text-muted-foreground">

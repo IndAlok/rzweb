@@ -185,7 +185,7 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
           <p className="px-3 py-3 text-ink-2">{filter ? 'No function has this in its name or address.' : analyzing ? 'Functions show here when the analysis ends.' : 'No functions yet. Run the analysis to find them.'}</p>
         ) : (
           // safari takes a list without bullets for no list.
-          <ul role="list" aria-label="Function list" className="relative font-mono text-[length:var(--list-size)]" style={{ height: rows.length * rowHeight }}>
+          <ul role="list" translate="no" aria-label="Function list" className="relative font-mono text-[length:var(--list-size)]" style={{ height: rows.length * rowHeight }}>
             {shown.map(({ fn, index }) => {
               const { offset, name, size } = fn;
               const open = index === current;

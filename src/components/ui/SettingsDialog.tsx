@@ -11,6 +11,7 @@ import { VIEWS, type FirstView } from '@/lib/views';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { resetLayout, useSettingsStore, useUIStore } from '@/stores';
+import { keepsSettings } from '@/stores/siteStorage';
 import { depths } from '../../../mcp/src/passes';
 import { stages } from '../../../mcp/src/stages';
 import { EngineSettings } from './EngineSettings';
@@ -21,7 +22,11 @@ import { RuntimeReport } from './RuntimeReport';
 import { SettingRow } from './SettingRow';
 import { StorageLimits } from './StorageLimits';
 
-const Scope = ({ children }: { children: string }) => <p className="pb-2 text-ink-2">{children}</p>;
+const Scope = ({ files = '', children = '' }: { files?: string; children?: string }) => (
+  <p className="pb-2 text-ink-2">
+    {keepsSettings() ? `Kept in this browser${files}. ` : 'This browser saves nothing for this site. Changes apply until you close this page. '}{children}
+  </p>
+);
 
 function Choice<T extends string | number>({ id, label, hint, value, options, onChange }: {
   id: string;
@@ -84,7 +89,7 @@ function ThemePicker() {
             'focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink', theme === id && 'border-ink')}>
             <input type="radio" name="theme" value={id} checked={theme === id} onChange={() => setTheme(id)} className="sr-only" />
             {sample}
-            <span className={cn('block border-t border-rule px-2 py-0.5 text-xs', theme === id && 'bg-ink text-sheet')}>{name}</span>
+            <span data-selected={theme === id || undefined} className={cn('block border-t border-rule px-2 py-0.5 text-xs', theme === id && 'bg-ink text-sheet')}>{name}</span>
           </label>
         ))}
       </div>
@@ -155,7 +160,7 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
           </TabsList>
           <ScrollArea className="min-h-0">
             {page('general', <>
-              <Scope>Kept in this browser, for every file.</Scope>
+              <Scope files=", for every file" />
               <ThemePicker />
               <Choice id="density" label="Rows and controls" value={settings.density} options={densities.map(value => [value, densityNames[value]])} onChange={settings.setDensity} />
               <Choice id="code-size" label="Code size" value={settings.codeSize} options={codeSizes.map(size => [size, size + ' px'])} onChange={settings.setCodeSize} />
@@ -166,6 +171,8 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
                 checked={settings.showLineNumbers} onChange={settings.setShowLineNumbers} />
               <Switch id="listing-bytes" label="Bytes in the listing" hint="Shows the bytes of an instruction where the pane has room for them."
                 checked={settings.showBytes} onChange={settings.setShowBytes} />
+              <Switch id="letter-keys" label="Shortcuts of a single letter" hint="G, X, N and the others in views of code. Switch them off if you dictate text."
+                checked={settings.letterKeys} onChange={settings.setLetterKeys} />
               <SettingRow label="Layout" hint="Shows the function list and one pane in the open tab, in their first sizes.">
                 <Button size="sm" variant="outline" onClick={() => {
                   resetLayout();
@@ -184,7 +191,7 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
               <ExtensionSettings />
             </>)}
             {page('terminal', <>
-              <Scope>Kept in this browser, for every file.</Scope>
+              <Scope files=", for every file" />
               <Choice id="terminal-font-size" label="Text size" value={settings.terminalFontSize}
                 options={[10, 11, 12, 13, 14, 16, 18].map(size => [size, size + ' px'])} onChange={settings.setTerminalFontSize} />
               <Choice id="terminal-scrollback" label="Lines kept for scrolling back" value={settings.terminalScrollback}
@@ -199,7 +206,7 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
                 checked={settings.terminalScreenReader} onChange={settings.setTerminalScreenReader} />
             </>)}
             {page('analysis', <>
-              <Scope>Kept in this browser. They count when a file is opened. The Engine tab has the settings of the open project.</Scope>
+              <Scope>They count when a file is opened. The Engine tab has the settings of the open project.</Scope>
               <fieldset className="py-2">
                 <legend>Analysis level</legend>
                 <p className="pb-1.5 text-xs text-ink-2">Runs when a file is opened for the first time. An open project goes deeper with Run analysis.</p>
@@ -219,7 +226,7 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
                 options={[4, 8, 16, 32, 64].map(size => [size, size + ' MB'])} onChange={settings.setMaxOutputSizeMb} />
             </>)}
             {page('io', <>
-              <Scope>Kept in this browser. The cache counts when a file is opened.</Scope>
+              <Scope>The cache counts when a file is opened.</Scope>
               <Switch id="io-cache" label="Write cache" hint="Rizin keeps its writes in memory until they are committed."
                 checked={settings.ioCache} onChange={settings.setIoCache} />
               {versions.length > 0 && (

@@ -7,6 +7,7 @@ from secrets import token_hex
 from hashlib import sha256
 import json
 import platform
+import re
 from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Event, Thread
 from urllib.parse import unquote
@@ -23,6 +24,20 @@ bench = int(environ.get('RZWEB_BENCH_RUNS', '0'))
 latency = int(environ.get('RZWEB_LATENCY_RUNS', '0'))
 measured = bench or latency
 workbench = environ.get('RZWEB_WORKBENCH') == '1'
+# the build as chrome87, firefox78 or safari14 sees it.
+old = environ.get('RZWEB_OLD')
+kind = environ.get('RZWEB_BROWSER', 'firefox')
+# what a place refuses: isolation (the headers), scripts (from memory), secure (https), and the parts that restricted-place.mjs knows.
+refused = [part for part in environ.get('RZWEB_WITHOUT', '').split(',') if part]
+if refused == ['all']:
+    refused = ['isolation', 'scripts', 'secure', 'projects', 'settings', 'clipboard', 'webgl', 'offline', 'windows']
+    if kind == 'webkit':
+        # it cannot be told that another name is this machine.
+        refused.remove('secure')
+elif 'secure' in refused and kind == 'webkit':
+    raise ValueError('Check a page without https in chromium or firefox')
+# the page while the browser translates it, the way chrome does it (fonts) or the others (texts).
+translation = environ.get('RZWEB_TRANSLATE')
 if bench < 0 or latency < 0 or sum(bool(mode) for mode in (recovery, cycles, bench, latency, workbench)) > 1:
     raise ValueError('Run recovery, lifecycle, workbench and benchmarks separately')
 if measured and not environ.get('RZWEB_NATIVE'):
@@ -41,6 +56,14 @@ if latency:
 large = int(environ.get('RZWEB_LARGE_MIB', '0'))
 if large:
     probe = f'globalThis.largeMiB = {large};\n'.encode() + probe
+
+
+def readable(suite):
+    # a suite runs in the page, where an old browser has no at().
+    return re.sub(rb'\.at\(-(\d)\)', rb'.slice(-\1)[0]', suite) if old else suite
+
+
+probe = readable(f'globalThis.refused = {refused};\n'.encode() + probe)
 exchange_token = None
 benchmark_memory = []
 # memory after a number of tab cycles. it settles in the first ten.
@@ -106,8 +129,11 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
     def end_headers(self):
-        self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
-        self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
+        if 'isolation' not in refused:
+            self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
+            self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
+        if 'scripts' in refused:
+            self.send_header('Content-Security-Policy', "script-src 'self' 'wasm-unsafe-eval' 'nonce-suite'; worker-src 'self'")
         super().end_headers()
 
     def do_POST(self):
@@ -223,7 +249,7 @@ IDBObjectStore.prototype.put = function(...args) {
             self.wfile.write(data)
             return
         elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs'):
-            data = Path(__file__).with_name(self.path[7:]).read_bytes()
+            data = readable(Path(__file__).with_name(self.path[7:]).read_bytes())
             self.send_response(200)
             self.send_header('Content-Type', 'application/javascript')
             self.send_header('Content-Length', str(len(data)))
@@ -241,7 +267,11 @@ IDBObjectStore.prototype.put = function(...args) {
             return
         elif self.path == '/':
             # Preserve the exact release index for the service worker.
-            data = (root / 'index.html').read_bytes() + b'<script type="module">' + probe + b'</script>'
+            data = (root / 'index.html').read_bytes()
+            if translation:
+                script = Path(__file__).with_name('translator.js').read_bytes() + f'translator({json.dumps(translation)});'.encode()
+                data = data.replace(b'<head>', b'<head><script nonce="suite">' + script + b'</script>', 1)
+            data += b'<script type="module" nonce="suite">' + probe + b'</script>'
         else:
             super().do_GET()
             return
@@ -256,6 +286,10 @@ if __name__ == '__main__':
     if not (root / 'offline.js').exists():
         raise SystemExit('Run npm run build:offline first')
     with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        for script, change in (('restricted-place.mjs', ','.join(refused)), ('old-browser.mjs', old)):
+            if change:
+                built, root = root, Path(tmp) / script
+                run(['node', Path(__file__).with_name(script), built, root, change], check=True)
         sample = Path(tmp) / 'tiny'
         # some systems start every function with an extra instruction.
         run(['cc', '-O0', '-g', '-no-pie', '-fcf-protection=none', '-x', 'c', '-', '-o', sample], check=True,
@@ -286,8 +320,8 @@ if __name__ == '__main__':
                         digest.update(chunk)
                 bench_inputs[size] = dict(first=first, last=last, sha256=digest.hexdigest(), **contents)
         Thread(target=server.serve_forever, daemon=True).start()
-        url = f'http://127.0.0.1:{server.server_port}/'
-        kind = environ.get('RZWEB_BROWSER', 'firefox')
+        host = 'rzweb.test' if 'secure' in refused else '127.0.0.1'
+        url = f'http://{host}:{server.server_port}/'
         # every browser starts with the window of a small laptop.
         width, height = environ.get('RZWEB_WINDOW', '1280x800').split('x')
         environ.update(MOZ_HEADLESS_WIDTH=width, MOZ_HEADLESS_HEIGHT=height)
@@ -302,6 +336,11 @@ if __name__ == '__main__':
             environ.update(XDG_DATA_HOME=tmp, XDG_CACHE_HOME=tmp)
         command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
         settings = {}
+        if host == 'rzweb.test':
+            if kind == 'firefox':
+                settings['network.dns.localDomains'] = host
+            else:
+                command.append(f'--host-resolver-rules=MAP {host} 127.0.0.1')
         if environ.get('RZWEB_SITE_LIMIT'):
             # in kib for all sites. one of them gets a fifth.
             settings['dom.quotaManager.temporaryStorage.fixedLimit'] = int(environ['RZWEB_SITE_LIMIT']) * 1024 * 5
@@ -316,7 +355,7 @@ if __name__ == '__main__':
             if kind == 'chromium':
                 command += ['--touch-events=enabled', '--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1']
         if kind == 'firefox' and settings:
-            Path(tmp, 'user.js').write_text(''.join(f'user_pref("{name}", {value});\n' for name, value in settings.items()))
+            Path(tmp, 'user.js').write_text(''.join(f'user_pref("{name}", {json.dumps(value)});\n' for name, value in settings.items()))
         if environ.get('RZWEB_ACCESSIBILITY') == '1' and kind == 'chromium':
             # checks can read the role and name that assistive technology gets.
             command += ['--force-renderer-accessibility', '--enable-blink-features=ComputedAccessibilityInfo']

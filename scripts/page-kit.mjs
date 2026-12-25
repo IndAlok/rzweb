@@ -164,24 +164,25 @@ export const fixture = async name => {
 export function program(code) {
   const file = new Uint8Array(0x1000 + code.length);
   const view = new DataView(file.buffer);
-  const base = 0x400000n;
+  const base = 0x400000;
   file.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
   view.setUint16(16, 2, true);
   view.setUint16(18, 62, true);
   view.setUint32(20, 1, true);
-  view.setBigUint64(24, base + 0x1000n, true);
-  view.setBigUint64(32, 64n, true);
+  // the upper halves of all addresses and sizes are 0.
+  view.setUint32(24, base + 0x1000, true);
+  view.setUint32(32, 64, true);
   view.setUint16(52, 64, true);
   view.setUint16(54, 56, true);
   view.setUint16(56, 1, true);
   view.setUint16(58, 64, true);
   view.setUint32(64, 1, true);
   view.setUint32(68, 5, true);
-  view.setBigUint64(80, base, true);
-  view.setBigUint64(88, base, true);
-  view.setBigUint64(96, BigInt(file.length), true);
-  view.setBigUint64(104, BigInt(file.length), true);
-  view.setBigUint64(112, 0x1000n, true);
+  view.setUint32(80, base, true);
+  view.setUint32(88, base, true);
+  view.setUint32(96, file.length, true);
+  view.setUint32(104, file.length, true);
+  view.setUint32(112, 0x1000, true);
   file.set(code, 0x1000);
   return new Blob([file]);
 }
@@ -324,6 +325,31 @@ export async function pane(kind) {
   await until(() => find('.xterm-helper-textarea'), 'terminal pane');
   await pause(500);
 }
+// the rows of a terminal can be read where it is drawn without a graphics card. swiftshader stays: the app has to avoid it.
+export function readTerminal() {
+  const { getContext } = HTMLCanvasElement.prototype;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    const context = getContext.call(this, kind, ...rest);
+    if (kind !== 'webgl2' || !context) return context;
+    const { UNMASKED_RENDERER_WEBGL } = context.getExtension('WEBGL_debug_renderer_info') ?? {};
+    return /swiftshader/i.test(context.getParameter(UNMASKED_RENDERER_WEBGL)) ? context : null;
+  };
+}
+export const screen = () => all('.xterm-rows > div').map(row => row.textContent.replaceAll('\xa0', ' ').trimEnd()).join('\n');
+// keeps what the page saves as files. the answer waits for the one of this name, or for any.
+export function readDownloads() {
+  const files = new Map();
+  const { click } = HTMLAnchorElement.prototype;
+  HTMLAnchorElement.prototype.click = function () {
+    if (!this.download) return click.call(this);
+    files.set(this.download, fetch(this.href).then(async answer => new Uint8Array(await answer.arrayBuffer())));
+  };
+  return async name => {
+    const [found, data] = await until(() => [...files].find(([file]) => !name || file === name), name ?? 'a file');
+    files.delete(found);
+    return data;
+  };
+}
 export function insert(text) {
   const input = find('.xterm-helper-textarea');
   const clipboardData = new DataTransfer();
@@ -406,8 +432,8 @@ async function recover() {
 
 export async function prepare() {
   await until(upload, 'home page');
-  await navigator.serviceWorker.ready;
-  await until(() => navigator.serviceWorker.controller, 'offline cache');
+  await navigator.serviceWorker?.ready;
+  await until(() => !navigator.serviceWorker || navigator.serviceWorker.controller, 'offline cache');
   page.tiny = await (await fetch('/tiny')).blob();
   await log('cached page fixtures');
 }

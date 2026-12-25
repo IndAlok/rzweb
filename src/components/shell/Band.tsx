@@ -216,6 +216,7 @@ export const Band = memo(function Band({ tab, instance, address, revision, bytes
   return (
     <div ref={box} role="slider" tabIndex={size ? 0 : -1} aria-label="Place in the file" aria-orientation="horizontal"
       aria-valuemin={0} aria-valuemax={Math.max(0, size - 1)} aria-valuenow={offset ?? 0} aria-valuetext={offset === null ? 'Not in the file' : words(offset)} aria-disabled={!size || undefined}
+      translate="no"
       className="relative h-10 shrink-0 cursor-crosshair touch-none select-none border-b border-rule bg-chrome font-mono text-[10.5px] leading-[15px] text-ink-3 focus-visible:-outline-offset-2 short:hidden max-sm:h-[26px]"
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
       onPointerCancel={event => { held.current.delete(event.pointerId); letGo(); }}

@@ -54,7 +54,7 @@ import { address64 } from '@/lib/rizin/mappedPage';
 import { stringsByAddress } from '@/lib/rizin/operands';
 import { fileLinks } from '../../mcp/src/fileLinks';
 import type { LoadedFile } from '@/stores/fileStore';
-import { downloadBytes } from '@/lib/utils/download';
+import { downloadBytes, openText } from '@/lib/utils/download';
 import { formatAddress } from '@/lib/utils/format';
 import { tabState } from '@/lib/utils/tabState';
 import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, useCallback, useMemo, Suspense, type ChangeEvent } from 'react';
@@ -68,7 +68,7 @@ import { useFileStore, useRizinStore, useUIStore, useSettingsStore, useTabStore,
 import { tabName, type AnalysisTab, type Companion } from '@/stores/tabStore';
 import { createRizinWorker, destroyRizinWorker, RizinInstance, findFunctionAt, type RizinNotice, type RzwebContext } from '@/lib/rizin';
 import { useKeyboardRoom } from '@/hooks/useKeyboardRoom';
-import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, ViewMemory, type Bookmark, type Screen } from '@/hooks';
+import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, useWindowTitle, ViewMemory, type Bookmark, type Screen } from '@/hooks';
 import { useProjectCard } from '@/hooks/useProjectCard';
 import { RizinTerminal, type RizinTerminalRef } from '@/components/terminal';
 import { lazyView } from '@/components/ui/lazyView';
@@ -157,6 +157,7 @@ export default function AnalysisPage() {
   const { tabs, sizeCompanion, setCompanion, activeTabId, openTab, closeTab, setActiveTab, updateTab, replaceProject, reset: resetTabs } = useTabStore();
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
   const currentFile = activeTab?.file ?? null;
+  useWindowTitle(currentFile?.name, currentFile?.temporary);
   const { isLoading, setLoading, loadPhase, loaded, setLoadPhase, error: loadError, setError } = useRizinStore();
   const { currentAddress, asked, seeks, currentView, viewFilter } = useUIStore(useShallow(state => ({
     currentAddress: state.currentAddress, asked: state.listing, seeks: state.seeks, currentView: state.currentView, viewFilter: state.viewFilter,
@@ -1075,7 +1076,7 @@ export default function AnalysisPage() {
     debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), problem: () => setProblemOpen(true),
     log: () => setLogOpen(true), memory: () => setMappedAddress(addressText),
     settings: section => setSettingsDialogOpen(true, section), shortcuts: () => setShortcutsDialogOpen(true),
-    licenses: () => window.open('licenses.txt', '_blank', 'noopener'),
+    licenses: () => openText('licenses.txt'),
   });
   const page: Page = {
     closed: activeInstance ? undefined : loadError ? 'This file is not open.' : 'The file is still opening.',
@@ -1307,7 +1308,7 @@ export default function AnalysisPage() {
 
   return (
     <div className="app-height flex flex-col overflow-hidden bg-chrome text-ink">
-      <h1 className="sr-only">{currentFile?.name}</h1>
+      <h1 translate="no" className="sr-only">{currentFile?.name}</h1>
       <input aria-label="Debug file" ref={debugInput} type="file" className="hidden" onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';

@@ -328,7 +328,7 @@ check('an analysis that died with its window is shown and does not start again',
   await pressed('Analyze', other);
   await until(async () => (await project('killed'))?.job === 'analyzing' && (await project('killed')).jobDetail, 'a running analysis');
   frame.remove();
-  await until(async () => !(await navigator.locks.query()).held.some(lock => lock.name.startsWith('rzweb-job:')), 'the end of the worker');
+  await until(async () => !(await navigator.locks?.query())?.held.some(lock => lock.name.startsWith('rzweb-job:')), 'the end of the worker');
   await openSettings();
   await dismiss();
   // the list is read again when the page opens.
