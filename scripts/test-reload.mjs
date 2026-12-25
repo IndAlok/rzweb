@@ -1,7 +1,7 @@
 // a reload past every cache while an edit is on its way and an analysis runs.
 // this file runs a second time after it. run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-reload.mjs npm run test:offline
 import {
-  add, analyzed, button, check, comment, expect, launch, line, log, longFunction, named, page, project, projectRow, resume, run, saved, select, settled, until,
+  add, analyzed, button, check, comment, expect, launch, line, log, longFunction, named, page, project, projectRow, resume, run, saved, select, settled, until, workers,
 } from '/suite/page-kit.mjs';
 
 let main;
@@ -26,7 +26,10 @@ async function before() {
   engine.hold();
   await write('on its way');
   await until(() => engine.sent.size, 'the second edit');
+  const started = workers.length;
   await add('cut off', longFunction(6000));
+  // a fast engine would be done before the page is gone.
+  (await until(() => workers[started], 'the second engine')).hold('startAnalysis');
   await until(async () => (await project('cut off'))?.job === 'analyzing', 'the running analysis');
   expect(!window.dispatchEvent(new Event('beforeunload', { cancelable: true })), 'the page does not warn before it closes');
   sessionStorage.setItem('reloaded', '1');

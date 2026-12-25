@@ -45,7 +45,8 @@ check('ctrl-c ends a long command, keeps the typed line and the session goes on'
   const engine = await workspace('calls', calls(3000));
   await pane('terminal');
   await command(engine, 'aflc');
-  // only a stop ends the loop. where nothing can ask for one, the command has to end by itself.
+  // only a stop ends the loop. where nothing can ask for one, the command has to end by itself, but not before the key.
+  if (!asks) engine.hold('executeCommand');
   submit(asks ? 'aaa @@s:0 0xffff 1' : 'aaa');
   await until(() => engine.sent.size && says('Running…'), 'the running command');
   await pause(300);
@@ -56,7 +57,9 @@ check('ctrl-c ends a long command, keeps the typed line and the session goes on'
     await until(question, 'the question about a restart');
     await until(() => prints('It can be ended only by restarting the engine.'), 'the reason in the terminal');
     button('Keep waiting', question()).click();
-    await until(() => !engine.sent.size, 'the end of the command', 120000);
+    await until(() => engine.held, 'the end of the command', 120000);
+    engine.release();
+    await until(() => lastLine().endsWith('> next'), 'the typed line after the command');
     return ctrlC();
   }
   await until(() => screen().includes('^C'), 'the mark of the key');
