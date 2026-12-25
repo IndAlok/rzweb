@@ -119,6 +119,8 @@ class Transition(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
 
+# windows refuses what does not fit. see Server in test-offline.py.
+ThreadingHTTPServer.request_queue_size = 128
 test_path = '/.rzweb/test-upgrade'
 with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirectory() as folder,
       ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server,
