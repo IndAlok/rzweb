@@ -39,7 +39,7 @@ jobs:
       - run: |
           sed -i "s/.catch(error => console.error('Offline installation failed', error))/.then(r => { window.lostWhy = 'resolved ' + Boolean(r.installing) + Boolean(r.waiting) + Boolean(r.active); r.addEventListener('updatefound', () => { window.lostWhy += ' updatefound'; r.installing?.addEventListener('statechange', e => { window.lostWhy += ' ' + e.target.state; }); }); r.installing?.addEventListener('statechange', e => { window.lostWhy += ' ' + e.target.state; }); }, error => { window.lostWhy = 'rejected ' + error.name + ' ' + error.message; })/" scripts/register-offline.js
           grep -c lostWhy scripts/register-offline.js
-          sed -i "s/return noted?.message ?? step/return 'why: ' + window.lostWhy + '; ' + document.readyState + '; ' + (noted?.message ?? '') + (step ?? '') + ';' || step/" scripts/page-kit.mjs
+          sed -i "s/return noted?.message/if (window.lostWhy) return 'why: ' + window.lostWhy + '; ' + document.readyState + '; ' + (step ?? 'none'); return noted?.message/" scripts/page-kit.mjs
           grep -c lostWhy scripts/page-kit.mjs
           RZWEB_WASM_DIR=~/kit/engine npm run build:offline
       - uses: actions/upload-artifact@v7
