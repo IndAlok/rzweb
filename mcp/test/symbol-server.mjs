@@ -41,7 +41,7 @@ export async function startSymbolServer(folder) {
     if (how === 'silent') return;
     if (how === 'broken') return response.writeHead(503, open).end();
     if (how === 'missing' || how === 'packed' && !url.endsWith('_')) return response.writeHead(404, open).end('not found');
-    response.writeHead(200, { ...open, ...how !== 'unsized' && { 'content-length': how === 'large' ? 2 ** 28 : data.length } });
+    response.writeHead(200, { ...open, 'content-length': how === 'large' ? 2 ** 28 : data.length });
     if (how === 'large') return response.write(Buffer.alloc(1000));
     if (how === 'cut') return response.write(data.subarray(0, data.length >> 1), () => setTimeout(() => response.destroy(), 50));
     if (how !== 'slow') return response.end(data);

@@ -175,10 +175,10 @@ function upper(a: number, b: number) {
   return ah * bh + (middle / 65536 | 0) + ((middle & 0xffff) + al * bh) / 65536 | 0;
 }
 
-// the checksum of zstd. the lanes are pairs of 32 bit halves, big numbers are only used for the end. safari 14 has no arrays of them.
+// the checksum of zstd. the lanes are pairs of 32 bit halves, big numbers are only used for the end.
 export class Xxh64 extends Blocks {
   // low and high half of each lane.
-  private readonly lanes = Int32Array.from([B1 + B2, B2, 0n, -B1].flatMap(lane => [lane, lane >> 32n]), half => Number(BigInt.asIntN(32, half)));
+  private readonly lanes = new Int32Array(new BigUint64Array([B1 + B2 & mask, B2, 0n, mask + 1n - B1]).buffer);
   constructor() {
     super(32);
   }
@@ -201,7 +201,7 @@ export class Xxh64 extends Blocks {
     }
   }
   protected finish(rest: Uint8Array) {
-    const lanes = [0, 2, 4, 6].map(at => BigInt.asUintN(32, BigInt(this.lanes[at + 1])) << 32n | BigInt.asUintN(32, BigInt(this.lanes[at])));
+    const lanes = new BigUint64Array(this.lanes.slice().buffer);
     const round = (lane: bigint, input: bigint) => turn64(lane + input * B2 & mask, 31n) * B1 & mask;
     let hash = B5;
     if (this.total >= 32) {
@@ -220,9 +220,7 @@ export class Xxh64 extends Blocks {
     for (; i < rest.length; i++) hash = turn64(hash ^ BigInt(rest[i]) * B5 & mask, 11n) * B1 & mask;
     hash = (hash ^ hash >> 33n) * B2 & mask;
     hash = (hash ^ hash >> 29n) * B3 & mask;
-    const sum = new DataView(new ArrayBuffer(8));
-    sum.setBigUint64(0, hash ^ hash >> 32n, true);
-    return new Uint8Array(sum.buffer);
+    return new Uint8Array(new BigUint64Array([hash ^ hash >> 32n]).buffer);
   }
 }
 

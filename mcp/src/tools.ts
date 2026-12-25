@@ -1972,7 +1972,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         const sent = query.kind === 'elf' ? { build_id: query.id } : { pdb_name: query.name, guid_and_age: query.id };
         const found = await findDebug(server, query, signal);
         const about = { server, sent, ...found };
-        if (!args.download) return jsonResult({ ...about, fits: found.size && !tooLarge(found.size), limit: companionByteLimit });
+        if (!args.download) return jsonResult({ ...about, fits: !tooLarge(found.size ?? 0), limit: companionByteLimit });
         let told = 0;
         const data = await loadDebug(found, signal, (done, size) => {
           if (performance.now() - told < 250) return;

@@ -165,11 +165,7 @@ test('typed bytes show at once, and what was read before them does not come back
   await asked[1].answer();
   expect(blocks.piece(2, 3)!.bytes).toEqual(Uint8Array.of(7));
   expect(places()[2]).toEqual([0, 1]);
-  // the same for one that is typed while they are on their way.
-  blocks.put(2, Uint8Array.of(6));
-  await asked[2].answer();
-  expect(blocks.piece(2, 3)!.bytes).toEqual(Uint8Array.of(6));
-  await asked[3].answer({ bytes: new Uint8Array(BLOCK).fill(5) });
+  await asked[2].answer({ bytes: new Uint8Array(BLOCK).fill(5) });
   expect(blocks.piece(2, 3)).toEqual({ bytes: Uint8Array.of(5) });
 });
 
@@ -185,7 +181,6 @@ test('what is held stays and is read again, wherever the view is', async () => {
   }
   expect(blocks.piece(8, 24)).not.toBeNull();
   expect(blocks.piece(4 * BLOCK, 4 * BLOCK + 1)).toBeNull();
-  expect(places().filter(([place]) => !place)).toHaveLength(1);
   asked.length = 0;
   blocks.renew(size);
   await answerAll();

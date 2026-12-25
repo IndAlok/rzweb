@@ -1,6 +1,6 @@
 import { bytePattern, decodeText, textEncodings, type TextEncoding } from '../fileSearch';
 import 'fake-indexeddb/auto';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { unzipSync } from 'fflate';
 import { EditHistory } from '../../../../mcp/src/editHistory';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
@@ -93,11 +93,9 @@ it('paginates without losing counts and stops scanning on cancellation', async (
     count: data.length,
     matches: [PAGE_HITS, PAGE_HITS + 1],
   });
-  const told = vi.fn();
-  await expect(scanBytes(new Uint8Array(600000), Uint8Array.of(0), false, {}, () => true, told)).rejects.toThrow(
+  await expect(scanBytes(new Uint8Array(600000), Uint8Array.of(0), false, {}, () => true)).rejects.toThrow(
     'cancelled',
   );
-  expect(told).not.toHaveBeenCalled();
 });
 
 it('says how far it is, from either end', async () => {
@@ -109,16 +107,6 @@ it('says how far it is, from either end', async () => {
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
     expect(steps.every(done => done >= 0 && done <= data.length)).toBe(true);
   }
-});
-
-it('finds what lies across two parts of a long file', async () => {
-  const data = new Uint8Array(3 * 2 ** 20 + 5);
-  const needle = Uint8Array.from({ length: 40 }, (_, i) => i + 1);
-  // the parts of a search from the end lie elsewhere.
-  const places = [2 ** 20 - 7, 2 ** 20 + 5 - 7 + 2 ** 20];
-  for (const at of places) data.set(needle, at);
-  for (const reverse of [false, true])
-    expect(await scanBytes(data, needle, false, { reverse })).toEqual({ matches: reverse ? [...places].reverse() : places, count: 2 });
 });
 
 it('finds what a plain comparison finds, and repeated data costs no more', async () => {

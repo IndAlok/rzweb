@@ -38,12 +38,6 @@ add(DataView.prototype, 'getBigUint64', function (this: DataView, offset: number
 add(DataView.prototype, 'getBigInt64', function (this: DataView, offset: number, little?: boolean) {
   return BigInt.asIntN(64, this.getBigUint64(offset, little));
 });
-add(DataView.prototype, 'setBigUint64', function (this: DataView, offset: number, value: bigint, little?: boolean) {
-  const [low, high] = [value, value >> 32n].map(half => Number(BigInt.asUintN(32, half)));
-  // the end first: where it does not fit nothing is written.
-  this.setUint32(offset + 4, little ? high : low, little);
-  this.setUint32(offset, little ? low : high, little);
-});
 
 if (!('reason' in AbortSignal.prototype)) {
   const reasons = new WeakMap<AbortSignal, unknown>();

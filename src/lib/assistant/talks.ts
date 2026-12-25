@@ -38,6 +38,8 @@ const put = (project: string, change: Partial<Talks>) => useTalks.setState(all =
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 const runs = new Map<string, Promise<void>>();
+// the program shows the old names before a conversation knows that its changes are gone.
+const undoing = new Map<string, Promise<void>>();
 // who waits for the answer to a proposal.
 const held = new Map<string, (decision: Decision) => void>();
 // words arrive faster than a page can draw them.
@@ -66,12 +68,16 @@ const decision = (project: string, signal: AbortSignal) => new Promise<Decision>
 }).finally(() => held.delete(project));
 
 // also tells the model with the next question.
-export async function takeBack(project: string, id: string, at: number, program: Program, temporary: boolean): Promise<void> {
-  await program.undoScript();
-  const list = of(project).list?.map(talk => talk.id === id ? withoutChanges(talk, at) : talk);
-  put(project, { list });
-  const talk = list?.find(entry => entry.id === id);
-  if (talk && !temporary) await saveTalk(project, talk);
+export function takeBack(project: string, id: string, at: number, program: Program, temporary: boolean): Promise<void> {
+  const undo = (async () => {
+    await program.undoScript();
+    const list = of(project).list?.map(talk => talk.id === id ? withoutChanges(talk, at) : talk);
+    put(project, { list });
+    const talk = list?.find(entry => entry.id === id);
+    if (talk && !temporary) await saveTalk(project, talk);
+  })();
+  undoing.set(project, undo);
+  return undo.finally(() => { if (undoing.get(project) === undo) undoing.delete(project); });
 }
 
 async function run(project: string, start: Talk, setup: Setup, program: Program, listed: ListedTool[], temporary: boolean, signal: AbortSignal): Promise<void> {
@@ -118,7 +124,10 @@ function begin(project: string, setup: Setup, program: Program, temporary: boole
   const running = (async () => {
     try {
       // also tells the tab which tools only read.
-      const listed = await program.listTools(), talk = next(listed);
+      const listed = await program.listTools();
+      // who asked for it hears why it failed.
+      await undoing.get(project)?.catch(() => {});
+      const talk = next(listed);
       const { list = [], running: mine } = of(project);
       put(project, { current: talk.id, running: mine && { ...mine, id: talk.id }, list: list.some(({ id }) => id === talk.id) ? list : [talk, ...list] });
       await run(project, talk, setup, program, listed, temporary, control.signal);
@@ -137,7 +146,7 @@ export const ask = (project: string, text: string, setup: Setup, program: Progra
 // asks the last question again, or lets it go on after a stop or many rounds.
 export function goOn(project: string, setup: Setup, program: Program, temporary: boolean): Promise<void> {
   const talk = currentOf(of(project));
-  return talk ? begin(project, setup, program, temporary, () => goingOn(talk)) : Promise.resolve();
+  return talk ? begin(project, setup, program, temporary, () => goingOn(of(project).list?.find(({ id }) => id === talk.id) ?? talk)) : Promise.resolve();
 }
 
 export const stop = (project: string) => of(project).running?.stop();

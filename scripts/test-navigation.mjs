@@ -320,7 +320,7 @@ check('a reference opens in the second pane, which keeps its own place', async (
 
   // the other way to read code keeps the place, and following the main view gives it up.
   await pane('decompiler');
-  await until(() => /0x0*1152/.test(second().textContent) && second().querySelector('[aria-current=true], [aria-current=location]'), 'the place in the other listing',
+  await until(() => second().textContent.includes('0x1152') && second().querySelector('[aria-current=true], [aria-current=location]'), 'the place in the other listing',
     () => ': ' + second().textContent.slice(0, 200));
   await pane('disasm');
   await until(() => currentIn('side') === '0x1152', 'the place in the disassembly');
@@ -512,21 +512,18 @@ check('the function list keeps its width, and a reset brings back the first layo
   await pane('none');
   await view('Disasm');
   const boxes = { sidebar: 'aside[aria-label=Functions]', companion: 'section[aria-label="Second pane"]', drawer: 'section[aria-label="Terminal drawer"]' };
-  // an upright page has the second pane below.
-  const below = part => part === 'drawer' || part === 'companion' && matchMedia('(orientation: portrait)').matches;
-  const extent = (part, box) => below(part) ? box.height : box.width;
   const size = (part, root = document) => {
     const box = root.querySelector(boxes[part])?.getBoundingClientRect();
-    return box ? Math.round(extent(part, box)) : 0;
+    return box ? Math.round(part === 'drawer' ? box.height : box.width) : 0;
   };
-  const share = () => Math.round(100 * size('companion') / (size('companion') + extent('companion', find('main').getBoundingClientRect())));
+  const share = () => Math.round(100 * size('companion') / (size('companion') + find('main').getBoundingClientRect().width));
   const layout = () => size('sidebar') + ' px and ' + share() + ' %';
   const first = size('sidebar');
   const widen = async (part, label) => {
     const before = size(part);
     const separator = find('[role=separator][aria-label="' + label + '"]');
     separator.focus();
-    stroke(separator, part === 'sidebar' ? 'ArrowRight' : below(part) ? 'ArrowUp' : 'ArrowLeft');
+    stroke(separator, part === 'sidebar' ? 'ArrowRight' : part === 'drawer' ? 'ArrowUp' : 'ArrowLeft');
     await until(() => size(part) > before, 'a larger ' + part);
   };
   await widen('sidebar', 'Resize function list');

@@ -20,12 +20,6 @@ import type * as library from './contextStore';
 // they answer while another tool runs.
 export const atOnce = ['analysis_cancel', 'analysis_status'];
 
-export interface ToolScript {
-  path: string;
-  // missing in the dev server, where the script has parts that it loads itself.
-  file?: Blob;
-}
-
 export interface ListedTool {
   name: string;
   description: string;
