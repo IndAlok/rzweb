@@ -41,6 +41,9 @@ function lockOf(name: string, raw: boolean) {
   if (raw && /^(?:(?:asm|analysis)\.(?:arch|bits|cpu)|cfg\.bigendian)$/.test(name)) return 'It was chosen when this raw file was opened.';
 }
 
+// newer engines list them in no order, and the empty text among them.
+const sortOptions = (options: string[]) => options.filter(Boolean).sort(new Intl.Collator('en', { numeric: true }).compare);
+
 // `elJ` reports every switch and every empty text as true.
 export const settingValues = (run: Run) => new Map(run('elq').trimEnd().split('\n').map(line => {
   const at = line.indexOf('=');
@@ -55,7 +58,7 @@ export function readSettings(run: Run, { opened, raw }: SettingScope): EngineSet
     const locked = lockOf(name, raw);
     return {
       name, type: flags.split(',')[0], value, opened: locked || opened.get(name) === value ? undefined : opened.get(name),
-      options: options.length ? options : undefined, multiple: lists.test(name) || undefined, description: desc || undefined, locked,
+      options: options.length ? sortOptions(options) : undefined, multiple: lists.test(name) || undefined, description: desc || undefined, locked,
     };
   });
 }

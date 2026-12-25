@@ -1,9 +1,8 @@
 import '../compat';
 import { guardCalls } from '../../../mcp/src/command';
-import { headerStatusPatch } from '../../../mcp/src/typeWorkspace';
 import { runtimeKey } from '../../../mcp/src/stages';
 import { download, verifiedRuntime } from './runtimeAssets';
-import { checkSessionExports, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
+import { checkSessionExports, hasPatch, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 // Web Worker that owns the single-threaded Rizin WASM module: native calls, FS,
 // JSON parsing, and persistence run here, driven by the RizinInstance facade.
 
@@ -236,7 +235,7 @@ async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'm
     runtimeManifest = manifest;
     mod.profile = { version: manifest.version, variant: manifest.variant, sessionAbi: manifest.sessionAbi?.version, build: pin! };
     mod.runtimeKey = runtimeKey(manifest);
-    mod.hasHeaderImport = Boolean(manifest.provenance?.inputs[headerStatusPatch]);
+    mod.hasHeaderImport = hasPatch(manifest, 'header-status');
     mod.databases = manifest.databases;
   }
   return runGlue(script);
@@ -389,6 +388,14 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return await active.exportBinary(request.text, request.part);
     case 'exportRange':
       return { data: await active.exportRange(request.offset, request.length) };
+    case 'applySignatures':
+      return { receipt: await active.applySignatures(request.path) };
+    case 'formatSources':
+      return await active.formatSources();
+    case 'readFormats':
+      return { formats: active.readFormats(request.own, request.query, request.maps) };
+    case 'checksums':
+      return active.checksums(request.range, request.algorithms);
     case 'copyProject':
       return await active.copyProject();
     case 'matchDebugFile':

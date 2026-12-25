@@ -1,3 +1,4 @@
+import { checksums } from './checksum.js';
 import { recordDomains, recordPageSize, type RecordDomain } from './workspaceSearch.js';
 import { findRecords } from './instructionSearch.js';
 import { searchMapped } from './mappedSearch.js';
@@ -22,6 +23,7 @@ import { comparisonPart, findingColumns, findingsTable, readFindings } from './r
 import { tableContent } from './tableContent.js';
 import { evaluated, mostSteps } from './instructionState.js';
 import { readReferenceData } from './referenceData.js';
+import { attachedFormats } from './formatDescriptions.js';
 import { applySignatures, type SignatureReceipt } from './signatures.js';
 import { readSavedAnalysis } from './snapshotWorker.js';
 import { editTypes, inspectType, listNames, type TypeReceipt } from './typeWorkspace.js';
@@ -1535,6 +1537,22 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     })
   );
 
+  tool(
+    'checksum',
+    {
+      description: 'Checksum or entropy of a range, by file offset or by mapped address, as rz-hash computes it for the same bytes. '
+        + 'Without a length it reads to the end of the file or of the mapping. algorithms are names of Rizin such as sha256, md5, crc32 or entropy.',
+      inputSchema: {
+        context_id: z.string(), space: z.enum(['file', 'mapped']), address: hexAddress, length: z.number().int().min(1).optional(),
+        algorithms: z.array(z.string().max(40)).min(1).max(16).default(['sha256']),
+      },
+    },
+    exclusive(async ({ context_id, address, algorithms, ...range }) => {
+      await ensureLive(context_id);
+      return jsonResult(checksums(run, { ...range, address: hex(address) }, algorithms, live!.image.size));
+    })
+  );
+
   const edgeEnds = ({ nodes, edges }: GraphElements) => {
     const at = new Map(nodes.map(({ id, offset }) => [id, requireAddress(offset)]));
     return edges.map(({ source, target, type: kind, label, site }) => (
@@ -2059,8 +2077,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     exclusive(async ({ context_id, source, name, address }, { signal }) => {
       const { target, loadBase } = await ensureLive(context_id);
       const attached = engine.record.files.filter(({ role }) => role === 'data');
-      const own = (await Promise.all(attached.map(async file => (await readData(file)).formats
-        .map(format => ({ ...format, path: format.path === file.path ? file.path : file.path + '/' + format.path }))))).flat();
+      const own = (await Promise.all(attached.map(async file => attachedFormats(file.path, await readData(file))))).flat();
       const { format } = await readSavedAnalysis({
         data: live!.image, rzdb: null, target, loadBase: engine.loadBase ?? loadBase,
         format: { own, maps: engine.record.maps, source, name, address: address && hex(address) },

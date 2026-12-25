@@ -1,12 +1,12 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, onTestFinished } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { createContext } from '../contextStore';
 import { parseNativeJson } from '../nativeJson';
 import type { RizinModule } from '../RizinLoader';
 import type { RizinSession } from '../rizinSession';
-import type { InstructionEdit } from '../../../../mcp/src/analysisInspection';
+import { describeFunction, type InstructionEdit } from '../../../../mcp/src/analysisInspection';
 import { compareFunctionEvidence, type FunctionEvidence } from '../../../../mcp/src/functionComparison';
 import { address64 } from '../../../../mcp/src/location';
 import { compareAnalysis } from '../../../../mcp/src/semanticComparison';
@@ -54,6 +54,17 @@ const shape = async (session: RizinSession, address: string) =>
 const startOf = async (session: RizinSession, name: string) => address64(
   parseNativeJson(await session.executeCommand('aflj')).find((fn: { name: string }) => fn.name === name)?.offset);
 const shapes = (address: string) => ['afbj @ ' + address, 'axlj'];
+
+test('reads an unknown return type from both forms of the engine', () => {
+  const returns = [{}, { ret: '' }, { ret: 'int' }].map(known => {
+    const answers: Record<string, string> = {
+      'e asm.bits': '64', 'afij @ 0x1000': '[{"offset":4096,"name":"sym.Item"}]', 'afbj @ 0x1000': '[]',
+      tfj: JSON.stringify({ name: 'sym.Item', ...known, args: [] }),
+    };
+    return describeFunction(command => answers[command] ?? answers[command.split(' ')[0]] ?? '', '0x1000')?.prototype?.returns;
+  });
+  expect(returns).toEqual(['void', 'void', 'int']);
+});
 
 parity('moves the end of a function in both directions', async () => {
   const { native, file } = sample(calls);

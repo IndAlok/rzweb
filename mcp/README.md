@@ -152,7 +152,7 @@ A client that asks for progress gets a message for each stage. If a stage fails,
 
 The engine runs beside the connection, so `analysis_cancel` and a cancelled request also stop Rizin inside a stage, at its next check for Ctrl-C. The unfinished stage is undone. Every other tool, `analysis_status` too, waits its turn. When the process that ran an analysis is gone, the job reads `interrupted` and the last saved revision still opens.
 
-Read: `list_functions`, `list_strings`, `list_records`, `list_flags`, `function_briefing`, `function_graph`, `call_graph`, `describe_location`, `evaluate_instructions`, `decompile`, `disasm`, `read_bytes`, `xrefs`, `inspect_type`, `read_format`, `decode_overrides`, `project_files`, `debug_companion_records`, `source_lines`, `compare_contexts`, `binary_info`, `list_settings`.
+Read: `list_functions`, `list_strings`, `list_records`, `list_flags`, `function_briefing`, `function_graph`, `call_graph`, `describe_location`, `evaluate_instructions`, `decompile`, `disasm`, `read_bytes`, `checksum`, `xrefs`, `inspect_type`, `read_format`, `decode_overrides`, `project_files`, `debug_companion_records`, `source_lines`, `compare_contexts`, `binary_info`, `list_settings`.
 
 Search: `search_records`, `search_file`.
 
@@ -204,6 +204,8 @@ To import headers that include each other, give `edit_type` all of them as `file
 
 `attach_file` keeps a debug file, library, source or other file with the project, and `project_files` lists them. bytes are stored once and exported with `attached: true`. a missing one is named with its SHA-256 and found again by `attach_file` with that file.
 
+`checksum` gives the digest, checksum or entropy of a range of the file or of memory, the same as `rz-hash` for those bytes.
+
 `list_records` looks up the system calls (`aslj`), registers (`arpj`) and instruction descriptions (`aoda`) that Rizin knows for the target. `read_format` reads a header or another record with a format description, such as `elf_header` of `elf64`, in a copy of the project that is thrown away.
 
 `apply_signatures` names functions by their code, with a signature file (`.sig`, `.pat`) or pack that `attach_file` added. nothing is downloaded, and `runtime_info` lists in `data` what the engine has itself. a pack is a zip file with signatures in `sigdb/<format>/<processor>/<bits>/`, format files in `format/` and this `manifest.json`:
@@ -213,7 +215,7 @@ To import headers that include each other, give `edit_type` all of them as `file
   "files": { "sigdb/elf/x86/64/libc.sig": { "bytes": 1234, "sha256": "…" } } }
 ```
 
-a pack for another release of Rizin, or with a file that does not match its hash, is refused. from a pack rizin applies the signatures for the format, processor and bits of the program, and those of C++ libraries only to C++ and Rust.
+`package_data.py` of [rzwasi](https://github.com/IndAlok/rzwasi) writes such a pack. a pack for another release of Rizin, or with a file that does not match its hash, is refused. from a pack rizin applies the signatures for the format, processor and bits of the program, and those of C++ libraries only to C++ and Rust.
 
 a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. `debug_companion_records` reads its lines and symbols, also from a `path` without attaching it. rizin reads no lines from a PDB, and takes names and types only into a program that was not analyzed yet. `context_start_again` makes that new project and moves comments, highlights and the names and signatures that were set by hand along. with `load_base` or `target` they move to the other addresses.
 

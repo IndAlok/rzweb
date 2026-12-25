@@ -8,6 +8,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
 import type { Located } from '@/lib/rizin/navigation';
+import { hasPlace } from '@/lib/rizin/records';
 import { runInTurns } from '@/lib/idle';
 import { ALT_KEY, composes, KEYS, keyText } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
@@ -131,7 +132,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   const lists = useMemo<Lists>(() => ({
     functions, strings,
     places: [
-      named('Bookmarks', marks, row => row.address), named('Imports', imports, row => row.plt), named('Exports', exports, row => row.vaddr),
+      named('Bookmarks', marks, row => row.address), named('Imports', imports, row => row.plt), named('Exports', exports, row => hasPlace(row, 'iEj') ? row.vaddr : null),
       named('Sections', sections, row => row.vaddr), ...flags ? [named('Flags', flags, row => row.offset)] : [],
     ],
   }), [functions, strings, marks, imports, exports, sections, flags]);

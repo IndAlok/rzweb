@@ -151,10 +151,13 @@ export function tableIndex<T>(rows: readonly T[], columns: Column<T>[]): TableIn
     const sorted = sort && columns[sort.column] ? yield* order(sort) : null;
     if (!term) return sorted;
     const byNumber = /^[0-9a-fx]+$/.test(term);
+    // a table fills an address up with zeros in front.
+    const filled = byNumber && term.replace(/^(?:0x)?0+(?=[0-9a-f])/, '0x');
     const marks = new Uint8Array(rows.length);
     for (let at = 0; at < blocks; at++) {
       mark(block(at, false), term, at * BLOCK, marks);
       if (byNumber) mark(block(at, true), term, at * BLOCK, marks);
+      if (filled && filled !== term) mark(block(at, true), filled, at * BLOCK, marks);
       yield;
     }
     let count = 0;

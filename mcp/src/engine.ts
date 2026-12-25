@@ -9,12 +9,12 @@ import { readBase, saveAtBase } from './loadBase.js';
 import { projectBase } from './revision.js';
 import { settingValues, textListing } from './settings.js';
 import { runtimeKey } from './stages.js';
-import { checkTypeDatabases, headerStatusPatch } from './typeWorkspace.js';
+import { checkTypeDatabases } from './typeWorkspace.js';
 import { dropChangedVariables } from './typedAddress.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { installedData, type DataFile } from './referenceData.js';
 import { parseInventory } from './runtimeInventory.js';
-import { checkAsset, checkSessionExports, parseManifest, runtimeFiles } from './runtimeManifest.js';
+import { checkAsset, checkSessionExports, hasPatch, parseManifest, runtimeFiles } from './runtimeManifest.js';
 import { EngineFile, type EngineFiles } from './engineFile.js';
 import type { Progress } from './fileSearch.js';
 import type { FileBytes } from './fileBytes.js';
@@ -111,9 +111,9 @@ export class WasmEngine {
       : undefined;
     return {
       installed: true, loaded: Boolean(this.module), pinned, build,
-      version: manifest.version, source: manifest.source, variant: manifest.variant,
+      version: manifest.version, source: manifest.source, sourceDate: manifest.sourceDate, variant: manifest.variant,
       sessionAbi: manifest.sessionAbi?.version, databases: manifest.databases?.length, data: installedData(manifest.databases),
-      hasHeaderImport: Boolean(manifest.provenance?.inputs[headerStatusPatch]),
+      hasHeaderImport: hasPatch(manifest, 'header-status'),
       functions: manifest.sessionAbi?.functions, toolchain: manifest.provenance?.compiler,
       inventoryConfigured: Boolean(filename), inventory,
     };
@@ -313,7 +313,7 @@ export class WasmEngine {
   private read = (command: string) => this.cmd(command);
 
   importTypes(data: Uint8Array) {
-    if (!this.module || !this.loaded?.manifest.provenance?.inputs[headerStatusPatch]) {
+    if (!this.module || !this.loaded || !hasPatch(this.loaded.manifest, 'header-status')) {
       throw new ToolError('unsupported', 'C header import requires a runtime that reports parser failures.');
     }
     const path = '/work/types-' + randomUUID() + '.h';

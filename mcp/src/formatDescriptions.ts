@@ -1,7 +1,7 @@
 import { requireAddress, requireMapped, type Address } from './location.js';
 import { stripAnsi } from './command.js';
 import { parseNativeJson } from './nativeJson.js';
-import type { DataFile } from './referenceData.js';
+import type { DataFile, ReferenceData } from './referenceData.js';
 import { ToolError } from './toolError.js';
 
 type Run = (command: string) => string;
@@ -32,6 +32,10 @@ const listed = (run: Run) => stripAnsi(run('pfn')).split('\n').flatMap(line => {
   const [, name, definition] = /^(.+?) "(.*)"$/.exec(line) ?? [];
   return name ? [{ name, definition }] : [];
 });
+
+// the format files of an attached file, under the names that readFormats lists.
+export const attachedFormats = (path: string, { formats }: ReferenceData): DataFile[] =>
+  formats.map(format => ({ ...format, path: format.path === path ? path : path + '/' + format.path }));
 
 // the names that the project gives its files can hold anything, so rizin gets them under others.
 export const stagedFormats = (own: DataFile[]): DataFile[] => own.map(({ data }, i) => ({ path: 'format-' + i, data }));

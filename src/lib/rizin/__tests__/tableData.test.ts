@@ -57,6 +57,16 @@ it('filters labels and both address forms and exports the complete filtered tabl
   expect(displayCell(columns[1], entries[1])).toBeNull();
 });
 
+it('finds an address the way a table writes it, with zeros in front', () => {
+  const rows = [{ name: 'one', address: 0x401115 }, { name: 'two', address: 0x1401115 }, { name: 'null', address: 0 }, { name: '00401115.txt' }];
+  const found = (query: string) => tableRows(rows, columns)(query, null).map(row => row.name);
+  expect(found('00401115')).toEqual(['one', '00401115.txt']);
+  expect(found('0x00401115')).toEqual(['one']);
+  expect(found('0040')).toEqual(['one', '00401115.txt']);
+  expect(found('401115')).toEqual(['one', 'two', '00401115.txt']);
+  expect(found('00000000')).toEqual(['null']);
+});
+
 it('lists, finds and exports every address of one cell and sorts by the first', () => {
   const rows = [{ name: 'two', at: [32, '0xffff800000001000'] }, { name: 'none', at: [] }, { name: 'one', at: [16] }];
   const slots: Column<(typeof rows)[number]>[] = [

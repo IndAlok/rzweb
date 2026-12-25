@@ -149,7 +149,7 @@ export function ExplorerView({
   const rows = useMemo(() => described?.about === about ? described.rows : [], [described, about]);
   const columns = useMemo(() => columnsOf(table), [table]);
   const classes = useMemo(() => new Set(table === 'icj' || table === 'aclj' ? rows.map(row => row.name) : []), [table, rows]);
-  const state: ReportState = error ? { status: 'unavailable', command: table, message: `Could not load ${tables[table]}. Check engine support and the output limit.` }
+  const state: ReportState = error ? { status: 'unavailable', command: table, message: `${tables[table]} could not be read. ${error}` }
     : described?.about === about ? { status: 'ready', command: table } : { status: 'loading', command: table, message: 'Loading…' };
 
   function openTable(next: Table, name = '') {

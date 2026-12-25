@@ -1,4 +1,4 @@
-import { literal } from './command.js';
+import { displayText, literal } from './command.js';
 import { blankComments, joinHeaders, type HeaderFile } from './headerText.js';
 import { ToolError } from './toolError.js';
 import { requireAddress, requireMapped, type Address } from './location.js';
@@ -10,7 +10,6 @@ import { spellings, typeReader, type TypeLayout, type TypeMember, type TypeValue
 type Command = (command: string) => string;
 type RecordValue = Record<string, unknown>;
 
-export const headerStatusPatch = 'patches/rizin-0.9.1-header-status.patch';
 export const headerByteLimit = 64 * 1024;
 export type TypeCategory = 'type' | 'callable' | 'convention';
 // confirm accepts that everything using the type changes with it.
@@ -42,9 +41,6 @@ export interface TypeReceipt extends Names {
   // system headers that an import did without.
   left_out?: string[];
 }
-
-const colorCodes = new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g');
-const displayText = (text: string) => text.replace(colorCodes, '');
 
 function object(value: unknown): value is RecordValue {
   return value != null && typeof value === 'object' && !Array.isArray(value);
@@ -110,7 +106,6 @@ function readList(run: Command, command: string): RecordValue[] {
   }
   return result;
 }
-
 
 export interface TypeInfo {
   category: TypeCategory;

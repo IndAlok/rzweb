@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { expect, it, vi, afterEach } from 'vitest';
 import { download, verifiedRuntime } from '../runtimeAssets';
 import { clearCache, getCachedVersions } from '../offlineCache';
-import { checkSessionExports, parseManifest } from '../../../../mcp/src/runtimeManifest';
+import { checkSessionExports, hasPatch, parseManifest } from '../../../../mcp/src/runtimeManifest';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const assets = { 'rizin.js': 'runtime', 'rizin.wasm': 'module' };
@@ -36,6 +36,14 @@ it('checks the manifest before requesting either runtime asset and rejects modif
   }
   expect(() => parseManifest(manifest.replace('stock', 'other'))).toThrow();
   expect(() => checkSessionExports({})).toThrow('_rzweb_cmd');
+});
+
+it('finds a patch in packages with and without a version in its name', () => {
+  const patched = (name: string) => ({ ...parseManifest(manifest), provenance: { inputs: { [`patches/${name}.patch`]: 'a' } } as never });
+  expect(hasPatch(patched('header-status'), 'header-status')).toBe(true);
+  expect(hasPatch(patched('rizin-0.9.1-header-status'), 'header-status')).toBe(true);
+  expect(hasPatch(patched('trace-state'), 'header-status')).toBe(false);
+  expect(hasPatch(parseManifest(manifest), 'header-status')).toBe(false);
 });
 
 it('replaces a damaged cached copy from the server and keeps the first error without one', async () => {

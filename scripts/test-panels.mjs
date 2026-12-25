@@ -239,6 +239,21 @@ async function write(text) {
   await until(() => editorText() === text, 'editor text');
 }
 
+// a part of the suite can begin with each of the checks that write.
+async function unlock() {
+  one('[title="Unlock editing"]')?.click();
+  await until(() => one('[title="Lock editing"]'), 'unlocked');
+}
+
+const byteGrid = () => one('[aria-label="File bytes"]');
+async function typeByte(value) {
+  key(document.activeElement, 'Enter');
+  const field = await until(() => one('[aria-label="Edit byte"]'), 'byte editor');
+  enter(field, value);
+  key(field, 'Enter');
+  await until(() => !one('[aria-label="Edit byte"]') && document.activeElement === byteGrid(), 'focus back in the grid');
+}
+
 async function newScript() {
   one('[title="New script"]').click();
   await until(() => editorText() === '', 'empty editor');
@@ -667,8 +682,7 @@ try {
     await choice(() => one('[aria-label="Second pane"]:enabled'), 'Hex');
     await terminal();
     await until(bytes, 'bytes of main');
-    one('[title="Unlock editing"]').click();
-    await until(() => one('[title="Lock editing"]'), 'unlocked');
+    await unlock();
     await run('wx abcdef @ ' + row);
     await until(() => bytes()?.startsWith('ab cd ef'), 'new bytes, still ' + bytes());
     await choice(() => one('[aria-label="Second pane"]:enabled'), 'Single pane');
@@ -676,21 +690,14 @@ try {
 
   await check('bytes can be selected and edited from the keyboard', async () => {
     await panel('Hex');
-    const grid = () => one('[aria-label="File bytes"]');
-    (await until(grid, 'byte grid')).focus();
-    key(grid(), 'Home', { ctrlKey: true });
+    await unlock();
+    (await until(byteGrid, 'byte grid')).focus();
+    key(byteGrid(), 'Home', { ctrlKey: true });
     await until(() => hexRow(0)?.startsWith('7f 45 4c 46'), 'bytes');
     for (let i = 0; i < 8; i++) {
       key(document.activeElement, 'ArrowRight');
       await sleep(0);
     }
-    const typeByte = async value => {
-      key(document.activeElement, 'Enter');
-      const field = await until(() => one('[aria-label="Edit byte"]'), 'byte editor');
-      enter(field, value);
-      key(field, 'Enter');
-      await until(() => !one('[aria-label="Edit byte"]') && document.activeElement === grid(), 'focus back in the grid');
-    };
     // the worker answers in order, so a move of the cursor waits behind the bytes.
     const releases = [hold('patchFile'), hold('seek')];
     await typeByte('5a');
@@ -701,12 +708,12 @@ try {
     await until(() => says('Byte at 0xa not changed') && says('Enter an even number of hex digits.'), 'why one digit is refused');
     const range = () => one('[data-bytes]').textContent;
     await until(() => range() === '0xa', 'cursor on the refused byte');
-    const cell = text => all('[role=gridcell]', grid()).find(item => item.textContent === text);
+    const cell = text => all('[role=gridcell]', byteGrid()).find(item => item.textContent === text);
     const click = (item, options) => item.dispatchEvent(new MouseEvent('click', { bubbles: true, ...options }));
     for (const [act, wanted] of [
-      [() => key(grid(), 'Home', { ctrlKey: true }), '0x0'],
-      [() => key(grid(), 'ArrowRight', { shiftKey: true }), '0x0 to 0x1, 2 bytes'],
-      [() => key(grid(), 'ArrowRight'), '0x2'],
+      [() => key(byteGrid(), 'Home', { ctrlKey: true }), '0x0'],
+      [() => key(byteGrid(), 'ArrowRight', { shiftKey: true }), '0x0 to 0x1, 2 bytes'],
+      [() => key(byteGrid(), 'ArrowRight'), '0x2'],
       [() => click(cell('5b'), { shiftKey: true }), '0x2 to 0x9, 8 bytes'],
       [() => click(cell('7f')), '0x0'],
     ]) {
@@ -716,6 +723,15 @@ try {
   });
 
   await check('stale tables say so and can be read again', async () => {
+    for (const name of ['Strings', 'Sections']) {
+      await panel(name);
+      await until(() => one(`table[aria-label="${name} records"] tbody tr`), 'rows in ' + name);
+    }
+    await panel('Hex');
+    await unlock();
+    await until(() => hexRow(0)?.startsWith('7f 45 4c 46'), 'bytes');
+    byteGrid().focus();
+    await typeByte('5c');
     for (const name of ['Strings', 'Sections']) {
       await panel(name);
       const table = await until(() => one(`section[aria-label="${name}"]`), name);

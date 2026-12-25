@@ -146,7 +146,8 @@ parity('lists the settings of the engine as the native release does', async ({ o
   const [rows, values] = reference(`${fixtures}/tiny`, ['elJ', 'elq'], ['-e', 'cfg.fortunes=true']);
   const settings = session.settings();
   expect(settings.map(({ name, type, options = [], description = '' }) => ({ name, type, options, description })))
-    .toEqual(JSON.parse(rows).map(({ name, flags, options, desc }: Record<string, string>) => ({ name, type: flags.split(',')[0], options, description: desc })));
+    .toEqual(JSON.parse(rows).map(({ name, flags, options, desc }: { name: string; flags: string; options: string[]; desc: string }) =>
+      ({ name, type: flags.split(',')[0], options: options.filter(Boolean).sort(new Intl.Collator('en', { numeric: true }).compare), description: desc })));
   const known = new Map(values.split('\n').map(line => [line.split('=', 1)[0], line.slice(line.indexOf('=') + 1)]));
   const other = settings.filter(({ name, value, locked }) => !locked && value !== known.get(name)).map(({ name }) => name);
   // raised, so that a whole file is searched for strings.
@@ -169,11 +170,11 @@ parity('changes a setting for good and refuses what the engine does not take', a
   expect(await engine(`pd 3 @ ${main}`)).toBe(reference(`${fixtures}/tiny`, [`pd 3 @ ${main}`], att)[0]);
 
   for (const [name, wrong, reason] of [
-    ['asm.syntax', 'zzz', 'asm.syntax takes one of these: att, intel, masm, jz, regnum.'],
+    ['asm.syntax', 'zzz', 'asm.syntax takes one of these: att, intel, jz, masm, regnum.'],
     ['analysis.timeout', 'abc', 'analysis.timeout takes a whole number.'],
     ['asm.bytes', 'maybe', 'asm.bytes is either true or false.'],
     ['asm.pcalign', '7', 'Rizin does not take "7" for asm.pcalign.'],
-    ['emu.skip', 'dx', /^emu.skip takes some of these: d, c, s/],
+    ['emu.skip', 'dx', /^emu.skip takes some of these: c, C, d/],
     ['emu.skip', '', 'emu.skip cannot be empty, because a project does not keep an empty text.'],
     ['analysis.fcnprefix', '', 'analysis.fcnprefix cannot be empty'],
     ['nosuch.key', '1', 'Rizin has no setting named nosuch.key.'],

@@ -297,6 +297,7 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
   useRowActions(useMemo(() => small && pane === 'main' ? { label: rangeText(from, to), entries: on.row, anchored: anchor !== null, addresses, writable } : null,
     [small, pane, from, to, anchor, addresses, writable, on]));
 
+  useEffect(() => blocks.hold(cursor, cursor + VALUE_BYTES), [blocks, cursor]);
   const ahead = blocks.piece(cursor, Math.min(cursor + VALUE_BYTES, size))?.bytes ?? null;
   // the same bytes stay the same array, so that nothing around the view renders for an answer that changed nothing.
   const values = useMemo(() => ahead && ahead.slice(), [cursor, ahead && hexOf(ahead)]); // eslint-disable-line react-hooks/exhaustive-deps

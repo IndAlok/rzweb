@@ -54,6 +54,8 @@ export interface RuntimeManifest {
   provenance?: RuntimeProvenance;
   version: string;
   source: string;
+  // only of a state between two releases.
+  sourceDate?: string;
   variant: 'stock' | 'jsdec';
   assets: Record<RuntimeFile, Asset>;
 }
@@ -108,6 +110,13 @@ export function parseManifest(text: string): RuntimeManifest {
   checkProvenance(manifest);
   return manifest;
 }
+
+// packages of 0.9.1 have the version in the names of their patches.
+export const hasPatch = ({ provenance }: RuntimeManifest, name: string) =>
+  ['', 'rizin-0.9.1-'].some(prefix => provenance?.inputs[`patches/${prefix}${name}.patch`]);
+
+export const versionText = ({ version, sourceDate, variant }: RuntimeManifest) =>
+  `${version}${sourceDate ? ` dev ${sourceDate}` : ''} ${variant}`;
 
 export function checkAsset(manifest: RuntimeManifest, file: RuntimeFile, bytes: number, digest: string) {
   const expected = manifest.assets[file];

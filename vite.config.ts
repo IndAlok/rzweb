@@ -24,14 +24,13 @@ export async function pinEngine(
   const raw = await response.text();
   if (!response.ok || createHash('sha256').update(raw).digest('hex') !== engine.manifest)
     throw new Error(`The engine in engine.json is not at ${base} (HTTP ${response.status}).`);
-  const { module } = await runnerImport<{ parseManifest(raw: string): { version: string; variant: string } }>(
+  const { module } = await runnerImport<{ parseManifest(raw: string): object; versionText(manifest: object): string }>(
     path.resolve(__dirname, 'mcp/src/runtimeManifest.ts'));
-  const { version, variant } = module.parseManifest(raw);
   return {
     VITE_WASM_BASE_URL: base,
     ...engine.mirror && { VITE_WASM_MIRROR_URL: `${engine.mirror}/${id}` },
     VITE_RIZIN_MANIFEST_SHA256: engine.manifest,
-    VITE_RIZIN_VERSION: `${version} ${variant} (${id})`,
+    VITE_RIZIN_VERSION: `${module.versionText(module.parseManifest(raw))} (${id})`,
   };
 }
 

@@ -21,6 +21,7 @@ export class ByteBlocks {
   private blocks = new Map<number, Block>();
   private first = 0;
   private last = -1;
+  private held: number[] = [];
   private asked: { stale: boolean } | null = null;
   private waiting: ReturnType<typeof setTimeout> | undefined;
   private dragged = 0;
@@ -43,6 +44,12 @@ export class ByteBlocks {
       clearTimeout(this.waiting);
       this.waiting = setTimeout(this.ask, Math.min(REST, patience));
     } else this.ask();
+  }
+
+  // bytes that are needed wherever the view is.
+  hold(from: number, to: number) {
+    this.held = [...new Set([from, Math.max(from, Math.min(to, this.size) - 1)].map(at => Math.floor(at / BLOCK)))];
+    if (!this.waiting && this.held.some(this.missing)) this.ask();
   }
 
   // the file has other bytes now. the ones on screen stay until the new ones are here.
@@ -103,13 +110,13 @@ export class ByteBlocks {
 
   private missing = (index: number) => index >= 0 && index * BLOCK < this.size && this.blocks.get(index)?.stale !== false;
 
-  // the blocks of the view, then the one before and the one behind it.
+  // the blocks of the view, then the one before and the one behind it, then what is held.
   private next(): [number, number] | null {
     let [from, to] = [this.first, this.last];
     while (from <= to && !this.missing(from)) from++;
     while (to > from && !this.missing(to)) to--;
     if (from <= to) return [from, to];
-    const beside = [this.last + 1, this.first - 1].find(this.missing);
+    const beside = [this.last + 1, this.first - 1, ...this.held].find(this.missing);
     return beside === undefined || this.last < 0 ? null : [beside, beside];
   }
 
@@ -136,7 +143,7 @@ export class ByteBlocks {
       }
       for (const index of this.blocks.keys()) {
         if (this.blocks.size <= KEPT) break;
-        if (index < this.first || index > this.last) this.blocks.delete(index);
+        if ((index < this.first || index > this.last) && !this.held.includes(index)) this.blocks.delete(index);
       }
       this.tell();
       if (!this.waiting) this.ask();

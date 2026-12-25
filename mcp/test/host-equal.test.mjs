@@ -33,7 +33,7 @@ const steps = [
   ['list_strings', { limit: 50 }], ['list_strings', { min_length: 6, encoding: 'utf8' }], ['list_flags', { limit: 30 }],
   ...['iSj', 'isj', 'iij', 'iEj', 'axlj', 'tsj', 'avglj'].map(table => ['list_records', { table, limit: 40 }]),
   ['function_briefing', at], ['decompile', at], ['disasm', { ...at, count: 40 }], ['read_bytes', { space: 'file', address: '0x0', length: 128 }],
-  ['read_bytes', { space: 'mapped', address: main, length: 32 }], ['function_graph', at], ['call_graph'], ['call_graph', { ...at, direction: 'callers' }],
+  ['read_bytes', { space: 'mapped', address: main, length: 32 }], ['checksum', { space: 'mapped', address: main, length: 32 }], ['function_graph', at], ['call_graph'], ['call_graph', { ...at, direction: 'callers' }],
   ['search_file', { query: 'ELF', kind: 'string' }], ['search_file', { query: '7f454c46', kind: 'hex' }], ['describe_location', { ...at, kind: 'function' }],
   ['describe_location', { ...at, kind: 'instruction' }], ['evaluate_instructions', { ...at, steps: 4 }], ['inspect_type', { category: 'type', name: 'int' }],
   ['decode_overrides', at], ['xrefs', at], ['list_settings', { limit: 200 }], ['command_help', { query: 'af', limit: 20 }], ['propose_targets'],

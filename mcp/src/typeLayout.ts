@@ -1,6 +1,6 @@
 // where a compiler puts the members of a record. rizin's reports leave out padding, and never show the
 // offsets it read from debug information.
-import { literal } from './command.js';
+import { displayText, literal } from './command.js';
 import { parseNativeJson } from './nativeJson.js';
 
 type Command = (command: string) => string;
@@ -138,8 +138,8 @@ export function typeReader(run: Command, project?: () => string) {
   }
 
   function record(name: string, union: boolean, depth = 0): RecordShape {
-    const report = run((union ? 'tul ' : 'tsl ') + literal(name));
-    const widths = new Map([...run('tc ' + literal(name)).matchAll(/^\t.*?(\S+) : (\d+);$/gm)].map(([, member, bits]) => [member, Number(bits)]));
+    const report = displayText(run((union ? 'tul ' : 'tsl ') + literal(name)));
+    const widths = new Map([...displayText(run('tc ' + literal(name))).matchAll(/^\t.*?(\S+) : (\d+);$/gm)].map(([, member, bits]) => [member, Number(bits)]));
     const real = union || !project ? undefined : savedOffsets(saved ??= project(), name);
     const shape: RecordShape = { kind: 'record', offsets: real ? 'debug information' : 'alignment', size: null, align: 1, members: [] };
     let at: number | null = 0;

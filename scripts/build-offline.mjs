@@ -7,7 +7,7 @@ import { checkSyntax } from './check-syntax.mjs';
 // importing through vite would otherwise leave it at development for the build below.
 process.env.NODE_ENV ??= 'production';
 const fromApp = async name => (await runnerImport(resolve('mcp/src', name))).module;
-const { parseManifest } = await fromApp('runtimeManifest.ts');
+const { parseManifest, versionText } = await fromApp('runtimeManifest.ts');
 const { parseInventory } = await fromApp('runtimeInventory.ts');
 
 const root = process.env.RZWEB_WASM_DIR;
@@ -48,7 +48,7 @@ const id = createHash('sha256')
   .digest('hex').slice(0, 16);
 const directory = `runtime/${id}`;
 process.env.VITE_WASM_BASE_URL = '/' + directory;
-process.env.VITE_RIZIN_VERSION = `${manifest.version} ${manifest.variant} (${id})`;
+process.env.VITE_RIZIN_VERSION = `${versionText(manifest)} (${id})`;
 process.env.VITE_RZWEB_OFFLINE = '1';
 process.env.VITE_ONLINE_SERVER_URL ??= '';
 // the package leaves source maps out.

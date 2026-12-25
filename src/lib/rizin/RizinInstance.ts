@@ -21,7 +21,10 @@ import { noteFailure } from '../failures';
 import { reads } from './closing';
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage } from './scriptApi';
-import type { MapEdit } from '../../../mcp/src/fileMaps';
+import type { MapChanges, MapEdit } from '../../../mcp/src/fileMaps';
+import type { DataFile } from '../../../mcp/src/referenceData';
+import type { FormatQuery } from '../../../mcp/src/formatDescriptions';
+import type { ChecksumRange } from '../../../mcp/src/checksum';
 import type { FilesChange } from './sessionFiles';
 import type {
   AnalysisData,
@@ -573,6 +576,22 @@ export class RizinInstance {
   }
 
   // the file and the analysis as they are now, for an engine that is thrown away afterwards.
+  async applySignatures(path: string) {
+    return (await this.send<'applySignatures'>({ id: ++this.nextId, method: 'applySignatures', path })).receipt;
+  }
+
+  formatSources() {
+    return this.send<'formatSources'>({ id: ++this.nextId, method: 'formatSources' });
+  }
+
+  async readFormats(own: DataFile[], query: FormatQuery, maps?: MapChanges) {
+    return (await this.send<'readFormats'>({ id: ++this.nextId, method: 'readFormats', own, query, maps })).formats;
+  }
+
+  checksums(range?: ChecksumRange, algorithms?: string[]) {
+    return this.send<'checksums'>({ id: ++this.nextId, method: 'checksums', range, algorithms });
+  }
+
   async copyProject() {
     return this.send<'copyProject'>({ id: ++this.nextId, method: 'copyProject' });
   }

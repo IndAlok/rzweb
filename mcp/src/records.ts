@@ -206,8 +206,9 @@ function contents(value: unknown, texts: string[] = [], addresses: string[] = []
 }
 
 // file names and empty segments such as GNU_STACK are listed at zero, but lie nowhere.
-export function hasPlace(row: Record<string, unknown>, table: Table) {
-  return table === 'isj' ? row.type !== 'FILE' : table !== 'iSSj' || row.size !== 0 || row.vsize !== 0;
+// a variable of a thread has its offset in the block of the thread as its address.
+export function hasPlace(row: { type?: unknown; size?: unknown; vsize?: unknown }, table: Table) {
+  return table === 'isj' || table === 'iEj' ? row.type !== 'FILE' && row.type !== 'TLS' : table !== 'iSSj' || row.size !== 0 || row.vsize !== 0;
 }
 
 // the slots that receive the address of each import, or the places that use it in an object file.

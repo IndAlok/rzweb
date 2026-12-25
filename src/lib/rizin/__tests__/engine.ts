@@ -7,8 +7,7 @@ import { expect, it, vi } from 'vitest';
 import type { RizinModule } from '../RizinLoader';
 import { RizinSession } from '../rizinSession';
 import { runtimeKey } from '../../../../mcp/src/stages';
-import { parseManifest } from '../../../../mcp/src/runtimeManifest';
-import { headerStatusPatch } from '../../../../mcp/src/typeWorkspace';
+import { hasPatch, parseManifest } from '../../../../mcp/src/runtimeManifest';
 
 export const runtime = process.env.RZWEB_WASM_DIR;
 // a build from before the session abi.
@@ -34,8 +33,9 @@ export async function startSession(folder = runtime!) {
   if (!existsSync(description)) return new RizinSession(mod, () => {});
   const manifest = parseManifest(readFileSync(description, 'utf8'));
   mod.runtimeKey = runtimeKey(manifest);
-  mod.hasHeaderImport = Boolean(manifest.provenance?.inputs[headerStatusPatch]);
+  mod.hasHeaderImport = hasPatch(manifest, 'header-status');
   mod.databases = manifest.databases;
+  mod.profile = { version: manifest.version, variant: manifest.variant, build: '' };
   return new RizinSession(mod, () => {});
 }
 

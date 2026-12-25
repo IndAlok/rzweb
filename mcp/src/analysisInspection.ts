@@ -1,7 +1,7 @@
 import { address64, addressValue, requireAddress, visibleMapping, type Address } from './location.js';
 import { functionAt, functionVariables, type FunctionLike } from './analysisModel.js';
 import { byteArray, checkFunctionName, escapedBytes } from './annotation.js';
-import { literal } from './command.js';
+import { displayText, literal } from './command.js';
 import { editMarks, marksInRange, type DataMark, type MarkEdit } from './dataMarks.js';
 import { addBlock, blocksOf, countAnalysis, dropLostBlocks, everyBlock, findReferences, markNoReturn, moveEnd, ownersOf, rebuildFunctions, removeBlock,
   type NewBlock, type ProjectText } from './functionBlocks.js';
@@ -178,21 +178,24 @@ export function describeInstruction(run: Run, address: Address) {
   return { command, address: at, record: row, effects };
 }
 
+// newer engines color it and say where each argument is, as in `int main(int argc @ rdi)`.
+export const plainSignature = (text: string) => displayText(text).trim().replace(/ @ (?:stack [+-] 0x[\da-f]+|\w+)(?=[,)])/g, '');
+
 // afsj loses the types of functions with debug information and saves a prototype while it reads.
 function readPrototype(run: Run, fn: FunctionRecord): Prototype | null {
-  const shown = run('afs @ ' + requireAddress(fn.offset)).trim();
+  const shown = plainSignature(run('afs @ ' + requireAddress(fn.offset)));
   const stored = (name: string) => {
     const text = run('tfj ' + literal(name));
     const record = text.trim() ? parseNativeJson(text) as { ret?: string; args: Prototype['parameters'] } : null;
-    // a returned callback has no name of its own.
-    return record && { returns: (record.ret ?? 'void').replace(inside, '$1$2'), parameters: record.args.map(({ name, type }) => ({ name, type: type.trim() })),
-      ...(/\.\.\.\);?\s*$/.test(run('tf ' + literal(name))) && { variadic: true }) };
+    // a returned callback has no name of its own. an unknown type is missing or empty.
+    return record && { returns: (record.ret || 'void').replace(inside, '$1$2'), parameters: record.args.map(({ name, type }) => ({ name, type: type.trim() })),
+      ...(/\.\.\.\);?\s*$/.test(displayText(run('tf ' + literal(name)))) && { variadic: true }) };
   };
   const debugName = /^dbg\.(.+)$/.exec(fn.name)?.[1];
   const exact = stored(fn.name) ?? (debugName ? stored(debugName) : null);
   if (exact) return exact;
   const short = fn.name.split('.').pop()!;
-  if (/^\w+$/.test(short) && run('tf ' + short).trim() === shown) return stored(short);
+  if (/^\w+$/.test(short) && displayText(run('tf ' + short)).trim() === shown) return stored(short);
   // rizin made this one from the variables. the text has them in order.
   const start = shown.indexOf(fn.name + '(');
   if (start < 0) return null;
@@ -204,7 +207,7 @@ function readPrototype(run: Run, fn: FunctionRecord): Prototype | null {
 
 // a signature set by hand is stored under the full name. the record keeps the one of the debug information.
 export function signatureOf(run: Run, { name = '', signature }: FunctionLike) {
-  return (name && run('tf ' + literal(name)).trim()) || signature;
+  return (name && displayText(run('tf ' + literal(name))).trim()) || signature;
 }
 
 export function describeFunction(run: Run, address: Address) {
