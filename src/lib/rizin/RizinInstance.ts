@@ -129,6 +129,8 @@ export class RizinInstance {
   temporary = false;
   private _job: AnalysisJob | null = null;
   private cancelled = '';
+  // who hears how far a search is.
+  private readonly searching = new Map<number, (done: number) => void>();
   private _hasApplyProject = false;
   hasHeaderImport = false;
 
@@ -463,12 +465,19 @@ export class RizinInstance {
     return result.bytes;
   }
 
+  readCompared(offset: number, length: number) {
+    return this.send<'readFileSlice'>({ id: ++this.nextId, method: 'readFileSlice', offset, length, compared: true });
+  }
+
   async searchFileBytes(needle: Uint8Array, caseInsensitive: boolean): Promise<number[]> {
     return (await this.searchPage(needle, caseInsensitive)).matches;
   }
 
-  searchPage(needle: Uint8Array, caseInsensitive: boolean, options?: SearchOptions, signal?: AbortSignal) {
-    return this.cancellable(signal, id => this.send<'searchFileBytes'>({ id, method: 'searchFileBytes', needle, caseInsensitive, options }));
+  searchPage(needle: Uint8Array, caseInsensitive: boolean, options?: SearchOptions, signal?: AbortSignal, progress?: (done: number) => void) {
+    return this.cancellable(signal, id => {
+      if (progress) this.searching.set(id, progress);
+      return this.send<'searchFileBytes'>({ id, method: 'searchFileBytes', needle, caseInsensitive, options }).finally(() => this.searching.delete(id));
+    });
   }
 
   private async cancellable<R>(signal: AbortSignal | undefined, search: (id: number) => Promise<R>) {
@@ -497,6 +506,15 @@ export class RizinInstance {
     return this.send<'resizeFile'>({ id: ++this.nextId, method: 'resizeFile', size, fill });
   }
 
+  // the pattern, repeated up to the size, takes the place of some bytes.
+  spliceFile(offset: number, removed: number, size: number, pattern: Uint8Array) {
+    return this.send<'spliceFile'>({ id: ++this.nextId, method: 'spliceFile', offset, removed, size, pattern });
+  }
+
+  async dataMarks() {
+    return (await this.send<'dataMarks'>({ id: ++this.nextId, method: 'dataMarks' })).marks;
+  }
+
   replayEdit(direction: 'undo' | 'redo') {
     return this.send<'replayEdit'>({ id: ++this.nextId, method: 'replayEdit', direction });
   }
@@ -517,6 +535,10 @@ export class RizinInstance {
   // the file and the analysis as they are now, for an engine that is thrown away afterwards.
   async copyProject() {
     return this.send<'copyProject'>({ id: ++this.nextId, method: 'copyProject' });
+  }
+
+  async exportRange(offset: number, length: number): Promise<Blob> {
+    return (await this.send<'exportRange'>({ id: ++this.nextId, method: 'exportRange', offset, length })).data;
   }
 
   matchDebugFile(data: Uint8Array) {
@@ -720,6 +742,9 @@ export class RizinInstance {
         this.notices = [...this.notices, event.notice];
         if (event.notice.severity !== 'info') noteFailure(event.notice.code, event.notice.message);
         this.noticeCallbacks.forEach(cb => cb(event.notice));
+        break;
+      case 'searched':
+        this.searching.get(event.request)?.(event.done);
         break;
       case 'analysisChanged':
         this.takeAnalysis(event.analysis);

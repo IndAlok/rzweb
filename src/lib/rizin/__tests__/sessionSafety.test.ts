@@ -477,6 +477,39 @@ withEngine.for(['w0 9000000 @ 0x10000', 'r 0x100', ''])(
     expect((await session.compareRevision()).changed).toBe(0);
   });
 
+withEngine('inserts, removes and fills bytes, and each of it can be undone', async ({ onTestFinished }) => {
+  const { session, engine } = await open();
+  onTestFinished(() => session.close());
+  const data = fixture('tiny');
+  const now = () => [...session.readFileSlice(0, session.snapshot().imageSize)];
+  expect(() => session.spliceFile(16, 0, 1, Uint8Array.of(1))).toThrow('Unlock');
+  session.setWriteMode(true);
+  const steps: [number, number, number, number[]][] = [[mainOffset, 4, 4, [0x90]], [data.length - 8, 0, 5, [1, 2]], [data.length - 6, 3, 0, []]];
+  const states = [[...data]];
+  for (const [offset, removed, size, pattern] of steps) {
+    const next = states[states.length - 1].slice();
+    next.splice(offset, removed, ...Array.from({ length: size }, (_, i) => pattern[i % pattern.length]));
+    session.spliceFile(offset, removed, size, Uint8Array.from(pattern));
+    expect(now()).toEqual(next);
+    states.push(next);
+  }
+  expect(await engine(`p8 4 @ ${main}`)).toBe('90909090');
+  const saved = new Uint8Array(await session.exportRange(mainOffset - 4, 8).arrayBuffer());
+  expect([...saved]).toEqual(states[3].slice(mainOffset - 4, mainOffset + 4));
+  for (const state of states.slice(0, -1).reverse()) {
+    session.replayEdit('undo');
+    expect(now()).toEqual(state);
+  }
+  for (const state of states.slice(1)) {
+    session.replayEdit('redo');
+    expect(now()).toEqual(state);
+  }
+  // the same bytes again are no edit.
+  session.replayEdit('undo');
+  session.spliceFile(mainOffset, 4, 4, Uint8Array.of(0x90));
+  expect(session.snapshot().edits).toEqual({ undo: true, redo: true });
+});
+
 withEngine('returns to the original bytes in one step that can be undone', async ({ onTestFinished }) => {
   const { session } = await open();
   onTestFinished(() => session.close());

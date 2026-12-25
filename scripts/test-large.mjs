@@ -3,7 +3,7 @@
 // RZWEB_LARGE_MIB chooses their size.
 import {
   page, find, all, button, says, workers, check, expect, until as wait, type, choose, give, project, address, upload, entered, resume, home,
-  settled, analyzed, functions, view, line, unlock, history, dismiss, request, store, go, callChain, run,
+  settled, analyzed, functions, view, line, unlock, history, dismiss, request, store, go, callChain, byteCommand, run,
 } from '/suite/page-kit.mjs';
 
 const MiB = 2 ** 20;
@@ -114,9 +114,9 @@ check('a large program is saved with progress, analyzed, edited and downloaded',
   expect(await at(far) === original(far), 'the original byte is ' + byte(far));
   await unlock();
   await write(far, edit.map(([, value]) => value));
-  await pressed('undo');
+  await byteCommand('Undo');
   await until(() => byte(far + 3) === original(far + 3), 'the byte before the edit');
-  await pressed('redo');
+  await byteCommand('Redo');
   await until(() => byte(far + 3) === 'd4', 'the edit again');
   await downloaded('large.patched.elf', edit);
 });

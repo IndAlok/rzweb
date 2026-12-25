@@ -1,6 +1,5 @@
 node_modules/
 dist/
-suite-logs/
 *.local
 *.wasm
 .vercel

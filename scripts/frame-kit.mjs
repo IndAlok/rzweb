@@ -19,8 +19,6 @@ export function write(control, value) {
   control.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-// held for a command of the page.
-export const mod = /mac|iphone|ipad/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
 export const stroke = (control, key, more) => control.dispatchEvent(
   new (control.ownerDocument.defaultView.KeyboardEvent)('keydown', { key, bubbles: true, cancelable: true, ...more }));
 

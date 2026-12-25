@@ -58,13 +58,13 @@ export const AnalysisState = memo(function AnalysisState({ instance, stopped, st
   const button = strip ? 'shrink-0' : 'h-5 shrink-0';
 
   return (
-    <div className={strip ? 'relative shrink-0 bg-chrome' : 'flex min-w-0 flex-1 items-center gap-3 px-3 font-sans text-sm'}>
+    <div className={strip ? 'relative shrink-0 bg-chrome' : cn('flex flex-1 items-center gap-3 px-3 font-sans text-sm', !note && 'min-w-0')}>
       {/* the numbers change every second, so only the stage is said. */}
       <p role="status" className="sr-only">{note?.text.split(' So far ')[0]}</p>
       {note ? (
-        <section aria-label="Analysis" className={cn('flex min-w-0 items-center gap-3', strip && 'min-h-11 border-t border-rule px-3 py-1')}>
+        <section aria-label="Analysis" className={cn('flex items-center gap-3', strip ? 'min-h-11 border-t border-rule px-3 py-1 low:min-h-0' : 'flex-1')}>
           {running && <Progress value={progress} label="Analysis" className={cn('shrink-0', strip ? 'w-14' : 'w-24')} />}
-          <p className={cn('min-w-0', strip ? 'line-clamp-3 flex-1' : 'truncate', failed ? 'text-danger' : 'text-ink')} title={[note.text, note.detail].filter(Boolean).join('\n')}>
+          <p className={cn(strip ? 'line-clamp-3 min-w-0 flex-1 low:line-clamp-1' : 'w-0 max-w-max grow truncate', failed ? 'text-danger' : 'text-ink')} title={[note.text, note.detail].filter(Boolean).join('\n')}>
             {note.text}{note.detail && <span id={about} className={running && !strip ? 'sr-only' : 'text-ink-2'}> {note.detail}</span>}
           </p>
           {running && <Button variant="outline" size="sm" className={button} disabled={cancelling} title={note.detail} aria-describedby={about} onClick={onCancel}>{cancelling ? 'Cancelling…' : 'Cancel'}</Button>}

@@ -1,4 +1,5 @@
 import { CommandTrace } from './engineLog';
+import { allMarks } from '../../../mcp/src/dataMarks';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import { findRecords } from '../../../mcp/src/instructionSearch';
 import { searchMapped, type MappedSearch } from '../../../mcp/src/mappedSearch';
@@ -27,6 +28,7 @@ import { address64, instructionPage, mappedPage, readableMapping, withMarkedData
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
 import { scanBytes, type SearchOptions } from './fileSearch';
+import { spliced } from './splice';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
 import { reasonOf, ScriptRunner, typedCalls } from './scripts';
 import { matchElfCompanion } from '../../../mcp/src/elfCompanion';
@@ -1152,9 +1154,17 @@ export class RizinSession {
     return this.fileImage.slice(offset, offset + length);
   }
 
-  searchFileBytes(needle: Uint8Array, caseInsensitive: boolean, options?: SearchOptions, cancelled?: () => boolean) {
+  // with what the opened file has there, when that is something else.
+  readCompared(offset: number, length: number): { bytes: Uint8Array; before?: Uint8Array } {
+    const bytes = this.readFileSlice(offset, length);
+    if (!this.original || this.original === this.fileImage) return { bytes };
+    const before = this.original.slice(offset, offset + length);
+    return sameBytes(bytes, before) ? { bytes } : { bytes, before };
+  }
+
+  searchFileBytes(needle: Uint8Array, caseInsensitive: boolean, options?: SearchOptions, cancelled?: () => boolean, progress?: (done: number) => void) {
     if (!this.fileImage) throw new Error('No file open.');
-    return scanBytes(this.fileImage, needle, caseInsensitive, options, cancelled);
+    return scanBytes(this.fileImage, needle, caseInsensitive, options, cancelled, progress);
   }
 
   patchFile(offset: number, hex: string): { ok: boolean; error?: string } {
@@ -1241,6 +1251,19 @@ export class RizinSession {
     if (size === image.size) return;
     const before = this.moment();
     const next = image.copy().resize(size, fill);
+    this.replaceImage(next);
+    this.recordEdit(before, next);
+  }
+
+  spliceFile(offset: number, removed: number, size: number, pattern: Uint8Array) {
+    const image = this.fileImage;
+    if (!image || !this.writeMode) throw new Error('Unlock editing first.');
+    const next = spliced(image, offset, removed, size, pattern);
+    const before = this.moment();
+    if (next.size === image.size) {
+      if (this.recordEdit(before, this.showChange(next, offset, size))) this.markEdited();
+      return;
+    }
     this.replaceImage(next);
     this.recordEdit(before, next);
   }
@@ -1426,6 +1449,12 @@ export class RizinSession {
   async copyProject(): Promise<{ file: RizinFile; project: Uint8Array }> {
     const project = await this.exportProject('raw');
     return { file: { name: this.file!.name, target: this.file!.target, data: toBlob(this.fileImage!) }, project };
+  }
+
+  // of any size, because nothing is read for it.
+  exportRange(offset: number, length: number): Blob {
+    if (!this.fileImage) throw new Error('No binary is open.');
+    return toBlob(this.fileImage).slice(offset, offset + length);
   }
 
   matchDebugFile(data: Uint8Array) {
@@ -2986,6 +3015,8 @@ export class RizinSession {
     }
     return fromAflj;
   }
+
+  dataMarks = () => allMarks(this.annotationCommand);
 
   private annotationCommand = (command: string) => requireComplete(this.runSessionCommand(command, {
     context: 'command', commandLabel: 'Annotation', suppressNotice: true, returnFailure: true, raw: true,

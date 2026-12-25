@@ -1,6 +1,6 @@
 // terminal, scripts, hex, search, palette, settings and tables of the production ui.
 // run it with RZWEB_SUITE=scripts/test-panels.mjs npm run test:offline
-import { answerQuestions, choice, command, functionList, goTo, mod, offers, openView } from '/suite/frame-kit.mjs';
+import { answerQuestions, choice, command, functionList, goTo, offers, openView } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -219,14 +219,13 @@ const projectTab = name => fileTabs().find(tab => tab.title.startsWith(name));
 
 // one row of the hex view as text, wherever its cells are.
 const hexRow = offset => {
-  const label = all('div').find(item => item.textContent === '0x' + offset.toString(16).padStart(8, '0') && shown(item));
-  return label && all('span', label.parentElement).map(cell => cell.textContent.trim()).filter(text => /^[0-9a-f]{2}$/.test(text)).join(' ');
+  const label = one(`[role=rowheader][data-at="${offset}"]`);
+  return label && all('[role=gridcell][id]', label.parentElement).map(cell => cell.textContent).filter(text => /^[0-9a-f]{2}$/.test(text)).join(' ');
 };
 const firstOffset = () => {
   const grid = one('[aria-label="File bytes"]');
-  const top = grid.getBoundingClientRect().top;
-  const row = all('[role=row]', grid).find(item => item.getBoundingClientRect().bottom > top + 1);
-  return Number(row.firstElementChild.textContent);
+  const { bottom } = one('[data-ruler]', grid).getBoundingClientRect();
+  return Number(all('[role=rowheader]', grid).find(item => item.getBoundingClientRect().bottom > bottom + 1)?.dataset.at);
 };
 
 const scriptNames = () => all('[aria-label="Saved scripts"] button').map(item => item.textContent.trim() || item.getAttribute('aria-label') || '')
@@ -694,18 +693,19 @@ try {
     await until(() => hexRow(0).startsWith('7f 45 4c 46 02 01 01 00 5a 5b'), 'two bytes edited one after the other');
     await typeByte('5');
     await until(() => says('Byte at 0xa not changed') && says('Enter an even number of hex digits.'), 'why one digit is refused');
-    await until(() => says('File 0xa · 1 B'), 'cursor on the refused byte');
+    const range = () => one('[data-bytes]').textContent;
+    await until(() => range() === '0xa', 'cursor on the refused byte');
     const cell = text => all('[role=gridcell]', grid()).find(item => item.textContent === text);
     const click = (item, options) => item.dispatchEvent(new MouseEvent('click', { bubbles: true, ...options }));
-    for (const [act, range] of [
-      [() => key(grid(), 'Home', { ctrlKey: true }), 'File 0x0 · 1 B'],
-      [() => key(grid(), 'ArrowRight', { shiftKey: true }), 'File 0x0 · 2 B'],
-      [() => key(grid(), 'ArrowRight'), 'File 0x2 · 1 B'],
-      [() => click(cell('5b'), { shiftKey: true }), 'File 0x2 · 8 B'],
-      [() => click(cell('7f')), 'File 0x0 · 1 B'],
+    for (const [act, wanted] of [
+      [() => key(grid(), 'Home', { ctrlKey: true }), '0x0'],
+      [() => key(grid(), 'ArrowRight', { shiftKey: true }), '0x0 to 0x1, 2 bytes'],
+      [() => key(grid(), 'ArrowRight'), '0x2'],
+      [() => click(cell('5b'), { shiftKey: true }), '0x2 to 0x9, 8 bytes'],
+      [() => click(cell('7f')), '0x0'],
     ]) {
       act();
-      await until(() => says(range), range);
+      await until(() => range() === wanted, wanted);
     }
   });
 
@@ -750,7 +750,7 @@ try {
   });
 
   const palette = async text => {
-    key(document.body, 'k', { ...mod, code: 'KeyK' });
+    key(document.body, 'k', { ctrlKey: true, code: 'KeyK' });
     const field = await until(() => address().ariaExpanded === 'true' && address(), 'open field');
     enter(field, text);
     await sleep(400);
@@ -875,27 +875,11 @@ try {
     [frame.style.width, frame.style.height] = sizes[size].map(length => length + 'px');
     await sleep(300);
   }
-  async function openFile(picker, look = () => {}) {
-    const doc = frame.contentDocument;
-    const other = tiny.slice();
-    other[other.length - 1] ^= 2;
-    await attach(picker, new frame.contentWindow.File([other], 'second'));
-    await until(() => button('Analyze', doc), 'chosen file');
-    await look('chosen file');
-    await press('Analyze', doc);
-    // on a small screen the functions are behind a button.
-    await until(() => one('[aria-label=Places], [aria-label="Show function list"]', doc), 'workspace in the second window', 60000);
-    await functionList(doc);
-    await until(() => one('[data-function-name]', doc), 'analysis in the second window', 60000);
-  }
-  // a part of the suite can begin with each of the checks that use it.
-  async function secondWindow() {
-    if (!frame.isConnected) await openFile(await openWindow());
-    return frame.contentDocument;
-  }
   await check('every control of the home page can be reached in a small window', async () => {
     const picker = await openWindow();
     const doc = frame.contentDocument;
+    const other = tiny.slice();
+    other[other.length - 1] ^= 2;
     const lost = [];
     const look = async part => {
       for (const size of Object.keys(sizes)) {
@@ -904,11 +888,18 @@ try {
       }
     };
     await look('home page');
-    await openFile(picker, look);
+    await attach(picker, new frame.contentWindow.File([other], 'second'));
+    await until(() => button('Analyze', doc), 'chosen file');
+    await look('chosen file');
+    await press('Analyze', doc);
+    // on a small screen the functions are behind a button.
+    await until(() => one('[aria-label=Places], [aria-label="Show function list"]', doc), 'workspace in the second window', 60000);
+    await functionList(doc);
+    await until(() => one('[data-function-name]', doc), 'analysis in the second window', 60000);
     assert(!lost.length, lost.join('\n'));
   });
   for (const size of Object.keys(sizes)) await check('every control can be reached ' + size, async () => {
-    const doc = await secondWindow();
+    const doc = frame.contentDocument;
     await resize(size);
     enter(one('[aria-label="Search functions"]', await functionList(doc)), 'main');
     const row = await until(() => one('[data-function-name$="main"]', doc), 'main in the second window');
@@ -948,7 +939,7 @@ try {
   });
 
   await check('option and a digit still type symbols on a mac', async () => {
-    const doc = await secondWindow();
+    const doc = frame.contentDocument;
     await panel('Strings', doc);
     const field = await until(() => one('[aria-label="Filter Strings"]', doc), 'filter');
     const views = () => all('[aria-label=Views] [aria-selected=true]', doc).map(tab => tab.textContent.trim()).join();
@@ -1034,7 +1025,7 @@ try {
     await firstByte();
     await until(() => hexRow(0)?.startsWith('7f 45 4c 46'), 'bytes');
     hold('readFileSlice');
-    all('[title="Jump to end"]').at(-1).click();
+    await choice(() => one('[aria-label="More for these bytes"]'), 'Jump to end');
     await until(() => gates.get('readFileSlice').waiting.length, 'bytes on their way');
     one('[aria-label="Close plain.elf"]').click();
     // the text of its script was never saved.
@@ -1055,7 +1046,9 @@ try {
     await sleep(500);
     let last = 0;
     for (let i = 0; i < 12; i++) {
+      // what a browser does with a wheel.
       one('[aria-label="File bytes"]').dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
+      one('[aria-label="File bytes"]').scrollTop += 100;
       await sleep(150);
       const at = firstOffset();
       assert(at > last && at - last <= 6 * 16, `one notch went from 0x${last.toString(16)} to 0x${at.toString(16)}`);
@@ -1067,7 +1060,7 @@ try {
     key(grid, ' ');
     await sleep(150);
     const step = firstOffset() - last;
-    assert(step > 0 && step <= grid.clientHeight / 22 * 16, `the space bar went ${step} bytes down`);
+    assert(step > 0 && step <= grid.clientHeight / 20 * 16, `the space bar went ${step} bytes down`);
     await panel('Strings');
     const table = await until(() => one('section[aria-label="Strings"]'), 'strings');
     await until(() => button('Reload', table), 'reload button');

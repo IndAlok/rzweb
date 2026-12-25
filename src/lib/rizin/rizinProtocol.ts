@@ -15,6 +15,7 @@ import type { XrefsResult, XrefScope } from './xrefs';
 import type { Address, CallGraphMode } from './analysisModel';
 import type { BasicBlock, GraphElements, GraphNode, GraphEdge } from './graphs';
 import type { CommandHelp } from '../../../mcp/src/commandHelp';
+import type { DataMark } from '../../../mcp/src/dataMarks';
 import type { FlagEdit, FlagPage } from '../../../mcp/src/flags';
 import type { TextLayout } from '../../../mcp/src/containers/hexText';
 import type { Table } from '../../../mcp/src/records';
@@ -215,14 +216,18 @@ export type RizinRequest =
   | { id: number; method: 'importProject'; data: Uint8Array; revisionId?: string }
   | { id: number; method: 'setWriteMode'; enable: boolean }
   | { id: number; method: 'mappedPage'; address: string }
-  | { id: number; method: 'readFileSlice'; offset: number; length: number }
+  // compared asks for the bytes of the opened file as well, where they are others.
+  | { id: number; method: 'readFileSlice'; offset: number; length: number; compared?: boolean }
   | { id: number; method: 'searchFileBytes'; needle: Uint8Array; caseInsensitive: boolean; options?: SearchOptions }
   | { id: number; method: 'compareRevision'; comparison: Comparison }
   | { id: number; method: 'resizeFile'; size: number; fill: number }
+  | { id: number; method: 'spliceFile'; offset: number; removed: number; size: number; pattern: Uint8Array }
+  | { id: number; method: 'dataMarks' }
   | { id: number; method: 'replayEdit'; direction: EditDirection }
   | { id: number; method: 'resetImage' }
   | { id: number; method: 'patchFile'; offset: number; hex: string }
   | { id: number; method: 'exportBinary'; text?: TextLayout }
+  | { id: number; method: 'exportRange'; offset: number; length: number }
   | { id: number; method: 'copyProject' }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
@@ -289,14 +294,17 @@ export interface RizinResultMap {
   };
   setWriteMode: { writeMode: boolean };
   mappedPage: import('./mappedPage').MappedPage;
-  readFileSlice: { bytes: Uint8Array };
+  readFileSlice: { bytes: Uint8Array; before?: Uint8Array };
   searchFileBytes: { matches: number[]; count: number };
   compareRevision: ImageDiff & { size: number; baseline?: ComparedFile; current?: ComparedFile };
   resizeFile: { size: number };
+  spliceFile: Record<string, never>;
+  dataMarks: { marks: DataMark[] };
   replayEdit: { offset: number };
   resetImage: Record<string, never>;
   patchFile: { ok: boolean; error?: string };
   exportBinary: { data: Blob; name: string };
+  exportRange: { data: Blob };
   copyProject: { file: RizinFile; project: Uint8Array };
   matchDebugFile: CompanionRecords['identity'];
   runScript: ScriptResult;
@@ -333,6 +341,8 @@ export type RizinWorkerEvent =
   | { event: 'progress'; phase: RizinLoadPhase; loaded?: LoadedBytes; message?: string }
   | { event: 'persistence'; issue: SaveIssue | null; head: string | null; pending: boolean }
   | { event: 'notice'; notice: RizinNotice }
+  // how many bytes a search has looked at.
+  | { event: 'searched'; request: number; done: number }
   | { event: 'analysisChanged'; analysis: SentAnalysis | null; state: RizinStateSnapshot }
   | { event: 'job'; job: AnalysisJob };
 

@@ -80,6 +80,7 @@ it('scans overlapping, masked and aligned patterns with an exclusive upper bound
   expect(
     (await scanBytes(data, pattern.needle, false, { mask: pattern.mask, start: 1, end: 4 })).matches,
   ).toEqual([1, 2]);
+  expect(parsePattern('４？ ?1')).toEqual(pattern);
   expect(parsePattern('aa?')).toBeNull();
   expect(parsePattern('gg')).toBeNull();
   await expect(scanBytes(data, data, false, { alignment: 0 })).rejects.toThrow();
@@ -94,6 +95,17 @@ it('paginates without losing counts and stops scanning on cancellation', async (
   await expect(scanBytes(new Uint8Array(600000), Uint8Array.of(0), false, {}, () => true)).rejects.toThrow(
     'cancelled',
   );
+});
+
+it('says how far it is, from either end', async () => {
+  const data = new Uint8Array(300_000);
+  for (const reverse of [false, true]) {
+    const steps: number[] = [];
+    await scanBytes(data, Uint8Array.of(1), false, { reverse }, undefined, done => { steps.push(done); });
+    expect(steps.length).toBeGreaterThan(3);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    expect(steps.every(done => done >= 0 && done <= data.length)).toBe(true);
+  }
 });
 
 it('finds what a plain comparison finds, and repeated data costs no more', async () => {

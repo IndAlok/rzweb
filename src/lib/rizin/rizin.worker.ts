@@ -274,7 +274,12 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       try {
         if (request.method === 'searchRecords') return await active.searchRecords(request.search, cancelled);
         if (request.method === 'searchMapped') return await active.searchMapped(request.search, cancelled);
-        return await active.searchFileBytes(request.needle, request.caseInsensitive, request.options, cancelled);
+        let told = performance.now();
+        return await active.searchFileBytes(request.needle, request.caseInsensitive, request.options, cancelled, done => {
+          if (performance.now() - told < 100) return;
+          told = performance.now();
+          emit({ event: 'searched', request: request.id, done });
+        });
       } finally { searches.delete(request.id); }
     }
     case 'analysisSnapshot':
@@ -330,13 +335,21 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'mappedPage':
       return active.mappedPage(request.address);
     case 'readFileSlice':
-      return { bytes: active.readFileSlice(request.offset, request.length) };
+      return request.compared ? active.readCompared(request.offset, request.length) : { bytes: active.readFileSlice(request.offset, request.length) };
     case 'compareRevision':
       return active.compareRevision(request.comparison);
     case 'resizeFile':
       active.resizeFile(request.size, request.fill);
       await active.refreshResizedImage();
       return { size: active.snapshot().imageSize };
+    case 'spliceFile': {
+      const before = active.snapshot().imageSize;
+      active.spliceFile(request.offset, request.removed, request.size, request.pattern);
+      if (active.snapshot().imageSize !== before) await active.refreshResizedImage();
+      return {};
+    }
+    case 'dataMarks':
+      return { marks: active.dataMarks() };
     case 'replayEdit': {
       const before = active.snapshot().imageSize;
       const offset = active.replayEdit(request.direction);
@@ -353,6 +366,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return active.patchFile(request.offset, request.hex);
     case 'exportBinary':
       return await active.exportBinary(request.text);
+    case 'exportRange':
+      return { data: active.exportRange(request.offset, request.length) };
     case 'copyProject':
       return await active.copyProject();
     case 'matchDebugFile':

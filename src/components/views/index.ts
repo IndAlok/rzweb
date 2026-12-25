@@ -1,6 +1,8 @@
 export { CodeView } from './CodeView';
 export { PinnedCode } from './PinnedCode';
 export { HexView } from './HexView';
+export { ByteInspector } from './hex/ByteInspector';
+export { ByteStatus } from './hex/ByteStatus';
 export { FunctionsView } from './FunctionsView';
 export { StringsView } from './StringsView';
 export { ImportsView } from './ImportsView';

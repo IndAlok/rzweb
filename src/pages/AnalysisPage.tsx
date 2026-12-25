@@ -74,7 +74,7 @@ import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane
 import { useProjectCard } from '@/hooks/useProjectCard';
 import { RizinTerminal, type RizinTerminalRef } from '@/components/terminal';
 import { lazyView } from '@/components/ui/lazyView';
-import { HexView, FunctionsView, StringsView, CodeView, PinnedCode, ImportsView, ExportsView, SectionsView, HeaderInfoPanel, XrefsView, DecompilerView, FlagsView, MappedView } from '@/components/views';
+import { ByteInspector, ByteStatus, HexView, FunctionsView, StringsView, CodeView, PinnedCode, ImportsView, ExportsView, SectionsView, HeaderInfoPanel, XrefsView, DecompilerView, FlagsView, MappedView } from '@/components/views';
 
 const GraphView = lazyView(() => import('@/components/views/GraphView').then(m => m.GraphView));
 const CallGraphView = lazyView(() => import('@/components/views/CallGraphView').then(m => m.CallGraphView));
@@ -95,7 +95,7 @@ import { ShortcutsDialog } from '@/components/ui/ShortcutsDialog';
 import { ProblemDialog } from '@/components/ui/ProblemReport';
 import { enter, finderOf, findIn } from '@/lib/panes';
 import { cn } from '@/lib/utils';
-import type { RzFunction, RzString, RzImport, RzExport, RzSection } from '@/types/rizin';
+import type { RzBinInfo, RzFunction, RzString, RzImport, RzExport, RzSection } from '@/types/rizin';
 
 // they are always there, and closed most of the time.
 const Settings = memo(SettingsDialog);
@@ -290,19 +290,20 @@ export default function AnalysisPage() {
     bytes: analysisReady && activeInstance?.currentFile === currentFile ? fileBytes : null,
   });
   const linkedOffset = activeTab?.pinnedOffset ?? links.offsetOf(currentAddress);
+  const bigEndian = activeInstance?.currentFile?.target?.bigEndian ?? (infoPayload?.binaryInfo as Partial<RzBinInfo> | undefined)?.endian === 'big';
   // the byte in the second pane, until what it follows moves.
   const [besideByte, setBesideByte] = useState({ by: '', offset: 0 });
   const besideBy = activeTabId + ':' + linkedOffset;
   const {
-    pane: secondRef, beside, address: here, setFront,
+    pane: secondRef, front, beside, address: here, setFront,
   } = useFrontPane(currentAddress, companion === 'hex' && linkedOffset !== null ? links.addressesOf(besideByte.by === besideBy ? besideByte.offset : linkedOffset)[0] ?? null
     : companion === 'disasm' || companion === 'decompiler' ? pinned?.address ?? null : null);
   useKeptFocus(mainRef, currentView);
   useKeptFocus(secondRef, showCompanion ? companion : '', mainRef);
+  // the hex view that keys, menus and the inspector mean. its byte can have no address.
+  const bytePane = front && showCompanion && companion === 'hex' && linkedOffset !== null ? 'second' : !beside && currentView === 'hex' ? 'main' : null;
+  const byteCursor = () => activeInstance?.[bytePane === 'second' ? 'paneCursor' : 'hexCursor'] ?? 0;
   const reports = activeInstance?.analysis?.reports;
-
-  // The hex view shows the raw file at physical offsets (like a hex editor).
-  const hexLayout = useMemo(() => ({ base: 0, size: imageSize }), [imageSize]);
 
   const known = !/unavailable|failed/.test(reports?.functions?.status ?? '');
   const source = useMemo(() => ({
@@ -336,6 +337,7 @@ export default function AnalysisPage() {
   const navigation = useNavigation(activeTabId, activeInstance, shown, reportFailure);
   const trail = navigation.trail();
   const { marks, setBookmark } = useBookmarks(currentFile?.id ?? null, activeInstance);
+  const named = useMemo(() => ({ sections, functions, strings, bookmarks: marks, offsetOf: links.offsetOf }), [sections, functions, strings, marks, links]);
   const locateText = useCallback((text: string) => locate(activeInstance!, text, functions, links, imageSize),
     [activeInstance, functions, links, imageSize]);
   const openPlace = useCallback((place: Located) => {
@@ -701,8 +703,7 @@ export default function AnalysisPage() {
   // what is selected, or else the instruction at the cursor.
   const copyBytes = async () => {
     if (!activeInstance) return;
-    const { selected, hexCursor } = activeInstance;
-    const range = selected ?? (currentView === 'hex' && !beside ? { from: hexCursor, to: hexCursor + 1 } : null);
+    const range = activeInstance.selected ?? (bytePane ? { from: byteCursor(), to: byteCursor() + 1 } : null);
     if (range && range.to - range.from > MOST_COPIED) throw new Error('Up to 1 MB can be copied at once.');
     const bytes = range ? hexOf(await activeInstance.readFileSlice(range.from, range.to - range.from))
       : String((await activeInstance.describeInstruction(here))?.record?.bytes ?? '');
@@ -1125,6 +1126,8 @@ export default function AnalysisPage() {
     openBytes: (address: Address) => { closeList(); navigation.openHex(address); },
     openReferences: (address: Address) => { closeList(); openReferences(address); },
     closeOver: () => setOver(null),
+    closeInspector: () => { if (parts.inspector) togglePart('inspector'); },
+    moveByte: (offset: number, byKey: boolean) => { navigation.moveCursor(offset, byKey); renew(); },
     closeTab: (id: string) => void handleCloseTab(id),
     bookmark: () => void toggleBookmark(currentAddress),
     openMark: (address: Address) => { closeList(); openPlace({ address }); },
@@ -1178,7 +1181,7 @@ export default function AnalysisPage() {
   const edited = useEngineData(activeInstance, 'edited', analysisRevision,
     async rz => (await rz.compareRevision()).ranges.map(({ offset }) => offset), !!activeInstance?.changes.bytes).value;
   const editedOffsets = activeInstance?.changes.bytes && edited ? edited : NOWHERE;
-  const cursorOffset = currentView === 'hex' && !beside ? activeInstance?.hexCursor ?? null : links.offsetOf(here);
+  const cursorOffset = bytePane ? byteCursor() : links.offsetOf(here);
   const addressOf = useCallback((offset: number) => links.addressesOf(offset)[0] ?? null, [links]);
   const online = useOnline();
   const read = activeInstance && readNotes.get(activeInstance);
@@ -1202,11 +1205,13 @@ export default function AnalysisPage() {
     {activeTabId && activeInstance && <Marks id={activeTabId} marks={marks} current={markHere} temporary={activeInstance.temporary} open={marksOpen} onToggle={toggleMarks}
       onOpen={on.openMark} onShowInHex={on.openBytes} onRename={on.renameMark} onRemove={on.removeMark} copy={on.copy} />}
   </div>;
-  const inspection = activeInstance && analysisReady && (
+  const inspection = activeInstance && analysisReady && (bytePane ? (
+    <ByteInspector key={activeTabId + bytePane} pane={bytePane} instance={activeInstance} revision={analysisRevision} close={small ? on.closeOver : undefined} />
+  ) : (
     <Inspector key={activeTabId} instance={activeInstance} address={here} revision={analysisRevision} fn={inFunction?.offset ?? null} sections={sections}
       bits={Number((infoPayload?.binaryInfo as { bits?: number } | undefined)?.bits) || 64} mark={markHere?.name}
       open={navigation.openCode} copy={on.copy} edit={act.inspect} onComment={act.comment} onReferences={act.references} close={small ? on.closeOver : undefined} />
-  );
+  ));
 
   const mainView = (
     <main ref={mainRef} aria-label={titleOf(currentView)} data-pane="" tabIndex={-1} onFocus={() => setFront(false)} className="relative h-full bg-sheet outline-none">
@@ -1220,9 +1225,8 @@ export default function AnalysisPage() {
       )}
       {currentView === 'disasm' && disassembly}
       {currentView === 'decompiler' && decompiled}
-      {currentView === 'hex' && activeInstance && <HexView key={activeTabId} addressesOf={links.addressesOf}
-        onCursor={(offset, byKey) => { navigation.moveCursor(offset, byKey); renew(); }} onCode={navigation.openCode} rizin={activeInstance}
-        baseAddress={hexLayout.base} totalSize={hexLayout.size} writeMode={writeMode} discard={discardChanges} />}
+      {currentView === 'hex' && activeInstance && <HexView key={activeTabId} rizin={activeInstance} size={imageSize} writeMode={writeMode} discard={discardChanges}
+        named={named} bigEndian={bigEndian} addressesOf={links.addressesOf} onCursor={on.moveByte} onCode={navigation.openCode} valuesBeside={parts.inspector ? on.closeInspector : undefined} />}
       {currentView === 'strings' && <StringsView key={activeTabId} strings={strings} {...tableControls}
         state={reports?.strings} onReload={async scan => activeInstance?.reloadReport('strings', scan)} onReferences={openReferences} />}
       {currentView === 'graph' && flowGraph && <Suspense fallback={<Opening>Loading the graph…</Opening>}><GraphView key={activeTabId} {...flowGraph} onSeek={address => navigation.seek(address, 'graph')} /></Suspense>}
@@ -1260,7 +1264,7 @@ export default function AnalysisPage() {
     }}>
       <PaneHead title={titleOf(companion)} close={() => setCompanion(activeTabId, 'none')} closeLabel="Close pane" link={paneLink}
         steps={readsCode && pane ? { back: neighbour(pane, -1) !== null, forward: neighbour(pane, 1) !== null, go: navigation.stepBeside } : undefined}
-        place={readsCode && pinned ? formatAddress(pinned.address, 0) : undefined} />
+        place={companion === 'hex' ? <ByteStatus pane="second" /> : readsCode && pinned ? formatAddress(pinned.address, 0) : undefined} />
       <div className="min-h-0 flex-1">
         {companion === 'terminal' && <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" onRestart={restartEngine} onOpenScript={on.openScript} />}
         {companion === 'graph' && flowGraph && <Suspense fallback={<Opening>Loading the graph…</Opening>}><GraphView key={activeTabId} {...flowGraph} onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" /></Suspense>}
@@ -1278,8 +1282,8 @@ export default function AnalysisPage() {
         </Suspense>}
         {companion === 'hex' && (linkedOffset == null
           ? <p className="p-3 text-ink-2">The file does not hold this address. Inspect mapped bytes to read the memory there.</p>
-          : <HexView key={activeTabId} rizin={activeInstance} baseAddress={0} totalSize={hexLayout.size} writeMode={writeMode} linkedOffset={linkedOffset}
-            addressesOf={links.addressesOf} onCursor={offset => setBesideByte({ by: besideBy, offset })} onCode={navigation.openCode} discard={discardChanges} />)}
+          : <HexView key={activeTabId} rizin={activeInstance} size={imageSize} writeMode={writeMode} discard={discardChanges} linkedOffset={linkedOffset}
+            named={named} bigEndian={bigEndian} addressesOf={links.addressesOf} onCursor={offset => setBesideByte({ by: besideBy, offset })} onCode={navigation.openCode} />)}
       </div>
     </section>
   );
@@ -1400,7 +1404,7 @@ export default function AnalysisPage() {
       </> : (
         <StatusLine>
           {located && analysisReady && <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections} copy={on.copy} open={navigation.openCode} />}
-          {activeInstance && <Selected instance={activeInstance} />}
+          {bytePane ? <ByteStatus pane={bytePane} className="border-r border-rule px-3" /> : activeInstance && <Selected instance={activeInstance} />}
           {activeInstance && <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={handleRunCommand} showLog={act.log} />}
           {analysisState}
           {closedNotes && <StatusButton title="Show the closed notes" onClick={() => setReadNotes(new Set())}>{closedNotes}</StatusButton>}

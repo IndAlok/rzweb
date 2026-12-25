@@ -152,17 +152,24 @@
     forced-color-adjust: none;
     background: var(--tint);
   }
+
+  .byte-at {
+    outline: 1px solid;
+  }
+
+  .byte-mark:not(.bookmark) {
+    border-color: GrayText !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* an animation is not zero, because dialogs wait for its end. a transition is, or everything gets one,
-     and a menu that is still hidden for that moment does not take the focus. */
+  /* not zero, because dialogs wait for the end of their animation. */
   *,
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0s !important;
+    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }
@@ -245,6 +252,103 @@
 
   .block-cursor .found {
     outline-color: currentColor;
+  }
+
+  /* a row of bytes. its parts stand on whole characters, and what is selected or found lies behind them. */
+  .byte-row {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: var(--row);
+    isolation: isolate;
+    white-space: pre;
+  }
+
+  .byte-row > * {
+    position: absolute;
+    top: 0;
+  }
+
+  .byte-offset {
+    left: 1.5ch;
+  }
+
+  .byte-cells {
+    left: var(--bytes-at);
+  }
+
+  .byte-cells > span:not(:last-child) {
+    margin-right: var(--byte-space);
+  }
+
+  .byte-text {
+    left: var(--text-at);
+  }
+
+  .byte-names {
+    left: var(--names-at);
+    right: 1ch;
+    display: flex;
+    gap: 2ch;
+    overflow: hidden;
+  }
+
+  .byte-ground {
+    bottom: 0;
+    z-index: -1;
+  }
+
+  .byte-range,
+  .byte-at {
+    background: rgb(var(--ink));
+  }
+
+  .pane:focus-within .byte-on {
+    color: rgb(var(--sheet));
+  }
+
+  .byte-at.inside {
+    box-shadow: inset 0 0 0 1px rgb(var(--sheet));
+  }
+
+  .pane:not(:focus-within) .byte-range {
+    background: rgb(var(--ink) / 0.18);
+  }
+
+  .pane:not(:focus-within) .byte-at {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px rgb(var(--ink));
+  }
+
+  .byte-found {
+    border: 1px solid rgb(var(--ink-3));
+  }
+
+  .byte-input {
+    height: 100%;
+    padding: 0;
+    border-radius: 0;
+    outline: 1px solid rgb(var(--ink));
+    background: rgb(var(--sheet));
+    font: inherit;
+    letter-spacing: inherit;
+  }
+
+  .byte-mark {
+    top: auto;
+    border-bottom: 1px solid rgb(var(--edge));
+  }
+
+  .byte-mark.data {
+    border-color: rgb(var(--data) / 0.35);
+  }
+
+  .byte-mark.text {
+    border-color: rgb(var(--text) / 0.35);
+  }
+
+  .byte-mark.bookmark {
+    border-bottom: 2px solid rgb(var(--ink));
   }
 
   .tab {

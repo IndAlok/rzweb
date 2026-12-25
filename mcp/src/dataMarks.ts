@@ -37,7 +37,7 @@ const startOf = (mark: DataMark) => BigInt(address64(mark.offset)!);
 const endOf = (mark: DataMark) => startOf(mark) + BigInt(mark.size);
 
 // only the printed lists have the sizes of texts and records.
-function allMarks(run: Run): DataMark[] {
+export function allMarks(run: Run): DataMark[] {
   const texts = [...run('Csl').matchAll(/^(0x[0-9a-f]+) (\S+)\[(\d+)\] "(.*)"$/gm)]
     .map(([, at, enc, size, name]) => ({ offset: addressValue(at)!, type: 'Cs' as const, name, enc, size: Number(size) }));
   return [...list(run, 'Cdlj') as DataMark[], ...texts, ...recordMarks(run)];

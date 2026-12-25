@@ -273,13 +273,15 @@ try {
   }
   await log('terminal draft, scrollback, paste cancellation and transcript OK');
   await switchPanel('Hex');
-  await until(() => btn('Changes'), 'hex loaded');
-  const select = sel('[title="Search type"]');
+  const byteCommand = name => choice(() => sel('[aria-label="More for these bytes"]'), name);
+  const select = await until(() => sel('[title="Search type"]'), 'hex loaded');
   select.value = 'hex';
   select.dispatchEvent(new Event('change', { bubbles: true }));
   set(await until(() => sel('[placeholder="41 ?? 4f"]'), 'pattern'), '7? 45 4c 46');
   sel('[title="Search (Enter)"]').click();
-  await until(() => btn('Export page'), 'masked ELF search');
+  await until(() => document.body.innerText.includes('1/1'), 'masked ELF search');
+  await byteCommand('Export page');
+  if (JSON.parse(await until(() => downloads.get('matches.json'), 'matches')).offsets.join() !== '0') throw Error('masked search ' + downloads.get('matches.json'));
   await log('masked search OK');
   const returnScripts = await withhold('ScriptsView');
   await switchPanel('Scripts');
@@ -528,7 +530,7 @@ try {
   sel('[aria-label="Close pane"]').click();
   await until(() => !sel('section[aria-label="Second pane"]'), 'single pane');
   await switchPanel('Hex');
-  (await until(() => btn('Changes'), 'changes')).click();
+  await byteCommand('Changes');
   const other = await until(
     () => sel('[aria-label="File differences"] optgroup option'),
     'saved comparison project',
@@ -548,7 +550,7 @@ try {
   set(editor, 'f7');
   editor.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
   await until(() => status()?.startsWith('1 changed bytes'), 'record edit');
-  btn('Resize').click();
+  await byteCommand('Resize');
   const field = label => [...document.querySelectorAll('label')].find(el => el.textContent.startsWith(label))?.querySelector('input');
   set(await until(() => field('New size in bytes'), 'resize'), '272');
   set(await until(() => field('Fill byte'), 'fill'), 'ab');
@@ -562,16 +564,16 @@ try {
   saved.click();
   await until(() => sel('[aria-label="Go to virtual address"]'), 'reopen raw');
   await switchPanel('Hex');
-  (await until(() => btn('Changes'), 'reopened changes')).click();
+  await byteCommand('Changes');
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'saved size');
   sel('[title="Unlock editing"]').click();
-  (await until(() => btn('undo'), 'saved undo')).click();
+  await command('Undo byte edit');
   await until(() => status()?.startsWith('1 changed bytes') && document.body.innerText.includes('256 bytes'), 'undo resize');
-  btn('undo').click();
+  await command('Undo byte edit');
   await until(() => status()?.startsWith('0 changed bytes'), 'revert after reopen');
-  (await until(() => btn('redo'), 'saved redo')).click();
+  await command('Redo byte edit');
   await until(() => status()?.startsWith('1 changed bytes'), 'replay after reopen');
-  btn('redo').click();
+  await command('Redo byte edit');
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'redo resize');
   await log('resize and saved undo/redo OK');
   sel('[title="Back to Home"]').click();

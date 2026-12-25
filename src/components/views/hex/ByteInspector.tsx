@@ -1,0 +1,59 @@
+import { X } from 'lucide-react';
+import { useRef, type ReactNode } from 'react';
+import { Button } from '@/components/ui';
+import { useEngineData, useSettled } from '@/hooks';
+import { countText, rangeText } from '@/lib/hex/text';
+import type { RizinInstance } from '@/lib/rizin';
+import { useShownBytes, type HexPane } from '@/lib/shownBytes';
+import { cn } from '@/lib/utils';
+import { formatAddressShort, plainText } from '@/lib/utils/format';
+import { ByteOrder, ValueTable } from './ByteValues';
+
+const Row = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div className="flex min-h-5 gap-2"><dt className="w-[72px] shrink-0 text-ink-2">{name}</dt><dd translate="no" className="min-w-0 select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]">{children}</dd></div>
+);
+
+// takes the place of the inspector while the pane in front shows bytes.
+export function ByteInspector({ pane, instance, revision, close }: { pane: HexPane; instance: RizinInstance; revision: number; close?: () => void }) {
+  const shown = useShownBytes(pane);
+  const address = useSettled(shown?.addresses[0] ?? null, 140);
+  const { value } = useEngineData(instance, address, revision, rz => rz.describeAddress(address!), address !== null);
+  // the last place stays for a moment, or it would flicker with every step.
+  const last = useRef(value);
+  if (value) last.current = value;
+  if (!shown) return null;
+  const { cursor, from, to, size, addresses, open } = shown;
+  const place = addresses.length ? last.current : undefined;
+  const late = cn((!value || address !== addresses[0]) && 'invisible transition-[visibility] delay-200');
+  return (
+    <aside aria-label="Inspector" className="flex h-full min-h-0 flex-col bg-sheet">
+      <div className="flex h-8 shrink-0 items-center gap-2 border-b border-rule pl-3.5 pr-2 max-sm:h-11 max-sm:pr-0.5">
+        <h2 className="font-semibold">Inspector</h2>
+        <span translate="no" className="min-w-0 flex-1 truncate text-right font-mono text-xs text-ink-3">0x{cursor.toString(16)}</span>
+        <ByteOrder pane={pane} />
+        {close && <Button variant="ghost" size="icon-sm" aria-label="Close inspector" onClick={close}><X size={16} strokeWidth={1.5} aria-hidden="true" /></Button>}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <section aria-label="Values" className="border-b border-rule px-3.5 pb-3 pt-2.5">
+          <h3 className="mb-1 font-semibold">Values</h3>
+          <ValueTable pane={pane} />
+        </section>
+        <section aria-label="Place" className="px-3.5 pb-3 pt-2.5">
+          <h3 className="mb-1 font-semibold">Place</h3>
+          <dl>
+            <Row name="Offset">0x{cursor.toString(16)} <span className="text-ink-2">{cursor}</span></Row>
+            <Row name="Address">
+              {addresses.length ? addresses.map(at => <button key={at} type="button" className="mr-3 hover:underline" title="Show in the listing" onClick={() => open?.(at)}>{formatAddressShort(at)}</button>)
+                : <span className="text-ink-2">Not mapped</span>}
+            </Row>
+            <Row name="Section"><span className={late}>{place?.section && plainText(place.section.name)}</span></Row>
+            <Row name="Function"><span className={cn('text-func', late)}>{place?.fn && plainText(place.fn.name)}</span></Row>
+            <Row name="Name"><span className={late}>{place?.flag && place.flag.name !== place.fn?.name && plainText(place.flag.name)}</span></Row>
+            <Row name="File size">{countText(size)}</Row>
+            {to - from > 1 && <Row name="Selection">{rangeText(from, to)}</Row>}
+          </dl>
+        </section>
+      </div>
+    </aside>
+  );
+}

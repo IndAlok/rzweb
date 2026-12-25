@@ -2,13 +2,12 @@ import { mainCommand, type EngineCommand, type EngineLog, type LoggedRequest } f
 import type { RizinMethod } from '@/lib/rizin/rizinProtocol';
 import type { ActivePanel } from '@/stores';
 
-// the questions that fill each view.
+// the questions that fill each view. the bytes of the hex view come from the file and not from a command.
 const SOURCES: Partial<Record<ActivePanel, readonly RizinMethod[]>> = {
   terminal: ['executeCommand'],
   disasm: ['getFunctionDetails'],
   graph: ['getFunctionDetails'],
   decompiler: ['getDecompilation'],
-  hex: ['readFileSlice', 'searchFileBytes', 'patchFile'],
   flags: ['flags'],
   explorer: ['readRecords'],
   xrefs: ['getXrefs'],

@@ -1,11 +1,14 @@
 import { toClipboard } from '@/lib/copy';
 import { decodeText, textEncodings, type TextEncoding } from '@/lib/rizin/fileSearch';
+import { reasonOf } from '@/lib/rizin/library';
 import { toast } from '@/lib/toast';
 import { downloadBytes } from '@/lib/utils/download';
 
 export interface ByteRange {
   length: number;
   read: () => Promise<Uint8Array>;
+  // a range that is too long to copy is saved without reading it.
+  save?: () => Promise<Blob>;
   // of a saved range, without the extension.
   name: string;
 }
@@ -18,12 +21,14 @@ export const rangeFormats: readonly (readonly [RangeFormat, string])[] = [
   ...(Object.entries(textEncodings) as [TextEncoding, string][]).map(([encoding, label]) => [encoding, 'Copy ' + label] as const),
 ];
 
-export async function copyRange({ length, read, name }: ByteRange, format: RangeFormat) {
-  if (length > 1024 * 1024 && format !== 'binary') {
+export async function copyRange({ length, read, save, name }: ByteRange, format: RangeFormat) {
+  const large = length > 1024 * 1024;
+  if (large && format !== 'binary') {
     toast.error('Copy up to 1 MiB or save the range as a file.');
     return;
   }
   try {
+    if (large && save) return downloadBytes(await save(), name + '.bin');
     const data = await read();
     if (data.length !== length) throw new Error(`Only ${data.length} of ${length} bytes can be read here.`);
     if (format === 'binary') return downloadBytes(data, name + '.bin');
@@ -36,6 +41,6 @@ export async function copyRange({ length, read, name }: ByteRange, format: Range
     await toClipboard(text);
     toast.success('Range copied');
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : String(error));
+    toast.error(reasonOf(error));
   }
 }

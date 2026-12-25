@@ -2,8 +2,8 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-data.mjs npm run test:offline
 import {
   page, find, all, button, says, pause, check, expect, until, type, choose, give, fixture, tab, ready, upload, show, entered, workspace, add,
-  home, settled, analyzed, view, line, address, byteAtCursor, pane, submit, command, named, unlock, dismiss, openPalette, run, runCommand, choice,
-  rowChoice, offer, stroke, records, explorer, details, reads, frame, savedProject, mod,
+  home, settled, analyzed, view, line, address, bytesAt, byteAtCursor, byteCommand, pane, submit, command, named, unlock, dismiss, openPalette, run, runCommand,
+  blocked, choice, rowChoice, offer, stroke, records, explorer, details, reads, frame, savedProject,
 } from '/suite/page-kit.mjs';
 
 const files = new Map();
@@ -286,7 +286,7 @@ check('a table is one stop for the keyboard, and its keys select, open, copy and
   expect(details.textContent.includes(start) && details.querySelector('pre').textContent.includes('"vsize"'), 'the details are ' + details.textContent);
   stroke(details.querySelector('button'), 'Escape');
   await until(() => !find('[aria-label="Details of .text"]') && document.activeElement === rows, 'closed details');
-  stroke(rows, 'c', mod);
+  stroke(rows, 'c', { ctrlKey: true });
   await until(() => copied === '.text', 'the copied name');
   stroke(rows, 'Enter');
   await until(() => address() === start && line(start), 'the start of the section');
@@ -599,7 +599,11 @@ async function press(...keys) {
     await pause(0);
   }
 }
-const copy = format => choose(find('[role=dialog] [aria-label="Copy or save range"]') ?? find('[aria-label="Copy or save range"]'), format);
+const copy = format => choose(find('[role=dialog] [aria-label="Copy or save range"]'), format);
+async function copyRange(name) {
+  await byteCommand('Copy or save range');
+  (await until(() => all('[data-menu] [role^=menuitem]').find(item => item.dataset.label === name.toLowerCase()), name)).click();
+}
 async function withoutSections(name = 'tiny') {
   const data = await bytesOf(await fixture(name));
   data.fill(0, 0x28, 0x30);
@@ -612,11 +616,11 @@ check('bytes and code lead to each other in a program without sections', async (
   await view('Hex');
   await until(grid, 'bytes');
   await press('ctrl+Home', ...Array(4).fill('ArrowDown'));
-  await until(() => says('File 0x40 · 1 B') && button('Code at 0x400040'), 'the address of the program header');
+  await until(() => bytesAt() === '0x40' && button('Code at 0x400040'), 'the address of the program header');
   await press('ctrl+End');
   await until(() => says('Not mapped'), 'the last byte');
   await choice(() => named('entry0').querySelector('[title=More]'), 'Show in hex');
-  await until(() => says('File 0x1020 · 1 B') && byteAtCursor() === '31', 'the first byte of the entry');
+  await until(() => bytesAt() === '0x1020' && byteAtCursor() === '31', 'the first byte of the entry');
   await searchIn('bytes', '5d c3');
   choose(field('Format'), 'hex');
   button('Find').click();
@@ -633,7 +637,7 @@ check('bytes and code lead to each other in a program without sections', async (
   [...table('Workspace matches').querySelectorAll('button')].find(node => node.textContent === '0x4000').click();
   await until(() => !find('[role=dialog]') && address() === '0x4000', 'the data');
   await pane('hex');
-  await until(() => says('File 0x3000 · 1 B') && button('Code at 0x4000') && byteAtCursor() === '36', 'the byte in the file');
+  await until(() => bytesAt() === '0x3000' && button('Code at 0x4000') && byteAtCursor() === '36', 'the byte in the file');
   await pane('none');
 
   await opened('fixture.nes');
@@ -670,11 +674,11 @@ check('a range of the file or of memory is copied and saved as it is', async () 
   await view('Hex');
   await until(grid, 'bytes');
   await press('ctrl+Home', ...Array(15).fill('shift+ArrowRight'));
-  await until(() => says('File 0x0 · 16 B'), 'the range');
-  expect(hex(await download('range-0.bin', () => copy('binary'))) === hex(data.subarray(0, 16)), 'other bytes in the file');
-  copy('hex');
+  await until(() => bytesAt() === '0x0 to 0xf, 16 bytes', 'the range');
+  expect(hex(await download('range-0.bin', () => void copyRange('Save bytes'))) === hex(data.subarray(0, 16)), 'other bytes in the file');
+  await copyRange('Copy hex');
   await until(() => copied === hex(data.subarray(0, 16)), 'the copy');
-  copy('utf32le');
+  await copyRange('Copy UTF-32 LE');
   await until(() => says('These bytes are not UTF-32 LE text. Copy them as hex instead.'), 'why it is no text');
 
   await runCommand('Inspect mapped bytes');
@@ -709,7 +713,7 @@ check('the export of all changes turns the original into the edited file', async
   await command(engine, 'wox 00000001 @! 4096 @ 0x10000');
   await pane('none');
   await view('Hex');
-  button('Changes').click();
+  await byteCommand('Changes');
   await until(() => says('1024 changed bytes in 1024 ranges'), 'the changes');
   const all = json(await download('byte-changes.json', () => button('Export all bytes').click()));
   expect(all.ranges.length === 1024, all.ranges.length + ' ranges in the file');
@@ -778,18 +782,17 @@ check('a number and a text are found, read in both byte orders, changed, undone 
     for (const [title, value] of settings) choose(await until(() => find(`[title="${title}"]`), title), value);
     type(find('[placeholder="0x1000"], [placeholder="text…"]'), query);
     find('[title="Search (Enter)"]').click();
-    await until(() => says('1/1') && says('File ' + at), query + ' at ' + at);
+    await until(() => says('1/1') && bytesAt()?.split(' ')[0] === at, query + ' at ' + at);
   };
   await search('int', [['Width', '4']], '0x12345678', '0x7001');
-  find('[title="Data inspector"]').click();
   const reads = name => all('aside tr').find(row => row.cells[0].textContent === name)?.cells[1].textContent;
   await until(() => reads('uint32') === String(0x12345678), 'the number in little endian');
   find('aside button[title^="Little-endian"]').click();
   await until(() => reads('uint32') === String(0x78563412), 'the number in big endian');
   await search('string', [['Encoding', 'utf16le']], text, '0x' + start.toString(16));
   await press(...Array(2 * text.length - 1).fill('shift+ArrowRight'));
-  await until(() => says(`${2 * text.length} B`), 'the selected text');
-  copy('utf16le');
+  await until(() => bytesAt().endsWith(`, ${2 * text.length} bytes`), 'the selected text');
+  await copyRange('Copy UTF-16 LE');
   await until(() => copied === text, 'the copied text');
 
   await search('int', [['Width', '4']], '0x12345678', '0x7001');
@@ -798,13 +801,13 @@ check('a number and a text are found, read in both byte orders, changed, undone 
   const box = await until(() => find('[aria-label="Edit byte"]'), 'byte editor');
   type(box, 'ff');
   box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  await until(() => button('undo'), 'the edit');
+  await until(async () => !await blocked('Undo byte edit'), 'the edit');
   const exported = async () => hex(await download('demo.patched', () => runCommand('Save binary')));
   const edited = data.slice();
   edited[0x7001] = 0xff;
   expect(await exported() === hex(edited), 'the export is not the edited file');
-  button('undo').click();
-  await until(() => !button('undo') && button('redo'), 'the undone edit');
+  await runCommand('Undo byte edit');
+  await until(async () => await blocked('Undo byte edit') && !await blocked('Redo byte edit'), 'the undone edit');
   expect(await exported() === hex(data), 'the export after undo is not the original');
 });
 

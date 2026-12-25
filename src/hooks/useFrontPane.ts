@@ -7,5 +7,5 @@ export function useFrontPane(main: Address, second: Address | null) {
   const [front, setFront] = useState(false);
   useEffect(() => { if (!pane.current?.contains(document.activeElement)) setFront(false); }, [main]);
   const beside = front && second !== null;
-  return { pane, beside, address: beside ? second : main, setFront };
+  return { pane, front, beside, address: beside ? second : main, setFront };
 }

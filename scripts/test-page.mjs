@@ -73,9 +73,9 @@ check('listing, graph and hex show each edit, undo, redo and restore', async () 
   await see('patched instruction in the graph', () => graph().includes('nop') && graph().includes('held_name'));
   await view('Disasm');
   await pane('hex');
-  (await until(() => button('undo'), 'undo')).click();
+  await runCommand('Undo byte edit');
   await see('undone patch', () => line(main)?.textContent.includes('push'));
-  (await until(() => button('redo'), 'redo')).click();
+  await runCommand('Redo byte edit');
   await see('patch done again', () => line(main)?.textContent.includes('nop'));
   await pane('terminal');
   await rowChoice(() => line(main), 'Show in hex');

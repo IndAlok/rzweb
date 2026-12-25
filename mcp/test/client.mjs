@@ -22,7 +22,7 @@ export async function workspace(t, allowWrite = false, allowRaw = false, limits)
     await client.close();
     await server.close();
     engine.close();
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+    await rm(root, { recursive: true, force: true });
   });
   async function call(name, args, failure = false) {
     const response = await client.callTool({ name, arguments: args }, undefined, { timeout: 300000 });

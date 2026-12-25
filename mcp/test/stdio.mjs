@@ -7,8 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-// or the one of an installed package.
-const entry = process.env.RZWEB_MCP_SERVER ?? fileURLToPath(new URL('../dist/index.js', import.meta.url));
+const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 
 export async function start(t, flags, env) {
   const root = await mkdtemp(join(tmpdir(), 'rzweb-stdio-'));
@@ -19,7 +18,7 @@ export async function start(t, flags, env) {
   }));
   t.after(async () => {
     await client.close();
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+    await rm(root, { recursive: true, force: true });
   });
   const called = new Set();
   const call = async (name, args = {}, code) => {

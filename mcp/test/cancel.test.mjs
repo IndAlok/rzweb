@@ -67,7 +67,7 @@ test('a client that gives up a byte search frees the server', { skip, timeout: 3
 
 test('requests that arrive before the input ends are answered, then the process ends', { skip }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'rzweb-pipe-'));
-  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  t.after(() => rm(root, { recursive: true, force: true }));
   const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
   const child = spawn(process.execPath, [entry], { env: { ...process.env, RZWEB_CONTEXT_DIR: root }, stdio: ['pipe', 'pipe', 'ignore'] });
   const send = message => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');

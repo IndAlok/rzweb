@@ -3,7 +3,7 @@
 // RZWEB_SITE_LIMIT=200 gives firefox so few megabytes that the last check can really fill them.
 import {
   page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, ready, address, upload, saved,
-  entered, launch, resume, home, settled, analyzed, functions, named, view, line, select, comment, unlock, submit, history, dismiss,
+  entered, launch, resume, home, settled, analyzed, functions, named, view, byteCommand, line, select, comment, unlock, submit, history, dismiss,
   request, store, workspace, longFunction, run, runCommand, openSettings, projectState, notices, projectChoice, projectRow, libraryChoice,
 } from '/suite/page-kit.mjs';
 
@@ -232,7 +232,7 @@ check('the original bytes come back in one step and changes go back to the snaps
   const changes = () => find('[aria-label="File differences"] [role=status]')?.textContent;
   const compared = async () => {
     await view('Hex');
-    if (!changes()) await pressed('Changes');
+    if (!changes()) await byteCommand('Changes');
     await until(() => changes() === '1 changed bytes in 1 ranges', 'the edit');
   };
   await compared();
@@ -244,7 +244,7 @@ check('the original bytes come back in one step and changes go back to the snaps
   reset().click();
   await until(() => changes() === '0 changed bytes in 0 ranges' && reset().disabled, 'the original bytes');
   expect(states()[0] === 'Bytes: as in the original file', 'states ' + states());
-  await pressed('undo');
+  await runCommand('Undo byte edit');
   await until(() => changes() === '1 changed bytes in 1 ranges', 'the edit again');
 
   await select('main');
@@ -277,7 +277,7 @@ check('without a snapshot changes go back to the finished analysis', async () =>
   await unlock();
   await written('wx 90 @ ' + main);
   await view('Hex');
-  await pressed('Changes');
+  await byteCommand('Changes');
   const question = await answered(true, async () => {
     await pressed('Discard changes');
     await until(() => find('[aria-label="File differences"] [role=status]').textContent === '0 changed bytes in 0 ranges', 'the original bytes');
@@ -662,8 +662,7 @@ async function fillStorage(smallest = 2048) {
   db.close();
 }
 
-const { quota } = await navigator.storage?.estimate?.() ?? {};
-check('a storage that is really full makes room and takes the refused save and a new file', async () => {
+if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage that is really full makes room and takes the refused save and a new file', async () => {
   const head = async () => (await project('states')).currentRevisionId;
   const refused = () => says('The browser has no space for this revision.');
   await workspace('states');
@@ -704,6 +703,6 @@ check('a storage that is really full makes room and takes the refused save and a
       return project('one more');
     }, 'the project of the new file');
   });
-}, !(quota < 2 ** 28) && 'the browser has more space, see RZWEB_SITE_LIMIT');
+});
 
 await run('library');

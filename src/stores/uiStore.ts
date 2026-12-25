@@ -39,11 +39,14 @@ interface UIState {
   viewFilter: string;
   // counts the jumps that the hex view follows to the cursor of its engine.
   hexJumps: number;
+  // how the values of bytes are read. null goes by the file.
+  bigEndian: boolean | null;
 
   openPalette: (text?: string) => void;
   closePalette: () => void;
   setSettingsDialogOpen: (open: boolean, page?: string, row?: string) => void;
   setShortcutsDialogOpen: (open: boolean) => void;
+  setBigEndian: (bigEndian: boolean) => void;
   // a place that names no address is only another view of the current one.
   show: (place: { view: ActivePanel; filter: string; listing: ListingTarget; address?: Address }, hexJump: boolean) => void;
 }
@@ -60,11 +63,13 @@ export const useUIStore = create<UIState>()((set) => ({
   currentView: 'disasm',
   viewFilter: '',
   hexJumps: 0,
+  bigEndian: null,
 
   openPalette: (paletteText = '') => set({ commandPaletteOpen: true, paletteText }),
   closePalette: () => set({ commandPaletteOpen: false }),
   setSettingsDialogOpen: (settingsDialogOpen, settingsPage = 'general', settingsRow) => set({ settingsDialogOpen, settingsPage, settingsRow }),
   setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),
+  setBigEndian: (bigEndian) => set({ bigEndian }),
   show: ({ view, filter, listing, address }, hexJump) => set(state => ({
     currentView: view, viewFilter: filter, listing, hexJumps: state.hexJumps + Number(hexJump),
     ...(address !== undefined && { currentAddress: address, seeks: state.seeks + 1 }),

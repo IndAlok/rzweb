@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { toast } from '@/lib/toast';
 import type { Appearance, Density } from '@/lib/appearance';
+import type { ColumnChoice } from '@/lib/hex/shape';
 import type { FirstView } from '@/lib/views';
 import { keepsSettings, siteStorage } from './siteStorage';
 
@@ -28,7 +29,10 @@ interface SettingsState extends Appearance {
   maxOutputSizeMb: number;
   showLineNumbers: boolean;
   showBytes: boolean;
-  hexBytesPerRow: number;
+  // zero chooses by the width of the pane.
+  hexColumns: ColumnChoice;
+  // until it was switched, a small screen shows the text only where it has room.
+  hexText: boolean | null;
   cacheVersions: boolean;
   noAnalysis: boolean;
   sidebarOpen: boolean;
@@ -61,7 +65,8 @@ interface SettingsState extends Appearance {
   setMaxOutputSizeMb: (size: number) => void;
   setShowLineNumbers: (show: boolean) => void;
   setShowBytes: (show: boolean) => void;
-  setHexBytesPerRow: (bytes: number) => void;
+  setHexColumns: (columns: ColumnChoice) => void;
+  setHexText: (show: boolean) => void;
   setCacheVersions: (cache: boolean) => void;
   setNoAnalysis: (enabled: boolean) => void;
   toggleSidebar: () => void;
@@ -96,7 +101,8 @@ const defaultSettings = {
   maxOutputSizeMb: 16,
   showLineNumbers: true,
   showBytes: true,
-  hexBytesPerRow: 16,
+  hexColumns: 0 as ColumnChoice,
+  hexText: null as boolean | null,
   cacheVersions: true,
   noAnalysis: false,
 };
@@ -148,7 +154,8 @@ export const useSettingsStore = create<SettingsState>()(
       setMaxOutputSizeMb: (maxOutputSizeMb) => set({ maxOutputSizeMb }),
       setShowLineNumbers: (showLineNumbers) => set({ showLineNumbers }),
       setShowBytes: (showBytes) => set({ showBytes }),
-      setHexBytesPerRow: (hexBytesPerRow) => set({ hexBytesPerRow }),
+      setHexColumns: (hexColumns) => set({ hexColumns }),
+      setHexText: (hexText) => set({ hexText }),
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),
       setNoAnalysis: (noAnalysis) => set({ noAnalysis }),
       toggleSidebar: () => set(({ sidebarOpen }) => ({ sidebarOpen: !sidebarOpen })),
