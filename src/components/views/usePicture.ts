@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { codeFontFamily, rowFor } from '@/lib/appearance';
-import { prepareLayout, startLayout } from '@/lib/graph/draw';
+import { drawingOf, prepareLayout, startLayout } from '@/lib/graph/draw';
 import type { Drawing } from '@/lib/graph/layout.worker';
-import { layoutShape, metricsOf, sameShape, type Metrics, type Shape } from '@/lib/graph/picture';
+import { layoutShape, metricsOf, type Metrics, type Shape } from '@/lib/graph/picture';
 import { useSettingsStore } from '@/stores';
 
 let ruler: CanvasRenderingContext2D | null = null;
@@ -29,18 +29,20 @@ export function useMetrics(): Metrics {
 
 // the last shape that has its places. the next one replaces it when it has them, so nothing on screen belongs to two graphs.
 export function usePicture<T extends Shape>(shape: T, calls: boolean) {
+  const graph = useMemo(() => layoutShape(shape, calls), [shape, calls]);
   const [laid, setLaid] = useState<{ shape: T; picture: T & Drawing }>();
   const [failed, setFailed] = useState<T>();
   let shown = laid;
   // other names and colours leave every block where it is.
-  if (laid && laid.shape !== shape && sameShape(laid.shape, shape)) {
-    shown = { shape, picture: { ...laid.picture, ...shape } };
+  const known = laid?.shape === shape ? undefined : drawingOf(graph);
+  if (known) {
+    shown = { shape, picture: { ...shape, ...known } };
     setLaid(shown);
   }
   const ready = shown?.shape === shape;
   useEffect(() => {
-    if (!ready && shape.blocks.length) return startLayout(layoutShape(shape, calls), drawing => setLaid({ shape, picture: { ...shape, ...drawing } }), () => setFailed(shape));
-  }, [ready, shape, calls]);
+    if (!ready && shape.blocks.length) return startLayout(graph, drawing => setLaid({ shape, picture: { ...shape, ...drawing } }), () => setFailed(shape));
+  }, [ready, shape, graph]);
   useEffect(prepareLayout, []);
   return { picture: shown?.picture ?? null, ready, failed: failed === shape };
 }

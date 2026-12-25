@@ -74,9 +74,9 @@ import { RizinTerminal, type RizinTerminalRef } from '@/components/terminal';
 import { lazyView } from '@/components/ui/lazyView';
 import { HexView, FunctionsView, StringsView, CodeView, PinnedCode, ImportsView, ExportsView, SectionsView, HeaderInfoPanel, XrefsView, DecompilerView, FlagsView, MappedView } from '@/components/views';
 
-// Code-split the script editor so CodeMirror only loads when Scripts is opened.
 const GraphView = lazyView(() => import('@/components/views/GraphView').then(m => m.GraphView));
 const CallGraphView = lazyView(() => import('@/components/views/CallGraphView').then(m => m.CallGraphView));
+// Code-split the script editor so CodeMirror only loads when Scripts is opened.
 const WorkspaceSearch = lazyView(() => import('@/components/views/WorkspaceSearch').then(m => m.WorkspaceSearch));
 const ProjectComparison = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ProjectComparison));
 const ComparisonDialog = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ComparisonDialog));

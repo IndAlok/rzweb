@@ -49,9 +49,10 @@ describe('the text of a block', () => {
     expect(long.name).toHaveLength(48);
   });
 
-  it('keeps line breaks and control characters of a program out', () => {
-    const { rows } = block({ rows: [{ line: push, remarks: ['a\nb\u0007'] }, { text: '; a\tb\u0000' }] });
-    expect(rows.map(rowText)).toEqual(['1000  push   rbp  ; a b', '; a b']);
+  it('has escapes for characters that nobody would see', () => {
+    const { rows, width } = block({ rows: [{ line: push, remarks: ['a\nb\u0007'] }, { text: '; a\tb\u202e' }] });
+    expect(rows.map(rowText)).toEqual(['1000  push   rbp  ; a\\nb\\x07', '; a b\\u202e']);
+    expect(width).toBeGreaterThanOrEqual(rowText(rows[0]).length);
   });
 });
 

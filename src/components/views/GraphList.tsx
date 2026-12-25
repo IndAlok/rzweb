@@ -4,13 +4,14 @@ import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import type { GraphNode } from '@/lib/rizin/graphs';
 import type { indexGraph } from '@/lib/rizin/graphIndex';
 import { cn } from '@/lib/utils';
-import { formatAddressShort, plainText } from '@/lib/utils/format';
+import { formatAddressShort } from '@/lib/utils/format';
+import { visibleLine, visibleText } from '@/lib/visibleText';
 
 export function NodeLink({ node, onSeek, className }: { node: GraphNode; onSeek: (address: Address) => void; className?: string }) {
   const offset = addressValue(node.offset);
   return (
     <button type="button" translate="no" className={cn('max-w-full truncate text-left align-bottom font-mono text-xs underline-offset-2 enabled:hover:underline', className)} disabled={offset == null} onClick={() => onSeek(offset!)}>
-      {plainText(node.label)}
+      {visibleText(node.label)}
     </button>
   );
 }
@@ -35,7 +36,7 @@ export function GraphList({ box, nodes, rows, current, picking, onStart, onEnd, 
   const [range, setRange] = useState({ first: 0, end: PAGE });
   // the current block is always among the shown ones.
   if (at >= 0 && (at < range.first || at >= range.end)) setRange({ first: Math.max(0, at - PAGE / 2), end: at + PAGE / 2 });
-  useEffect(() => { box.current!.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' }); }, [box, current]);
+  useEffect(() => { box.current!.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }, [box, current]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
@@ -66,7 +67,7 @@ export function GraphList({ box, nodes, rows, current, picking, onStart, onEnd, 
                 {picking && <Button variant="link" size="sm" className={action} onClick={() => onEnd(offset)}>To here</Button>}
               </>}
             </div>
-            {node.body && <pre translate="no" className="code whitespace-pre-wrap px-1 leading-normal [overflow-wrap:anywhere]">{plainLines(node.body)}</pre>}
+            {node.body && <pre translate="no" className="code whitespace-pre-wrap px-1 leading-normal [overflow-wrap:anywhere]">{visibleLines(node.body)}</pre>}
             {(['incoming', 'outgoing'] as const).map(direction => (
               <details key={direction} className="px-1 text-xs text-ink-2">
                 <summary className="w-fit">{direction} ({row[direction].length})</summary>
@@ -87,4 +88,4 @@ export function GraphList({ box, nodes, rows, current, picking, onStart, onEnd, 
   );
 }
 
-const plainLines = (body: string) => body.split('\n').map(plainText).join('\n');
+const visibleLines = (body: string) => body.split('\n').map(visibleLine).join('\n');

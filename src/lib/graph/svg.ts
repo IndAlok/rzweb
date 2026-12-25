@@ -1,7 +1,8 @@
 import { tinted } from '@/lib/rizin/listing';
 import type { Address } from '@/lib/rizin/analysisModel';
 import type { Hue } from '@/lib/rizin/operands';
-import { formatAddressShort, plainText } from '@/lib/utils/format';
+import { formatAddressShort } from '@/lib/utils/format';
+import { visibleText } from '@/lib/visibleText';
 import type { Run } from './blocks';
 import { ABOVE_ROWS, blockBox, NOT_TAKEN, PAD, TAKEN, type Picture } from './picture';
 
@@ -20,7 +21,7 @@ const MARGIN = 24;
 
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 // some characters cannot stand in xml, not even as an entity.
-const escaped = (text: string) => plainText(text).replace(/[\ufffe\uffff]/g, '').replace(/[&<>"]/g, sign => entities[sign]);
+const escaped = (text: string) => visibleText(text).replace(/[\ufffe\uffff]/g, '').replace(/[&<>"]/g, sign => entities[sign]);
 const tag = (name: string, attributes: Record<string, string | number | undefined>, inner = '') =>
   `<${name}${Object.entries(attributes).map(([key, value]) => value === undefined ? '' : ` ${key}="${escaped(String(value))}"`).join('')}>${inner}</${name}>`;
 

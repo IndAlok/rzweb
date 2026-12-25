@@ -62,14 +62,6 @@ export function shapeOf(blocks: Block[], all: readonly GraphEdge[], metrics: Met
 
 export const layoutShape = ({ sizes, links, entry }: Shape, calls: boolean): GraphShape => ({ sizes, edges: links, ...calls ? { wide: 1800 } : { entry } });
 
-const same = (a: ArrayLike<number>, b: ArrayLike<number>) => {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-};
-// new names and colours can leave every block and edge where it is.
-export const sameShape = (a: Shape, b: Shape) => same(a.sizes, b.sizes) && same(a.links, b.links);
-
 export function blockBox({ places, sizes }: Picture, block: number): Box {
   const [left, top] = [places[block * 2], places[block * 2 + 1]];
   return { left, top, right: left + sizes[block * 2], bottom: top + sizes[block * 2 + 1] };
@@ -93,11 +85,12 @@ export function spotAt(picture: Picture, x: number, y: number): Spot | null {
   return null;
 }
 
-// the address that a row stands for: that of its instruction, or of the next one.
-export function addressAt({ blocks }: Pick<Picture, 'blocks'>, { block, row }: Spot): Address | undefined {
-  const { node, rows } = blocks[block];
-  return rows.slice(Math.max(0, row)).find(({ line }) => line)?.line!.offset ?? node.offset;
-}
+// the instruction of a row, or the next one.
+export const lineFrom = ({ blocks }: Pick<Picture, 'blocks'>, { block, row }: Spot) =>
+  blocks[block].rows.slice(Math.max(0, row)).find(({ line }) => line)?.line;
+
+export const addressAt = (picture: Pick<Picture, 'blocks'>, spot: Spot): Address | undefined =>
+  lineFrom(picture, spot)?.offset ?? picture.blocks[spot.block].node.offset;
 
 // the row of an address, which can lie inside an instruction. its block is known.
 export function spotOf({ blocks }: Pick<Picture, 'blocks'>, id: string | undefined, address: Address | undefined): Spot | null {

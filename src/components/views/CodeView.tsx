@@ -2,10 +2,12 @@ import { useRef } from 'react';
 import { Button, type MenuItem } from '@/components/ui';
 import { useWiderThan, type Listing } from '@/hooks';
 import type { Address } from '@/lib/rizin/analysisModel';
+import { cn } from '@/lib/utils';
 import { visibleText } from '@/lib/visibleText';
 import { CodeProblem, NoCode } from './CodeProblem';
 import { DisassemblyView, type DisassemblyViewProps } from './DisassemblyView';
 import { HeadActions } from './HeadActions';
+import { headLine } from './headLook';
 import { WaitingRows } from './WaitingRows';
 
 interface CodeViewProps extends Omit<DisassemblyViewProps, 'lines'> {
@@ -33,7 +35,7 @@ export function CodeView({ code: { fn, whole, reading, lines, report, problem, l
   const count = `${lines.length.toLocaleString()} ${lines.length === 1 ? 'instruction' : 'instructions'}`;
   return (
     <div className="flex h-full flex-col bg-sheet">
-      <div ref={head} data-head="" className="flex h-[26px] shrink-0 items-stretch border-b border-rule pl-3 leading-[25px] pointer-coarse:h-10 pointer-coarse:leading-[39px]">
+      <div ref={head} data-head="" className={cn(headLine, 'pl-3')}>
         <span title={report ?? name} className="min-w-0 truncate font-mono text-xs leading-[inherit]">{name}</span>
         <span className="ml-3 mr-auto shrink-0 pr-3 tabular-nums text-ink-3">
           {shown ? whole ? count : `first ${count}${reading ? ', loading the rest' : ''}` : loading && 'Loading disassembly'}

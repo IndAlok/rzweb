@@ -7,9 +7,9 @@ import { copyText } from '@/lib/copy';
 import { composes, latinKey } from '@/lib/shortcuts';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { cn } from '@/lib/utils';
-import { formatAddressShort, formatSize, plainText } from '@/lib/utils/format';
+import { formatAddressShort, formatSize, isLibrary, plainText } from '@/lib/utils/format';
 import type { RzFunction } from '@/types/rizin';
-import { columnDigits, functionOrders, functionRows, isLibrary, type FunctionOrder } from './functionRows';
+import { columnDigits, functionOrders, functionRows, type FunctionOrder } from './functionRows';
 
 interface FunctionsViewProps {
   functions: RzFunction[];

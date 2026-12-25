@@ -238,7 +238,7 @@ check('a graph that fits stays fitted in another pane, and nothing hides its cur
   const wide = diagram().clientWidth;
   fit();
   await pane('hex');
-  await until(() => diagram().clientWidth < wide, 'a smaller pane');
+  await until(() => diagram().clientWidth < wide && find('[aria-label="Filter graph nodes"]').placeholder === 'Filter', 'a smaller pane');
   await painted();
   const after = stands();
   fit();

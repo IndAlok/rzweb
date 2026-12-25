@@ -6,8 +6,9 @@ import { GraphView, type GraphViewProps } from './GraphView';
 import type { CallGraphMode, RizinInstance } from '@/lib/rizin';
 import { emptyGraph, type GraphElements } from '@/lib/rizin/graphs';
 import { tabState } from '@/lib/utils/tabState';
-import { Button, Select } from '@/components/ui';
 import { SMALL } from '@/lib/screens';
+import { cn } from '@/lib/utils';
+import { headWord } from './headLook';
 
 interface CallGraphViewProps extends Pick<GraphViewProps, 'functions' | 'names' | 'strings' | 'highlights' | 'menu' | 'onHighlight' | 'onRead' | 'onSelect' | 'onSeek' | 'onListing' | 'onBeside' | 'onRetry'> {
   rizin: RizinInstance;
@@ -84,15 +85,15 @@ export function CallGraphView({ rizin, revision, address, ...page }: CallGraphVi
         if (!expanded.includes(target)) store.setState({ expanded: [...expanded, target] });
       }}
       onCenter={target => store.setState({ center: target, expanded: NONE, mode: mode === 'global' ? 'neighborhood' : mode })}
-      modes={<span role="group" aria-label="Kind of call graph" className="-ml-2 flex min-w-0 flex-wrap items-center gap-1">
-        {phone ? (
-          <Select aria-label="Kind of call graph" className="sm" value={mode} onChange={event => store.setState({ mode: event.target.value as CallGraphMode })}>
-            {MODES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-          </Select>
-        ) : MODES.map(([id, label]) => (
-          <Button key={id} size="sm" variant="ghost" className="px-2" aria-pressed={mode === id} onClick={() => store.setState({ mode: id })}>{label}</Button>
-        ))}
-        {mode !== 'global' && expanded.length > 0 && <Button size="sm" variant="link" className="px-2" onClick={() => store.setState({ expanded: NONE })}>Collapse all</Button>}
-      </span>} />
+      onCollapse={mode !== 'global' && expanded.length > 0 ? () => store.setState({ expanded: NONE }) : undefined}
+      modes={phone ? (
+        <select aria-label="Kind of call graph" className={cn(headWord, '-ml-2 min-w-0 shrink bg-transparent')} value={mode} onChange={event => store.setState({ mode: event.target.value as CallGraphMode })}>
+          {MODES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      ) : (
+        <span role="group" aria-label="Kind of call graph" className="-ml-3 flex shrink-0">
+          {MODES.map(([id, label]) => <button key={id} type="button" className={cn(headWord, 'first:pl-3')} aria-pressed={mode === id} onClick={() => store.setState({ mode: id })}>{label}</button>)}
+        </span>
+      )} />
   );
 }

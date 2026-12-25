@@ -4,7 +4,7 @@ import type { LineActions } from '@/components/shell/menus';
 import { Button, ContextMenu, type ContextMenuState, type MenuEntry } from '@/components/ui';
 import { useHandedFocus, useKept, useMedia, useWiderThan } from '@/hooks';
 import { blocksOf, rowText } from '@/lib/graph/blocks';
-import { addressAt, shapeOf, spotOf, type Spot } from '@/lib/graph/picture';
+import { addressAt, lineFrom, shapeOf, spotOf, type Spot } from '@/lib/graph/picture';
 import { graphSvg } from '@/lib/graph/svg';
 import type { Size, View } from '@/lib/graph/viewport';
 import type { RizinInstance } from '@/lib/rizin';
@@ -20,11 +20,13 @@ import { useRowActions } from '@/lib/rowActions';
 import { SHORT, SMALL } from '@/lib/screens';
 import { KEYS, keyText, MOD_KEY } from '@/lib/shortcuts';
 import { downloadBytes } from '@/lib/utils/download';
-import { formatAddressShort, plainText } from '@/lib/utils/format';
+import { formatAddressShort } from '@/lib/utils/format';
 import { tabState } from '@/lib/utils/tabState';
+import { visibleText } from '@/lib/visibleText';
 import { useTheme } from '@/providers';
 import { useSettingsStore } from '@/stores';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
+import { CodeProblem, NoCode } from './CodeProblem';
 import { copyEntries } from './copyEntries';
 import { GraphCanvas, type GraphScreen, type Left } from './GraphCanvas';
 import { GraphHead } from './GraphHead';
@@ -63,6 +65,7 @@ export interface GraphViewProps {
   besideTitle?: string;
   onExpand?: (address: Address) => void;
   onCenter?: (address: Address) => void;
+  onCollapse?: () => void;
   // why there is nothing to see, or why it is an older state.
   problem?: string;
   emptyHint?: string;
@@ -73,7 +76,6 @@ export interface GraphViewProps {
 const NO_CHOICE: GraphChoice = { group: '', query: '' };
 const NO_TEXTS: FlowGraph['texts'] = new Map();
 // the blocks take the place of lines.
-// the cursor stands at an address, there are no lines.
 const itself = (address: Address) => address;
 const PLACES = { placeOf: itself, addressOf: itself, lineOf: () => -1 };
 // a larger graph shows the blocks around the current address.
@@ -87,7 +89,7 @@ const encoded = (text: string) => new TextEncoder().encode(text);
 
 export function GraphView({
   rizin, graph, variant = 'cfg', owner, name, modes, scope, currentAddress, functions, names, strings, highlights, menu: entriesAt, onHighlight, onRead,
-  onSelect, onSeek, onListing, onBeside, besideTitle = 'Open in second pane', onExpand, onCenter, problem, emptyHint, loading = false, onRetry,
+  onSelect, onSeek, onListing, onBeside, besideTitle = 'Open in second pane', onExpand, onCenter, onCollapse, problem, emptyHint, loading = false, onRetry,
 }: GraphViewProps) {
   const calls = variant === 'call';
   const about = scope ?? owner;
@@ -208,7 +210,7 @@ export function GraphView({
     const line = lineAt(spot);
     const { node, address } = picture!.blocks[spot.block];
     if (line) copy([line], 'rows');
-    else void copyText(address || plainText(node.label));
+    else void copyText(address || visibleText(node.label));
   };
   const entriesOf = (spot: Spot): MenuEntry[] => {
     const { node, rows: own } = picture!.blocks[spot.block];
@@ -227,14 +229,14 @@ export function GraphView({
       ...route, null, ...entriesAt(offset),
     ];
     const address = addressAt(picture!, spot)!;
-    const line = lineAt(spot);
+    const line = lineFrom(picture!, spot);
     const lines = own.flatMap(row => row.line ?? []);
     return [...entriesAt(address, {
       targets: targetsAt(spot).map(to => ({ to, name: names.get(to) })),
       follow,
       beside: phone ? undefined : { label: besideTitle, open: onBeside },
       highlight: highlightEntries(highlights?.get(address), color => onHighlight(address, color)),
-      copy: { label: 'Copy instruction', items: () => line ? copyEntries([line], form => copy([line], form), onRead) : [] },
+      copy: { label: 'Copy instruction', ...line ? { items: () => copyEntries([line], form => copy([line], form), onRead) } : { blocked: 'No instruction is shown here.' } },
     }), null,
     ...lines.length > 1 ? [{ label: 'Copy block', items: () => copyEntries(lines, form => copy(lines, form), onRead) }] : [],
     ...route,
@@ -243,7 +245,7 @@ export function GraphView({
   const openMenu = (spot: Spot, x: number, y: number, back: HTMLElement) => {
     select(spot, false);
     const address = addressAt(picture!, spot);
-    setMenu({ x, y, label: address === undefined ? plainText(picture!.blocks[spot.block].node.label) : formatAddressShort(address), entries: entriesOf(spot), back });
+    setMenu({ x, y, label: address === undefined ? visibleText(picture!.blocks[spot.block].node.label) : formatAddressShort(address), entries: entriesOf(spot), back });
   };
   // the bar below the graph of a phone.
   const latest = useRef(entriesOf);
@@ -254,7 +256,7 @@ export function GraphView({
   // a control can be gone after it was used.
   const act = (run: () => void) => {
     run();
-    diagram.current!.focus({ preventScroll: true });
+    (list ? connections : diagram).current!.focus({ preventScroll: true });
   };
   const empty = !graph.nodes.length;
   const picked = calls && !phone && spot ? picture!.blocks[spot.block].node : null;
@@ -262,21 +264,16 @@ export function GraphView({
   const busy = loading || (!empty && !list && !picture && wanted.blocks.length > 0);
   return (
     <div ref={root} className="flex h-full flex-col bg-sheet">
-      <GraphHead lead={modes ?? (name && <span translate="no" className="max-w-64 truncate font-mono text-xs">{plainText(name)}</span>)}
-        share={<>{!empty && !shown.truncated && share}{busy && <span className="late">{!empty && !shown.truncated && ', '}{waiting}</span>}</>} query={query} onQuery={setQuery}
+      <GraphHead lead={modes ?? (name && <span title={visibleText(name)} translate="no" className="min-w-0 truncate font-mono text-xs leading-[inherit]">{visibleText(name)}</span>)}
+        calls={calls} share={<>{!empty && !shown.truncated && share}{busy && <span className="late">{!empty && !shown.truncated && ', '}{waiting}</span>}</>} query={query} onQuery={setQuery}
         sizes={sizes} group={choice.group} onGroup={group => choose({ group, start: undefined, end: undefined })}
-        list={list} bare={empty} blocked={laid.failed ? 'The diagram is unavailable.' : undefined} onList={() => setList(!list)}
+        list={list} bare={empty} blocked={laid.failed ? 'The diagram is unavailable.' : undefined} onList={() => setList(!list)} onCollapse={onCollapse && (() => act(onCollapse))}
         exports={[{ label: 'JSON', run: saveJson }, { label: 'SVG', run: saveSvg, blocked: laid.failed ? 'There is no diagram.' : undefined }]}
         more={[
           ...calls ? [] : [{ label: 'Block text', checked: text, run: () => setText(!text) }],
           ...recent.length ? [{ label: 'Recent graph paths', items: () => recent.map(({ label, start, end }) => ({ label, run: () => choose({ group: '', start, end }) })) }] : [],
         ]} />
-      {problem && !empty && (
-        <p role="status" className="flex shrink-0 items-center gap-3 border-b border-rule px-3 py-1.5">
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{problem}</span>
-          <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>
-        </p>
-      )}
+      {problem && !empty && <CodeProblem text={problem} onRetry={onRetry} />}
       {laid.failed && <p role="status" className="shrink-0 border-b border-rule px-3 py-1.5">Diagram unavailable. Showing the accessible list.</p>}
       {!empty && shown.truncated && (
         <p role="status" className="shrink-0 border-b border-rule px-3 py-1.5">
@@ -304,7 +301,7 @@ export function GraphView({
               {overview && <GraphOverview picture={picture} screen={screen} current={spot?.block} />}
               {picked?.offset != null && (
                 <div role="group" aria-label="Selected function" className="flex min-w-0 items-center rounded border border-edge bg-raised pl-3">
-                  <span translate="no" className="min-w-0 truncate font-mono text-xs">{plainText(picked.label)}</span>
+                  <span translate="no" className="min-w-0 truncate font-mono text-xs">{visibleText(picked.label)}</span>
                   <span className="ml-3 flex shrink-0 divide-x divide-rule border-l border-rule">
                     <GraphTool onClick={() => onSeek(picked.offset!)}>Open</GraphTool>
                     {picked.expandable && onExpand && <GraphTool onClick={() => act(() => onExpand(picked.offset!))}>Expand neighbors</GraphTool>}
@@ -321,12 +318,11 @@ export function GraphView({
         {list && <GraphList key={choice.group + '/' + choice.query} box={connections} nodes={matches.nodes} rows={rows} current={current} picking={!!from} onSeek={follow}
           onExpand={onExpand} onCenter={onCenter} onStart={startPath} onEnd={finishPath} />}
         {empty ? !loading && (
-          <div className="absolute inset-0 grid content-start justify-items-start gap-3 overflow-auto bg-sheet p-3">
-            <p role="status" className="max-w-prose [overflow-wrap:anywhere]">{problem || 'No graph data available. ' + (emptyHint ?? 'Select a function to view its control flow graph.')}</p>
-            <div className="flex flex-wrap gap-2">
+          <div className="absolute inset-0 overflow-auto bg-sheet">
+            <NoCode failed={!!problem} text={problem || 'No graph data available. ' + (emptyHint ?? 'Select a function to view its control flow graph.')}>
               {problem && <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>}
               {currentAddress !== undefined && <Button size="sm" variant="outline" onClick={() => onListing(currentAddress)}>Show in listing</Button>}
-            </div>
+            </NoCode>
           </div>
         ) : !shown.nodes.length && <p role="status" className="absolute inset-0 bg-sheet p-3">Nothing matches this filter.</p>}
         <p aria-live="polite" className="sr-only">{said}</p>

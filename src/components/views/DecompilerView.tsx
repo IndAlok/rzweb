@@ -23,6 +23,7 @@ import { CodeLine, type CodeLook } from './CodeLine';
 import { CodeProblem, NoCode } from './CodeProblem';
 import { FindLine } from './FindLine';
 import { HeadActions } from './HeadActions';
+import { headLine } from './headLook';
 import { EDGE } from './listingLook';
 import { useListingCursor } from './useListingCursor';
 import { ownEvent, useRowInput } from './useRowInput';
@@ -265,7 +266,7 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
       event.stopPropagation();
       field.current.select();
     }}>
-      <div ref={head} data-head="" className="flex h-[26px] shrink-0 items-stretch border-b border-rule pl-3 leading-[25px] pointer-coarse:h-10 pointer-coarse:leading-[39px]">
+      <div ref={head} data-head="" className={cn(headLine, 'pl-3')}>
         <span title={name} className="min-w-0 truncate font-mono text-xs leading-[inherit]">{name}</span>
         <span className="ml-3 mr-auto shrink-0 pr-3 tabular-nums text-ink-3">
           <span role="status">{lines.length ? `${lines.length.toLocaleString()} ${lines.length === 1 ? 'line' : 'lines'}${middle && engine === result!.engine ? '' : ', ' + labels[result!.engine]}` : !problem && loading && 'Rendering function'}</span>

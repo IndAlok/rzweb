@@ -2,8 +2,6 @@ import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { formatAddressShort, isLibrary } from '@/lib/utils/format';
 import type { RzFunction } from '@/types/rizin';
 
-export { isLibrary };
-
 export type FunctionOrder = 'address' | 'name' | 'size' | 'callers';
 export const functionOrders: Record<FunctionOrder, string> = { address: 'Address', name: 'Name', size: 'Largest first', callers: 'Most callers first' };
 
