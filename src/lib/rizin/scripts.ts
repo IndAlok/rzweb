@@ -39,7 +39,7 @@ export interface ScriptEngine {
 const waitSeconds = 60;
 const stopped = 'The script was stopped.';
 const progress = 'RZWEB_SCRIPT';
-const more = ' Raise the limit for command output in Settings and reopen the binary.';
+export const raiseLimit = ' Raise the limit for command output in Settings and reopen the binary.';
 const failures: Record<string, string> = {
   staged: 'Rizin could not read this script, so none of its lines ran. Look for a quote or bracket that is not closed.',
   started: 'The script stopped before its end. Later lines did not run, changes made before were kept.',
@@ -47,7 +47,7 @@ const failures: Record<string, string> = {
 };
 
 // why a call of a script failed.
-export const reasonOf = (error: unknown) => error instanceof Error ? error.message + (error instanceof OutputTooLarge ? more : '') : String(error);
+export const reasonOf = (error: unknown) => error instanceof Error ? error.message + (error instanceof OutputTooLarge ? raiseLimit : '') : String(error);
 
 // a browser wraps the source in a function, and its first line is the fourth there.
 const HEAD = 3;
@@ -177,7 +177,7 @@ export class ScriptRunner {
     if (!result.error && failed && !(reached === 'started' && quit)) result.error = failures[reached];
     engine.after(source, result);
     const error = [
-      result.interrupted ? stopped : result.error, result.truncated && 'Script output truncated.' + more,
+      result.interrupted ? stopped : result.error, result.truncated && 'Script output truncated.' + raiseLimit,
       result.invalidUtf8 && 'Script output contains invalid UTF-8.',
     ].filter(Boolean).join('\n');
     return { output: [stripAnsi(result.output).trimEnd(), log].filter(Boolean).join('\n'), error: error || undefined, line: lineOfUnknown(source, log) };
@@ -188,7 +188,7 @@ export class ScriptRunner {
     let printed = 0;
     const print = (text: string) => {
       printed += text.length + 1;
-      if (printed > this.engine.most()) throw new Error(`${stopped} It printed more than ${formatSize(this.engine.most())}.` + more);
+      if (printed > this.engine.most()) throw new Error(`${stopped} It printed more than ${formatSize(this.engine.most())}.` + raiseLimit);
       logs.push(text);
     };
     const script = { ended: false, ran: false };

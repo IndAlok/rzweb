@@ -42,7 +42,7 @@ import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw }
 import { scanBytes, stopper, type Progress, type SearchOptions } from './fileSearch';
 import { spliced } from './splice';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
-import { reasonOf, ScriptRunner, typedCalls } from './scripts';
+import { raiseLimit, reasonOf, ScriptRunner, typedCalls } from './scripts';
 import { readElfNotes } from '../../../mcp/src/elfNotes';
 import { EditHistory, type EditDirection, type EditSnapshot } from '../../../mcp/src/editHistory';
 import { EngineFile } from '../../../mcp/src/engineFile';
@@ -197,6 +197,7 @@ const reportCommands: Record<ReportName, [string[], string]> = {
 };
 const headerReports: ReportName[] = ['imports', 'exports', 'sections'];
 const fileChanged = 'The file changed after this report was read.';
+const namesOld = 'The file changed after its symbols were read. Reload them in the explorer, then search again.';
 const PERSIST_THROTTLE_MS = 1500;
 
 interface Moment {
@@ -2276,13 +2277,13 @@ export class RizinSession {
       state = command === commands[0] ? this.headersOutdated && headerReports.includes(key) ? { status: 'stale', command, message: fileChanged } : { status: 'ready', command } : {
         status: 'partial', command,
         message: commands[0] + (truncated ? ` is above the ${formatBytes(this.runtimeConfig.maxOutputBytes)} output limit.`
-          : ' was unavailable.' + because) + ' Showing ' + command + ' with narrower coverage.',
+          : ' was unavailable.' + because) + ' Showing ' + command + ' with narrower coverage.' + (truncated ? raiseLimit : ''),
       };
     } else {
       const stale = this.analysisData[key].length > 0;
       const why = truncated ? 'The report exceeded the output limit.' : 'Rizin returned no usable ' + label.toLowerCase() + ' report.' + because;
       state = { status: stale ? 'stale' : 'unavailable', command: commands[0],
-        message: why + (stale ? ' Showing the last successful result.' : '') };
+        message: why + (stale ? ' Showing the last successful result.' : '') + (truncated ? raiseLimit : '') };
     }
     this.analysisData.reports = { ...this.analysisData.reports, [key]: state };
     return { loaded: valid, truncated };
@@ -3233,14 +3234,15 @@ export class RizinSession {
     return stop || cancelled();
   };
 
-  searchRecords(search: RecordSearch, cancelled = () => false) {
+  async searchRecords(search: RecordSearch, cancelled = () => false) {
     const { strings = [], reports } = this.analysisData ?? {};
     const { command, status, message } = reports?.strings ?? {};
-    return findRecords(this.annotationCommand, search, {
+    const found = await findRecords(this.annotationCommand, search, {
       target: this.file?.target, analyzed: this.achievedDepth > 0, imageSize: this.imageSize, milliseconds: 1000,
       strings: command && status !== 'unavailable' ? { command, rows: strings, stale: status === 'stale' ? message : undefined } : undefined,
       cancelled: this.stopped(cancelled),
     });
+    return search.domain === 'symbols' && this.headersOutdated ? { ...found, state: 'partial' as const, message: namesOld } : found;
   }
 
   searchMapped(search: MappedSearch, cancelled = () => false) {

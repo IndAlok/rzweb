@@ -3,7 +3,7 @@
 import {
   page, find, all, button, says, pause, check, expect, until, type, choose, give, fixture, tab, ready, upload, show, entered, workspace, add,
   home, settled, analyzed, view, line, address, bytesAt, byteAtCursor, byteCommand, pane, submit, command, named, unlock, dismiss, openPalette, run, runCommand,
-  blocked, choice, rowChoice, offer, stroke, records, explorer, details, reads, frame, savedProject, mod,
+  blocked, choice, rowChoice, offer, stroke, records, explorer, details, reads, frame, savedProject, mod, openSettings, resume,
 } from '/suite/page-kit.mjs';
 
 const files = new Map();
@@ -128,6 +128,10 @@ check('views of the headers say that the file changed, and read it again on requ
   await until(old, 'the note in entry points');
   const file = await download('entry-points-read-before-the-last-change.json', () => choice(() => find('[aria-label="Export Entry points"]'), 'Export Entry points as JSON, read before the last change'));
   expect(JSON.parse(new TextDecoder().decode(file)).manifest.part === 'read before the last change', 'the file does not say that its rows are old');
+  await searchIn('symbols', 'main');
+  button('Find').click();
+  await until(() => says('The file changed after its symbols were read. Reload them in the explorer'), 'the note in the search');
+  await dismiss();
   await again('entry points', () => first()?.textContent.includes('401040'));
   expect(!shown('0x401030'), 'the entry point from before is still listed');
   await explorer('tj');
@@ -211,6 +215,8 @@ check('facts can be copied, opened and explained, and their page keeps its place
     await frame();
     await until(() => sheet().scrollWidth <= sheet().clientWidth, `page that fits into ${width} px`);
   }
+  const lists = [...sheet().querySelectorAll('button')].filter(node => node.textContent === 'Open in Explorer').map(node => node.getAttribute('aria-label'));
+  expect(lists.length > 1 && lists.every(name => name?.startsWith('Open in Explorer, ')) && new Set(lists).size === lists.length, 'links with the same name: ' + lists);
   sheet().style.width = '';
   await frame();
   sheet().scrollTop = 300;
@@ -407,7 +413,8 @@ check('the menu of a row opens by mouse, key, button and finger', async () => {
 });
 
 const text = i => 'line ' + String(i).padStart(5, '0');
-const longList = async () => opened('long-list', new Blob([await fixture('tiny'), '\0', ...Array.from({ length: 50000 }, (_, i) => text(i) + '\0')]));
+const manyStrings = async name => opened(name, new Blob([await fixture('tiny'), '\0', ...Array.from({ length: 50000 }, (_, i) => text(i) + '\0')]));
+const longList = () => manyStrings('long-list');
 
 // how long a key in the filter keeps the page busy, in the middle of all of them.
 async function keysIn(title, query) {
@@ -449,6 +456,31 @@ check('a list of 50,000 strings shows any of them by scrolling, and its filter h
   await until(() => table('Sections'), 'a short list');
   const short = await keysIn('Sections', 'line 4321');
   expect(long < 100 + 4 * short, `a key took ${Math.round(long)} ms, and ${Math.round(short)} ms in a short list`);
+});
+
+check('a table above the limit says so and how to get it, and the larger limit reads it', async () => {
+  const limit = async size => {
+    await openSettings('Analysis');
+    choose(await until(() => find('#max-output'), 'the setting'), size);
+    await dismiss();
+  };
+  await opened('tiny');
+  await limit('4');
+  try {
+    await manyStrings('cut-list');
+    await explorer('izzj');
+    await until(() => says('All strings could not be read. Command output was truncated ('), 'the reason');
+    expect(says('Raise the limit for command output in Settings and reopen the binary.'), 'nothing says what to do');
+    expect(!says('No records'), 'the table is called empty');
+    await explorer('tj');
+    expect(!says('could not be read'), 'types say it too');
+  } finally {
+    await limit('16');
+  }
+  await home();
+  await resume('cut-list');
+  await explorer('izzj', text(49999));
+  expect(!says('could not be read'), 'the reason stays');
 });
 
 check('a small window shows a row in two lines and keeps the tools behind one button', async () => {

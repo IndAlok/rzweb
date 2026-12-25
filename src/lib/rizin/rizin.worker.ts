@@ -8,6 +8,7 @@ import { checkSessionExports, hasPatch, type RuntimeManifest } from '../../../mc
 // JSON parsing, and persistence run here, driven by the RizinInstance facade.
 
 import { RizinSession } from './rizinSession';
+import { reasonOf } from './scripts';
 import type { RizinModule } from './RizinLoader';
 import { ListSender } from './longLists';
 import type { Aside, AsideResult, StartTabTools, TabTools } from './toolHost';
@@ -498,7 +499,7 @@ async function handleRequest(request: RizinRequest): Promise<void> {
     const result = await dispatch(session, request);
     post({ id: request.id, ok: true, result, state: session.snapshot() });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = reasonOf(error);
     post({
       id: request.id,
       ok: false,

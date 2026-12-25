@@ -310,6 +310,19 @@ withEngine('says when only a part of the strings was searched', async ({ onTestF
   expect(await search()).toMatchObject({ total: 1, state: 'partial', message: 'The file changed after this report was read.' });
 });
 
+withEngine('a search for symbols says that their names are from before a change', async ({ onTestFinished }) => {
+  const data = fixture('tiny');
+  const session = await opened(onTestFinished, { name: 'tiny', data });
+  const search = async (query: string) => session.searchRecords({ domain: 'symbols', query, exact: true });
+  expect(await search('main')).toMatchObject({ total: 1, state: 'complete' });
+  session.setWriteMode(true);
+  session.patchFile(Buffer.from(data).lastIndexOf('\0main\0') + 1, '6e');
+  expect(await search('main')).toMatchObject({ total: 1, state: 'partial', message: expect.stringContaining('Reload them in the explorer') });
+  session.reloadReport('sections');
+  expect(await search('main')).toMatchObject({ total: 0, state: 'complete' });
+  expect(await search('nain')).toMatchObject({ total: 1, state: 'complete' });
+});
+
 withEngine('the page hears that a change made a report old', async ({ onTestFinished }) => {
   const session = await opened(onTestFinished, { name: 'tiny', data: fixture('tiny') });
   const [sender, receiver] = [new ListSender(), new ListReceiver()];

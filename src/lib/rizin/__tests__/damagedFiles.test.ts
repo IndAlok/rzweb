@@ -107,5 +107,10 @@ withEngine('opens a file whose sections do not fit into the output limit', async
   const session = await startSession();
   onTestFinished(() => session.close());
   await session.open({ name: 'tiny', data: fixture('tiny') }, { deferAnalysis: true, enableCache: false, maxOutputBytes: 1024 });
-  expect(session.snapshotAnalysis()?.reports?.sections).toMatchObject({ status: 'unavailable', message: 'The report exceeded the output limit.' });
+  const advice = 'Raise the limit for command output in Settings and reopen the binary.';
+  expect(session.snapshotAnalysis()?.reports?.sections).toMatchObject({ status: 'unavailable', message: 'The report exceeded the output limit. ' + advice });
+  const data = new Uint8Array([...fixture('tiny'), 0, ...Buffer.from('a text of some length\0'.repeat(500))]);
+  await session.open({ name: 'many', data }, { deferAnalysis: true, enableCache: false, maxOutputBytes: 32768 });
+  expect(session.snapshotAnalysis()?.reports?.strings).toMatchObject({
+    status: 'partial', message: 'izzj is above the 32.0 KB output limit. Showing izj with narrower coverage. ' + advice });
 });

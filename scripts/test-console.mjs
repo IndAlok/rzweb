@@ -54,7 +54,7 @@ check('ctrl-c ends a long command, keeps the typed line and the session goes on'
   ctrlC();
   if (!asks) {
     await until(question, 'the question about a restart');
-    expect(prints('It can be ended only by restarting the engine.'), 'no reason\n' + screen());
+    await until(() => prints('It can be ended only by restarting the engine.'), 'the reason in the terminal');
     button('Keep waiting', question()).click();
     await until(() => !engine.sent.size, 'the end of the command', 120000);
     return ctrlC();

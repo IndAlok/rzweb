@@ -20,69 +20,50 @@ jobs:
     with:
       commit: d7f4cdcf562149a7ad7c0f3a8dad092334df139e
 
-  online:
-    name: Page with the online server, ${{ matrix.browser }}
-    if: github.event_name != 'pull_request'
+  server:
+    name: Local server on ${{ matrix.system }}, node ${{ matrix.node }}
     needs: engine
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
+        system: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["windows-latest"]') }}
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22"]' || '["20"]') }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: mcp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: ${{ matrix.node }}
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mcp/package-lock.json
+          cache-dependency-path: mcp/package-lock.json
       - uses: actions/cache/restore@v6
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
+          enableCrossOsArchive: true
           fail-on-cache-miss: true
-      - run: npm ci && npm --prefix mcp ci && npm --prefix mcp run build
-      - name: Install WebKitGTK
-        if: matrix.browser == 'webkit'
+      - run: npm ci && npm run build
+      - name: Test, then once more as an installed package
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
-      - name: Run
-        env:
-          VITE_ONLINE_SERVER_URL: http://127.0.0.1:8790
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_WASM_DIR=~/kit/engine
-          case ${{ matrix.browser }} in
-            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) RZWEB_BROWSER_BIN=firefox ;;
-            webkit) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN
-          npm run build:offline
-          python3 scripts/run-suites.py ${{ matrix.browser }} online --limit 300 && for k in 1 2 3; do python3 scripts/run-suites.py ${{ matrix.browser }} online --limit 300 || exit 1; done
-      - name: Pages of the server itself
-        if: ${{ !cancelled() }}
-        env:
-          RZWEB_BROWSER: ${{ matrix.browser }}
-        run: |
-          case ${{ matrix.browser }} in
-            chromium) start=() RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) start=() RZWEB_BROWSER_BIN=firefox ;;
-            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN RZWEB_WASM_DIR=~/kit/engine RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny RZWEB_FIXTURES=$PWD/suite-samples/files
-          "${start[@]}" node --test mcp/test/host-pages.test.mjs
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: logs-online-${{ matrix.browser }}
-          path: |
-            suite-logs/*.log
-            suite-logs/*.png
-          retention-days: 7
+          mkdir ../suite-samples
+          tar -xf ../.github/samples.tar.xz -C ../suite-samples
+          samples=$(realpath ../suite-samples)
+          # a cache keeps its place relative to the checkout, on windows that is not the home folder.
+          kit=$(realpath "$GITHUB_WORKSPACE/../../../kit")
+          export RZWEB_WASM_DIR=$kit/engine RZWEB_OLDER_WASM_DIR=$kit/older
+          export RZWEB_FIXTURES=$samples/files RZWEB_CONTAINERS=$samples/containers RZWEB_TEST_ELF=$samples/files/tiny
+          if [ "$RUNNER_OS $RUNNER_ARCH" = 'Linux X64' ]; then export RZWEB_NATIVE=$kit/native/bin/rizin; fi
+          for k in 1 2 3 4 5; do node --test test/host-files.test.mjs || exit 1; done
+          node --test test/*.test.mjs 2> engine.log || { tail -40 engine.log; exit 1; }
+          npm pack
+          mkdir ../away
+          cd ../away
+          npm init -y > /dev/null
+          npm install ../mcp/rzweb-mcp-*.tgz
+          RZWEB_MCP_SERVER=$PWD/node_modules/rzweb-mcp/dist/index.js node --test ../mcp/test/tools.test.mjs
 
