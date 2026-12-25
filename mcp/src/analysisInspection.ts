@@ -453,13 +453,7 @@ async function editFunctionAt(run: Run, project: ProjectText, at: string, change
     if (!Array.isArray(change.parameters) || change.parameters.length > 16) throw new Error('Use up to 16 parameters.');
     const own = before.record.name;
     const name = change.name ?? own;
-    if (name !== own) {
-      symbol(name);
-      // a signature is stored under its name, and a function such as dbg.sum shows the one of sum.
-      const other = (list(run, 'aflj') as FunctionRecord[]).find(fn => address64(fn.offset) !== at &&
-        fn.name.split('.').pop() === name && !run('tf ' + literal(fn.name)).trim());
-      if (other) throw new Error(other.name + ' shows the signature named ' + name + '. Choose another name.');
-    }
+    if (name !== own) symbol(name);
     const names = new Set<string>();
     const params = change.parameters.map(param => {
       const arg = symbol(param.name);

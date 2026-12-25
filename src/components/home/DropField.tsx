@@ -26,9 +26,6 @@ interface Head {
   problem?: string;
 }
 
-// the engine takes longer to arrive than a person to choose. one who needs it hears why it did not.
-const prepare = () => void import('@/lib/rizin/RizinLoader').then(({ prepareEngine }) => prepareEngine()).catch(() => undefined);
-
 // a file is dropped or pasted anywhere on the page. the field shows how it begins and says what it is.
 export function DropField({ input, file, onFile, onClear }: Props) {
   const over = useFileTaking(onFile);
@@ -36,7 +33,6 @@ export function DropField({ input, file, onFile, onClear }: Props) {
   const head = read && read.file === file ? read : undefined;
   const marks = useMemo(() => head?.bytes && marksOf(head.bytes), [head]);
 
-  useEffect(() => { if (over) prepare(); }, [over]);
   useEffect(() => {
     if (!file) return;
     let active = true;
@@ -51,7 +47,7 @@ export function DropField({ input, file, onFile, onClear }: Props) {
   return (
     <div className="relative">
       <label className={cn('block cursor-pointer rounded border bg-sheet px-4 py-3.5 max-sm:px-3', over ? 'border-ink outline outline-1 outline-ink' : 'border-edge hover:border-ink-3')}>
-        <input ref={input} type="file" aria-label="File upload" tabIndex={-1} className="sr-only" onClick={prepare}
+        <input ref={input} type="file" aria-label="File upload" tabIndex={-1} className="sr-only"
           onChange={event => {
             const [chosen] = event.target.files ?? [];
             if (chosen) onFile(chosen);
