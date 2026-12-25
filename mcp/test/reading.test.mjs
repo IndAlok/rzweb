@@ -38,6 +38,35 @@ test('code is read by page before any analysis', { skip }, async t => {
   await call('disasm', { context_id, address: '0xdead0000', count: 4 }, true);
 });
 
+test('data that the loader changes has the place in the file that its row names', { skip }, async t => {
+  const { call } = await workspace(t);
+  const { context_id } = await call('context_create', { path: join(fixtures, 'debug-pie') });
+  const records = async table => (await call('list_records', { context_id, table, limit: 250 })).items;
+  const data = await readFile(join(fixtures, 'debug-pie'));
+  const [start, last] = (await records('omlj')).filter(({ record }) => record.name.startsWith('vmap.LOAD'));
+  assert.deepEqual([last, start.file_offset], [undefined, start.record.delta]);
+  for (const name of ['.init_array', '.data']) {
+    const { record, address, file_offset } = (await records('iSj')).find(row => row.record.name === name);
+    const read = await call('read_bytes', { context_id, space: 'mapped', address, length: record.size });
+    assert.deepEqual([read.file_offset, read.stored], [hex(file_offset), true], name);
+    if (name === '.data') assert.equal(read.hex.slice(0, 16), data.subarray(file_offset, file_offset + 8).toString('hex'));
+    const { matches } = await call('search_file', { context_id, space: 'mapped', kind: 'hex', query: read.hex.slice(0, 32), start: address });
+    assert.equal(matches[0].file_offset, file_offset);
+  }
+});
+
+test('the relocations of a windows program lead to their bytes', { skip }, async t => {
+  const { call } = await workspace(t);
+  const { context_id } = await call('context_create', { path: join(fixtures, 'pe32.exe') });
+  const { items, source } = await call('list_records', { context_id, table: 'irj' });
+  assert.match(source, /adds the image base to vaddr/);
+  assert.deepEqual(items.map(({ record: { address: _, ...record } }) => record), native('pe32.exe', 'irj'));
+  assert.deepEqual(items.map(row => row.address), items.map(({ record }) => hex(0x400000 + record.vaddr)));
+  for (const { address, file_offset } of items) {
+    assert.equal((await call('read_bytes', { context_id, space: 'mapped', address, length: 4 })).file_offset, hex(file_offset));
+  }
+});
+
 test('a file that was cut inside its code lists its bytes and what rizin prints behind them', { skip }, async t => {
   const { call, root } = await workspace(t, true);
   const plain = '@e:asm.tabs=0,' + ['offset', 'bytes', 'lines', 'xrefs', 'flags', 'comments', 'functions'].map(name => `asm.${name}=false`).join();

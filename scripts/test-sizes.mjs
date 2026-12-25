@@ -31,7 +31,8 @@ function content(step) {
   if (kind(step) === 'code') return program(functions(size * MiB / LENGTH));
   const filler = new Uint32Array(MiB / 4);
   for (let i = 0, x = 1; i < filler.length; i++) filler[i] = x = x * 48271 % 2147483647;
-  return new Blob([program(functions(4)), ...Array(size).fill(filler)]);
+  // one piece that is there once. ios 15 does not live through 400 of its own.
+  return new Blob([program(functions(4)), ...Array(size).fill(new Blob([filler]))]);
 }
 
 async function next() {
@@ -44,7 +45,9 @@ async function next() {
 async function open(step) {
   const name = step.replace(' ', '-');
   const file = content(step);
-  await log('made ' + step);
+  // ios 15 ends the process that holds what a page makes when that is too much, and no request gets an answer. a file of the device
+  // does not lie there.
+  if (!await Promise.race([log('made ' + step).then(() => true, () => false), pause(30000)])) return '';
   give(await until(upload, 'the start page'), file, name);
   const start = await until(() => button('Analyze'), 'the button for the analysis', 120000);
   await until(() => !says('Reading…'), 'the header');
@@ -76,6 +79,11 @@ try {
     delete kept.now;
     keep();
   }
+  if (kept.unmade) {
+    await log(`size ${kept.unmade}: the browser cannot hold a test file of this size`);
+    delete kept.unmade;
+    keep();
+  }
   // what is larger than a size that was too much does not fit either.
   while (kept.next < steps.length && kept.lost.includes(kind(steps[kept.next]))) kept.next++;
   if (kept.next < steps.length) {
@@ -86,7 +94,13 @@ try {
     const outcome = await open(step);
     delete kept.now;
     if (!outcome.startsWith('finished')) kept.lost.push(kind(step));
+    if (!outcome) kept.unmade = step;
     keep();
+    // a new page gets a new process.
+    if (!outcome) {
+      location.replace('/');
+      await until(() => false, 'the next page');
+    }
     await log(`size ${step}: ${outcome}${kept.warned ? ', the page had warned' : ''}`);
     await next();
   }

@@ -53,12 +53,13 @@ function readObject(run: Command, command: string, absent = 'Rizin returned no r
   return result;
 }
 
-// one type and one prototype that only this set of databases defines.
+// one type and one prototype that only this set of databases defines. debug information that declares a struct
+// or union without its members takes the place of the database's own, so the type is an enum that few programs know.
 const databaseNames: Record<string, [type: string, callable: string]> = {
-  libc: ['tm', 'strtod'],
-  linux: ['sigval', '__cxa_throw'],
-  macos: ['NSString', '__assert_rtn'],
-  windows: ['_SYSTEMTIME', 'CreateThread'],
+  libc: ['sock_domain', 'strtod'],
+  linux: ['access_perm', '__cxa_throw'],
+  macos: ['__idtype', '__assert_rtn'],
+  windows: ['__DPI_HOSTING_BEHAVIOR', 'CreateThread'],
   android: ['androidLogPriority', '__android_log_print'],
 };
 

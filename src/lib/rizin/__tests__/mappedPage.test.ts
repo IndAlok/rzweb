@@ -17,6 +17,7 @@ const map = { from: '0x20000000000000', to: '0x20000000000101', name: 'fmap.data
 it('pages through a wide data map up to its exclusive end', () => {
   const read = (cmd: string) => {
     if (cmd === 'omlj') return JSON.stringify([map]);
+    if (cmd === 'olj') return '[]';
     if (cmd === 'pxj 128 @e:diff.from=0,diff.to=0 @ 0x20000000000080') return JSON.stringify(Array(128).fill(123));
     if (cmd === 'pxj 1 @e:diff.from=0,diff.to=0 @ 0x20000000000100') return '[0]';
     throw Error(cmd);
@@ -37,6 +38,7 @@ it('reads each part of nested maps from the topmost one', () => {
   const sizes: number[] = [];
   const read = (cmd: string) => {
     if (cmd === 'omlj') return JSON.stringify(rows);
+    if (cmd === 'olj') return '[]';
     sizes.push(Number(cmd.split(' ')[1]));
     return JSON.stringify(Array(sizes[sizes.length - 1]).fill(0));
   };

@@ -69,6 +69,7 @@ import { reasonOf } from '@/lib/rizin/projectInfo';
 import { address64 } from '@/lib/rizin/mappedPage';
 import { stringsByAddress } from '@/lib/rizin/operands';
 import { fileLinks } from '../../mcp/src/fileLinks';
+import type { OpenFile } from '../../mcp/src/mappedPage';
 import { savedFile, type LoadedFile } from '@/stores/fileStore';
 import { downloadBytes, openText } from '@/lib/utils/download';
 import { formatAddress } from '@/lib/utils/format';
@@ -152,7 +153,7 @@ const stateOf = (instance: RizinInstance | null) => ({
 });
 
 const linksOf = (info: Record<string, unknown> | null | undefined, imageSize: number, raw: boolean) =>
-  fileLinks((info?.maps ?? []) as unknown[], (info?.files ?? []) as unknown[], imageSize, raw);
+  fileLinks((info?.maps ?? []) as unknown[], (info?.files ?? []) as OpenFile[], imageSize, raw);
 
 const tabById = (id: string) => useTabStore.getState().tabs.find(tab => tab.id === id);
 const nameOf = (id: string) => { const tab = tabById(id); return tab ? tabName(tab) : ''; };

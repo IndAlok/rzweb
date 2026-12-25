@@ -93,6 +93,8 @@ describe('infoSheet', () => {
     expect(group('Processor', { binaryInfo: { minopsz: 4 } })).toEqual({ 'Instruction length': '4 bytes' });
     const [relocations] = sheetOf({ relocations: [{ name: 'a', vaddr: 16, sym_va: 0 }, { name: 'b', vaddr: 32, sym_va: 48 }] }).tables;
     expect(read(relocations).map(row => row['Symbol address'])).toEqual([null, '0x30']);
+    const [based] = sheetOf({ binaryInfo: { baddr: 0x400000 }, relocations: [{ name: 'c', type: 'IMAGE_REL_BASED_HIGHLOW', vaddr: 0x1005 }] }).tables;
+    expect(read(based)[0].Address).toBe('0x401005');
   });
   it('shows the value of a note, or how long it is', () => {
     const notes = [{ owner: 'GNU', type: 'Build ID', size: 20, value: 'ab12' }, { owner: 'Own', type: '7', size: 1 }];

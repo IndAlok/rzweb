@@ -493,7 +493,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       throw new ToolError('unavailable', `Could not read the list "${tables[table]}".`, reasonOf(error));
     }
   };
-  const records = (table: Table, target?: RawTarget) => listed(table, report => readTable(table, report, target));
+  const records = (table: Table, target?: RawTarget) => listed(table, report =>
+    readTable(table, report, target, table === 'omlj' ? parseNativeJson(run('olj')) : undefined));
   // an entry gets the exact address of its other end and the name of the function there.
   const named = (refs: XrefsResult) => {
     const { to, from, ...rest } = enrichXrefNames(refs, run);
@@ -1599,7 +1600,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     'read_bytes',
     {
       description: 'Read bytes as hex, by file offset or by mapped address. For a file offset, addresses tells where its first byte is mapped. '
-        + 'For a mapped address, file_offset tells where the file stores it. stored is false for memory that the loader fills and for what a cut file lacks.',
+        + 'For a mapped address, file_offset tells where the file stores it, though the loader writes the addresses of relocations there. stored is false for memory that the loader fills and for what a cut file lacks.',
       inputSchema: {
         context_id: z.string(), space: z.enum(['file', 'mapped']), address: hexAddress, length: z.number().int().min(1).max(65536),
       },
@@ -1626,7 +1627,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const size = Math.min(length, inFile > 0 ? inFile : Number(remaining));
       const bytes = run(`p8 ${size} @ ${at}`).trim();
       if (bytes.length !== size * 2) throw new Error('Incomplete mapped byte read.');
-      const file_offset = inFile > 0 ? fileOffsetOf(range, Boolean(target)) : null;
+      const file_offset = inFile > 0 ? fileOffsetOf(range, parseNativeJson(run('olj')), Boolean(target)) : null;
       return jsonResult({
         address: at, length: size, hex: bytes, permissions: map.perm, map: { name: map.name, from: map.from, to: map.to },
         file_offset, stored: file_offset !== null, next: nextReadable(range, size),
@@ -2013,7 +2014,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     'apply_signatures',
     {
       description: 'Name functions by their code, with a signature file or pack that attach_file added. Takes an analyzed project. '
-        + 'Names from you or from symbols stay. The result is one revision, so context_restore_revision takes all of it back. '
+        + 'Names from you or from symbols stay. Names from a debug file are replaced, like in native Rizin: replaced counts them, and previous is the name before. The result is one revision, so context_restore_revision takes all of it back. '
         + 'list_functions with the query flirt. lists every function that was named.',
       needs: 'write',
       inputSchema: { context_id: z.string(), path: z.string().min(1).max(1024) },

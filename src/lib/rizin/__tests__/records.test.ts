@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import {
-  describe, linkImports, membersOf, offsetsIn, parseRecords, readTable, selectRecords, sourceWindow, tables, tableSources, versionSummary, type Table,
+  describe, linkImports, membersOf, offsetsIn, parseRecords, placeRelocations, readTable, selectRecords, sourceWindow, tables, tableSources, versionSummary, type Table,
 } from '../records';
 import { searchRecords } from '../../../../mcp/src/workspaceSearch';
 import { targets, validateTarget } from '../../../../mcp/src/target';
@@ -203,6 +203,19 @@ it('lists the bases, tables, methods and fields of a class with their addresses'
   expect(describe(shape, 'icj')).toMatchObject({ name: 'Shape', detail: '', address: null, exact: null, target: null, physical: null });
   expect(membersOf(shape, 'icj')).toEqual([]);
   expect(membersOf({ name: 'main', vaddr: 1 }, 'isj')).toEqual([]);
+});
+
+it('places the base relocations of a windows program at its base', () => {
+  const read = [{ name: 'pe_00001005', type: 'IMAGE_REL_BASED_HIGHLOW', vaddr: 4101, paddr: 1029 }, { name: 'counter', type: 'IMAGE_REL_AMD64_REL32', vaddr: 270, paddr: 530 }];
+  expect(placeRelocations(read, 0x400000).map(row => describe(row, 'irj'))).toMatchObject([
+    { value: { ...read[0], address: '0x401005' }, exact: '0x401005', detail: 'IMAGE_REL_BASED_HIGHLOW' }, { value: read[1], exact: '0x10e' }]);
+  expect(placeRelocations(read, '18446744071562067968').map(row => describe(row, 'irj').exact)).toEqual(['0xffffffff80001005', '0x10e']);
+  expect(placeRelocations(read, undefined)).toEqual(read);
+});
+
+it('tells resources of one name apart by their type', () => {
+  const [icon, manifest] = [['ICON', 'LANG_NEUTRAL'], ['MANIFEST', 'LANG_ENGLISH']].map(([type, lang], index) => ({ name: '1', index, type, lang, vaddr: 4276816 }));
+  expect([icon, manifest].map(row => describe(row, 'iRj').detail)).toEqual(['ICON, LANG_NEUTRAL', 'MANIFEST, LANG_ENGLISH']);
 });
 
 it('links imports and relocations in both directions', () => {

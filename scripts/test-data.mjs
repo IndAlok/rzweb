@@ -287,7 +287,8 @@ check('strings can be read from another length and in another encoding', async (
   read('4', 'ebcdicuk');
   filter('PRICE');
   await until(() => rowOf('Strings', 'PRICE £42'), 'the text in its encoding');
-  expect(says('e str.encoding=ebcdicuk;izzj'), 'the table does not name its settings');
+  // the rows come a moment before the reading counts as done.
+  await until(() => says('e str.encoding=ebcdicuk;izzj'), 'the settings that the table names');
   filter('crt1.o');
   // the terminal shares the settings.
   await pane('terminal');
@@ -709,8 +710,13 @@ async function withoutSections(name = 'tiny') {
   return data;
 }
 
+// where the code of a program with a fixed base has these bytes in memory.
+const placesOf = (data, ...bytes) => [...data.keys()].filter(at => bytes.every((byte, i) => data[at + i] === byte)).map(at => '0x' + (0x400000 + at).toString(16));
+
 check('bytes and code lead to each other in a program without sections', async () => {
-  await opened('bare', new Blob([await withoutSections()]));
+  const program = await withoutSections();
+  const ends = placesOf(program, 0x5d, 0xc3);
+  await opened('bare', new Blob([program]));
   await view('Hex');
   await until(grid, 'bytes');
   await press('ctrl+Home', ...Array(4).fill('ArrowDown'));
@@ -718,24 +724,25 @@ check('bytes and code lead to each other in a program without sections', async (
   await press('ctrl+End');
   await until(() => says('Not mapped'), 'the last byte');
   await choice(() => named('entry0').querySelector('[title=More]'), 'Show in hex');
-  await until(() => bytesAt() === '0x1020' && byteAtCursor() === '31', 'the first byte of the entry');
+  await until(() => bytesAt() === '0x1020' && byteAtCursor() === hex([program[0x1020]]), 'the first byte of the entry');
   await searchIn('bytes', '5d c3');
   choose(field('Format'), 'hex');
   button('Find').click();
-  await until(() => table('Workspace matches') && matches('Virtual address').join() === '0x4010ed,0x401113,0x401123', 'the places in memory');
-  [...table('Workspace matches').querySelectorAll('button')].find(node => node.textContent === '0x401113').click();
-  await until(() => !find('[role=dialog]') && address() === '0x401113', 'the instruction');
+  await until(() => table('Workspace matches') && ends.length > 1 && matches('Virtual address').join() === ends.join(), 'the places in memory');
+  [...table('Workspace matches').querySelectorAll('button')].find(node => node.textContent === ends[1]).click();
+  await until(() => !find('[role=dialog]') && address() === ends[1], 'the instruction');
 
   // the loader fills in the addresses of this data.
-  await opened('movable', new Blob([await withoutSections('debug-pie')]));
-  await searchIn('bytes', '36 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00 10 40');
+  const movable = await withoutSections('debug-pie');
+  await opened('movable', new Blob([movable]));
+  await searchIn('bytes', hex(movable.subarray(0x3000, 0x3012)));
   choose(field('Format'), 'hex');
   button('Find').click();
   await until(() => table('Workspace matches') && matches('Virtual address').join() === '0x4000', 'the place of the data');
   [...table('Workspace matches').querySelectorAll('button')].find(node => node.textContent === '0x4000').click();
   await until(() => !find('[role=dialog]') && address() === '0x4000', 'the data');
   await pane('hex');
-  await until(() => bytesAt() === '0x3000' && button('Code at 0x4000') && byteAtCursor() === '36', 'the byte in the file');
+  await until(() => bytesAt() === '0x3000' && button('Code at 0x4000') && byteAtCursor() === hex([movable[0x3000]]), 'the byte in the file');
   await pane('none');
 
   await opened('fixture.nes');
@@ -746,7 +753,9 @@ check('bytes and code lead to each other in a program without sections', async (
 });
 
 check('a place or a view chosen in a dialog stays open, also when a view tab had the focus', async () => {
-  await opened('bare', new Blob([await withoutSections()]));
+  const program = await withoutSections();
+  const [, end] = placesOf(program, 0x5d, 0xc3);
+  await opened('bare', new Blob([program]));
   // a click leaves the focus on the tab.
   const click = async name => {
     await view(name);
@@ -758,8 +767,8 @@ check('a place or a view chosen in a dialog stays open, also when a view tab had
   choose(field('Format'), 'hex');
   button('Find').click();
   await until(() => table('Workspace matches'), 'the matches');
-  [...table('Workspace matches').querySelectorAll('button')].find(node => node.textContent === '0x401113').click();
-  await until(() => holds('Disasm') && line('0x401113'), 'the instruction');
+  [...table('Workspace matches').querySelectorAll('button')].find(node => node.textContent === end).click();
+  await until(() => holds('Disasm') && line(end), 'the instruction');
   await click('Hex');
   type(await openPalette(), 'strings');
   (await until(() => offer('nav-strings'), 'the view')).click();

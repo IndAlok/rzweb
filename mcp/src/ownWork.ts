@@ -1,8 +1,8 @@
 import { describeFunction, editFunction, type Prototype } from './analysisInspection.js';
 import { decodeComments, prepareAnnotation, readHighlights } from './annotation.js';
+import { readFileLinks } from './fileLinks.js';
 import { functionsByHand, type ProjectText } from './functionBlocks.js';
-import { address64, addressValue, mappingOf, requireAddress, visibleMapping, visibleSpans, type Address } from './location.js';
-import { fileOffsetOf } from './mappedPage.js';
+import { address64, addressValue, mappingOf, requireAddress, visibleMapping, type Address } from './location.js';
 import { parseNativeJson } from './nativeJson.js';
 import { withoutWork, type ProjectFile } from './projectFiles.js';
 import { rawAddress, type RawTarget } from './target.js';
@@ -49,27 +49,16 @@ const madeByRizin = /^(?:switch table \(\d+ cases\) at 0x[0-9a-f]+|\[\d+\] \S+ s
 
 const rows = (run: Run, command: string) => parseNativeJson(run(command)) as Record<string, unknown>[];
 
-function offsetIn(maps: Record<string, unknown>[], address: string, raw: boolean) {
-  const found = visibleMapping(maps, address);
-  const offset = found && fileOffsetOf({ map: found.map, rows: maps, at: BigInt(address) }, raw);
-  return offset ? Number(offset) : null;
-}
-
-function addressIn(maps: Record<string, unknown>[], offset: number, raw: boolean) {
-  for (const { map, start, end } of visibleSpans(maps)) {
-    const first = fileOffsetOf({ map, rows: maps, at: start }, raw);
-    if (first && BigInt(offset) >= BigInt(first) && BigInt(offset) < BigInt(first) + end - start) return address64(String(start + BigInt(offset) - BigInt(first)));
-  }
-  return null;
-}
+// a cut file has no bytes for some places, but they keep their offsets.
+const linksOf = (run: Run, { target }: Opening) => readFileLinks(run, Infinity, Boolean(target));
 
 // waiting are the notes that this project took over and has no place for yet.
 export function takeWork(run: Run, project: Uint8Array, opening: Opening, bookmarks: Bookmark[] = [], waiting?: OwnWork): OwnWork {
   const { base, target } = opening;
-  const maps = rows(run, 'omlj').filter(mappingOf);
+  const links = linksOf(run, opening);
   const at = (place: unknown): Place => {
     const address = requireAddress(place);
-    return { address, offset: offsetIn(maps, address, Boolean(target)) };
+    return { address, offset: links.offsetOf(address) };
   };
   const functions = functionsByHand(project);
   return { base: target ? null : base ?? null, items: [
@@ -82,13 +71,13 @@ export function takeWork(run: Run, project: Uint8Array, opening: Opening, bookma
       const value = typed && describeFunction(run, address)?.prototype;
       return value ? [{ kind: 'prototype', ...at(address), value }] : [];
     }),
-    ...(waiting?.items ?? []).map(item => ({ ...item, address: placeOf(maps, item, waiting!.base, opening) ?? item.address })),
+    ...(waiting?.items ?? []).map(item => ({ ...item, address: placeOf(links, item, waiting!.base, opening) ?? item.address })),
   ] };
 }
 
-function placeOf(maps: Record<string, unknown>[], item: Place, from: string | null, opening: Opening) {
+function placeOf(links: ReturnType<typeof linksOf>, item: Place, from: string | null, opening: Opening) {
   const moved = movedTo(item, from, opening);
-  return moved === undefined ? item.offset === null ? null : addressIn(maps, item.offset, Boolean(opening.target)) : moved;
+  return moved === undefined ? item.offset === null ? null : links.addressesOf(item.offset)[0] ?? null : moved;
 }
 
 // the address of an item after the program was opened in another way. undefined when only the maps of the engine tell.
@@ -112,11 +101,12 @@ export function startFrom(files: ProjectFile[], { base, items }: OwnWork, openin
 // an item without its place stays for later: most functions are only there after an analysis.
 export async function placeWork(run: Run, project: ProjectText, { base, items }: OwnWork, opened: Opening,
   bookmark?: (address: string, name: string) => Promise<unknown>) {
+  const links = linksOf(run, opened);
   const maps = rows(run, 'omlj').filter(mappingOf);
   const comments = new Map((decodeComments(rows(run, 'CClj')) as { offset: Address; name: string }[]).map(({ offset, name }) => [addressValue(offset), name]));
   const waiting: OwnItem[] = [];
   for (const item of items) {
-    const address = placeOf(maps, item, base, opened);
+    const address = placeOf(links, item, base, opened);
     try {
       if (!address || !visibleMapping(maps, address)) throw new Error('This place is not in the project.');
       if (item.kind === 'prototype') await editFunction(run, project, address, { kind: 'prototype', ...item.value });

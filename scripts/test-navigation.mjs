@@ -256,6 +256,23 @@ check('back and forward return to the view, the row, the byte and the instructio
   await until(() => shown() === 'Hex' && cursor() === 0x110d, 'the place after it', seen);
 });
 
+check('a project that is opened again shows the function around its address and the second pane', async () => {
+  await workspace('kept', await fixture('debug-pie'));
+  await select('main');
+  rowIn('main', '0x119e').click();
+  await until(() => address() === '0x119e', 'the call');
+  await pane('hex');
+  await until(() => second(), 'the second pane');
+  await home();
+  await settled(await resume('kept'));
+  await until(() => address() === '0x119e' && headingIn('main') === 'dbg.main', 'the function around the address', () => ', but ' + headingIn('main') + ' at ' + address());
+  await until(() => second()?.dataset.beside === 'hex', 'the bytes in the second pane');
+  await pane('none');
+  await home();
+  await settled(await resume('kept'));
+  expect(!second(), 'a pane that was closed came back');
+});
+
 check('a reference opens in the second pane, which keeps its own place', async () => {
   await workspace('debug-pie', await fixture('debug-pie'));
   await pane('none');
