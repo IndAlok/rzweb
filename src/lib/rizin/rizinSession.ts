@@ -2324,6 +2324,8 @@ export class RizinSession {
       return { changed: false, truncated: false };
     }
 
+    const lists = plan.refreshFunctions || plan.refreshStrings || plan.refreshImports || plan.refreshExports || plan.refreshSections;
+    if (notify && lists) this.emit({ event: 'ended' });
     let changed = false;
     let truncated = false;
 
@@ -2382,9 +2384,7 @@ export class RizinSession {
       truncated = truncated || result.truncated;
     }
 
-    if (notify && (changed || plan.refreshFunctions || plan.refreshStrings || plan.refreshImports || plan.refreshExports || plan.refreshSections)) {
-      this.emitAnalysisChanged();
-    }
+    if (notify && (changed || lists)) this.emitAnalysisChanged();
 
     return { changed, truncated };
   }

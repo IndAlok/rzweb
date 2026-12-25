@@ -121,7 +121,7 @@ export interface DialogPanelProps extends Omit<React.ComponentPropsWithoutRef<ty
   focusFirst?: React.RefObject<HTMLElement | null>;
 }
 
-// the usual dialog. its title and its actions stay while the content between them scrolls, and it fills a small screen.
+// the usual dialog. its title and its actions stay while the content between them scrolls. it fills a small screen, a narrow one stands at its lower edge.
 const DialogPanel = ({ title, text, width = 'md', tall, actions, submit, focusFirst, className, children, ...props }: DialogPanelProps) => {
   const parts = <>
     <div className="shrink-0 pb-3 pl-5 pr-14 pt-4 short:py-2">
@@ -134,11 +134,11 @@ const DialogPanel = ({ title, text, width = 'md', tall, actions, submit, focusFi
   const inside = 'flex min-h-0 flex-1 flex-col low:flex-none';
   return (
     <DialogPortal>
-      <DialogPrimitive.Overlay className="fixed inset-x-0 bottom-[var(--covered,0px)] top-0 z-40 flex items-center justify-center bg-black/50 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in sm:p-6 sm:short:p-1">
+      <DialogPrimitive.Overlay className={cn('fixed inset-x-0 bottom-[var(--covered,0px)] top-0 z-40 flex items-center justify-center bg-black/50 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in sm:p-6 sm:short:p-1', width === 'sm' && 'max-sm:items-end')}>
         <DialogPrimitive.Content {...useDialogFocus(focusFirst)} {...text ? {} : { 'aria-describedby': undefined }}
           className={cn('relative flex max-h-full w-full flex-col border-edge bg-raised text-ink shadow-lg outline-none low:overflow-y-auto sm:rounded-lg sm:border',
-            'max-sm:h-full max-sm:pb-[env(safe-area-inset-bottom,0px)] max-sm:pt-[env(safe-area-inset-top,0px)]',
-            '[--head:26px] max-sm:[--head:calc(env(safe-area-inset-top,0px)+26px)] short:[--head:18px]', widths[width], tall && 'sm:h-[min(100%,680px)]')} {...props}>
+            'max-sm:pb-[env(safe-area-inset-bottom,0px)] [--head:26px] short:[--head:18px]', width === 'sm' ? 'max-sm:border-t'
+              : 'max-sm:h-full max-sm:pt-[env(safe-area-inset-top,0px)] max-sm:[--head:calc(env(safe-area-inset-top,0px)+26px)]', widths[width], tall && 'sm:h-[min(100%,680px)]')} {...props}>
           {submit
             ? <form className={inside} onSubmit={event => {
               event.preventDefault();

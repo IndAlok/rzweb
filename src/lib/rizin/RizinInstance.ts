@@ -69,6 +69,7 @@ interface PendingRequest {
   reject: (error: Error) => void;
   // how often PATIENCE has passed since it was asked to end. timers count, because the clock of a page can be rounded.
   waited?: number;
+  ended?: boolean;
 }
 
 // its sender can stop the request with the id.
@@ -169,8 +170,8 @@ export class RizinInstance {
     const request = id === undefined ? undefined : this.pending.get(id);
     if (!this.stopFlag || !request || !stoppable.has(request.method)) return 'restart';
     if (request.waited === undefined) return 'ask';
-    // the command has ended and the engine reads its lists again. a script can go on after that.
-    const ended = request.method !== 'runScript' && Atomics.load(this.stopFlag, id! % STOP_SLOTS) === -id!;
+    // what took the stop has ended too. a script can go on after it.
+    const ended = request.ended || request.method !== 'runScript' && Atomics.load(this.stopFlag, id! % STOP_SLOTS) === -id!;
     return request.waited < (ended ? 10 : 1) ? 'wait' : 'restart';
   }
 
@@ -746,6 +747,11 @@ export class RizinInstance {
       case 'searched':
         this.searching.get(event.request)?.(event.done);
         break;
+      case 'ended': {
+        const request = this.pending.get(this.running!);
+        if (request) request.ended = true;
+        break;
+      }
       case 'analysisChanged':
         this.takeAnalysis(event.analysis);
         this.applyState(event.state);

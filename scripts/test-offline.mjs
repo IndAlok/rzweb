@@ -267,7 +267,7 @@ try {
   if (
     !transcript.includes('draft; text') ||
     transcript.includes('discard') ||
-    !transcript.includes('Connected to Rizin')
+    !transcript.includes('afl lists functions')
   ) {
     throw Error('terminal draft or scrollback missing ' + transcript.slice(-220));
   }

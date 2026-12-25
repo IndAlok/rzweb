@@ -161,7 +161,7 @@ withEngine('waits for scripts and reports what they throw later', async ({ onTes
   const later = (body: string) => `await new Promise((done, stop) => setTimeout(() => ${body}, 5))`;
   expect(await session.runScript('return ' + later('done(rz.cmd("%v 41+1").trim())'), 'js')).toEqual({ output: '0x2a' });
   expect(await session.runScript('rz.cmd("s main"); ' + later('stop(new Error("late"))'), 'js'))
-    .toEqual({ output: '', error: 'late\nChanges made before this error were kept.' });
+    .toEqual({ output: '', error: 'late\nChanges made before this error were kept.', line: 1 });
 });
 
 withEngine('survives an error in a timer that a script left behind', async ({ onTestFinished }) => {

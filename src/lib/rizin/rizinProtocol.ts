@@ -341,6 +341,8 @@ export type RizinWorkerEvent =
   | { event: 'progress'; phase: RizinLoadPhase; loaded?: LoadedBytes; message?: string }
   | { event: 'persistence'; issue: SaveIssue | null; head: string | null; pending: boolean }
   | { event: 'notice'; notice: RizinNotice }
+  // the work of the running request is done, only lists are read for it.
+  | { event: 'ended' }
   // how many bytes a search has looked at.
   | { event: 'searched'; request: number; done: number }
   | { event: 'analysisChanged'; analysis: SentAnalysis | null; state: RizinStateSnapshot }

@@ -48,7 +48,7 @@ parity('reports a rizin script that stopped before its end', async () => {
   await engine('aa');
   const source = `echo one\nafn first @ ${main}\nzzbad\nafn second @ ${main}\necho two`;
   const result = await session.runScriptAndRefresh(source, 'rz');
-  expect(result).toMatchObject({ output: "one\nERROR: Command 'zzbad' does not exist.", error: stopped });
+  expect(result).toMatchObject({ output: "one\nERROR: Command 'zzbad' does not exist.", error: stopped, line: 3 });
   const name = `afl~${main.slice(2)}`;
   const [output, status, listed] = nativeScript(source, [name]);
   expect([output, status]).toEqual(['one', '0x1']);
@@ -159,7 +159,8 @@ withEngine('a script leaves no globals for the next one', async () => {
   const run = (source: string) => session.runScript(source, 'js');
   expect(await run('globalThis.leftover = 1; Object.defineProperty(globalThis, "hidden", { value: 2, configurable: true })')).toEqual({ output: '' });
   expect(await run('return [typeof leftover, typeof hidden, typeof setTimeout].join()')).toEqual({ output: 'undefined,undefined,function' });
-  expect((await run('globalThis.leftover = 1; throw new Error("no")')).error).toBe('no');
+  expect(await run('globalThis.leftover = 1; throw new Error("no")')).toMatchObject({ error: 'no', line: 1 });
+  expect((await run('rz.log(1);\n\nrz.cmdj("echo no")')).line).toBe(3);
   expect(await run('return typeof leftover')).toEqual({ output: 'undefined' });
 });
 
@@ -304,7 +305,7 @@ withEngine('a cut output says how to get all of it', async () => {
   expect(await run('const { truncated, output } = rz.result("pd 100"); return [truncated, output.length > 0].join()')).toEqual({ output: 'true,true' });
   // a loop that never ends would fill the memory of the page.
   const printed = await run('for (let i = 0; i < 5000; i++) console.log("x");');
-  expect(printed).toEqual({ output: Array(512).fill('x').join('\n'), error: 'The script was stopped. It printed more than 1 KB. ' + advice });
+  expect(printed).toEqual({ output: Array(512).fill('x').join('\n'), error: 'The script was stopped. It printed more than 1 KB. ' + advice, line: 1 });
 });
 
 it('lists the same calls in the readme', () => {

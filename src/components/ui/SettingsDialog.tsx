@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, Input, ScrollArea, Select, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
+import { flushSync } from 'react-dom';
+import { Button, Dialog, DialogPanel, Input, ScrollArea, Select, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import { useMedia } from '@/hooks/useMedia';
 import { codeSizes, densities, type Density } from '@/lib/appearance';
 import { clearCache, getCachedVersions, type RizinInstance } from '@/lib/rizin';
 import { fontProblem } from '@/lib/fonts';
-import { setting, settingsPages } from '@/lib/settingNames';
+import { setting, settingsNamed, settingsPages } from '@/lib/settingNames';
 import { systemTheme, THEMES, type ThemeId } from '@/lib/themes';
 import { confirmed } from '@/lib/ask';
 import { composes } from '@/lib/shortcuts';
@@ -12,6 +13,7 @@ import { VIEWS, type FirstView } from '@/lib/views';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { resetLayout, useSettingsStore, useUIStore } from '@/stores';
+import { defaultSettings as usual } from '@/stores/settingsStore';
 import { keepsSettings } from '@/stores/siteStorage';
 import { depths } from '../../../mcp/src/passes';
 import { stages } from '../../../mcp/src/stages';
@@ -20,7 +22,7 @@ import { ExtensionSettings } from './ExtensionSettings';
 import { InstallationSettings } from './InstallationSettings';
 import { LegacyCache } from './LegacyCache';
 import { RuntimeReport } from './RuntimeReport';
-import { SettingRow } from './SettingRow';
+import { ResetSetting, SettingRow } from './SettingRow';
 import { StorageLimits } from './StorageLimits';
 
 const Scope = ({ files = '', children = '' }: { files?: string; children?: string }) => (
@@ -29,16 +31,18 @@ const Scope = ({ files = '', children = '' }: { files?: string; children?: strin
   </p>
 );
 
-function Choice<T extends string | number>({ id, label, hint, value, options, onChange }: {
+function Choice<T extends string | number>({ id, label, hint, value, usual, options, onChange }: {
   id: string;
   label: string;
   hint?: string;
   value: T;
+  usual: T;
   options: [T, string][];
   onChange: (value: T) => void;
 }) {
+  const reset = value !== usual && <ResetSetting id={id} label={label} to={options.find(([option]) => option === usual)![1]} run={() => onChange(usual)} />;
   return (
-    <SettingRow id={id} label={label} hint={hint}>
+    <SettingRow id={id} label={label} hint={hint} reset={reset}>
       <Select id={id} className="sm w-36" aria-describedby={hint && id + '-hint'} value={value}
         onChange={({ target }) => onChange(options[target.selectedIndex][0])}>
         {options.map(([option, text]) => <option key={option} value={option}>{text}</option>)}
@@ -47,9 +51,10 @@ function Choice<T extends string | number>({ id, label, hint, value, options, on
   );
 }
 
-function Switch({ id, label, hint, checked, onChange }: { id: string; label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) {
+function Switch({ id, label, hint, checked, usual, onChange }: { id: string; label: string; hint?: string; checked: boolean; usual: boolean; onChange: (on: boolean) => void }) {
   return (
-    <SettingRow id={id} label={label} hint={hint}>
+    <SettingRow id={id} label={label} hint={hint}
+      reset={checked !== usual && <ResetSetting id={id} label={label} to={usual ? 'on' : 'off'} run={() => onChange(usual)} />}>
       <input id={id} type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" aria-describedby={id + '-hint'} checked={checked}
         onChange={({ target }) => onChange(target.checked)} />
     </SettingRow>
@@ -83,7 +88,8 @@ function ThemePicker() {
   ];
   return (
     <fieldset className="pb-3">
-      <legend className="pb-1.5">{setting('theme').label}</legend>
+      <legend className="w-full pb-1.5">{setting('theme').label}</legend>
+      {theme !== usual.theme && <div className="-mt-7 mb-1 flex justify-end"><ResetSetting {...setting('theme')} to="System" run={() => setTheme(usual.theme)} /></div>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {tiles.map(({ id, name, sample }) => (
           <label key={id} className={cn('relative block cursor-default overflow-hidden rounded border border-edge hover:border-ink',
@@ -105,7 +111,7 @@ function CodeFont() {
   const problem = fontProblem(codeFont);
   const save = () => setCodeFont(name.trim());
   return (
-    <SettingRow {...setting('code-font')} hint="The name of a font that is installed on this device. Empty means JetBrains Mono.">
+    <SettingRow {...setting('code-font')} reset={codeFont && <ResetSetting {...setting('code-font')} to="JetBrains Mono" run={() => { setName(''); setCodeFont(''); }} />}>
       <div className="w-36 shrink-0">
         <Input id="code-font" className="sm" autoComplete="off" spellCheck={false} placeholder="JetBrains Mono" aria-describedby="code-font-hint code-font-problem"
           value={name} onChange={({ target }) => setName(target.value)} onBlur={save} onKeyDown={event => { if (event.key === 'Enter' && !composes(event.nativeEvent)) save(); }} />
@@ -117,18 +123,27 @@ function CodeFont() {
 
 const densityNames: Record<Density, string> = { compact: 'Compact', normal: 'Normal', large: 'Large' };
 
-export function SettingsDialog({ project }: { project: { rizin: RizinInstance; name: string } | null }) {
-  const settingsDialogOpen = useUIStore(state => state.settingsDialogOpen);
+interface SettingsProps { project: { rizin: RizinInstance; name: string } | null }
+
+function OpenSettings({ project }: SettingsProps) {
   const settingsPage = useUIStore(state => state.settingsPage);
   const settingsRow = useUIStore(state => state.settingsRow);
   const { setSettingsDialogOpen } = useUIStore.getState();
   const settings = useSettingsStore();
   const [versions, setVersions] = useState<string[]>([]);
   const wide = useMedia('(min-width: 700px)');
+  const [page, setPage] = useState(settingsPage);
+  const [query, setQuery] = useState('');
+  const found = query.trim() ? settingsNamed(query) : null;
+  const show = (id: string, row?: string) => {
+    flushSync(() => { setPage(id); setQuery(''); });
+    if (!row) return;
+    const control = document.getElementById(row);
+    control?.scrollIntoView({ block: 'center' });
+    control?.focus();
+  };
 
-  useEffect(() => {
-    if (settingsDialogOpen) void getCachedVersions().then(setVersions);
-  }, [settingsDialogOpen]);
+  useEffect(() => { void getCachedVersions().then(setVersions); }, []);
 
   const removeOffline = async () => {
     if (!await confirmed('Remove the offline app and runtime from this site?', {
@@ -143,43 +158,56 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
 
   // the control that the search led to is only there when the dialog is.
   const wanted = useMemo(() => ({ get current() { return settingsRow ? document.getElementById(settingsRow) : null; } }), [settingsRow]);
-  const page = (id: string, children: ReactNode) => <TabsContent value={id} className="p-5 pt-4">{children}</TabsContent>;
+  const pane = (id: string, children: ReactNode) => <TabsContent value={id} className="p-5 pt-4">{children}</TabsContent>;
 
   return (
-    <Dialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen}>
-      <DialogContent aria-describedby={undefined} focusFirst={wanted} className="max-w-3xl grid-rows-[auto_1fr] gap-0 p-0 [--head:22px] max-sm:h-dvh sm:h-[min(92vh,680px)]">
-        <DialogHeader className="border-b border-rule px-5 py-3">
-          <DialogTitle>Settings</DialogTitle>
-        </DialogHeader>
-        <Tabs defaultValue={settingsPage} orientation={wide ? 'vertical' : 'horizontal'}
-          className="grid min-h-0 max-sm:grid-rows-[auto_1fr] sm:grid-cols-[168px_1fr]">
-          <TabsList aria-label="Settings" className="scrollbar-hidden h-auto overflow-x-auto border-rule max-sm:border-b max-sm:px-3 sm:flex-col sm:border-r sm:p-2">
+    <Dialog open onOpenChange={setSettingsDialogOpen}>
+      <DialogPanel title="Settings" width="lg" tall focusFirst={wanted} className="flex flex-col overflow-hidden px-0 pb-0 pt-0">
+        <Tabs value={found ? '' : page} onValueChange={id => show(id)} orientation={wide ? 'vertical' : 'horizontal'}
+          className="grid min-h-0 flex-1 border-t border-rule max-sm:grid-rows-[auto_auto_1fr] sm:grid-cols-[176px_1fr] sm:grid-rows-[auto_1fr]">
+          <div className="p-2 max-sm:px-5 sm:border-r sm:border-rule">
+            <Input className="sm" type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={({ target }) => setQuery(target.value)} />
+          </div>
+          <TabsList aria-label="Settings" className="scrollbar-hidden h-auto overflow-x-auto border-rule max-sm:border-b max-sm:px-3 sm:flex-col sm:border-r sm:px-2 sm:pb-2">
             {Object.entries(settingsPages).map(([id, name]) => (
-              <TabsTrigger key={id} value={id} className="h-control sm:rounded sm:data-[state=active]:bg-ink sm:data-[state=active]:text-sheet sm:after:hidden">{name}</TabsTrigger>
+              <TabsTrigger key={id} value={id} tabIndex={found && id === page ? 0 : undefined} className="h-control sm:rounded sm:data-[state=active]:bg-ink sm:data-[state=active]:text-sheet sm:after:hidden">{name}</TabsTrigger>
             ))}
           </TabsList>
-          <ScrollArea className="min-h-0">
-            {page('general', <>
+          {found && (
+            <ScrollArea className="min-h-0 px-5 py-3 sm:col-start-2 sm:row-span-2 sm:row-start-1">
+              <p role="status" className="pb-2 text-ink-2">{found.length ? found.length === 1 ? '1 setting' : `${found.length} settings` : 'No setting has these words.'}</p>
+              {found.map(({ id, label, hint, page }) => (
+                <button key={id} type="button" onClick={() => show(page, id)}
+                  className="flex w-full items-baseline justify-between gap-6 border-t border-rule py-2 text-left hover:bg-line focus-visible:-outline-offset-2">
+                  <span className="min-w-0">{label}{hint && <span className="block text-xs text-ink-2">{hint}</span>}</span>
+                  <span className="shrink-0 text-xs text-ink-2">{settingsPages[page]}</span>
+                </button>
+              ))}
+              {project && <p className="border-t border-rule py-2 text-ink-2">Rizin has settings of its own. <Button variant="link" className="h-auto" onClick={() => show('engine')}>Open Engine</Button> to search them.</p>}
+            </ScrollArea>
+          )}
+          <ScrollArea className={cn('min-h-0 sm:col-start-2 sm:row-span-2 sm:row-start-1', found && 'hidden')}>
+            {pane('general', <>
               <Scope files=", for every file" />
               <ThemePicker />
-              <Choice {...setting('density')} value={settings.density} options={densities.map(value => [value, densityNames[value]])} onChange={settings.setDensity} />
-              <Choice {...setting('code-size')} value={settings.codeSize} options={codeSizes.map(size => [size, size + ' px'])} onChange={settings.setCodeSize} />
+              <Choice {...setting('density')} value={settings.density} usual={usual.density} options={densities.map(value => [value, densityNames[value]])} onChange={settings.setDensity} />
+              <Choice {...setting('code-size')} value={settings.codeSize} usual={usual.codeSize} options={codeSizes.map(size => [size, size + ' px'])} onChange={settings.setCodeSize} />
               <CodeFont />
-              <Choice {...setting('first-view')} hint="Code opens as a listing, unknown files as bytes." value={settings.firstView}
+              <Choice {...setting('first-view')} value={settings.firstView} usual={usual.firstView}
                 options={[['file', 'By the file'], ...VIEWS.map(({ id, title }): [FirstView, string] => [id, title])]} onChange={settings.setFirstView} />
-              <Switch {...setting('line-numbers')} hint="Shows the addresses in front of instructions and decompiled lines."
-                checked={settings.showLineNumbers} onChange={settings.setShowLineNumbers} />
-              <Switch {...setting('listing-bytes')} hint="Shows the bytes of an instruction where the pane has room for them."
-                checked={settings.showBytes} onChange={settings.setShowBytes} />
-              <Switch {...setting('letter-keys')} hint="G, X, N and the others in views of code. Switch them off if you dictate text."
-                checked={settings.letterKeys} onChange={settings.setLetterKeys} />
+              <Switch {...setting('line-numbers')}
+                checked={settings.showLineNumbers} usual={usual.showLineNumbers} onChange={settings.setShowLineNumbers} />
+              <Switch {...setting('listing-bytes')}
+                checked={settings.showBytes} usual={usual.showBytes} onChange={settings.setShowBytes} />
+              <Switch {...setting('letter-keys')}
+                checked={settings.letterKeys} usual={usual.letterKeys} onChange={settings.setLetterKeys} />
               <SettingRow label="Layout" hint="Shows the function list and one pane in the open tab, in their first sizes.">
                 <Button size="sm" variant="outline" onClick={() => {
                   resetLayout();
                   toast.success('Layout reset');
                 }}>Reset layout</Button>
               </SettingRow>
-              <SettingRow label="Preferences" hint="Projects, scripts, allowed extensions and command history are kept.">
+              <SettingRow label="Preferences" hint={setting('reset-preferences').hint}>
                 <Button id="reset-preferences" size="sm" variant="outline" onClick={async () => {
                   if (!await confirmed('Reset the theme and every setting under General, Terminal, Analysis and I/O & Storage to its default?', {
                     accept: 'Reset preferences', danger: true, text: 'Projects, scripts, allowed extensions and command history are kept.',
@@ -190,26 +218,31 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
               </SettingRow>
               <ExtensionSettings />
             </>)}
-            {page('terminal', <>
+            {pane('terminal', <>
               <Scope files=", for every file" />
-              <Choice {...setting('terminal-font-size')} value={settings.terminalFontSize}
+              <Choice {...setting('terminal-font-size')} value={settings.terminalFontSize} usual={usual.terminalFontSize}
                 options={[10, 11, 12, 13, 14, 16, 18].map(size => [size, size + ' px'])} onChange={settings.setTerminalFontSize} />
-              <Choice {...setting('terminal-scrollback')} value={settings.terminalScrollback}
+              <Choice {...setting('terminal-scrollback')} value={settings.terminalScrollback} usual={usual.terminalScrollback}
                 options={[1000, 5000, 10000, 50000].map(lines => [lines, lines.toLocaleString()])} onChange={settings.setTerminalScrollback} />
-              <Choice {...setting('terminal-min-chars')} hint="Tab asks for suggestions at any time." value={settings.terminalAutocompleteMinChars}
+              <Choice {...setting('terminal-min-chars')} value={settings.terminalAutocompleteMinChars} usual={usual.terminalAutocompleteMinChars}
                 options={[1, 2, 3, 4, 5, 6, 8, 10].map(count => [count, count === 1 ? '1 character' : count + ' characters'])} onChange={settings.setTerminalAutocompleteMinChars} />
-              <Choice {...setting('terminal-max-results')} value={settings.terminalAutocompleteMaxResults}
+              <Choice {...setting('terminal-max-results')} value={settings.terminalAutocompleteMaxResults} usual={usual.terminalAutocompleteMaxResults}
                 options={[5, 8, 12, 16, 20, 30, 50, 100].map(count => [count, String(count)])} onChange={settings.setTerminalAutocompleteMaxResults} />
-              <Choice {...setting('terminal-history')} hint="Private tabs keep theirs in memory only." value={settings.terminalHistory}
+              <Choice {...setting('terminal-history')} value={settings.terminalHistory} usual={usual.terminalHistory}
                 options={[['project', 'Per project'], ['shared', 'One list']]} onChange={settings.setTerminalHistory} />
-              <Switch {...setting('terminal-screen-reader')} hint="Exposes the terminal text to screen readers. Long output takes more time to print."
-                checked={settings.terminalScreenReader} onChange={settings.setTerminalScreenReader} />
+              <Switch {...setting('terminal-screen-reader')}
+                checked={settings.terminalScreenReader} usual={usual.terminalScreenReader} onChange={settings.setTerminalScreenReader} />
             </>)}
-            {page('analysis', <>
+            {pane('analysis', <>
               <Scope>They count when a file is opened. The Engine tab has the settings of the open project.</Scope>
               <fieldset className="py-2">
                 <legend>{setting('analysis-level').label}</legend>
-                <p className="pb-1.5 text-xs text-ink-2">Runs when a file is opened for the first time. An open project goes deeper with Run analysis.</p>
+                <div className="flex items-start justify-between gap-6 pb-1.5">
+                  <p className="text-xs text-ink-2">{setting('analysis-level').hint}</p>
+                  {settings.analysisDepth !== usual.analysisDepth && (
+                    <ResetSetting {...setting('analysis-level')} to={depths[stages[usual.analysisDepth - 1]].name} run={() => settings.setAnalysisDepth(usual.analysisDepth)} />
+                  )}
+                </div>
                 {stages.map((id, at) => (
                   <label key={id} className="flex gap-2 py-1">
                     <input type="radio" id={settings.analysisDepth === at + 1 ? 'analysis-level' : undefined} name="analysis-level" className="mt-0.5 h-4 w-4 shrink-0" checked={settings.analysisDepth === at + 1} onChange={() => settings.setAnalysisDepth(at + 1)} />
@@ -220,15 +253,15 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
                   </label>
                 ))}
               </fieldset>
-              <Switch {...setting('skip-analysis')} hint="For a quick look. Run analysis is in the Analysis menu."
-                checked={settings.noAnalysis} onChange={settings.setNoAnalysis} />
-              <Choice {...setting('max-output')} hint="A larger limit shows more of a long listing and takes more memory." value={settings.maxOutputSizeMb}
+              <Switch {...setting('skip-analysis')}
+                checked={settings.noAnalysis} usual={usual.noAnalysis} onChange={settings.setNoAnalysis} />
+              <Choice {...setting('max-output')} value={settings.maxOutputSizeMb} usual={usual.maxOutputSizeMb}
                 options={[4, 8, 16, 32, 64].map(size => [size, size + ' MB'])} onChange={settings.setMaxOutputSizeMb} />
             </>)}
-            {page('io', <>
+            {pane('io', <>
               <Scope>The cache counts when a file is opened.</Scope>
-              <Switch {...setting('io-cache')} hint="Rizin keeps its writes in memory until they are committed."
-                checked={settings.ioCache} onChange={settings.setIoCache} />
+              <Switch {...setting('io-cache')}
+                checked={settings.ioCache} usual={usual.ioCache} onChange={settings.setIoCache} />
               {versions.length > 0 && (
                 <SettingRow label="Offline installation" hint={versions.join(', ')}>
                   <div className="flex shrink-0 flex-wrap justify-end gap-2">
@@ -243,12 +276,15 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
               <StorageLimits />
               <LegacyCache />
             </>)}
-            {page('runtime', <RuntimeReport />)}
-            {page('engine', project ? <EngineSettings {...project} />
+            {pane('runtime', <RuntimeReport />)}
+            {pane('engine', project ? <EngineSettings {...project} />
               : <p className="text-ink-2">Open a file to see the settings that Rizin uses for it.</p>)}
           </ScrollArea>
         </Tabs>
-      </DialogContent>
+      </DialogPanel>
     </Dialog>
   );
 }
+
+// it starts anew each time, at the page that was asked for.
+export const SettingsDialog = (props: SettingsProps) => useUIStore(state => state.settingsDialogOpen) ? <OpenSettings {...props} /> : null;

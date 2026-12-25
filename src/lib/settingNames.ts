@@ -2,33 +2,44 @@ export const settingsPages = {
   general: 'General', terminal: 'Terminal', analysis: 'Analysis', io: 'I/O & Storage', runtime: 'Runtime', engine: 'Engine',
 };
 
-// the settings by the id of their control: the page they are on and the name there.
+// the settings by the id of their control: the page they are on, the name there and what it says about them.
 const names = {
   theme: ['general', 'Theme'],
   density: ['general', 'Rows and controls'],
   'code-size': ['general', 'Code size'],
-  'code-font': ['general', 'Code font'],
-  'first-view': ['general', 'First view of a file'],
-  'line-numbers': ['general', 'Addresses in the listing'],
-  'letter-keys': ['general', 'Shortcuts of a single letter'],
-  'listing-bytes': ['general', 'Bytes in the listing'],
-  'reset-preferences': ['general', 'Reset preferences'],
+  'code-font': ['general', 'Code font', 'The name of a font that is installed on this device. Empty means JetBrains Mono.'],
+  'first-view': ['general', 'First view of a file', 'Code opens as a listing, unknown files as bytes.'],
+  'line-numbers': ['general', 'Addresses in the listing', 'Shows the addresses in front of instructions and decompiled lines.'],
+  'letter-keys': ['general', 'Single-letter shortcuts', 'G, X, N and the others in views of code. Switch them off if you dictate text.'],
+  'listing-bytes': ['general', 'Bytes in the listing', 'Shows the bytes of an instruction where the pane has room for them.'],
+  'reset-preferences': ['general', 'Reset preferences', 'Projects, scripts, allowed extensions and command history are kept.'],
   'terminal-font-size': ['terminal', 'Text size'],
   'terminal-scrollback': ['terminal', 'Lines kept for scrolling back'],
-  'terminal-min-chars': ['terminal', 'Suggest commands after'],
+  'terminal-min-chars': ['terminal', 'Suggest commands after', 'Tab asks for suggestions at any time.'],
   'terminal-max-results': ['terminal', 'Suggestions at once'],
-  'terminal-history': ['terminal', 'Command history'],
-  'terminal-screen-reader': ['terminal', 'Screen reader mode'],
-  'analysis-level': ['analysis', 'Analysis level'],
-  'skip-analysis': ['analysis', 'Open without analysis'],
-  'max-output': ['analysis', 'Longest answer of a command'],
-  'io-cache': ['io', 'Write cache'],
-  'kept-autosaves': ['io', 'Autosaves per project'],
-  'storage-limit': ['io', 'Storage limit (MB)'],
-} as const;
+  'terminal-history': ['terminal', 'Command history', 'Private tabs keep theirs in memory only.'],
+  'terminal-screen-reader': ['terminal', 'Screen reader mode', 'Exposes the terminal text to screen readers. Long output takes more time to print.'],
+  'analysis-level': ['analysis', 'Analysis level', 'Runs when a file is opened for the first time. An open project goes deeper with Run analysis.'],
+  'skip-analysis': ['analysis', 'Open without analysis', 'For a quick look. Run analysis is in the Analysis menu.'],
+  'max-output': ['analysis', 'Longest answer of a command', 'A larger limit shows more of a long listing and takes more memory.'],
+  'io-cache': ['io', 'Write cache', 'Rizin keeps its writes in memory until they are committed.'],
+  'kept-autosaves': ['io', 'Autosaves per project', 'Older ones are removed. Snapshots, pinned revisions, the initial project and the analysis before the first change stay.'],
+  'storage-limit': ['io', 'Storage limit (MB)', 'Above it, the oldest autosaves of all projects that are not pinned go first. Empty means no limit.'],
+} satisfies Record<string, [page: keyof typeof settingsPages, label: string, hint?: string]>;
 
 type SettingId = keyof typeof names;
 
-export const setting = (id: SettingId) => ({ id, label: names[id][1] });
+export const setting = (id: SettingId) => {
+  const [, label, hint]: [string, string, string?] = names[id];
+  return { id, label, hint };
+};
 
 export const allSettings = (Object.keys(names) as SettingId[]).map(id => ({ ...setting(id), page: names[id][0] }));
+
+export const settingsNamed = (query: string) => {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return allSettings.filter(({ label, page, hint = '' }) => {
+    const text = `${settingsPages[page]} ${label} ${hint}`.toLowerCase();
+    return words.every(word => text.includes(word));
+  });
+};

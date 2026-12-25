@@ -82,7 +82,7 @@ interface SettingsState extends Appearance {
   resetSettings: () => void;
 }
 
-const defaultSettings = {
+export const defaultSettings = {
   theme: 'system' as Theme,
   density: 'normal' as Density,
   codeSize: 13,

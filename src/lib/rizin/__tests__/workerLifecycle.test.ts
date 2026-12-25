@@ -257,6 +257,26 @@ it.each([
   await expect(request).rejects.toThrow('discarded');
 });
 
+it.each([
+  ['a command', (instance: RizinInstance) => instance.executeCommand('aaa')],
+  ['an analysis', (instance: RizinInstance) => instance.startAnalysis()],
+  ['a script', (instance: RizinInstance) => instance.runScript('rz.cmd("aaa")', 'js')],
+])('gives %s its time when the stop comes after the end of its work', async (_, start) => {
+  vi.useFakeTimers();
+  const { worker, instance, begin } = await isolated();
+  const request = start(instance);
+  begin(1);
+  reply(worker, { event: 'ended' });
+  expect(instance.stopStep()).toBe('ask');
+  instance.stop();
+  vi.advanceTimersByTime(29_999);
+  expect(instance.stopStep()).toBe('wait');
+  vi.advanceTimersByTime(1);
+  expect(instance.stopStep()).toBe('restart');
+  instance.abandon();
+  await expect(request).rejects.toThrow('discarded');
+});
+
 it('offers the restart in time where the clock of the page is rounded', async () => {
   vi.useFakeTimers();
   const { instance, begin } = await isolated();

@@ -1,6 +1,6 @@
 import { ChevronRight, Copy, SquareTerminal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input, Select } from '@/components/ui';
+import { Button, Dialog, DialogPanel, Input, Select } from '@/components/ui';
 import type { RizinInstance } from '@/lib/rizin';
 import { describeRequest } from '@/lib/rizin/closing';
 import { mainCommand, type EngineCommand, type LoggedRequest } from '@/lib/rizin/engineLog';
@@ -71,11 +71,8 @@ export function EngineLogDialog({ instance, close, copy, run }: {
 
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent focusFirst={search} className="flex max-w-4xl flex-col gap-3 max-sm:h-dvh sm:h-[min(80vh,720px)] short:h-auto">
-        <DialogHeader>
-          <DialogTitle>Engine log</DialogTitle>
-          <DialogDescription>The commands that Rizin ran for this page, up to the last 200 questions. They stay in memory only.</DialogDescription>
-        </DialogHeader>
+      <DialogPanel focusFirst={search} width="lg" tall className="flex flex-col gap-3 overflow-hidden pb-0" title="Engine log"
+        text="The commands that Rizin ran for this page, up to the last 200 questions. They stay in memory only.">
         <div className="flex flex-wrap items-center gap-2">
           <Input ref={search} aria-label="Filter commands" placeholder="Filter commands" className="h-control w-56 max-sm:w-full" value={text} onChange={event => setText(event.target.value)} />
           <Select aria-label="Show" className="h-control max-sm:min-w-0 max-sm:flex-1" value={filter} onChange={event => setFilter(event.target.value as LogFilter)}>
@@ -86,11 +83,11 @@ export function EngineLogDialog({ instance, close, copy, run }: {
           <Button variant="outline" size="sm" disabled={!requests.length} onClick={() => log.clear()}>Clear</Button>
         </div>
         {shown.length
-          ? <ul aria-label="Commands" className="-mx-5 -mb-5 min-h-0 flex-1 overflow-y-auto border-t border-rule font-mono text-xs">
+          ? <ul aria-label="Commands" className="-mx-5 min-h-0 flex-1 overflow-y-auto border-t border-rule font-mono text-xs">
             {shown.map(request => <Request key={request.id} request={request} copy={copy} run={run} />)}
           </ul>
           : <p className="py-8 text-center text-ink-2">{requests.length ? 'No command fits this filter.' : 'Rizin has not run anything since the log was cleared.'}</p>}
-      </DialogContent>
+      </DialogPanel>
     </Dialog>
   );
 }

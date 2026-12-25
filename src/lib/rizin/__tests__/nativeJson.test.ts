@@ -13,3 +13,12 @@ it('keeps wide integer literals exact and does not change text or floating point
   expect(toNumber('0x0')).toBe(0);
   expect(() => parseNativeJson('[01234567890123456789]')).toThrow();
 });
+
+it('leaves digits inside of strings alone, whatever stands around them', () => {
+  const wide = '18446744073709551615';
+  const texts = [`:${wide},`, `"key":${wide}`, `\\":${wide},`, `[${wide}]`, `, ${wide} ,`, `a\\`, wide];
+  const rows = texts.map((string, i) => `{"string":${JSON.stringify(string)},"vaddr":${wide},${JSON.stringify(string)}:[-9223372036854775808,${i}, ${wide}]}`);
+  expect(parseNativeJson(`[${rows.join(',\n')}]`)).toEqual(texts.map((string, i) => ({ string, vaddr: wide, [string]: ['-9223372036854775808', i, wide] })));
+  expect(parseNativeJson(wide)).toBe(wide);
+  expect(parseNativeJson('[0.00012345678901234567,12345678901234567.5]')).toEqual([Number('0.00012345678901234567'), Number('12345678901234567.5')]);
+});

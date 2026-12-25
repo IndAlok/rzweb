@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { downloadBytes } from '@/lib/utils/download';
 import { FitAddon } from '@xterm/addon-fit';
@@ -10,12 +10,16 @@ import '@xterm/xterm/css/xterm.css';
 import { useSettingsStore, useSessionStore, useTabStore } from '@/stores';
 import { createTemporarySession, projectSession } from '@/stores/sessionStore';
 import { composes, copiesOrPastes, findKey } from '@/lib/shortcuts';
+import { codeFontFamily } from '@/lib/appearance';
 import { cn, cssVarHex, plainText } from '@/lib/utils';
 import { tabState } from '@/lib/utils/tabState';
 import { useTheme } from '@/providers';
 import { useReducedMotion } from '@/hooks';
-import { Search, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X } from 'lucide-react';
 import type { RizinInstance } from '@/lib/rizin';
+import { Button } from '@/components/ui';
+import { engineWords } from '@/lib/rizin/projectCard';
+import { headLine } from '@/components/views/headLook';
 import { PasteDialog } from './PasteDialog';
 import { pastedCommands } from './pastedCommands';
 import { TerminalSession } from './session';
@@ -29,8 +33,9 @@ function readTerminalTheme(): ITheme {
     foreground: c('--ink'),
     cursor: c('--ink'),
     cursorAccent: c('--sheet'),
-    selectionBackground: c('--rule'),
-    selectionInactiveBackground: c('--line'),
+    selectionBackground: c('--ink'),
+    selectionForeground: c('--sheet'),
+    selectionInactiveBackground: c('--ink-2'),
     black: c('--rule'),
     red: c('--danger'),
     green: c('--text'),
@@ -49,6 +54,17 @@ function readTerminalTheme(): ITheme {
     brightWhite: c('--ink'),
   };
 }
+
+const contrastNow = () => document.documentElement.dataset.theme?.startsWith('contrast') ? 7 : 4.5;
+
+// marks every match, which is also what makes the addon count them.
+const findOptions = () => ({
+  caseSensitive: false,
+  decorations: {
+    matchBackground: cssVarHex('--line'), matchBorder: cssVarHex('--edge'), matchOverviewRuler: cssVarHex('--edge'),
+    activeMatchBackground: cssVarHex('--ink'), activeMatchColorOverviewRuler: cssVarHex('--ink'),
+  },
+});
 
 export interface RizinTerminalRef {
   terminal: Terminal | null;
@@ -72,6 +88,8 @@ interface RizinTerminalProps {
   // asks whether to restart the engine, for a command that nothing else ends.
   onRestart?: () => void;
   onOpenScript?: (text: string) => void;
+  // the head of the pane around the tools. without one they get a line of their own.
+  head?: (tools: ReactNode) => ReactNode;
 }
 
 // what an on-screen keyboard does not have.
@@ -82,26 +100,12 @@ const TOUCH_KEYS = [
 
 const tabOf = tabState(() => ({ session: new TerminalSession(), history: createTemporarySession() }));
 
-const HEADER = [
-  '\x1b[1;36m============================================================\x1b[0m',
-  '\x1b[1;36m|\x1b[0m          \x1b[1;37mRzWeb - Rizin Web Interface\x1b[0m                      \x1b[1;36m|\x1b[0m',
-  '\x1b[1;36m|\x1b[0m          Browser-based reverse engineering                \x1b[1;36m|\x1b[0m',
-  '\x1b[1;36m============================================================\x1b[0m',
-  '',
-  '\x1b[33mWaiting for Rizin...\x1b[0m',
-];
+const dim = (text: string) => `\x1b[90m${text}\x1b[0m`;
 
-function greeting(rizin: RizinInstance) {
-  const { analysis, currentFile } = rizin;
-  return [
-    ...HEADER,
-    '\x1b[32mConnected to Rizin!\x1b[0m',
-    `\x1b[90mFile: ${plainText(currentFile?.name || 'unknown')}\x1b[0m`,
-    ...(analysis ? [`\x1b[90mFunctions: ${analysis.functions.length}, Strings: ${analysis.strings.length}\x1b[0m`] : []),
-    '\x1b[90mType commands. Try: "afl", "iz", "pdf @ main", "?"\x1b[0m',
-    '\x1b[90mFind commands by what they do: "?*~rename"\x1b[0m',
-    '',
-  ];
+function greeting({ analysis, currentFile }: RizinInstance) {
+  const file = plainText(currentFile?.name || 'No file');
+  const kind = engineWords(analysis?.info)?.filter(Boolean).join(', ');
+  return [file + (kind ? dim(', ' + kind) : ''), dim('afl lists functions, pdf shows one, ? explains commands, ?*~word finds one.'), ''];
 }
 
 // chromium without a graphics card draws webgl with swiftshader, several times slower than plain rows.
@@ -129,7 +133,7 @@ function transcript(term: Terminal) {
 }
 
 export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
-  ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, draft, onDraftConsumed, onRestart, onOpenScript }, ref) => {
+  ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, draft, onDraftConsumed, onRestart, onOpenScript, head }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const terminalRef = useRef<Terminal | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
@@ -138,14 +142,15 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
     const tab = useMemo(() => rizin && tabOf(rizin), [rizin]);
     const session = tab?.session;
 
-    const { terminalFontSize, terminalScrollback, terminalCursorBlink, terminalScreenReader, terminalHistory } = useSettingsStore();
+    const { terminalFontSize, terminalScrollback, terminalCursorBlink, terminalScreenReader, terminalHistory, codeFont } = useSettingsStore();
     const reducedMotion = useReducedMotion();
     const options = useMemo(() => ({
       cursorBlink: terminalCursorBlink && !reducedMotion,
       scrollback: terminalScrollback,
       fontSize: terminalFontSize,
+      fontFamily: codeFontFamily(codeFont),
       screenReaderMode: terminalScreenReader,
-    }), [terminalCursorBlink, reducedMotion, terminalScrollback, terminalFontSize, terminalScreenReader]);
+    }), [terminalCursorBlink, reducedMotion, terminalScrollback, terminalFontSize, terminalScreenReader, codeFont]);
     const { resolvedThemeId } = useTheme();
 
     const project = useTabStore((state) => state.tabs.find(({ file }) => file.tab === rizin?.currentFile?.tab)?.file);
@@ -164,6 +169,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
 
     const [searchOpen, setSearchOpen] = useState(false);
     const [searchValue, setSearchValue] = useState('');
+    const [found, setFound] = useState({ resultIndex: -1, resultCount: 0 });
     const [terminalReady, setTerminalReady] = useState(false);
     const [pasted, setPasted] = useState<{ text: string; commands: string[] } | null>(null);
     const searchInputRef = useRef<HTMLInputElement>(null);
@@ -171,8 +177,8 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
     const runTerminalFind = useCallback((direction: 1 | -1) => {
       const addon = searchAddonRef.current;
       if (!addon || !searchValue) return;
-      if (direction === 1) addon.findNext(searchValue, { caseSensitive: false });
-      else addon.findPrevious(searchValue, { caseSensitive: false });
+      if (direction === 1) addon.findNext(searchValue, findOptions());
+      else addon.findPrevious(searchValue, findOptions());
     }, [searchValue]);
 
     const closeTerminalFind = useCallback(() => {
@@ -217,10 +223,9 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         const opened = new Terminal({
           ...latest.current.options,
           convertEol: true,
-          fontFamily: 'JetBrains Mono, Fira Code, Consolas, monospace',
           theme: readTerminalTheme(),
           // the engine picks its own colors, which can be too faint for the theme.
-          minimumContrastRatio: 4.5,
+          minimumContrastRatio: contrastNow(),
           allowProposedApi: true,
         });
         term = opened;
@@ -229,6 +234,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         const searchAddon = new SearchAddon();
         opened.loadAddon(fitAddon);
         opened.loadAddon(searchAddon);
+        searchAddon.onDidChangeResults(setFound);
         opened.loadAddon(new WebLinksAddon());
 
         opened.open(container);
@@ -288,7 +294,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           opened.onData((data) => session.key(data));
           opened.onResize(() => session.draw());
         } else {
-          HEADER.forEach((line) => opened.writeln(line));
+          opened.writeln('The engine is not ready yet.');
         }
 
         latest.current.onReady?.();
@@ -339,6 +345,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       const term = terminalRef.current;
       if (!term || !terminalReady) return;
       term.options.theme = readTerminalTheme();
+      term.options.minimumContrastRatio = contrastNow();
     }, [resolvedThemeId, terminalReady]);
 
     useEffect(() => {
@@ -346,6 +353,10 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       if (!term || !terminalReady) return;
       Object.assign(term.options, options);
       fitAddonRef.current?.fit();
+      // what was drawn before the font arrived stays in the glyph cache.
+      void document.fonts.load(`${options.fontSize}px ${options.fontFamily}`).then(() => {
+        if (terminalRef.current === term) term.clearTextureAtlas();
+      });
     }, [options, terminalReady]);
 
     // run a cmd pushed from the cmd palette as if typed at the prompt.
@@ -379,6 +390,16 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
     }, [className]);
 
     const completion = session?.completion;
+    // the list stands beside the line that is typed and never on it.
+    const list = useCallback((node: HTMLDivElement | null) => {
+      const term = terminalRef.current;
+      const box = containerRef.current;
+      if (!node || !term || !box) return;
+      const row = box.clientHeight / term.rows;
+      const line = term.buffer.active.cursorY;
+      if (line * 2 > term.rows) node.style.bottom = (term.rows - line) * row + 4 + 'px';
+      else node.style.top = (line + 1) * row + 4 + 'px';
+    }, []);
     const catalog = completion ? rizin?.getCommandCatalog() : undefined;
 
     const screen = (
@@ -398,58 +419,9 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
             insert={() => terminalRef.current?.paste(pasted.commands.join('; '))}
             openScript={() => onOpenScript?.(pasted.text)} />
         )}
-        <div className="absolute bottom-1 right-3 z-10 flex gap-2 rounded bg-background/90 px-2 text-xs">
-          {session?.busy ? <span>{session.activity}</span> : session?.elapsed != null && <span>{session.elapsed} ms</span>}
-          <button onClick={() => {
-            const term = terminalRef.current;
-            if (term) downloadBytes(new TextEncoder().encode(transcript(term)), 'terminal.txt');
-          }}>Save transcript</button>
-        </div>
-        {searchOpen && (
-          <div role="search" className="absolute right-3 top-3 z-20 flex items-center gap-1 rounded-md border border-border bg-popover/95 px-2 py-1 shadow-xl backdrop-blur">
-            <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <input
-              ref={searchInputRef}
-              value={searchValue}
-              onChange={(event) => {
-                const value = event.target.value;
-                setSearchValue(value);
-                if (value) searchAddonRef.current?.findNext(value, { caseSensitive: false, incremental: true });
-                else searchAddonRef.current?.clearDecorations();
-              }}
-              onKeyDown={(event) => {
-                if (composes(event.nativeEvent)) return;
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  runTerminalFind(event.shiftKey ? -1 : 1);
-                } else if (event.key === 'Escape') {
-                  event.preventDefault();
-                  closeTerminalFind();
-                }
-              }}
-              aria-label="Find in terminal"
-              placeholder="Find in terminal…"
-              className="w-44 bg-transparent text-xs text-popover-foreground outline-none placeholder:text-muted-foreground"
-            />
-            {([
-              ['Previous (Shift+Enter)', ArrowUp, () => runTerminalFind(-1)],
-              ['Next (Enter)', ArrowDown, () => runTerminalFind(1)],
-              ['Close (Esc)', X, closeTerminalFind],
-            ] as const).map(([label, Icon, action]) => (
-              <button key={label} onClick={action} title={label} aria-label={label}
-                className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground">
-                <Icon className="h-3.5 w-3.5" />
-              </button>
-            ))}
-          </div>
-        )}
         {session && completion && (
-          <div className="absolute bottom-3 left-3 z-10 max-w-[min(40rem,calc(100%-1.5rem))] overflow-hidden rounded-md border border-primary/30 bg-popover/95 text-popover-foreground shadow-2xl backdrop-blur-sm">
-            <div className="flex items-center justify-between gap-4 border-b border-border px-3 py-2 text-[10px] font-mono uppercase tracking-wide text-muted-foreground">
-              <span>Autocomplete</span>
-              <span>{completion.options.length} matches</span>
-            </div>
-            <div role="listbox" aria-label="Completions" className="max-h-72 overflow-auto">
+          <div ref={list} className="absolute left-2 z-10 flex max-h-[45%] w-[40rem] max-w-[calc(100%-1rem)] flex-col rounded border border-edge bg-raised text-ink shadow-md">
+            <div role="listbox" aria-label="Completions" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
               {completion.options.map((option, index) => {
                 const isSelected = index === completion.selected;
                 const help = catalog?.[option];
@@ -463,41 +435,82 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
                       event.preventDefault();
                       session.accept(index);
                     }}
-                    className={cn(
-                      'cursor-pointer border-b border-border/60 px-3 py-2 font-mono last:border-b-0',
-                      isSelected && 'bg-accent text-accent-foreground'
-                    )}
+                    className={cn('flex min-h-[var(--row)] cursor-default items-center gap-3 px-3 text-xs', isSelected ? 'block-cursor bg-ink text-sheet' : 'hover:bg-line')}
                   >
-                    <div className="flex items-center justify-between gap-4">
-                      <span translate="no" className="truncate text-sm">{option}</span>
-                      {help?.args && <span translate="no" className="truncate text-[10px] text-muted-foreground">{help.args}</span>}
-                    </div>
-                    {(help?.summary || help?.description) && (
-                      <div className="mt-1 truncate text-[10px] text-muted-foreground">
-                        {help.summary || help.description}
-                      </div>
-                    )}
+                    <span translate="no" className="max-w-[60%] shrink-0 truncate font-mono">{option}{help?.args && <span className={isSelected ? '' : 'text-ink-3'}> {help.args}</span>}</span>
+                    <span className={cn('min-w-0 truncate', !isSelected && 'text-ink-2')}>{help?.summary || help?.description}</span>
                   </div>
                 );
               })}
             </div>
-            <div className="border-t border-border px-3 py-2 text-[10px] font-mono text-muted-foreground">
-              Tab completes. Arrow keys browse. Enter accepts only after selection. The list shows up to your configured max.
-            </div>
+            <p className="shrink-0 border-t border-rule px-3 py-1 text-xs text-ink-3">
+              {completion.options.length === 1 ? '1 match' : completion.options.length + ' matches'}. Tab completes, up and down choose one for Enter.
+            </p>
           </div>
         )}
       </div>
     );
 
+    const tools = <>
+      <span className="mr-auto min-w-0 truncate text-xs tabular-nums text-ink-3">{session?.busy ? session.activity : session?.elapsed != null && session.elapsed + ' ms'}</span>
+      <Button data-find="" variant="ghost" size="sm" className="shrink-0 px-2 text-ink-2" onClick={() => {
+        setSearchOpen(true);
+        searchInputRef.current?.focus();
+      }}>Find</Button>
+      <Button variant="ghost" size="sm" className="shrink-0 px-2 text-ink-2" onClick={() => {
+        const term = terminalRef.current;
+        if (term) downloadBytes(new TextEncoder().encode(transcript(term)), 'terminal.txt');
+      }}>Save transcript</Button>
+    </>;
+
     return (
       <div className={cn('terminal-container flex flex-col', className)}>
+        {head ? head(tools) : <div data-head="" className={cn(headLine, 'items-center gap-2 bg-sheet pl-3 pr-1')}>{tools}</div>}
+        {searchOpen && (
+          <div role="search" className={cn(headLine, 'bg-sheet pr-1')}>
+            <input
+              ref={searchInputRef}
+              value={searchValue}
+              spellCheck={false}
+              onChange={(event) => {
+                const value = event.target.value;
+                setSearchValue(value);
+                if (value) searchAddonRef.current?.findNext(value, { ...findOptions(), incremental: true });
+                else searchAddonRef.current?.clearDecorations();
+              }}
+              onKeyDown={(event) => {
+                if (composes(event.nativeEvent)) return;
+                if (event.key === 'Enter') runTerminalFind(event.shiftKey ? -1 : 1);
+                else if (event.key === 'Escape') closeTerminalFind();
+                else return;
+                event.preventDefault();
+              }}
+              aria-label="Find in terminal"
+              placeholder="Find in terminal"
+              className="min-w-0 flex-1 bg-transparent px-3 text-ink outline-none"
+            />
+            {searchValue && <span role="status" className="shrink-0 px-2 tabular-nums text-ink-3">
+              {!found.resultCount ? 'No matches' : found.resultIndex < 0 ? found.resultCount.toLocaleString() + ' matches' : `${found.resultIndex + 1} / ${found.resultCount}`}
+            </span>}
+            {([
+              ['Previous (Shift+Enter)', ArrowUp, () => runTerminalFind(-1)],
+              ['Next (Enter)', ArrowDown, () => runTerminalFind(1)],
+              ['Close (Esc)', X, closeTerminalFind],
+            ] as const).map(([label, Icon, action]) => (
+              <button key={label} type="button" onClick={action} title={label} aria-label={label}
+                className="flex w-[26px] shrink-0 items-center justify-center text-ink-2 hover:bg-line hover:text-ink pointer-coarse:w-10">
+                <Icon size={14} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        )}
         {screen}
-        <div role="group" aria-label="Terminal keys" className="hidden shrink-0 gap-1 border-t border-border bg-card p-1 [@media(hover:none)]:flex">
+        <div role="group" aria-label="Terminal keys" className="hidden shrink-0 border-t border-rule bg-chrome [@media(hover:none)]:flex">
           {TOUCH_KEYS.map(([name, data, Icon]) => (
             // taking the focus would close the on-screen keyboard.
             <button key={name} type="button" aria-label={name} onMouseDown={(event) => event.preventDefault()} onClick={() => session?.key(data)}
-              className="flex h-9 min-w-0 flex-1 items-center justify-center rounded border border-border text-xs">
-              {Icon ? <Icon className="h-4 w-4" /> : name}
+              className="flex h-11 min-w-0 flex-1 items-center justify-center border-r border-rule text-xs text-ink last:border-r-0 active:bg-line">
+              {Icon ? <Icon size={16} strokeWidth={1.5} aria-hidden="true" /> : name}
             </button>
           ))}
         </div>

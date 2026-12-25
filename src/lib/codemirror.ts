@@ -60,7 +60,9 @@ export function editorTheme(dark: boolean): Extension {
 
   const view = EditorView.theme(
     {
-      '&': { backgroundColor: cssVarHex('--sheet'), color: cssVarHex('--ink'), height: '100%' },
+      '&': { backgroundColor: cssVarHex('--sheet'), color: cssVarHex('--ink'), height: '100%', fontSize: 'var(--code-size)' },
+      '&.cm-focused': { outline: 'none' },
+      '.cm-scroller': { fontFamily: 'var(--code-font)', lineHeight: 'var(--code-line, 1.55)' },
       '.cm-content': { fontFamily: 'var(--code-font)', caretColor: cssVarHex('--ink') },
       '.cm-cursor, .cm-dropCursor': { borderLeftColor: cssVarHex('--ink') },
       '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
@@ -69,6 +71,15 @@ export function editorTheme(dark: boolean): Extension {
       '.cm-gutters': { backgroundColor: cssVarHex('--sheet'), color: cssVarHex('--ink-3'), border: 'none' },
       '.cm-activeLineGutter': { backgroundColor: 'transparent', color: cssVarHex('--ink') },
       '.cm-activeLine': { backgroundColor: 'transparent' },
+      '.cm-panels': { backgroundColor: cssVarHex('--chrome'), color: cssVarHex('--ink'), fontFamily: 'inherit' },
+      '.cm-panels.cm-panels-bottom': { borderTop: `1px solid ${cssVarHex('--rule')}` },
+      '.cm-panel.cm-search': { fontSize: '13px' },
+      '.cm-textfield': { fontSize: '13px', backgroundColor: cssVarHex('--sheet'), border: `1px solid ${cssVarHex('--edge')}`, borderRadius: '3px' },
+      '.cm-button': { fontSize: '13px', backgroundImage: 'none', backgroundColor: 'transparent', border: `1px solid ${cssVarHex('--edge')}`, borderRadius: '3px' },
+      '.cm-searchMatch, .cm-selectionMatch': { backgroundColor: cssVarHex('--line'), outline: `1px solid ${cssVarHex('--edge')}` },
+      '.cm-searchMatch-selected': { backgroundColor: cssVarHex('--ink'), color: cssVarHex('--sheet') },
+      '.cm-searchMatch-selected *': { color: 'inherit' },
+      '.cm-foldPlaceholder': { backgroundColor: cssVarHex('--line'), border: 'none', color: cssVarHex('--ink-2') },
       '.cm-tooltip': {
         backgroundColor: cssVarHex('--raised'),
         color: cssVarHex('--ink'),

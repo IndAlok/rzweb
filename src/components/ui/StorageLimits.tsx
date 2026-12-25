@@ -43,12 +43,10 @@ export function StorageLimits() {
 
   return (
     <form onSubmit={event => void save(event)}>
-      <SettingRow {...setting('kept-autosaves')}
-        hint="Older ones are removed. Snapshots, pinned revisions, the initial project and the analysis before the first change stay.">
+      <SettingRow {...setting('kept-autosaves')}>
         <div className="shrink-0"><Input {...amount('autosaves', 'kept-autosaves')} max={100} required /></div>
       </SettingRow>
-      <SettingRow {...setting('storage-limit')}
-        hint="Above it, the oldest autosaves of all projects that are not pinned go first. Empty means no limit.">
+      <SettingRow {...setting('storage-limit')}>
         <div className="shrink-0"><Input {...amount('limit', 'storage-limit')} step="any" placeholder="None" /></div>
       </SettingRow>
       <div className="flex items-center justify-end gap-3 pb-3">

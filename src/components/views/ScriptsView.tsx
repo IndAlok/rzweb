@@ -1,9 +1,10 @@
 import { useStore } from 'zustand';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ChangeEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { EditorState, Compartment } from '@codemirror/state';
 import { history, historyField, historyKeymap, defaultKeymap, indentWithTab } from '@codemirror/commands';
-import { foldGutter, foldKeymap, bracketMatching, indentOnInput } from '@codemirror/language';
+import { foldGutter, foldKeymap, bracketMatching, indentOnInput, syntaxTree } from '@codemirror/language';
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { confirmed } from '@/lib/ask';
@@ -11,13 +12,15 @@ import { toast } from '@/lib/toast';
 import { useScriptStore, useSettingsStore, type SavedScript } from '@/stores';
 import { createTemporaryScript } from '@/stores/scriptStore';
 import { describeText, scriptPanel, type ScriptPanel } from '@/stores/scriptPanel';
-import { useExtension } from '@/hooks';
+import { useExtension, useKept, useMedia } from '@/hooks';
+import { useWidth } from '@/hooks/useWidth';
+import { SHORT } from '@/lib/screens';
 import { useTheme } from '@/providers';
 import { cn, stripAnsi } from '@/lib/utils';
 import { tabState } from '@/lib/utils/tabState';
 import { languageExtension, editorTheme, completionSource, languageOf } from '@/lib/codemirror';
-import { Button, Input, ScrollArea } from '@/components/ui';
-import { Play, Save, Plus, Square, Trash2, FileCode, Upload, Download, Undo2 } from 'lucide-react';
+import { Button, Input, MenuButton, ScrollArea, Splitter } from '@/components/ui';
+import { Ellipsis, Plus, Trash2, X } from 'lucide-react';
 import type { RizinInstance } from '@/lib/rizin';
 import { describeRequest } from '@/lib/rizin/closing';
 import type { ScriptResult } from '@/lib/rizin/scriptApi';
@@ -39,6 +42,22 @@ interface ScriptsViewProps {
 }
 
 const privateScripts = tabState(createTemporaryScript);
+const icon = { size: 14, strokeWidth: 1.5, 'aria-hidden': true } as const;
+
+const NARROW = 560;
+// room for the list of calls beside the editor.
+const WIDE = 960;
+const LEAST = 15;
+
+// javascript that cannot be read has no line of its own in every browser.
+function brokenLine(state: EditorState): number | undefined {
+  let line: number | undefined;
+  syntaxTree(state).iterate({ enter: node => {
+    if (node.type.isError) line ??= state.doc.lineAt(node.from).number;
+    return line === undefined;
+  } });
+  return line;
+}
 
 function outcomeOf({ changed, unlocked }: ScriptResult) {
   const did = [changed && 'changed the project', unlocked && 'unlocked editing'].filter(Boolean);
@@ -60,7 +79,7 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
   const store = useMemo(() => rizin.currentFile && !rizin.temporary ? useScriptStore : privateScripts(rizin), [rizin]);
   const panel = useMemo(() => scriptPanel(rizin), [rizin]);
   const { scripts, upsertScript, deleteScript } = useStore(store);
-  const { name, opened, extension, output, result, outcome, shown, request, stop } = useStore(panel);
+  const { name, opened, extension, output, result, outcome, line, shown, api, request, stop } = useStore(panel);
   const { run: runExtension, question, close } = useExtension(rizin, panel);
   const [undoing, setUndoing] = useState(false);
   const [, update] = useReducer((count: number) => count + 1, 0);
@@ -71,6 +90,14 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
   const { terminalAutocompleteMinChars, terminalAutocompleteMaxResults } = useSettingsStore();
   const { resolvedThemeId, resolvedTheme } = useTheme();
 
+  const box = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLDivElement>(null);
+  const width = useWidth(box);
+  const low = useMedia(SHORT);
+  // one part at a time.
+  const single = low || (width > 0 && width < NARROW);
+  const beside = !single && width >= WIDE;
+  const [share, setShare] = useKept<number | null>('script-output', null);
   const editorParentRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const langCompartment = useRef(new Compartment());
@@ -79,7 +106,8 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
   const uploadRef = useRef<HTMLInputElement>(null);
 
   const language = languageOf(name || '.rz');
-  const table = shown === 'output' && !!result && 'rows' in result;
+  const table = !!result && 'rows' in result;
+  const part = api ? 'api' : shown;
 
   const runRef = useRef<() => void>(() => {});
   const saveRef = useRef<() => void>(() => {});
@@ -168,10 +196,10 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
 
   const show = useCallback(async (next: Pick<ScriptPanel, 'name' | 'opened' | 'text'>) => {
     if (panel.getState().edited && !await confirmed('Replace the unsaved text in the editor?', { accept: 'Replace', danger: true })) return;
-    panel.setState({ ...next, ...describeText(next.text, next.text) });
+    panel.setState({ ...next, ...describeText(next.text, next.text), shown: 'script', api: beside && panel.getState().api });
     // a new state, so undo cannot bring one script's text into another.
     viewRef.current?.setState(editorState(next.text));
-  }, [editorState, panel]);
+  }, [beside, editorState, panel]);
 
   useEffect(() => {
     if (sent === undefined) return;
@@ -190,21 +218,40 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
   const run = useCallback(async () => {
     if (panel.getState().request !== null || panel.getState().stop) return;
     const source = getSource();
+    panel.setState({ line: null, api: beside && panel.getState().api });
     if (language === 'js' && panel.getState().extension) return runExtension(source);
     const answer = rizin.runScript(source, language);
     panel.setState({ request: answer.id, shown: 'output', outcome: '', result: null });
     let output: string;
     let outcome = '';
+    let line: number | undefined;
     try {
       const result = await answer;
       const text = stripAnsi(result.output);
       output = result.error ? `${text}${text ? '\n' : ''}Error: ${result.error}` : text || '(no output)';
       outcome = outcomeOf(result);
+      const state = viewRef.current?.state;
+      // the text may have changed since.
+      if (state?.doc.toString() === source) line = result.line ?? (result.error && language === 'js' ? brokenLine(state) : undefined);
     } catch (error) {
       output = `The script did not finish. ${error instanceof Error ? error.message : String(error)}`;
     }
-    panel.setState({ output, outcome, request: null });
-  }, [getSource, language, panel, rizin, runExtension]);
+    panel.setState({ output, outcome, line: line ?? null, request: null });
+  }, [beside, getSource, language, panel, rizin, runExtension]);
+
+  const goToLine = () => {
+    flushSync(() => panel.setState({ shown: 'script', api: beside && api }));
+    const view = viewRef.current!;
+    const { from, to } = view.state.doc.line(line!);
+    view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) });
+    view.focus();
+  };
+
+  // a part that goes away takes the focus with it.
+  useEffect(() => {
+    const at = document.activeElement?.closest('[data-part]');
+    if (single && at && box.current!.contains(at) && !at.getClientRects().length) box.current!.querySelector<HTMLElement>('[role=group] [aria-pressed=true]')?.focus();
+  }, [single, part]);
 
   const undo = useCallback(async () => {
     setUndoing(true);
@@ -270,130 +317,137 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
     URL.revokeObjectURL(url);
   }, [getSource, name]);
 
-  return (
-    <div className={cn('flex h-full bg-background overflow-hidden', className)}>
-      <aside aria-label="Saved scripts" className="flex w-48 shrink-0 flex-col border-r border-border bg-muted/20">
-        <div className="flex h-9 items-center justify-between border-b border-border px-3">
-          <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Saved</span>
-          <button onClick={newScript} className="rounded p-1 hover:bg-accent" title="New script">
-            <Plus className="h-3.5 w-3.5" />
-          </button>
+  const hides = (...parts: (typeof part)[]) => single && !parts.includes(part) && 'hidden';
+  const height = share ?? (table ? 60 : 36);
+
+  const calls = (
+    <section aria-label="Calls of a script" data-part="" className={cn('flex flex-col', single ? 'min-h-0 flex-1' : beside ? 'w-[420px] shrink-0 border-l border-rule' : 'shrink-0')}
+      style={single || beside ? undefined : { height: height + '%' }}>
+      {!single && (
+        <div className="flex min-h-8 shrink-0 items-center justify-between border-b border-rule bg-chrome pl-3 pr-1">
+          <h3 className="font-semibold">API</h3>
+          <Button variant="ghost" size="icon-sm" aria-label="Close API" title="Close API" onClick={() => panel.setState({ api: false })}><X {...icon} /></Button>
         </div>
-        <ScrollArea className="flex-1">
-          <div className="p-1">
-            {scripts.length === 0 ? (
-              <p className="p-3 text-[11px] italic text-muted-foreground">No saved scripts</p>
-            ) : (
-              scripts.map((script) => (
-                <div
-                  key={script.id}
-                  className={cn(
-                    'group flex items-center rounded pr-2 text-xs',
-                    opened?.id === script.id ? 'bg-primary/15 text-foreground' : 'hover:bg-accent/50 text-muted-foreground'
-                  )}
-                >
-                  <button
-                    onClick={() => loadScript(script)}
-                    aria-current={opened?.id === script.id}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 rounded px-2 py-1.5 text-left"
-                  >
-                    <FileCode className="h-3 w-3 shrink-0" />
-                    <span className="truncate" title={script.name}>{script.name}</span>
+      )}
+      <ScrollArea className="min-h-0 flex-1"><ScriptApi /></ScrollArea>
+    </section>
+  );
+
+  return (
+    <div ref={box} className={cn('flex h-full flex-col overflow-hidden bg-sheet text-sm', className)}>
+      <div className="flex shrink-0 items-center gap-1 border-b border-rule bg-chrome px-2 py-1">
+        <Input
+          value={name}
+          onChange={(e) => panel.setState({ name: e.target.value })}
+          aria-label="Script name"
+          placeholder="script.rz"
+          className="sm min-w-16 max-w-[200px] flex-1 font-mono text-xs"
+        />
+        {!single && <span className="px-1 text-ink-2">{language === 'js' ? 'JavaScript' : 'Rizin'}</span>}
+        <span className="flex-1" />
+        {!single && <span className="truncate px-1 text-ink-2">{rizin.isWriteMode ? 'Editing unlocked' : 'Editing locked'}</span>}
+        <input ref={uploadRef} type="file" accept=".rz,.js,text/plain" className="hidden" onChange={handleUpload} />
+        <MenuButton label="More for scripts" entries={() => [
+          { label: 'Upload script', run: () => uploadRef.current?.click() },
+          { label: 'Download script', run: download },
+        ]}>
+          {props => <Button variant="ghost" size="icon-sm" title="More for scripts" {...props}><Ellipsis {...icon} /></Button>}
+        </MenuButton>
+        {!single && <Button size="sm" variant="ghost" aria-pressed={api} onClick={() => panel.setState({ api: !api })} title="The calls that a script has">API</Button>}
+        <Button size="sm" variant="ghost" onClick={save} title="Save (Ctrl/Cmd+S)">Save</Button>
+        {running && (
+          <Button size="sm" variant="outline" disabled={step === 'wait'}
+            onClick={() => stop ? stop() : step === 'ask' ? rizin.stop(request!) : onRestart()}>
+            {step === 'ask' ? 'Stop' : step === 'wait' ? 'Stopping…' : 'Restart engine'}
+          </Button>
+        )}
+        <Button size="sm" onClick={() => void run()} loading={running} title="Run (Ctrl/Cmd+Enter)">Run</Button>
+      </div>
+      {single && (
+        <div role="group" aria-label="Part of this view" className="flex shrink-0 border-b border-rule px-1">
+          {([['list', 'Saved'], ['script', 'Script'], ['output', 'Output'], ['api', 'API']] as const).map(([id, title]) => (
+            <button key={id} type="button" aria-pressed={part === id}
+              onClick={() => panel.setState(id === 'api' ? { api: true } : { shown: id, api: false })}
+              className={cn('h-control border-b-2 border-transparent px-2.5 focus-visible:-outline-offset-2', part === id ? 'border-ink font-semibold' : 'text-ink-2 hover:text-ink')}>
+              {title}
+            </button>
+          ))}
+        </div>
+      )}
+      {language === 'js' && (
+        <p role="note" className={cn('shrink-0 border-b border-rule px-3 py-1 text-xs text-ink-2', hides('script'))}>
+          {extension ? 'This extension runs apart from the page. It cannot reach the network, and it gets from this project only what its @access line names.'
+            : 'JavaScript is trusted code here. It has the same access as this page, including the network and every project stored in this browser. Run only scripts you trust.'}
+        </p>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        <aside aria-label="Saved scripts" data-part="" className={cn('flex shrink-0 flex-col bg-chrome', single ? 'flex-1' : 'w-44 border-r border-rule', hides('list'))}>
+          <div className="flex shrink-0 items-center justify-between py-0.5 pl-3 pr-1">
+            <h3 className="font-semibold">Saved</h3>
+            <Button variant="ghost" size="icon-sm" onClick={newScript} title="New script"><Plus {...icon} /></Button>
+          </div>
+          <ScrollArea className="flex-1 pb-2">
+            {scripts.length === 0 && <p className="px-3 py-1 text-ink-2">No saved scripts. Save keeps the text of the editor here.</p>}
+            {scripts.map(script => {
+              const current = opened?.id === script.id;
+              return (
+                <div key={script.id} className={cn('group flex h-row items-stretch pointer-coarse:h-11', current ? 'bg-ink text-sheet' : 'hover:bg-line')}>
+                  <button type="button" onClick={() => loadScript(script)} aria-current={current} translate="no"
+                    className="min-w-0 flex-1 truncate pl-3 text-left focus-visible:-outline-offset-2" title={script.name}>
+                    {script.name}
                   </button>
                   <button
+                    type="button"
                     onClick={(event) => {
                       const row = event.currentTarget.parentElement;
                       const next = row?.nextElementSibling ?? row?.previousElementSibling;
                       next?.querySelector('button')?.focus();
                       remove(script);
                     }}
-                    className="shrink-0 opacity-0 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                    className="grid w-7 shrink-0 place-items-center opacity-0 focus:opacity-100 focus-visible:-outline-offset-2 group-hover:opacity-100 pointer-coarse:w-11 [@media(hover:none)]:opacity-100"
                     aria-label={`Delete ${script.name}`}
                     title="Delete"
                   >
-                    <Trash2 className="h-3 w-3" />
+                    <Trash2 {...icon} />
                   </button>
                 </div>
-              ))
-            )}
-          </div>
-        </ScrollArea>
-      </aside>
+              );
+            })}
+          </ScrollArea>
+        </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-        <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/30 px-3">
-          <Input
-            value={name}
-            onChange={(e) => panel.setState({ name: e.target.value })}
-            aria-label="Script name"
-            placeholder="script.rz"
-            className="h-6 min-w-[5rem] max-w-[180px] flex-1 text-[11px]"
-          />
-          <span className="rounded bg-secondary px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-secondary-foreground">
-            {language === 'js' ? 'JavaScript' : 'Rizin'}
-          </span>
-          <div className="flex-1" />
-          <input ref={uploadRef} type="file" accept=".rz,.js,text/plain" className="hidden" onChange={handleUpload} />
-          <Button size="sm" variant="ghost" onClick={() => uploadRef.current?.click()} title="Upload script">
-            <Upload className="h-3.5 w-3.5" />
-          </Button>
-          <Button size="sm" variant="ghost" onClick={download} title="Download script">
-            <Download className="h-3.5 w-3.5" />
-          </Button>
-          <Button size="sm" variant="ghost" onClick={save} title="Save (Ctrl/Cmd+S)">
-            <Save className="mr-1 h-3.5 w-3.5" /> Save
-          </Button>
-          <span className="text-[10px] text-muted-foreground">{rizin.isWriteMode ? 'Editing unlocked' : 'Editing locked'}</span>
-          <Button size="sm" onClick={() => void run()} loading={running} title="Run (Ctrl/Cmd+Enter)">
-            <Play className="mr-1 h-3.5 w-3.5" /> Run
-          </Button>
-          {running && (
-            <Button size="sm" variant="outline" disabled={step === 'wait'}
-              onClick={() => stop ? stop() : step === 'ask' ? rizin.stop(request!) : onRestart()}>
-              <Square className="mr-1 h-3.5 w-3.5" /> {step === 'ask' ? 'Stop' : step === 'wait' ? 'Stopping…' : 'Restart engine'}
-            </Button>
+        <div ref={column} className={cn('flex min-w-0 flex-1 flex-col', hides('script', 'output', 'api'))}>
+          <div ref={editorParentRef} data-part="" className={cn('min-h-16 flex-1 overflow-hidden', hides('script'))} />
+          {!single && <Splitter label="Resize output" size={Math.round(height)} min={LEAST} max={100 - LEAST} pane="below" step={2}
+            scale={() => column.current!.clientHeight / 100} onSize={setShare} onReset={() => setShare(null)} />}
+          {(!api || beside) && (
+            <section aria-label="Output of the script" data-part="" className={cn('flex shrink-0 flex-col', single && 'min-h-0 flex-1', hides('output'))}
+              style={single ? undefined : { height: height + '%' }}>
+              <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-1 border-b border-rule bg-chrome pl-3 pr-1">
+                {!single && <h3 className="mr-2 font-semibold">Output</h3>}
+                <span role="status" className="min-w-0 flex-1 text-ink-2">
+                  {request === null ? outcome : first ? `Waiting for ${describeRequest(first)}.` : 'Running. Everything else waits until it ends.'}
+                </span>
+                {line !== null && !running && <Button size="sm" variant="ghost" onClick={goToLine}>Go to line {line}</Button>}
+                {rizin.canUndoScript && !running && (
+                  <Button size="sm" variant="ghost" onClick={() => void undo()} disabled={undoing} title="Go back to the project before the last script that changed it">
+                    Undo script changes
+                  </Button>
+                )}
+                {(output || result) && !running && (
+                  <Button size="sm" variant="ghost" onClick={() => panel.setState({ output: '', result: null, outcome: '', line: null })}>Clear</Button>
+                )}
+              </div>
+              {result && <ExtensionOutput result={result} controls={controls} />}
+              {(!table || output) && (
+                <ScrollArea className={table ? 'h-24 shrink-0 border-t border-rule' : 'min-h-0 flex-1'}><ScriptOutput text={output} /></ScrollArea>
+              )}
+            </section>
           )}
+          {api && !beside && calls}
         </div>
-        {language === 'js' && (
-          <p role="note" className="shrink-0 border-b border-border bg-muted/20 px-3 py-1.5 text-[11px] text-muted-foreground">
-            {extension ? 'This extension runs apart from the page. It cannot reach the network, and it gets from this project only what its @access line names.'
-              : 'JavaScript is trusted code here. It has the same access as this page, including the network and every project stored in this browser. Run only scripts you trust.'}
-          </p>
-        )}
-
-        <div ref={editorParentRef} className="min-h-[9rem] flex-1 overflow-hidden text-sm" />
-
-        <div className={cn('flex min-h-[7rem] shrink-0 flex-col border-t border-border', table ? 'h-[60%]' : 'h-[36%]')}>
-          <div className="flex min-h-6 flex-wrap items-center gap-x-3 bg-muted/20 px-3">
-            {([['output', 'Output'], ['api', 'API']] as const).map(([part, title]) => (
-              <button key={part} aria-pressed={shown === part} onClick={() => panel.setState({ shown: part })}
-                className={cn('text-[10px] font-medium uppercase tracking-wider',
-                  shown === part ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}>
-                {title}
-              </button>
-            ))}
-            <span role="status" className="flex-1 text-[10px] text-muted-foreground">
-              {request === null ? outcome : first ? `Waiting for ${describeRequest(first)}.` : 'Running. Everything else waits until it ends.'}
-            </span>
-            {rizin.canUndoScript && !running && (
-              <button onClick={() => void undo()} disabled={undoing} title="Go back to the project before the last script that changed it"
-                className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-50">
-                <Undo2 className="h-3 w-3" /> Undo script changes
-              </button>
-            )}
-            {(output || result) && !running && shown === 'output' && (
-              <button onClick={() => panel.setState({ output: '', result: null, outcome: '' })} className="text-[10px] text-muted-foreground hover:text-foreground">
-                Clear
-              </button>
-            )}
-          </div>
-          {shown === 'output' && result && <ExtensionOutput result={result} controls={controls} />}
-          {(!table || output) && (
-            <ScrollArea className={table ? 'h-24 shrink-0 border-t border-border' : 'flex-1'}>
-              {shown === 'api' ? <ScriptApi /> : <ScriptOutput text={output} />}
-            </ScrollArea>
-          )}
-        </div>
+        {api && beside && calls}
       </div>
       {question && <ExtensionDialog {...question} close={close} />}
     </div>

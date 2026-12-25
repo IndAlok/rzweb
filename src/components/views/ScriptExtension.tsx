@@ -38,8 +38,8 @@ export function ExtensionOutput({ result, controls }: { result: TitledResult; co
       options={{ Extension: title + ' ' + version }} empty="The extension returned no rows." />;
   }
   return (
-    <div className="flex items-center gap-3 p-3 text-xs">
-      <span className="break-all font-mono">{result.name}</span>
+    <div className="flex items-center gap-3 px-3 py-2">
+      <span className="break-all font-mono text-xs">{result.name}</span>
       <span className="text-ink-2">{formatSize(result.content.length)}</span>
       <Button size="sm" variant="outline" onClick={() => downloadBytes(result.content, result.name)}>
         Download

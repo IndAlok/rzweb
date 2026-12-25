@@ -5,6 +5,7 @@ import {
   settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer,
   offers, stroke, openSettings, readTerminal, screen, mod,
 } from '/suite/page-kit.mjs';
+import { command as menuCommand } from '/suite/frame-kit.mjs';
 
 // some webkit builds have no shared memory even on an isolated page, so only a restart ends a command there.
 const asks = globalThis.crossOriginIsolated && !!globalThis.SharedArrayBuffer;
@@ -28,7 +29,7 @@ const bar = () => find('[aria-label="Analysis"]');
 check('a terminal draws plain rows where webgl has no graphics card', async () => {
   await workspace('alpha');
   await pane('terminal');
-  await until(() => screen().includes('Connected to Rizin!'), 'rows of the terminal', 10000);
+  await until(() => screen().includes('afl lists functions'), 'rows of the terminal', 10000);
 });
 
 // functions that call the next one. a full analysis of them takes seconds.
@@ -41,10 +42,11 @@ function calls(count) {
 }
 
 check('ctrl-c ends a long command, keeps the typed line and the session goes on', async () => {
-  const engine = await workspace('calls', calls(1000));
+  const engine = await workspace('calls', calls(3000));
   await pane('terminal');
   await command(engine, 'aflc');
-  submit('aaa');
+  // only a stop ends the loop. where nothing can ask for one, the command has to end by itself.
+  submit(asks ? 'aaa @@s:0 0xffff 1' : 'aaa');
   await until(() => engine.sent.size && says('Running…'), 'the running command');
   await pause(300);
   letters('next');
@@ -70,11 +72,21 @@ check('ctrl-c ends a long command, keeps the typed line and the session goes on'
   ctrlC();
   await command(engine, '%v 0x2220+2');
   await until(() => screen().includes('0x2222'), 'the next answer');
+
+  // this one has ended when the key comes, its lists take longer.
+  engine.hold('executeCommand');
+  submit('CCu ended @ 0; %v 0x3330+3');
+  await until(() => engine.held, 'the end of the command');
+  ctrlC();
+  await pause(3200);
+  expect(says('Stopping…') && !prints('is still running'), 'a command that had ended is called running\n' + screen());
+  engine.release();
+  await until(() => screen().includes('0x3333') && atPrompt(), 'the answer of the ended command');
 });
 
 check('a command that waits behind the analysis is taken back and never runs', async () => {
   await home();
-  const engine = await launch('waiting', calls(1000));
+  const engine = await launch('waiting', calls(3000));
   await pane('terminal');
   await until(() => bar()?.textContent.includes('Running'), 'the running analysis');
   submit('CCu too_late @ entry0');
@@ -168,7 +180,7 @@ check('work in another tab is shown, can be cancelled there and goes away', asyn
   await workspace('calls', calls(1000));
   await until(() => status().textContent === 'Ready', 'an idle engine');
   const started = workers.length;
-  await add('behind', calls(1000));
+  await add('behind', calls(3000));
   const engine = await until(() => workers[started], 'the second engine');
   engines.set('behind', engine);
   await until(() => tab('behind')?.textContent.includes('aaa'), 'the stage in the tab');
@@ -315,6 +327,23 @@ check('an answer stays in view when the terminal gets taller at that moment', as
     await until(() => rows() === usual && !engine.held, 'the old height');
     await until(() => atPrompt() && screen().includes('0x' + i + '0001'), 'answer ' + i + ' above the prompt\n' + screen(), 3000);
   }
+});
+
+check('the find command of the menu searches the terminal and counts what it finds', async () => {
+  const engine = await workspace('alpha');
+  await view('Terminal');
+  await until(atPrompt, 'prompt');
+  await command(engine, '?e needle; ?e needle');
+  await menuCommand('Find in this view');
+  const field = await until(() => find('[aria-label="Find in terminal"]'), 'the field');
+  await until(() => document.activeElement === field, 'the field with the keyboard');
+  type(field, 'needle');
+  const count = () => field.parentElement.querySelector('[role=status]')?.textContent;
+  await until(() => /^\d+ \/ 4$/.test(count()), 'four places', 3000, () => ', but ' + count());
+  type(field, 'no such words');
+  await until(() => count() === 'No matches', 'the word that nothing was found');
+  field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await until(() => !find('[aria-label="Find in terminal"]') && document.activeElement === terminalInput(), 'the keyboard back in the terminal');
 });
 
 check('saving a project does not move the page', async () => {

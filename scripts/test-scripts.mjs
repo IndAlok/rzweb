@@ -24,7 +24,7 @@ async function play(engine, name, source) {
   return output();
 }
 async function write(source) {
-  await until(editor, 'the editor');
+  await until(() => editor()?.offsetParent, 'the editor');
   editor().focus();
   document.execCommand('selectAll');
   document.execCommand('insertText', false, source);
@@ -54,6 +54,21 @@ check('a script that stops early says so, and one step takes back what it did', 
   await until(() => says('Script changes undone.') && !button('Undo script changes'), 'the word about the undo');
   expect(await play(engine, 'reads.rz', '%v 0x5550+5') === '0x5555', 'the answer is ' + output());
   expect(!button('Undo script changes') && !says('This script changed'), 'a reading script counts as a change');
+});
+
+check('the line that failed can be opened from the output', async () => {
+  const engine = await workspace('alpha');
+  const chosen = () => String(getSelection());
+  for (const [name, source, line] of [
+    ['unknown.rz', 'afl\n\nnosuchcommand x\n%v 1', 3], ['throws.js', 'rz.log(1);\n\nthrow Error("no");', 3], ['broken.js', 'rz.log(1);\nrz.log(;\nrz.log(3);', 2],
+  ]) {
+    await play(engine, name, source);
+    await press('Go to line ' + line);
+    await until(() => chosen() === source.split('\n')[line - 1], 'the failed line of ' + name);
+    expect(document.activeElement === editor(), 'the editor has no focus');
+  }
+  await play(engine, 'fine.rz', '%v 1');
+  expect(!all('button').some(node => node.textContent.startsWith('Go to line')), 'a script that ended well has a failed line');
 });
 
 check('a script that unlocks editing says so, and undo locks it again', async () => {

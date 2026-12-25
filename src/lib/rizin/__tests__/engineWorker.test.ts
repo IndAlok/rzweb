@@ -43,7 +43,7 @@ function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime
     console, crypto: { subtle: { digest: (name: string, data: ArrayBuffer) => {
       digested.push(new WeakRef(data));
       return crypto.subtle.digest(name, data);
-    } }, getRandomValues: crypto.getRandomValues.bind(crypto) },
+    } }, getRandomValues: crypto.getRandomValues.bind(crypto), randomUUID: () => crypto.randomUUID() },
     TextDecoder, TextEncoder, Response, performance, setTimeout, clearTimeout, queueMicrotask, structuredClone,
     WebAssembly, ArrayBuffer, Uint8Array, atob, btoa, Crypto, AbortController, AbortSignal, DOMException,
     location: { href: 'https://site.test/assets/worker.js', origin: 'https://site.test' },
@@ -171,6 +171,23 @@ withEngine('never begins a command that was taken back while it waited', async (
     .toMatchObject({ ok: true, result: { output: expect.stringMatching(/^\s*0x2a\s*$/) } });
   expect(reply(2)).toEqual({ id: 2, ok: false, error: 'Stopped before it started.' });
   expect([...flag.slice(1, 4)]).toEqual([-1, -2, -3]);
+});
+
+withEngine('says when the work has ended and only lists are left to read', async () => {
+  const { messages, settled, send, reply } = start('pinned', serve(files));
+  await settled;
+  send({ id: 1, method: 'open', file: { name: 'tiny', data: fixture('tiny') }, config: { enableCache: false, deferAnalysis: true } });
+  send({ id: 2, method: 'executeCommand', command: 'aa' });
+  send({ id: 3, method: 'startAnalysis' });
+  send({ id: 4, method: 'runScript', source: "await rz.rename('main', 'start'); await rz.rename('start', 'main');", language: 'js' });
+  await expect.poll(() => reply(4), { timeout: 60_000 }).toMatchObject({ ok: true });
+  expect(reply(4)).not.toHaveProperty('result.error', expect.any(String));
+  const order = messages.map(message => 'event' in message ? message.event : 'id' in message && message.id);
+  const during = (id: number) => order.slice(order.indexOf(id - 1) + 1, order.indexOf(id))
+    .filter(event => event === 'ended' || event === 'analysisChanged');
+  const end = ['ended', 'analysisChanged'];
+  // the analysis tells once more when it is saved.
+  expect([2, 3, 4].map(during)).toEqual([end, [...end, 'analysisChanged'], end]);
 });
 
 withEngine('refuses engine files that do not belong together', async () => {

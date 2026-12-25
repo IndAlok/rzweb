@@ -89,7 +89,7 @@ const EngineLogDialog = lazyView(() => import('@/components/shell/EngineLogDialo
 const TypeWorkspace = lazyView(() => import('@/components/views/TypeWorkspace').then(m => m.TypeWorkspace));
 const ExplorerView = lazyView(() => import('@/components/views/ExplorerView').then(m => m.ExplorerView));
 const ScriptsView = lazyView(() => import('@/components/views/ScriptsView').then((m) => m.ScriptsView));
-import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Sheet } from '@/components/ui';
+import { Button, Dialog, DialogPanel, Sheet } from '@/components/ui';
 import { SettingsDialog } from '@/components/ui/SettingsDialog';
 import { ShortcutsDialog } from '@/components/ui/ShortcutsDialog';
 import { ProblemDialog } from '@/components/ui/ProblemReport';
@@ -1263,11 +1263,12 @@ export default function AnalysisPage() {
       event.stopPropagation();
       navigation.stepBeside(event.key === 'ArrowLeft' ? -1 : 1);
     }}>
-      <PaneHead title={titleOf(companion)} close={() => setCompanion(activeTabId, 'none')} closeLabel="Close pane" link={paneLink}
+      {companion !== 'terminal' && <PaneHead title={titleOf(companion)} close={() => setCompanion(activeTabId, 'none')} closeLabel="Close pane" link={paneLink}
         steps={readsCode && pane ? { back: neighbour(pane, -1) !== null, forward: neighbour(pane, 1) !== null, go: navigation.stepBeside } : undefined}
-        place={companion === 'hex' ? <ByteStatus pane="second" /> : readsCode && pinned ? formatAddress(pinned.address, 0) : undefined} />
+        place={companion === 'hex' ? <ByteStatus pane="second" /> : readsCode && pinned ? formatAddress(pinned.address, 0) : undefined} />}
       <div className="min-h-0 flex-1">
-        {companion === 'terminal' && <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" onRestart={restartEngine} onOpenScript={on.openScript} />}
+        {companion === 'terminal' && <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" onRestart={restartEngine} onOpenScript={on.openScript}
+          head={tools => <PaneHead title={titleOf(companion)} close={() => setCompanion(activeTabId, 'none')} closeLabel="Close pane">{tools}</PaneHead>} />}
         {companion === 'graph' && flowGraph && <Suspense fallback={<Opening>Loading the graph…</Opening>}><GraphView key={activeTabId} {...flowGraph} onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" /></Suspense>}
         {companion === 'disasm' && (pinned
           ? <PinnedCode key={activeTabId} source={source} place={pinned} go={navigation.moveBeside} {...rowActions} onBeside={navigation.openCode} besideTitle="Open in main view" />
@@ -1363,9 +1364,9 @@ export default function AnalysisPage() {
           </div>
           {showDrawer && (
             <Drawer label="Terminal drawer" resize="Resize terminal drawer" height={docks.drawer} onHeight={height => setDock('drawer', height)}>
-              <PaneHead title="Terminal" close={() => setDrawerOpen(false)} closeLabel="Close terminal drawer" />
               <RizinTerminal ref={drawerRef} key={activeTabId} rizin={activeInstance} className="min-h-0 w-full flex-1" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand}
-                draft={activeTab?.draft} onDraftConsumed={clearDraft} onReady={on.focusDrawer} onRestart={restartEngine} onOpenScript={on.openScript} />
+                draft={activeTab?.draft} onDraftConsumed={clearDraft} onReady={on.focusDrawer} onRestart={restartEngine} onOpenScript={on.openScript}
+                head={tools => <PaneHead title="Terminal" close={() => setDrawerOpen(false)} closeLabel="Close terminal drawer">{tools}</PaneHead>} />
             </Drawer>
           )}
           {parts.inspector && small && (
@@ -1468,14 +1469,8 @@ export default function AnalysisPage() {
       {problemOpen && <ProblemDialog close={() => setProblemOpen(false)} />}
       {formatsOpen && <Suspense fallback={null}><FormatsDialog close={() => setFormatsOpen(false)} /></Suspense>}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogContent className="max-h-[92dvh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Context history</DialogTitle>
-            <DialogDescription>
-              {activeInstance ? 'Restore creates a new revision with the saved analysis and file bytes.'
-                : 'This project is not open. Fork a revision to continue from it in a separate project.'}
-            </DialogDescription>
-          </DialogHeader>
+        <DialogPanel title="Context history" width="lg" className="grid content-start gap-4"
+          text={activeInstance ? 'Restore creates a new revision with the saved analysis and file bytes.' : 'This project is not open. Fork a revision to continue from it in a separate project.'}>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={!activeInstance || savingProject} onClick={() => void handleSaveProject()}>Export project</Button>
             <Button variant="outline" size="sm" disabled={!activeInstance || savingProject} onClick={() => void handleSaveProject('without-file')}>Export without file</Button>
@@ -1490,7 +1485,7 @@ export default function AnalysisPage() {
           {activeTabId && <RevisionHistory key={activeTabId} contextId={activeTabId}
             disabled={analyzing || savingProject}
             restore={activeInstance ? handleRestoreRevision : undefined} openFork={activeInstance ? undefined : openCopy} />}
-        </DialogContent>
+        </DialogPanel>
       </Dialog>
       {opening && <OpenDialog {...opening} privately={currentFile?.temporary} onOpen={openFile} close={() => setOpening(null)} />}
       {projectFiles.view}

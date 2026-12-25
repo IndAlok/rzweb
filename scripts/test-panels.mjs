@@ -239,6 +239,11 @@ async function write(text) {
   await until(() => editorText() === text, 'editor text');
 }
 
+async function newScript() {
+  one('[title="New script"]').click();
+  await until(() => editorText() === '', 'empty editor');
+}
+
 // the ratio of every visible text to what is painted behind it.
 function faintText(root) {
   const parse = color => {
@@ -364,8 +369,8 @@ try {
     await sleep(500);
     const text = await transcript();
     assert(!copied.length, 'the name wrote to the clipboard: ' + copied);
-    assert(document.title === 'tiny]52;c;c3RvbGVu]0;stolen - RzWeb', 'the title is ' + document.title);
-    assert(text.includes('File: tiny]52;c;c3RvbGVu]0;stolen.elf'), 'hidden characters in ' + text.split('\n').find(line => line.includes('File')));
+    assert(document.title === 'tiny]52;c;c3RvbGVu]0;stolen.elf - RzWeb', 'the title is ' + document.title);
+    assert(text.includes('tiny]52;c;c3RvbGVu]0;stolen.elf'), 'hidden characters in ' + text.split('\n').find(line => line.includes('tiny')));
   });
 
   await check('the transcript button is not covered', async () => {
@@ -402,7 +407,7 @@ try {
     await sleep(700);
     await terminal();
     assert(screen().includes("Command 'nosuchcommand' does not exist"), 'lost error\n' + screen());
-    assert(count(screen(), 'Connected to Rizin!') === 1, 'second greeting');
+    assert(count(screen(), 'afl lists functions') === 1, 'second greeting');
   });
 
   await check('engine errors are red and shown once, warnings are yellow', async () => {
@@ -465,7 +470,7 @@ try {
     await sleep(300);
     release();
     await sleep(500);
-    assert(!all('div, span').some(item => item.textContent === 'Autocomplete' && shown(item)), 'the list is open');
+    assert(!all('[aria-label="Completions"]').some(shown), 'the list is open');
   });
 
   await check('editing a wrapped line leaves no copies', async () => {
@@ -481,7 +486,7 @@ try {
 
   await check('a changed setting keeps the typed line and its terminal', async () => {
     await terminal();
-    const greetings = count(await transcript(), 'Connected to Rizin!');
+    const greetings = count(await transcript(), 'afl lists functions');
     type('%v 77');
     await until(() => lastRow().endsWith('> %v 77'), 'typed line');
     const before = input();
@@ -490,7 +495,7 @@ try {
     await closeSettings();
     await sleep(400);
     assert(lastRow().endsWith('> %v 77'), 'the typed line is gone\n' + screen());
-    assert(count(await transcript(), 'Connected to Rizin!') === greetings, 'second greeting');
+    assert(count(await transcript(), 'afl lists functions') === greetings, 'second greeting');
     assert(input() === before, 'the terminal was opened again');
     key(input(), 'c', { ctrlKey: true });
     await until(atPrompt, 'prompt');
@@ -549,11 +554,11 @@ try {
     await panel('Scripts');
     await until(editor, 'editor');
     answer = true;
-    one('[title="New script"]').click();
+    await newScript();
     await write('first unnamed');
     await press('Save');
     await until(() => scriptNames().some(name => name.startsWith('Untitled')), 'saved script');
-    one('[title="New script"]').click();
+    await newScript();
     await write('second unnamed');
     await press('Save');
     await until(() => (localStorage.getItem('rzweb-scripts') ?? '').includes('second unnamed'), 'second script');
@@ -597,7 +602,7 @@ try {
     await panel('Scripts');
     await until(editor, 'editor');
     answer = true;
-    one('[title="New script"]').click();
+    await newScript();
     await write('no room for this');
     enter(one('[placeholder="script.rz"]'), 'large.rz');
     await withoutStorage(async () => {

@@ -18,7 +18,12 @@ export interface ScriptPanel {
   result: TitledResult | null;
   // what the last run did to the project.
   outcome: string;
-  shown: 'output' | 'api';
+  // the line of the editor that failed.
+  line: number | null;
+  // the part on screen where there is room for one only.
+  shown: 'list' | 'script' | 'output';
+  // the list of calls is open.
+  api: boolean;
   // the script that has not returned yet.
   request: number | null;
   // ends the extension that runs.
@@ -29,12 +34,12 @@ const EXAMPLE = '# One rizin command per line. Lines starting with # are comment
 
 // the scripts view of each project tab. the page asks it before a tab closes.
 export const scriptPanel = tabState(() => createStore<ScriptPanel>(() => ({
-  name: '', opened: null, text: EXAMPLE, edited: false, extension: false, editor: null, output: '', result: null, outcome: '', shown: 'output',
-  request: null, stop: null,
+  name: '', opened: null, text: EXAMPLE, edited: false, extension: false, editor: null, output: '', result: null, outcome: '', line: null,
+  shown: 'script', api: false, request: null, stop: null,
 })));
 
 // what the panel remembers about the text in its editor.
-export const describeText = (source: string, text: string) => ({ edited: source !== text, extension: isExtension(source) });
+export const describeText = (source: string, text: string) => ({ edited: source !== text, extension: isExtension(source), line: null });
 
 export function unsavedScript(rizin: Parameters<typeof scriptPanel>[0]) {
   const { edited, name } = scriptPanel(rizin).getState();
