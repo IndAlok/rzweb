@@ -46,7 +46,7 @@ check('what is selected differs from its neighbours', async () => {
 
   type(await openPalette(), 'main');
   await until(() => offers().length > 1, 'offers');
-  await differs(offers().find(row => row.getAttribute('aria-selected') === 'true'), offers().find(row => row.getAttribute('aria-selected') === 'false'), 'the offer');
+  await differs(offers().find(row => row.ariaSelected === 'true'), offers().find(row => row.ariaSelected === 'false'), 'the offer');
   await dismiss();
 
   add('tables too', await fixture('tables'));

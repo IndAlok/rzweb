@@ -737,8 +737,7 @@ check('every view scrolls in one place, in the colours of the theme', async () =
   const wrong = [];
   for (const [theme, scheme] of [['Rizin Light', 'light'], ['Rizin Dark', 'dark']]) {
     await runCommand(theme);
-    // firefox has color-scheme since 96.
-    if (globalThis.old !== 'firefox78') await until(() => getComputedStyle(find('main')).colorScheme === scheme, scheme + ' controls').catch(error => wrong.push(error.message));
+    await until(() => getComputedStyle(find('main')).colorScheme === scheme, scheme + ' controls').catch(error => wrong.push(error.message));
   }
   for (const name of titles) {
     await view(name);

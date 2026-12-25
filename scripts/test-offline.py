@@ -72,14 +72,11 @@ if large:
 
 
 def readable(suite):
-    # a suite runs in the page, where an old browser has no at() and not what old-browser.mjs keeps for it.
-    if not old:
-        return suite
-    suite = re.sub(rb'\b(requestSubmit|checkVisibility|CompressionStream|createImageBitmap|pipeThrough|(?<=indexedDB\.)databases)\(', rb'check_\1(', suite)
-    return re.sub(rb'\.at\(-(\d)\)', rb'.slice(-\1)[0]', suite)
+    # a suite runs in the page, where an old browser has no at().
+    return re.sub(rb'\.at\(-(\d)\)', rb'.slice(-\1)[0]', suite) if old else suite
 
 
-probe = readable(f'globalThis.refused = {refused}; globalThis.site = {json.dumps(site)}; globalThis.old = {json.dumps(old or '')};\n'.encode() + probe)
+probe = readable(f'globalThis.refused = {refused}; globalThis.site = {json.dumps(site)};\n'.encode() + probe)
 exchange_token = None
 benchmark_memory = []
 # memory after a number of tab cycles. it settles in the first ten.

@@ -21,11 +21,6 @@ function forget(names, selectors, media, scrolls) {
   const arrays = Object.getPrototypeOf(Int8Array);
   const owners = path => path === 'Iterator.prototype' ? [iterator] : path === 'TypedArray' ? [arrays] : path === 'TypedArray.prototype' ? [arrays.prototype]
     : /^(Window|\w*WorkerGlobalScope)\.prototype$/.test(path) ? [reach(path), reach(path) && globalThis] : [reach(path)];
-  // what only a check calls. test-offline.py gives a suite these names.
-  if (globalThis.document) for (const [owner, name] of [
-    [HTMLFormElement.prototype, 'requestSubmit'], [Element.prototype, 'checkVisibility'], [globalThis, 'CompressionStream'], [globalThis, 'createImageBitmap'],
-    [IDBFactory.prototype, 'databases'], [ReadableStream.prototype, 'pipeThrough'],
-  ]) owner['check_' + name] = owner[name];
   const ownersLast = [...names].sort(([a], [b]) => (a === 'globalThis') - (b === 'globalThis'));
   for (const [path, gone] of ownersLast) {
     for (const owner of owners(path)) if (owner) for (const name of gone) if (Object.prototype.hasOwnProperty.call(owner, name)) delete owner[name];

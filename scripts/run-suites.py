@@ -38,9 +38,6 @@ def jobs(names):
     if not names and (not which('systemd-run') or run(['systemd-run', '--user', '--scope', '--quiet', 'true'], capture_output=True).returncode):
         print('left out memory: this system cannot limit the memory of a browser', flush=True)
         SUITES.remove('memory')
-    if not names and environ.get('RZWEB_OLD'):
-        # the oldest browsers have no colours of the system, and the dev server is for new ones.
-        SUITES[:] = [name for name in SUITES if name not in ('contrast', 'dev')]
     # webkit has no colours of the system here, and online needs a page that knows the address of its server.
     for name in names or [name for name in SUITES if name != 'online' and (name != 'contrast' or options.browser in ('chromium', 'firefox'))]:
         name, _, part = name.partition(':')

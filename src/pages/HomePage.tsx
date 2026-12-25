@@ -66,7 +66,9 @@ export default function HomePage() {
   const take = async (next: File) => {
     given.current = next;
     try {
-      const projects = await holdsProjects(next);
+      const known = holdsProjects(next);
+      // the form is for the new file at once, a click that follows is not for the one before.
+      const projects = typeof known === 'boolean' ? known : await known;
       if (given.current !== next) return;
       if (!projects) setFile(next);
       else if (page.current.closed) toast.error(page.current.closed);
