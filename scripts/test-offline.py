@@ -352,8 +352,7 @@ IDBObjectStore.prototype.put = function(...args) {
 if __name__ == '__main__':
     if not (root / 'offline.js').exists():
         raise SystemExit('Run npm run build:offline first')
-    # on windows a process of the browser can still hold a file.
-    with TemporaryDirectory(ignore_cleanup_errors=True) as tmp, Server(('127.0.0.1', 0), Handler) as server:
+    with TemporaryDirectory() as tmp, Server(('127.0.0.1', 0), Handler) as server:
         for script, change in (('restricted-place.mjs', ','.join(refused)), ('old-browser.mjs', old)):
             if change:
                 built, root = root, Path(tmp) / script
@@ -409,8 +408,7 @@ if __name__ == '__main__':
         if host == 'rzweb.test':
             if kind == 'firefox':
                 settings['network.dns.localDomains'] = host
-            elif kind != 'safari':
-                # safari takes the name from /etc/hosts.
+            else:
                 command.append(f'--host-resolver-rules=MAP {host} 127.0.0.1')
         if environ.get('RZWEB_SITE_LIMIT'):
             # in kib for all sites. one of them gets a fifth.

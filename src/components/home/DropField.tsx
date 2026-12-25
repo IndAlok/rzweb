@@ -4,7 +4,7 @@ import { headWords, marksOf } from '@/lib/firstBytes';
 import { cn } from '@/lib/utils';
 import { formatSize } from '@/lib/utils/format';
 import { projectName } from '../../../mcp/src/names';
-import { useFileTaking } from './useFileTaking';
+import { useFileTaking } from '@/hooks/useFileTaking';
 
 const SHOWN = 96;
 const HEAD = 65536;

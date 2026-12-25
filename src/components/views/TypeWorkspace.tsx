@@ -171,7 +171,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         </p>}
         <Field label="C declarations" problem={problem?.at === 'source' && problem.text}>
           {props => <textarea {...props} {...asTyped} required rows={14} maxLength={headerByteLimit} disabled={busy} translate="no"
-            className="field w-full font-mono text-xs leading-5" value={source} onChange={event => setSource(event.target.value)} />}
+            className="field w-full font-mono text-xs leading-5 low:!h-[60vh]" value={source} onChange={event => setSource(event.target.value)} />}
         </Field>
       </DialogPanel>
     </Dialog>
@@ -191,7 +191,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         <Field label={'Definition of ' + current.name + ' in C'} problem={problem?.text}>
           {props => <textarea {...props} {...asTyped} required rows={14} maxLength={headerByteLimit} disabled={busy} translate="no"
             placeholder={'typedef unsigned int ' + current.name + ';'}
-            className="field w-full font-mono text-xs leading-5" value={definition} onChange={event => setDefinition(event.target.value)} />}
+            className="field w-full font-mono text-xs leading-5 low:!h-[60vh]" value={definition} onChange={event => setDefinition(event.target.value)} />}
         </Field>
       </DialogPanel>
     </Dialog>

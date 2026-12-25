@@ -23,16 +23,28 @@ function unlessSupported(node, params, copy) {
 export default {
   postcssPlugin: 'css-fallbacks',
   OnceExit(root) {
-    root.walkDecls(decl => {
+    const decls = [];
+    root.walkDecls(decl => { decls.push(decl); });
+    for (const decl of decls) {
       const value = decl.value.replace(/(\d)[dls](v[hw])\b/g, '$1$2');
       const before = decl.prev();
       if (value !== decl.value && !(before?.prop === decl.prop && before.value === value)) decl.cloneBefore({ value });
+      // with a variable in it, a value that the browser does not know counts all the same and leaves nothing.
+      if (value !== decl.value && decl.value.includes('var(')) {
+        const rule = decl.parent.clone({ nodes: [] });
+        rule.append(decl.clone());
+        const block = postcss.atRule({ name: 'supports', params: '(height: 100dvh)' });
+        block.append(rule);
+        decl.parent.after(block);
+        decl.remove();
+        continue;
+      }
       if (decl.prop === 'overflow-wrap' && decl.value === 'anywhere') {
         const rule = decl.parent.clone({ nodes: [] });
         rule.append({ prop: 'word-break', value: 'break-word' });
         unlessSupported(decl.parent, '(overflow-wrap: anywhere)', rule);
       }
-    });
+    }
     const rules = [];
     root.walkRules(rule => { if (/:(?:is|where)\(|:focus-visible/.test(rule.selector)) rules.push(rule); });
     for (const rule of rules) {

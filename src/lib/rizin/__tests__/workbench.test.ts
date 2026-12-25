@@ -458,6 +458,14 @@ parity('names section, function and offset of an address', async ({ onTestFinish
   expect(await names('raw.bin', [0, 0x3])).toEqual(['fcn.00000000', 'fcn.00000000 +0x3']);
 });
 
+it('an address in a file without a header has a place but no section', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  await session.open({ name: 'raw.bin', data: Uint8Array.of(0x90, 0xc3), target: { arch: 'x86', bits: 64, bigEndian: false, base: 0x1000 } },
+    { deferAnalysis: true, enableCache: false });
+  expect(session.describeAddress('0x1001')).toEqual({ section: null, fn: null, flag: null });
+});
+
 it('finds the types with a record in a declaration', () => {
   const types = [...['Item', 'Ring<Item*, 4>', 'Point', 'stat', '&str'].map(type => ({ type, kind: 'struct', size: 64 })),
     { type: 'empty', kind: 'struct', size: 0 }, { type: 'int', kind: 'atomic', size: 32 }];

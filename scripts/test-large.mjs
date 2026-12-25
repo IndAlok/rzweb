@@ -266,6 +266,7 @@ check('the same large file opens again as a raw image without being stored again
   const target = '0x' + (0x10000000 + far).toString(16);
   go(target);
   await until(() => address() === target, 'the far address');
+  await until(() => find('[aria-label=Location]')?.textContent.trim() === target, 'the place in the status line');
   await view('Disasm');
   await until(() => line(target), 'code at ' + target);
   await view('Hex');

@@ -274,7 +274,7 @@ test('a file that rizin knows by the ending of its name keeps it, in an archive,
   for (const id of [first, copy, again]) assert.equal(await format(id), 'bf');
 });
 
-// a small file for each format that rizin reads and other tests do not open. kinds.py of rzwasi writes them.
+// a small file for each format that rizin reads and other tests do not open. kinds.py and formats.py of rzwasi write them.
 test('a file of every format opens as what it is, and a complete one is not called damaged', { skip }, async t => {
   const { root, call } = await workspace(t);
   const samples = join(import.meta.dirname, 'formats');

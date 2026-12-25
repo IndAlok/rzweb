@@ -108,6 +108,7 @@ import { ShortcutsDialog } from '@/components/ui/ShortcutsDialog';
 import { ProblemDialog } from '@/components/ui/ProblemReport';
 import { enter, finderOf, findIn } from '@/lib/panes';
 import { cn } from '@/lib/utils';
+import { useFileTaking } from '@/hooks/useFileTaking';
 import type { RzBinInfo, RzFunction, RzString, RzImport, RzExport, RzSection } from '@/types/rizin';
 
 // they are always there, and closed most of the time.
@@ -871,13 +872,16 @@ export default function AnalysisPage() {
     fileTabs.current?.querySelector<HTMLElement>('[aria-pressed=true]')?.focus();
   }, [leave, closeTab, navigate]);
 
-  const handleAddBinary = useCallback(() => {
-    if (atTabLimit) {
-      toast.error(`Up to ${maxTabs} binaries can be open at once.`);
-      return;
-    }
-    addInputRef.current?.click();
+  const roomForTab = useCallback(() => {
+    if (atTabLimit) toast.error(`Up to ${maxTabs} binaries can be open at once.`);
+    return !atTabLimit;
   }, [atTabLimit, maxTabs]);
+  const handleAddBinary = useCallback(() => { if (roomForTab()) addInputRef.current?.click(); }, [roomForTab]);
+  // a browser would leave the page and every open tab for it.
+  useFileTaking(file => {
+    if (file.name.endsWith('.rzwebprj')) void projectFiles.read(file);
+    else if (roomForTab()) setOpening({ file });
+  });
 
   const handleAddFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -895,6 +899,7 @@ export default function AnalysisPage() {
       const source = activeTabId ? await getContext(activeTabId) : undefined;
       if (!source) throw new Error('This saved project no longer exists.');
       const beginning = activeInstance ? await readBeginning(activeInstance, marks) : undefined;
+      if (useTabStore.getState().activeTabId !== activeTabId) return;
       setOpening({ source, beginning, file: await originalOf(source) });
       setHistoryOpen(false);
     } catch (error) {
@@ -1076,6 +1081,7 @@ export default function AnalysisPage() {
     }
     const address = address64(at)!;
     const { flag } = await rizin.describeAddress(at);
+    if (shown.current.instance !== rizin) return;
     const old = flag && addressValue(flag.address) === at ? flag.name : '';
     const name = (await askText('Name of ' + address, { accept: old ? 'Rename' : 'Save', value: old, code: true, hint: 'Letters, digits, dots, colons, dashes and underscores.' }))?.trim();
     if (!name || name === old) return;
@@ -1086,6 +1092,8 @@ export default function AnalysisPage() {
     if (!activeInstance) return;
     const address = address64(at)!;
     const value = await activeInstance.readComment(at);
+    // the engine can be slow, and a question belongs to the file on screen.
+    if (shown.current.instance !== activeInstance) return;
     const next = await askText('Comment at ' + address, { value, lines: true, hint: 'An empty text removes the comment.' });
     if (next !== null && next !== value) await handleSetComment(at, next);
   };

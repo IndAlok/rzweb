@@ -3,7 +3,7 @@
 import {
   find, all, check, expect, until, pause, says, type, workspace, view, comment, command, go, line, settled, address, active, add, entered, fixture,
   functions, longFunction, callChain, workers, openPalette, searching, offers, shortcut, dismiss, menuItem, rowChoice, runCommand, savedProject, stroke,
-  button, project, pane, blocked, choose, openSettings, home, launch, tab, analyzed, spoken, announced, run, mod,
+  button, project, pane, blocked, choose, openSettings, home, launch, tab, analyzed, spoken, announced, run, mod, show, page,
 } from '/suite/page-kit.mjs';
 
 // the terminal is read from the page, which takes the renderer without webgl.
@@ -278,8 +278,6 @@ check('open files with the same name have a number', async () => {
   await until(() => document.activeElement?.title.split('\n')[0] === 'tables', 'the focus on its tab');
 });
 
-// cmd and ` switch the windows of a mac.
-const toggleDrawer = () => stroke(document.activeElement, '`', { ctrlKey: true, code: 'Backquote' });
 const splitter = name => find(`[role=separator][aria-label="${name}"]`);
 const now = name => Number(splitter(name).getAttribute('aria-valuenow'));
 const most = name => Number(splitter(name).getAttribute('aria-valuemax'));
@@ -297,7 +295,7 @@ check('docks and drawer end where the view needs its room', async () => {
   press('End', splitter('Resize function list'));
   await pause(100);
   expect(now('Resize function list') === wide(find('#functions')), 'the line says ' + now('Resize function list') + ' for ' + wide(find('#functions')));
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await until(() => splitter('Resize terminal drawer'), 'the drawer');
   press('End', splitter('Resize terminal drawer'));
   const high = () => Math.round(find('[aria-label="Terminal drawer"]').getBoundingClientRect().height);
@@ -305,7 +303,7 @@ check('docks and drawer end where the view needs its room', async () => {
   press('ArrowDown', splitter('Resize terminal drawer'));
   const before = high();
   await until(() => high() < before, 'a lower drawer with the first key');
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await runCommand('Reset layout');
   await until(() => now('Resize function list') === 272, 'the usual widths');
 });
@@ -896,7 +894,7 @@ check('the drawer and the terminal view show one session', async () => {
   await view('Disasm');
   const rows = await until(() => listing(find('main')), 'a listing');
   rows.focus();
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await until(() => drawer()?.contains(document.activeElement) && document.activeElement.matches('.xterm-helper-textarea'), 'the drawer with the keyboard');
   await pause(500);
   await command(engine, '?e one session');
@@ -905,7 +903,7 @@ check('the drawer and the terminal view show one session', async () => {
   await until(() => !drawer() && terminal(find('main')).includes('one session'), 'the same session in the view');
   // the key leads to the only terminal on the screen.
   find('[role=tab][aria-selected=true]').focus();
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await until(() => find('main').contains(document.activeElement) && document.activeElement.matches('.xterm-helper-textarea'), 'the keyboard in the view');
   await view('Disasm');
   await until(() => terminal(drawer()).includes('one session'), 'the drawer again');
@@ -918,7 +916,7 @@ check('the drawer and the terminal view show one session', async () => {
   await pause(200);
   expect(document.activeElement === tab('tables'), 'the keyboard went from the tab to ' + document.activeElement.outerHTML.slice(0, 80));
   (await until(() => listing(find('main')), 'the listing')).focus();
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await until(() => !drawer(), 'no drawer');
   expect(find('main').contains(document.activeElement), 'the keyboard is at ' + document.activeElement.outerHTML.slice(0, 80));
   await settled(engine);
@@ -1046,6 +1044,42 @@ check('settings and keys are found by their words, and one setting goes back alo
   type(find('[aria-label="Search shortcuts"]'), 'rename');
   await until(() => keys() && keys() < whole && all('[role=dialog] dl > div').every(node => /rename/i.test(node.textContent)), 'only what renames');
   await dismiss();
+});
+
+check('a question of a slow engine stays with the file it was asked for', async () => {
+  const engine = await workspace('asked first');
+  await add('looked at then');
+  await until(() => active('looked at then') && address(), 'the second file');
+  const questions = [];
+  window.prompt = title => { questions.push(title); return null; };
+  for (const name of ['Comment', 'Rename']) {
+    await show('asked first');
+    await go('0x401024');
+    await settled(engine);
+    engine.hold();
+    await runCommand(name);
+    tab('looked at then').click();
+    await until(() => active('looked at then') && address(), 'the second file');
+    engine.release();
+    await settled(engine);
+    await pause(300);
+  }
+  expect(!questions.length, 'over another file: ' + questions.join(', '));
+});
+
+check('a file that is dropped on the workbench opens in a tab of its own', async () => {
+  await workspace('tiny');
+  const drop = name => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([page.tiny], name));
+    const event = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer });
+    find('main').dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(drop('dropped here'), 'the browser leaves the page for the file');
+  (await until(() => find('[role=dialog]') && button('Analyze', find('[role=dialog]')), 'the ways to open it')).click();
+  await until(() => active('dropped here') && address(), 'its tab');
+  expect(tab('tiny'), 'the other file is still open');
 });
 
 check('a private file says so everywhere', async () => {

@@ -173,7 +173,10 @@ function clearMarks(run: Run, at: string, bytes = 0) {
       + (around.length ? '. ' + at + ' is inside of ' + named(around[around.length - 1]) : '') + '.');
   }
   removeAt(run, gone);
-  for (const mark of around) if (mark.type === 'Cd') setData(run, mark, BigInt(mark.size));
+  for (const mark of around) {
+    if (mark.type === 'Cd') setData(run, mark, BigInt(mark.size));
+    if (mark.type === 'Cf') run('Cf ' + mark.size + ' ' + literal(mark.name) + ' @ ' + address64(mark.offset));
+  }
   if (keys(allMarks(run)) !== keys(all.filter(mark => !starts(mark)))) throw new Error('Rizin did not remove exactly these marks.');
 }
 

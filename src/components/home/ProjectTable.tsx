@@ -92,7 +92,10 @@ export function ProjectTable({ projects, cards, sort, onSort, opening, onOpen, e
             held.current = { element: event.target, row: at };
             setStop({ id: projects[at].id, part: buttons(at).findIndex(button => button === document.activeElement) });
           }}
-          onBlur={event => { if (event.relatedTarget) held.current = null; }}>
+          onBlur={({ relatedTarget: to }) => {
+            // the menu of the row and its question can still be closing when the row goes.
+            if (to && !to.closest('[role=menu], [role=dialog], [role=alertdialog]')) held.current = null;
+          }}>
           {projects.map((project, i) => {
             const { id, fileSize } = project;
             const card = cards.get(id);
