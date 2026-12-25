@@ -79,18 +79,25 @@ it('the tables of the online server list every setting with its default', () => 
   expect(keys.filter(name => !read('docs/server.md').includes('| `' + name + '` |'))).toEqual([]);
 });
 
-it.skipIf(!existsSync('docs/port'))('every proof of a finding names a test that exists', () => {
+it.skipIf(!existsSync('docs/port'))('every proof of a finding and of the plan names a test that exists', () => {
   const tests = ['src', 'mcp/test', 'scripts'].flatMap(place => readdirSync(place, { recursive: true }).map(String)
-    .filter(name => /^test-.*\.(mjs|py)$|\.test\.(tsx?|mjs)$|^exchange\.mjs$/.test(name.split('/').at(-1)!)).map(name => join(place, name)));
+    .filter(name => /^test[-_].*\.(mjs|py)$|\.test\.(tsx?|mjs)$|^exchange\.mjs$/.test(name.split('/').at(-1)!)).map(name => join(place, name)));
   const missing: string[] = [];
-  const rows = read('docs/port/findings.md').split('\n').filter(line => /^\| P\d/.test(line));
-  for (const row of rows) {
-    let from: string[] = [];
-    for (const [, file, name] of row.split(' | ').at(-1)!.matchAll(/`(?!rzwasi\/)([^`]+\.\w+)`|"([^"]+)"/g)) {
-      if (file) from = tests.filter(path => path.endsWith('/' + file));
-      if (file ? !from.length : !from.some(path => read(path).replaceAll("\\'", "'").includes(name))) missing.push(`${row.slice(2, 7)}: ${file ?? name}`);
+  const findings = read('docs/port/findings.md').split('\n').filter(line => /^\| P\d/.test(line));
+  const plan = read('docs/port/README.md');
+  const states = plan.split('\n').filter(line => /^\| [^|]+ \| (complete|partial) \|/.test(line));
+  for (const row of [...findings, ...states]) {
+    let from: string[] | null = [];
+    for (const [, file, name] of row.split(' | ').at(-1)!.matchAll(/`([^`]+\.\w+)`|"([^"]+)"/g)) {
+      // the tests of the engine are in the other repository.
+      if (file) from = file.startsWith('rzwasi/') ? null : tests.filter(path => path.endsWith('/' + file));
+      if (from && (file ? !from.length : !from.some(path => read(path).replaceAll("\\'", "'").includes(name)))) missing.push(`${row.split(' | ')[0].slice(2)}: ${file ?? name}`);
     }
   }
   expect(missing).toEqual([]);
-  expect(rows.length).toBe(27);
+  expect(findings.length).toBe(27);
+  const partial = states.filter(row => row.includes(' | partial | '));
+  expect(plan).toContain(`the ${states.length} entries of this plan`);
+  expect(plan).toContain(`${states.length - partial.length} are complete, ${partial.length} partial. with a half for a partial one that is ${states.length - partial.length / 2} of ${states.length}`);
+  expect(partial.filter(row => !row.split(' | ')[2].trim())).toEqual([]);
 });

@@ -74,6 +74,16 @@ export function cached(source: ByteSource, block = 1 << 18, count = 256, ahead =
   };
 }
 
+export function joinBytes(parts: Uint8Array[]) {
+  const output = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    output.set(part, offset);
+    offset += part.length;
+  }
+  return output;
+}
+
 export function sameBytes(a: Uint8Array, b: Uint8Array) {
   if (a === b) return true;
   if (a.length !== b.length) return false;
@@ -131,6 +141,11 @@ export class FileBytes {
 
   // fills the target as far as the file reaches and says how far that is.
   read(at: number, target: Uint8Array) {
+    // the engine asks for a few bytes at a time, very often.
+    if (!this.written.size && at + target.length <= this.kept) {
+      this.source.read(at, target);
+      return target.length;
+    }
     const end = at + Math.max(0, Math.min(target.length, this.length - at));
     for (let from = at; from < end;) {
       const index = Math.floor(from / BLOCK);

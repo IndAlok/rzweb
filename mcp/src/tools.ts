@@ -53,7 +53,7 @@ import { alsoRemoved, requireRange, stillRemoved, takeStep, watchRemovals } from
 import { countAnalysis } from './functionBlocks.js';
 import { missingText, passes as analysisPasses, passIds, planSteps, type Step } from './passes.js';
 import { analysisKey, depthAfter, reusableDepth, stages } from './stages.js';
-import { projectBase, projectKey, type RevisionOrigin } from './revision.js';
+import { projectBase, projectKey, sameProject, type RevisionOrigin } from './revision.js';
 import {
   analysisChange, annotationChange, bytesChange, commandChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
   settingChange, typeChange, typedAddressChange, workChange,
@@ -165,7 +165,7 @@ export type ToolStore = Pick<DiskContextStore, 'reading' | 'autosaves' | 'budget
   commitRevision(...args: Parameters<DiskContextStore['commitRevision']>): Promise<Omit<StoredRevisionMeta, 'id'> & { id: string | null } | null>;
 };
 export type ToolEngine = Pick<WasmEngine, 'runtimeKey' | 'loadBase' | 'ownBase' | 'record' | 'lostMaps' | 'reportLimit' | 'stopRequested' | 'reading' | 'pdb'
-  | 'currentContextId' | 'profile' | 'openContext' | 'close' | 'saveRzdb' | 'applyProject' | 'cmd' | 'cmdj' | 'readReport' | 'commandResult'
+  | 'currentContextId' | 'profile' | 'openContext' | 'close' | 'onlyReads' | 'saveRzdb' | 'savedRzdb' | 'applyProject' | 'cmd' | 'cmdj' | 'readReport' | 'commandResult'
   | 'commandCatalog' | 'followBase' | 'showMaps' | 'importTypes' | 'withFiles'> & {
   readonly settingScope: SettingScope;
   editFile(...args: Parameters<WasmEngine['editFile']>): { report: ReturnType<WasmEngine['commandResult']>; image?: FileBytes };
@@ -219,6 +219,8 @@ type Opened = Pick<StoredContext, 'id' | 'ending' | 'target' | 'loadBase' | 'art
 
 interface Live {
   head: string | null;
+  // the project of the head, when this server saved it.
+  saved?: Uint8Array;
   original: FileBytes;
   image: FileBytes;
   history: EditHistory;
@@ -238,12 +240,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
 
   if (stop) engine.stopRequested = () => stop.requested();
   const unwanted = (extra: Extra) => extra.signal.aborted || engine.stopRequested();
+  const reads = new WeakSet<Extra>();
   // One engine owns one live core. Serialize the entire load/use/save sequence.
   let pending = Promise.resolve();
   function exclusive<A>(task: (args: A, extra: Extra) => Promise<ToolAnswer>) {
     return (args: A, extra: Extra) => {
       const run = async () => {
         stop?.begin(extra.requestId);
+        engine.onlyReads = reads.has(extra);
         engine.reading = position(extra);
         store.reading = steps(extra);
         try {
@@ -282,13 +286,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     handler: Handler<z.output<z.ZodObject<Shape>>>,
   ) {
+    const readOnly = !changes || changes === 'nothing';
     const guarded: Handler<z.output<z.ZodObject<Shape>>> = async (args, extra) => {
+      if (readOnly) reads.add(extra);
       const answer = needs && !rights[needs] ? errorResult('not-permitted', 'This tool is off. ' + wording.grant(needs))
         : await handler(args, extra).catch(failure);
       note(name, answer);
       return answer;
     };
-    const readOnly = !changes || changes === 'nothing';
     table.set(name, {
       description: needs && !rights[needs] ? 'Disabled. Needs ' + wording.right(needs) + '. ' + description : description,
       inputSchema: z.strictObject(inputSchema ?? {} as Shape),
@@ -355,16 +360,18 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     });
     if (!revision) throw new Error('Project no longer exists.');
     live.head = revision.id;
+    live.saved = rzdb;
     return revision;
   };
 
   // reading a project changes nothing worth a revision. skip those saves so
   // they cannot push real work out of the automatic history.
   const saveLive = async (id: string, reason: 'edits' | 'park', changes?: string[]) => {
-    const rzdb = engine.saveRzdb();
+    const rzdb = engine.savedRzdb(true);
     if (!live || !rzdb?.length) return null;
+    if (rzdb === live.saved && await store.get(id)) return live.head;
     const head = live.head && await store.getRevision(id, live.head);
-    if (head && await projectKey(head.rzdb) === await projectKey(rzdb)) return live.head;
+    if (head && sameProject(head.rzdb, rzdb)) return live.head;
     return (await commit(id, rzdb, reason, { changes })).id;
   };
 
@@ -422,7 +429,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     ctx: StoredContext, apply: () => T | Promise<T>, describe: (receipt: T) => string, attached?: AttachedFile[],
   ) => {
     const id = ctx.id;
-    const backup = engine.saveRzdb();
+    const backup = engine.savedRzdb();
     if (!live || !backup?.length) return errorResult('edit-failed', 'Could not save rollback data.');
     try {
       const receipt = await apply();
@@ -1892,7 +1899,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     const opened = { ...ctx, loadBase, files: before, work };
     const seek = engine.cmd('s');
     if (!Object.keys(runs).length) await openImage(opened, live!.image);
-    const untouched = !await hasWork(project, engine.saveRzdb());
+    const untouched = !hasWork(project, engine.saveRzdb());
     await openImage({ ...opened, files: next }, live!.image, untouched ? null : project, live!.original, added);
     engine.record.files = untouched ? next : afterWork(next);
     if (untouched) {

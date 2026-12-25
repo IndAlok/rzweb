@@ -1,6 +1,6 @@
 import { engineFolder } from './engineFolder.js';
 import { ToolError } from './toolError.js';
-import { commandBridge, guardCalls, requireComplete, withReason, type CheckedCommand } from './command.js';
+import { commandBridge, commandEffect, guardCalls, requireComplete, withReason, type CheckedCommand, type CommandReport } from './command.js';
 import { emptyRecord, hasWork, readRecord, writeRecord } from './analysisRecord.js';
 import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
@@ -16,7 +16,7 @@ import { dropChangedVariables } from './typedAddress.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { engineFacts, type DataFile } from './referenceData.js';
 import { parseInventory, type RuntimeInventory } from './runtimeInventory.js';
-import { checkAsset, checkSessionExports, hasPatch, parseManifest, runtimeFiles } from './runtimeManifest.js';
+import { checkAsset, checkSessionExports, hasPatch, parseManifest, type RuntimeFile } from './runtimeManifest.js';
 import { EngineFile, type EngineFiles } from './engineFile.js';
 import type { Progress } from './fileSearch.js';
 import type { FileBytes } from './fileBytes.js';
@@ -25,6 +25,7 @@ import { parseNativeJson } from './nativeJson.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { compileFunction } from 'node:vm';
 
 export interface NativeApi {
   mapRaw?: MapRaw;
@@ -73,6 +74,20 @@ function loadGlue(load: () => EmscriptenModule) {
   } finally {
     Object.assign(console, { log, error });
   }
+}
+
+// the glue reads its settings from a variable Module, if there is one.
+function runGlue(source: string, file: string, code: WebAssembly.Module) {
+  const settings = {
+    instantiateWasm(imports: WebAssembly.Imports, receive: (instance: WebAssembly.Instance, code: WebAssembly.Module) => void) {
+      void WebAssembly.instantiate(code, imports).then(instance => receive(instance, code));
+      return {};
+    },
+  };
+  const module = { exports: {} };
+  const run = compileFunction(source, ['exports', 'require', 'module', '__filename', '__dirname', 'Module'], { filename: file });
+  run(module.exports, createRequire(file), module, file, path.dirname(file), settings);
+  return module.exports as EmscriptenModule;
 }
 
 // an engine that cannot start rejects a promise that only the glue holds.
@@ -129,6 +144,9 @@ export function distribution(dir: string, pin?: string) {
   return { build, manifest, pinned: Boolean(pin) };
 }
 
+const longLists = ['aflj', 'axlj', 'izzj'];
+const longestKept = 32 << 20;
+
 export class WasmEngine {
   runtimeKey?: string;
   private loaded?: ReturnType<typeof distribution>;
@@ -149,6 +167,8 @@ export class WasmEngine {
     };
   }
   private module: EmscriptenModule | null = null;
+  // the compiled code of the engine with this manifest. a thread that gets it need not read, check and compile it again.
+  shared?: { build: string; code: WebAssembly.Module };
   private api: NativeApi | null = null;
   private sessionId: number | null = null;
   private liveContextId: string | null = null;
@@ -164,6 +184,11 @@ export class WasmEngine {
   // the base when it is not the file's own one.
   loadBase?: string;
   record = emptyRecord();
+  // reports of the whole program that many calls read again, as long as nothing changes it.
+  private readonly lists = new Map<string, CommandReport & { log: string }>();
+  // what a tool that only reads switches is back as it was at the end of its call.
+  onlyReads = false;
+  private lastSave?: { project: Uint8Array; record: string; used: boolean };
   private openedMaps?: OpenMap[];
   // where ranges of another file are mapped. no project keeps them.
   lostMaps: string[] = [];
@@ -195,31 +220,38 @@ export class WasmEngine {
 
     const identity = distribution(dir, pin);
     const manifest = identity?.manifest;
-    if (manifest) {
-      for (const file of runtimeFiles) {
-        const bytes = fs.readFileSync(path.join(dir, file));
+    // what runs are the bytes that were checked, so each file is read once.
+    const read = (file: RuntimeFile) => {
+      const bytes = fs.readFileSync(path.join(dir, file));
+      const compiling = file === 'rizin.wasm' ? WebAssembly.compile(bytes) : undefined;
+      compiling?.catch(() => {});
+      if (manifest) {
         try {
           checkAsset(manifest, file, bytes.length, createHash('sha256').update(bytes).digest('hex'));
         } catch {
           throw new ToolError('runtime-mismatch', file + ' in ' + dir + ' is not the file that its manifest describes. Install the engine again.');
         }
       }
-    }
-    const require = createRequire(jsPath);
+      return { bytes, compiling };
+    };
+    const { shared } = this;
+    const glue = read('rizin.js').bytes.toString('utf8');
     let live: EmscriptenModule;
+    let code: WebAssembly.Module;
     try {
-      live = loadGlue(() => require(jsPath) as EmscriptenModule);
+      // compiled beside the check, which takes longer.
+      code = shared && shared.build === identity?.build ? shared.code : await read('rizin.wasm').compiling!;
+      live = loadGlue(() => runGlue(glue, jsPath, code));
       if (!live.calledRun) await started(live);
     } catch (error) {
-      delete require.cache[require.resolve(jsPath)];
+      if (error instanceof ToolError) throw error;
       throw new ToolError('no-runtime', `The engine in ${dir} does not start (${error}). Install the engine again.`);
     }
 
     const exported = live as unknown as Record<string, unknown>;
     checkSessionExports(exported, manifest);
     guardCalls(live, () => {
-      // the next open loads a new copy of the module.
-      delete require.cache[require.resolve(jsPath)];
+      // the next open starts a new copy of the module.
       this.module = this.api = this.sessionId = this.liveContextId = null;
     });
     this.hasApply = typeof exported._rzweb_apply_project === 'function';
@@ -245,6 +277,7 @@ export class WasmEngine {
     };
     this.module = live;
     this.loaded = identity;
+    this.shared = identity && { build: identity.build, code };
     this.runtimeKey = manifest && runtimeKey(manifest);
     try {
       live.FS.mkdir('/work');
@@ -274,7 +307,7 @@ export class WasmEngine {
       this.openedSettings = settingValues(this.read);
       this.openedMaps = knownMaps(this.read);
       configure();
-      if (rzdb?.byteLength && await hasWork(rzdb, this.saveRzdb())) {
+      if (rzdb?.byteLength && hasWork(rzdb, this.saveRzdb())) {
         this.applyProject(rzdb);
         configure();
       } else {
@@ -301,6 +334,7 @@ export class WasmEngine {
   }
 
   applyProject(rzdb: Uint8Array) {
+    this.forget();
     const [api, id] = [this.api!, this.sessionId!];
     const record = readRecord(rzdb);
     this.module!.FS.writeFile(this.projectPath, rzdb);
@@ -357,14 +391,23 @@ export class WasmEngine {
   }
 
   readReport(command: string) {
-    const report = this.commandResult(command, 'query', this.reportLimit);
+    const known = this.lists.get(command);
+    if (known) return known;
+    const result = this.commandResult(command, 'query', this.reportLimit);
     // a stopped command has read only a part.
-    if (report.interrupted) throw new Error('Stopped.');
-    return withReason(report);
+    if (result.interrupted) throw new Error('Stopped.');
+    const report = withReason(result);
+    if (longLists.includes(command) && !report.error && report.outputBytes <= longestKept) this.lists.set(command, report);
+    return report;
   }
 
   commandResult(command: string, call: 'command' | 'query' = 'command', limit = 16 * 1024 * 1024) {
     if (this.sessionId == null || !this.api) throw new Error('No live context. Call context_create or open a context first.');
+    if (call === 'command' || commandEffect(command) !== 'none') {
+      this.lists.clear();
+      if (call === 'command' || !this.onlyReads) this.lastSave = undefined;
+    }
+    if (this.lastSave) this.lastSave.used = true;
     const messages = this.module?.messages ?? [];
     messages.length = 0;
     const report = this.api[call](this.sessionId, command, limit);
@@ -412,6 +455,19 @@ export class WasmEngine {
     return parseNativeJson(out);
   }
 
+  private forget() {
+    this.lists.clear();
+    this.lastSave = undefined;
+  }
+
+  // the last save, when nothing but reading was done since. a new one can differ in the seek and in what rizin finds out about a
+  // function only when it lists it. exactly asks for the last save only when no command ran since.
+  savedRzdb(exactly = false): Uint8Array | null {
+    const { lastSave } = this;
+    const same = lastSave && !(exactly && lastSave.used) && lastSave.record === JSON.stringify(this.record);
+    return same ? lastSave.project : this.saveRzdb();
+  }
+
   saveRzdb(): Uint8Array | null {
     if (this.sessionId == null || !this.api || !this.module) return null;
     const [api, id] = [this.api, this.sessionId];
@@ -419,10 +475,14 @@ export class WasmEngine {
     const data = this.module.FS.readFile(this.projectPath, { encoding: 'binary' });
     const maps = mapChanges(this.read, this.openedMaps);
     if (maps) [this.record.maps, this.lostMaps] = [maps.changes, maps.lost];
-    return data instanceof Uint8Array ? writeRecord(data, this.record) : null;
+    if (!(data instanceof Uint8Array)) return null;
+    const project = writeRecord(data, this.record);
+    this.lastSave = { project, record: JSON.stringify(this.record), used: false };
+    return project;
   }
 
   close(): void {
+    this.forget();
     if (this.sessionId != null && this.api) {
       try {
         this.api.closeSession(this.sessionId);

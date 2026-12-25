@@ -48,10 +48,12 @@ async function recordedFailure(): Promise<string | undefined> {
 const stopped = 'The browser stopped it.';
 
 // firefox stops a worker after a minute without a message. one file on a slow line takes longer.
-const keepRunning = (worker: ServiceWorker) => setInterval(() => worker.postMessage('go on'), 10000);
+const keepRunning = (worker: () => ServiceWorker | null) => setInterval(() => worker()?.postMessage('go on'), 10000);
 
-async function finished(worker: ServiceWorker): Promise<string | undefined> {
-  const running = keepRunning(worker);
+async function finished(registration: ServiceWorkerRegistration): Promise<string | undefined> {
+  const worker = registration.installing!;
+  // the timer holds the registration: safari 18 reports nothing about its worker once nobody does.
+  const running = keepRunning(() => registration.installing);
   await new Promise(resolve => worker.addEventListener('statechange', resolve, { once: true }));
   clearInterval(running);
   return worker.state === 'redundant' ? await recordedFailure() ?? stopped : undefined;
@@ -61,7 +63,7 @@ async function finished(worker: ServiceWorker): Promise<string | undefined> {
 function requestInstall(worker: ServiceWorker): Promise<string> {
   return new Promise(resolve => {
     const { port1, port2 } = new MessageChannel();
-    const running = keepRunning(worker);
+    const running = keepRunning(() => worker);
     let timer: ReturnType<typeof setTimeout>;
     const finish = (failure: string) => { clearTimeout(timer); clearInterval(running); port1.close(); resolve(failure); };
     const wait = () => { clearTimeout(timer); timer = setTimeout(finish, 30000, stopped); };
@@ -75,10 +77,10 @@ let requested: Promise<void> | undefined;
 
 // waits for an install that is running. resolves with the reason if the last one failed.
 export async function offlineFailure(running?: () => void): Promise<string | undefined> {
-  const worker = (await globalThis.navigator?.serviceWorker?.getRegistration())?.installing;
-  if (requested || worker) running?.();
+  const registration = await globalThis.navigator?.serviceWorker?.getRegistration();
+  if (requested || registration?.installing) running?.();
   if (requested) await requested.catch(() => {});
-  else if (worker) return finished(worker);
+  else if (registration?.installing) return finished(registration);
   return recordedFailure();
 }
 
@@ -87,7 +89,7 @@ async function install(): Promise<void> {
   await (await caches.open(controlName)).delete(failurePath);
   const registration = await navigator.serviceWorker.register(base + 'offline.js');
   if (registration.active) await registration.update();
-  const failure = registration.installing ? await finished(registration.installing)
+  const failure = registration.installing ? await finished(registration)
     : await recordedFailure() ?? await requestInstall((registration.waiting ?? registration.active)!);
   if (failure) throw new Error(failure);
 }

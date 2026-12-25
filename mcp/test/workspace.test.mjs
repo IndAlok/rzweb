@@ -9,6 +9,7 @@ import { DiskContextStore } from '../dist/store.js';
 import { WasmEngine } from '../dist/engine.js';
 import { createRzwebMcpServer } from '../dist/server.js';
 import { readProject, writeProject } from '../dist/projectBundle.js';
+import { sameProject } from '../dist/revision.js';
 import { workspace } from './client.mjs';
 
 test('manual snapshots survive retention and retain the original analysis depth', async (t) => {
@@ -154,6 +155,49 @@ test('rejects changed runtime files and a mismatched pin before loading glue', a
   await assert.rejects(new WasmEngine().ensureModule(), /manifest mismatch/);
   delete process.env.RZWEB_MANIFEST_SHA256;
   await assert.rejects(new WasmEngine().ensureModule(), { code: 'runtime-mismatch', message: /^rizin\.js in / });
+});
+
+test('a changed engine file is refused, also by a thread that got the compiled code', { skip }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'rzweb-runtime-'));
+  const { RZWEB_WASM_DIR: from, RZWEB_MANIFEST_SHA256: pin } = process.env;
+  t.after(async () => {
+    process.env.RZWEB_WASM_DIR = from;
+    if (pin) process.env.RZWEB_MANIFEST_SHA256 = pin;
+    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const parts = ['manifest.json', 'rizin.js', 'rizin.wasm'];
+  const place = async part => writeFile(join(root, part), await readFile(join(from, part)));
+  for (const part of parts) await place(part);
+  process.env.RZWEB_WASM_DIR = root;
+  delete process.env.RZWEB_MANIFEST_SHA256;
+  const first = new WasmEngine();
+  await first.ensureModule();
+  const { shared } = first;
+  const load = async code => {
+    const engine = new WasmEngine();
+    engine.shared = code;
+    await engine.ensureModule();
+    return engine;
+  };
+  const refused = (part, code) => assert.rejects(load(code), { code: 'runtime-mismatch', message: new RegExp('^' + part.replace('.', '\\.') + ' in ') });
+  assert.equal((await load(shared)).shared.code, shared.code);
+
+  // the size stays, so only the hash can tell.
+  const change = async part => {
+    const bytes = await readFile(join(root, part));
+    bytes[bytes.length - 1] ^= 1;
+    await writeFile(join(root, part), bytes);
+  };
+  await change('rizin.js');
+  for (const code of [undefined, shared]) await refused('rizin.js', code);
+  await place('rizin.js');
+  await change('rizin.wasm');
+  await refused('rizin.wasm');
+  // under another manifest the compiled code is that of another engine.
+  await writeFile(join(root, 'manifest.json'), await readFile(join(from, 'manifest.json'), 'utf8') + '\n');
+  await refused('rizin.wasm', shared);
+  await place('rizin.wasm');
+  assert.notEqual((await load(shared)).shared.code, shared.code);
 });
 
 test('resumes remaining native stages and preserves a completed fork', { skip }, async (t) => {
@@ -644,6 +688,53 @@ test('closing a context saves it only when something changed', { skip }, async t
   // restoring adds derived return types, so one more save can follow a reopen.
   assert.ok(counts[1] <= counts[0] + 1);
   assert.deepEqual(counts.slice(2), Array(2).fill(counts[1]));
+});
+
+// close leaves a revision only for what no earlier one has.
+for (const [name, tools, plain, analyzed] of [
+  ['nothing', [], 'park', 'analysis'],
+  ['a list', ['list_functions'], 'park', 'park,analysis'],
+  ['reading', ['disasm', 'xrefs', 'decompile'], 'park', 'analysis'],
+  ['a comment', ['set_comment'], 'edits,edits', 'edits,edits,analysis'],
+  ['a comment and reading', ['set_comment', 'decompile', 'function_briefing'], 'edits,edits', 'edits,park,edits,analysis'],
+  ['lists and a comment', ['list_strings', 'list_functions', 'set_comment'], 'edits,edits', 'edits,edits,analysis'],
+]) test('the history after two rounds of ' + name + ' and close', { skip: skip || !process.env.RZWEB_FIXTURES }, async t => {
+  const { call, store } = await workspace(t, true);
+  for (const [depth, expected] of [[0, plain], [2, analyzed]]) {
+    const { context_id } = await call('context_create', { path: join(process.env.RZWEB_FIXTURES, 'optimized') });
+    if (depth) await call('analysis_start', { context_id, depth });
+    for (const text of ['first', 'second']) {
+      for (const tool of tools) {
+        const args = { context_id, ...!tool.startsWith('list') && { address: '0x1030' }, ...tool === 'set_comment' && { text } };
+        await call(tool, args, !depth && ['disasm', 'decompile', 'function_briefing'].includes(tool));
+      }
+      await call('context_close', { context_id });
+    }
+    assert.equal((await store.listRevisions(context_id)).map(({ reason }) => reason).join(','), expected, 'depth ' + depth);
+  }
+});
+
+test('the save kept while tools only read equals a new one, an edit makes another', { skip: skip || !process.env.RZWEB_FIXTURES }, async t => {
+  const { engine, call } = await workspace(t, true);
+  const { context_id } = await call('context_create', { path: join(process.env.RZWEB_FIXTURES, 'optimized') });
+  await call('analysis_start', { context_id, depth: 2 });
+  // a list makes rizin add what it finds out about each function.
+  const [{ address }] = (await call('list_functions', { context_id })).items;
+  let kept = engine.saveRzdb();
+  for (const [tool, args] of [
+    ['list_functions'], ['list_strings'], ['list_records', { table: 'iij' }], ['list_records', { table: 'iSj' }], ['binary_info'], ['disasm', { address }], ['decompile', { address }],
+    ['xrefs', { address }], ['function_graph', { address }], ['function_briefing', { address }], ['read_bytes', { space: 'mapped', address, length: 64 }],
+  ]) {
+    await call(tool, { context_id, ...args });
+    assert.equal(engine.savedRzdb(), kept, tool);
+    const now = engine.saveRzdb();
+    assert.ok(sameProject(kept, now), tool);
+    kept = now;
+  }
+  await call('set_comment', { context_id, address, text: 'mine' });
+  assert.ok(!sameProject(kept, engine.savedRzdb()));
+  await call('rename_function', { context_id, address, name: 'chosen' });
+  assert.equal((await call('list_functions', { context_id })).items.find(row => row.address === address).name, 'chosen');
 });
 
 test('raw edits survive work on another context, raw reads add no history', { skip }, async t => {

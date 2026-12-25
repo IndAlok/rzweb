@@ -21,6 +21,8 @@ import { readSettings } from './settings.js';
 import { codeOf, ToolError, type ErrorCode } from './toolError.js';
 
 interface SavedInput {
+  // the code that the engine of the server runs.
+  shared?: WasmEngine['shared'];
   // a large file is not copied. the worker opens it and changes it the same way.
   data: Uint8Array | { path: string; changes?: StoredImage };
   target?: RawTarget;
@@ -55,12 +57,12 @@ interface SavedResult {
 
 type Reply = { ok: true; value: SavedResult } | { ok: false; error: string; code: ErrorCode };
 
-export async function readSavedAnalysis({ data, ...input }: Omit<SavedInput, 'data'> & { data: FileBytes }, signal?: AbortSignal): Promise<SavedResult> {
+export async function readSavedAnalysis({ data, ...input }: Omit<SavedInput, 'data' | 'shared'> & { data: FileBytes }, signal?: AbortSignal, shared?: WasmEngine['shared']): Promise<SavedResult> {
   // Emscripten's classic Node loader caches the module. A worker gives the
   // comparison a separate module and MEMFS without unloading the live core.
   const { source } = data;
   const workerData: SavedInput = {
-    ...input, data: source.path ? { path: source.path, changes: packImage('', new FileBytes(source), data) } : data.whole(),
+    ...input, shared, data: source.path ? { path: source.path, changes: packImage('', new FileBytes(source), data) } : data.whole(),
   };
   const worker = new Worker(new URL('./snapshotWorker.js', import.meta.url), { workerData });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -81,6 +83,7 @@ export async function readSavedAnalysis({ data, ...input }: Omit<SavedInput, 'da
 if (parentPort && workerData?.data) {
   const input: SavedInput = workerData;
   const engine = new WasmEngine();
+  engine.shared = input.shared;
   let result: Reply;
   try {
     const { data } = input;

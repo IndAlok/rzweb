@@ -1,3 +1,4 @@
+import { joinBytes, sameBytes } from './fileBytes.js';
 import { address64 } from './location.js';
 
 export const noBase = '0xffffffffffffffff';
@@ -55,25 +56,36 @@ const passing: Record<string, RegExp> = {
   '/core/seek': /[^]+/,
 };
 
-const sectionsOf = (rzdb: Uint8Array) => new TextDecoder('latin1').decode(rzdb).split(/^(?=\/)/m);
+const encoder = new TextEncoder();
+
+// a section goes from its title to the next line that begins with a slash. projects have many megabytes, so none of this makes text of a whole one.
+function* sectionsOf(rzdb: Uint8Array): Generator<[start: number, end: number]> {
+  let start = 0;
+  // slashes are rare in a project.
+  for (let at = rzdb.indexOf(47, 1); at > 0; at = rzdb.indexOf(47, at + 1)) {
+    if (rzdb[at - 1] !== 10) continue;
+    yield [start, at];
+    start = at;
+  }
+  if (start < rzdb.length) yield [start, rzdb.length];
+}
+
+function rangeOf(rzdb: Uint8Array, path: string) {
+  const title = encoder.encode(path + '\n');
+  for (const [start, end] of sectionsOf(rzdb)) if (title.every((byte, i) => rzdb[start + i] === byte)) return { start, end };
+  return null;
+}
 
 function findSection(rzdb: Uint8Array, path: string) {
-  let start = 0;
-  for (const section of sectionsOf(rzdb)) {
-    const end = start + section.length;
-    if (section.startsWith(path + '\n')) {
-      return { start, end, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rzdb.subarray(start, end)) };
-    }
-    start = end;
-  }
-  return null;
+  const range = rangeOf(rzdb, path);
+  return range && { ...range, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rzdb.subarray(range.start, range.end)) };
 }
 
 export const readSection = (rzdb: Uint8Array, path: string) => findSection(rzdb, path)?.text;
 
 // the number of functions, without making text of a whole project. each has a line of its own.
 export function functionCount(rzdb: Uint8Array) {
-  const title = new TextEncoder().encode('/core/analysis/functions\n');
+  const title = encoder.encode('/core/analysis/functions\n');
   const next = (at: number) => (rzdb.indexOf(10, at) + 1) || rzdb.length;
   let at = 0;
   while (at < rzdb.length && !(rzdb[at] === title[0] && title.every((byte, i) => rzdb[at + i] === byte))) at = next(at);
@@ -89,7 +101,7 @@ export function editSection(rzdb: Uint8Array, path: string, change: (text: strin
   const { start, end, text } = section;
   const edited = change(text);
   if (edited === text) return rzdb;
-  const bytes = new TextEncoder().encode(edited);
+  const bytes = encoder.encode(edited);
   const result = new Uint8Array(rzdb.length - (end - start) + bytes.length);
   result.set(rzdb.subarray(0, start));
   result.set(bytes, start);
@@ -97,10 +109,12 @@ export function editSection(rzdb: Uint8Array, path: string, change: (text: strin
   return result;
 }
 
+const latin = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes);
+
 // rizin saves the base of a binary with the project but opens the file at its own one.
 export function projectBase(rzdb: Uint8Array) {
-  const config = sectionsOf(rzdb).find((section) => section.startsWith('/core/config\n'));
-  const base = address64(config?.match(/^bin\.baddr=(.*)$/m)?.[1]);
+  const config = rangeOf(rzdb, '/core/config');
+  const base = address64(config && latin(rzdb.subarray(config.start, config.end)).match(/^bin\.baddr=(.*)$/m)?.[1]);
   return base && base !== noBase ? base : undefined;
 }
 
@@ -110,13 +124,23 @@ const ofClient: Record<string, RegExp> = {
   '/core/file': /^(?:absolute|raw|relative)=.*\n/gm,
 };
 
-// between clients leaves out what differs from one to the other without anybody's doing.
+// the sections without what passes. between clients leaves out what differs from one to the other without anybody's doing.
+function settled(rzdb: Uint8Array, betweenClients: boolean) {
+  return Array.from(sectionsOf(rzdb), ([start, end]) => {
+    const section = rzdb.subarray(start, end);
+    const name = latin(section.subarray(0, Math.max(0, section.indexOf(10))));
+    const moving = [passing[name], betweenClients && ofClient[name]].filter(rule => rule instanceof RegExp);
+    return moving.length ? encoder.encode(moving.reduce((text, rule) => text.replace(rule, ''), latin(section))) : section;
+  }).filter(section => section.length);
+}
+
 export async function projectKey(rzdb: Uint8Array, betweenClients = false) {
-  const sections = sectionsOf(rzdb);
-  const settled = sections.map((section) => {
-    const name = section.slice(0, section.indexOf('\n'));
-    return [passing, ...betweenClients ? [ofClient] : []].reduce((text, { [name]: moving }) => moving ? text.replace(moving, '') : text, section);
-  });
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(settled.join('')));
+  const hash = await crypto.subtle.digest('SHA-256', joinBytes(settled(rzdb, betweenClients)));
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// whether two projects have the same key.
+export function sameProject(one: Uint8Array, other: Uint8Array, betweenClients = false) {
+  const [left, right] = [one, other].map(rzdb => settled(rzdb, betweenClients));
+  return left.length === right.length && left.every((section, i) => sameBytes(section, right[i]));
 }

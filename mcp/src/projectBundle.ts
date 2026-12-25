@@ -1,4 +1,4 @@
-import { checkFileSize, FileBytes, wholeFileBytes } from './fileBytes.js';
+import { checkFileSize, FileBytes, joinBytes, wholeFileBytes } from './fileBytes.js';
 import { endingOf, projectName, shownName } from './names.js';
 import { sha256 } from './sha256.js';
 import { ToolError } from './toolError.js';
@@ -49,16 +49,6 @@ export function u32(value: number) {
   const bytes = new Uint8Array(4);
   new DataView(bytes.buffer).setUint32(0, value, true);
   return bytes;
-}
-
-export function joinBytes(parts: Uint8Array[]) {
-  const output = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    output.set(part, offset);
-    offset += part.length;
-  }
-  return output;
 }
 
 function legacyParts(name: string, binary: Uint8Array, rzdb: Uint8Array) {

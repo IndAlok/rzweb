@@ -783,7 +783,9 @@ check('names and values for assistive technology', async () => {
   const parts = () => all('header, h1, main, aside, footer, nav').filter(node => !/HEADER|FOOTER/.test(node.tagName) || !node.closest('main, aside'))
     .map(node => (node.tagName.toLowerCase() + ' ' + (node.getAttribute('aria-label') ?? (node.tagName === 'H1' ? node.textContent : ''))).trim()).join(', ');
   await view('Strings');
-  await until(() => parts() === 'h1 named, header, aside Functions, main Strings, aside Inspector, footer Status, nav Location', 'landmarks').catch(() => expect(false, 'the landmarks are ' + parts()));
+  // a window below 1280 px has no room for the inspector.
+  const wanted = `h1 named, header, aside Functions, main Strings, ${innerWidth < 1280 ? '' : 'aside Inspector, '}footer Status, nav Location`;
+  await until(() => parts() === wanted, 'landmarks').catch(() => expect(false, 'the landmarks are ' + parts()));
 });
 
 check('dialogs have names, close one at a time and give the focus back', async () => {

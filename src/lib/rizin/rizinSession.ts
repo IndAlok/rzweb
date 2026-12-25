@@ -1012,7 +1012,7 @@ export class RizinSession {
   // a project without any work is the program as it was opened just now.
   private async resume(project: Uint8Array) {
     this.applyDisplayDefaults();
-    if (await hasWork(project, this.persistNativeProject())) return this.restoreNativeProject(project);
+    if (hasWork(project, this.persistNativeProject())) return this.restoreNativeProject(project);
     this.record = readRecord(project);
     restoreMaps(this.mapCommand, this.openedMaps, this.record.maps);
     return true;
@@ -3551,7 +3551,7 @@ export class RizinSession {
     };
     if (!Object.keys(runs).length) {
       open(files);
-      if (!await hasWork(project, this.persistNativeProject())) {
+      if (!hasWork(project, this.persistNativeProject())) {
         open(next);
         this.runNativeCommand('s ' + seek);
         return next;

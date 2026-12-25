@@ -1,12 +1,10 @@
 // the engine blocks its thread while a command runs. the server therefore works in a worker, and this side
-// keeps reading requests, so that cancelling one ends its command.
-import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+// keeps reading requests, so that cancelling one ends its command. it loads nothing of the server, which the worker loads itself.
+import { Worker } from 'node:worker_threads';
 import type { Transport, TransportSendOptions } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { JSONRPCMessage, RequestId } from '@modelcontextprotocol/sdk/types.js';
-import { WasmEngine } from './engine.js';
-import { diskFiles } from './fileScope.js';
-import { createRzwebMcpServer, type Rights, type ServerOptions } from './server.js';
-import { DiskContextStore, type StoreLimits } from './store.js';
+import type { Rights, ServerOptions } from './server.js';
+import type { StoreLimits } from './store.js';
 
 export interface ThreadOptions {
   rights: Rights;
@@ -21,12 +19,12 @@ export interface RunningCall {
 }
 
 // a cancelled request leaves its number in one of these slots.
-const slots = 1024;
-type ToWorker = { message: JSONRPCMessage; number: number };
-type FromWorker = { message: JSONRPCMessage; options?: TransportSendOptions } | { running: number };
+export const slots = 1024;
+export type ToWorker = { message: JSONRPCMessage; number: number };
+export type FromWorker = { message: JSONRPCMessage; options?: TransportSendOptions } | { running: number };
 
-const isRequest = (message: JSONRPCMessage) => 'method' in message && 'id' in message;
-const isAnswer = (message: JSONRPCMessage) => !('method' in message) && 'id' in message;
+export const isRequest = (message: JSONRPCMessage) => 'method' in message && 'id' in message;
+export const isAnswer = (message: JSONRPCMessage) => !('method' in message) && 'id' in message;
 
 // the project of a call to one tool.
 function projectOf(message: JSONRPCMessage, tool: string) {
@@ -36,10 +34,16 @@ function projectOf(message: JSONRPCMessage, tool: string) {
 }
 
 export async function serveInThread(
-  transport: Transport, data: object, script = new URL(import.meta.url), watch?: (call: RunningCall | undefined) => void,
+  given: Transport | Promise<Transport>, data: object, script = new URL('./engineServer.js', import.meta.url), watch?: (call: RunningCall | undefined) => void,
 ) {
   const stops = new Int32Array(new SharedArrayBuffer(4 * slots));
   const worker = new Worker(script, { workerData: { ...data, stops } });
+  const ready = new Promise<void>((resolve, reject) => {
+    worker.once('message', () => resolve());
+    worker.once('error', reject);
+  });
+  // the worker starts while the transport is loaded.
+  const [transport] = await Promise.all([given, ready]);
   const open = new Map<RequestId, { number: number; analysis?: string }>();
   let last = 0;
   let running = 0;
@@ -76,65 +80,6 @@ export async function serveInThread(
     }
     hold();
   });
-  await new Promise<void>((resolve, reject) => {
-    worker.once('message', () => resolve());
-    worker.once('error', reject);
-  });
   worker.on('error', error => { throw error; });
   await transport.start();
-}
-
-class PortTransport implements Transport {
-  onmessage?: Transport['onmessage'];
-  onclose?: () => void;
-  readonly numbers = new Map<RequestId, number>();
-
-  constructor(private readonly deliver: (message: JSONRPCMessage, receive: () => void) => void) {}
-
-  async start() {
-    parentPort!.on('message', ({ message, number }: ToWorker) => {
-      if (isRequest(message)) this.numbers.set((message as { id: RequestId }).id, number);
-      this.deliver(message, () => this.onmessage?.(message));
-    });
-  }
-  async send(message: JSONRPCMessage, options?: TransportSendOptions) {
-    if (isAnswer(message)) this.numbers.delete((message as { id: RequestId }).id);
-    const { relatedRequestId } = options ?? {};
-    parentPort!.postMessage({ message, options: { relatedRequestId } } satisfies FromWorker);
-  }
-  async close() {
-    this.onclose?.();
-  }
-}
-
-// the side of the thread. deliver can surround the work on a message.
-export async function answerInThread(
-  options: Omit<ServerOptions, 'stop'>, deliver: (message: JSONRPCMessage, receive: () => void) => void = (_, receive) => receive(),
-) {
-  const { stops } = workerData as { stops: Int32Array };
-  const port = new PortTransport(deliver);
-  const tell = (running: number) => parentPort!.postMessage({ running } satisfies FromWorker);
-  let running = 0;
-  await options.store.init();
-  const server = createRzwebMcpServer({
-    ...options,
-    stop: {
-      begin(request) {
-        running = port.numbers.get(request) ?? 0;
-        tell(running);
-      },
-      requested: () => running > 0 && Atomics.load(stops, running % slots) === running,
-      end() {
-        running = 0;
-        tell(running);
-      },
-    },
-  });
-  await server.connect(port);
-  tell(0);
-}
-
-if (!isMainThread && workerData?.options) {
-  const { rights, files, limits, symbols } = (workerData as { options: ThreadOptions }).options;
-  await answerInThread({ store: new DiskContextStore(undefined, limits), engine: new WasmEngine(), rights, files: diskFiles(files), symbols });
 }

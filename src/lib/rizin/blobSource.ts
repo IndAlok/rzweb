@@ -1,5 +1,4 @@
-import { cached, CHUNK, FileBytes, fileGone, wholeFileBytes, type ByteSource } from '../../../mcp/src/fileBytes';
-import { joinBytes } from '../../../mcp/src/projectBundle';
+import { cached, CHUNK, FileBytes, fileGone, joinBytes, wholeFileBytes, type ByteSource } from '../../../mcp/src/fileBytes';
 
 const PART = 1 << 18;
 // only workers have it. the page can hold a blob, but not read from it at once.

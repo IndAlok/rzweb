@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { McpEndpoint, type McpTools } from './host/mcp.js';
 import { readBody, Refused, sendError } from './host/web.js';
+import { isLoopback } from './loopback.js';
 import { errorResult } from './reply.js';
 import type { Rights } from './server.js';
 import { version } from './tools.js';
@@ -13,14 +14,6 @@ import { version } from './tools.js';
 const bodyLimit = 4 * 2 ** 20;
 // a client decides itself how long it waits. this is the longest that a timer can.
 const patience = { timeout: 2 ** 31 - 1 };
-
-export function isLoopback(url: string): boolean {
-  try {
-    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
-  } catch {
-    return false;
-  }
-}
 
 // all clients of the port share the one engine thread or tab, which works on their calls in turn.
 async function sharedTools(serve: (transport: Transport) => Promise<void>) {

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { tables } from '../../../../mcp/src/records';
 import { commandBridge, commandEffect, decodeOutput, guardCalls, requireComplete, statements, textWindow, writesBytes } from '../../../../mcp/src/command';
 import { depthAfter } from '../../../../mcp/src/stages';
-import { projectKey } from '../../../../mcp/src/revision';
+import { projectKey, sameProject } from '../../../../mcp/src/revision';
 import { rawBridge, validateTarget } from '../../../../mcp/src/target';
 import { completionLine, moveCaret } from '../terminalText';
 import { fileLinks } from '../../../../mcp/src/fileLinks';
@@ -205,4 +205,18 @@ it('compares saved projects by their analysis, not by position, path or edit loc
   const key = await projectKey(project('0x10', '/a.rzdb', 'main'));
   expect(await projectKey(project('0x20', '/b.rzdb', 'main', true))).toBe(key);
   expect(await projectKey(project('0x10', '/a.rzdb', 'renamed'))).not.toBe(key);
+});
+
+it('tells without a hash whether two projects have the same key', async () => {
+  const project = (at: string, bits = 64, level = 1, name = 'größe', more = '') => new TextEncoder().encode(
+    `/core\noffset=${at}\n/core/config\nasm.bits=${bits}\nlog.level=${level}\n/core/seek\n0=${at}\n/core/analysis\nname=${name}\n${more}`);
+  const all = [
+    project('0x10'), project('0x2000'), project('0x10', 32), project('0x10', 64, 2), project('0x10', 64, 1, 'große'),
+    project('0x10', 64, 1, 'größe', '/core/flags\n'), project('0x10').slice(0, -1), new Uint8Array(),
+  ];
+  for (const betweenClients of [false, true]) {
+    const keys = await Promise.all(all.map(rzdb => projectKey(rzdb, betweenClients)));
+    expect(new Set(keys).size).toBe(betweenClients ? 6 : 7);
+    all.forEach((one, i) => all.forEach((other, j) => expect(sameProject(one, other, betweenClients), `${i} ${j}`).toBe(keys[i] === keys[j])));
+  }
 });

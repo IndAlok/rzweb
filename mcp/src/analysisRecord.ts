@@ -2,7 +2,7 @@ import { checkMaps, type MapChanges } from './fileMaps.js';
 import { address64 } from './location.js';
 import { stepIds, type Runs, type StepId } from './passes.js';
 import { checkFiles, type ProjectFile } from './projectFiles.js';
-import { projectKey } from './revision.js';
+import { sameProject } from './revision.js';
 import { checkWork, type OwnWork } from './ownWork.js';
 import { ToolError } from './toolError.js';
 
@@ -67,9 +67,9 @@ export const replaceRecord = (project: Uint8Array, record: AnalysisRecord) => wr
 
 // whether anything was done to the program since it was opened. opened is what rizin saves of it right after that.
 // rizin analyzes a program differently after a project was applied to it, so one without any work is better left out.
-export async function hasWork(project: Uint8Array, opened: Uint8Array | null) {
+export function hasWork(project: Uint8Array, opened: Uint8Array | null) {
   const { removed, runs } = readRecord(project);
   if (!opened?.length || removed.length || Object.keys(runs).length) return true;
-  const [before, now] = await Promise.all([project, opened].map(text => projectKey(text.subarray(0, findRecord(text)?.start), true)));
-  return before !== now;
+  const [before, now] = [project, opened].map(text => text.subarray(0, findRecord(text)?.start));
+  return !sameProject(before, now, true);
 }

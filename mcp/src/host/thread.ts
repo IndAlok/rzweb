@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { workerData } from 'node:worker_threads';
 import { WasmEngine } from '../engine.js';
-import { answerInThread } from '../engineThread.js';
+import { answerInThread } from '../engineServer.js';
 import { workAlone } from '../libraryLock.js';
 import type { Rights } from '../server.js';
 import { rightsKey, type WorkerStart } from './messages.js';

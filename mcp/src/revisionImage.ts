@@ -1,5 +1,4 @@
-import { BLOCK, FileBytes, sameBytes, wholeFileBytes } from './fileBytes.js';
-import { joinBytes } from './projectBundle.js';
+import { BLOCK, FileBytes, joinBytes, sameBytes, wholeFileBytes } from './fileBytes.js';
 import { sha256 } from './sha256.js';
 
 // Each checkpoint is independent of its parents. Dense or resized images keep

@@ -26,6 +26,7 @@ export class TabEngine implements ToolEngine {
   reportLimit = 128 * 1024 * 1024;
   lostMaps: string[] = [];
   reading: ToolEngine['reading'] = () => {};
+  onlyReads = false;
   private stopped = false;
   private closed = false;
   // the image and the project that the tools have seen last.
@@ -135,6 +136,11 @@ export class TabEngine implements ToolEngine {
 
   saveRzdb() {
     return this.closed ? null : this.host.save();
+  }
+
+  // the page can have changed the project since the last call.
+  savedRzdb() {
+    return this.saveRzdb();
   }
 
   applyProject(project: Uint8Array) {

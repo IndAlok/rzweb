@@ -164,12 +164,14 @@ test('a long search says how far it is and can be stopped', { skip, timeout: 300
     return performance.now() - started;
   };
   const stopped = async (name, args) => {
-    const whole = await watched(name, args);
     const stop = new AbortController();
     const started = performance.now();
     await assert.rejects(run(name, args, { signal: stop.signal, onprogress: () => stop.abort() }));
     await call('context_get', { context_id: args.context_id });
     const waited = performance.now() - started;
+    // a whole list is kept and has nothing left to stop.
+    const whole = await watched(name, args);
+    t.diagnostic(`${name}: stopped after ${Math.round(waited)} of ${Math.round(whole)} ms`);
     assert.ok(waited < whole * 0.7, `${name}: ${waited} of ${whole} ms`);
   };
   const { context_id } = await call('context_create', { path, target });

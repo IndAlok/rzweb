@@ -1,8 +1,7 @@
 import { Input } from '../../../mcp/src/containers/bytes';
 import { crc32 } from '../../../mcp/src/containers/checksums';
 import { inflate } from '../../../mcp/src/containers/inflate';
-import { FileBytes } from '../../../mcp/src/fileBytes';
-import { joinBytes } from '../../../mcp/src/projectBundle';
+import { FileBytes, joinBytes } from '../../../mcp/src/fileBytes';
 import { projectLimit } from './projectBundle';
 
 // zip files of any size. the files in them are stored as they are and never held in memory.
