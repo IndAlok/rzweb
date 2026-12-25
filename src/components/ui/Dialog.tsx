@@ -104,8 +104,57 @@ const DialogDescription = React.forwardRef<
 ));
 DialogDescription.displayName = DialogPrimitive.Description.displayName;
 
+const widths = { sm: 'sm:max-w-md', md: 'sm:max-w-xl', lg: 'sm:max-w-3xl', xl: 'sm:max-w-6xl' };
+
+export interface DialogPanelProps extends Omit<React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>, 'title'> {
+  title: React.ReactNode;
+  // what it does, where the title does not say it.
+  text?: React.ReactNode;
+  width?: keyof typeof widths;
+  // one height for content that grows and shrinks.
+  tall?: boolean;
+  // the last one is the main one.
+  actions?: React.ReactNode;
+  submit?: () => void;
+  // gets the focus instead of the first control.
+  focusFirst?: React.RefObject<HTMLElement | null>;
+}
+
+// the usual dialog. its title and its actions stay while the content between them scrolls, and it fills a small screen.
+const DialogPanel = ({ title, text, width = 'md', tall, actions, submit, focusFirst, className, children, ...props }: DialogPanelProps) => {
+  const parts = <>
+    <div className="shrink-0 pb-3 pl-5 pr-14 pt-4 short:py-2">
+      <DialogTitle className="[overflow-wrap:anywhere]">{title}</DialogTitle>
+      {text && <DialogPrimitive.Description asChild><div className="mt-1 max-w-prose text-ink-2 [overflow-wrap:anywhere]">{text}</div></DialogPrimitive.Description>}
+    </div>
+    {children && <div className={cn('scroll-edges min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-1 low:flex-none low:overflow-visible', className)}>{children}</div>}
+    {actions && <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 px-5 pb-5 pt-1 max-sm:pb-3 short:pb-2">{actions}</div>}
+  </>;
+  const inside = 'flex min-h-0 flex-1 flex-col low:flex-none';
+  return (
+    <DialogPortal>
+      <DialogPrimitive.Overlay className="fixed inset-x-0 bottom-[var(--covered,0px)] top-0 z-40 flex items-center justify-center bg-black/50 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in sm:p-6 sm:short:p-1">
+        <DialogPrimitive.Content {...useDialogFocus(focusFirst)} {...text ? {} : { 'aria-describedby': undefined }}
+          className={cn('relative flex max-h-full w-full flex-col border-edge bg-raised text-ink shadow-lg outline-none low:overflow-y-auto sm:rounded-lg sm:border',
+            'max-sm:h-full max-sm:pb-[env(safe-area-inset-bottom,0px)] max-sm:pt-[env(safe-area-inset-top,0px)]',
+            '[--head:26px] max-sm:[--head:calc(env(safe-area-inset-top,0px)+26px)] short:[--head:18px]', widths[width], tall && 'sm:h-[min(100%,680px)]')} {...props}>
+          {submit
+            ? <form className={inside} onSubmit={event => {
+              event.preventDefault();
+              // a form in a dialog above this one is a child for react.
+              if (event.target === event.currentTarget) submit();
+            }}>{parts}</form>
+            : <div className={inside}>{parts}</div>}
+          <CloseButton />
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Overlay>
+    </DialogPortal>
+  );
+};
+
 export {
   Dialog,
+  DialogPanel,
   DialogPortal,
   DialogClose,
   DialogTrigger,

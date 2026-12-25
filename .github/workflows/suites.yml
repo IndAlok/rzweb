@@ -52,7 +52,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Safari"]') }}
-        share: ['frame:2/2 navigation:2/3', 'offline page:2/3', 'data:1/2 scripts:1/2 library:2/3', 'metadata:2/2 panels:2/4']
+        share: ['frame:2/2', 'nogl frame:2/2', 'scripts:1/2 data:1/2', 'nogl scripts:1/2 data:1/2']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -82,13 +82,26 @@ jobs:
           esac
           export RZWEB_BROWSER_BIN
           # safari has one window for its driver.
-          "${start[@]}" scripts/run-suites.py $kind ${{ matrix.share }} --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
+          share='${{ matrix.share }}'
+          case $share in nogl*) export NOGL=1; share=${share#nogl } ;; esac
+          set +e
+          mkdir -p suite-logs
+          (while sleep 3; do at=$(date +%H%M%S); screencapture -x -t jpg suite-logs/shot-$at.jpg; ps -axo pid,etime,%cpu,rss,comm | grep -i 'webkit\|Safari$' | sed "s/^/$at /" >> suite-logs/ps.txt; done) &
+          watcher=$!
+          code=0
+          python3 scripts/run-suites.py $kind $share --at-once 1 --limit 300 || code=$?
+          kill $watcher
+          log show --last 12m --style compact --predicate 'process CONTAINS "WebKit" OR process == "Safari" OR process == "kernel"' 2>/dev/null | grep -i 'gpu\|timed out\|timeout\|terminat\|crash\|jetsam\|unresponsive' | grep -v '^Filter' | tail -400 | cut -c1-400 > suite-logs/system.txt
+          ls -la ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports > suite-logs/reports.txt 2>&1 || true
+          cp ~/Library/Logs/DiagnosticReports/*WebKit* suite-logs/ 2>/dev/null || true
+          system_profiler SPDisplaysDataType SPHardwareDataType | grep -v -i 'serial\|uuid' > suite-logs/machine.txt
+          exit 1
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: always()
         with:
           name: logs-${{ strategy.job-index }}
           path: |
             suite-logs/*.log
-            suite-logs/*.png
+            suite-logs/*
           retention-days: 7
 

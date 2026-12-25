@@ -1,16 +1,19 @@
 """Run the production offline build in a fresh browser profile on loopback."""
+from errno import ENOBUFS
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from os import environ
 from subprocess import Popen, run, TimeoutExpired
 from secrets import token_hex
 from hashlib import sha256
+from socketserver import TCPServer
 import json
 import platform
 import tarfile
 from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Event, Thread
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import unquote
 
 import benchmark_program
@@ -115,6 +118,13 @@ class PeakMemory(Thread):
         return max(self.samples, key=lambda text: float(text.split()[0]) if text[0].isdigit() else 0, default='PSS unavailable')
 
 
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # the name of the machine is not needed, and macos opens a question about the network when python looks for it.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(root), **kwargs)
@@ -126,6 +136,18 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
         self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
         super().end_headers()
+
+    def copyfile(self, source, output):
+        while data := source.read(1 << 16):
+            rest = memoryview(data)
+            while rest:
+                try:
+                    rest = rest[self.connection.send(rest):]
+                except OSError as error:
+                    # macos has no buffer for a moment when the browser is slower.
+                    if error.errno != ENOBUFS:
+                        raise
+                    sleep(0.01)
 
     def do_POST(self):
         # Enable the fixture handoff only for this run of the local test.
@@ -262,7 +284,9 @@ IDBObjectStore.prototype.put = function(...args) {
         elif self.path == '/':
             asked.set()
             # Preserve the exact release index for the service worker.
-            data = (root / 'index.html').read_bytes() + b'<script type="module">' + probe + b'</script>'
+            watch = b"<script>\n(() => {\n  const say = text => { fetch('/log?' + encodeURIComponent('  ' + text + ' at ' + new Date().toISOString().slice(14, 23) + (top === self ? '' : ' in a frame'))); };\n  if (/*NOGL*/false) {\n    const { getContext } = HTMLCanvasElement.prototype;\n    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : getContext.call(this, kind, ...rest); };\n  }\n  const watch = (kind, owner) => { for (const name of Object.getOwnPropertyNames(owner)) { const d = Object.getOwnPropertyDescriptor(owner, name); if (name === 'constructor' || typeof d.value !== 'function') continue; const before = d.value; Object.defineProperty(owner, name, { ...d, value: function (...args) { const from = performance.now(); try { return before.apply(this, args); } catch (error) { say('failed ' + kind + '.' + name + ' ' + error); throw error; } finally { const took = performance.now() - from; if (took > 300 || (name === 'getContext' && /webgl/.test(args[0]))) say(kind + '.' + name + ' ' + String(args[0]).slice(0, 40) + ' took ' + Math.round(took) + ' ms'); } } }); } };\n  for (const kind of ['HTMLCanvasElement', 'CanvasRenderingContext2D', 'WebGL2RenderingContext', 'OffscreenCanvas', 'OffscreenCanvasRenderingContext2D', 'GPU']) if (window[kind]) watch(kind, window[kind].prototype);\n  let last = performance.now();\n  setInterval(() => { const now = performance.now(); if (now - last > 1000) say('stood still ' + Math.round(now - last) + ' ms'); last = now; }, 100);\n})();\n</script>"
+            if environ.get('NOGL'): watch = watch.replace(b'/*NOGL*/false', b'true')
+            data = (root / 'index.html').read_bytes().replace(b'<head>', b'<head>' + watch, 1) + b'<script type="module">' + probe + b'</script>'
         else:
             super().do_GET()
             return
@@ -270,13 +294,13 @@ IDBObjectStore.prototype.put = function(...args) {
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Content-Type', 'text/html' if self.path == '/' else 'application/octet-stream')
         self.end_headers()
-        self.wfile.write(data)
+        self.copyfile(BytesIO(data), self.wfile)
 
 
 if __name__ == '__main__':
     if not (root / 'offline.js').exists():
         raise SystemExit('Run npm run build:offline first')
-    with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+    with TemporaryDirectory() as tmp, Server(('127.0.0.1', 0), Handler) as server:
         # the same programs on every system. not every one has a compiler for them.
         with tarfile.open(repository / '.github/samples.tar.xz') as samples:
             samples.extractall(tmp, [item for item in samples if item.name.startswith('page/')], filter='data')

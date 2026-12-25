@@ -5,7 +5,7 @@ import {
   project, type, choose, give, fixture, tab, active, address, ready, upload, saved, question, entered, launch, add,
   resume, show, home, settled, analyzed, workspace, view, listingName, functions, named, open, line, listing, heading,
   graph, byteAtCursor, select, go, pane, command, rename, comment, unlock, history, shortcut, openPalette, dismiss,
-  callChain, longFunction, run, runCommand, searching, choice, rowChoice, listed,
+  callChain, longFunction, run, runCommand, searching, choice, projectChoice, rowChoice, listed,
 } from '/suite/page-kit.mjs';
 
 check('every open view follows a rename', async () => {
@@ -594,7 +594,7 @@ check('a project that cannot open offers its history and its original', async ()
   expect(panel.textContent.includes('damaged'), 'the panel does not name the project');
   (await until(() => button('Context history', panel), 'history in the error panel')).click();
   const revision = await until(() => all('[role=dialog] article')
-    .find(row => button('Fork', row) && !row.querySelector('strong').textContent.includes('Current')), 'older revisions');
+    .find(row => button('Fork', row) && !row.querySelector('strong').textContent.includes('current')), 'older revisions');
   expect([...revision.querySelectorAll('button')].find(node => node.textContent === 'Restore').disabled, 'restore is offered');
   button('Fork', revision).click();
   await until(() => named('older_name'), 'the older revision in the workspace', 60000);
@@ -621,7 +621,7 @@ check('history marks the current revision, not the newest date', async () => {
     await request(rows.put(entry));
   });
   await history();
-  const marked = all('[role=dialog] article').filter(row => row.querySelector('strong').textContent.includes('Current'));
+  const marked = all('[role=dialog] article').filter(row => row.querySelector('strong').textContent.includes('current'));
   const shown = marked.map(row => row.querySelector('dd').textContent);
   await dismiss();
   expect(shown.length === 1 && shown[0] === currentRevisionId, 'current is ' + currentRevisionId + ', marked ' + shown);
@@ -680,20 +680,12 @@ check('home page: empty file, link name and recent files', async () => {
     .then(() => wrong.push('the empty file opened in the workspace'), () => undefined);
   await dismiss();
   await home();
-  await until(() => saved('deleted') && says('RECENT:'), 'recent files');
-  const recent = () => all('p').find(node => node.textContent.trim() === 'RECENT:')?.closest('.rounded')?.textContent ?? '';
-  expect(recent().includes('deleted'), 'missing recent file');
   page.answer = true;
-  saved('deleted').parentElement.querySelector('[title="Delete context"]').click();
+  await projectChoice('deleted', 'Delete context');
   await until(() => !saved('deleted'), 'deleted project');
   page.answer = false;
-  if (recent().includes('deleted')) wrong.push('the deleted project is still under recent files');
-  if (!recent().includes('kept')) wrong.push('the other recent file is gone');
-  const clear = find('[aria-label="Clear recent files"]');
-  if (!clear) wrong.push('recent files cannot be cleared');
-  clear?.click();
-  await pause(100);
-  if (says('RECENT:')) wrong.push('recent files stayed');
+  if (!saved('kept')) wrong.push('the other project is gone');
+  if (localStorage.getItem('rzweb-files')) wrong.push('the names of opened files are kept beside the library');
   expect(!wrong.length, wrong.join(', '));
 });
 

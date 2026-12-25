@@ -162,7 +162,7 @@ export function SettingsDialog({ project }: { project: { rizin: RizinInstance; n
               <CodeFont />
               <Choice id="first-view" label="First view of a file" hint="Code opens as a listing, unknown files as bytes." value={settings.firstView}
                 options={[['file', 'By the file'], ...VIEWS.map(({ id, title }): [FirstView, string] => [id, title])]} onChange={settings.setFirstView} />
-              <Switch id="line-numbers" label="Addresses in the listing" hint="Shows the address column of the disassembly."
+              <Switch id="line-numbers" label="Addresses in the listing" hint="Shows the addresses in front of instructions and decompiled lines."
                 checked={settings.showLineNumbers} onChange={settings.setShowLineNumbers} />
               <Switch id="listing-bytes" label="Bytes in the listing" hint="Shows the bytes of an instruction where the pane has room for them."
                 checked={settings.showBytes} onChange={settings.setShowBytes} />

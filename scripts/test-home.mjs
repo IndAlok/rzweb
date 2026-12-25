@@ -1,0 +1,280 @@
+// the start page: what the host sends, its frame, menus, search, sizes and the line that says what happened, in the production ui.
+// run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-home.mjs npm run test:offline
+import {
+  all, analyzed, button, check, entered, expect, find, functions, give, home, named, page, project, projectChoice, projectRow, request, run, runCommand, saved, says, mod, stroke, store,
+  type, until, upload, workers, workspace,
+} from '/suite/page-kit.mjs';
+
+const SPONSOR = 'Hosting sponsored by Simafri (managed VPS)';
+const sponsor = root => [...root.querySelectorAll('a')].filter(link => link.textContent.trim() === SPONSOR && link.getAttribute('href') === 'https://www.simafri.com/en/');
+const search = () => find('[aria-label="Find a project or command"]');
+const press = (key, more) => stroke(document.activeElement ?? document.body, key, more);
+// a key of a person comes after the page has drawn what the last one did.
+const turn = () => new Promise(resolve => setTimeout(resolve));
+const results = () => all('[role=listbox][aria-label=Results] [role=option]').map(row => row.textContent);
+
+// the start page in a window of its own size.
+async function sized(width, height, use) {
+  const frame = document.createElement('iframe');
+  Object.assign(frame.style, { position: 'fixed', left: 0, top: 0, width: width + 'px', height: height + 'px', zIndex: 999, background: '#fff' });
+  frame.src = '/';
+  document.body.append(frame);
+  try {
+    const inside = await until(() => frame.contentDocument?.querySelector('footer [role=status]') && frame.contentDocument, 'the page at ' + width);
+    await use(inside, frame.contentWindow);
+  } finally {
+    frame.remove();
+  }
+}
+
+check('the page has its words and its sponsor before any script runs, and robots may read all of it', async () => {
+  const sent = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html').querySelector('#root');
+  expect(sent.querySelector('h1')?.textContent === 'Open a binary', 'the heading is ' + sent.querySelector('h1')?.textContent);
+  expect(sponsor(sent).length === 1, 'the sponsor stands there ' + sponsor(sent).length + ' times');
+  const robots = await (await fetch('/robots.txt')).text();
+  expect(robots.trim() === 'User-agent: *\nAllow: /', 'robots.txt says ' + robots);
+});
+
+check('nothing is cut or pushed out of the page at any size, and the sponsor can be reached', async () => {
+  await workspace('tiny');
+  await home();
+  for (const [width, height] of [[1600, 1000], [1280, 800], [900, 700], [700, 900], [390, 844], [320, 568], [844, 390]]) {
+    await sized(width, height, async (inside, view) => {
+      await until(() => projectRow('tiny', inside), 'the library at ' + width);
+      const { scrollWidth } = inside.documentElement;
+      expect(scrollWidth <= width, `${scrollWidth} px in a window of ${width}`);
+      const wide = [...inside.querySelectorAll('header *, main *, footer *')].filter(node => node.getBoundingClientRect().right > width + 1);
+      expect(!wide.length, wide.length + ' parts stand out at ' + width + ', the first is ' + wide[0]?.outerHTML.slice(0, 160));
+      const [line, ...more] = sponsor(inside.querySelector('footer'));
+      expect(line && !more.length, 'the footer has the sponsor ' + (line ? more.length + 1 : 0) + ' times at ' + width);
+      line.scrollIntoView();
+      const { x, y, width: wideness, height: tall } = line.getBoundingClientRect();
+      const top = inside.elementFromPoint(x + wideness / 2, y + tall / 2);
+      expect(top === line, 'over the sponsor lies ' + top?.outerHTML.slice(0, 160) + ' at ' + width);
+      expect(view.getComputedStyle(line).visibility === 'visible' && wideness > 200 && tall >= 16, 'the sponsor cannot be seen at ' + width);
+    });
+  }
+  // words for a screen reader stay inside the part that scrolls.
+  await sized(844, 390, async (inside, view) => {
+    const chosen = new view.DataTransfer();
+    chosen.items.add(new view.File([page.tiny], 'tiny'));
+    inside.body.dispatchEvent(Object.assign(new view.Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: chosen }));
+    await until(() => inside.querySelector('[aria-label="File facts"]')?.textContent.includes('0x'), 'the options in a low window');
+    const { scrollHeight } = inside.documentElement;
+    expect(scrollHeight <= 390, `the page itself scrolls, ${scrollHeight} px in 390`);
+  });
+});
+
+check('the search finds projects and commands with the keyboard alone', async () => {
+  await workspace('tiny');
+  await home();
+  await until(() => projectRow('tiny'), 'the library');
+  const start = button('More for the library');
+  start.focus();
+  press('k', mod);
+  await until(() => document.activeElement === search() && results().length, 'the search');
+  expect(results().includes('tiny'), 'offers ' + results());
+  press('Escape');
+  await until(() => !results().length && document.activeElement === start, 'the way back');
+  press('k', mod);
+  await until(() => document.activeElement === search(), 'the search again');
+  type(search(), 'shortc');
+  await until(() => results().length === 1 && results()[0].startsWith('Keyboard shortcuts'), 'one command');
+  press('Enter');
+  await until(() => find('[role=dialog]')?.textContent.includes('Keyboard shortcuts'), 'the shortcuts');
+  press('Escape');
+  await until(() => !find('[role=dialog]'), 'the page alone');
+  press(',', mod);
+  await until(() => find('[role=dialog]')?.textContent.includes('Settings'), 'the settings');
+  press('Escape');
+  await until(() => !find('[role=dialog]'), 'the page again');
+});
+
+check('the theme changes from the menu', async () => {
+  await home();
+  const dark = () => document.documentElement.classList.contains('dark');
+  const { theme } = document.documentElement.dataset;
+  await runCommand('Carbon');
+  await until(() => dark(), 'a dark page');
+  await runCommand('Rizin Light');
+  await until(() => !dark(), 'a light page');
+  await runCommand('Follow the system');
+  expect(document.documentElement.dataset.theme === theme, 'the theme is ' + document.documentElement.dataset.theme);
+});
+
+const kept = async name => (await store('contexts', 'readonly', rows => request(rows.getAll()))).filter(row => row.name === name).length;
+const files = (...given) => {
+  const data = new DataTransfer();
+  given.forEach(([bytes, name]) => data.items.add(new File([bytes], name)));
+  return data;
+};
+const send = (type, more) => document.body.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), more));
+
+check('a file that is dropped or pasted shows how it begins and what it is', async () => {
+  await home();
+  const begins = () => find('[role=img][aria-label^="It begins with "]')?.getAttribute('aria-label') ?? '';
+  button('Choose file').focus();
+  send('drop', { dataTransfer: files([page.tiny, 'dropped.elf'], ['second', 'left out']) });
+  await until(() => begins().startsWith('It begins with 7f 45 4c 46 02 01'), 'the first bytes');
+  expect(begins().split(' ').length === 3 + 96, 'shows ' + begins());
+  expect(says('dropped.elf') && says('ELF, x86-64, 64-bit') && !says('left out'), 'the words for the file');
+  expect(says('Took dropped.elf, the first of 2 files.'), 'nothing says that one file was left out');
+  await until(() => find('[aria-label="File facts"]')?.textContent.includes('0x'), 'what the engine says');
+  expect(document.activeElement === button('Analyze'), 'the focus is on ' + document.activeElement.outerHTML.slice(0, 200));
+  send('paste', { clipboardData: files([new Uint8Array([0x4d, 0x5a, 1]), 'pasted.bin']) });
+  await until(() => begins() === 'It begins with 4d 5a 01' && says('pasted.bin') && !says('dropped.elf'), 'the pasted file');
+  button('Clear file').click();
+  await until(() => !begins() && document.activeElement === button('Choose file'), 'the empty field');
+});
+
+check('a file opens without analysis, and as raw bytes with the processor that was found', async () => {
+  await home();
+  give(upload(), new Blob([page.tiny, 'raw way']), 'raw way');
+  await until(() => find('[aria-label="File facts"]')?.textContent.includes('0x'), 'what the engine says');
+  button('As raw bytes').click();
+  const processor = await until(() => document.activeElement?.matches('[aria-label=Processor]') && document.activeElement, 'the focus on the processor');
+  await until(() => processor.value === 'x86' && find('[aria-label=Bits]')?.value === '64', 'the processor that was found');
+  expect(find('[aria-label="Raw base address"]').value === '0x0', 'another base');
+  button('As raw bytes').click();
+  await until(() => !find('[aria-label=Processor]') && find('[aria-label="Target profile"]').value === '-1', 'the file as it is');
+  button('Open without analysis').click();
+  const engine = await entered('raw way');
+  expect(!engine.count('startAnalysis'), 'it was analyzed');
+  expect((await project('raw way')).analysisDepth === 0, 'the project has another depth');
+});
+
+check('opening names its stages and can be cancelled, the project stays', async () => {
+  await home();
+  const before = workers.length;
+  give(upload(), new Blob([page.tiny, 'slow way']), 'slow way');
+  await until(() => button('Analyze') && says('ELF, x86-64, 64-bit'), 'the file');
+  button('Analyze').click();
+  const engine = await until(() => workers[before], 'the engine');
+  engine.hold('open');
+  await until(() => find('[aria-current=step]')?.textContent.startsWith('Opening the file'), 'the last stage');
+  expect(find('h1').textContent === 'Opening slow way' && document.activeElement === find('h1'), 'the screen says ' + find('h1').textContent);
+  expect(says('Downloading Rizin') && says('Initializing Rizin'), 'the stages before it');
+  button('Cancel opening').click();
+  await until(upload, 'the start page');
+  await until(() => projectRow('slow way'), 'the project');
+  engine.release();
+  await until(() => engine.ended, 'the end of the engine');
+});
+
+check('the library is sorted, walked through and used with the keyboard', async () => {
+  await workspace('tiny');
+  const source = await project('tiny');
+  const names = ['keys a', 'keys b', 'keys c'];
+  for (const [i, name] of names.entries()) await store('contexts', 'readwrite', rows => request(rows.put(
+    { ...source, id: crypto.randomUUID(), name, fileSize: 3000 - i * 1000, updatedAt: source.updatedAt + i, currentRevisionId: null, tags: ['keys'] })));
+  await home();
+  const table = () => find('[role=grid][aria-label=Projects]');
+  const order = () => [...table().tBodies[0].rows].map(row => row.querySelector('button').textContent);
+  const head = name => [...table().tHead.querySelectorAll('button')].find(node => node.textContent === name);
+  type(await until(() => find('[aria-label="Search projects"]'), 'the library'), '#keys');
+  await until(() => table()?.tBodies[0].rows.length === 3, 'the filtered rows');
+  expect(order().join() === 'keys c,keys b,keys a', 'the last opened first: ' + order());
+  head('Name').click();
+  await until(() => order().join() === names.join(), 'names in order');
+  expect(head('Name').parentElement.getAttribute('aria-sort') === 'ascending', 'the head does not say so');
+  head('Name').click();
+  await until(() => order().join() === 'keys c,keys b,keys a', 'names the other way round');
+  head('Size').click();
+  await until(() => order().join() === names.join(), 'the largest first');
+
+  head('Size').focus();
+  press('ArrowLeft');
+  expect(document.activeElement === head('Functions'), 'the focus is on ' + document.activeElement.outerHTML);
+  press('ArrowDown');
+  const at = () => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent;
+  const walk = [[null, 'keys a'], ['ArrowDown', 'keys b'], ['End', 'keys c'], ['ArrowDown', 'keys c'], ['ArrowUp', 'keys b'], ['ArrowRight', 'Organize keys b'], ['Home', 'Organize keys a'], ['ArrowDown', 'Organize keys b'], ['ArrowLeft', 'keys b']];
+  for (const [key, name] of walk) {
+    if (key) press(key);
+    await turn();
+    expect(at() === name, `after ${key} the focus is on ${at()}`);
+    expect(table().tBodies[0].querySelectorAll('[tabindex="0"]').length === 1, 'more than one tab stop');
+  }
+  page.answer = true;
+  await projectChoice('keys b', 'Delete context');
+  await until(() => !projectRow('keys b'), 'the deleted project');
+  page.answer = false;
+  await until(() => at() === 'keys c', 'the focus on the next project');
+  // f6 goes from part to part, and comes back to where it was.
+  press('F6', { shiftKey: true });
+  await until(() => document.activeElement.closest('[aria-labelledby="open-title"]'), 'the focus in the open part');
+  press('F6');
+  await until(() => at() === 'keys c', 'the focus in the library');
+  for (const name of ['keys a', 'keys c']) {
+    page.answer = true;
+    await projectChoice(name, 'Delete context');
+    await until(() => !projectRow(name), 'the deleted ' + name);
+    page.answer = false;
+  }
+  await until(() => says('No project matches “#keys”.'), 'the reason for the empty list');
+  button('Clear filter').click();
+  await until(() => projectRow('tiny'), 'all projects');
+});
+
+check('the library shows what a file holds, also for a project that was saved before it did', async () => {
+  await workspace('tiny');
+  const { id } = await project('tiny');
+  const card = () => store('analysisIndex', 'readonly', rows => request(rows.get('card:' + id)));
+  await until(async () => (await card())?.kinds, 'the fingerprint', 90000);
+  const count = functions().length;
+  await home();
+  const cells = () => [...projectRow('tiny').cells].map(cell => cell.querySelector('[role=img]')?.getAttribute('aria-label') ?? cell.textContent);
+  await until(() => projectRow('tiny'), 'the library');
+  const [contents, , format, number] = cells();
+  expect(/\d %/.test(contents) && contents.includes('functions'), 'it holds ' + contents);
+  expect(format === 'ELF x86-64, executable', 'the format is ' + format);
+  expect(parseInt(number, 10) === count, `${number} functions, the workbench has ${count}`);
+
+  await store('analysisIndex', 'readwrite', rows => request(rows.delete('card:' + id)));
+  await projectChoice('tiny', 'Pin');
+  await until(() => cells()[0] === 'Its parts are known once it was opened' && cells()[2] === format && cells()[3] === number, 'the same without the workbench');
+  await projectChoice('tiny', 'Unpin');
+});
+
+check('notes and history of a project open from the library', async () => {
+  await workspace('tiny');
+  await home();
+  await until(() => projectRow('tiny'), 'the library');
+  await projectChoice('tiny', 'Notes and history');
+  const box = await until(() => find('[role=dialog]')?.querySelector('article') && find('[role=dialog]'), 'the history');
+  type(await until(() => box.querySelector('textarea:enabled'), 'the notes'), 'seen from the library');
+  await until(async () => (await project('tiny')).notes === 'seen from the library', 'the saved notes');
+  press('Escape');
+  await until(() => !find('[role=dialog]') && projectRow('tiny').textContent.includes('seen from the library'), 'the notes in the row');
+});
+
+check('the sample opens with one click and stays one project', async () => {
+  await home();
+  button('Try a sample').click();
+  await analyzed(await entered('harbour'));
+  for (const name of ['main', 'find_light', 'test_lamps']) expect(named(name), name + ' is missing');
+  await home();
+  await until(() => saved('harbour'), 'the sample in the library');
+  button('Try a sample').click();
+  await entered('harbour');
+  expect(await kept('harbour') === 1, 'the sample was saved again');
+});
+
+check('the formats and processors can be searched', async () => {
+  await home();
+  button('Show all').focus();
+  button('Show all').click();
+  const field = await until(() => find('[aria-label="Search formats and processors"]'), 'the list');
+  const titles = () => [...find('[role=dialog]').querySelectorAll('h3')].map(node => node.textContent).join();
+  const total = titles();
+  expect(/^\d\d file formats,\d\d processors/.test(total), 'the list has ' + total);
+  type(field, 'risc-v');
+  await until(() => titles() === '1 processor', 'one processor');
+  type(field, 'no such thing');
+  await until(() => says('Nothing here is called “no such thing”.'), 'the answer');
+  type(field, '');
+  await until(() => titles() === total, 'everything again');
+  press('Escape');
+  await until(() => !find('[role=dialog]') && document.activeElement === button('Show all'), 'the page with its focus');
+});
+
+await run('home');

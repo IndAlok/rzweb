@@ -77,7 +77,6 @@ export const PATIENCE = 3000;
 // an edit, a restore or a save is never left half done.
 const stoppable = new Set<RizinMethod>([...reads, 'startAnalysis', 'executeCommand', 'runScript']);
 
-const say = (text: string) => { void fetch('/log?' + encodeURIComponent('  ' + text + ' at ' + Math.round(performance.timeOrigin + performance.now()) % 1000000)); };
 export class RizinInstance {
   private readonly worker: Worker;
   private readonly listener: (event: MessageEvent<RizinOutbound>) => void;
@@ -635,9 +634,8 @@ export class RizinInstance {
     // The caller already flushed the revision or confirmed discard. A blocked
     // worker cannot process a queued close, so bound the remaining teardown.
     const timer = setTimeout(() => this.dispose(new Error('Rizin shutdown timed out')), 15000);
-    say('page: close sent');
     this.closing = this.send<'close'>({ id: ++this.nextId, method: 'close' })
-      .then(() => say('page: close answered'), error => { say('page: close failed ' + error); throw error; })
+      .then(() => undefined)
       .finally(() => {
         clearTimeout(timer);
         this.dispose();
@@ -692,7 +690,7 @@ export class RizinInstance {
   private handleEvent(event: RizinWorkerEvent): void {
     switch (event.event) {
       case 'progress':
-        if (event.phase === 'error') this.workerFailed(new Error(event.message));
+        if (event.message) this.workerFailed(new Error(event.message));
         break;
       case 'persistence':
         if (event.issue && event.issue.kind !== this.saveIssue?.kind) noteFailure('save-' + event.issue.kind, event.issue.message);

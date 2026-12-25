@@ -3,32 +3,14 @@ import { checkWorkspace, encodeExtras } from '../../../mcp/src/projectExtras';
 import { address64 } from '../../../mcp/src/location';
 import { projectName } from '../../../mcp/src/names';
 import { FileBytes } from '../../../mcp/src/fileBytes';
-import { targetLabel, validateTarget } from '../../../mcp/src/target';
+import { validateTarget } from '../../../mcp/src/target';
 import { computeFileHash } from './analysisCache';
-import { createContext, getArtifact, getRevision, listContextsForHash, listRevisionMeta, openOriginal, readWorkspace } from './contextStore';
+import { createContext, getRevision, listContextsForHash, listRevisionMeta, openOriginal, readWorkspace } from './contextStore';
 import { checkOrigin, encodeProjectBundle, isDepth, writeProject, type ProjectBundle } from './projectBundle';
 import { importProjectContext, openProject } from './projectImport';
+import { reasonOf } from './projectInfo';
 
-export function filterProjects(contexts: RzwebContext[], query: string, archived: boolean) {
-  const terms = query.trim().toLowerCase().split(/\s+/);
-  return contexts
-    .filter((c) => {
-      const fields = [c.name, c.artifactHash, ...(c.tags ?? [])].join(' ').toLowerCase();
-      return !!c.archived === archived && terms.every((term) => fields.includes(term));
-    })
-    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt);
-}
-
-export function parseTags(text: string) {
-  return [
-    ...new Set(
-      text
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
+export { filterProjects, originalOf, originText, parseTags, placeText, reasonOf } from './projectInfo';
 
 const LIBRARY_LIMIT = 256 * 1024 * 1024;
 export const maxLibraryBytes = 300 * 1024 * 1024;
@@ -39,31 +21,6 @@ export interface SkippedProject {
 }
 
 export const skippedText = (rows: SkippedProject[]) => rows.map(({ name, reason }) => name + ': ' + reason).join('\n');
-
-export const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-// how a project reads its file, when that was chosen.
-export function placeText({ target, loadBase }: Pick<RzwebContext, 'target' | 'loadBase'>) {
-  if (loadBase) return 'Base ' + loadBase;
-  if (!target) return undefined;
-  const { base, regions } = target;
-  return `${targetLabel(target)} @ ${address64(base)}` + (regions ? ` · ${regions.length} regions` : '');
-}
-
-const origins = { fork: 'Fork of ', member: 'From ', import: 'Imported from ' };
-
-// where a project came from. undefined for a file that was opened itself.
-export function originText({ origin, editedFrom }: Pick<RzwebContext, 'origin' | 'editedFrom'>) {
-  return [origin && origins[origin.kind] + origin.name, editedFrom && 'Edited before import, original not included']
-    .filter(Boolean).join(' · ') || undefined;
-}
-
-// the bytes that a project began with, to open them again.
-export async function originalOf(ctx: RzwebContext) {
-  const artifact = await getArtifact(ctx.artifactHash);
-  if (!artifact) throw new Error('The original file of this project is no longer stored.');
-  return new File([artifact.data as BlobPart], ctx.name);
-}
 
 const inMB = (bytes: number) => Math.round(bytes / 2 ** 20) + ' MB';
 

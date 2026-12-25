@@ -1,40 +1,14 @@
 import { Ellipsis } from 'lucide-react';
-import { memo, type ReactNode } from 'react';
-import type { Address } from '@/lib/rizin/analysisModel';
+import { memo, type CSSProperties, type ReactNode } from 'react';
 import { tintOf } from '@/lib/rizin/listing';
-import { ARROWS, fitting, MOST_LINES, referenceGroups, type Above } from '@/lib/rizin/listingRows';
-import { lineText, type Hue, type Token } from '@/lib/rizin/operands';
+import { ARROWS, fitting, holdsNote, longest, MOST_LINES, referenceGroups, type Above } from '@/lib/rizin/listingRows';
+import { lineText, type Token } from '@/lib/rizin/operands';
 import { cn } from '@/lib/utils';
-import { formatAddress, formatAddressShort, plainText } from '@/lib/utils/format';
+import { formatAddress, formatAddressShort } from '@/lib/utils/format';
+import { turnsLine, visibleLine } from '@/lib/visibleText';
 import type { RzDisasmLine } from '@/types/rizin';
-import { EDGE, notesStart, type ListingLook } from './listingLook';
-
-const hues: Record<Hue, string> = {
-  func: 'text-func', lib: 'text-lib', text: 'text-text', data: 'text-data', ext: 'text-ext', flow: 'text-flow', 'ink-2': 'text-ink-2', 'ink-3': 'text-ink-3',
-};
-
-// the listing acts on a click by these attributes, so that its rows need no functions of their own.
-interface LinkProps {
-  // reached with the tab key, in the current row only.
-  stop: boolean;
-  title: string;
-  to?: Address;
-  'data-flags'?: string;
-  'data-references'?: string;
-  className?: string;
-  children: ReactNode;
-}
-
-const Link = ({ stop, to, className, ...rest }: LinkProps) =>
-  <span role="link" tabIndex={stop ? 0 : -1} data-to={to} className={cn('cursor-pointer hover:underline focus-visible:-outline-offset-2', className)} {...rest} />;
-
-// eight digits are enough to tell the lines of a function apart. the whole address is in the name of the row.
-function addressParts(address: Address, phone: boolean) {
-  const text = formatAddress(address, 32).slice(2);
-  const digits = text.replace(/^0+(?=.)/, '');
-  if (!phone) return [text.slice(0, text.length - digits.length), digits];
-  return ['', digits.length > 8 ? '\u2026' + digits.slice(-7) : digits];
-}
+import { addressParts, EDGE, hues, notesStart, type ListingLook } from './listingLook';
+import { RowLink } from './RowLink';
 
 function Lead({ above, look, stop }: { above: Above; look: ListingLook; stop: boolean }) {
   const { head, signature, labels, from } = above;
@@ -48,21 +22,21 @@ function Lead({ above, look, stop }: { above: Above; look: ListingLook; stop: bo
       {above.gap && <div className="h-row" />}
       {head && <div className="h-row truncate text-ink-3">
         {head.address === null ? <span className="text-ink-2">No function</span>
-          : <Link stop={stop} to={head.address} title="Open this function" className="font-semibold text-func">{head.name}{head.continues && ' continues'}</Link>}
+          : <RowLink stop={stop} to={head.address} title="Open this function" className="font-semibold text-func">{head.name}{head.continues && ' continues'}</RowLink>}
         {head.facts && '  ' + head.facts}
       </div>}
       {signature && <div className="h-row truncate text-ink-2">{signature}</div>}
       {labels && <div className="h-row truncate text-ink-2">
-        {labels.slice(0, named).map((label, i) => <span key={i}>{i > 0 && '  '}<Link stop={stop} data-flags="" title="Show in Flags">{label}:</Link></span>)}
-        {named < labels.length && <Link stop={stop} data-flags="" title="Show in Flags"> and {labels.length - named} more</Link>}
+        {labels.slice(0, named).map((label, i) => <span key={i}>{i > 0 && '  '}<RowLink stop={stop} data-flags="" title="Show in Flags">{label}:</RowLink></span>)}
+        {named < labels.length && <RowLink stop={stop} data-flags="" title="Show in Flags"> and {labels.length - named} more</RowLink>}
       </div>}
       {references && <div className="h-row truncate text-ink-3">
         {references.groups.map(({ words, references: refs }, i) => (
           <span key={words}>{i > 0 && ', '}{words} {refs.map(({ addr, type }, at) => (
-            <span key={at}>{at > 0 && ', '}<Link stop={stop} to={addr} title={`${type} from ${formatAddressShort(addr)}`} className="text-ink-2">{formatAddressShort(addr)}</Link></span>
+            <span key={at}>{at > 0 && ', '}<RowLink stop={stop} to={addr} title={`${type} from ${formatAddressShort(addr)}`} className="text-ink-2">{formatAddressShort(addr)}</RowLink></span>
           ))}</span>
         ))}
-        {references.more > 0 && <Link stop={stop} data-references="" title="Show all in Xrefs" className="text-ink-2"> and {references.more} more</Link>}
+        {references.more > 0 && <RowLink stop={stop} data-references="" title="Show all in Xrefs" className="text-ink-2"> and {references.more} more</RowLink>}
       </div>}
     </div>
   );
@@ -95,24 +69,28 @@ export const ListingLine = memo(function ListingLine({ line, index, top, height,
   const start = EDGE + (columns.address ? 0 : columns.arrows ? ARROWS : 0);
   const part = ({ text, hue, to, kind }: Token, key: number) => to === undefined
     ? hue ? <span key={key} className={hues[hue]}>{text}</span> : text
-    : <Link key={key} stop={current} to={to} title={`${kind} ${formatAddressShort(to)}`} className={hue && hues[hue]}>{text}</Link>;
+    : <RowLink key={key} stop={current} to={to} title={`${kind} ${formatAddressShort(to)}`} className={hue && hues[hue]}>{text}</RowLink>;
   const several = operands.some(({ text }) => text.includes('\n'));
   const code = operands.map(part);
-  const remarks = comment ? comment.split('\n').map(plainText) : [];
+  const remarks = comment ? comment.split('\n').map(visibleLine) : [];
   if (remarks.length > MOST_LINES) remarks.splice(MOST_LINES - 1, Infinity, '\u2026');
-  const shown = columns.notes && !editor;
   const said = [remarks.join('\n'), notes.map(({ text }) => text).join('')].filter(Boolean).join('  ');
-  const cut = said !== '' && (!columns.notes || notesStart(line, look) + said.length > look.room);
+  const noted = notesStart(line, look);
+  const room = look.room - noted;
+  const length = longest(said) + 2;
+  const shown = !editor && (look.touch || holdsNote(room, length));
+  const cut = said !== '' && (!shown || length > room);
   const most = columns.bytes - 2;
-  const tint = color && tintOf(color) + '4d';
+  const tint = color && tintOf(color);
   const button = current && !phone && !editor;
+  const label = [above?.head?.name, ...above?.labels ?? [], formatAddress(offset, 32), [line.disasm.split('\n').map(visibleLine).join(' '), remarks.join(' ')].filter(Boolean).join(' ; ')].filter(Boolean).join(' ');
 
   return (
     <div role="row" id={look.id + index} data-offset={offset} aria-rowindex={index + 1} aria-selected={current || picked}
-      aria-label={[above?.head?.name, ...above?.labels ?? [], formatAddress(offset, 32), [plainText(line.disasm), comment].filter(Boolean).join(' ; ')].filter(Boolean).join(' ')}
-      className={cn('group/line absolute inset-x-0', editor && 'z-10')} style={{ top: top * rowHeight, height: height * rowHeight }}>
+      aria-label={label} className={cn('group/line absolute inset-x-0', editor && 'z-10', turnsLine(label + said) && 'turned')} style={{ top: top * rowHeight, height: height * rowHeight }}>
       {above && <Lead above={above} look={look} stop={current} />}
-      <div title={cut ? said : undefined} style={{ height: (height - lead) * rowHeight, paddingLeft: start + 'ch', paddingRight: button ? MORE : undefined, backgroundImage: tint && `linear-gradient(${tint}, ${tint})` }}
+      <div title={cut ? said : undefined} style={{ height: (height - lead) * rowHeight, paddingLeft: start + 'ch', paddingRight: button ? MORE : undefined,
+        ...tint && { '--tint': tint, backgroundImage: `linear-gradient(${tint}4d, ${tint}4d)` } } as CSSProperties}
         className={cn('relative overflow-hidden text-ellipsis whitespace-pre', tint && 'tinted', current ? 'block-cursor' : picked ? 'bg-line' : 'group-hover/line:bg-line')}>
         {columns.address > 0 && <span role="gridcell" className={cn('inline-block overflow-hidden align-top [text-indent:-2ch]', picked && !current ? 'block-cursor' : 'text-ink-2')}
           style={{ width: columns.address - 2 + 'ch', marginRight: 2 + (columns.arrows ? ARROWS : 0) + 'ch' }}><span className="text-ink-3">0x{zeros}</span>{digits} </span>}
@@ -121,17 +99,17 @@ export const ListingLine = memo(function ListingLine({ line, index, top, height,
         <span role="gridcell">
           {mnemonic.text && <span className={cn('inline-block align-top', mnemonic.hue && hues[mnemonic.hue])} style={{ minWidth: columns.mnemonic + 'ch' }}>{mnemonic.text} </span>}
           {several ? <span className="inline-block align-top">{code}</span> : code}
-          {said && !columns.notes && <span className="text-ink-3">  ;</span>}
+          {said && !shown && !editor && <span className="text-ink-3">  ;</span>}
           {shown && comment && <span dir="ltr" className="text-ink-3">{'  '}<span className="text-code-comment">; {remarks[0]}{remarks.length > 1 &&
-            <span className="absolute top-0 overflow-hidden text-ellipsis" style={{ left: notesStart(line, look) + 2 + 'ch', right: 0 }}>{'\n' + remarks.slice(1).join('\n')}</span>}</span></span>}
+            <span className="absolute top-0 overflow-hidden text-ellipsis" style={{ left: noted + 2 + 'ch', right: 0 }}>{'\n' + remarks.slice(1).join('\n')}</span>}</span></span>}
           {shown && notes.length > 0 && <span dir="ltr" className="text-ink-3">{comment ? '  ' : '  ; '}{notes.map(part)}
-            {more > 0 && <Link stop={current} data-references="" title="Show all in Xrefs"> and {more} more</Link>}</span>}
+            {more > 0 && <RowLink stop={current} data-references="" title="Show all in Xrefs"> and {more} more</RowLink>}</span>}
         </span>
       </div>
       {editor}
       {button && <span role="gridcell" className="pointer-events-none absolute inset-x-0 flex justify-end" style={{ top: lead * rowHeight, height: rowHeight }}>
         <button type="button" data-more="" aria-label="More for this instruction" aria-haspopup="menu" title="More"
-          className="block-cursor pointer-events-auto sticky right-0 grid place-items-center focus-visible:-outline-offset-2" style={{ width: MORE }}><Ellipsis size={14} strokeWidth={1.75} aria-hidden="true" /></button>
+          className="block-cursor row-end pointer-events-auto grid place-items-center !shadow-none focus-visible:-outline-offset-2" style={{ width: MORE }}><Ellipsis size={14} strokeWidth={1.75} aria-hidden="true" /></button>
       </span>}
     </div>
   );

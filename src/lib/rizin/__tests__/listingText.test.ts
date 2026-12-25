@@ -26,3 +26,8 @@ it('shows characters that would change a terminal, and does not pad for the byte
   expect(text).not.toContain('\u001b');
   expect(text.split('\n')[0]).toMatch(/^0x00000001 {2}90 {2}nop/);
 });
+
+it('copies more lines than a call takes arguments', () => {
+  const text = listingText(Array(200_000).fill(line(1, 'nop', '90')), 'rows');
+  expect(text).toHaveLength(200_000 * '0x00000001  nop\n'.length - 1);
+});

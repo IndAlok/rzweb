@@ -84,9 +84,9 @@ jobs:
         env:
           CHECK: ${{ matrix.check }}
         run: |
-          mkdir -p samples && tar -xf .github/samples.tar.xz -C samples
+          mkdir suite-samples && tar -xf .github/samples.tar.xz -C suite-samples || exit 1
           export RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older RZWEB_NATIVE=~/kit/native/bin/rizin
-          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers RZWEB_TEST_ELF=$PWD/samples/files/tiny
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny
           set -- $CHECK; kind=$1; shift
           echo "begin of the check"
           case $kind in
@@ -179,8 +179,8 @@ jobs:
           RZWEB_BROWSER_BIN: ${{ matrix.run.program }}
           PYTHONUTF8: 1
         run: |
-          mkdir samples && tar -xf .github/samples.tar.xz -C samples
-          export RZWEB_FIXTURES=$PWD/samples/files RZWEB_CONTAINERS=$PWD/samples/containers
+          mkdir suite-samples && tar -xf .github/samples.tar.xz -C suite-samples || exit 1
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
           screen=
           if [ -z "$RZWEB_BROWSER_BIN" ]; then
             case $BROWSER in

@@ -86,7 +86,7 @@ it('reads data as rizin prints it', () => {
 
 it('keeps the text of a hostile file on its line', () => {
   const { operands } = lineText(line('mov \u202ex\r\t<b>&\u0007'), nothing);
-  expect([...operands.map(token => token.text).join('')].filter(character => character < ' ')).toEqual([]);
+  expect(operands.map(token => token.text).join('')).toBe(String.raw`\u202ex\r <b>&\x07`);
   expect(lineText(line(''), nothing)).toEqual({ mnemonic: { text: '', hue: undefined }, operands: [], notes: [], more: 0 });
 });
 

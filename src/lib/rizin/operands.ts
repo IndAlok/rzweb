@@ -1,4 +1,5 @@
-import { formatAddressShort, plainText } from '@/lib/utils/format';
+import { formatAddressShort } from '@/lib/utils/format';
+import { visibleLine, visibleText } from '@/lib/visibleText';
 import type { RzDisasmLine, RzString } from '@/types/rizin';
 import { addAddress, addressValue, type Address } from './analysisModel';
 import { MOST_LINES, mnemonicOf } from './listingRows';
@@ -39,8 +40,7 @@ export function stringsByAddress(strings: readonly RzString[]): Map<Address, str
 }
 
 export function quoted(text: string) {
-  const short = text.slice(0, MOST_TEXT).replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t');
-  return `"${plainText(short)}${text.length > MOST_TEXT ? '…' : ''}"`;
+  return `"${visibleText(text.slice(0, MOST_TEXT).replace(/[\\"]/g, '\\$&'))}${text.length > MOST_TEXT ? '…' : ''}"`;
 }
 
 const word = /"(?:[^"\\]|\\.)*"?|[$#]?(?:0x[\da-f]+|\d[\da-f]*h|\d+(?:\.\d+)?)(?![\w.])|[$#](?=[a-z]+\.)|[a-z_$@%.?][\w$@.?]*(?:::~?[\w$@.?]+)*|\s+|./gi;
@@ -91,7 +91,7 @@ function tokenise(text: string, targets: Target[], names: Known['names']): Token
         const target = value === null ? undefined : targets.find(({ to }) => to === value);
         const hue = vector.test(part) ? undefined : /^[$#]?\d/.test(part) ? 'data' : hueOfName(part);
         if (target) tokens.push(link(part, target));
-        else if (hue && hue !== 'data' || hue && /^[a-z]/i.test(part)) {
+        else if (hue && (hue !== 'data' || /^[a-z]/i.test(part))) {
           const token = { text: part, hue };
           tokens.push(token);
           loose.push(token);
@@ -103,12 +103,12 @@ function tokenise(text: string, targets: Target[], names: Known['names']): Token
   // the name of a function can hold any characters.
   let rest = text;
   for (const target of targets) {
-    const name = names.get(target.to);
+    const name = visibleText(names.get(target.to) ?? '');
     const at = name ? rest.indexOf(name) : -1;
-    if (at < 0 || /[\w.]$/.test(rest.slice(0, at)) || /^[\w.]/.test(rest.slice(at + name!.length))) continue;
+    if (at < 0 || /[\w.]$/.test(rest.slice(0, at)) || /^[\w.]/.test(rest.slice(at + name.length))) continue;
     read(rest.slice(0, at));
-    tokens.push(link(name!, target));
-    rest = rest.slice(at + name!.length);
+    tokens.push(link(name, target));
+    rest = rest.slice(at + name.length);
   }
   read(rest);
   // one name and one address that nothing else stands for belong together. where a jump goes on without its condition is never written.
@@ -131,7 +131,7 @@ function read(line: RzDisasmLine, { names, strings }: Known): LineText {
 
   // a structure prints a line for every member.
   const lines = line.disasm.split('\n');
-  const text = lines.slice(0, MOST_LINES).map(plainText).join('\n') + (lines.length > MOST_LINES ? ' …' : '');
+  const text = lines.slice(0, MOST_LINES).map(visibleLine).join('\n') + (lines.length > MOST_LINES ? ' …' : '');
   const first = data && !/^\.\w+ .*$/.test(text) ? '' : mnemonicOf(text);
   const rest = text.slice(first.length).trimStart();
   const remark = data ? / ; len=\d+$/.exec(rest)?.[0] ?? '' : '';
@@ -151,7 +151,7 @@ function read(line: RzDisasmLine, { names, strings }: Known): LineText {
     const words = use === 'fail' ? 'else ' : use === kind || use === 'CODE' ? 'to ' : '';
     if (i && open[i - 1].kind === use) notes.push({ text: ', ' });
     else if (words || notes.length) note(words);
-    notes.push({ text: names.get(to) ?? formatAddressShort(to), to, kind: use });
+    notes.push({ text: visibleText(names.get(to) ?? formatAddressShort(to)), to, kind: use });
   });
   return {
     mnemonic: { text: first, hue: data ? 'ink-2' : jump !== undefined || /call|jmp|ret/.test(type) ? 'flow' : undefined },

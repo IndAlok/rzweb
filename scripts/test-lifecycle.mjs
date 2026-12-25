@@ -74,7 +74,7 @@ try {
     target.dispatchEvent(new Event('change', { bubbles: true }));
   }
   upload(input, 'anchor');
-  await waitFor(() => document.body.innerText.includes('ELF · x86-64 · 64-bit'), 'preview');
+  await waitFor(() => document.body.innerText.includes('ELF, x86-64, 64-bit'), 'preview');
   rejectNext = true;
   (await waitFor(() => button('Analyze'), 'analyze')).click();
   const retry = await waitFor(() => button('Retry opening'), 'failed load');

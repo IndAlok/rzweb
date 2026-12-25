@@ -87,11 +87,7 @@ def picture(kind, profile, session, path):
         # it runs on a display of its own.
         return run(['scrot', '--overwrite', path], check=True, timeout=30)
     if kind == 'safari':
-        for way, script in (('sync', "return document.visibilityState + ', focus ' + document.hasFocus() + ', ' + (document.activeElement?.outerHTML ?? '').slice(0, 160)"),
-                            ('async', "const done = arguments[0]; let n = 0; const from = performance.now(); const step = () => { n += 1; performance.now() - from < 500 ? requestAnimationFrame(step) : done(n + ' frames in 500 ms'); }; requestAnimationFrame(step); setTimeout(() => done(n + ' frames in 3 s'), 3000);")):
-            print('  state:', safari('POST', f'{session}/execute/{way}', script=script, args=[]), flush=True)
         run(['screencapture', '-x', path.replace('.png', '-screen.png')], timeout=30)
-        print('  front:', run('lsappinfo info -only name "$(lsappinfo front)"', shell=True, capture_output=True, text=True, timeout=20).stdout.strip(), flush=True)
         data = safari('GET', session + '/screenshot')
     elif kind == 'firefox':
         server = loads(Path(profile, 'WebDriverBiDiServer.json').read_text())

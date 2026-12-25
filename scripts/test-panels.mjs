@@ -314,7 +314,8 @@ function hiddenControls(root) {
       moved(item);
       ({ box, hits, reached } = look());
     }
-    const focused = doc.activeElement === item;
+    // a grid that does not take the focus itself gives it to one of its cells.
+    const focused = doc.activeElement === item || item.matches('[role=grid]:not([tabindex])') && item.querySelector('[role=gridcell] [tabindex="0"]');
     if (inside && reached && focused) continue;
     const name = node => node && (node.getAttribute('aria-label') || node.title || node.textContent.trim().slice(0, 40) || node.tagName);
     hidden.push(`${name(item)} at ${[box.left, box.top, box.width, box.height].map(Math.round)} ${!inside ? 'in a box that does not scroll' : reached ? 'without the focus' : 'under ' + name(hits[0])}`);
@@ -888,6 +889,9 @@ try {
     await until(() => button('Analyze', doc), 'chosen file');
     await look('chosen file');
     await press('Analyze', doc);
+    // on a small screen the functions are behind a button.
+    await until(() => one('[aria-label=Places], [aria-label="Show function list"]', doc), 'workspace in the second window', 60000);
+    await functionList(doc);
     await until(() => one('[data-function-name]', doc), 'analysis in the second window', 60000);
     assert(!lost.length, lost.join('\n'));
   });

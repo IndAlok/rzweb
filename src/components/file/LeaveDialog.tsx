@@ -1,6 +1,5 @@
-import {
-  Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from '@/components/ui';
+import { useId } from 'react';
+import { Button, Dialog, DialogPanel } from '@/components/ui';
 
 export interface UnsavedTab {
   id: string;
@@ -31,31 +30,26 @@ function loss({ temporary, saved, savedAt }: NonNullable<UnsavedTab['project']>)
 }
 
 export function LeaveDialog({ kind, tabs, waiting, answer }: LeaveQuestion) {
+  const about = useId();
   const stop = kind === 'stop';
   const single = tabs.length === 1 ? tabs[0].name : '';
   return (
     <Dialog open onOpenChange={() => answer(false)}>
-      <DialogContent role="alertdialog">
-        <DialogHeader>
-          <DialogTitle className="break-words leading-tight">
-            {stop ? `Stop Rizin and reopen ${single}?` : `Close ${single || tabs.length + ' projects'} without saving?`}
-          </DialogTitle>
-          <DialogDescription asChild>
-            <div className="space-y-2">
-              {tabs.map(tab => (
-                <p key={tab.id} className="break-words">
-                  {!single && <strong>{tab.name}. </strong>}{tab.reason} {tab.project && loss(tab.project)}
-                </p>
-              ))}
-              {waiting && <p>{stop ? 'This closes by itself when Rizin finishes.' : 'This closes by itself when saving finishes.'}</p>}
-            </div>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter className="gap-2 sm:space-x-0">
+      <DialogPanel role="alertdialog" width="sm" aria-describedby={about} className="grid content-start gap-2 text-ink-2 [overflow-wrap:anywhere]"
+        title={stop ? `Stop Rizin and reopen ${single}?` : `Close ${single || tabs.length + ' projects'} without saving?`}
+        actions={<>
           <Button variant="outline" onClick={() => answer(false)}>{stop ? 'Keep waiting' : 'Keep open'}</Button>
           <Button variant="destructive" onClick={() => answer(true)}>{stop ? 'Stop and reopen' : 'Close without saving'}</Button>
-        </DialogFooter>
-      </DialogContent>
+        </>}>
+        <div id={about} className="contents">
+          {tabs.map(tab => (
+            <p key={tab.id}>
+              {!single && <strong className="block font-semibold text-ink">{tab.name}</strong>}{tab.reason} {tab.project && loss(tab.project)}
+            </p>
+          ))}
+          {waiting && <p>{stop ? 'This closes by itself when Rizin finishes.' : 'This closes by itself when saving finishes.'}</p>}
+        </div>
+      </DialogPanel>
     </Dialog>
   );
 }

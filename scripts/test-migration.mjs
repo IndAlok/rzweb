@@ -1,5 +1,5 @@
 // the runner puts build, step and saved in front: what is served, how far this run is, and the library after the last step.
-import { answerQuestions, command, openView } from '/suite/frame-kit.mjs';
+import { answerQuestions, command, openView, projectChoice, projectRow } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const select = query => document.querySelector(query);
@@ -172,10 +172,9 @@ const kept = async name => {
   await openFunction('kept_name');
   await until(() => shown().includes('kept note'), 'comment in ' + name);
 };
-const card = name => select('[aria-label="Organize ' + name + '"]')?.parentElement;
 async function home(name) {
   if (!select('[aria-label="File upload"]')) await press('Back to Home');
-  return until(() => card(name), name + ' in the library');
+  return until(() => projectRow(name), name + ' in the library');
 }
 async function restore(text, row) {
   await choose('Context history');
@@ -193,7 +192,8 @@ async function section(name) {
 }
 async function remove(name) {
   const count = (await stored()).contexts.length;
-  (await home(name)).querySelector('[title="Delete context"]').click();
+  await home(name);
+  await projectChoice(name, 'Delete context');
   await until(async () => (await stored()).contexts.length < count, 'deleted ' + name);
 }
 
@@ -231,7 +231,7 @@ const steps = [
     check(old.version === 1, 'the killed upgrade left version ' + old.version);
     await until(() => /An older RzWeb window still uses this storage|Saved projects are not loaded yet/.test(shown()),
       'reason for the missing projects');
-    check(!shown().includes('CONTEXTS:'), 'project list without an upgrade');
+    check(!select('[aria-label="Search projects"]'), 'project list without an upgrade');
     check(button('Retry'), 'no way to retry');
     old.close();
     await openProject('tiny');
@@ -275,8 +275,9 @@ const steps = [
     await kept('the restored project');
     await choose('Save project');
     await post('/keep?tiny.rzwebprj', await download('tiny.rzwebprj'));
-    [...(await home('tiny')).querySelectorAll('button')].find(item => item.textContent === 'Fork').click();
-    await until(() => card('tiny (fork)'), 'fork');
+    await home('tiny');
+    await projectChoice('tiny', 'Fork');
+    await until(() => projectRow('tiny (fork)'), 'fork');
     await openProject('tiny (fork)');
     await kept('the fork');
     await home('tiny');
@@ -311,7 +312,7 @@ const steps = [
   },
   async () => {
     window.confirm = () => true;
-    const { innerText } = await until(() => card('other'), 'the interrupted project');
+    const { innerText } = await until(() => projectRow('other'), 'the interrupted project');
     check(innerText.includes('Analysis ended unexpectedly during aa.'), 'the interrupted project says ' + innerText);
     await openProject('other');
     await until(() => shown().includes('Analysis ended unexpectedly during aa.'), 'the interrupted analysis');
@@ -330,7 +331,7 @@ const steps = [
   async () => {
     await section();
     const box = await until(() => select('[aria-label="Recovery name for tiny"]'), 'the older cache');
-    check(!shown().includes('CONTEXTS:'), 'saved projects are left');
+    check(!select('[aria-label="Search projects"]'), 'saved projects are left');
     [...box.form.querySelectorAll('button')].find(item => item.textContent === 'Recover').click();
     await openProject('tiny (recovered)');
     await kept('the recovered project');

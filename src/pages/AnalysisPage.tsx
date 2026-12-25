@@ -66,9 +66,10 @@ import { listingEngines } from '../../mcp/src/decompiler';
 import { hexOf } from '../../mcp/src/elfNotes';
 import { useFileStore, useRizinStore, useUIStore, useSettingsStore, useTabStore, type ActivePanel } from '@/stores';
 import { tabName, type AnalysisTab, type Companion } from '@/stores/tabStore';
-import { createRizinWorker, destroyRizinWorker, getCachedVersions, RizinInstance, findFunctionAt, type RizinNotice, type RzwebContext } from '@/lib/rizin';
+import { createRizinWorker, destroyRizinWorker, RizinInstance, findFunctionAt, type RizinNotice, type RzwebContext } from '@/lib/rizin';
 import { useKeyboardRoom } from '@/hooks/useKeyboardRoom';
 import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSteady, ViewMemory, type Bookmark, type Screen } from '@/hooks';
+import { useProjectCard } from '@/hooks/useProjectCard';
 import { RizinTerminal, type RizinTerminalRef } from '@/components/terminal';
 import { lazyView } from '@/components/ui/lazyView';
 import { HexView, FunctionsView, StringsView, GraphView, CodeView, PinnedCode, ImportsView, ExportsView, SectionsView, HeaderInfoPanel, XrefsView, DecompilerView, FlagsView, CallGraphView, MappedView } from '@/components/views';
@@ -154,7 +155,7 @@ export default function AnalysisPage() {
   const { tabs, sizeCompanion, setCompanion, activeTabId, openTab, closeTab, setActiveTab, updateTab, replaceProject, reset: resetTabs } = useTabStore();
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
   const currentFile = activeTab?.file ?? null;
-  const { isLoading, setLoading, loadProgress, setLoadProgress, loadPhase, setLoadPhase, loadMessage, setLoadMessage, setCachedVersions, error: loadError, setError } = useRizinStore();
+  const { isLoading, setLoading, loadPhase, loaded, setLoadPhase, error: loadError, setError } = useRizinStore();
   const { currentAddress, asked, seeks, currentView, viewFilter } = useUIStore(useShallow(state => ({
     currentAddress: state.currentAddress, asked: state.listing, seeks: state.seeks, currentView: state.currentView, viewFilter: state.viewFilter,
   })));
@@ -243,10 +244,11 @@ export default function AnalysisPage() {
         releaseRuntime(entry);
       }
       instances.clear();
+      setError(null);
       const workspace = useTabStore.getState();
       for (const { id, file } of workspace.tabs) if (file.temporary) workspace.closeTab(id);
     };
-  }, []);
+  }, [setError]);
 
   const { functions, strings, imports, exports, info: infoPayload } = useMemo(() => {
     void analysisRevision;
@@ -277,6 +279,12 @@ export default function AnalysisPage() {
   const fileBytes = useFileBytes(currentFile);
   const rawTarget = Boolean(activeInstance?.currentFile?.target);
   const links = useMemo(() => linksOf(infoPayload, imageSize, rawTarget), [infoPayload, imageSize, rawTarget]);
+  const { bintype, arch, bits } = (infoPayload?.binaryInfo ?? {}) as { bintype?: string; arch?: string; bits?: number };
+  useProjectCard({
+    id: currentFile?.temporary ? undefined : currentFile?.id, sections, functions, strings, offsetOf: links.offsetOf,
+    bytes: analysisReady && activeInstance?.currentFile === currentFile ? fileBytes : null,
+    engineFormat: bintype ? [bintype.toUpperCase(), [arch, bits && bits + '-bit'].filter(Boolean).join(' ')] : [],
+  });
   const linkedOffset = activeTab?.pinnedOffset ?? links.offsetOf(currentAddress);
   // the byte in the second pane, until what it follows moves.
   const [besideByte, setBesideByte] = useState({ by: '', offset: 0 });
@@ -402,7 +410,6 @@ export default function AnalysisPage() {
       instancesRef.current.delete(id);
       setAnalysisReady(false);
       setAttached(null);
-      setLoadPhase('error');
       setLoading(false);
       const message = tabById(id)?.file.temporary
         ? 'Reopening starts again with the original bytes. Private edits were in memory.'
@@ -415,7 +422,7 @@ export default function AnalysisPage() {
       unsubscribeNotice();
       unsubscribeState();
     };
-  }, [activeInstance, navigation, setError, setLoadPhase, setLoading]);
+  }, [activeInstance, navigation, setError, setLoading]);
 
   useEffect(() => {
     if (!currentFile) return;
@@ -444,32 +451,21 @@ export default function AnalysisPage() {
       const needsLoad = !entry || !entry.ready;
       if (needsLoad && !cancelled) {
         setLoading(true);
-        setLoadPhase(entry ? 'analyzing' : 'initializing');
-        setLoadProgress(entry ? 78 : 0);
+        setLoadPhase(entry ? 'opening' : 'initializing');
       }
 
       try {
         if (!entry) {
           const worker = await createRizinWorker({
             signal: loadingWorker.signal,
-            onProgress: ({ phase, progress, message }) => {
-              if (cancelled) return;
-              setLoadPhase(phase);
-              setLoadProgress(progress);
-              setLoadMessage(message);
-            },
+            onProgress: (phase, loaded) => { if (!cancelled && phase !== 'error') setLoadPhase(phase, loaded); },
           });
           if (cancelled) {
             destroyRizinWorker(worker);
             return;
           }
-          void getCachedVersions().then(setCachedVersions);
           const rz = new RizinInstance(worker);
-          if (!cancelled) {
-            setLoadPhase('processing');
-            setLoadProgress(78);
-            setLoadMessage('Opening binary...');
-          }
+          if (!cancelled) setLoadPhase('opening');
           const promise = rz.open(file, {
             ioCache,
             analysisDepth: file.analysisDepth,
@@ -509,10 +505,8 @@ export default function AnalysisPage() {
         }
         if (!cancelled) {
           console.error('Failed to load Rizin:', error);
-          setError(String(error));
-          setLoadPhase('error');
+          setError(error instanceof Error ? error.message : String(error));
           setLoading(false);
-          toast.error(`Failed to load Rizin: ${error}`);
         }
         return;
       }
@@ -820,6 +814,11 @@ export default function AnalysisPage() {
 
   const openAnotherWay = async () => {
     try {
+      if (currentFile?.temporary && currentFile.data) {
+        const { data, name } = currentFile;
+        setOpening({ file: data instanceof File ? data : new File([data as Uint8Array<ArrayBuffer>], name) });
+        return;
+      }
       const source = activeTabId ? await getContext(activeTabId) : undefined;
       if (!source) throw new Error('This saved project no longer exists.');
       setOpening({ source, file: await originalOf(source) });
@@ -949,8 +948,8 @@ export default function AnalysisPage() {
   const help = activeInstance?.getCommandCatalog();
   const views = viewsOf(!!help && listingEngines(help).length > 0);
   const titleOf = (view: string) => views.find(({ id }) => id === view)?.title ?? 'Comparison';
-  const decompiled = activeInstance && <DecompilerView key={activeTabId} onSeek={navigation.openCode} rizin={activeInstance}
-    revision={analysisRevision} address={currentAddress} jump={seeks} onBeside={navigation.openBeside} />;
+  const decompiled = activeInstance && <DecompilerView key={activeTabId} rizin={activeInstance} revision={analysisRevision} address={currentAddress} jump={seeks}
+    names={functionNames} menu={onRow.menu} onSelect={navigation.select} onFollow={navigation.openFunction} onSeek={navigation.openCode} onBeside={navigation.openBeside} />;
 
   const addressText = address64(here) ?? 'Invalid address';
   const mainFunction = (fn ?? findFunctionAt(currentAddress, functions)) as RzFunction | undefined;
@@ -1185,8 +1184,9 @@ export default function AnalysisPage() {
   const savedAt = activeTabId ? instancesRef.current.get(activeTabId)?.savedAt : undefined;
   const located = activeInstance && activeTabId && activeInstance.currentFile === currentFile;
 
-  if (isLoading && !sessionReady) return (
-    <FirstLoad name={currentFile?.name} loading={loadPhase === 'downloading'} message={loadMessage} progress={loadProgress}
+  const first = launchedFile ?? currentFile;
+  if (!sessionReady && first && (isLoading || !loadError)) return (
+    <FirstLoad name={first.name} size={first.size} phase={loadPhase} loaded={loaded}
       cancel={() => { if (activeTabId) void handleCloseTab(activeTabId); }} />
   );
 
@@ -1205,9 +1205,9 @@ export default function AnalysisPage() {
   const mainView = (
     <main ref={mainRef} aria-label={titleOf(currentView)} data-pane="" tabIndex={-1} onFocus={() => setFront(false)} className="relative h-full bg-sheet outline-none">
       {loadError && !activeInstance && !isLoading ? (
-        <OpenFailed name={currentFile?.name} problem={loadError} temporary={!!currentFile?.temporary} retry={() => setLoadAttempt(attempt => attempt + 1)}
-          history={() => setHistoryOpen(true)} startAgain={() => void startAgain()} close={act.closeTab} />
-      ) : (!analysisReady || isLoading) && sessionReady && <OpeningNext progress={loadProgress} />}
+        <OpenFailed name={currentFile?.name} problem={loadError} phase={loadPhase} temporary={!!currentFile?.temporary} retry={() => setLoadAttempt(attempt => attempt + 1)}
+          openAnotherWay={() => void openAnotherWay()} history={() => setHistoryOpen(true)} startAgain={() => void startAgain()} close={act.closeTab} />
+      ) : (!analysisReady || isLoading) && sessionReady && <OpeningNext size={currentFile?.size} phase={loadPhase} loaded={loaded} />}
       {currentView === 'terminal' && activeInstance && (
         <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand}
           draft={activeTab?.draft} onDraftConsumed={clearDraft} onRestart={restartEngine} onOpenScript={on.openScript} />
@@ -1262,7 +1262,9 @@ export default function AnalysisPage() {
           : disassembly)}
         {companion === 'decompiler' && (pinned
           ? <DecompilerView key={activeTabId} rizin={activeInstance} revision={analysisRevision} address={pinned.address} jump={pinned} pinned
-            onSeek={address => navigation.moveBeside({ ...pinned, address, listing: { address } })} onBeside={navigation.openCode} />
+            names={functionNames} menu={onRow.menu} onSelect={(address, byKey) => navigation.moveBeside({ ...pinned, address }, byKey)}
+            onFollow={address => navigation.moveBeside({ ...pinned, address, listing: { address } })}
+            onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" />
           : decompiled)}
         {companion === 'comparison' && <Suspense fallback={null}>
           <div className="grid h-full grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-auto p-3"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
@@ -1475,14 +1477,14 @@ export default function AnalysisPage() {
             <Button variant="outline" size="sm" title="Another processor, base or depth for the original file, as a new project"
               onClick={() => void openAnotherWay()}>Open in another way</Button>
           </div>
-          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. Choose v1 for older RzWeb versions. A native .rzdb requires the matching binary.</p>
+          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions.'} A native .rzdb requires the matching binary.</p>
           {activeTabId && <ProjectNotes key={'notes:' + activeTabId} contextId={activeTabId} temporary={currentFile?.temporary} />}
           {activeTabId && <RevisionHistory key={activeTabId} contextId={activeTabId}
             disabled={analyzing || savingProject}
             restore={activeInstance ? handleRestoreRevision : undefined} openFork={activeInstance ? undefined : openCopy} />}
         </DialogContent>
       </Dialog>
-      {opening && <OpenDialog {...opening} privately={currentFile?.temporary} onOpen={openFile} onClose={() => setOpening(null)} />}
+      {opening && <OpenDialog {...opening} privately={currentFile?.temporary} onOpen={openFile} close={() => setOpening(null)} />}
       {projectFiles.view}
       {questions[0] && <LeaveDialog key={questions[0].id} {...questions[0]} />}
     </div>

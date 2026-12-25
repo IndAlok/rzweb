@@ -177,8 +177,8 @@ function describe(facts: TargetFacts): string[] {
   const { format, machine, arch, cpu, bits, bigEndian, os, base, entries, resources } = facts;
   const entry = entries.find(row => row.type === 'program') ?? entries[0];
   return [
-    [format, machine, os].filter(Boolean).join(' · ') || 'Not recognized',
-    [arch, cpu !== arch && cpu, bits + '-bit', bigEndian ? 'big endian' : 'little endian'].filter(Boolean).join(' · '),
+    [format, machine, os].filter(Boolean).join(', ') || 'Not recognized',
+    [arch, cpu !== arch && cpu, bits + '-bit', bigEndian ? 'big endian' : 'little endian'].filter(Boolean).join(', '),
     base ?? 'None',
     entry ? entry.address + (entry.type === 'program' ? '' : ` (${entry.type})`) : 'None',
     mapped(facts),
@@ -186,11 +186,11 @@ function describe(facts: TargetFacts): string[] {
   ];
 }
 
-const labels = ['Format', 'Processor', 'Base address', 'Entry point', 'Mapped', 'Resources'];
+export const factLabels = ['Format', 'Processor', 'Base address', 'Entry point', 'Mapped', 'Resources'];
 
 // what the file says, and what differs when it is opened in the chosen way.
 export function factRows(detected: TargetFacts, chosen?: TargetFacts): [string, string, string | undefined][] {
   const found = describe(detected);
   const wanted = chosen && describe(chosen);
-  return labels.map((label, i) => [label, found[i], wanted?.[i] === found[i] ? undefined : wanted?.[i]]);
+  return factLabels.map((label, i) => [label, found[i], wanted?.[i] === found[i] ? undefined : wanted?.[i]]);
 }
