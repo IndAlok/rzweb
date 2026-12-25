@@ -2972,8 +2972,10 @@ export class RizinSession {
     const original = data || !this.original ? await openBytes(data ?? new Uint8Array()) : this.original;
     checkFileSize(original.size);
     if (target) validateTarget(target, original.size);
+    // some formats are known only by the ending of the name.
+    const name = data instanceof File ? data.name : !data && this.file?.name || 'preview';
     await this.close();
-    this.file = { name: 'preview', target };
+    this.file = { name, target };
     this.original = original;
     this.loadBase = loadBase;
     this.buildStablePaths(this.file, 'preview');

@@ -65,9 +65,16 @@ export const withoutWork = (files: ProjectFile[]) => files.map(({ late: _late, .
 
 // a file with the same path is replaced, and so is the last debug file.
 export function addFiles(files: ProjectFile[], added: ProjectFile[]) {
-  const paths = new Set(added.map(({ path }) => path));
-  const debug = debugFile(added);
-  const next = [...files.filter(({ path, role }) => !paths.has(path) && !(debug && role === 'debug')), ...added];
+  const byPath = new Map<string, ProjectFile>();
+  for (const file of added) {
+    const other = byPath.get(file.path);
+    if (other && other.sha256 !== file.sha256) throw new ToolError('invalid-argument', `Two of these files are called ${file.path}. A project keeps one file under each name.`);
+    byPath.set(file.path, other ?? file);
+  }
+  const once = [...byPath.values()];
+  const [debug, second] = once.filter(({ role }) => role === 'debug');
+  if (second) throw new ToolError('invalid-argument', `${debug.path} and ${second.path} are both debug files of this program. A project keeps one, so add only the one that you need.`);
+  const next = [...files.filter(({ path, role }) => !byPath.has(path) && !(debug && role === 'debug')), ...once];
   if (next.length > fileLimit) throw new ToolError('too-large', `A project can list up to ${fileLimit.toLocaleString('en')} files.`);
   return next;
 }

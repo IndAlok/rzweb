@@ -336,3 +336,15 @@ withEngine('bytes marked as data or a record have no jumps in later runs', async
   await session.startAnalysisJob({ passes: ['aar'] });
   expect(await jumps()).toEqual([0x100e, 0x1015, 0x101e]);
 });
+
+withEngine('a prototype does not take the name whose signature another function shows', async () => {
+  const { session } = await recorded({ name: 'debug-pie', data: fixture('debug-pie') });
+  await session.startAnalysisJob({ depth: 2 });
+  const { items } = session.listFunctions({ query: 'dbg.' });
+  const [main, sum] = ['dbg.main', 'dbg.sum'].map(name => items.find(fn => fn.name === name)!.addr);
+  const prototype = { kind: 'prototype' as const, returns: 'char *', parameters: [{ name: 'x', type: 'char *' }] };
+  const before = await session.describeFunction(sum);
+  await expect(session.editFunction(main, { ...prototype, name: 'sum' })).rejects.toThrow('dbg.sum shows the signature named sum. Choose another name.');
+  expect(await session.describeFunction(sum)).toEqual(before);
+  expect((await session.editFunction(main, { ...prototype, name: 'start' })).function!.record.name).toBe('start');
+});

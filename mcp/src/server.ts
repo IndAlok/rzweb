@@ -9,7 +9,7 @@ import { debugPlace, roleOf } from './attachedFiles.js';
 import { readElfNotes } from './elfNotes.js';
 import { targetWarnings } from './comparedSide.js';
 import { editMaps, lostText } from './fileMaps.js';
-import { findProvider, libraryFile, type LibraryExports, type LinkedLibrary } from './libraries.js';
+import { findProvider, readVersions, libraryFile, type LibraryExports, type LinkedLibrary } from './libraries.js';
 import { lineAt, lineSamples, type LineSample } from './sourceLines.js';
 import { addFiles, afterWork, debugFile, fileRoles, projectPath, removeFile, type ProjectFile } from './projectFiles.js';
 import { hasWork, readRecord, takeRecord } from './analysisRecord.js';
@@ -88,7 +88,7 @@ import {
   DiskContextStore, readWorking, type AttachedFile, type FileContents,
   type ImportPart, type JobStatus, type RevisionReason, type StoredContext, type StoredRevision, type WorkingBytes,
 } from './store.js';
-import { WasmEngine, paginate, programPath } from './engine.js';
+import { WasmEngine, endingOf, paginate, programPath } from './engine.js';
 import { wholeFile, type ClientFile, type ClientFiles } from './fileScope.js';
 import { cleanName } from './names.js';
 import { lookText, readFacts, type TargetFacts } from './targetFacts.js';
@@ -169,7 +169,7 @@ export interface ServerOptions {
 }
 
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
-type Opened = Pick<StoredContext, 'id' | 'target' | 'loadBase' | 'artifactHash' | 'files' | 'work'>;
+type Opened = Pick<StoredContext, 'id' | 'ending' | 'target' | 'loadBase' | 'artifactHash' | 'files' | 'work'>;
 
 interface Live {
   head: string | null;
@@ -273,9 +273,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     const debug = listed && (added.find(({ hash }) => hash === listed.sha256)?.data ?? (await store.getArtifact(listed.sha256))?.data.whole());
     let place;
     try {
-      place = debug && !ctx.target ? debugPlace(original, debug, programPath(ctx.id, ctx.artifactHash)) : undefined;
+      place = debug && !ctx.target ? debugPlace(original, debug, programPath(ctx.id, ctx.artifactHash, ctx.ending)) : undefined;
     } catch { /* debug_companion_records tells why it is not used */ }
-    await engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, hash: ctx.artifactHash, debugFile: place });
+    await engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, hash: ctx.artifactHash, ending: ctx.ending, debugFile: place });
     if (!rzdb?.length) engine.record = { ...engine.record, files: ctx.files ?? [], work: ctx.work };
   };
 
@@ -461,14 +461,14 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
 
   // the baseline of a comparison, as it is in the library.
   const savedSide = async (id: string, wanted?: string) => {
-    const { name, artifactHash, target, loadBase, currentRevisionId } = await requireContext(id);
+    const { name, ending, artifactHash, target, loadBase, currentRevisionId } = await requireContext(id);
     const revision = wanted ?? currentRevisionId;
     const artifact = await store.getArtifact(artifactHash);
     if (!artifact) throw new ToolError('not-found', 'Missing baseline artifact.');
     const other = revision ? await store.getRevision(id, revision) : null;
     if (revision && !other) throw new ToolError('not-found', 'Missing baseline revision.');
     const { image: data } = other ? await readWorking(other, artifact.data) : { image: artifact.data };
-    return { data, rzdb: other?.rzdb ?? null, target, loadBase, savedBy: other?.meta.identity?.runtimeKey,
+    return { data, rzdb: other?.rzdb ?? null, ending, target, loadBase, savedBy: other?.meta.identity?.runtimeKey,
       facts: { name, hash: await hashOf(artifactHash, artifact.data, data), original: artifactHash, revision, depth: other?.meta.achievedDepth ?? 0 } };
   };
 
@@ -731,6 +731,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const file = await files.open(chosen);
       let from: ImportPart = { offset: 0, size: file.size };
       let title = file.name;
+      let ending = endingOf(title);
       let behind: string | undefined;
       let place: Placement | undefined;
       // it has a header of its own.
@@ -759,6 +760,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
           const inner = await drive(extra)(archive.standing(index), 'Unpacking the file');
           if (inner.archive !== archive && passed(containers.find(({ id }) => id === archive!.row(index!).kind?.container))) ({ archive, index } = inner);
           const { name } = archive.row(index);
+          ending = endingOf(name);
           const content = archive.content(index);
           const { size, packed = from.size } = content;
           const known = size ?? 0;
@@ -799,7 +801,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const loadBase = load_base && address64(hex(load_base))!;
       if (target && loadBase) return errorResult('invalid-base', 'A raw target has its own base.');
       return store.importFile(file.place, from, reading(extra, from.size ?? 0), async (data, hash) => {
-        const opened = { id: randomUUID(), target, loadBase, artifactHash: hash };
+        const opened = { id: randomUUID(), ending, target, loadBase, artifactHash: hash };
         type Facts = TargetFacts | { error: string };
         const describe = async (as: Opened): Promise<Facts> => {
           await openImage(as, data);
@@ -816,7 +818,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
         try {
           // a file that rizin cannot load by itself can still be mapped.
           facts = target || loadBase ? {
-            detected: await describe({ id: opened.id, artifactHash: hash }).catch(error => ({ error: String(error) })),
+            detected: await describe({ id: opened.id, ending, artifactHash: hash }).catch(error => ({ error: String(error) })),
             opened_as: await describe(opened),
           } : { detected: await describe(opened) };
         } catch (error) {
@@ -826,7 +828,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
         const existing = (await store.list()).contexts.filter(ctx => ctx.artifactHash === hash).map(summary);
         try {
           await store.createContext({
-            id: opened.id, name: name ?? title, data, analysisDepth: analysis_depth, target, loadBase: engine.loadBase, origin,
+            id: opened.id, name: name ?? title, ending, data, analysisDepth: analysis_depth, target, loadBase: engine.loadBase, origin,
             extras: place?.text && encodeExtras({ text: place.text }, data),
           });
         } catch (error) {
@@ -848,13 +850,13 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     const { target, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey } = metadata ?? {};
     const history = new EditHistory();
     history.restore(edits, image);
-    const opened = { id: randomUUID(), target, artifactHash: artifactHash ?? await store.hashBytes(original.whole()) };
+    const opened = { id: randomUUID(), ending: endingOf(name), target, artifactHash: artifactHash ?? await store.hashBytes(original.whole()) };
     live = null;
     await openImage(opened, image, rzdb, original, attached);
     const names = new Map(engine.record.files.map(({ sha256, path }) => [sha256, path]));
     const imported = await store.createContext({
       attached: attached.map(({ hash, data }) => ({ name: names.get(hash)!, data })),
-      id: opened.id, name, data: original, rzdb, target, analysisKey, achievedDepth, analysisDepth, runtimeKey, loadBase: engine.loadBase,
+      id: opened.id, name, ending: opened.ending, data: original, rzdb, target, analysisKey, achievedDepth, analysisDepth, runtimeKey, loadBase: engine.loadBase,
       notes, extras: encodeExtras(workspace, original), log, working: original !== image || edits ? { image, edits } : undefined,
       origin: metadata?.origin ?? { kind: 'import', name: from },
       editedFrom: editedFrom ?? (original === image && originalHash !== workingHash ? originalHash : undefined),
@@ -1008,7 +1010,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const { bookmarks, tags, searches, text } = await store.readExtras(ctx.id, original);
       const loadBase = load_base ? address64(hex(load_base))! : target ? undefined : engine.loadBase;
       const start = startFrom(listed, takeWork(run, rzdb, { base: engine.loadBase ?? ownBase, target: ctx.target }, bookmarks, engine.record.work), { base: loadBase ?? ownBase, target });
-      const next = { id: randomUUID(), target, loadBase, artifactHash: ctx.artifactHash, files: start.files, work: start.work };
+      const next = { id: randomUUID(), ending: ctx.ending, target, loadBase, artifactHash: ctx.artifactHash, files: start.files, work: start.work };
       live = null;
       try {
         await openImage(next, original);
@@ -1284,10 +1286,11 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     exclusive(async ({ context_id, table, query, order, offset, limit }, { signal }) => {
       const { target } = await ensureLive(context_id);
       const linked = table === 'iij' ? await linkedLibraries(signal) : [];
+      const versions = linked.length ? readVersions(run) : new Map<number, string>();
       const page = paginate(explorerRows(table, target, query, order), offset, limit ?? 50);
       return jsonResult({ table, title: tables[table], source: tableSources[table], ...page, items: page.items.map(row => {
         const file = table === 'ilj' ? libraryFile(engine.record.files, String(row.value)) : undefined;
-        const provider = linked.length ? findProvider(row.value as { name: string; libname?: string }, linked) : null;
+        const provider = linked.length ? findProvider(row.value as { name: string; libname?: string; ordinal?: number }, linked, versions) : null;
         return {
           ...recordRow(row, table), ...(file && { linked: linkOf(file) }),
           ...(provider && { found_in: { ...linkOf(provider.file), address: provider.address } }),
@@ -2039,12 +2042,12 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       },
     },
     exclusive(async ({ context_id, address, registers = [], memory = [], steps }, { signal }) => {
-      const { target } = await ensureLive(context_id);
+      const { ending, target } = await ensureLive(context_id);
       const start = {
         address: hex(address), registers: registers.map(({ name, value }) => ({ name, value: hex(value) })),
         memory: memory.map(block => ({ ...block, address: hex(block.address) })), steps,
       };
-      const copy = { data: live!.image, rzdb: engine.saveRzdb(), target, loadBase: engine.loadBase, start };
+      const copy = { data: live!.image, rzdb: engine.saveRzdb(), ending, target, loadBase: engine.loadBase, start };
       return jsonResult((await readSavedAnalysis(copy, signal)).evaluated!);
     }),
   );
