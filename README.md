@@ -34,7 +34,7 @@ Each open binary is a context. Artifact bytes, a current `.rzdb`, and a short re
 
 The WASM build comes from [rzwasi](https://github.com/IndAlok/rzwasi). Stock Pages WASM has no jsdec or rz-ghidra. Decompiler view uses `pdg`, `pdd`, or `pdc` when the build ships one, otherwise `pdf` with `asm.pseudo`. Architectures without pseudo syntax, such as RISC-V, get plain disassembly.
 
-An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MCP client at it. it sends nothing itself unless you allow it, but a client with a hosted model passes the answers on to that provider. it can also [work on the file in a browser tab](mcp/README.md#a-file-in-a-browser-tab). See that folder.
+An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MCP client at it. it sends nothing itself, but a client with a hosted model passes the answers on to that provider. it can also [work on the file in a browser tab](mcp/README.md#a-file-in-a-browser-tab). See that folder.
 
 ## Featured in
 

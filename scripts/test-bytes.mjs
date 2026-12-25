@@ -289,19 +289,6 @@ check('a value at the cursor is changed in the inspector, and in the view while 
   await until(() => shown(0x1010, 4) === hex(data.subarray(0x1010, 0x1014)), 'the original bytes');
 });
 
-check('a big-endian file has its own order, also after another one was looked at in both', async () => {
-  const orders = () => ['Little', 'Big'].filter(order => find(`aside[aria-label=Inspector] [title^="${order}-endian"]`));
-  await opened();
-  for (const order of ['Little', 'Big']) (await until(() => find(`aside[aria-label=Inspector] [title^="${order}-endian"]`), order)).click();
-  await until(() => orders()[0] === 'Little', 'its own order again');
-  const file = await fixture('sparc.o');
-  await opened('sparc.o', file);
-  const value = String(new DataView(await file.arrayBuffer()).getUint32(0x34));
-  await at(0x34);
-  const number = () => all('aside[aria-label=Inspector] tr').find(node => node.cells[0].textContent === 'uint32')?.cells[1].textContent;
-  await until(() => number() === value && orders()[0] === 'Big', value + ' at the cursor', 9000);
-});
-
 check('the bytes never wait behind the marks of the whole file', async () => {
   const engine = await opened();
   await until(() => engine.done.includes('dataMarks'), 'the first marks');

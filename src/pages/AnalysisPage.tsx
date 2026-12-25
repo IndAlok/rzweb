@@ -327,7 +327,7 @@ export default function AnalysisPage() {
     bytes: analysisReady && activeInstance?.currentFile === currentFile ? fileBytes : null,
   });
   const linkedOffset = activeTab?.pinnedOffset ?? links.offsetOf(currentAddress);
-  const bigEndian = activeInstance?.currentFile?.target?.bigEndian ?? (infoPayload?.binaryInfo as Partial<RzBinInfo> | undefined)?.endian === 'BE';
+  const bigEndian = activeInstance?.currentFile?.target?.bigEndian ?? (infoPayload?.binaryInfo as Partial<RzBinInfo> | undefined)?.endian === 'big';
   // the byte in the second pane, until what it follows moves.
   const [besideByte, setBesideByte] = useState({ by: '', offset: 0 });
   const besideBy = activeTabId + ':' + linkedOffset;
