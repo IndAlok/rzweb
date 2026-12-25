@@ -148,4 +148,14 @@ grep -q "^engines .*${digest:0:16}" /tmp/said
 [ "$(site "https://server.test/engine/${digest:0:16}/manifest.json" | sha256sum | cut -d' ' -f1)" = "$digest" ]
 ok 'the pinned engine is there, in every encoding'
 kill %%
+
+# without the line for let's encrypt, this certificate is self-signed.
+sed -n '/^## taking it away/,$p' first/docs/server.md | sed -n '/^```sh/,/^```$/p' | grep -v -e '^```' -e certbot\ delete > away.sh
+rm -r /run/systemd/system/rzweb-mirror.service.d
+bash -ex away.sh
+[ -z "$(find /etc /opt /usr/local /var/lib -name '*rzweb*' -not -path '/var/lib/systemd/*')" ]
+fails grep -q ^rzweb /etc/passwd /etc/group
+fails nft list table inet rzweb
+fails systemctl is-active nginx rzweb rzweb-mirror.timer
+ok 'nothing of it is left'
 echo 'everything works.'
