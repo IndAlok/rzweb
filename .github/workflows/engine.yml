@@ -8,12 +8,6 @@ on:
         description: commit of IndAlok/rzwasi
         type: string
         required: true
-    outputs:
-      commit:
-        value: ${{ inputs.commit }}
-      kit:
-        description: key of the cache of ~/kit with engine, older and native
-        value: kit-${{ inputs.commit }}
 
 permissions:
   contents: read

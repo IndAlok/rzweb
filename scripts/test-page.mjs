@@ -100,9 +100,9 @@ check('open forms survive a refresh', async () => {
   const main = await select('main');
   await pane('terminal');
   await view('Flags');
-  type(await until(() => find('[aria-label="Filter Flags"]'), 'flags'), main);
-  await until(() => find('[aria-label="Flags records"]')?.textContent.includes(main), 'flag of main');
+  await until(() => find('[aria-label="Flags records"]')?.textContent.includes(main), 'flags');
   type(find('[aria-label="Flag or space name"]'), 'half_typed');
+  type(find('[aria-label="Filter Flags"]'), main);
   await command(engine, 'f+ follow_me @ ' + main);
   await until(() => find('[aria-label="Flags records"]').textContent.includes('follow_me'), 'new flag in the open view');
   expect(find('[aria-label="Flag or space name"]').value === 'half_typed', 'the flag form was cleared');

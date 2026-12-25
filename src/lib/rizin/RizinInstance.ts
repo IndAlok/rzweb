@@ -8,6 +8,7 @@ import type { FunctionEdit, InstructionEdit } from '../../../mcp/src/analysisIns
 import type { AnalysisPlan } from '../../../mcp/src/passes';
 import { requireAddress, type Address } from './analysisModel';
 import type { FlagEdit } from '../../../mcp/src/flags';
+import type { TextLayout } from '../../../mcp/src/containers/hexText';
 import type { AnnotationEdit } from '../../../mcp/src/annotation';
 import type { StringScan } from '../../../mcp/src/stringScan';
 import type { DecompilerChoice } from '../../../mcp/src/decompiler';
@@ -271,6 +272,11 @@ export class RizinInstance {
     return this.send<'describeTarget'>({ id: ++this.nextId, method: 'describeTarget', question });
   }
 
+  // for the file of the last description.
+  async proposeTargets() {
+    return (await this.send<'proposeTargets'>({ id: ++this.nextId, method: 'proposeTargets' })).proposals;
+  }
+
   async listProcessors() {
     return (await this.send<'listProcessors'>({ id: ++this.nextId, method: 'listProcessors' })).processors;
   }
@@ -346,6 +352,11 @@ export class RizinInstance {
 
   async describeInstruction(address: Address) {
     return (await this.send<'describeInstruction'>({ id: ++this.nextId, method: 'describeInstruction', address })).info;
+  }
+
+  // changes registers and memory of the engine, so it belongs in a copy of the project.
+  async evaluate(start: import('../../../mcp/src/instructionState').StartState) {
+    return (await this.send<'evaluate'>({ id: ++this.nextId, method: 'evaluate', start })).result;
   }
 
   async describeFunction(address: Address) {
@@ -490,8 +501,14 @@ export class RizinInstance {
     return this.send<'patchFile'>({ id: ++this.nextId, method: 'patchFile', offset, hex });
   }
 
-  async exportBinary(): Promise<{ data: Blob; name: string }> {
-    return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary' });
+  // with a layout, the bytes are written as the text that they came from.
+  async exportBinary(text?: TextLayout): Promise<{ data: Blob; name: string }> {
+    return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary', text });
+  }
+
+  // the file and the analysis as they are now, for an engine that is thrown away afterwards.
+  async copyProject() {
+    return this.send<'copyProject'>({ id: ++this.nextId, method: 'copyProject' });
   }
 
   matchDebugFile(data: Uint8Array) {

@@ -9,11 +9,13 @@ import type { FunctionEdit, InstructionEdit, editFunction, editInstruction, desc
 import type { describeAddress } from '../../../mcp/src/locationPath';
 import type { AnalysisPlan, Runs } from '../../../mcp/src/passes';
 import type { Processor, ProcessorOptions, TargetFacts } from '../../../mcp/src/targetFacts';
+import type { Proposal } from '../../../mcp/src/raw/propose';
 import type { XrefsResult, XrefScope } from './xrefs';
 import type { Address, CallGraphMode } from './analysisModel';
 import type { BasicBlock, GraphElements, GraphNode, GraphEdge } from './graphs';
 import type { CommandHelp } from '../../../mcp/src/commandHelp';
 import type { FlagEdit, FlagPage } from '../../../mcp/src/flags';
+import type { TextLayout } from '../../../mcp/src/containers/hexText';
 import type { RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 import type { EngineSetting, SettingReceipt } from '../../../mcp/src/settings';
 import type { AnnotationEdit, AnnotationReceipt } from '../../../mcp/src/annotation';
@@ -160,6 +162,7 @@ export interface RizinStateSnapshot {
 export type RizinRequest =
   | { id: number; method: 'open'; file: RizinFile; config?: RizinInstanceConfig; restoreProjectData?: Uint8Array }
   | { id: number; method: 'describeTarget'; question: TargetQuestion }
+  | { id: number; method: 'proposeTargets' }
   | { id: number; method: 'listProcessors' }
   | { id: number; method: 'describeProcessor'; arch: string }
   | { id: number; method: 'flags'; space: string; change?: FlagEdit }
@@ -175,6 +178,7 @@ export type RizinRequest =
   | { id: number; method: 'exportedProject' }
   | { id: number; method: 'findings'; bookmarks: { address: Address; name: string }[] }
   | { id: number; method: 'describeInstruction'; address: Address }
+  | { id: number; method: 'evaluate'; start: import('../../../mcp/src/instructionState').StartState }
   | { id: number; method: 'describeFunction'; address: Address }
   | { id: number; method: 'describeAddress'; address: Address }
   | { id: number; method: 'readComment'; address: Address }
@@ -201,7 +205,8 @@ export type RizinRequest =
   | { id: number; method: 'replayEdit'; direction: EditDirection }
   | { id: number; method: 'resetImage' }
   | { id: number; method: 'patchFile'; offset: number; hex: string }
-  | { id: number; method: 'exportBinary' }
+  | { id: number; method: 'exportBinary'; text?: TextLayout }
+  | { id: number; method: 'copyProject' }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
   | { id: number; method: 'scriptCall'; name: ApiName; args: unknown[] }
@@ -224,6 +229,7 @@ export interface RizinResultMap {
     commandCatalog: Record<string, RizinCommandHelpEntry>;
   };
   describeTarget: TargetFacts;
+  proposeTargets: { proposals: Proposal[] };
   listProcessors: { processors: Processor[] };
   describeProcessor: ProcessorOptions;
   flags: FlagPage;
@@ -242,6 +248,7 @@ export interface RizinResultMap {
   exportedProject: import('../../../mcp/src/exportManifest').ExportedProject;
   findings: { rows: import('../../../mcp/src/report').Finding[] };
   describeInstruction: { info: ReturnType<typeof describeInstruction> };
+  evaluate: { result: import('../../../mcp/src/instructionState').EvaluatedCode };
   describeFunction: { info: ReturnType<typeof describeFunction> };
   describeAddress: { info: ReturnType<typeof describeAddress> };
   readComment: { text: string };
@@ -272,6 +279,7 @@ export interface RizinResultMap {
   resetImage: Record<string, never>;
   patchFile: { ok: boolean; error?: string };
   exportBinary: { data: Blob; name: string };
+  copyProject: { file: RizinFile; project: Uint8Array };
   matchDebugFile: CompanionRecords['identity'];
   runScript: ScriptResult;
   scriptCall: { value: unknown };

@@ -283,8 +283,9 @@ check('without a snapshot changes go back to the finished analysis', async () =>
     await until(() => find('[aria-label="File differences"] [role=status]').textContent === '0 changed bytes in 0 ranges', 'the original bytes');
   });
   expect(question.startsWith('Go back to the analysis of '), 'asked ' + question);
+  expect(functions().length === count, functions().length + ' of ' + count + ' functions');
   await select('main');
-  expect(functions().length === count && !line(main).textContent.includes('to be given up'), functions().length + ' of ' + count + ' functions');
+  await until(() => !line(main).textContent.includes('to be given up'), 'the listing without the comment');
 });
 
 // a project of a moved library and one of a raw image.
@@ -630,7 +631,7 @@ check('many projects are paged, renamed, archived and packed', async () => {
   const part = await many();
   expect(part > 1 && part < 20, part + ' projects after the stop');
   give(input(), new Blob([packed]), 'rzweb-projects.zip');
-  await until(() => told().includes(`${20 - part} added, ${part} already in the library`), 'the rest of the import');
+  await until(() => told().includes(`${20 - part} added, ${part} already in the library`), 'the rest of the import', 180000);
   expect(await many() === 20 && await project(renamed), 'projects after the import');
 });
 

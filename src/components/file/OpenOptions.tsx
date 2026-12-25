@@ -135,6 +135,10 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
     }
   }
 
+  const [known] = matches ?? (source ? [source] : []);
+  // a file that is saved already needs room only for its new project.
+  const needed = known ? 2 ** 20 : size;
+
   async function open({ again = !!source, inMemory = temporary } = {}) {
     if (!file || !choice) return false;
     setBusy(true);
@@ -165,9 +169,8 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
         onOpen(savedFile(context));
         return true;
       };
-      const [known] = matches ?? (source ? [source] : []);
       if (known) return await add({ hash: known.artifactHash, size });
-      // a small one is just tried. firefox counts the room of removed rows only after it has refused a write.
+      // a small one is just tried, the browser's numbers are too rough for it.
       const missing = large ? size - await freeSpace() : 0;
       if (missing > 0) {
         setFull(missing);
@@ -175,8 +178,10 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
       }
       return await read(add);
     } catch (error) {
-      if (isStorageFull(error)) setFull(size);
-      else if (!importing.current?.signal.aborted) toast.error(error instanceof Error ? error.message : 'Unable to open the selected binary.');
+      if (isStorageFull(error)) {
+        const missing = needed - await freeSpace();
+        setFull(missing > 0 ? missing : needed);
+      } else if (!importing.current?.signal.aborted) toast.error(error instanceof Error ? error.message : 'Unable to open the selected binary.');
       return false;
     } finally {
       setBusy(false);
@@ -262,9 +267,10 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
       )}
       {!!full && file && (
         <div role="alert" className="mt-4 rounded border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
-          <p className="font-medium text-foreground">There is no room for {file.name} in this browser.</p>
+          <p className="font-medium text-foreground">There is no room for {known && 'another project of '}{file.name} in this browser.</p>
           <p className="mt-1 text-muted-foreground">
-            It has {formatSize(size)}{full < size && `, and this site can store ${formatSize(size - full)} more`}. Free space to save it as a project, or{' '}
+            {!known && `It has ${formatSize(size)}${full < size ? `, and this site can store ${formatSize(size - full)} more` : ''}. `}
+            Free space to save it as a project, or{' '}
             {large ? 'open it without saving. It is then read from the disk, and your changes stay in memory until you export them.'
               : 'open it in memory and export what you want to keep.'}
           </p>
@@ -276,7 +282,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
           </div>
         </div>
       )}
-      {freeing && <FreeSpace needed={full || size} retry={() => open({ again: true })} onClose={() => setFreeing(false)} />}
+      {freeing && <FreeSpace needed={full || needed} retry={() => open({ again: true })} onClose={() => setFreeing(false)} />}
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <label className="flex items-center gap-2 text-xs">

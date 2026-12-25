@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compare.mjs npm run test:offline
 import {
   page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, project, show, entered, launch, resume, add, analyzed, settled, home, history,
-  rename, named, dismiss, select, comment, line, address, view, run, runCommand, choice, rowChoice, records,
+  rename, named, dismiss, select, comment, line, address, view, run, runCommand, choice, rowChoice, records, listing, frame,
 } from '/suite/page-kit.mjs';
 import { after, before, elf, expected } from '/suite/known-builds.mjs';
 
@@ -240,6 +240,61 @@ check('a project exported without its file opens where that file is known', asyn
   await home();
   await bring();
   await until(() => named('chosen'), 'the name from the project');
+});
+
+// the inspector of the selected instruction, on one of its tabs.
+async function inspect(title) {
+  if (!find('[role=dialog]')) button('Inspect selection').click();
+  (await until(() => button(title), title + ' in the inspector')).click();
+}
+const table = name => all('[role=dialog] table[aria-label="' + name + '"] tr').map(row => [...row.cells].map(cell => cell.textContent.trim()));
+
+check('the inspector says what an instruction does to registers and memory', async () => {
+  await opened('known-after', after());
+  await select('main');
+  await inspect('Instruction');
+  await until(() => table('Effects').length, 'effects of push rbp');
+  same(table('Effects'), [['Registers read', 'rsp, rbp'], ['Registers changed', 'rsp'], ['Memory', 'written'], ['Stack pointer', '-8 bytes']], 'push rbp');
+  await dismiss();
+});
+
+check('code runs on test values, and the project stays as it is', async () => {
+  const engine = await opened('known-after', after());
+  await select('main');
+  await settled(engine);
+  const state = async () => JSON.stringify([listing(), address(), await project('known-after')]);
+  const start = await state();
+  const evaluate = async (registers, memory = '') => {
+    type(labeled('Registers', 'textarea'), registers);
+    type(labeled('Memory', 'textarea'), memory);
+    const form = labeled('Steps', 'input').closest('form');
+    (await until(() => button('Evaluate', form), 'evaluate button')).click();
+    await frame();
+    await until(() => button('Evaluate', form) && find('[role=dialog] [role=status], [role=dialog] [role=alert]'), 'result');
+    return find('[role=dialog] [role=status], [role=dialog] [role=alert]').textContent;
+  };
+  await inspect('Evaluate');
+  type(await until(() => labeled('Steps', 'input'), 'the form'), '256');
+  // main is total(align_up(pick(5))), and pick gives 3.
+  const said = await evaluate('');
+  expect(said.startsWith('35 steps, ended at 0x0. The code went to address 0.') && said.includes('zero at the start: rbp'), said);
+  const [registers, steps] = [table('Registers'), table('Steps')];
+  same(registers.find(([name]) => name === 'rax'), ['rax', '0x0', '0x13'], 'the result');
+  same([steps.length, steps[2]], [36, ['0x401011', 'mov rbp, rsp', 'rbp = 0x7ffeeff8']], 'the steps');
+  await evaluate('');
+  same([table('Registers'), table('Steps')], [registers, steps], 'the same run again');
+  same([await evaluate('rdi 5'), await evaluate('r99 = 1'), await evaluate('', '0x70000 = 6')], [
+    'Write "rdi 5" as a name, an equals sign and a value.', 'The machine has no register named r99.',
+    'The bytes for 0x70000 are no pairs of hex digits.'], 'refused values');
+  expect(!table('Registers').length, 'an old result beside the message');
+  const form = labeled('Steps', 'input').closest('form');
+  type(labeled('Memory', 'textarea'), '');
+  (await until(() => button('Evaluate', form), 'evaluate button')).click();
+  (await until(() => button('Stop', form), 'stop button')).click();
+  await until(() => button('Evaluate', form), 'a stopped run');
+  expect(!find('[role=dialog] [role=status], [role=dialog] [role=alert]'), 'a stopped run has a result');
+  await dismiss();
+  expect(await state() === start, 'the project changed');
 });
 
 await run('compare');

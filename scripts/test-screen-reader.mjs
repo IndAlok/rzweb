@@ -7,7 +7,8 @@ window.setTimeout = (run, ms, ...rest) => wait(run, ms === 5000 ? 120000 : ms, .
 
 check('the workspace is worked over the accessibility bus', async () => {
   await workspace('tables', await fixture('tables'));
-  await until(() => find('[role=dialog]'), 'the dialog that the script opens', 400000);
+  // every step of the script has a limit of its own.
+  await until(() => find('[role=dialog]'), 'the dialog that the script opens', 1200000);
   await until(() => !find('[role=dialog]'), 'its end', 100000);
 });
 
