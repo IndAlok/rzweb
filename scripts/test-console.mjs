@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-console.mjs npm run test:offline
 import {
   find, all, button, says, pause, check, expect, until, page, program, tab, active, workspace, launch, add, entered, show, home,
-  settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer, offers, mod, stroke, openSettings,
+  settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer, offers, stroke, openSettings,
 } from '/suite/page-kit.mjs';
 
 // some webkit builds have no shared memory even on an isolated page, so only a restart ends a command there.
@@ -268,12 +268,12 @@ check('ctrl-c copies selected output and ctrl-v pastes', async () => {
   mouse('mousedown', left + 1);
   mouse('mousemove', left + width - 1);
   mouse('mouseup', left + width - 1, { buttons: 0 });
-  expect(!key('c', mod).defaultPrevented, 'the browser cannot copy');
+  expect(!ctrlC().defaultPrevented, 'the browser cannot copy');
   const text = copies();
   expect(/^\[0x[0-9a-f]+\]> draft$/.test(text.trim()), 'copied ' + text);
   await pause(100);
   expect(lastLine().endsWith('> draft'), 'the typed line is gone');
-  expect(!key('v', mod).defaultPrevented, 'the browser cannot paste');
+  expect(!key('v', { ctrlKey: true }).defaultPrevented, 'the browser cannot paste');
   // nothing is selected any more.
   expect(ctrlC().defaultPrevented, 'the second key did not reach the terminal');
   await until(atPrompt, 'an empty line');

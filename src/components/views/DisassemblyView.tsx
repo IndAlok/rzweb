@@ -2,23 +2,23 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type Ke
 import { flushSync } from 'react-dom';
 import type { LineActions } from '@/components/shell/menus';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from '@/components/ui';
-import { useCodeWindow, useMedia, useRowHeight } from '@/hooks';
+import { useCodeWindow, useHandedFocus, useMedia, useRowHeight } from '@/hooks';
 import { copyText } from '@/lib/copy';
-import { copyRange, rangeFormats } from '@/lib/copyRange';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { jumpLanes } from '@/lib/rizin/jumpLanes';
-import { rowAt, rowsByAddress, tintOf } from '@/lib/rizin/listing';
+import { rowAt, rowsByAddress, targetsOf } from '@/lib/rizin/listing';
 import { ARROWS, columnsFor, lineAt, listingRows, widestText } from '@/lib/rizin/listingRows';
 import { listingText, type RowText } from '@/lib/rizin/listingText';
 import { useRowActions } from '@/lib/rowActions';
 import { SMALL } from '@/lib/screens';
-import { keyText, MOD_KEY, opensBeside } from '@/lib/shortcuts';
+import { opensBeside } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import { formatAddressShort } from '@/lib/utils/format';
 import { useSettingsStore } from '@/stores';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
-import { highlightColors } from '../../../mcp/src/annotation';
 import { CommentField } from './CommentField';
+import { copyEntries } from './copyEntries';
+import { highlightEntries } from './highlightEntries';
 import { JumpArrows, JumpEdges } from './JumpArrows';
 import { ListingLine } from './ListingLine';
 import { codeStart, EDGE, notesStart, type ListingLook } from './listingLook';
@@ -51,18 +51,12 @@ export interface DisassemblyViewProps {
   onFlags: (address: Address) => void;
 }
 
-// a followed jump replaces the listing. the new one takes over the focus.
-let hadFocus = false;
 // a listing that comes back stands where it was left.
 const places = new WeakMap<RzDisasmLine[], { jump: unknown; top: number }>();
 // rows that stay visible around the target of a jump.
 const AROUND = 6;
 // the least width of the field for a comment, in characters.
 const FIELD = 64;
-
-// where an instruction leads: its jump, or the data that it uses.
-const targetsOf = ({ jump, fail, refs }: RzDisasmLine) =>
-  [...new Set([jump, ...refs.map(({ addr }) => addr), fail])].filter((to): to is Address => to !== undefined);
 
 const same = (address: Address) => address;
 
@@ -124,11 +118,7 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   }, [lines, rows, rowHeight, current, jump, height, top, scrollTo, reveal]);
   useLayoutEffect(() => () => { places.set(lines, { jump: followed.current, top: top.current }); }, [lines, top]);
 
-  useLayoutEffect(() => {
-    const grid = box.current;
-    if (hadFocus && document.activeElement === document.body) grid?.focus({ preventScroll: true });
-    return () => { hadFocus = !!grid?.contains(document.activeElement); };
-  }, [box]);
+  useHandedFocus(box);
 
   // a comment that is still open keeps its text and gets the focus instead.
   const edit = (index: number) => {
@@ -161,42 +151,22 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     }), start < end ? `${(end - start + 1).toLocaleString()} instructions` : undefined);
   };
   const copies = (start: number, end: number): MenuEntry[] => {
-    const chosen = lines.slice(start, end + 1);
     const text = window.getSelection()?.toString();
-    const bytes = {
-      length: chosen.reduce((sum, { size }) => sum + size, 0),
-      name: 'memory-' + formatAddressShort(chosen[0].offset).slice(2),
-      // the listing cuts the bytes of long data.
-      read: async () => {
-        const parts = await Promise.all(chosen.map(({ offset, size, bytes: hex }) =>
-          hex.length === size * 2 ? (hex.match(/../g) ?? []).map(pair => parseInt(pair, 16)) : onRead(offset, size)));
-        return Uint8Array.from(parts.flatMap(part => [...part]));
-      },
-    };
     return [
       ...text ? [{ label: 'Selected text', run: () => void copyText(text) }] : [],
-      { label: 'With addresses', keys: keyText([MOD_KEY, 'C']), run: () => copy(start, end, 'rows') },
-      { label: 'With addresses and bytes', run: () => copy(start, end, 'bytes') },
-      { label: start < end ? 'Instructions only' : 'Instruction only', run: () => copy(start, end, 'instructions') },
-      null,
-      ...rangeFormats.map(([format, label]) => ({ label, run: () => void copyRange(bytes, format) })),
+      ...copyEntries(lines.slice(start, end + 1), form => copy(start, end, form), onRead),
     ];
   };
 
   const entriesFor = (index: number, before?: Address): MenuEntry[] => {
     const line = lines[index];
-    const color = highlights?.get(line.offset) ?? '';
-    const colors = [...highlightColors as readonly string[], ...color && !(highlightColors as readonly string[]).includes(color) ? [color] : []];
     const [start, end] = several && index >= from && index <= to ? [from, to] : [index, index];
     return props.menu(line.offset, {
       targets: targetsOf(line).map(target => ({ to: target, name: names.get(target) })),
       follow: onNavigate,
       beside: phone ? undefined : { label: besideTitle, open: onBeside },
       comment: phone ? undefined : () => edit(index),
-      highlight: [
-        { label: 'No highlight', choice: true, checked: !color, run: () => onHighlight(line.offset, '') },
-        ...colors.map(name => ({ label: name[0].toUpperCase() + name.slice(1), swatch: tintOf(name), choice: true, checked: name === color, run: () => onHighlight(line.offset, name) })),
-      ],
+      highlight: highlightEntries(highlights?.get(line.offset), color => onHighlight(line.offset, color)),
       copy: { label: start < end ? `Copy ${(end - start + 1).toLocaleString()} instructions` : 'Copy instruction', items: () => copies(start, end) },
       select: before === undefined ? undefined
         : { label: `Select from ${formatAddressShort(before)} to here`, run: () => setRange({ from: before, to: line.offset }) },

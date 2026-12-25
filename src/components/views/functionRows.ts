@@ -1,17 +1,21 @@
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
-import { formatAddressShort } from '@/lib/utils/format';
+import { formatAddressShort, isLibrary } from '@/lib/utils/format';
 import type { RzFunction } from '@/types/rizin';
+
+export { isLibrary };
 
 export type FunctionOrder = 'address' | 'name' | 'size' | 'callers';
 export const functionOrders: Record<FunctionOrder, string> = { address: 'Address', name: 'Name', size: 'Largest first', callers: 'Most callers first' };
-
-export const isLibrary = (name: string) => /(^|\.)imp\./.test(name);
 
 // rizin puts the kind of a place in front of its name.
 const tones = [[/^(fcn|sym|dbg|method|main|entry\d*)(\.|$)/, 'text-func'], [/^str\./, 'text-text'], [/^(obj|data)\./, 'text-data']] as const;
 
 // the colour of a name, as in the listing.
 export const nameTone = (name = '') => isLibrary(name) ? 'text-lib' : tones.find(([kind]) => kind.test(name))?.[1];
+
+// the colour of a symbol, by what the file says it stands for.
+export const symbolTone = ({ type, is_imported: imported }: { type?: string; is_imported?: boolean }) =>
+  imported ? 'text-lib' : type === 'FUNC' ? 'text-func' : type === 'OBJ' ? 'text-data' : undefined;
 
 const byAddress = (a: Address, b: Address) => typeof a === 'number' && typeof b === 'number' ? a - b : BigInt(a) < BigInt(b) ? -1 : Number(BigInt(a) > BigInt(b));
 

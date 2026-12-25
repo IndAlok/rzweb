@@ -59,7 +59,7 @@ async function analyze(page, name) {
 
 async function reopen(page, name) {
   const project = await wait(() => page.querySelector(`[aria-label="Organize ${name}"]`), 'finding the project ' + name);
-  project.parentElement.querySelector('button').click();
+  (project.closest('tr') ?? project.parentElement).querySelector('button').click();
   await wait(() => page.body.innerText.includes('entry0'), 'reopening ' + name);
 }
 

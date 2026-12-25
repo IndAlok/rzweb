@@ -1,3 +1,4 @@
+import type { CutLists, ListPart } from './longLists';
 import type { Trace } from './engineLog';
 import type { RecordSearch, SearchResult } from '../../../mcp/src/workspaceSearch';
 import type { MappedSearch } from '../../../mcp/src/mappedSearch';
@@ -16,6 +17,7 @@ import type { BasicBlock, GraphElements, GraphNode, GraphEdge } from './graphs';
 import type { CommandHelp } from '../../../mcp/src/commandHelp';
 import type { FlagEdit, FlagPage } from '../../../mcp/src/flags';
 import type { TextLayout } from '../../../mcp/src/containers/hexText';
+import type { Table } from '../../../mcp/src/records';
 import type { RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 import type { EngineSetting, SettingReceipt } from '../../../mcp/src/settings';
 import type { AnnotationEdit, AnnotationReceipt } from '../../../mcp/src/annotation';
@@ -164,6 +166,12 @@ export interface RizinStateSnapshot {
   hasHeaderImport?: boolean;
 }
 
+// the rows of a table as rizin has them, and the maps that check their places in the file.
+export interface RecordTable {
+  items: unknown[];
+  maps: unknown[];
+}
+
 export type RizinRequest =
   | { id: number; method: 'open'; file: RizinFile; config?: RizinInstanceConfig; restoreProjectData?: Uint8Array }
   | { id: number; method: 'describeTarget'; question: TargetQuestion }
@@ -171,6 +179,7 @@ export type RizinRequest =
   | { id: number; method: 'listProcessors' }
   | { id: number; method: 'describeProcessor'; arch: string }
   | { id: number; method: 'flags'; space: string; change?: FlagEdit }
+  | { id: number; method: 'readRecords'; table: Table }
   | { id: number; method: 'settings' }
   | { id: number; method: 'editSetting'; name: string; value: string }
   | { id: number; method: 'editAnnotation'; edit: AnnotationEdit }
@@ -238,6 +247,7 @@ export interface RizinResultMap {
   listProcessors: { processors: Processor[] };
   describeProcessor: ProcessorOptions;
   flags: FlagPage;
+  readRecords: RecordTable;
   settings: EngineSetting[];
   editSetting: SettingReceipt;
   editAnnotation: AnnotationReceipt;
@@ -329,4 +339,5 @@ export type RizinControl = { control: 'init'; runtime?: LoadedRuntime } | { cont
   | { control: 'stopFlag'; flag: Int32Array } | { control: 'stop'; id: number };
 
 export type RizinInbound = RizinRequest | RizinControl;
-export type RizinOutbound = (RizinResponse | RizinWorkerEvent) & { trace?: Trace };
+// the parts of a long list go before the message that it belongs to.
+export type RizinOutbound = ((RizinResponse | RizinWorkerEvent) & { trace?: Trace } & CutLists) | ListPart;

@@ -421,10 +421,11 @@ Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_
 - In Flags, **Edit** changes the address, size, original name, comment or space of one flag. Other flags at its address stay as they are.
 - Imports lists the stub of each name and the relocation that fills in its address. Click either one to follow it.
 - Explorer lists source files and source lines for binaries with matching debug data. Attach a local source file to preview lines.
-- In the graph, select **Map** and click to center the diagram. Focus the map and use arrow keys to pan.
-- The component, the filter and the path you choose apply to the diagram, its map and both exports. **List and paths** shows the incoming and outgoing edges of each node. Select a start and a destination there to find a shortest directed path. **Recent paths** brings it back later. Clear **Block text** to see the shape of a large function.
-- A diagram holds the 200 blocks nearest to the current address and says how many are missing. The list and the JSON export have every block.
-- In the call graph, choose callers, callees or both. Click a function to open it, to expand its neighbors or to center the graph on it. The graph stays as it is while you visit its functions.
+- Drag a graph to move it. The wheel or a pinch zooms at the pointer, `+` and `-` at the selected block, and `0` fits the graph into the view. The arrow keys go through the lines of a block, along its edges and to the blocks beside it, and `Home` leads to the entry. Double-click a line or press `Enter` to follow its jump or call. Hold `Ctrl`/`Cmd` to open it in the second pane.
+- In the graph, **Map** shows all of it and which part is on screen. Click or drag there to go to another part, or focus the map and use the arrow keys.
+- The component, the filter and the path you choose apply to the diagram, its map and both exports. **List and paths** shows the incoming and outgoing edges of each node. Select a start and a destination there, or **Path from here** in the menu of a block, to find a shortest directed path. **More** has the paths you looked for before as **Recent graph paths**. Clear **Block text** there to see the shape of a large function.
+- A diagram holds the 3,000 blocks nearest to the current address and says how many are missing. The list and the JSON export have every block.
+- In the call graph, choose callers, callees or both. Click a function to select it, then open it, expand its neighbors or center the graph on it. The graph stays as it is while you visit its functions.
 
 ### Recover an older project
 

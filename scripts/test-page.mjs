@@ -100,9 +100,9 @@ check('open forms survive a refresh', async () => {
   const main = await select('main');
   await pane('terminal');
   await view('Flags');
-  type(await until(() => find('[aria-label="Filter Flags"]'), 'flags'), main);
-  await until(() => find('[aria-label="Flags records"]')?.textContent.includes(main), 'flag of main');
+  await until(() => find('[aria-label="Flags records"]')?.textContent.includes(main), 'flags');
   type(find('[aria-label="Flag or space name"]'), 'half_typed');
+  type(find('[aria-label="Filter Flags"]'), main);
   await command(engine, 'f+ follow_me @ ' + main);
   await until(() => find('[aria-label="Flags records"]').textContent.includes('follow_me'), 'new flag in the open view');
   expect(find('[aria-label="Flag or space name"]').value === 'half_typed', 'the flag form was cleared');
@@ -115,7 +115,7 @@ check('open forms survive a refresh', async () => {
   await command(engine, 'CC- @ ' + main);
   await view('Graph');
   (await until(() => button('Map'), 'graph')).click();
-  const mapped = () => until(() => find('[aria-label="Graph overview"] > rect')?.hasAttribute('width'), 'graph map');
+  const mapped = () => until(() => Number(find('[aria-label="Graph overview"] > rect')?.getAttribute('width')), 'graph map');
   await mapped();
   // the height follows the window, which a new notice can shorten.
   const frame = () => [...find('[aria-label="Graph overview"] > rect').attributes]
@@ -128,6 +128,7 @@ check('open forms survive a refresh', async () => {
   const { functionName, functionAddress } = functions().find(row => /inc$|^step_/.test(row.dataset.functionName)).dataset;
   await command(engine, 'afn seen_zoomed @ ' + functionAddress);
   await until(() => graph().includes('seen_zoomed'), 'new name in the graph');
+  button('Diagram').click();
   await mapped();
   expect(frame() === zoomed, 'the graph moved from ' + zoomed + ' to ' + frame());
   await command(engine, 'afn ' + functionName + ' @ ' + functionAddress);
@@ -639,14 +640,15 @@ check('binary info badges and long lists', async () => {
   await analyzed(await launch('pie', await fixture('debug-pie')));
   page.alter = null;
   await view('Info');
-  const badge = name => all('div.rounded').find(node => node.textContent.trim().startsWith(name) && node.querySelector('svg'));
-  await until(() => badge('NX'), 'security badges');
+  const fact = name => all('[aria-label="Binary info"] dt').find(node => node.textContent === name)?.nextElementSibling;
+  await until(() => fact('NX'), 'protections');
   const wrong = [];
-  if (!badge('PIE')?.textContent.endsWith('on')) wrong.push('PIE is shown as off');
-  if (!/partial|full/i.test(badge('RELRO')?.textContent ?? '')) wrong.push('RELRO does not say which kind');
-  const list = () => all('section').find(node => node.querySelector('h4')?.textContent === 'Relocations');
+  if (fact('PIE')?.textContent !== 'on') wrong.push('PIE is shown as off');
+  if (!/^(partial|full)$/.test(fact('RELRO')?.textContent)) wrong.push('RELRO does not say which kind');
+  if (!/cannot be executed/.test(fact('NX').parentElement.title)) wrong.push('nothing says what NX means');
+  const list = () => all('section').find(node => node.querySelector('h3')?.textContent === 'Relocations');
   if (!/\d of 100 items/.test(list().innerText)) wrong.push('the list does not say that it is cut');
-  if (!/3 more fields/.test(list().innerText)) wrong.push('hidden fields are not mentioned');
+  if (!list().textContent.includes('value-0-10')) wrong.push('the last field is missing');
   for (let step = 0; step < 6 && !list().textContent.includes('value-99-0'); step++) {
     [...list().querySelectorAll('button')].find(node => /^Show \d+ more$/.test(node.textContent.trim()))?.click();
     await pause(100);
@@ -655,8 +657,8 @@ check('binary info badges and long lists', async () => {
   await add('windows', await fixture('pe64.exe'));
   await entered('windows');
   await view('Info');
-  await until(() => badge('NX'), 'security badges');
-  if (badge('RELRO')) wrong.push('RELRO is shown for a file that has none');
+  await until(() => fact('Class')?.textContent === 'PE32+' && fact('NX'), 'protections');
+  if (fact('RELRO')) wrong.push('RELRO is shown for a file that has none');
   expect(!wrong.length, wrong.join(', '));
 });
 

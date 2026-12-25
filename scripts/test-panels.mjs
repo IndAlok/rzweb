@@ -1,6 +1,6 @@
 // terminal, scripts, hex, search, palette, settings and tables of the production ui.
 // run it with RZWEB_SUITE=scripts/test-panels.mjs npm run test:offline
-import { answerQuestions, choice, command, functionList, goTo, mod, offers, openView } from '/suite/frame-kit.mjs';
+import { answerQuestions, choice, command, functionList, goTo, offers, openView } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -750,7 +750,7 @@ try {
   });
 
   const palette = async text => {
-    key(document.body, 'k', { ...mod, code: 'KeyK' });
+    key(document.body, 'k', { ctrlKey: true, code: 'KeyK' });
     const field = await until(() => address().ariaExpanded === 'true' && address(), 'open field');
     enter(field, text);
     await sleep(400);
@@ -872,27 +872,11 @@ try {
     [frame.style.width, frame.style.height] = sizes[size].map(length => length + 'px');
     await sleep(300);
   }
-  async function openFile(picker, look = () => {}) {
-    const doc = frame.contentDocument;
-    const other = tiny.slice();
-    other[other.length - 1] ^= 2;
-    await attach(picker, new frame.contentWindow.File([other], 'second'));
-    await until(() => button('Analyze', doc), 'chosen file');
-    await look('chosen file');
-    await press('Analyze', doc);
-    // on a small screen the functions are behind a button.
-    await until(() => one('[aria-label=Places], [aria-label="Show function list"]', doc), 'workspace in the second window', 60000);
-    await functionList(doc);
-    await until(() => one('[data-function-name]', doc), 'analysis in the second window', 60000);
-  }
-  // a part of the suite can begin with each of the checks that use it.
-  async function secondWindow() {
-    if (!frame.isConnected) await openFile(await openWindow());
-    return frame.contentDocument;
-  }
   await check('every control of the home page can be reached in a small window', async () => {
     const picker = await openWindow();
     const doc = frame.contentDocument;
+    const other = tiny.slice();
+    other[other.length - 1] ^= 2;
     const lost = [];
     const look = async part => {
       for (const size of Object.keys(sizes)) {
@@ -901,11 +885,18 @@ try {
       }
     };
     await look('home page');
-    await openFile(picker, look);
+    await attach(picker, new frame.contentWindow.File([other], 'second'));
+    await until(() => button('Analyze', doc), 'chosen file');
+    await look('chosen file');
+    await press('Analyze', doc);
+    // on a small screen the functions are behind a button.
+    await until(() => one('[aria-label=Places], [aria-label="Show function list"]', doc), 'workspace in the second window', 60000);
+    await functionList(doc);
+    await until(() => one('[data-function-name]', doc), 'analysis in the second window', 60000);
     assert(!lost.length, lost.join('\n'));
   });
   for (const size of Object.keys(sizes)) await check('every control can be reached ' + size, async () => {
-    const doc = await secondWindow();
+    const doc = frame.contentDocument;
     await resize(size);
     enter(one('[aria-label="Search functions"]', await functionList(doc)), 'main');
     const row = await until(() => one('[data-function-name$="main"]', doc), 'main in the second window');
@@ -945,7 +936,7 @@ try {
   });
 
   await check('option and a digit still type symbols on a mac', async () => {
-    const doc = await secondWindow();
+    const doc = frame.contentDocument;
     await panel('Strings', doc);
     const field = await until(() => one('[aria-label="Filter Strings"]', doc), 'filter');
     const views = () => all('[aria-label=Views] [aria-selected=true]', doc).map(tab => tab.textContent.trim()).join();
