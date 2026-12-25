@@ -44,8 +44,7 @@ type CacheEntry = Awaited<ReturnType<typeof measure>>['candidates'][number];
 
 export function StorageReport({ onChange }: { onChange: () => void }) {
   const [report, setReport] = useState<Awaited<ReturnType<typeof measure>>>();
-  // what is being done.
-  const [busy, setBusy] = useState('Measuring…');
+  const [busy, setBusy] = useState(true);
   const [target, setTarget] = useState('');
   const budget = Math.floor(Number(target) * 1024 * 1024);
   const plan = report && target && Number.isSafeInteger(budget) && budget >= 0
@@ -54,12 +53,12 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
   useEffect(() => {
     let ignore = false;
     measure().then(found => { if (!ignore) setReport(found); }, error => { if (!ignore) toast.error(reasonOf(error)); })
-      .finally(() => setBusy(''));
+      .finally(() => setBusy(false));
     return () => { ignore = true; };
   }, []);
 
   async function requestPersistence() {
-    setBusy('Asking the browser…');
+    setBusy(true);
     try {
       const granted = await navigator.storage.persist();
       if (!granted) toast.info('The browser did not grant persistent storage. Keep backups of important projects.');
@@ -67,7 +66,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
     } catch (error) {
       toast.error(reasonOf(error));
     } finally {
-      setBusy('');
+      setBusy(false);
     }
   }
 
@@ -75,7 +74,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
     if (!plan?.count || !await confirmed(`Permanently remove ${counted(plan.count, 'older autosave')} from ${counted(plan.groups.length, 'project')}?`, {
       accept: 'Remove', danger: true, text: 'This cannot be undone.',
     })) return;
-    setBusy('Removing…');
+    setBusy(true);
     try {
       const count = await applyStorageCleanup(plan.groups);
       toast.success(`Removed ${counted(count, 'older autosave')}.`);
@@ -86,27 +85,27 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
       setReport(undefined);
       toast.error(reasonOf(error));
     } finally {
-      setBusy('');
+      setBusy(false);
     }
   }
 
   async function removeOriginal({ hash, fileName }: { hash: string; fileName: string }) {
-    if (!await confirmed(`Permanently remove the stored file “${projectName(fileName)}”?`, { accept: 'Remove', danger: true, text: 'No project uses it. This cannot be undone.' })) return;
-    setBusy('Removing…');
+    if (!await confirmed(`Permanently remove the stored file “${fileName}”?`, { accept: 'Remove', danger: true, text: 'No project uses it. This cannot be undone.' })) return;
+    setBusy(true);
     try {
       await removeUnusedOriginal(hash);
-      toast.success('Removed ' + projectName(fileName) + '.');
+      toast.success('Removed ' + fileName + '.');
       onChange();
       setReport(await measure());
     } catch (error) {
       toast.error(reasonOf(error));
     } finally {
-      setBusy('');
+      setBusy(false);
     }
   }
 
   async function recover(entry: CacheEntry, name: string, original?: File) {
-    setBusy('Recovering…');
+    setBusy(true);
     try {
       const project = await recoverLegacyContext(entry.hash, entry.timestamp, name,
         original && new Uint8Array(await original.arrayBuffer()));
@@ -118,7 +117,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
         ? 'Storage is full. Free space and retry. The cached copy is unchanged.'
         : reasonOf(error));
     } finally {
-      setBusy('');
+      setBusy(false);
     }
   }
 
@@ -133,7 +132,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
   }
 
   async function exportForEarlier() {
-    setBusy('Packing…');
+    setBusy(true);
     try {
       const { data, skipped } = await exportLibrary(await listContexts(), { legacy: true });
       downloadBytes(data, 'rzweb-projects-v1.zip');
@@ -141,7 +140,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
     } catch (error) {
       toast.error(reasonOf(error));
     } finally {
-      setBusy('');
+      setBusy(false);
     }
   }
 
@@ -149,7 +148,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
     if (project && !await confirmed(`Remove ${counted(project.removable, 'older automatic revision')} from “${project.name}”?`, {
       accept: 'Remove', danger: true, text: 'This cannot be undone. The current revision, original and manual snapshots will remain.',
     })) return;
-    setBusy(project ? 'Removing…' : 'Measuring…');
+    setBusy(true);
     try {
       if (project) {
         const count = await pruneAutomaticRevisions(project.id, project.head);
@@ -161,12 +160,12 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
       setReport(undefined);
       toast.error(reasonOf(error));
     } finally {
-      setBusy('');
+      setBusy(false);
     }
   }
   return (
     <div className="mt-2 grid max-w-3xl grid-cols-1 gap-4">
-      <Button size="sm" variant="outline" className="justify-self-start" disabled={!!busy} onClick={() => void refresh()}>{busy || 'Refresh storage'}</Button>
+      <Button size="sm" variant="outline" className="justify-self-start" disabled={busy} onClick={() => void refresh()}>{busy ? 'Measuring…' : 'Refresh storage'}</Button>
       {report && (
         <>
           <div role="status">
@@ -183,13 +182,13 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
           {report.persisted != null && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <p>{report.persisted ? 'Persistent storage granted.' : 'The browser may evict site data.'}</p>
             {!report.persisted && typeof navigator.storage?.persist === 'function' &&
-              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void requestPersistence()}>Request persistent storage</Button>}
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void requestPersistence()}>Request persistent storage</Button>}
           </div>}
           <Part title={`Manage autosaves, ${formatSize(report.totalBytes)} in saved projects`}>
             <p>Oldest autosaves go first. The analysis before the first change and the last save of an earlier version go last.
               Current, initial, manual and pinned revisions stay. Pinned projects are excluded.</p>
             <label className="flex flex-wrap items-center gap-2">Target project storage (MiB)
-              <input type="number" min="0" step="any" value={target} disabled={!!busy} className="field sm w-24" onChange={event => setTarget(event.target.value)} />
+              <input type="number" min="0" step="any" value={target} disabled={busy} className="field sm w-24" onChange={event => setTarget(event.target.value)} />
             </label>
             {plan && <div role="status" className="grid gap-2">
               <p>{counted(plan.count, 'older autosave')} can go. That frees {formatSize(plan.reclaim)} and leaves {formatSize(plan.remaining)}.</p>
@@ -201,7 +200,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
                   <span>{counted(group.ids.length, 'autosave')}</span>
                 </li>)}
               </ul>}
-              {plan.count > 0 && <Button size="sm" variant="outline" className="justify-self-start" disabled={!!busy} onClick={() => void trim()}>Remove selected autosaves</Button>}
+              {plan.count > 0 && <Button size="sm" variant="outline" className="justify-self-start" disabled={busy} onClick={() => void trim()}>Remove selected autosaves</Button>}
             </div>}
             <ul className={cn(list, 'max-h-72 overflow-auto')}>
               {report.projects.map(project => (
@@ -216,7 +215,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
                   <span className="font-mono text-xs text-ink-3">{project.id.slice(0, 6)}</span>
                   <span className="font-mono text-xs">{formatSize(project.bytes)}</span>
                   {project.removable > 0 && (
-                    <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void refresh(project)}>Remove {counted(project.removable, 'old autosave')} ({formatSize(project.reclaim)})</Button>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void refresh(project)}>Remove {counted(project.removable, 'old autosave')} ({formatSize(project.reclaim)})</Button>
                   )}
                 </li>
               ))}
@@ -234,14 +233,14 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
                     <span translate="no" className="min-w-40 flex-1 truncate font-mono" title={projectName(file.fileName)}>{projectName(file.fileName)}</span>
                     <span className="font-mono text-xs text-ink-3">{file.hash.slice(0, 12)}</span>
                     <span className="font-mono text-xs">{formatSize(file.fileSize)}</span>
-                    <Button size="sm" variant="outline" disabled={!!busy} aria-label={'Remove ' + projectName(file.fileName)} onClick={() => void removeOriginal(file)}>Remove</Button>
+                    <Button size="sm" variant="outline" disabled={busy} aria-label={'Remove ' + file.fileName} onClick={() => void removeOriginal(file)}>Remove</Button>
                   </li>
                 ))}
               </ul>
             </section>
           )}
           {report.candidates.length > 0 && (
-            <fieldset disabled={!!busy} className="grid min-w-0 gap-2">
+            <fieldset disabled={busy} className="grid min-w-0 gap-2">
               <legend className="font-semibold">Recover legacy files</legend>
               <p className="text-ink-2">An earlier RzWeb kept these. Recovery checks the original and leaves the cache as it is. A file that was
                 recovered before keeps its saved name. Files without a checkpoint need a new analysis.</p>
@@ -259,7 +258,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
                       {known.length > 0 && <span className="block text-xs text-ink-2 [overflow-wrap:anywhere]">Already in the library as {known.join(', ')}</span>}
                       {!entry.hasOriginal && <span className="block text-xs text-ink-2">The cache has lost the file itself</span>}
                     </span>
-                    <input name="name" aria-label={`Recovery name for ${projectName(entry.fileName)}`} required maxLength={160} className="field sm w-56 min-w-0 max-sm:w-full" defaultValue={projectName(entry.fileName) + ' (recovered)'} />
+                    <input name="name" aria-label={`Recovery name for ${entry.fileName}`} required maxLength={160} className="field sm w-56 min-w-0 max-sm:w-full" defaultValue={entry.fileName + ' (recovered)'} />
                     {entry.hasOriginal ? <Button type="submit" size="sm" variant="outline">Recover</Button>
                       : <label className="grid gap-1 text-xs">Choose the file to recover it
                         <input type="file" className="max-w-56" onChange={event => {
@@ -279,7 +278,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
               hold only the current state. Projects with a chosen processor or base are left out and named. Keep them with
               Export matches in the menu of the library.</p>
             <p>The last save of the earlier version stays in the history of each project until you delete it.</p>
-            <Button size="sm" variant="outline" className="justify-self-start" disabled={!!busy} onClick={() => void exportForEarlier()}>Export library as v1</Button>
+            <Button size="sm" variant="outline" className="justify-self-start" disabled={busy} onClick={() => void exportForEarlier()}>Export library as v1</Button>
           </Part>}
         </>
       )}

@@ -11,7 +11,6 @@ import {
   XREF_SITE_LIMIT,
 } from './analysisModel.js';
 import { visibleMapping } from './location.js';
-import { storedEnds } from './mappedPage.js';
 import { parseNativeJson, reportsAt } from './nativeJson.js';
 
 export type XrefScope = 'auto' | 'function' | 'instruction';
@@ -181,13 +180,12 @@ export function readXrefSites(result: XrefsResult, run: (command: string) => str
   const missing = [...result.to, ...result.from].filter((entry) => !entry.opcode && entry.from != null);
   if (!missing.length) return result;
   const maps = parseNativeJson(run('omlj'));
-  const storedEnd = storedEnds(run);
   const sites = [...new Set(missing.map((entry) => requireAddress(entry.from)))];
   const code = sites.slice(0, XREF_SITE_LIMIT).flatMap((at) => {
     const found = visibleMapping(maps, at);
     if (!found?.map.perm.includes('x')) return [];
-    const left = storedEnd(found) - BigInt(at);
-    return left > 0n ? { at, size: left < 32n ? left : 32n } : [];
+    const left = found.end - BigInt(at);
+    return { at, size: left < 32n ? left : 32n };
   });
   const read = reportsAt(run, 'pdj 1', code.map(({ at, size }) => at + ' ' + size), true);
   const opcodes = new Map(code.map(({ at }, i) => [at, String(read[i][0]?.opcode ?? '') || undefined]));

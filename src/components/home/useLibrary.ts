@@ -13,15 +13,12 @@ export function useLibrary() {
   const [problem, setProblem] = useState('');
   const refused = useStorageRefused();
   const requests = useRef(0);
-  const latest = useRef(0);
 
   const refresh = useCallback(() => {
     // a browser can keep a storage request waiting without an answer.
     const slow = setTimeout(setProblem, 4000, SLOW);
     requests.current++;
-    const own = ++latest.current;
     void Promise.all([listContexts(), readCards()]).then(([rows, known]) => {
-      if (own !== latest.current) return;
       setProjects(rows);
       setCards(known);
       setProblem('');
@@ -33,12 +30,7 @@ export function useLibrary() {
     });
   }, []);
 
-  useEffect(() => {
-    refresh();
-    // another window may have changed them.
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [refresh]);
+  useEffect(refresh, [refresh]);
   // the window that holds the storage or runs an analysis can be closed at any time.
   const elsewhere = projects?.some(({ job }) => job === 'analyzing');
   useEffect(() => {

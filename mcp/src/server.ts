@@ -34,7 +34,7 @@ import { functionAt, functionVariables } from './analysisModel.js';
 import { buildCallGraphFromFunctions, buildCfgElements, nameCallTargets, withSwitchDefaults, type BasicBlock, type GraphElements } from './graphs.js';
 import { readFileLinks } from './fileLinks.js';
 import { describeAddress, locationPath } from './locationPath.js';
-import { fileOffsetOf, instructionPage, instructionRow, nextReadable, readableMapping, storedEnds } from './mappedPage.js';
+import { fileOffsetOf, instructionPage, instructionRow, nextReadable, readableMapping } from './mappedPage.js';
 import {
   commandOf, describe, readTable, recordContent, recordRow, rowsOf, selectFunctions, selectRecords, sortedBy, tables, tableSources, versionSummary, type RecordSort, type Table,
 } from './records.js';
@@ -978,7 +978,6 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       inputSchema: { context_id: z.string(), name: z.string().optional(), revision_id: z.string().min(1).optional() },
     },
     exclusive(async ({ context_id, name, revision_id }) => {
-      if (name !== undefined && !cleanName(name)) return errorResult('invalid-name', 'A project needs a name.');
       const fork = await store.fork(context_id, name, revision_id);
       return fork ? jsonResult(brief(fork)) : errorResult('not-found', 'Missing context or artifact');
     })
@@ -1507,7 +1506,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     'read_bytes',
     {
       description: 'Read bytes as hex, by file offset or by mapped address. For a file offset, addresses tells where its first byte is mapped. '
-        + 'For a mapped address, file_offset tells where the file stores it. stored is false for memory that the loader fills and for what a cut file lacks.',
+        + 'For a mapped address, file_offset tells where the file stores it. stored is false for memory that the loader fills.',
       inputSchema: {
         context_id: z.string(), space: z.enum(['file', 'mapped']), address: hexAddress, length: z.number().int().min(1).max(65536),
       },
@@ -1530,11 +1529,10 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const range = readableMapping(at, run);
       if (!range) return errorResult('not-found', 'No mapping contains ' + at + '.');
       const { map, remaining } = range;
-      const inFile = Number(storedEnds(run)(range) - range.at);
-      const size = Math.min(length, inFile > 0 ? inFile : Number(remaining));
+      const size = Math.min(length, Number(remaining));
       const bytes = run(`p8 ${size} @ ${at}`).trim();
       if (bytes.length !== size * 2) throw new Error('Incomplete mapped byte read.');
-      const file_offset = inFile > 0 ? fileOffsetOf(range, Boolean(target)) : null;
+      const file_offset = fileOffsetOf(range, Boolean(target));
       return jsonResult({
         address: at, length: size, hex: bytes, permissions: map.perm, map: { name: map.name, from: map.from, to: map.to },
         file_offset, stored: file_offset !== null, next: nextReadable(range, size),

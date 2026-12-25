@@ -12,7 +12,7 @@ import { createContext, getArtifact, getRevision, hasArtifact, listContextsForHa
 import { inWorker, type ReadOptions } from './fileImport';
 import { checkOrigin, encodeProjectBundle, isDepth, type ProjectBundle } from './projectBundle';
 import { importProjectContext, openProject, storeFile, unpackProject } from './projectImport';
-import { placeText, reasonOf } from './projectInfo';
+import { reasonOf } from './projectInfo';
 import { collectBytes } from './sessionFiles';
 import { readZip, writeZip, type ZipEntry } from './zip';
 
@@ -100,37 +100,23 @@ export async function exportLibrary(contexts: RzwebContext[], { legacy = false, 
 
 export const isLibraryExport = async (file: Blob) => await file.slice(0, 4).text() === 'PK\x03\x04';
 
-async function rowsOf(files: Awaited<ReturnType<typeof readZip>>) {
-  const index = await files.get('projects.json')?.();
-  const rows = index && JSON.parse(await index.text());
-  return Array.isArray(rows) ? rows : undefined;
-}
-
-// a zip that cannot be read or holds anything else is a file to look into.
-export const isLibrary = (zip: Blob) => readZip(zip).then(rowsOf).then(rows => !!rows, () => false);
-
-type Copies = ReadonlySet<string>;
-
-async function findCopy(name: string, hash: string, taken: Copies, saved?: { working: string; database: string }, place?: string) {
+async function findCopy(name: string, hash: string, workingHash?: string, databaseHash?: string) {
   for (const ctx of await listContextsForHash(hash)) {
-    if (ctx.name !== name || taken.has(ctx.id)) continue;
-    if (!saved) {
-      if (!ctx.currentRevisionId && placeText(ctx) === place) return ctx;
-      continue;
-    }
+    if (ctx.name !== name) continue;
+    if (!ctx.currentRevisionId && !databaseHash) return ctx;
     const head = (await listRevisionMeta(ctx.id)).find((row) => row.id === ctx.currentRevisionId);
     const identity = head?.identity;
-    if (identity && identity.databaseHash === saved.database && identity.workingHash === saved.working) return ctx;
+    if (identity && identity.databaseHash === databaseHash && identity.workingHash === workingHash) return ctx;
   }
   return undefined;
 }
 
 // the project that a project file was exported from, or imported to before, while nothing in it has changed.
-export async function savedCopy({ name, binary, rzdb, metadata }: ProjectBundle, taken: Copies = new Set()) {
+export async function savedCopy({ name, binary, rzdb, metadata }: ProjectBundle) {
   const working = metadata?.workingHash ?? await computeFileHash(binary!);
   const database = metadata?.databaseHash ?? await computeFileHash(rzdb);
   for (const hash of new Set([metadata?.originalHash ?? working, working])) {
-    const found = await findCopy(name, hash, taken, { working, database });
+    const found = await findCopy(name, hash, working, database);
     if (found) return found;
   }
   return undefined;
@@ -144,42 +130,36 @@ export async function keepAttached(bundle: ProjectBundle) {
   }
 }
 
-// taken are the projects that belong to other entries of the same export, two of them can look alike.
-async function addProject(row: any, file: Blob, analysisDepth: number, options: ReadOptions, taken: Set<string>) {
-  const known = (copy: RzwebContext) => { taken.add(copy.id); return false; };
+async function addProject(row: any, file: Blob, analysisDepth: number, options: ReadOptions) {
   const place = { pinned: row.pinned === true, archived: row.archived === true, seek: typeof row.seek === 'string' ? row.seek : undefined };
   const bundle = await openProject(file);
   if (bundle) {
-    const copy = await savedCopy(bundle, taken);
-    if (copy) {
+    if (await savedCopy(bundle)) {
       await keepAttached(bundle);
-      return known(copy);
+      return false;
     }
-    taken.add((await importProjectContext(bundle, analysisDepth, options, place)).id);
+    await importProjectContext(bundle, analysisDepth, options, place);
     return true;
   }
+  if (await findCopy(projectName(row.name), row.originalHash)) return false;
   if (row.target) validateTarget(row.target, file.size);
-  const loadBase = address64(row.loadBase) ?? undefined;
-  const copy = await findCopy(projectName(row.name), row.originalHash, taken, undefined, placeText({ target: row.target, loadBase }));
-  if (copy) return known(copy);
-  const added = await storeFile(file, String(row.originalHash), row.name, options, async data => createContext({
+  await storeFile(file, String(row.originalHash), row.name, options, async data => createContext({
     ...data instanceof Uint8Array ? checkWorkspace(row, FileBytes.of(data)) : await inWorker('workspace', { workspace: row, original: file }),
     ...place, name: row.name, data, target: row.target,
     analysisDepth: isDepth(row.analysisDepth) ? row.analysisDepth : analysisDepth,
-    loadBase, origin: checkOrigin(row.origin),
+    loadBase: address64(row.loadBase) ?? undefined, origin: checkOrigin(row.origin),
   }));
-  taken.add(added.id);
   return true;
 }
 
 export async function importLibrary(zip: Blob, analysisDepth: number, { signal, onProgress }: LibraryOptions = {}) {
   const files = await readZip(zip);
-  const rows = await rowsOf(files);
-  if (!rows) throw new Error('This ZIP is not an RzWeb library export.');
+  const index = await files.get('projects.json')?.();
+  const rows = index && JSON.parse(await index.text());
+  if (!Array.isArray(rows)) throw new Error('This ZIP is not an RzWeb library export.');
   let added = 0;
   let known = 0;
   const skipped: SkippedProject[] = [];
-  const taken = new Set<string>();
   for (const [done, row] of rows.entries()) {
     signal?.throwIfAborted();
     onProgress?.(done, rows.length);
@@ -191,7 +171,7 @@ export async function importLibrary(zip: Blob, analysisDepth: number, { signal, 
       if (!file) throw new Error('The file is missing from the ZIP.');
       // the bar moves on while a large file is read.
       const onRead = (bytes: number) => onProgress?.(done + bytes / (file.size + 1), rows.length);
-      if (await addProject(row, file, analysisDepth, { signal, onProgress: onRead }, taken)) added++;
+      if (await addProject(row, file, analysisDepth, { signal, onProgress: onRead })) added++;
       else known++;
     } catch (error) {
       signal?.throwIfAborted();
