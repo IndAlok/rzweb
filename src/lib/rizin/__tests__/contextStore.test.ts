@@ -458,6 +458,7 @@ it('makes room on a full disk and saves right after it', async () => {
   expect(await save(value)).toBeTruthy();
   disk.full = true;
   await expect(setStorageLimits({ autosaves: 9, bytes: null })).rejects.toThrow('There is no room left in this browser.');
+  await expect(putArtifact('late', bytes([104]))).rejects.toThrow('There is no room left in this browser.');
   disk.full = false;
   await setStorageLimits({ autosaves: 10, bytes: null });
 

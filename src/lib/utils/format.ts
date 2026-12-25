@@ -20,6 +20,8 @@ export function formatSize(bytes: number): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 }
 
+export const formatPosition = ({ done, total }: { done: number; total: number }) => formatSize(done) + ' of ' + formatSize(total);
+
 const isAddressKey = (key: string) => /addr|entry$|^fd$|^offset$|_va$/i.test(key);
 const isSizeKey = (key: string) => /size|sz$|^block$/i.test(key);
 

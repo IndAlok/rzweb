@@ -9,10 +9,11 @@ Type=oneshot
 User=rzweb-mirror
 ExecStart=/opt/rzweb/node/bin/node /opt/rzweb/current/server/mirror.mjs /var/lib/rzweb-mirror
 UMask=0022
-Nice=15
 TimeoutStartSec=1h
 MemoryMax=900M
 CPUQuota=100%
+# the tools go first.
+CPUWeight=20
 TasksMax=64
 
 NoExecPaths=/var/lib/rzweb-mirror /run /tmp /var/tmp

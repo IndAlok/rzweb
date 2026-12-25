@@ -59,7 +59,7 @@ nginx writes no log, because each line would name a visitor. everything else is 
 `rzweb state` asks the machine from the inside. it ends with `all is well.` or with what is wrong and where to look. these need a second look:
 
 1. **a second ssh connection**, before you close the first one. the firewall is on now.
-2. **the rows `rzweb` and `rzweb-lab`** (the second one while the lab is open). a container can refuse parts of the protection. then the row says `without: ...`. see [below](#when-a-container-refuses-something).
+2. **the rows `rzweb` and `rzweb-lab`** (the second one while the lab is open). a container can refuse parts of the protection. then the row says `without ...`. see [below](#when-a-container-refuses-something).
 3. **from another computer**:
 
    ```sh
@@ -73,7 +73,12 @@ nginx writes no log, because each line would name a visitor. everything else is 
 
 ### when a container refuses something
 
-the services run with a file system that they can only read, without a network of their own and with a filter for system calls. that needs namespaces inside the container. proxmox calls that *nesting*, and it is a switch of the container that only the host can change. without it systemd leaves such a part out and goes on. what is always there: a user of its own without any rights, the limits, the filter for system calls, and the firewall, which refuses every connection of these users.
+each service has a user without any rights, sees a system that it can only read, has no network and may use few system calls. tried in an unprivileged container the way proxmox makes one:
+
+- **with nesting** (a switch of the container that only the host can change) it takes everything.
+- **without nesting** it refuses one thing, the ban on running files in the folders of the accounts. `install.sh` notices that and leaves it out, and `rzweb state` says `without the ban on running its files`. nothing here ever runs such a file, the ban is a second lock. when nesting is on, run `/opt/rzweb/current/server/install.sh` once more and it is back.
+
+if the row says `without: ...` with a list, the container is stricter than that. the firewall still refuses every connection of these users.
 
 ## updating
 
@@ -103,11 +108,13 @@ curl https://<host name>/health   # the short answer for a monitor: 200 or 503
 | `the certificate ends in ... days` | `certbot renew` says why. port 80 has to reach the machine, the authority asks there |
 | `the disk is ... % full` | the row `disk` says who has it. the server refuses new files before that and never deletes one early |
 | `engines were ended since the start` | single files needed more memory than one account gets. only a problem when it grows every day |
-| `the copy of the engine failed` | the next try comes within the hour. the page does not need the copy |
+| `the engine could not be copied` | the next try comes within the hour. the page does not need the copy |
 
 ## the second place for the engine
 
-the page loads its engine (62 mb, about 10 mb on the way) from github. this machine keeps a copy below `/engine/<id>/`, packed once with brotli, zstd and gzip. `rzweb-mirror` reads the pinned digest from `engine.json` on the main branch every hour, loads the engine from the address in the `engine.json` of its own release, compares every digest and keeps the last five.
+the page loads its engine from github: 62 mb, 9 mb on the way with gzip. this machine keeps a copy below `/engine/<id>/`, packed once as small as it gets: 6 mb with brotli or zstd, and gzip for old browsers. page and `npm run engine` ask this copy only when github fails or brings less than 2 mb in ten seconds, and check the same digests. `online.json` has the address.
+
+`rzweb-mirror` reads the pinned digest from `engine.json` on the main branch every hour, loads that engine from the address in the `engine.json` of its own release, compares every digest and keeps the last five. packing takes five minutes and up to 500 mb of memory.
 
 ## the lab
 

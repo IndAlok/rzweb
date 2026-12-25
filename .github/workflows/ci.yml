@@ -81,25 +81,6 @@ jobs:
         run: npm test
         working-directory: mcp
 
-  hosted:
-    name: Hosted Worker typecheck
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Setup Node 22
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: hosted/package-lock.json
-      - name: Install
-        run: npm ci
-        working-directory: hosted
-      - name: Typecheck
-        run: npx tsc --noEmit
-        working-directory: hosted
-
   server:
     name: Online server on an empty machine
     runs-on: ubuntu-24.04
@@ -115,15 +96,20 @@ jobs:
       - name: Install
         run: npm ci
         working-directory: mcp
-      - name: Test the lab
-        run: node --test server/test/*.test.mjs
-      # nothing here looks into the engine.
-      - name: Set it up, update it, go back
+      - name: Test the lab and the mirror
+        run: npm --prefix mcp run build && node --test server/test/*.test.mjs
+      - name: Pack a release
+        # a package that looks like an engine is enough, nothing here runs it.
         run: |
           mkdir engine
-          for file in rizin.js rizin.wasm manifest.json LICENSES.txt; do echo > engine/$file; done
+          for file in rizin.js rizin.wasm LICENSES.txt; do echo > engine/$file; done
+          node -p '
+            const file = { bytes: 1, sha256: require("crypto").createHash("sha256").update("\n").digest("hex") };
+            JSON.stringify({ version: "0", source: "0".repeat(40), variant: "stock", assets: { "rizin.js": file, "rizin.wasm": file } });
+          ' > engine/manifest.json
           server/pack.sh engine . | sed -n 1p > archive
-          sudo server/test/machine.sh "$(cat archive)"
+      - name: Set it up, update it, go back
+        run: sudo server/test/machine.sh "$(cat archive)"
 
   engine:
     name: Pinned engine

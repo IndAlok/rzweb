@@ -2,6 +2,7 @@ import { OpenDialog } from '@/components/file/OpenDialog';
 import { OpenOptions } from '@/components/file/OpenOptions';
 import { useProjectFiles } from '@/components/file/ProjectFiles';
 import { ProjectStorage } from '@/components/file/ProjectStorage';
+import { useWork } from '@/components/file/Work';
 import { downloadBytes } from '@/lib/utils/download';
 import { exportLibrary, filterProjects, originalOf, originText, parseTags, placeText, reasonOf, skippedText } from '@/lib/rizin/library';
 import { useState, useCallback, useEffect, useRef } from 'react';
@@ -33,7 +34,7 @@ export default function HomePage() {
   const [filter, setFilter] = useState('');
   const [archived, setArchived] = useState(false);
   const [page, setPage] = useState(0);
-  const [exporting, setExporting] = useState(false);
+  const exporting = useWork('Exporting projects');
   const [contexts, setContexts] = useState<RzwebContext[]>([]);
   const [libraryProblem, setLibraryProblem] = useState('');
   const libraryRequests = useRef(0);
@@ -164,7 +165,7 @@ export default function HomePage() {
               Browser-Based Reverse Engineering
             </p>
             <p className="mx-auto mt-2 max-w-md text-xs font-mono text-muted-foreground">
-              Analyze binaries in your browser. Files stay on this device unless you use hosted MCP.
+              Analyze binaries in your browser. Files stay on this device.
             </p>
           </div>
 
@@ -190,6 +191,7 @@ export default function HomePage() {
               </Button>
             </OpenOptions>
             {projects.view}
+            {exporting.view}
             {again && <OpenDialog {...again} onOpen={launch} onClose={() => setAgain(null)} />}
           </div>
 
@@ -235,19 +237,14 @@ export default function HomePage() {
                   {archived ? 'Show active' : 'Show archived'}
                 </Button>
                 <span>{filtered.length} {archived ? 'archived' : 'active'}</span>
-                <Button size="sm" variant="outline" disabled={exporting || !filtered.length}
+                <Button size="sm" variant="outline" disabled={exporting.busy || !filtered.length}
                   title="Export all matching project heads. Extract the ZIP to open individual files."
-                  onClick={async () => {
-                    setExporting(true);
-                    try {
-                      const { data, skipped } = await exportLibrary(filtered);
-                      downloadBytes(data, 'rzweb-projects.zip');
-                      if (skipped.length) toast.warning(`${skipped.length} not exported`,
-                        { description: skippedText(skipped), duration: Infinity });
-                    }
-                    catch (error) { toast.error(reasonOf(error)); }
-                    finally { setExporting(false); }
-                  }}>{exporting ? 'Packing…' : 'Export matches'}</Button>
+                  onClick={() => void exporting.run('Packing ' + (filtered.length === 1 ? filtered[0].name : filtered.length + ' projects'), async (signal, onProgress) => {
+                    const { data, skipped } = await exportLibrary(filtered, { signal, onProgress });
+                    downloadBytes(data, 'rzweb-projects.zip');
+                    if (skipped.length) toast.warning(`${skipped.length} not exported`,
+                      { description: skippedText(skipped), duration: Infinity });
+                  }).catch(error => toast.error(reasonOf(error)))}>Export matches</Button>
                 <Button size="sm" variant="ghost" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous</Button>
                 {currentPage + 1}/{pageCount}
                 <Button size="sm" variant="ghost" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>Next</Button>

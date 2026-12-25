@@ -73,11 +73,13 @@ async function forget() {
   }
 }
 
-const pin = await wanted();
-const id = pin.manifest?.slice(0, 16);
-if (!id) {
-  console.log('the site pins no engine yet.');
-} else if (!(await Promise.all(Object.keys(packers).map(encoding => exists(place(encoding, id))))).every(Boolean)) {
+async function copy() {
+  // what an interrupted run left behind.
+  for (const name of await readdir(folder)) if (name.startsWith('.work-')) await rm(path.join(folder, name), { recursive: true });
+  const pin = await wanted();
+  const id = pin.manifest?.slice(0, 16);
+  if (!id) return console.log('the site pins no engine yet.');
+  if ((await Promise.all(Object.keys(packers).map(encoding => exists(place(encoding, id))))).every(Boolean)) return;
   const work = await mkdtemp(path.join(folder, '.work-'));
   try {
     console.log(`new engine ${id}: ` + await pack(await load(pin, work), id, work));
@@ -86,3 +88,8 @@ if (!id) {
   }
   await forget();
 }
+
+await copy().catch(error => {
+  console.error('the engine could not be copied: ' + (error.stderr || error.message).trim());
+  process.exitCode = 1;
+});

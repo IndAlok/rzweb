@@ -14,7 +14,7 @@ export function sharedDatabase(name: string, version: number, upgrade: (db: IDBP
       // a page that was just left can hold its connection for a moment. the request stays open for later calls.
       blocked() {
         timer = setTimeout(() => {
-          refuse(new Error('An older RzWeb window still uses this storage. Close that window and retry.'));
+          refuse(new Error('An older RzWeb window still uses this storage. Close that window and retry. If there is none, restart the browser.'));
         }, 3000);
       },
       blocking(_current, _next, event) {

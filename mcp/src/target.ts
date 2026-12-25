@@ -1,3 +1,4 @@
+import { mapFile } from './fileMaps.js';
 import { addAddress, address64, compareAddresses } from './location.js';
 // Raw input bypasses the binary loader. Keep the target with the interpretation,
 // never with the content-addressed artifact. these are the common ones. the engine
@@ -76,24 +77,27 @@ export function validateTarget(target: RawTarget, size?: number) {
       `Start the first region at file offset zero and the selected base. Use up to ${mostRegions.toLocaleString('en')} regions.`,
     );
   }
+  const hex = (value: number) => '0x' + value.toString(16);
   let end = 0;
-  for (const region of regions) {
-    if (
-      !region ||
-      !Number.isSafeInteger(region.offset) ||
-      !fits(region.address, region.size) ||
-      region.offset < end ||
-      !Number.isSafeInteger(region.offset + region.size) ||
-      (size !== undefined && region.offset + region.size > size)
-    ) {
-      throw new Error('Use ordered, non-overlapping file ranges within the input.');
+  regions.forEach((region, i) => {
+    const name = `Region ${i + 1}`;
+    if (!region || !Number.isSafeInteger(region.offset) || region.offset < 0 || !Number.isSafeInteger(region.offset + region.size) ||
+      !fits(region.address, region.size) || (region.overlay !== undefined && region.overlay !== true) || (region.overlay && !i)) {
+      throw new Error(`${name} needs a file offset, an address and a length.`);
     }
-    end = region.offset + region.size;
-  }
-  const ordered = [...regions].sort((a, b) => compareAddresses(address64(a.address), address64(b.address)));
+    const last = region.offset + region.size;
+    if (size !== undefined && last > size) throw new Error(`${name} ends at file offset ${hex(last)}, but the file ends at ${hex(size)}.`);
+    if (region.overlay) return;
+    if (region.offset < end) throw new Error(`${name} begins before the end of the region above. Keep the order of the file, or make it an overlay.`);
+    end = last;
+  });
+  const ordered = regions.map((region, i) => ({ ...region, i })).filter(({ overlay }) => !overlay)
+    .sort((a, b) => compareAddresses(address64(a.address), address64(b.address)));
   for (let i = 1; i < ordered.length; i++) {
-    if (BigInt(ordered[i - 1].address) + BigInt(ordered[i - 1].size) > BigInt(ordered[i].address))
-      throw new Error('Virtual regions overlap.');
+    if (BigInt(ordered[i - 1].address) + BigInt(ordered[i - 1].size) > BigInt(ordered[i].address)) {
+      const [first, second] = [ordered[i - 1].i + 1, ordered[i].i + 1].sort((a, b) => a - b);
+      throw new Error(`Regions ${first} and ${second} overlap in memory. Make region ${second} an overlay to keep both.`);
+    }
   }
 }
 
@@ -108,7 +112,8 @@ export function targetLabel(target: Omit<RawTarget, 'base'>) {
   return target.arch + cpu + ' · ' + target.bits + '-bit · ' + (target.bigEndian ? 'big endian' : 'little endian');
 }
 
-export type RawRegion = { offset: number; address: number | string; size: number };
+// an overlay may lie over other regions. the last one is on top.
+export type RawRegion = { offset: number; address: number | string; size: number; overlay?: true };
 export type MapRaw = (id: number, offset: number, address: number | string, size: number) => number;
 export type OpenRaw = (id: number, path: string, arch: string, bits: number, big: number,
   base: number | string, cache: number) => number;
@@ -150,8 +155,9 @@ export function configureTarget(run: (command: string) => string, id: number, ta
     run('e asm.cpu=' + target.cpu);
   }
   if (target.regions && !map) throw new Error('This runtime does not support multiple raw regions.');
-  for (const { offset, address, size } of target.regions ?? []) {
-    if (!map!(id, offset, address, size))
+  for (const { offset, address, size, overlay } of target.regions ?? []) {
+    if (overlay) mapFile(run, { offset, address: address64(address)!, size });
+    else if (!map!(id, offset, address, size))
       throw new Error('Cannot map raw region at ' + address64(address));
   }
   if (target.entry === undefined) return;
