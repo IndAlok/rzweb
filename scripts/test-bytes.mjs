@@ -93,6 +93,25 @@ check('the grid is one stop for the keyboard, and its keys move, page, select an
     + document.getElementById(grid().getAttribute('aria-activedescendant')).getAttribute('aria-label'));
 });
 
+check('the keyboard comes to the bytes with the cursor in place, and a byte is named without the hint for the mouse', async () => {
+  await opened();
+  await view('Disasm');
+  const arrived = new Promise(resolve => document.addEventListener('focusin', function look({ target }) {
+    if (target.getAttribute('aria-label') !== 'File bytes') return;
+    document.removeEventListener('focusin', look);
+    resolve(document.getElementById(target.getAttribute('aria-activedescendant') ?? ''));
+  }));
+  stroke(find('main'), '3', { code: 'Digit3', altKey: true });
+  expect(await arrived, 'no byte is named when the keyboard arrives');
+  await unlock();
+  const byte = await until(() => document.getElementById(grid().getAttribute('aria-activedescendant')), 'the byte of the cursor');
+  expect(byte.hasAttribute('aria-label') && !byte.title, 'a reader says the hint: ' + byte.title);
+  byte.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  expect(byte.title === 'Double-click to edit', 'the hint for the mouse is gone');
+  byte.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+  expect(!byte.title, 'the hint stays');
+});
+
 check('bytes are typed one after the other, text goes over several, and a lock drops what was not written', async () => {
   await opened();
   await unlock();
@@ -101,6 +120,8 @@ check('bytes are typed one after the other, text goes over several, and a lock d
   await press('9');
   const box = await until(() => field('Edit byte'), 'a field over the byte');
   expect(document.activeElement === box && box.value === '9', 'the first digit is missing');
+  const row = node => node.closest('[role=row]').getAttribute('aria-rowindex');
+  expect(row(box) === row(cell(0x1001)), 'a reader is told row ' + row(box) + ', not ' + row(cell(0x1001)));
   // the third digit goes on with the next byte, which is there before the engine answered.
   for (const digits of ['90', '90c', 'cc', 'cc0']) type(field('Edit byte'), digits);
   await until(() => field('Edit byte').value === '0' && shown(0x1001, 2) === '90 cc', 'both bytes, not ' + shown(0x1001, 3));

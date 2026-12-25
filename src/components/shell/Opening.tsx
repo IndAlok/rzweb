@@ -28,7 +28,7 @@ function Stages({ size, phase, loaded }: Load) {
   const amounts = [now ? '' : [received && formatSize(received), total && formatSize(total)].filter(Boolean).join(' of '), '', size ? formatSize(size) : ''];
   return (
     <>
-      <p role="status" className="sr-only">{stages[now]}</p>
+      <p aria-live="polite" aria-atomic="true" className="sr-only">{stages[now]}</p>
       <ol className="border-t border-rule">
         {stages.map((stage, i) => (
           <li key={i} aria-current={i === now ? 'step' : undefined} className={cn('relative border-b border-rule py-2', i > now && 'text-ink-3')}>

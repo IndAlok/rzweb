@@ -16,7 +16,12 @@ export function focusPane(part: HTMLElement): boolean {
   return part.contains(document.activeElement);
 }
 
-const main = (view: HTMLElement) => rowsOf(view) ?? [...view.querySelectorAll<HTMLElement>('[tabindex="0"]')].find(takes);
+// a grid that will have rows and draws none yet: a reader would name all of the first one instead of the cursor.
+const empty = (grid: HTMLElement) => grid.matches('[role=grid][aria-rowcount]:not([aria-rowcount="0"])') && !grid.querySelector('[role=row], tr');
+const main = (view: HTMLElement) => {
+  const found = rowsOf(view) ?? [...view.querySelectorAll<HTMLElement>('[tabindex="0"]')].find(takes);
+  return found && !empty(found) ? found : undefined;
+};
 
 // gives the keyboard to what a view shows, once that is there and unless the person went on.
 export function enter(view: HTMLElement): () => void {
