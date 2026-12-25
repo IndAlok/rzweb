@@ -81,9 +81,9 @@ jobs:
         run: npm test
         working-directory: mcp
 
-  hosted:
-    name: Hosted Worker typecheck
-    runs-on: ubuntu-latest
+  server:
+    name: Online server on an empty machine
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -92,13 +92,19 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: hosted/package-lock.json
+          cache-dependency-path: mcp/package-lock.json
       - name: Install
         run: npm ci
-        working-directory: hosted
-      - name: Typecheck
-        run: npx tsc --noEmit
-        working-directory: hosted
+        working-directory: mcp
+      - name: Test the lab
+        run: node --test server/test/*.test.mjs
+      # nothing here looks into the engine.
+      - name: Set it up, update it, go back
+        run: |
+          mkdir engine
+          for file in rizin.js rizin.wasm manifest.json LICENSES.txt; do echo > engine/$file; done
+          server/pack.sh engine . | sed -n 1p > archive
+          sudo server/test/machine.sh "$(cat archive)"
 
   engine:
     name: Pinned engine

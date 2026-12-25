@@ -6,7 +6,7 @@ This is stock MCP. Stdio is the default. `--http` is there for clients that only
 
 Do not compile rizin-mcp to WASM. Point this process at a rzwasi dist.
 
-The `hosted/` folder is a Cloudflare Worker sketch. Containers are paid. Do not deploy it.
+[docs/server.md](../docs/server.md) describes the online server, with the same tools for clients on the web.
 
 ## Build
 

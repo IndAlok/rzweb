@@ -1,0 +1,40 @@
+[Unit]
+Description=RzWeb copy of the published engine
+Documentation=https://github.com/IndAlok/rzweb/blob/main/docs/server.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=rzweb-mirror
+ExecStart=/opt/rzweb/node/bin/node /opt/rzweb/current/server/mirror.mjs /var/lib/rzweb-mirror
+UMask=0022
+Nice=15
+TimeoutStartSec=1h
+MemoryMax=900M
+CPUQuota=100%
+TasksMax=64
+
+NoExecPaths=/var/lib/rzweb-mirror /run /tmp /var/tmp
+ReadWritePaths=/var/lib/rzweb-mirror
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
