@@ -186,7 +186,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
 
   if (definition !== undefined) return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogPanel key="definition" title={<span translate="no" className="font-mono">{visibleText(current.name)}</span>} text="Types that use this one follow the new definition." width="lg"
+      <DialogPanel title={<span translate="no" className="font-mono">{visibleText(current.name)}</span>} text="Types that use this one follow the new definition." width="lg"
         submit={() => void edit({ kind: 'replace', name: current.name, source: definition })}
         actions={<>
           <Button type="button" variant="outline" disabled={busy} onClick={async () => {
@@ -197,7 +197,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
           <Button type="submit" disabled={busy || !definition.trim()}>{busy ? 'Saving…' : 'Save definition'}</Button>
         </>}>
         <Field label={'Definition of ' + current.name + ' in C'} problem={problem?.text}>
-          {props => <textarea {...props} {...asTyped} required rows={14} maxLength={headerByteLimit} disabled={busy} translate="no"
+          {props => <textarea {...props} {...asTyped} autoFocus required rows={14} maxLength={headerByteLimit} disabled={busy} translate="no"
             placeholder={'typedef unsigned int ' + current.name + ';'}
             className="field w-full font-mono text-xs leading-5 low:!h-[60vh]" value={definition} onChange={event => setDefinition(event.target.value)} />}
         </Field>
@@ -210,7 +210,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
   const heads = (names: string[]) => <thead><tr className="text-ink-2">{names.map(name => <th key={name} scope="col" className={cell + ' font-normal'}>{name}</th>)}</tr></thead>;
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogPanel key="details" title={<span translate="no" className="font-mono">{visibleText(current.name)}</span>} text="From the active Rizin type database." width="lg"
+      <DialogPanel title={<span translate="no" className="font-mono">{visibleText(current.name)}</span>} text="From the active Rizin type database." width="lg"
         className="space-y-3"
         actions={info && <>
           {editType && <Button variant="outline" className="mr-auto" disabled={busy} onClick={async () => {
@@ -274,7 +274,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
           </div> : info.overlay && <pre aria-label="Mapped type values" translate="no" tabIndex={0} role="region" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5')}>
             {stripAnsi(info.overlay)}
           </pre>}
-          {info.address && rizin.hasApplyProject && <TypedAddressForm key={info.address + kept?.name + kept?.type}
+          {info.address && rizin.hasApplyProject && <TypedAddressForm key={info.address}
             rizin={rizin} address={info.address} type={spelled(info)} kept={kept} onEdit={() => void preview()} />}
           {editType && <form className={row} onSubmit={event => {
             event.preventDefault();

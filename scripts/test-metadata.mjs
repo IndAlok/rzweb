@@ -293,8 +293,14 @@ checkSample('layouts', 'a structure stays at its data, and the listing shows its
   };
   await preview('0x404080');
   expect(dialog().innerText.includes('first is uint8_t [56] here.'), 'the form reads ' + dialog().innerText);
-  await press(dialog, 'Save changes');
+  const save = async root => {
+    (await until(() => button('Save changes', root()), 'the form')).focus();
+    document.activeElement.click();
+  };
+  const kept = root => until(() => document.activeElement === button('Save changes', root()), 'the focus on the button again, it is on ' + document.activeElement?.outerHTML.slice(0, 200));
+  await save(dialog);
   await until(() => !dialog().innerText.includes('uint8_t [56]') && button('Remove from this address', dialog()), 'the new type');
+  await kept(dialog);
   await dismiss();
   await record('avglj', 'first');
   expect(reads(row('first')).Detail.includes('struct a_entry'), 'the table reads ' + row('first').textContent);
@@ -317,7 +323,12 @@ checkSample('layouts', 'a structure stays at its data, and the listing shows its
   await press(dialog, 'Keep at this address');
   await until(() => button('Save changes', dialog()), 'the second structure');
   await dismiss();
-  await record('avglj', 'data_404048');
+  await record('avglj', 'data_404048', '');
+  const main = () => find('main');
+  type([...main().querySelectorAll('label')].find(node => node.textContent.startsWith('Name at this address')).querySelector('input'), 'second');
+  await save(main);
+  await until(() => row('second') && !row('data_404048'), 'the new name');
+  await kept(main);
 });
 
 async function override(at, kind, fill = () => {}) {

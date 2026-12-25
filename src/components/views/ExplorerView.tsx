@@ -197,10 +197,10 @@ export function ExplorerView({
   const details = (row: Described): ReactNode => {
     const { name, detail, exact, source, line } = row;
     return (
-      <RecordDetails key={name + exact} row={row} table={table} inspect={inspect} onSeek={onSeek} onHex={onHex} onPhysical={onPhysical} onType={typeOf(row)}
+      <RecordDetails key={table === 'avglj' ? exact : name + exact} row={row} table={table} inspect={inspect} onSeek={onSeek} onHex={onHex} onPhysical={onPhysical} onType={typeOf(row)}
         classLink={name => classes.has(name) ? () => openTable(table, name) : undefined}>
         {table === 'avglj' && exact && rizin.hasApplyProject && <div className="border-t border-rule px-3 py-2">
-          <TypedAddressForm key={name + detail} rizin={rizin} address={exact} type={detail} kept={{ name, type: detail }} />
+          <TypedAddressForm rizin={rizin} address={exact} type={detail} kept={{ name, type: detail }} />
         </div>}
         {table === 'ilj' && rizin.hasApplyProject && <LibraryLink rizin={rizin} name={name} files={files} projects={projects} onOpen={onLibrary} />}
         {table === 'omlj' && rizin.hasApplyProject && <RangeActions rizin={rizin} row={row.value as OpenRange} />}

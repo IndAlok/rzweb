@@ -161,7 +161,7 @@ rzweb update rzweb-server-<version>.tar.gz <sha-256>
 
 it compares the digest, starts the new program next to the old one with an empty folder and a socket of its own, and waits for its `/health`. only then the new version takes the place, and everything is checked from the outside again. if something fails that worked before, the old version comes back by itself and the command ends with status 1. open calls get 20 seconds to finish, clients go on without a new sign-in.
 
-the version before stays in `/opt/rzweb/previous`. to go back to it by hand: `bash /opt/rzweb/previous/server/install.sh`.
+the version before stays in `/opt/rzweb/previous`. to go back to it by hand: `bash /opt/rzweb/previous/server/install.sh`. it may not be able to open a project that the newer version saved. the project stays as it is, and the newer version opens it again.
 
 a new node comes with a new line in `server/node.pin`. take the digest from `SHASUMS256.txt` of that version on nodejs.org.
 

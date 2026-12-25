@@ -22,6 +22,14 @@ export function TypedAddressForm({ rizin, address, type: proposed, kept, onEdit 
   const [busy, setBusy] = useState(false);
   useFocusKept(busy);
   const [error, setError] = useState('');
+  // the form shows what is there now without being made again, so that the focus stays.
+  const there = kept && kept.name + '\n' + kept.type;
+  const [shown, setShown] = useState(there);
+  if (shown !== there) {
+    setShown(there);
+    setName(kept?.name ?? defaultName(address));
+    setType(proposed);
+  }
 
   async function edit(change: TypedAddressEdit) {
     setError('');

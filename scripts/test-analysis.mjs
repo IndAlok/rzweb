@@ -69,7 +69,9 @@ const fields = () => find('[aria-label="Native type record"]')?.textContent;
 async function openType(table, name) {
   await explorer(table, name);
   const row = () => all('main [aria-label$=" records"] tbody tr').find(row => reads(row).Name === name);
-  await press('Type details', await details(row));
+  const root = await details(row);
+  (await until(() => button('Type details', root), 'the button for the type')).focus();
+  document.activeElement.click();
   return until(fields, 'the fields of ' + name);
 }
 async function removeType(table, name) {
@@ -112,6 +114,7 @@ check('a new definition of a type reaches the types that use it', async () => {
   const define = async source => {
     await press('Edit definition');
     const text = await until(() => field('Definition of inner', 'textarea'), 'the definition');
+    expect(document.activeElement === text, 'the focus is not in the definition');
     const before = text.value;
     type(text, source);
     await press('Save definition');
@@ -130,6 +133,7 @@ check('a new definition of a type reaches the types that use it', async () => {
   await define('struct inner { long a; short b; };');
   await until(() => button('Edit definition', dialog()) && fields()?.includes('82bshort'), 'the new definition, not ' + fields());
   await dismiss();
+  await until(() => document.activeElement === button('Type details', find('main')), 'the focus on the button that opened it, it is on ' + document.activeElement?.outerHTML.slice(0, 200));
   const outer = await openType('tsj', 'outer');
   expect(outer.includes('016firststruct inner1616secondstruct inner'), 'outer reads ' + outer);
   await dismiss();
