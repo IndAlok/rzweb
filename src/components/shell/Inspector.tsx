@@ -5,7 +5,8 @@ import { useEngineData, useReferences, useSettled } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
-import { formatAddressShort, plainText } from '@/lib/utils/format';
+import { formatAddressShort } from '@/lib/utils/format';
+import { visibleText } from '@/lib/visibleText';
 import { cn } from '@/lib/utils';
 import type { RzSection } from '@/types/rizin';
 import { variablePlace } from '../../../mcp/src/annotationComparison';
@@ -96,7 +97,7 @@ function Target({ instance, value, revision, open }: { instance: RizinInstance; 
   const gap = named ? BigInt(value) - BigInt(named.address) : 0n;
   return (
     <button type="button" className="text-left text-func hover:underline" title={'Open ' + formatAddressShort(value)} onClick={() => open(value)}>
-      {named ? plainText(named.name) + (gap ? '+0x' + gap.toString(16) : '') : formatAddressShort(value)}
+      {named ? visibleText(named.name) + (gap ? '+0x' + gap.toString(16) : '') : formatAddressShort(value)}
     </button>
   );
 }
@@ -111,7 +112,7 @@ function References({ title, rows, open, more }: {
           {rows.slice(0, MOST).map(({ addr, name, opcode, type }, i) => (
             <li key={i} className="relative flex gap-3" title={[type, name, opcode].filter(Boolean).join('  ')}>
               <button type="button" className="shrink-0 text-ink-3 after:absolute after:inset-0 hover:text-ink hover:underline" onClick={() => open(addr)}>{formatAddressShort(addr)}</button>
-              <p className="min-w-0 truncate">{name && <span className="text-func">{plainText(name)}</span>} <span className="text-ink-2">{opcode}</span></p>
+              <p className="min-w-0 truncate">{name && <span className="text-func">{visibleText(name)}</span>} <span className="text-ink-2">{opcode}</span></p>
             </li>
           ))}
         </ul>
@@ -175,7 +176,7 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
           <Part title="Function">
             <dl>
               <Fact name="Name" value={String(about.name)} copy={copy}>
-                <button type="button" className="text-left text-func hover:underline" onClick={() => open(start)}>{plainText(String(about.name))}</button>
+                <button type="button" className="text-left text-func hover:underline" onClick={() => open(start)}>{visibleText(String(about.name))}</button>
               </Fact>
               {!!facts.value?.signature && <Fact name="Signature" value={facts.value.signature} copy={copy} wide />}
               <Fact name="Range" value={`${formatAddressShort(about.minbound as Address)} to ${formatAddressShort(about.maxbound as Address)}`} copy={copy} />

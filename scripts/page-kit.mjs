@@ -237,6 +237,8 @@ export const question = () => find('[role=alertdialog]:not([data-question])');
 
 export async function entered(name) {
   await until(() => ready(name), 'workspace for ' + name, 60000);
+  // the dev server shows the tab before it has sent everything that the engine needs.
+  await until(() => workers.length, 'engine for ' + name);
   engines.set(name, workers.at(-1));
   return engines.get(name);
 }

@@ -66,7 +66,7 @@ def parts(options, reports):
     no_native = '' if native else 'needs --native'
     samples = {'RZWEB_FIXTURES': str(reports / 'samples/files'), 'RZWEB_CONTAINERS': str(reports / 'samples/containers')}
     yield Part('the build holds this engine', 'delivery', lambda: pair(engine, site))
-    yield Part('engine package', 'integrity', [python, options.rzwasi / 'verify_runtime.py', engine, *(['--native-data', native] if native else [])])
+    yield Part('engine package', 'integrity', [python, options.rzwasi / 'verify_runtime.py', engine, reports / 'rizin-wasm.zip', *(['--native-data', native] if native else [])])
     yield Part('archive of the build', 'delivery', [python, 'scripts/package-offline.py', reports / 'rzweb-offline.zip', site])
     yield Part('lint', 'integrity', ['npm', 'run', 'lint'])
     yield Part('types', 'integrity', ['npm', 'run', 'typecheck'])

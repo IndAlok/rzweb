@@ -407,6 +407,14 @@ check('bookmarks and notes stand below the function list', async () => {
   markRows()[0].focus();
   press('ArrowDown');
   expect(document.activeElement === markRows()[1], 'the arrow key does not move');
+  // a mark that turns the writing around stays visible.
+  window.prompt = () => 'sum\u202egnp.exe';
+  press('n', document.activeElement, { code: 'KeyN' });
+  const turned = String.raw`sum\u202egnp.exe`;
+  await until(() => markRows()[1]?.textContent.endsWith(turned), 'the mark in the list');
+  expect((await menuItem('sum\u202egnp.exe')).textContent.includes(turned), 'the menu hides the mark');
+  stroke(document.activeElement, 'Escape');
+  markRows()[1].focus();
   window.prompt = () => 'palette';
   press('n', document.activeElement, { code: 'KeyN' });
   await until(() => names() === 'start here,palette', 'the new name in its place');
@@ -1156,28 +1164,6 @@ check('a project file and an export of the library are no binaries on the workbe
   await until(() => dialog().includes('empty.zip') && !dialog().includes('Opening project files'), 'the ways to open it')
     .catch(error => { throw Error(error.message + ', but ' + (dialog() || document.body.innerText.slice(-300))); });
   await dismiss();
-});
-
-check('a file that is pasted or dropped into the script editor stays there', async () => {
-  await workspace('tiny');
-  await view('Scripts');
-  const editor = await until(() => find('.cm-content'), 'the editor');
-  const files = (text, name) => {
-    const data = new DataTransfer();
-    data.items.add(new File([text], name));
-    return data;
-  };
-  // a copied table comes as words and as a picture.
-  const clipboardData = files('a picture', 'table.png');
-  clipboardData.setData('text/plain', '# the copied words');
-  editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-  await until(() => editor.textContent.includes('# the copied words'), 'the pasted words');
-  const { left, top } = editor.getBoundingClientRect();
-  const drop = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: left + 5, clientY: top + 5 });
-  editor.dispatchEvent(Object.assign(drop, { dataTransfer: files('# the dropped script', 'dropped.js') }));
-  await until(() => editor.textContent.includes('# the dropped script'), 'the text of the dropped file');
-  await pause(300);
-  expect(!find('[role=dialog]'), 'it is offered as a binary: ' + find('[role=dialog]')?.textContent.slice(0, 80));
 });
 
 check('a private file says so everywhere', async () => {

@@ -1,6 +1,6 @@
 import { engineFolder } from './engineFolder.js';
 import { ToolError } from './toolError.js';
-import { commandBridge, guardCalls, requireComplete, type CheckedCommand, type CommandReport } from './command.js';
+import { commandBridge, guardCalls, requireComplete, type CheckedCommand } from './command.js';
 import { emptyRecord, hasWork, readRecord, writeRecord } from './analysisRecord.js';
 import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';

@@ -6,7 +6,8 @@ import { countText, rangeText } from '@/lib/hex/text';
 import type { RizinInstance } from '@/lib/rizin';
 import { useShownBytes, type HexPane } from '@/lib/shownBytes';
 import { cn } from '@/lib/utils';
-import { formatAddressShort, plainText } from '@/lib/utils/format';
+import { formatAddressShort } from '@/lib/utils/format';
+import { visibleText } from '@/lib/visibleText';
 import { ByteOrder, ValueTable } from './ByteValues';
 
 const Row = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -46,9 +47,9 @@ export function ByteInspector({ pane, instance, revision, close }: { pane: HexPa
               {addresses.length ? addresses.map(at => <button key={at} type="button" className="mr-3 hover:underline" title="Show in the listing" onClick={() => open?.(at)}>{formatAddressShort(at)}</button>)
                 : <span className="text-ink-2">Not mapped</span>}
             </Row>
-            <Row name="Section"><span className={late}>{place?.section && plainText(place.section.name)}</span></Row>
-            <Row name="Function"><span className={cn('text-func', late)}>{place?.fn && plainText(place.fn.name)}</span></Row>
-            <Row name="Name"><span className={late}>{place?.flag && place.flag.name !== place.fn?.name && plainText(place.flag.name)}</span></Row>
+            <Row name="Section"><span className={late}>{place?.section && visibleText(place.section.name)}</span></Row>
+            <Row name="Function"><span className={cn('text-func', late)}>{place?.fn && visibleText(place.fn.name)}</span></Row>
+            <Row name="Name"><span className={late}>{place?.flag && place.flag.name !== place.fn?.name && visibleText(place.flag.name)}</span></Row>
             <Row name="File size">{countText(size)}</Row>
             {to - from > 1 && <Row name="Selection">{rangeText(from, to)}</Row>}
           </dl>

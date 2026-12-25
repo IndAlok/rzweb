@@ -56,10 +56,12 @@ async function importTypes(source) {
   await view('Explorer');
   await choice(() => button('More', find('main')), 'Import C header');
   type(await until(() => field('C declarations', 'textarea'), 'the header form'), source);
+  const { confirm } = window;
   window.confirm = text => { asked = text; return false; };
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   await until(() => asked === 'Discard these declarations? They are not in the project yet.' && !find('[data-question]'), 'the question, not ' + asked);
   expect(field('C declarations', 'textarea')?.value === source, 'the declarations are gone');
+  window.confirm = confirm;
   await press('Import declarations');
   await until(() => !dialog(), 'the imported types');
 }
@@ -123,6 +125,7 @@ check('a new definition of a type reaches the types that use it', async () => {
   await until(() => dialog()?.querySelector('[role=alert]')?.textContent.includes('nosuch') || says('inner.a'), 'the reason of the refusal');
   expect(question === 'inner is used by outer. Change them too?', 'the question reads ' + question);
   await press('Cancel');
+  await until(() => question.startsWith('Discard these declarations?') && fields(), 'the type again');
   expect(fields() === old, 'a refused definition changed ' + fields());
   await define('struct inner { long a; short b; };');
   await until(() => button('Edit definition', dialog()) && fields()?.includes('82bshort'), 'the new definition, not ' + fields());
