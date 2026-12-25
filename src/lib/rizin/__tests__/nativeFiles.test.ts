@@ -130,8 +130,9 @@ withEngine('gives a record a file offset only where the file holds the bytes of 
       expect(rows.find(row => row.name === 'NMI_VECTOR_START_ADDRESS')).toMatchObject({ exact: '0xfffa', physical: null });
     }
   }
-  // registers and vectors, a relocation at an address made of text, empty sections, entries and a header that lie elsewhere.
-  expect(refused).toEqual({ 'zero.elf': 1, 'records-pe64.exe': 1, 'win32.obj': 2, ...later ? {} : { 'mac.o': 1 }, 'fixture.nes': 22 });
+  // registers and vectors, empty sections, entries and a header that lie elsewhere. 0.9.1 reads the start of a pe file
+  // without relocations as a table of them.
+  expect(refused).toEqual({ 'zero.elf': 1, 'win32.obj': 2, ...later ? {} : { 'records-pe64.exe': 1, 'mac.o': 1 }, 'fixture.nes': 22 });
 });
 
 parity('keeps flags, aliases and a renamed space like native, live and after a project reload', async ({ onTestFinished }) => {

@@ -120,12 +120,12 @@ export const HexGrid = forwardRef<HexGridHandle, HexGridProps>(function HexGrid(
   // where the box was scrolled to, and by what. null when it stands where it was put.
   const moved = useRef(0);
   const onMove = () => { moved.current = performance.now(); };
-  const scrolled = () => {
+  const scrolled = (within = space) => {
     const { scrollTop } = box.current!;
     if (Math.abs(scrollTop - place.current.scrolled) < 1) return null;
     const byWheel = performance.now() - moved.current < SAME_MOVE;
     if (byWheel) onMove();
-    return { next: placeAfter(space, place.current, scrollTop, byWheel), by: byWheel ? 'wheel' as const : 'drag' as const };
+    return { next: placeAfter(within, place.current, scrollTop, byWheel), by: byWheel ? 'wheel' as const : 'drag' as const };
   };
   const onScroll = () => {
     const to = scrolled();
@@ -150,7 +150,7 @@ export const HexGrid = forwardRef<HexGridHandle, HexGridProps>(function HexGrid(
     // most steps end here, before anything asks the box and it is laid out for it.
     if (last.space === space && last.columns === columns && (!stepped || (row >= top && row + rowHeight <= top + view))) return;
     // the box can be scrolled already, with its event still to come.
-    const ahead = last.space === space ? scrolled()?.next : undefined;
+    const ahead = columns === last.columns && rowHeight === last.rowHeight ? scrolled(last.space)?.next : undefined;
     if (ahead) top = ahead.top;
     if (columns !== last.columns || rowHeight !== last.rowHeight || view !== last.view) {
       // a pane of another size keeps a cursor that was in view, or else its first row.
@@ -165,7 +165,7 @@ export const HexGrid = forwardRef<HexGridHandle, HexGridProps>(function HexGrid(
       else if (above > 0) top = row;
       else if (below > 0) top = Math.ceil((top + below) / rowHeight) * rowHeight;
     }
-    if (top !== ahead?.top) go(placeFor(space, top));
+    if (top !== ahead?.top || last.space !== space) go(placeFor(space, top));
   });
 
   useImperativeHandle(handle, () => ({ focus: () => box.current?.focus({ preventScroll: true }) }), []);

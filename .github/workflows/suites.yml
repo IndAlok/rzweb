@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: suites-${{ github.run_id }}
+  group: suites-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
   engine:
     uses: ./.github/workflows/engine.yml
     with:
-      commit: d7f4cdcf562149a7ad7c0f3a8dad092334df139e
+      commit: a2867e19d4e4a20a6836253f1150cc35706740b9
 
   page:
     name: Offline page
@@ -66,12 +66,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { browser: Chromium, share: 2/6 }
-          - { browser: Firefox, share: 3/6 }
-          - { browser: WebKit, share: 4/6 }
-          - { browser: Edge on Windows, share: 5/6 }
-          - { browser: Safari, share: 6/6 }
+        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Chromium", "Firefox", "WebKit", "Edge on Windows", "Firefox on Windows", "Safari"]') }}
+        share: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+        # without everything that the oldest versions lack.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[]' || '[{"browser":"Chromium","old":"chrome87","share":"1/1"},{"browser":"Firefox","old":"firefox78","share":"1/1"},{"browser":"WebKit","old":"safari14","share":"1/1"}]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -115,7 +113,7 @@ jobs:
           export RZWEB_BROWSER_BIN
           printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
           # safari has one window for its driver.
-          "${start[@]}" scripts/run-suites.py $kind formats companions policy large home --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
+          "${start[@]}" scripts/run-suites.py $kind ${{ matrix.old && 'compat workbench code data library console recovery' }} --share ${{ matrix.share }} --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
       - uses: actions/download-artifact@v8
         if: ${{ !cancelled() && matrix.share == '1/6' }}
         with:
@@ -285,8 +283,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
-        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22"]' || '["22"]') }}
+        system: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-26.04-arm", "windows-latest", "macos-latest"]') }}
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22"]' || '["20", "22", "24"]') }}
     defaults:
       run:
         shell: bash
