@@ -108,6 +108,7 @@ An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MC
 - C headers, also several that include each other, as types and prototypes. Types for functions, their variables and data at an address, with arrays and callbacks
 - Disassembly, decompiler, xrefs, CFG, hex, strings, imports, exports, sections, bin info with library versions, Windows version strings and ELF notes
 - [Scripts](#scripts) of Rizin commands or JavaScript, with one step that undoes a run
+- An assistant for people with a key of their own (Anthropic, OpenAI, OpenRouter, Google or a compatible address) or a model on their computer. Nothing is sent before the first question, then the question and what the tools return go to that provider. Each change is shown with before and after and waits for **Apply**, commands are off until they are allowed, and one step undoes the changes of a question
 - Themes. Terminal and graph follow the active one
 - Palette (`Ctrl`/`Cmd`+`K`), view shortcuts (`Alt`+`1`..`9`), back and forward (`Alt`+`Left` and `Alt`+`Right`)
 - Snapshot, history, and `RZWEBPRJ` export that embeds the binary

@@ -40,7 +40,7 @@ import type { ChecksumRange, checksumAlgorithms, checksums } from '../../../mcp/
 import type { FilesChange, ListedFile } from './sessionFiles';
 import type { ErrorCode } from '../../../mcp/src/toolError';
 import type { ToolAnswer } from '../../../mcp/src/reply';
-import type { Aside, AsideResult, ListedTool } from './toolHost';
+import type { Aside, AsideResult, Changed, ListedTool } from './toolHost';
 import type { FilePart } from '../../../mcp/src/fileBytes';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
 
@@ -185,6 +185,8 @@ export interface RizinStateSnapshot {
   writeMode: boolean;
   edits: Record<EditDirection, boolean>;
   canUndoScript: boolean;
+  // the question whose changes can be taken back.
+  undoQuestion?: string;
   isDirty: boolean;
   // the working bytes differ from the original file.
   changedBytes: boolean;
@@ -213,7 +215,9 @@ interface ToolCall {
   atOnce?: boolean;
 }
 
-export type ToolRequest = { method: 'readTool' } & ToolCall | { method: 'callTool' } & ToolCall;
+export type ToolRequest = { method: 'readTool' } & ToolCall | { method: 'callTool' } & ToolCall
+  // the changes of one question are taken back together. dry changes nothing.
+  | { method: 'changeTool'; question: string; dry?: boolean } & ToolCall;
 
 export type RizinRequest =
   | { id: number; method: 'open'; file: RizinFile; config?: RizinInstanceConfig; restoreProjectData?: Uint8Array }
@@ -384,6 +388,7 @@ export interface RizinResultMap {
   listTools: { tools: ListedTool[] };
   readTool: ToolAnswer;
   callTool: ToolAnswer;
+  changeTool: Changed;
   flush: { ok: boolean };
   checkpoint: { ok: boolean };
   close: Record<string, never>;

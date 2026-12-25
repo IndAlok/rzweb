@@ -48,6 +48,7 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     const { context_id } = await call('context_create', { path: sample });
     const on = { context_id };
     assert.deepEqual((await call('propose_targets', on)).proposals, []);
+    await call('find_debug_file', on, 'not-permitted');
     await call('analysis_start', { ...on, depth: 1 });
     assert.equal((await call('analysis_status', on)).live, true);
     assert.equal((await call('analysis_cancel', on)).requested, false);
@@ -202,7 +203,7 @@ test('a mistyped argument changes nothing', { skip: !RZWEB_WASM_DIR || !sample, 
 });
 
 test('every failure has a listed code', { skip: !RZWEB_WASM_DIR || !sample, timeout: 300000 }, async t => {
-  const { root, client, call } = await start(t, ['--allow-write', '--allow-raw']);
+  const { root, client, call } = await start(t, ['--allow-write', '--allow-raw', '--allow-network']);
   const { properties } = JSON.parse(await readFile(new URL('../schema.json', import.meta.url), 'utf8'));
   assert.deepEqual(properties.error.properties.code.enum, [...errorCodes]);
   const address = '0x401000', path = join(root, 'missing.rzwebprj');

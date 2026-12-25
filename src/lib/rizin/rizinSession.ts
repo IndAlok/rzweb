@@ -516,7 +516,10 @@ export class RizinSession {
   private readonly scripts: ScriptRunner;
   private readonly checkedCalls: ReturnType<typeof typedCalls>;
   private script: ScriptRun | null = null;
-  private scriptUndo: { before: State; seek: string; writeMode: boolean } | null = null;
+  private scriptUndo: { before: State; seek: string; writeMode: boolean; question?: string } | null = null;
+  // the state before the first change of a question, while one of its tools runs.
+  private asked: { question: string; before: State } | null = null;
+  private lastQuestion?: string;
   private hasApplyProject = false;
   private runtimeConfig: RuntimeConfig = {
     ioCache: true,
@@ -1743,11 +1746,24 @@ export class RizinSession {
     return !same;
   }
 
+  // its changes are taken back together. after another change only the history can do that.
+  async forQuestion<Result>(question: string, run: () => Promise<Result>): Promise<Result> {
+    const held = this.scriptUndo?.question === question ? this.scriptUndo.before : question === this.lastQuestion ? null : this.state();
+    this.asked = held && { question, before: held };
+    this.lastQuestion = question;
+    try {
+      return await run();
+    } finally {
+      if (this.scriptUndo?.question !== question && this.asked) this.lastQuestion = undefined;
+      this.asked = null;
+    }
+  }
+
   async undoScript(): Promise<void> {
     if (!this.scriptUndo) throw new Error('No script changes to undo.');
     // the history keeps what the script did.
     await this.flush().catch(() => false);
-    const { before, ...after } = this.scriptUndo;
+    const { before, question, ...after } = this.scriptUndo;
     const current = this.state();
     if (!current) throw new Error('Rizin could not save the project, so nothing was undone.');
     // a place or a lock that the user chose after the script stays.
@@ -1759,7 +1775,8 @@ export class RizinSession {
       this.returnTo(current);
       throw error;
     }
-    this.note('Script changes undone');
+    this.lastQuestion = undefined;
+    this.note(question === undefined ? 'Script changes undone' : 'Changes of the assistant undone');
     await this.refreshAnalysisData(this.refreshPlan('file'));
     this.schedulePersist();
   }
@@ -1860,7 +1877,8 @@ export class RizinSession {
       imageRevision: this.imageState.revision,
       writeMode: this.writeMode,
       edits: this.edits.state,
-      canUndoScript: !!this.scriptUndo,
+      canUndoScript: !!this.scriptUndo && this.scriptUndo.question === undefined,
+      undoQuestion: this.scriptUndo?.question,
       isDirty: this.dirty,
       changedBytes: this.imageState.changed,
       changedAnalysis: !!this.saved && this.saved.project !== this.snapshotKey,
@@ -3746,6 +3764,7 @@ export class RizinSession {
     if (jobId) {
       this.emitJob({ id: jobId, contextId: contextId ?? 'anonymous', phase: 'idle', progress: 100, message: 'Analysis complete.', status: 'idle' });
     }
+    if (this.asked) this.scriptUndo = { ...this.asked, seek: this.currentAddress, writeMode: this.writeMode };
     this.emitAnalysisChanged();
   }
 

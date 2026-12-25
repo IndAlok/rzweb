@@ -62,11 +62,14 @@ Optional env:
 - `RZWEB_ALLOW_WRITE=1` or put `--allow-write` in `args`
 - `RZWEB_ALLOW_RAW=1` or put `--allow-raw` in `args`
 
-Three more go in `args`:
+- `RZWEB_ALLOW_NETWORK=1` or put `--allow-network` in `args`. only `find_debug_file` uses it
+
+More go in `args`:
 
 - `--files /path/to/samples` limits which files the tools read and write. repeat it for more folders, or list them in `RZWEB_FILES`. links that lead outside are refused. without it the tools reach every file that you can read
 - `--keep-revisions 20` sets how many automatic revisions a project keeps. The default is 10. The last analysis before the first change stays as well, also under a storage budget
 - `--storage-budget 4096` limits all projects together to that many MiB. The oldest automatic revisions go first. Originals, checkpoints and pinned revisions stay, so the total can still be higher. `storage_report` shows it
+- `--debuginfod https://debuginfod.elfutils.org` and `--pdb-server https://msdl.microsoft.com/download/symbols` are the usual servers of `find_debug_file`, for ELF and for PE programs. give another address to ask that one
 
 Write tools and raw `command` stay off until you turn them on. `context_export_bundle` works without them for a new file. Replacing a file needs `--allow-write`.
 
@@ -239,6 +242,8 @@ To import headers that include each other, give `edit_type` all of them as `file
 `checksum` gives the digest, checksum or entropy of a range of the file or of memory, the same as `rz-hash` for those bytes.
 
 `list_records` looks up the system calls (`aslj`), registers (`arpj`) and instruction descriptions (`aoda`) that Rizin knows for the target. `read_format` reads a header or another record with a format description, such as `elf_header` of `elf64`, in a copy of the project that is thrown away.
+
+`find_debug_file` asks a symbol server for the debug file of this very build, by the build ID or by the PDB name with GUID and age. the first call shows which address gets which id, and the size. with `download: true` it is downloaded, checked and attached. a PDB can come as a cabinet (`.pd_`). it is off without `--allow-network`, and nothing else opens a connection.
 
 `apply_signatures` names functions by their code, with a signature file (`.sig`, `.pat`) or pack that `attach_file` added. nothing is downloaded, and `runtime_info` lists in `data` what the engine has itself. a pack is a zip file with signatures in `sigdb/<format>/<processor>/<bits>/`, format files in `format/` and this `manifest.json`:
 

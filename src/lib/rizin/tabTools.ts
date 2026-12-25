@@ -1,3 +1,4 @@
+import { commandChange } from '../../../mcp/src/changeLog';
 import { requireComplete, withReason } from '../../../mcp/src/command';
 import { emptyRecord } from '../../../mcp/src/analysisRecord';
 import { FileBytes } from '../../../mcp/src/fileBytes';
@@ -5,7 +6,7 @@ import type { EditSnapshot } from '../../../mcp/src/editHistory';
 import type { MapChanges } from '../../../mcp/src/fileMaps';
 import { endingOf } from '../../../mcp/src/names';
 import { engineFacts, type DataFile } from '../../../mcp/src/referenceData';
-import { failure, type ToolAnswer } from '../../../mcp/src/reply';
+import { failure } from '../../../mcp/src/reply';
 import { projectBase } from '../../../mcp/src/revision';
 import type { JobStatus, StoredContext, StoredRevisionMeta } from '../../../mcp/src/store';
 import { describeTool, readArguments, refuseCall } from '../../../mcp/src/toolCall';
@@ -16,8 +17,9 @@ import type { HeldRevision } from '../../../mcp/src/workingBytes';
 import type { RzwebContext } from '../context/types';
 import { toBlob } from './blobSource';
 import { parseNativeJson } from './nativeJson';
+import { differing, look, tried } from './toolChange';
 import type { SaveIssue } from './rizinProtocol';
-import { atOnce, type Aside, type StartTabTools, type ToolHost } from './toolHost';
+import { atOnce, type Aside, type Changed, type StartTabTools, type ToolHost } from './toolHost';
 
 // the engine of the tab for the tools. closing it only marks the core, because the page goes on with it.
 export class TabEngine implements ToolEngine {
@@ -178,6 +180,10 @@ const issueCodes: Record<SaveIssue['kind'], ErrorCode> = { conflict: 'conflict',
 export class TabStore implements ToolStore {
   reading: ToolStore['reading'] = async () => {};
   readonly autosaves = 0;
+  // nothing is saved, only told.
+  dry = false;
+  // what the running call changed.
+  changed?: string;
   readonly budget = undefined;
   readonly delete = elsewhere;
   readonly usage = elsewhere;
@@ -282,6 +288,12 @@ export class TabStore implements ToolStore {
     const { changes, analysisJobId: jobId, derivedFrom, working } = options;
     const { host, engine } = this;
     if (reason === 'manual') this.savedId();
+    const now = { id: null, contextId, parentId: null, reason, change: changes?.join('\n'), createdAt: Date.now() };
+    const changed = changes?.join('\n') ?? '';
+    if (this.dry) {
+      this.changed = changed;
+      return { ...now, achievedDepth: depth ?? host.depth };
+    }
     engine.resume(rzdb);
     try {
       await host.commit(reason, { changes, depth, jobId, restoredFrom: derivedFrom?.kind === 'restore' ? derivedFrom.revisionId : undefined, edits: working?.edits });
@@ -289,11 +301,12 @@ export class TabStore implements ToolStore {
       const { saveIssue } = host;
       throw saveIssue ? new ToolError(issueCodes[saveIssue.kind], saveIssue.message) : error;
     }
+    this.changed = changed;
     engine.keep(rzdb);
     const { head } = host;
     const saved = head && (await this.listRevisions()).find(({ id }) => id === head);
     if (saved) return { ...saved, analysisKey: host.depth ? await host.analysisKey() : undefined };
-    return { id: null, contextId, parentId: null, reason, change: changes?.join('\n'), createdAt: Date.now(), achievedDepth: host.depth };
+    return { ...now, achievedDepth: host.depth };
   }
 
   async pinRevision(_: string, revisionId: string, pinned: boolean) {
@@ -358,26 +371,42 @@ export const startTabTools: StartTabTools = (host, { aside, canStop }) => {
     },
   });
 
-  const answer = async (name: string, args: Record<string, unknown>, extra: { requestId: number; signal: AbortSignal }): Promise<ToolAnswer> => {
+  const answer = async (name: string, args: Record<string, unknown>, extra: { requestId: number; signal: AbortSignal }, change?: 'dry' | 'kept'): Promise<Changed> => {
     const tool = table.get(name);
-    if (!tool) return refuseCall(`Tool ${name} not found`);
+    if (!tool) return { answer: refuseCall(`Tool ${name} not found`) };
     // an assistant has one project only and does not need to name it.
     const { data, refused } = readArguments(name, tool, 'context_id' in tool.inputSchema.shape ? { context_id: store.id, ...args } : args);
-    if (refused) return refused;
+    if (refused) return { answer: refused };
     const run = () => tool.run(data, { ...extra, sendNotification: async () => {} });
-    if (atOnce.includes(name)) return run();
+    if (atOnce.includes(name)) return { answer: await run() };
+    const see = (renamed?: boolean) => look(command => engine.cmd(command), name, data, renamed);
+    store.changed = undefined;
     try {
       await engine.begin(tool.effect !== 'reads');
-      return await run();
+      if (!change) return { answer: await run() };
+      const before = see();
+      if (change === 'dry' && !tried.includes(name)) {
+        return { change: { text: name === 'command' ? commandChange(String(data.command)) : 'Analysis of the program', ...before && { before } } };
+      }
+      store.dry = change === 'dry';
+      const given = await run();
+      const text = store.changed as string | undefined;
+      if (text === undefined) return { answer: given };
+      const done = { text, ...differing(before, see(true)) };
+      return store.dry ? { change: done } : { answer: given, change: done };
     } catch (error) {
-      return failure(error);
+      return { answer: failure(error) };
     } finally {
+      // the engine goes back to where it was.
+      if (store.dry) engine.close();
+      store.dry = false;
       engine.end();
     }
   };
 
   return {
     list: [...table].map(([name, tool]) => describeTool(name, tool)),
-    call: answer,
+    call: async (name, args, extra) => (await answer(name, args, extra)).answer!,
+    change: (name, args, { dry, ...extra }) => answer(name, args, extra, dry ? 'dry' : 'kept'),
   };
 };

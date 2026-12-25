@@ -3,6 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import path from 'node:path';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { chosenFolders } from './fileScope.js';
+import { serverAddress, usualServers } from './symbolServers.js';
 import { serveInThread, type ThreadOptions } from './engineThread.js';
 import { isLoopback, serveHttp } from './localHttp.js';
 import { openPort } from './tabPort.js';
@@ -37,7 +38,7 @@ function httpPort(): number | null {
 // the page whose tabs may link, without anything behind its path.
 function tabPage(): string | null {
   if (!flag('--tab')) return null;
-  const without = ['--files', '--allow-write', '--allow-raw', '--keep-revisions', '--storage-budget'].filter(flag);
+  const without = ['--files', '--allow-write', '--allow-raw', '--keep-revisions', '--storage-budget', '--allow-network', '--debuginfod', '--pdb-server'].filter(flag);
   if (without.length) throw new Error(`${without.join(', ')} cannot be used with --tab. The page asks for changes and keeps the project.`);
   const value = argValue('--tab');
   if (!value || !/^https?:\/\//.test(value) || !URL.canParse(value)) throw new Error('--tab needs the address of the RzWeb page, such as https://rzweb.example/.');
@@ -53,6 +54,22 @@ function relayAddress(): string | null {
   return value;
 }
 
+// where find_debug_file may ask.
+function symbolServers() {
+  const allowed = flag('--allow-network') || process.env.RZWEB_ALLOW_NETWORK === '1';
+  const server = (name: string, usual: string) => {
+    if (!flag(name)) return usual;
+    if (!allowed) throw new Error(`${name} needs --allow-network.`);
+    try {
+      return serverAddress(argValue(name) ?? '');
+    } catch (error) {
+      throw new Error(`${name}: ${(error as Error).message}`);
+    }
+  };
+  const servers = { elf: server('--debuginfod', usualServers.elf), pdb: server('--pdb-server', usualServers.pdb) };
+  return allowed ? servers : undefined;
+}
+
 async function main(): Promise<void> {
   const page = tabPage();
   const relay = relayAddress();
@@ -65,7 +82,7 @@ async function main(): Promise<void> {
   const limits = { autosaves: count('--keep-revisions', 100), budget: megabytes && megabytes * 2 ** 20 };
   const named = process.argv.flatMap((arg, i, all) => arg === '--files' ? [all[i + 1]] : []);
   const files = await chosenFolders(named.length ? named : process.env.RZWEB_FILES?.split(path.delimiter).filter(Boolean) ?? []);
-  const options: ThreadOptions = { rights, files, limits };
+  const options: ThreadOptions = { rights, files, limits, symbols: symbolServers() };
 
   let end: ((reason: string) => Promise<void>) | undefined;
   const serve = async (transport: Transport) => {

@@ -11,6 +11,7 @@
 - archives, packages, disk and firmware images open by the files inside. debug files, libraries and sources can be attached to a project.
 - scripts are undone in one step. extensions run apart from the page and get only the access that you allow.
 - the page works offline once its offline build is installed, on phones, with the keyboard and with a screen reader, and in [older browsers](README.md#browsers).
+- an assistant answers questions about the open program with your own key or a model on your computer. it changes nothing without your click, unless you allow that for a conversation.
 - a [local server](mcp/README.md) gives MCP clients the same tools and projects.
 
 ### different

@@ -1376,7 +1376,7 @@ export default function AnalysisPage() {
 
   const assistant = activeInstance && activeTabId && (
     <Suspense fallback={<Opening>Loading the assistant…</Opening>}>
-      <AssistantView key={activeTabId} project={activeTabId} temporary={activeInstance.temporary} program={activeInstance} functions={functions} sections={sections} offsetOf={links.offsetOf}
+      <AssistantView key={activeTabId} project={activeTabId} temporary={activeInstance.temporary} program={activeInstance} undoQuestion={activeInstance.undoQuestion} functions={functions} sections={sections} offsetOf={links.offsetOf}
         open={navigation.openCode} settings={openAssistantSettings} question={activeTab?.question} onQuestionTaken={clearQuestion} />
     </Suspense>
   );

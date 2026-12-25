@@ -3,7 +3,7 @@ import type { ToolAnswer } from '../../../mcp/src/reply';
 import { linkedTool, linkVersion, type FromTab, type Invite, type LinkClient, type ToTab, type Wire } from '../../../mcp/src/tabLink';
 import { useTabStore } from '@/stores/tabStore';
 import { atOnce, type ListedTool } from '../rizin/toolHost';
-import type { Program } from '../assistant/talks';
+import type { Tools } from '../assistant/talks';
 import { openWire } from './wires';
 
 export interface LinkCall {
@@ -50,7 +50,7 @@ const change = (tab: string, next: (link: Link) => Partial<Link>) => useLinks.se
 });
 
 // one link for each tab. resolves when the client has answered.
-export async function startLink(tab: string, invite: Invite, program: Program, signal: AbortSignal): Promise<void> {
+export async function startLink(tab: string, invite: Invite, program: Tools, signal: AbortSignal): Promise<void> {
   if (running.has(tab)) throw new Error('This tab is linked already. End that link first.');
   const tools = await program.listTools();
   signal.throwIfAborted();
@@ -63,7 +63,7 @@ export async function startLink(tab: string, invite: Invite, program: Program, s
   await serve(tab, wire, tools, program);
 }
 
-export function serve(tab: string, wire: Wire, tools: ListedTool[], program: Program): Promise<void> {
+export function serve(tab: string, wire: Wire, tools: ListedTool[], program: Tools): Promise<void> {
   const effects = new Map(tools.map(({ name, effect }) => [name, effect]));
   const open = new Map<number, { stop: AbortController; decide?: (yes: boolean) => void }>();
   const say = (message: FromTab) => wire.send(JSON.stringify(message));

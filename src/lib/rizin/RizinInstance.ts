@@ -22,7 +22,7 @@ import { reads } from './closing';
 import type { ErrorCode } from '../../../mcp/src/toolError';
 import type { ToolAnswer } from '../../../mcp/src/reply';
 import { pageLock } from './jobLock';
-import { atOnce, type Aside, type ListedTool } from './toolHost';
+import { atOnce, type Aside, type Changed, type ListedTool } from './toolHost';
 import toolScript from './tools.worker.ts?worker&url';
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage } from './scriptApi';
@@ -95,7 +95,7 @@ const STOP_SLOTS = 1024;
 // a request that goes on longer than this after a stop ends only with its engine.
 export const PATIENCE = 3000;
 // an edit, a restore or a save is never left half done.
-const stoppable = new Set<RizinMethod>([...reads, 'startAnalysis', 'executeCommand', 'runScript', 'callTool']);
+const stoppable = new Set<RizinMethod>([...reads, 'startAnalysis', 'executeCommand', 'runScript', 'callTool', 'changeTool']);
 
 export class RizinInstance {
   private readonly worker: Worker;
@@ -136,6 +136,7 @@ export class RizinInstance {
   edits = { undo: false, redo: false };
   imageRevision = 0;
   canUndoScript = false;
+  undoQuestion?: string;
   private _isDirty = false;
   private _changes = { bytes: false, analysis: false, download: false };
   saveIssue: SaveIssue | null = null;
@@ -680,14 +681,25 @@ export class RizinInstance {
     return tools;
   }
 
-  async callTool(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<ToolAnswer> {
+  callTool(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<ToolAnswer> {
+    return this.untilStopped(signal, id => {
+      const request = { id, script: toolScript, name, args, atOnce: atOnce.includes(name) };
+      return this.readingTools.has(name) ? this.send<'readTool'>({ ...request, method: 'readTool' }) : this.send<'callTool'>({ ...request, method: 'callTool' });
+    });
+  }
+
+  // the changes of one question are taken back together, with undoScript. dry tells what would change and keeps nothing.
+  changeTool(name: string, args: Record<string, unknown>, { question, dry }: { question: string; dry?: boolean }, signal?: AbortSignal): Promise<Changed> {
+    return this.untilStopped(signal, id => this.send<'changeTool'>({ id, script: toolScript, name, args, question, dry, method: 'changeTool' }));
+  }
+
+  private async untilStopped<Result>(signal: AbortSignal | undefined, send: (id: number) => Promise<Result>): Promise<Result> {
     signal?.throwIfAborted();
     const id = ++this.nextId;
     const cancel = () => { if (!this.stop(id)) this.control({ control: 'cancelSearch', id }); };
     signal?.addEventListener('abort', cancel);
     try {
-      const request = { id, script: toolScript, name, args, atOnce: atOnce.includes(name) };
-      return await (this.readingTools.has(name) ? this.send<'readTool'>({ ...request, method: 'readTool' }) : this.send<'callTool'>({ ...request, method: 'callTool' }));
+      return await send(id);
     } finally {
       signal?.removeEventListener('abort', cancel);
     }
@@ -911,6 +923,7 @@ export class RizinInstance {
     this._writeMode = state.writeMode;
     this.edits = state.edits;
     this.canUndoScript = state.canUndoScript;
+    this.undoQuestion = state.undoQuestion;
     this._isDirty = state.isDirty;
     this._changes = { bytes: state.changedBytes, analysis: state.changedAnalysis, download: state.pendingDownload };
     this._job = state.job;

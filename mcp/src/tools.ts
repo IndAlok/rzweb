@@ -4,6 +4,7 @@ import { findRecords } from './instructionSearch.js';
 import { searchMapped } from './mappedSearch.js';
 import { bytePattern, scanBytes, stopper, textEncodings, PAGE_HITS, type Progress, type TextEncoding } from './fileSearch.js';
 import { debugNote, matchDebugFile, pdbPath } from './debugMatch.js';
+import { debugQuery, findDebug, loadDebug, tooLarge, type SymbolServers } from './symbolServers.js';
 import { companionByteLimit, currentRecords, describeRecords, moveRecords } from './elfCompanion.js';
 import { debugPlace, roleOf } from './attachedFiles.js';
 import { hexOf, readElfNotes } from './elfNotes.js';
@@ -11,7 +12,7 @@ import { targetWarnings } from './comparedSide.js';
 import { editMaps, lostText } from './fileMaps.js';
 import { findProvider, readVersions, libraryFile, type LibraryExports, type LinkedLibrary } from './libraries.js';
 import { lineAt, lineSamples, type LineSample } from './sourceLines.js';
-import { addFiles, afterWork, debugFile, fileRoles, projectPath, removeFile, type ProjectFile } from './projectFiles.js';
+import { addFiles, afterWork, debugFile, fileRoles, projectPath, removeFile, type FileRole, type ProjectFile } from './projectFiles.js';
 import { hasWork, readRecord, takeRecord } from './analysisRecord.js';
 import { placeWork, startFrom, takeWork } from './ownWork.js';
 import { captureFunctions, compareFunctionEvidence } from './functionComparison.js';
@@ -143,8 +144,9 @@ export interface Wording {
   grant(name: keyof Rights): string;
 }
 
+const noConnection = 'This server opens no connection.';
 const localWording: Wording = {
-  about: 'This server opens no connection. What its tools return goes to the client, and with a hosted model on to its provider. '
+  about: noConnection + ' What its tools return goes to the client, and with a hosted model on to its provider. '
     + 'Hosted deployments should keep write and raw command tools off.',
   source: 'a local file path',
   target: 'a local path',
@@ -189,6 +191,8 @@ export interface ToolOptions {
   rights: Rights;
   files: ClientFiles;
   transport?: 'local' | 'hosted' | 'tab';
+  // where find_debug_file may ask. without them it is off.
+  symbols?: SymbolServers;
   wording?: Wording;
   stop?: StopSignal;
 }
@@ -206,7 +210,7 @@ export interface Extra {
 export interface Tool {
   description: string;
   inputSchema: z.ZodObject;
-  annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: false };
+  annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean };
   effect: 'reads' | 'changes' | 'raw';
   run(args: unknown, extra: Extra): Promise<ToolAnswer>;
 }
@@ -222,12 +226,13 @@ interface Live {
   headersOutdated?: boolean;
 }
 
-export const instructions = ({ wording = localWording }: Pick<ToolOptions, 'wording'>) =>
-  'RzWeb Context MCP. Open or create a context, then call analysis_start and wait. Read tools take context_id. ' + wording.about;
+export const instructions = ({ wording = localWording, symbols }: Pick<ToolOptions, 'wording' | 'symbols'>) =>
+  'RzWeb Context MCP. Open or create a context, then call analysis_start and wait. Read tools take context_id. '
+  + (symbols ? wording.about.replace(noConnection, `This server opens a connection only for find_debug_file, to ${symbols.elf} or ${symbols.pdb}.`) : wording.about);
 
 // every tool by its name. the servers and the page answer with the same ones.
 export function createTools(options: ToolOptions): Map<string, Tool> {
-  const { store, engine, platform, rights, files, stop, transport = 'local', wording = localWording } = options;
+  const { store, engine, platform, rights, files, stop, transport = 'local', symbols, wording = localWording } = options;
   const { path, members, readSaved } = platform;
   const table = new Map<string, Tool>();
 
@@ -272,8 +277,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   // changes tells what a call can do to the library or the disk: add to it, or also replace what is there.
   function tool<Shape extends z.ZodRawShape>(
     name: string,
-    { description, needs, changes = needs && 'adds', inputSchema }: {
-      description: string; needs?: keyof Rights; changes?: 'adds' | 'replaces' | 'nothing'; inputSchema?: Shape;
+    { description, needs, changes = needs && 'adds', online = false, inputSchema }: {
+      description: string; needs?: keyof Rights; changes?: 'adds' | 'replaces' | 'nothing'; online?: boolean; inputSchema?: Shape;
     },
     handler: Handler<z.output<z.ZodObject<Shape>>>,
   ) {
@@ -287,7 +292,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     table.set(name, {
       description: needs && !rights[needs] ? 'Disabled. Needs ' + wording.right(needs) + '. ' + description : description,
       inputSchema: z.strictObject(inputSchema ?? {} as Shape),
-      annotations: { readOnlyHint: readOnly, destructiveHint: changes === 'replaces', openWorldHint: false },
+      annotations: { readOnlyHint: readOnly, destructiveHint: changes === 'replaces', openWorldHint: online },
       effect: needs === 'raw' ? 'raw' : readOnly ? 'reads' : 'changes',
       run: guarded as Tool['run'],
     });
@@ -550,7 +555,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     async ({ diagnostics }) => jsonResult({
       ...engine.profile(),
-      permissions: { editAnnotations: rights.write, rawCommands: rights.raw, files: files.folders },
+      permissions: { editAnnotations: rights.write, rawCommands: rights.raw, files: files.folders, ...symbols && { symbolServers: symbols } },
       transport,
       cancellation: stop ? 'within-commands' : 'between-stages',
       diagnostics: diagnostics ? {
@@ -1896,6 +1901,31 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     }
   };
 
+  const attach = async (ctx: StoredContext, fileName: string, data: Uint8Array, role?: FileRole, as?: string) => {
+    const sha256 = await store.hashBytes(data);
+    const missing = engine.record.files.find(file => file.sha256 === sha256);
+    if (missing && !await store.hasArtifact(sha256)) {
+      await store.putArtifact(missing.path, FileBytes.of(data));
+      // the next call opens the project together with it.
+      if (missing.role === 'debug') engine.close();
+      return jsonResult({ file: missing, found_again: true });
+    }
+    const name = projectPath(as ?? fileName);
+    if (!name) return errorResult('invalid-path', 'A file needs a name in the project.');
+    const file: ProjectFile = { path: name, role: role ?? roleOf(name, data, live!.original, run, ctx.target), sha256, size: data.length, addedAt: Date.now() };
+    if (file.role === 'data') {
+      const { pack, signatures } = await readReferenceData(name, data, engine.profile().version);
+      if (pack) file.pack = pack;
+      file.signatures = signatures.length;
+    }
+    const records = file.role === 'debug' ? await readCompanion(data, ctx.target) : undefined;
+    return commitAnnotation(ctx, async () => {
+      await relist(ctx, addFiles(engine.record.files, [file]), [{ hash: sha256, data }]);
+      if (records) await store.updateExtras(ctx.id, workspace => ({ ...workspace, debug: describeRecords(file, records.identity, records.reports) }));
+      return { file: engine.record.files.find(entry => entry.path === name)! };
+    }, () => filesChange({ added: [file] }), [{ name, data }]);
+  };
+
   tool(
     'attach_file',
     {
@@ -1910,30 +1940,49 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     exclusive(async ({ context_id, path: chosen, role, as }) => {
       const ctx = await ensureLive(context_id);
-      const data = await readChosen(chosen);
-      const sha256 = await store.hashBytes(data);
-      const missing = engine.record.files.find(file => file.sha256 === sha256);
-      if (missing && !await store.hasArtifact(sha256)) {
-        await store.putArtifact(missing.path, FileBytes.of(data));
-        // the next call opens the project together with it.
-        if (missing.role === 'debug') engine.close();
-        return jsonResult({ file: missing, found_again: true });
-      }
-      const name = projectPath(as ?? path.basename(chosen));
-      if (!name) return errorResult('invalid-path', 'A file needs a name in the project.');
-      const file: ProjectFile = { path: name, role: role ?? roleOf(name, data, live!.original, run, ctx.target), sha256, size: data.length, addedAt: Date.now() };
-      if (file.role === 'data') {
-        const { pack, signatures } = await readReferenceData(name, data, engine.profile().version);
-        if (pack) file.pack = pack;
-        file.signatures = signatures.length;
-      }
-      const records = file.role === 'debug' ? await readCompanion(data, ctx.target) : undefined;
-      return commitAnnotation(ctx, async () => {
-        await relist(ctx, addFiles(engine.record.files, [file]), [{ hash: sha256, data }]);
-        if (records) await store.updateExtras(ctx.id, workspace => ({ ...workspace, debug: describeRecords(file, records.identity, records.reports) }));
-        return { file: engine.record.files.find(entry => entry.path === name)! };
-      }, () => filesChange({ added: [file] }), [{ name, data }]);
+      return attach(ctx, path.basename(chosen), await readChosen(chosen), role, as);
     }),
+  );
+
+  // the page has its own way, and a shared server asks nobody.
+  if (transport === 'local') tool(
+    'find_debug_file',
+    {
+      description: (symbols ? '' : 'Disabled. Needs --allow-network. ')
+        + 'Ask a symbol server for the debug file of this very build. The first call tells which server gets which id, and how large the file is. '
+        + 'With download it is downloaded, checked against the program and attached like with attach_file, which needs --allow-write. '
+        + 'The server gets the build ID of an ELF program, or the PDB name with GUID and age of a PE program, and nothing else of it.',
+      changes: 'adds',
+      online: true,
+      inputSchema: { context_id: z.string(), download: z.boolean().optional() },
+    },
+    async (args: { context_id: string; download?: boolean }, extra) => {
+      if (!symbols) return errorResult('not-permitted', 'This tool is off. Start with --allow-network.');
+      if (args.download && !rights.write) return errorResult('not-permitted', 'A download changes the project. ' + wording.grant('write'));
+      const { signal } = extra;
+      try {
+        const ctx = await requireContext(args.context_id);
+        if (ctx.target) throw new ToolError('unsupported', 'Debug files require a program that was opened with its detected target.');
+        const program = await store.getArtifact(ctx.artifactHash);
+        if (!program) throw new ToolError('damaged-project', 'The original file of this project is missing.');
+        const query = debugQuery(program.data);
+        const server = symbols[query.kind];
+        const sent = query.kind === 'elf' ? { build_id: query.id } : { pdb_name: query.name, guid_and_age: query.id };
+        const found = await findDebug(server, query, signal);
+        const about = { server, sent, ...found };
+        if (!args.download) return jsonResult({ ...about, fits: !tooLarge(found.size ?? 0), limit: companionByteLimit });
+        let told = 0;
+        const data = await loadDebug(found, signal, (done, size) => {
+          if (performance.now() - told < 250) return;
+          told = performance.now();
+          void report(extra, done, size ?? companionByteLimit, 'Downloading ' + found.name);
+        });
+        return await exclusive(async () => attach(await ensureLive(args.context_id), found.name, data, 'debug'))(args, extra);
+      } catch (error) {
+        if (signal.aborted) return errorResult('cancelled', 'Stopped. Nothing was added to the project.');
+        throw error;
+      }
+    },
   );
 
   tool(

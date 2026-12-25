@@ -71,7 +71,7 @@ const names: Partial<Record<RizinMethod, string>> = {
   startAnalysis: 'the analysis', executeCommand: 'a command', runScript: 'a script', scriptCall: 'an extension', undoScript: 'an undo', getFunctionDetails: 'a listing',
   getDecompilation: 'a listing', getCallGraph: 'a call graph', getXrefs: 'references', searchFileBytes: 'a search',
   readRecords: 'a list', searchRecords: 'a search', searchMapped: 'a search', compareRevision: 'a comparison', reloadReport: 'a report', importProject: 'a restore',
-  editSetting: 'a setting', readTool: 'a tool', callTool: 'a tool', applySignatures: 'signatures',
+  editSetting: 'a setting', readTool: 'a tool', callTool: 'a tool', changeTool: 'a change', applySignatures: 'signatures',
   flush: 'a save', checkpoint: 'a save', forkLive: 'a save', exportProject: 'an export', exportedProject: 'an export', exportBinary: 'an export', exportRange: 'an export',
   exportForAnalysis: 'an export', takeAnalysis: 'the result of the online server',
 };

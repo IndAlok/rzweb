@@ -17,11 +17,11 @@ test('a client learns what each tool may change', { skip }, async t => {
     const edits = ['apply_signatures', 'attach_file', 'context_delete', 'context_pin_revision', 'context_update', 'detach_file', 'edit_decode_overrides', 'edit_flag',
       'edit_function_analysis', 'edit_mapping', 'edit_setting', 'edit_type', 'edit_typed_address', 'link_library', 'rename_function', 'set_comment', 'set_highlight'];
     assert.deepEqual(names(tool => tool.description.startsWith('Disabled')),
-      flags.length === 2 ? [] : flags.length ? ['command'] : ['command', ...edits].sort());
+      ['find_debug_file', ...flags.length === 2 ? [] : flags.length ? ['command'] : ['command', ...edits]].sort());
     assert.deepEqual(names(tool => tool.description.startsWith('Unavailable')), ['runtime_inventory']);
-    assert.ok(Object.values(tools).every(tool => tool.annotations.openWorldHint === false));
+    assert.deepEqual(names(tool => tool.annotations.openWorldHint !== false), ['find_debug_file']);
     const library = ['analysis_cancel', 'analysis_start', 'context_checkpoint', 'context_close', 'context_create',
-      'context_export_bundle', 'context_fork', 'context_import', 'context_restore_revision', 'context_start_again', 'export_report', 'export_table'];
+      'context_export_bundle', 'context_fork', 'context_import', 'context_restore_revision', 'context_start_again', 'export_report', 'export_table', 'find_debug_file'];
     // without edit access a raw command leaves nothing behind.
     const raw = flags.length ? ['command'] : [];
     assert.deepEqual(names(tool => !tool.annotations.readOnlyHint), [...library, ...edits, ...raw].sort());

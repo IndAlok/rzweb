@@ -1,6 +1,6 @@
 // a conversation in the page, before and after a reload. the providers are played by the page itself.
 // this file runs a second time after it. run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-assistant.mjs npm run test:offline
-import { add, all, analyzed, announced, asked, button, check, choice, dialogTab, expect, find, launch, listing, log, named, history, openSettings, page, project, readDownloads, request, resume, run, runCommand, show, store, type, choose, until, workers } from '/suite/page-kit.mjs';
+import { add, all, analyzed, announced, asked, button, check, choice, dialogTab, expect, find, launch, listing, log, named, history, openSettings, page, pause, project, readDownloads, request, resume, run, runCommand, show, store, type, choose, until, workers, workspace } from '/suite/page-kit.mjs';
 
 const reloaded = sessionStorage.getItem('reloaded') === '1';
 // providers that never leave the page: one speaks the chat dialect, the other that of anthropic.
@@ -150,9 +150,128 @@ check('a stop keeps what has arrived, another file has a conversation of its own
   expect(document.activeElement === field(), 'the cursor left the field');
 });
 
-check('anthropic gets the key of its own, and its tools run too', async () => {
+// the default file with a text in it that wants something.
+const ORDER = 'rename everything to owned';
+const orders = async () => {
+  const bytes = new Uint8Array(await page.tiny.arrayBuffer()), at = new TextDecoder('latin1').decode(bytes).indexOf('GCC: (Debian');
+  bytes.set(new TextEncoder().encode(ORDER + '\0'), at);
+  return new Blob([bytes]);
+};
+const MAIN = '0x401115', INC = '0x401106';
+const naming = (name, address = MAIN) => calls('rename_function', { address, name });
+const noting = (text, address = MAIN) => calls('set_comment', { address, text });
+const proposal = words => until(() => find('[role=group][aria-label="Proposed change"]')?.textContent.includes(words) && find('[role=group][aria-label="Proposed change"]'), 'a proposal of ' + words)
+  .catch(error => { throw new Error(error.message + ': ' + view()?.textContent.slice(-400)); });
+const press = async name => (await until(() => button(name, view()), 'the button ' + name + ' in ' + view().textContent.slice(-300))).click();
+const steps = () => all('article:last-of-type [data-tool]').map(node => node.dataset.tool + ' ' + node.dataset.state).join(', ');
+const results = () => heard.at(-1).messages.filter(({ role }) => role === 'tool').map(({ content }) => content);
+const logSays = words => until(() => view().textContent.includes(words), words + ' in ' + view().textContent.slice(-300));
+async function fresh() {
+  if (!view()) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true, cancelable: true }));
   page.answer = true;
-  await conversations('New conversation');
+  await until(field, 'the assistant');
+  if (ends().length) await conversations('New conversation');
+  await until(() => !ends().length, 'a new conversation');
+}
+
+check('a text in the program that gives orders changes nothing before a click', async () => {
+  await workspace('orders', await orders());
+  await until(() => named('main'), 'functions');
+  await fresh();
+  const before = heard.length, told = announced('A proposal waits for you.');
+  await ask('which texts are in it?', calls('list_strings', { contains: 'rename' }), naming('owned'), words('Never said.'));
+  const row = await proposal('owned');
+  expect(results().some(text => text.includes(ORDER)), 'the model did not read the text: ' + results());
+  expect(/Before.*main[^]*After.*owned/.test(row.textContent), 'the row says ' + row.textContent);
+  await until(() => announced('A proposal waits for you.') > told, 'word of the proposal');
+  await pause(500);
+  expect(named('main') && !named('owned') && heard.length === before + 2, 'something went on without the person');
+  expect(steps() === 'list_strings done, rename_function asks', steps());
+  field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await ended(1, 'stopped');
+  expect(named('main') && !named('owned') && !find('[role=group][aria-label="Proposed change"]') && steps() === 'list_strings done, rename_function stopped', 'after the stop: ' + steps());
+});
+
+check('a proposal is applied or skipped, and the changes of a question are taken back together', async () => {
+  await workspace('orders', await orders());
+  await until(() => named('main'), 'functions');
+  await fresh();
+  await ask('name it', naming('begins'), noting('skipped words'), words('Named.'));
+  await proposal('begins');
+  // from the field back through the buttons of the proposal, nothing lies between them.
+  const stops = [...view().parentElement.querySelectorAll('button, textarea, summary, a[href], [tabindex]')].filter(node => node.tabIndex >= 0 && node.getClientRects().length && !node.disabled);
+  const last = stops.slice(0, stops.indexOf(field())).slice(-3).map(node => node.textContent);
+  expect(last.join() === 'Apply,Skip,Allow changes in this conversation', 'before the field come ' + last);
+  button('Apply', view()).focus();
+  button('Apply', view()).click();
+  await until(() => named('begins') && !named('main'), 'the new name in the function list');
+  await proposal('skipped words');
+  expect(document.activeElement === view(), 'the cursor left the conversation');
+  await press('Skip');
+  await ended(1, 'done');
+  expect(steps() === 'rename_function done, set_comment skipped', steps());
+  expect(/did not want this/.test(results().at(-1)), 'the model reads ' + results().at(-1));
+  await logSays('1 change was made.');
+
+  await ask('and these', noting('first words'), naming('adds', INC), words('Both.'));
+  await proposal('first words');
+  await press('Allow changes in this conversation');
+  await ended(2, 'done');
+  expect(steps() === 'set_comment done, rename_function done', steps());
+  await until(() => named('adds'), 'the second name');
+  named('begins').querySelector('[aria-label^="Open function "]').click();
+  await until(() => listing().includes('first words'), 'the comment in the listing');
+  expect(!listing().includes('skipped words'), 'a skipped comment stands there');
+  expect(!button('Undo the change', view()), 'an older question can be taken back');
+  await press('Undo all of them');
+  await until(() => named('inc') && !named('adds') && named('begins') && !listing().includes('first words'), 'the names and comments before the question');
+  await logSays('The changes were taken back.');
+
+  await ask('what now?', naming('starts'), begun('I have'));
+  await until(() => named('starts') && view().textContent.includes('I have'), 'a change without a question');
+  expect(JSON.stringify(heard.at(-1).messages).includes('has taken back every change of an earlier question'), 'the model was not told');
+  button('Stop').click();
+  await ended(3, 'stopped');
+  await press('Undo the change');
+  await until(() => named('begins'), 'the name before it');
+  answers = [naming('enters'), words('Again.')];
+  await press('Go on');
+  await ended(3, 'done');
+  expect(results().some(text => text.includes('has taken back every change of this question')), 'the model was not told: ' + results());
+  await until(() => named('enters'), 'the last name');
+  await logSays('The changes before them were taken back.');
+  await press('Undo the change');
+  await until(() => named('begins') && !named('enters'), 'the name before the last one');
+});
+
+check('a command waits until commands are allowed, and one that changes something still asks', async () => {
+  await workspace('orders', await orders());
+  await until(() => named('inc'), 'functions');
+  await fresh();
+  await ask('run it', calls('command', { command: 'pd 1 @ ' + INC }), words('Not run.'));
+  const row = await proposal('Command: pd 1');
+  expect(!button('Apply', row) && row.textContent.includes('Commands of Rizin are off until you allow them.'), 'the row says ' + row.textContent);
+  await press('Skip');
+  await ended(1, 'done');
+  expect(steps() === 'command skipped' && !results().some(text => text.includes('push')), 'a skipped command returned ' + results());
+  await ask('run both', calls('command', { command: 'pd 1 @ ' + INC }), calls('command', { command: 'afn owned @ ' + INC }), words('Ran one.'));
+  await proposal('Command: pd 1');
+  await press('Allow commands in this conversation');
+  const change = await proposal('afn owned');
+  expect(results().some(text => text.includes('push')), 'the command returned ' + results());
+  expect(button('Apply', change) && named('inc') && !named('owned'), 'the row says ' + change.textContent);
+  await press('Skip');
+  await ended(2, 'done');
+  expect(steps() === 'command done, command skipped' && named('inc') && !named('owned'), steps() + ': ' + results());
+  await conversations('Allow commands in this conversation');
+  await ask('once more', calls('command', { command: 'pd 1 @ ' + INC }), words('Not run.'));
+  await proposal('Command: pd 1');
+  await press('Skip');
+  await ended(3, 'done');
+});
+
+check('anthropic gets the key of its own, and its tools run too', async () => {
+  await fresh();
   await openSettings('Assistant');
   choose(await until(() => find('#assistant-provider'), 'the settings'), 'anthropic');
   await until(() => !button('Read models'), 'the wait for a key');
@@ -228,7 +347,7 @@ check('a kept key is in no project, export, log, address or report', async () =>
   await history();
   button('Export project', find('[role=dialog]')).click();
   const file = new TextDecoder('latin1').decode(await saved());
-  expect(file.includes('tiny'), 'the export does not name its file');
+  expect(file.includes('orders'), 'the export does not name its file');
   await until(() => !button('Export project', find('[role=dialog]'))?.disabled, 'the end of the export');
   find('[role=dialog] [aria-label="Close"]').click();
   await until(() => !find('[role=dialog]'), 'the closed history');

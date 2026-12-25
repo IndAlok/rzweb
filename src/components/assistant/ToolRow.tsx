@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { visibleLines, visibleText } from '@/lib/visibleText';
 
-const states = { waiting: 'waits', asks: 'waits for you', running: 'runs', done: 'done', failed: 'failed', refused: 'refused', stopped: 'stopped' };
+const states = { waiting: 'waits', asks: 'waits for you', running: 'runs', done: 'done', failed: 'failed', refused: 'refused', skipped: 'skipped', stopped: 'stopped' };
 const seconds = (time: number) => time < 1000 ? `${Math.max(1, Math.round(time))} ms` : `${(time / 1000).toFixed(1)} s`;
 
 export function ToolRow({ name, args, text, state, time, result, to }: {
