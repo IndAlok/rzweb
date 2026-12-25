@@ -22,10 +22,14 @@ import type { StringScan } from '../../../mcp/src/stringScan';
 import type { DecompilerChoice, FunctionListing } from '../../../mcp/src/decompiler';
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
+import type { DebugIdentity } from '../../../mcp/src/debugMatch';
 import type { EditDirection } from '../../../mcp/src/editHistory';
-import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
 import type { ComparedFile, Comparison, ImageDiff } from './changes';
-import type { RzwebContext, AnalysisJob, FunctionBriefing, FunctionSummary, Paginated } from '../context/types';
+import type { OwnWork, Start } from '../../../mcp/src/ownWork';
+import type { ProjectFile } from '../../../mcp/src/projectFiles';
+import type { MapEdit, OpenMap } from '../../../mcp/src/fileMaps';
+import type { FilesChange, ListedFile } from './sessionFiles';
+import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
 
 export interface RizinFile {
   target?: import('../../../mcp/src/target').RawTarget;
@@ -35,6 +39,8 @@ export interface RizinFile {
   data?: Uint8Array | Blob;
   // the page knows an open tab by this object.
   tab?: object;
+  // of a private file. a saved project knows its own.
+  start?: Start & { attached: StoredArtifact[] };
 }
 
 // without data, the question is about the bytes of the one before.
@@ -142,6 +148,7 @@ export interface RizinStateSnapshot {
   fileName: string | null;
   // where the file was moved to. null at its own base.
   loadBase: string | null;
+  ownBase: string | null;
   imageSize: number;
   writeMode: boolean;
   edits: Record<EditDirection, boolean>;
@@ -192,7 +199,11 @@ export type RizinRequest =
   | { id: number; method: 'getXrefs'; address: Address; scope?: XrefScope }
   | { id: number; method: 'getCallGraph'; address: Address; mode: CallGraphMode; expanded?: Address[] }
   | { id: number; method: 'getDecompilation'; address: Address; engine?: DecompilerChoice }
-  | { id: number; method: 'exportProject'; format?: import('./projectBundle').ProjectFormat }
+  | { id: number; method: 'exportProject'; format?: import('./projectBundle').ProjectFormat; attached?: boolean }
+  | { id: number; method: 'projectFiles'; change?: FilesChange }
+  | { id: number; method: 'projectFile'; hash: string }
+  | { id: number; method: 'fileMaps'; change?: MapEdit }
+  | { id: number; method: 'ownWork'; bookmarks: RzwebContext['bookmarks'] }
   | { id: number; method: 'importProject'; data: Uint8Array; revisionId?: string }
   | { id: number; method: 'setWriteMode'; enable: boolean }
   | { id: number; method: 'mappedPage'; address: string }
@@ -206,6 +217,7 @@ export type RizinRequest =
   | { id: number; method: 'exportBinary'; text?: TextLayout }
   | { id: number; method: 'copyProject' }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
+  | { id: number; method: 'debugNote' }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }
   | { id: number; method: 'scriptCall'; name: ApiName; args: unknown[] }
   | { id: number; method: 'undoScript' }
@@ -262,6 +274,10 @@ export interface RizinResultMap {
   getCallGraph: { graph: CallGraphResult };
   getDecompilation: FunctionListing;
   exportProject: { data: Uint8Array };
+  projectFiles: { files: ListedFile[] };
+  projectFile: { data: Uint8Array | Blob | null };
+  fileMaps: { maps: OpenMap[] };
+  ownWork: { files: ProjectFile[]; work: OwnWork };
   importProject: {
     analysis: AnalysisData | null;
     commandCatalog: Record<string, RizinCommandHelpEntry>;
@@ -277,7 +293,8 @@ export interface RizinResultMap {
   patchFile: { ok: boolean; error?: string };
   exportBinary: { data: Blob; name: string };
   copyProject: { file: RizinFile; project: Uint8Array };
-  matchDebugFile: CompanionRecords['identity'];
+  matchDebugFile: { identity: DebugIdentity; data: Uint8Array };
+  debugNote: { note: string | null };
   runScript: ScriptResult;
   scriptCall: { value: unknown };
   undoScript: Record<string, never>;

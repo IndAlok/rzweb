@@ -94,6 +94,8 @@ export function visibleMapping(rows: unknown[], input: Address) {
 
 export interface Span {
   map: Mapping;
+  // its place in the rows.
+  height: number;
   start: bigint;
   end: bigint;
 }
@@ -111,8 +113,8 @@ export function visibleSpans(rows: unknown[]): Span[] {
     here = here.filter(({ end }) => end > start);
     while (maps[next]?.start === start) here.push(maps[next++]);
     if (!here.length) return [];
-    const { map } = here.reduce((top, other) => (other.height > top.height ? other : top));
-    return [{ map, start, end: edges[i + 1] }];
+    const { map, height } = here.reduce((top, other) => (other.height > top.height ? other : top));
+    return [{ map, height, start, end: edges[i + 1] }];
   });
 }
 

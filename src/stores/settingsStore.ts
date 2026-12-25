@@ -18,6 +18,7 @@ interface SettingsState {
   ioCache: boolean;
   maxOutputSizeMb: number;
   showLineNumbers: boolean;
+  showSourceLines: boolean;
   hexBytesPerRow: number;
   cacheVersions: boolean;
   noAnalysis: boolean;
@@ -37,6 +38,7 @@ interface SettingsState {
   setIoCache: (enabled: boolean) => void;
   setMaxOutputSizeMb: (size: number) => void;
   setShowLineNumbers: (show: boolean) => void;
+  setShowSourceLines: (show: boolean) => void;
   setHexBytesPerRow: (bytes: number) => void;
   setCacheVersions: (cache: boolean) => void;
   setNoAnalysis: (enabled: boolean) => void;
@@ -60,6 +62,7 @@ const defaultSettings = {
   ioCache: true,
   maxOutputSizeMb: 16,
   showLineNumbers: true,
+  showSourceLines: false,
   hexBytesPerRow: 16,
   cacheVersions: true,
   noAnalysis: false,
@@ -113,6 +116,7 @@ export const useSettingsStore = create<SettingsState>()(
       setIoCache: (ioCache) => set({ ioCache }),
       setMaxOutputSizeMb: (maxOutputSizeMb) => set({ maxOutputSizeMb }),
       setShowLineNumbers: (showLineNumbers) => set({ showLineNumbers }),
+      setShowSourceLines: (showSourceLines) => set({ showSourceLines }),
       setHexBytesPerRow: (hexBytesPerRow) => set({ hexBytesPerRow }),
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),
       setNoAnalysis: (noAnalysis) => set({ noAnalysis }),

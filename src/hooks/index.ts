@@ -7,5 +7,6 @@ export { useAnswer } from './useAnswer';
 export { useNavigation, type Navigation, type Screen } from './useNavigation';
 export { useBookmarks, type Bookmark } from './useBookmarks';
 export { useKept, ViewMemory } from './useKept';
+export { useSourceLines, type SourceNotes } from './useSourceLines';
 export { useListing, type CodeSource, type Listing } from './useListing';
 export { useExtension, type ExtensionQuestion } from './useExtension';

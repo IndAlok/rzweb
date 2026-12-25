@@ -1,6 +1,12 @@
+import { pdbPath, type DebugIdentity } from './debugMatch.js';
 import { hexOf, notesIn, openElf } from './elfNotes.js';
 import { FileBytes } from './fileBytes.js';
-import { parseRecords } from './records.js';
+import { addressValue } from './location.js';
+import { parseNativeJson } from './nativeJson.js';
+import { debugFile, type ProjectFile } from './projectFiles.js';
+import { cleanName } from './names.js';
+import { commandOf, parseRecords } from './records.js';
+import { ToolError } from './toolError.js';
 // ELF .gnu_debuglink uses an unsigned CRC32. The link and GNU build ID
 // describe the original file layout and are independent of Rizin's current seek.
 const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
@@ -21,12 +27,26 @@ function aligned(size: number) {
   return Math.ceil(size / 4) * 4;
 }
 
+// a program built with split debug information names the files that have its names and types.
+function splitNames(file: FileBytes, { offset, end }: { offset: number; end: number }) {
+  const names = new Set<string>();
+  // the names alone need far less. longer tables belong to complete debug information.
+  const strings = file.slice(offset, Math.min(end, offset + companionByteLimit));
+  for (let start = 0, stop; (stop = strings.indexOf(0, start)) >= 0; start = stop + 1) {
+    if (stop - start < 256 && strings[stop - 1] === 0x6f && strings[stop - 4] === 0x2e) {
+      const name = cleanName(new TextDecoder().decode(strings.subarray(start, stop)));
+      if (name.endsWith('.dwo')) names.add(name);
+    }
+  }
+  return [...names];
+}
+
 export function readElfDebugIdentity(file: FileBytes) {
   const elf = openElf(file);
   const { bits, endian, machine, u32 } = elf;
   const base = { bits, endian, machine };
   const table = elf.sections();
-  if (!table) return { ...base, buildId: null, debugLink: null, hasDebugInfo: false };
+  if (!table) return { ...base, buildId: null, debugLink: null, hasDebugInfo: false, split: false, strings: null };
   const strings = table.names ? table.rows[table.names].bounds() : null;
   const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
   function readName(at: number, max: number) {
@@ -38,17 +58,21 @@ export function readElfDebugIdentity(file: FileBytes) {
   let debugLink: { name: string; crc: number } | null = null;
   let buildId: string | null = null;
   let hasDebugInfo = false;
+  let split = false;
+  let debugStrings: { offset: number; end: number } | null = null;
   for (const row of table.rows.slice(1)) {
     const { kind, nameIndex } = row;
     if (strings && nameIndex >= strings.size) throw new Error('ELF section name exceeds the string table.');
     const name = strings ? readName(strings.offset + nameIndex, strings.end).name : '';
     if (name === '.debug_info' || name === '.zdebug_info') hasDebugInfo = kind !== 8 && row.bounds().size > 0;
+    split ||= name === '.debug_info.dwo' || name === '.zdebug_info.dwo';
+    if (name === '.debug_str') debugStrings = row.bounds();
     if (name === '.gnu_debuglink') {
       if (debugLink) throw new Error('Multiple GNU debug links were found.');
       const section = row.bounds();
       const definition = readName(section.offset, section.end);
       const crc = section.offset + aligned(definition.end + 1 - section.offset);
-      if (!definition.name || /[/\\\u0000-\u001f]/.test(definition.name) || crc + 4 !== section.end) {
+      if (/^\.{0,2}$|[/\\\u0000-\u001f]/.test(definition.name) || crc + 4 !== section.end) {
         throw new Error('The GNU debug link is malformed.');
       }
       debugLink = { name: definition.name, crc: u32(crc) };
@@ -61,7 +85,21 @@ export function readElfDebugIdentity(file: FileBytes) {
       buildId = found;
     }
   }
-  return { ...base, buildId, debugLink, hasDebugInfo };
+  return { ...base, buildId, debugLink, hasDebugInfo, split, strings: debugStrings };
+}
+
+const noSplit = 'Rizin 0.9.1 does not read split debug files. Use a file with complete debug information.';
+
+// why a program has lines, but no names and types.
+export function splitNote(program: FileBytes) {
+  let names: string[] = [];
+  try {
+    const { strings } = readElfDebugIdentity(program);
+    if (strings) names = splitNames(program, strings);
+  } catch { /* another format, or a damaged table that is reported where it is read */ }
+  if (!names.length) return null;
+  const more = names.length - 3;
+  return `The names and types of this program are in ${names.slice(0, 3).join(', ')}${more > 0 ? ` and ${more} more` : ''}. ${noSplit}`;
 }
 
 export function matchElfCompanion(original: FileBytes, companion: Uint8Array) {
@@ -70,6 +108,9 @@ export function matchElfCompanion(original: FileBytes, companion: Uint8Array) {
   const debug = readElfDebugIdentity(FileBytes.of(companion));
   if (binary.bits !== debug.bits || binary.endian !== debug.endian || binary.machine !== debug.machine) {
     throw new Error('The debug file has a different ELF class, byte order or machine.');
+  }
+  if (debug.split) {
+    throw new ToolError('unsupported', noSplit);
   }
   if (!debug.hasDebugInfo) throw new Error('The companion contains no DWARF debug information.');
   if (binary.buildId && debug.buildId && binary.buildId !== debug.buildId) {
@@ -85,18 +126,57 @@ export function matchElfCompanion(original: FileBytes, companion: Uint8Array) {
     expectedName: binary.debugLink?.name ?? null, buildId: debug.buildId };
 }
 
+// what was read from a debug file. records without a schema are the first version and do not describe the file.
 export interface CompanionRecords {
+  schema?: 2;
+  role?: 'debug';
+  sha256?: string;
+  size?: number;
+  addedAt?: number;
   reports: { ixfj: unknown[]; ixj: unknown[]; isj: unknown[] };
   fileName: string;
-  identity: ReturnType<typeof matchElfCompanion>;
+  identity: DebugIdentity;
 }
 
-export function readDebugRecords(run: (command: string) => string): CompanionRecords['reports'] {
-  const actions = { ixfj: parseRecords('ixfj', run('ixfj')), ixj: parseRecords('ixj', run('ixj')),
-    isj: parseRecords('isj', run('isj')) };
-  if (!actions.ixj.length) throw new Error('Rizin found no usable source lines in the matched debug file.');
-  if (Object.values(actions).some(rows => rows.length > 100000)) {
+export const describeRecords = ({ path, sha256, size, addedAt }: ProjectFile, identity: CompanionRecords['identity'],
+  reports: CompanionRecords['reports']): CompanionRecords => ({ schema: 2, role: 'debug', sha256, size, addedAt, reports, fileName: path, identity });
+
+// the records of the debug file that a project lists now. the first version did not list it.
+export function currentRecords(records: CompanionRecords | null | undefined, files: ProjectFile[]) {
+  const file = debugFile(files);
+  return records && (records.schema ? records.sha256 === file?.sha256 : !file) ? records : undefined;
+}
+
+// the addresses in a debug file are those of the program at its own base.
+export function moveRecords(rows: unknown[], ownBase?: string | null, base?: string | null) {
+  const shift = ownBase && base ? BigInt(base) - BigInt(ownBase) : 0n;
+  if (!shift) return rows;
+  const move = (row: Record<string, unknown>, field: string) =>
+    ({ ...row, [field]: addressValue(String(BigInt.asUintN(64, BigInt(row[field] as string) + shift))) });
+  // a symbol without a place has the address 0.
+  return (rows as Record<string, unknown>[]).map(row => row.addr != null ? move(row, 'addr') : row.vaddr ? move(row, 'vaddr') : row);
+}
+
+// a pdb is read beside its program. rizin finds the symbols in it, but no source lines.
+function readPdbRecords(run: (command: string) => string, path: string): CompanionRecords['reports'] {
+  const parts = parseNativeJson(run('idpij ' + path)) as { gvars?: { address: number; section_name: string; gdata_name: string }[] }[];
+  const symbols = parts.flatMap(({ gvars = [] }) => gvars);
+  if (!symbols.length) throw new Error('Rizin found no symbols in this PDB file.');
+  return { ixfj: [], ixj: [], isj: symbols.map(({ address, section_name, gdata_name }) => ({ name: gdata_name, vaddr: address, section: section_name })) };
+}
+
+export function readDebugRecords(run: (command: string) => string, identity: DebugIdentity): CompanionRecords['reports'] {
+  const pdb = pdbPath(identity);
+  const reports = pdb ? readPdbRecords(run, pdb) : readDwarfRecords(run);
+  if (Object.values(reports).some(rows => rows.length > 100000)) {
     throw new Error('The debug record list exceeds 100,000 records.');
   }
+  return reports;
+}
+
+function readDwarfRecords(run: (command: string) => string): CompanionRecords['reports'] {
+  const read = (table: 'ixfj' | 'ixj' | 'isj') => parseRecords(table, run(commandOf(table)));
+  const actions = { ixfj: read('ixfj'), ixj: read('ixj'), isj: read('isj') };
+  if (!actions.ixj.length) throw new Error('Rizin found no usable source lines in the matched debug file.');
   return actions;
 }

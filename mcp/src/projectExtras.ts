@@ -1,10 +1,14 @@
+import { readRecord } from './analysisRecord.js';
 import { trimLog, type LogEntry } from './changeLog.js';
 import type { EditSnapshot } from './editHistory.js';
 import { isLayout, type TextLayout } from './containers/hexText.js';
-import { readElfDebugIdentity, type CompanionRecords } from './elfCompanion.js';
+import { wantedDebug } from './debugMatch.js';
+import type { CompanionRecords } from './elfCompanion.js';
 import { checkFileSize, FileBytes } from './fileBytes.js';
 import { address64, addressValue } from './location.js';
-import { joinBytes, u32, type ProjectBundle } from './projectBundle.js';
+import { joinBytes, maxBinaryBytes, u32, type ProjectBundle } from './projectBundle.js';
+import { sha256 } from './sha256.js';
+import { ToolError } from './toolError.js';
 import { textEncodings } from './fileSearch.js';
 import { imageHash, packImage, unpackImage, type StoredImage } from './revisionImage.js';
 import { recordDomains, type SavedQuery } from './workspaceSearch.js';
@@ -24,9 +28,16 @@ export interface Workspace {
   text?: TextLayout;
 }
 
+export interface AttachedBytes {
+  hash: string;
+  data: Uint8Array;
+}
+
 export interface ProjectExtras extends Workspace {
   original?: FileBytes;
   edits?: EditSnapshot;
+  // of the files that the project lists.
+  attached?: AttachedBytes[];
 }
 
 const PAGE = 1024;
@@ -34,9 +45,14 @@ const invalid = () => new Error('The project file has invalid workspace data.');
 
 const bytesOf = ({ buffer, byteOffset, byteLength }: Uint32Array) => new Uint8Array(buffer, byteOffset, byteLength);
 
+export function attachedTooLarge(size: number) {
+  const inMiB = (bytes: number) => Math.ceil(bytes / 2 ** 20) + ' MiB';
+  return new ToolError('too-large', `The attached files have ${inMiB(size)} together. A project file can hold ${inMiB(maxBinaryBytes)} of them.`);
+}
+
 // u32 length, json, then the bytes it describes: the original (complete, or only the pages that differ
-// from the current image) and the two sides of each edit.
-export function encodeExtras({ original, edits, ...workspace }: Omit<ProjectExtras, 'original'> & { original?: FileBytes | StoredImage }, image: FileBytes) {
+// from the current image), the two sides of each edit and the attached files.
+export function encodeExtras({ original, edits, attached = [], ...workspace }: Omit<ProjectExtras, 'original'> & { original?: FileBytes | StoredImage }, image: FileBytes) {
   const header: Record<string, unknown> = {};
   const bytes: Uint8Array[] = [];
   for (const [name, value] of Object.entries(workspace)) {
@@ -59,6 +75,12 @@ export function encodeExtras({ original, edits, ...workspace }: Omit<ProjectExtr
     header.edits = { index: edits.index, spans };
     for (const { before, after } of edits.edits) bytes.push(before, after);
   }
+  const attachedBytes = attached.reduce((sum, { data }) => sum + data.length, 0);
+  if (attachedBytes > maxBinaryBytes) throw attachedTooLarge(attachedBytes);
+  if (attached.length) {
+    header.attached = attached.map(({ hash, data }) => [hash, data.length]);
+    bytes.push(...attached.map(({ data }) => data));
+  }
   if (!Object.keys(header).length) return undefined;
   const record = new TextEncoder().encode(JSON.stringify(header));
   return joinBytes([u32(record.length), record, ...bytes]);
@@ -66,7 +88,7 @@ export function encodeExtras({ original, edits, ...workspace }: Omit<ProjectExtr
 
 // the original shares what it can with the file that belongs to the extras.
 export async function decodeExtras(
-  { extras, metadata }: Pick<ProjectBundle, 'extras' | 'metadata'>, file: FileBytes,
+  { extras, metadata, rzdb }: Pick<ProjectBundle, 'extras' | 'metadata'> & Partial<Pick<ProjectBundle, 'rzdb'>>, file: FileBytes,
 ): Promise<ProjectExtras> {
   if (!extras) return {};
   let at = 0;
@@ -82,7 +104,7 @@ export async function decodeExtras(
   } catch {
     throw invalid();
   }
-  const { original: image, edits: journal, ...rest } = header ?? {};
+  const { original: image, edits: journal, attached: files, ...rest } = header ?? {};
 
   let original: FileBytes | undefined;
   if (image) {
@@ -107,8 +129,21 @@ export async function decodeExtras(
     const list = journal.spans.map(([offset, before, after]: number[]) => ({ offset, before: take(before), after: take(after) }));
     edits = { index: journal.index, edits: list };
   }
+  let attached: AttachedBytes[] | undefined;
+  if (files) {
+    if (!rzdb || !Array.isArray(files) || !files.every(Array.isArray)) throw invalid();
+    const listed = new Set(readRecord(rzdb).files.map(({ sha256 }) => sha256));
+    attached = [];
+    for (const [hash, size] of files) {
+      const data = take(size);
+      // each once, and none that the project does not know.
+      if (!listed.delete(hash)) throw invalid();
+      if (await sha256(data) !== hash) throw new Error('An attached file in the project does not match its hash.');
+      attached.push({ hash, data });
+    }
+  }
   if (at !== extras.length) throw invalid();
-  return { ...checkWorkspace(rest, original ?? file), original, edits };
+  return { ...checkWorkspace(rest, original ?? file), original, edits, attached };
 }
 
 const text = (value: unknown) => typeof value === 'string';
@@ -133,13 +168,15 @@ function validQuery(query: any) {
 }
 
 function validDebug(debug: any, original: FileBytes) {
-  const { reports, fileName, identity } = debug;
+  const { schema, role, sha256, size, addedAt, reports, fileName, identity } = debug;
+  if (schema > 2) throw new Error('This project was saved by a newer version of RzWeb.');
+  // the first records did not describe the file.
+  if (schema !== undefined && !(schema === 2 && role === 'debug' && /^[a-f0-9]{64}$/.test(sha256) && [size, addedAt].every(Number.isSafeInteger) && size > 0))
+    return false;
   if (!text(fileName) || !['ixfj', 'ixj', 'isj'].every((name) => Array.isArray(reports?.[name]) && reports[name].length <= 100000))
     return false;
-  const { buildId, debugLink } = readElfDebugIdentity(original);
-  return identity?.source === 'GNU debug link'
-    ? !!debugLink && debugLink.name === identity.expectedName
-    : !!buildId && buildId === identity?.buildId;
+  const { id, name } = wantedDebug(original);
+  return identity?.source === 'GNU debug link' ? !!name && name === identity.expectedName : !!id && id === identity?.buildId;
 }
 
 // project files come from other people, so nothing in them is taken as given.

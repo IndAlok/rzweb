@@ -2,7 +2,9 @@ import 'fake-indexeddb/auto';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { openDB } from 'idb';
 import { expect, it, vi } from 'vitest';
+import { emptyRecord, writeRecord } from '../../../../mcp/src/analysisRecord';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
+import { computeFileHash } from '../analysisCache';
 import {
   createContext, deleteContext, getArtifact, getContext, getRevision, listContexts, listRevisionMeta, readDebugCompanion, updateContext,
 } from '../contextStore';
@@ -174,6 +176,20 @@ it('finds the saved copy of a project file', async () => {
   expect(await savedCopy({ ...await read(other), name: 'once' })).toBeUndefined();
   await deleteContext(saved.id);
   expect(await savedCopy(bundle)).toBeUndefined();
+});
+
+it('takes the bytes of attached files that a saved project only lists', async () => {
+  const note = Uint8Array.of(204, 7);
+  const sha256 = await computeFileHash(note);
+  const project = { name: 'beside', data: Uint8Array.of(204, 1),
+    rzdb: writeRecord(Uint8Array.of(1, 10), { ...emptyRecord(), files: [{ path: 'src/a.c', role: 'source', sha256, size: 2, addedAt: 1 }] }) };
+  const whole = await createContext({ ...project, attached: [{ hash: sha256, data: note }] });
+  const { data } = await exportLibrary([whole]);
+  await deleteContext(whole.id);
+  await createContext(project);
+  expect(await getArtifact(sha256)).toBeUndefined();
+  expect(await importLibrary(data, 2)).toEqual({ added: 0, known: 1, skipped: [] });
+  expect(await getArtifact(sha256)).toMatchObject({ data: note, fileName: 'src/a.c' });
 });
 
 it('finds the saved copy of a project file of an earlier release', async () => {

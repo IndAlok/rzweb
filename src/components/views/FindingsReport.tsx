@@ -17,7 +17,7 @@ interface Props {
 }
 
 export function FindingsReport({ projectId, rizin, revision, seek, close }: Props) {
-  const { marks } = useBookmarks(projectId, rizin);
+  const { marks } = useBookmarks(projectId, rizin, revision);
   const { value: rows, error } = useEngineData(rizin, marks, revision, engine => engine.findings(marks));
   const compared = useContext(ViewMemory)?.get('comparison') as Comparison | undefined;
   const [withComparison, setWithComparison] = useState(false);
