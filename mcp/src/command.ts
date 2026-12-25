@@ -28,7 +28,7 @@ export function stripAnsi(text: string): string {
 
 // the first line of the log says why a command failed, often with the words of the error. rizin clears the line before it.
 export function withReason<Report extends { error?: string; log?: string }>(report: Report): Report {
-  const reason = report.log?.split('\n')[0].replace(/^(?:\x1b\[2K\r)?ERROR: /, '') ?? '';
+  const reason = report.log?.split('\n')[0].replace(/^(?:\x1b\[2K\r)*ERROR: /, '') ?? '';
   return report.error && !report.error.includes(reason) ? { ...report, error: report.error + ': ' + reason } : report;
 }
 

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { linkTo, readLink } from '../dist/tabLink.js';
 
@@ -64,6 +65,34 @@ test('a tool without a tab answers with the link, and the tools are known before
   const answer = await call();
   assert.equal(answer.isError, true);
   assert.match(JSON.parse(answer.content[0].text).message, /open this link in a browser on this computer.*https:\/\/rzweb\.example\/app\/#link=near\.\d+\.[\w-]{43}$/);
+});
+
+test('clients over http share the linked tab', async t => {
+  const child = spawn(process.execPath, [entry, '--tab', page, '--http', '0'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  t.after(() => child.kill());
+  let text = '';
+  child.stderr.on('data', chunk => { text += chunk; });
+  while (!/http:\S+\n/.test(text)) await once(child.stderr, 'data');
+  const connect = async () => {
+    const client = new Client({ name: 'http', version: '1' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(text.match(/http:\S+/)[0])));
+    t.after(() => client.close());
+    return client;
+  };
+  const [first, second] = [await connect(), await connect()];
+  const call = client => client.callTool({ name: 'list_functions', arguments: {} });
+  const at = readLink(JSON.parse((await call(first)).content[0].text).message);
+  assert.deepEqual((await first.listPrompts()).prompts, []);
+  const tab = await link(at);
+  assert.equal((await tab.read()).hello.client.name, 'AI client');
+  assert.deepEqual((await second.listTools()).tools.map(({ name }) => name), ['list_functions']);
+  await first.close();
+  for (const client of [second, await connect()]) {
+    const answer = call(client), content = [{ type: 'text', text: 'main' }];
+    await tab.say({ id: (await tab.read()).id, answer: { content } });
+    assert.deepEqual((await answer).content, content);
+  }
+  tab.close();
 });
 
 test('a linked tab gets the calls, and its answers come back unchanged', async t => {

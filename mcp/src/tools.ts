@@ -1443,10 +1443,12 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     exclusive(async ({ context_id, space, change }) => {
       const ctx = await ensureLive(context_id);
-      return commitAnnotation(ctx, () => {
+      const state = () => projectKey(projectText(ctx).save());
+      return commitAnnotation(ctx, async () => {
         if ('address' in change && change.address) change.address = hex(change.address);
+        const before = change.kind === 'change' ? await state() : undefined;
         const result = editFlags(cmd => engine.cmd(cmd), space ?? '*', change);
-        return { space: result.space, count: result.flags.length, change };
+        return { space: result.space, count: result.flags.length, change, changed: before !== await state() };
       }, () => flagChange(space ?? '*', change));
     })
   );
@@ -1551,7 +1553,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     exclusive(async ({ context_id, address, count }) => {
       await ensureLive(context_id);
       const at = hex(address);
-      if (count === undefined) return jsonResult({ listing: engine.cmd(`pdf @ ${at}`) });
+      if (count === undefined) {
+        try {
+          return jsonResult({ listing: engine.cmd(`pdf @ ${at}`) });
+        } catch (error) {
+          if (functionAt(command => engine.cmdj(command), at)) throw error;
+          return errorResult('not-found', 'No function record at ' + at + '. With count, any mapped address can be read.');
+        }
+      }
       const page = instructionPage(at, count, run, savedText);
       if (!page) return errorResult('not-found', 'No mapping contains ' + at + '.');
       const { instructions, previous, next } = page;
@@ -2074,6 +2083,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         const path = locationPath(at, describeAddress(run, at), links).map(part => ({ name: part.name, address: requireAddress(part.address) }));
         return jsonResult({ address: requireAddress(at), file_offset: address64(links.offsetOf(at)), path });
       }
+      if (kind === 'instruction' && !readableMapping(at, run)) return errorResult('not-found', 'No mapping contains ' + at + '.');
       const info = kind === 'instruction' ? describeInstruction(run, at) : describeFunction(run, at);
       if (!info) return errorResult('not-found', 'No ' + kind + ' record at ' + at);
       const source = await sourceOf(ctx, at).catch(error => ({ error: error instanceof Error ? error.message : String(error) }));

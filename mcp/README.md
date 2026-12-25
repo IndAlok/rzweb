@@ -104,7 +104,7 @@ Some clients will not spawn a process. They want a URL.
 node dist/index.js --http 8788
 ```
 
-That listens on `http://127.0.0.1:8788/mcp`. Point `url` or `serverUrl` at it. One process, one session. Fine for a single client on this machine. Use `127.0.0.1` or `localhost` in the URL. Any other host name gets a 403, and so does a web page from another site.
+That listens on `http://127.0.0.1:8788/mcp`. Point `url` or `serverUrl` at it. Several clients can use it at the same time, and their calls run one after the other. Use `127.0.0.1` or `localhost` in the URL. Any other host name gets a 403, and so does a web page from another site.
 
 ## A file in a browser tab
 
@@ -120,7 +120,7 @@ With `--tab` and the address of the page, the tools work on the file that is ope
 
 - the page asks before each change and each Rizin command. "Allow all changes" and "Allow all commands" last until the link ends. changes are in the context history of the project
 - the tools take no `context_id`, because a tab has one project. the ones that open, compare, delete or export projects or read files of this computer are missing, and so are the options `--allow-write`, `--allow-raw`, `--files`, `--keep-revisions` and `--storage-budget`
-- a link is for one tab and one client. it ends with "End link", when the file or the client closes, and after an hour without a call. the next call then brings a new link
+- a link is for one tab and one client. with `--http` all clients of the port share it. it ends with "End link", when the file or the client closes, and after an hour without a call. the next call then brings a new link
 - the server listens on a random port of `127.0.0.1`. it takes only the page that `--tab` names, with the secret of the link, and one wrong secret closes it for a second
 
 Browsers treat a page that talks to this computer differently:

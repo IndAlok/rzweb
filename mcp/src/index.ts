@@ -1,13 +1,10 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { chosenFolders } from './fileScope.js';
 import { serveInThread, type ThreadOptions } from './engineThread.js';
+import { isLoopback, serveHttp } from './localHttp.js';
 import { openPort } from './tabPort.js';
 import { openRelay } from './tabRelay.js';
 import { serveTab } from './tabServer.js';
@@ -35,14 +32,6 @@ function httpPort(): number | null {
   const port = !value || value.startsWith('--') ? 8788 : Number(value);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--http needs a port from 0 to 65535.');
   return port;
-}
-
-function isLoopback(url: string): boolean {
-  try {
-    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
-  } catch {
-    return false;
-  }
 }
 
 // the page whose tabs may link, without anything behind its path.
@@ -90,23 +79,7 @@ async function main(): Promise<void> {
   }
 
   if (port !== null) {
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() });
-    await serve(transport);
-    const http = createServer(async (req, res) => {
-      const { host, origin } = req.headers;
-      // a website can reach this port through the user's browser, so both names must be local.
-      if (!isLoopback('http://' + host) || (origin && !isLoopback(origin))) {
-        res.writeHead(403).end('forbidden');
-      } else if (req.url?.split('?')[0] !== '/mcp') {
-        res.writeHead(404).end('not found');
-      } else {
-        await transport.handleRequest(req, res);
-      }
-    });
-    http.listen(port, '127.0.0.1', () => {
-      const { port } = http.address() as AddressInfo;
-      console.error(`rzweb-mcp http://127.0.0.1:${port}/mcp`);
-    });
+    console.error('rzweb-mcp ' + await serveHttp(port, rights, serve));
     return;
   }
 
