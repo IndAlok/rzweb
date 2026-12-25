@@ -10,16 +10,13 @@ const none: Bookmark[] = [];
 // a private project is never stored.
 const temporary = new WeakMap<RizinInstance, Bookmark[]>();
 
-export async function readBookmarks(id: string, instance: RizinInstance): Promise<Bookmark[]> {
-  return (instance.temporary ? temporary.get(instance) : (await getContext(id))?.bookmarks) ?? none;
-}
-
 export function useBookmarks(id: string | null, instance: RizinInstance | null) {
   const [known, setKnown] = useState<{ instance: RizinInstance; marks: Bookmark[] }>();
   useEffect(() => {
     if (!id || !instance) return;
     let active = true;
-    readBookmarks(id, instance).then(marks => { if (active) setKnown({ instance, marks }); }, error => toast.error(String(error)));
+    const read = instance.temporary ? Promise.resolve(temporary.get(instance)) : getContext(id).then(context => context?.bookmarks);
+    read.then(marks => { if (active) setKnown({ instance, marks: marks ?? none }); }, error => toast.error(String(error)));
     return () => { active = false; };
   }, [id, instance]);
   const read = known?.instance === instance ? known.marks : none;

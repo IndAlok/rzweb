@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui';
 import { DataTable, type DataColumn } from '@/components/ui/DataTable';
-import { readBookmarks, useEngineData, ViewMemory } from '@/hooks';
+import { useBookmarks, useEngineData, ViewMemory } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { getContext } from '@/lib/rizin/contextStore';
@@ -19,8 +19,8 @@ interface Props {
 }
 
 export function FindingsReport({ projectId, rizin, revision, seek, close }: Props) {
-  // in one question, or the table would show for a moment without the bookmarks.
-  const { value: rows, error } = useEngineData(rizin, projectId, revision, async engine => engine.findings(await readBookmarks(projectId, engine)));
+  const { marks } = useBookmarks(projectId, rizin);
+  const { value: rows, error } = useEngineData(rizin, marks, revision, engine => engine.findings(marks));
   const compared = useContext(ViewMemory)?.get('comparison') as Comparison | undefined;
   const [withComparison, setWithComparison] = useState(false);
 

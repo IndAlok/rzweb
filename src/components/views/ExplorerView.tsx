@@ -1,26 +1,23 @@
-import { RefreshCw } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, MenuButton, Select, type MenuEntry, type MenuItem } from '@/components/ui';
-import { DataTable, type DataColumn } from '@/components/ui/DataTable';
-import { useEngineData, useKept, useMedia, useSteady, useWiderThan } from '@/hooks';
-import { runInTurns } from '@/lib/idle';
-import type { RizinInstance } from '@/lib/rizin';
-import type { Address } from '@/lib/rizin/analysisModel';
 import { readDebugCompanion, rememberDebugCompanion } from '@/lib/rizin/contextStore';
 import { loadDebugCompanion, privateCompanions } from '@/lib/rizin/debugCompanion';
-import { describeRecords, searchedIn, sourceWindow, tables, tableSources, type Described, type Table } from '@/lib/rizin/records';
-import type { ReportState } from '@/lib/rizin/rizinProtocol';
-import { SMALL } from '@/lib/screens';
-import { toast } from '@/lib/toast';
-import type { RzExport } from '@/types/rizin';
 import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
-import { FindingsReport } from './FindingsReport';
-import { nameTone, symbolTone } from './functionRows';
-import { RecordDetails } from './RecordDetails';
-import { RecordTypeList } from './RecordTypeList';
-import { recordGroups } from './recordTypes';
-import { TypedAddressForm } from './TypedAddressForm';
 import { TypeWorkspace, type TypeSelection } from './TypeWorkspace';
+import type { Address } from '@/lib/rizin/analysisModel';
+import {
+  recordContent, selectRecords, sortedBy, type RecordSort, tables, tableSources, type Table, describe, offsetsIn, readTable, sourceWindow,
+} from '@/lib/rizin/records';
+import { exportFormats, exportTable, type ExportFormat } from '../../../mcp/src/exportManifest';
+import { useEngineData, useKept, useSteady } from '@/hooks';
+import { downloadBytes } from '@/lib/utils/download';
+import { toast } from '@/lib/toast';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Input } from '@/components/ui';
+import type { RizinInstance } from '@/lib/rizin';
+import { FindingsReport } from './FindingsReport';
+import { RecordRow } from './RecordRow';
+import { TypedAddressForm } from './TypedAddressForm';
+
+const pageSize = 100;
 
 interface ExplorerProps {
   // chosen in a menu: a table, or a file to attach.
@@ -32,13 +29,9 @@ interface ExplorerProps {
   revision: number;
   inspect: (address: string) => void;
   onSeek: (address: Address) => void;
-  onBeside?: (address: Address) => void;
   onHex: (address: Address) => void;
   onPhysical: (offset: number) => void;
 }
-
-// where the list of the record types leaves enough room for the table.
-const WIDE = 600;
 
 const nothing: Partial<Record<Table, string>> = {
   tj: 'No records. Check the target and the installed Rizin databases.',
@@ -51,48 +44,22 @@ const nothing: Partial<Record<Table, string>> = {
   Cslj: 'No text marks. To set one, inspect an address and open Decode overrides.',
   Cflj: 'No record marks. To set one, inspect an address and open Decode overrides.',
 };
-const typeTables: readonly Table[] = ['tj', 'tsj', 'tuj', 'tej', 'ttj', 'tfj', 'tccj'];
 
-// what the bytes behind the name are.
-function toneOf(table: Table): DataColumn<Described>['tone'] {
-  if (table === 'izj' || table === 'izzj') return 'text-text';
-  if (table === 'iij' || table === 'ilj') return 'text-lib';
-  if (table === 'tfj') return 'text-func';
-  if (table === 'isj' || table === 'iEj') return ({ value }) => symbolTone(value as RzExport);
-  return table === 'flj' ? ({ name }) => nameTone(name) : undefined;
-}
-
-const columnsOf = (table: Table): DataColumn<Described>[] => [
-  { title: 'Name', main: true, tone: toneOf(table), value: row => row.name },
-  { title: 'Detail', optional: true, value: row => row.detail },
-  { title: 'Virtual address', kind: 'address', optional: true, value: row => row.exact },
-  { title: 'Destination', kind: 'address', optional: true, value: row => row.destination },
-  { title: 'File offset', kind: 'file', optional: true, value: row => row.physical },
-];
-
-function searchText(row: Described) {
-  const { text, addresses } = searchedIn(row);
-  return [text, ...addresses.flatMap(at => [at, BigInt(at)])].join('\n');
-}
-const recordOf = (row: Described) => row.value;
-
-export function ExplorerView({ wanted, onWantedTaken, rizin, revision, projectId, currentAddress, inspect, onSeek, onBeside, onHex, onPhysical }: ExplorerProps) {
+export function ExplorerView({ wanted, onWantedTaken, rizin, revision, projectId, currentAddress, inspect, onSeek, onHex, onPhysical }: ExplorerProps) {
   const [companion, setCompanion] = useState<CompanionRecords | null>(() => privateCompanions.get(rizin) ?? null);
   const [useCompanion, setUseCompanion] = useState(true);
   const [attaching, setAttaching] = useState(false);
   const [companionError, setCompanionError] = useState('');
   const companionRequest = useRef<AbortController | null>(null);
-  const debugFile = useRef<HTMLInputElement>(null);
   const [typeSelection, setTypeSelection] = useState<TypeSelection>();
   const [table, setTable] = useKept<Table>('Explorer', 'tj');
-  // a class that was opened from another one.
-  const [filter, setFilter] = useState('');
+  const [sort, setSort] = useKept<RecordSort>('Explorer/sort', 'native');
   const [sources, setSources] = useState(new Map<string, string[]>());
+  const [query, setQuery] = useKept('Explorer/query', '');
+  const [page, setPage] = useKept('Explorer/page', 0);
   const [refresh, setRefresh] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [report, setReport] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const wide = useWiderThan(root, WIDE);
-  const small = useMedia(SMALL);
 
   useEffect(() => {
     let active = true;
@@ -104,25 +71,49 @@ export function ExplorerView({ wanted, onWantedTaken, rizin, revision, projectId
 
   const debugRows = companion && useCompanion && (table === 'ixfj' || table === 'ixj' || table === 'isj')
     ? companion.reports[table] : undefined;
-  const about = debugRows ?? table;
-  const { value: loaded, error, loading } = useEngineData(rizin, about, revision + refresh, async engine =>
-    debugRows ? { items: debugRows as unknown[], maps: (await engine.readRecords('omlj')).items } : engine.readRecords(table));
-  const [described, setDescribed] = useState<{ about: unknown; rows: Described[] }>();
-  useEffect(() => {
-    if (loaded) return runInTurns(describeRecords(loaded.items, table, loaded.maps, rizin.imageSize, !!rizin.currentFile?.target),
-      rows => setDescribed({ about, rows }));
-    // the table and the companion change what was loaded.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
-  const rows = useMemo(() => described?.about === about ? described.rows : [], [described, about]);
-  const columns = useMemo(() => columnsOf(table), [table]);
-  const classes = useMemo(() => new Set(table === 'icj' || table === 'aclj' ? rows.map(row => row.name) : []), [table, rows]);
-  const state: ReportState = error ? { status: 'unavailable', command: table, message: `Could not load ${tables[table]}. Check engine support and the output limit.` }
-    : described?.about === about ? { status: 'ready', command: table } : { status: 'loading', command: table, message: 'Loading…' };
+  const { value: loaded, error } = useEngineData(rizin, debugRows ?? table, revision + refresh, async engine => {
+    const read = async (id: Table) => readTable(id, await engine.executeCommandDetailed(id), engine.currentFile?.target);
+    const [items, maps] = await Promise.all([debugRows ?? read(table), read('omlj')]);
+    return { items, maps };
+  });
+  const rows = useMemo(() => {
+    const offsetIn = offsetsIn(loaded?.maps ?? [], rizin.imageSize, !!rizin.currentFile?.target);
+    return (loaded?.items ?? []).map(item => describe(item, table, offsetIn));
+  }, [rizin, table, loaded]);
+  const status = error ? `Could not load ${tables[table]}. Check engine support and the output limit.`
+    : !loaded ? 'Loading…' : rows.length ? '' : nothing[table] ?? 'No records for this file.';
+  const origin = debugRows ? 'Debug companion ' + companion!.fileName : tableSources[table];
 
-  function openTable(next: Table, name = '') {
+  const filtered = useMemo(() => selectRecords(rows, query, sort), [rows, query, sort]);
+  // the list can get shorter than the page that was open.
+  const start = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1)) * pageSize;
+  // an open row stays the same one when others come before it.
+  const copies = new Map<string, number>();
+  const shown = filtered.slice(start, start + pageSize).map(row => {
+    const place = row.name + '/' + row.exact;
+    const copy = copies.get(place) ?? 0;
+    copies.set(place, copy + 1);
+    return { key: place + '/' + copy, row };
+  });
+  const classes = useMemo(() => new Set(table === 'icj' || table === 'aclj' ? rows.map(row => row.name) : []), [table, rows]);
+
+  function openTable(next: Table, filter = '') {
     setTable(next);
-    setFilter(name);
+    setQuery(filter);
+    setPage(0);
+  }
+
+  async function download(format: ExportFormat) {
+    setExporting(true);
+    try {
+      const files = await exportTable(format, tables[table] + '.' + format, { project: await rizin.exportedProject() },
+        { table: tables[table], command: table, origin, filter: query.trim() || undefined, sort: sortedBy(sort) }, recordContent(filtered));
+      for (const [name, data] of Object.entries(files)) downloadBytes(data, name);
+    } catch (error) {
+      toast.error(tables[table] + ' not exported', { description: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function attachDebug(file: File) {
@@ -169,111 +160,96 @@ export function ExplorerView({ wanted, onWantedTaken, rizin, revision, projectId
   });
   useEffect(() => { if (wanted) take(wanted); }, [wanted, take]);
 
-  async function attachSource(path: string, file: File) {
+  async function attach(path: string, file: File) {
     if (file.size > 4 * 1024 * 1024) return toast.error('Choose a source file up to 4 MiB.');
     try {
       const lines = (await file.text()).split(/\r?\n/);
       setSources(previous => new Map(previous).set(path, lines));
     } catch { toast.error('Could not read source file.'); }
   }
-  const detachSource = (path: string) => setSources(previous => {
-    const next = new Map(previous);
-    next.delete(path);
-    return next;
-  });
-
-  const typeOf = ({ name }: Described) => typeTables.includes(table)
-    ? () => setTypeSelection({ name, category: table === 'tccj' ? 'convention' : table === 'tfj' ? 'callable' : 'type' }) : undefined;
-  const menu = (row: Described): MenuEntry[] => {
-    const { address, exact, physical } = row;
-    const onType = typeOf(row);
-    return [
-      ...onType ? [{ label: 'Type details', brief: 'Type', run: onType }] : [],
-      ...exact ? [{ label: 'Mapped bytes', brief: 'Bytes', run: () => inspect(exact) }] : [],
-      ...physical === null && address !== null ? [{ label: 'Show in hex', run: () => onHex(address) }] : [],
-    ];
-  };
-  const details = (row: Described): ReactNode => {
-    const { name, detail, exact, source, line } = row;
-    const text = source === null ? undefined : sources.get(source);
-    return (
-      <RecordDetails key={name + exact} row={row} table={table} inspect={inspect} onSeek={onSeek} onHex={onHex} onPhysical={onPhysical} onType={typeOf(row)}
-        classLink={name => classes.has(name) ? () => openTable(table, name) : undefined}>
-        {table === 'avglj' && exact && rizin.hasApplyProject && <div className="border-t border-rule px-3 py-2">
-          <TypedAddressForm key={name + detail} rizin={rizin} address={exact} type={detail} kept={{ name, type: detail }} />
-        </div>}
-        {source !== null && line !== null && <div className="border-t border-rule px-3 py-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <label>Match local source to <span className="font-mono text-xs [overflow-wrap:anywhere]">{source}</span> for this view{' '}
-              <input type="file" className="max-w-full" onChange={event => {
-                const file = event.target.files?.[0];
-                if (file) void attachSource(source, file);
-                event.target.value = '';
-              }} />
-            </label>
-            {text && <Button size="sm" variant="outline" onClick={() => detachSource(source)}>Detach</Button>}
-          </div>
-          {text && (line < 1 || line > text.length ? <p className="pt-1.5 text-ink-2">Line outside the attached file.</p>
-            : <pre className="mt-1.5 overflow-x-auto font-mono text-xs leading-5">{sourceWindow(text, line).map(({ number, content }) =>
-              <div key={number} className={number === line ? 'bg-line font-semibold' : undefined}><span className="mr-3 inline-block w-[6ch] select-none text-right text-ink-3">{number}</span>{content}</div>
-            )}</pre>)}
-        </div>}
-      </RecordDetails>
-    );
-  };
-
-  const others: MenuItem[] = [
-    ...rizin.hasApplyProject ? [{ label: 'Import C header', run: () => setTypeSelection('import') }] : [],
-    { label: 'Findings report', run: () => setReport(true) },
-    ...rizin.currentFile?.target ? [] : [{ label: companion ? 'Attach another debug file' : 'Attach debug file', blocked: attaching ? 'A debug file is being read.' : undefined, run: () => debugFile.current!.click() }],
-  ];
-  const tools = <>
-    <Button variant={small ? 'outline' : 'ghost'} size={small ? 'sm' : 'icon-sm'} aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => setRefresh(count => count + 1)}>
-      {small ? 'Refresh' : <RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" />}
-    </Button>
-    {small ? others.map(({ label, run, blocked }) => <Button key={label} variant="outline" size="sm" disabled={!!blocked} onClick={run}>{label}</Button>)
-      : <MenuButton label="More for records" entries={() => others}>
-        {props => <Button variant="outline" size="sm" {...props}>More</Button>}
-      </MenuButton>}
-  </>;
-  const debug = (attaching || companion || companionError) && (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {attaching && <span role="status">Checking identity and reading debug records…</span>}
-      {companion && <>
-        <span className="[overflow-wrap:anywhere]" title={companion.identity.buildId ?? undefined}>
-          Debug records of <span className="font-mono text-xs">{companion.fileName}</span>. Verified {companion.identity.source}.
-        </span>
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={useCompanion} onChange={event => setUseCompanion(event.target.checked)} />Show companion records</label>
-        <Button variant="outline" size="sm" disabled={attaching} onClick={() => void detachDebug()}>Detach debug file</Button>
-      </>}
-      {companionError && <p role="alert" className="basis-full text-danger">{companionError}</p>}
-    </div>
-  );
 
   return (
-    <div ref={root} className="flex h-full min-h-0 flex-col bg-sheet text-sm">
-      <div className="flex min-h-0 flex-1">
-        {wide && <RecordTypeList value={table} onChange={openTable} />}
-        <div className="flex min-w-0 flex-1 flex-col">
-          {!wide && <div className="shrink-0 border-b border-rule px-2 py-1.5">
-            <Select aria-label="Record type" className="w-full" value={table} onChange={event => openTable(event.target.value as Table)}>
-              {recordGroups.map(([name, types]) => <optgroup key={name} label={name}>
-                {types.map(type => <option key={type} value={type}>{tables[type]}</option>)}
-              </optgroup>)}
-            </Select>
-          </div>}
-          <DataTable key={table + '/' + filter} className="min-h-0 flex-1" title={tables[table]} noun={['record', 'records']} rows={rows} columns={columns} search={searchText} forExport={recordOf}
-            origin={debugRows ? 'Debug companion ' + companion!.fileName : tableSources[table]} filter={filter} filterName="Filter records"
-            source={async () => ({ project: await rizin.exportedProject() })} state={state} onReload={async () => setRefresh(count => count + 1)}
-            onNavigate={onSeek} onBeside={onBeside} onFile={onPhysical} tools={tools} form={debug || undefined} menu={menu} details={details}
-            empty={nothing[table] ?? 'No records for this file.'} />
-        </div>
+    <div className="flex h-full flex-col overflow-y-auto text-xs">
+      <div className="flex flex-wrap items-center gap-2 border-b p-2">
+        <select aria-label="Record type" className="h-8 rounded border bg-background px-2" value={table}
+          onChange={event => openTable(event.target.value as Table)}>
+          {Object.entries(tables).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <Input aria-label="Filter records" placeholder="Filter fields or address" className="h-8 min-w-32 flex-1"
+          value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
+        <select aria-label="Sort records" className="h-8 rounded border bg-background px-2" value={sort}
+          onChange={event => { setSort(event.target.value as RecordSort); setPage(0); }}>
+          <option value="native">Native order</option><option value="name">Name</option>
+          <option value="address">Virtual address</option><option value="physical">File offset</option>
+        </select>
+        {rizin.hasApplyProject && <Button variant="outline" size="sm" onClick={() => setTypeSelection('import')}>Import C header</Button>}
+        <Button variant="outline" size="sm" onClick={() => setReport(true)}>Findings report</Button>
+        <Button variant="outline" size="sm" onClick={() => setRefresh(v => v + 1)}>Refresh</Button>
+        {(Object.keys(exportFormats) as ExportFormat[]).map(format => <Button key={format} variant="outline" size="sm"
+          disabled={exporting || !filtered.length} onClick={() => void download(format)}>Export {exportFormats[format]}</Button>)}
       </div>
-      <input ref={debugFile} type="file" aria-label="ELF debug companion" className="hidden" disabled={attaching} onChange={event => {
-        const file = event.currentTarget.files?.[0];
-        if (file) void attachDebug(file);
-        event.currentTarget.value = '';
-      }} />
+      {!rizin.currentFile?.target && <div className="flex flex-wrap items-center gap-2 border-b px-3 py-1">
+        <label>ELF debug companion{' '}
+          <input type="file" aria-label="ELF debug companion" disabled={attaching} onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            if (file) void attachDebug(file);
+            event.currentTarget.value = '';
+          }} />
+        </label>
+        {attaching && <span role="status">Checking identity and reading debug records…</span>}
+        {companion && <>
+          <span className="break-all" title={companion.identity.buildId ?? undefined}>
+            {companion.fileName} · Verified {companion.identity.source}
+          </span>
+          <label><input type="checkbox" checked={useCompanion} onChange={event => setUseCompanion(event.target.checked)} /> Show companion records</label>
+          <button className="underline" disabled={attaching} onClick={() => void detachDebug()}>Detach debug file</button>
+        </>}
+        {companionError && <p role="alert" className="basis-full text-destructive">{companionError}</p>}
+      </div>}
+      <div className="flex items-center gap-2 border-b px-3 py-1">
+        <span role="status" className="mr-auto text-muted-foreground">{status || (filtered.length
+          ? `${start + 1}–${Math.min(start + pageSize, filtered.length)} of ${filtered.length}`
+          : 'No matches')}</span>
+        <span className="text-muted-foreground">{origin} · <code>{table}</code></span>
+        <Button variant="ghost" size="sm" disabled={!start} onClick={() => setPage(start / pageSize - 1)}>Previous</Button>
+        <Button variant="ghost" size="sm" disabled={start + pageSize >= filtered.length} onClick={() => setPage(start / pageSize + 1)}>Next</Button>
+      </div>
+      <div key={`${table}-${start}-${query}`} className="min-h-32 flex-1 overflow-auto font-mono">
+        {shown.map(({ key, row }) => {
+          const { name, detail, exact, source, line } = row;
+          return (
+            <RecordRow key={key} row={row} table={table} inspect={inspect} onSeek={onSeek} onHex={onHex} onPhysical={onPhysical}
+              classLink={name => classes.has(name) ? () => openTable(table, name) : undefined}
+              onType={['tj', 'tsj', 'tuj', 'tej', 'ttj', 'tfj', 'tccj'].includes(table) ? () => setTypeSelection({
+                name, category: table === 'tccj' ? 'convention' : table === 'tfj' ? 'callable' : 'type',
+              }) : undefined}>
+              {table === 'avglj' && exact && rizin.hasApplyProject && <div className="p-3">
+                <TypedAddressForm key={name + detail} rizin={rizin} address={exact} type={detail} kept={{ name, type: detail }} />
+              </div>}
+              {source && line !== null && <div className="p-3">
+                <label>Match local source to {source} for this view{' '}
+                  <input type="file" onChange={e => {
+                    const file = e.target.files?.[0];
+                    if (file) void attach(source, file);
+                    e.target.value = '';
+                  }} />
+                </label>
+                {sources.has(source) && <>
+                  <button className="underline" onClick={() => setSources(prev => {
+                    const next = new Map(prev);
+                    next.delete(source);
+                    return next;
+                  })}>Detach</button>
+                  {line < 1 || line > sources.get(source)!.length ? <p>Line outside the attached file.</p>
+                    : <pre className="overflow-auto">{sourceWindow(sources.get(source)!, line).map(row =>
+                      <div key={row.number} className={row.number === line ? 'bg-accent font-bold' : ''}>{row.number}  {row.content}</div>
+                    )}</pre>}
+                </>}
+              </div>}
+            </RecordRow>
+          );
+        })}
+      </div>
       {report && <FindingsReport projectId={projectId} rizin={rizin} revision={revision} seek={onSeek} close={() => setReport(false)} />}
       {typeSelection && <TypeWorkspace
         key={typeSelection === 'import' ? 'import' : typeSelection.category + '/' + typeSelection.name}

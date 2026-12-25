@@ -1,5 +1,5 @@
 // Exercise the production UI on Rizin's synthetic fixture set.
-import { answerQuestions, choice, command, details, goTo, openView, rowChoice } from '/suite/frame-kit.mjs';
+import { answerQuestions, command, goTo, openView, rowChoice } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const select = value => document.querySelector(value);
@@ -93,18 +93,22 @@ try {
   await until(() => decodeValue() === 'Automatic', 'cleared native instruction size hint');
   await press('Close');
   await openView('Explorer');
-  await choice(() => [...document.querySelectorAll('main button')].find(item => item.textContent === 'More'), 'Import C header');
+  await until(() => button('Import C header'), 'type import');
+  await press('Import C header');
   const definition = await until(() => labeled('C declarations', 'textarea'), 'header editor');
   enter(definition, 'enum RzWebColor { RZ_DOT = 3, RZ_LINE = 5 };\nstruct RzWebPoint { int x; int y; enum RzWebColor c; };\n');
   (await until(() => button('Import declarations'), 'checked header import')).click();
   await until(() => !select('[role=dialog]'), 'header imported');
   enter(await until(() => select('[aria-label="Filter records"]'), 'type filter'), 'RzWebPoint');
-  const record = text => () => [...document.querySelectorAll('main [aria-label$=" records"] tbody tr')].find(row => row.textContent.includes(text));
-  await rowChoice(record('RzWebPoint'), 'Type details');
+  const point = await until(() => [...document.querySelectorAll('summary')].find(row =>
+    row.textContent.includes('RzWebPoint')), 'saved structure');
+  point.click();
+  (await until(() => button('Type details'), 'type details')).click();
   await until(() => select('[aria-label="Native type record"]')?.textContent.includes('enum RzWebColor'), 'native type layout');
   await press('Close');
   enter(select('[aria-label="Filter records"]'), 'RzWebColor');
-  await rowChoice(record('enum'), 'Type details');
+  (await until(() => [...document.querySelectorAll('summary')].find(row => row.textContent.includes('enum')), 'saved enum')).click();
+  await press('Type details');
   let question;
   window.confirm = text => { question = text; return false; };
   enter(await until(() => labeled('New type name', 'input'), 'type rename'), 'RzWebDot');
@@ -123,9 +127,11 @@ try {
   await attach(companion, 'other.debug');
   await until(() => document.body.innerText.includes('build ID differs'), 'mismatched debug file');
   await attach(companion, 'shapes.debug');
-  await until(record('shapes.c:5'), 'source from the verified companion');
+  const source = await until(() => [...document.querySelectorAll('summary')].find(row =>
+    row.textContent.includes('shapes.c:5')), 'source from the verified companion');
   if (!document.body.innerText.includes('Verified GNU debug link')) throw new Error('missing debug identity');
-  await details(record('shapes.c:5'));
+  source.click();
+  await until(() => button('Disassembly'), 'source address link');
   await press('Disassembly');
   await until(() => select('[aria-label="Go to virtual address"]')?.placeholder !== '0x0', 'source jump');
   await openView('Explorer');

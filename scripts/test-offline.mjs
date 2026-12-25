@@ -1,4 +1,4 @@
-import { answerQuestions, choice, command, details, goTo, libraryChoice, offers, openView, places, projectChoice, projectRow, recordType, rowChoice, savedProject } from '/suite/frame-kit.mjs';
+import { answerQuestions, choice, command, goTo, libraryChoice, offers, openView, places, projectChoice, projectRow, rowChoice, savedProject } from '/suite/frame-kit.mjs';
 
 const log = (v) => fetch('/log?' + encodeURIComponent(v));
 const until = async (f, name, timeoutMs = 60000) => {
@@ -182,8 +182,8 @@ try {
   (await until(() => btn('From here'), 'path start')).click();
   (await until(() => btn('To here'), 'path end')).click();
   await until(() => document.body.innerText.includes('0 edges'), 'self path');
-  await choice(() => btn('Export'), 'SVG');
-  await choice(() => btn('Export'), 'JSON');
+  btn('SVG').click();
+  btn('JSON').click();
   const svg = await until(() => downloads.get('cfg.svg'), 'SVG');
   const xml = new DOMParser().parseFromString(svg, 'image/svg+xml');
   const json = JSON.parse(await until(() => downloads.get('cfg.json'), 'graph JSON'));
@@ -228,7 +228,7 @@ try {
   (await until(() => btn('List and paths'), 'call graph')).click();
   await until(() => btn('Site ' + site), 'linked call graph site');
   btn('Global (capped)').click();
-  await until(() => btn('Global (capped)').getAttribute('aria-pressed') === 'true' && btn('Export') && btn('Diagram'), 'global graph');
+  await until(() => btn('List and paths'), 'global graph');
   await log('function and instruction scopes, linked site, references export and call graph OK');
   const listingTab = await until(() => btn('Pseudo-disassembly') || btn('Decompiler'), 'listing tab');
   const expectedEngine = listingTab.textContent.trim() === 'Decompiler' ? 'pdd' : 'pseudo';
@@ -470,16 +470,20 @@ try {
   await until(() => sel('[aria-label="Flag space"]')?.value === '*' && !sel('[aria-label="Flag space"] option[value="notes"]'), 'remove space');
   await log('scoped flags, aliases, zero and deletion OK');
   await switchPanel('Explorer');
-  const lines = await recordType('ixj');
-  const source = await details(() => [...lines.tBodies[0].rows].find(row => row.textContent.includes('fixture.c:1')));
-  const companion = source.querySelector('input[type=file]');
+  const records = await until(() => sel('[aria-label="Record type"]'), 'Explorer');
+  records.value = 'ixj';
+  records.dispatchEvent(new Event('change', { bubbles: true }));
+  const source = await until(() => [...document.querySelectorAll('details summary')].find(el =>
+    el.textContent.includes('fixture.c:1')), 'source mapping');
+  source.click();
+  const companion = source.parentElement.querySelector('input[type=file]');
   const sourceFiles = new DataTransfer();
   sourceFiles.items.add(new File(['static int inc(int x){return x+1;} int main(void){return inc(2);}'], 'fixture.c'));
   companion.files = sourceFiles.files;
   companion.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => source.textContent.includes('static int inc'), 'attached source');
+  await until(() => source.parentElement.textContent.includes('static int inc'), 'attached source');
   btn('Detach').click();
-  await until(() => !source.textContent.includes('static int inc'), 'detached source');
+  await until(() => !source.parentElement.textContent.includes('static int inc'), 'detached source');
   await log('source lines and local file matching OK');
 
   sel('[title="Back to Home"]').click();

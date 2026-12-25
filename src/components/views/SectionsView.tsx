@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { DataTable, type DataColumn, type TableControls } from '@/components/ui/DataTable';
 import type { RzSection } from '@/types/rizin';
 import { fileOffset, lastByte } from '@/lib/rizin/tableData';
-import { rightsOf } from './planLayout';
 
 function fileStart(section: RzSection, fileSize: number) {
   if (!section.size || section.type?.toLowerCase().includes('nobits')) return null;
@@ -17,7 +16,8 @@ export function SectionsView({ sections, imageSize, ...controls }: TableControls
     return [
       { title: 'Virtual address', kind: 'address', value: row => row.vaddr },
       { title: 'Name', main: true, value: row => row.name },
-      { title: 'Permissions', value: row => row.perm && rightsOf(row.perm) },
+      // rizin has a fourth sign in front, for memory that is shared.
+      { title: 'Permissions', value: row => row.perm, render: (_, text) => text.replace(/^-(?=...$)/, '') },
       { title: 'Size', kind: 'number', value: row => row.size, extra: 8, render: (row, text) => (
         <>
           {text}

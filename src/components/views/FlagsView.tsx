@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { asTyped } from '@/lib/asTyped';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
 import { Button, Input, Select } from '@/components/ui';
@@ -57,13 +56,13 @@ function FlagForm({ flag, spaces, busy, save, cancel }: {
       <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1.5" disabled={busy}>
         <strong className="break-all font-mono text-xs">{flag.name}</strong>
         {!flag.alias && <label className="flex items-center gap-1.5">Address
-          <Input name="address" {...asTyped} className="sm w-40 font-mono text-xs" required defaultValue={address} />
+          <Input name="address" className="sm w-40 font-mono text-xs" required defaultValue={address} />
         </label>}
         <label className="flex items-center gap-1.5">Size
           <Input name="size" type="number" className="sm w-20" required min={Math.min(1, Number(flag.size))} max={4294967295} defaultValue={flag.size} />
         </label>
         <label className="flex items-center gap-1.5">Original name
-          <Input name="realname" {...asTyped} className="sm w-40 font-mono text-xs" maxLength={1024} defaultValue={flag.realname} />
+          <Input name="realname" className="sm w-40 font-mono text-xs" maxLength={1024} defaultValue={flag.realname} />
         </label>
         <label className="flex min-w-48 flex-1 items-center gap-1.5">Comment
           <textarea name="comment" rows={1} className="field min-w-0 flex-1 !py-[3px]" defaultValue={flag.comment} />
@@ -165,17 +164,17 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
           {selected && <option value="rename-space">Rename space</option>}
           {mode === 'rename' && <option value="rename">Rename {original}</option>}
         </Select>
-        <Input aria-label="Flag or space name" required maxLength={255} placeholder="Name" className="sm min-w-24 max-w-xs flex-1 font-mono text-xs" value={name}
-          {...asTyped} onChange={event => setName(event.target.value)} />
+        <Input aria-label="Flag or space name" required maxLength={255} placeholder="Name" className="sm min-w-28 max-w-xs flex-1 font-mono text-xs" value={name}
+          autoComplete="off" spellCheck={false} onChange={event => setName(event.target.value)} />
         {mode === 'add' && <>
           <Input aria-label="Flag address" placeholder="0x address or decimal" className="sm w-44 font-mono text-xs" required value={address}
-            {...asTyped} onChange={event => setAddress(event.target.value)} />
+            autoComplete="off" spellCheck={false} onChange={event => setAddress(event.target.value)} />
           <label className="flex items-center gap-1.5">Size
-            <Input type="number" className="sm w-16" required min={1} max={4294967295} value={size} onChange={event => setSize(event.target.value)} />
+            <Input type="number" className="sm w-20" required min={1} max={4294967295} value={size} onChange={event => setSize(event.target.value)} />
           </label>
         </>}
         {mode === 'alias' && <Input aria-label="Alias expression" placeholder="flag+0x10" required value={alias} className="sm w-52 font-mono text-xs"
-          {...asTyped} onChange={event => setAlias(event.target.value)} />}
+          autoComplete="off" spellCheck={false} onChange={event => setAlias(event.target.value)} />}
         <Button size="sm" type="submit" variant="outline">{mode.startsWith('rename') ? 'Rename' : 'Create'}</Button>
         {mode === 'rename' && <Button type="button" size="sm" variant="ghost" onClick={() => reset()}>Cancel</Button>}
       </fieldset>
@@ -200,13 +199,13 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
         if (!flagName.test(row.name)) return [];
         const blocked = busy ? 'The flags are being read.' : undefined;
         return [
-          { label: 'Rename flag ' + row.name, brief: 'Rename', blocked, run: () => {
+          { label: 'Rename flag ' + row.name, blocked, run: () => {
             reset('rename');
             setOriginal(row.name);
             setName(row.name);
             showForm();
           } },
-          { label: 'Edit flag ' + row.name, brief: 'Edit', blocked, run: () => {
+          { label: 'Edit flag ' + row.name, blocked, run: () => {
             reset();
             setEdited(row);
             showForm();

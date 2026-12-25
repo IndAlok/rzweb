@@ -3,7 +3,7 @@ import { Select } from '@/components/ui';
 import { DataTable, type DataColumn } from '@/components/ui/DataTable';
 import { useEngineData, useKept } from '@/hooks';
 import type { RizinInstance, XrefEntry, XrefScope } from '@/lib/rizin';
-import { addressValue, type Address, type XrefSource } from '@/lib/rizin/analysisModel';
+import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { formatAddressShort } from '@/lib/utils/format';
 import { nameTone } from './functionRows';
 
@@ -19,14 +19,12 @@ interface XrefsViewProps {
 type Row = XrefEntry & { direction: 'Incoming' | 'Outgoing' };
 const columns: DataColumn<Row>[] = [
   { title: 'Direction', value: row => row.direction },
-  { title: 'Type', tone: row => /^C(?:ALL|ODE)$/.test(row.type) ? 'text-flow' : 'text-data', value: row => row.type },
+  { title: 'Type', tone: 'text-flow', value: row => row.type },
   { title: 'Source', kind: 'address', value: row => row.from },
   { title: 'Destination', kind: 'address', value: row => row.to },
   { title: 'Name', main: true, tone: row => nameTone(row.name), value: row => row.name },
   { title: 'Instruction', value: row => row.unread ? 'Not read' : row.opcode },
 ];
-
-const commands: Record<XrefSource, string> = { aflj: 'afij', afx: 'afxj', instruction: 'axtj / axfj', empty: 'afij' };
 
 export function XrefsView({ rizin, revision, address, onSeek, onBeside, className }: XrefsViewProps) {
   const [scope, setScope] = useKept<XrefScope>('Reference scope', 'auto');
@@ -56,7 +54,7 @@ export function XrefsView({ rizin, revision, address, onSeek, onBeside, classNam
       className={className} rows={rows} columns={columns} onNavigate={onSeek} onBeside={onBeside}
       target={row => row.direction === 'Incoming' ? row.from : row.to} empty="Nothing refers to this place, and it refers to nothing."
       state={error ? { status: 'unavailable', message: error } :
-        result ? { status: 'ready', command: commands[result.source] } : { status: 'loading', message: 'Reading cross-references…' }}
+        result ? { status: 'ready', command: result.source === 'instruction' ? 'axtj / axfj' : result.source } : { status: 'loading', message: 'Reading cross-references…' }}
       onReload={async () => setAttempt(attempt + 1)}
       tools={<>
         {result?.scope && <span role="status" className="font-mono text-xs text-ink-3">{result.scope} {formatAddressShort(result.address)}</span>}

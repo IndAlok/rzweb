@@ -1,6 +1,5 @@
 export { useKeyboardShortcuts } from './useKeyboardShortcuts';
 export { useCodeWindow } from './useCodeWindow';
-export { useHandedFocus } from './useHandedFocus';
 export { useLongPress } from './useLongPress';
 export { useCrowded } from './useCrowded';
 export { useFocusBack } from './useFocusBack';
@@ -21,7 +20,7 @@ export { useSteady } from './useSteady';
 export { useAnswer } from './useAnswer';
 export { useNavigation, type Navigation, type Screen } from './useNavigation';
 export { useNotes } from './useNotes';
-export { readBookmarks, useBookmarks, type Bookmark } from './useBookmarks';
+export { useBookmarks, type Bookmark } from './useBookmarks';
 export { useKept, ViewMemory } from './useKept';
 export { useKeptFocus } from './useKeptFocus';
 export { useListing, type CodeSource, type Listing } from './useListing';

@@ -4,7 +4,7 @@
 import {
   find, all, button, says, check, expect, until as wait, type, choose, fixture, address, workspace, view, named, open, line, home, resume,
   heading, linkIn, select, go, pane, insert, submit, settled, openPalette, dismiss, engines, workers, launch, add, entered, analyzed, show, comment, rename, run,
-  asked, page, pause, question, request, store, tab, spoken, views, runCommand, searching, offers, offer, stroke, choice, rowChoice, notices, closeNotices,
+  asked, page, pause, question, request, store, tab, spoken, views, runCommand, searching, offers, offer, mod, stroke, choice, rowChoice, notices, closeNotices,
   callChain, functions, saved,
 } from '/suite/page-kit.mjs';
 
@@ -462,7 +462,7 @@ check('the page stays where it is whatever the footer says', async () => {
         await is(words, 'going to ' + text);
         heights.push(footer.offsetHeight);
         const last = [...path().querySelectorAll('button')].pop();
-        expect(last.scrollWidth <= last.clientWidth && last.getBoundingClientRect().right <= width, text + ' is cut off at ' + width + ' px');
+        expect(last.scrollWidth <= last.clientWidth && last.getBoundingClientRect().right <= width, text + ' is cut off at ' + width + ' px: ' + [last.scrollWidth, last.clientWidth, last.offsetWidth, last.getBoundingClientRect().width, last.getBoundingClientRect().right, devicePixelRatio, getComputedStyle(last).fontFamily, last.textContent, last.className]);
       }
       expect(new Set(heights).size === 1, 'the footer is ' + heights + ' px high at ' + width + ' px');
     }
@@ -583,7 +583,7 @@ check('each view has one name in the tabs, the palette and the shortcuts', async
     await enter(title);
     await until(() => !searching() && shown() === title, title + ' from the palette', seen);
   }
-  press('/', 'Slash', { ctrlKey: true });
+  press('/', 'Slash', mod);
   await until(() => says('Keyboard Shortcuts'), 'shortcuts');
   const group = all('[role=dialog] section').find(part => part.querySelector('h3').textContent === 'Views');
   const digits = [...group.querySelectorAll('dt')].map(node => node.textContent.replace('Go to ', ''));

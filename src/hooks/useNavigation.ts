@@ -72,10 +72,10 @@ function navigation(
     return { ...at(address), offset, ...(target && rowAt(lines, address) >= 0 && { listing: target }) };
   };
 
-  function seek(value: Address, view?: ActivePanel, filter = '', byKey = false) {
+  function seek(value: Address, view?: ActivePanel, filter = '') {
     const address = addressValue(value);
     if (address === null) toast.error('Address outside supported range.');
-    else go({ ...at(address), ...(view && { view, filter }) }, { byKey });
+    else go({ ...at(address), ...(view && { view, filter }) });
   }
   // the second pane, while it follows the main view.
   const companion = () => tab()?.pane ? 'none' : tab()?.companion ?? 'none';

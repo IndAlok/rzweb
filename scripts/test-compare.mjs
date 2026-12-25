@@ -1,7 +1,7 @@
 // comparisons and reports in the production ui, with two builds whose differences are known.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compare.mjs npm run test:offline
 import {
-  page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, store, project, show, entered, launch, resume, add, analyzed, settled, home, history,
+  page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, project, show, entered, launch, resume, add, analyzed, settled, home, history,
   rename, named, dismiss, select, comment, line, address, view, run, runCommand, choice, rowChoice, records, listing, frame, projectChoice,
 } from '/suite/page-kit.mjs';
 import { after, before, elf, expected } from '/suite/known-builds.mjs';
@@ -37,12 +37,6 @@ const digest = async data => Array.from(new Uint8Array(await crypto.subtle.diges
 const imported = (name, data) => new Blob([data, name]).arrayBuffer();
 
 const same = (found, wanted, step) => expect(JSON.stringify(found) === JSON.stringify(wanted), step + ': ' + JSON.stringify(found));
-// keeps the projects locked, like another window that is saving. what comes back lets them go.
-const lockProjects = () => new Promise((locked, failed) => store('contexts', 'readwrite', rows => new Promise(done => {
-  let held = true;
-  const next = () => { if (held) rows.count().onsuccess = next; else done(); };
-  rows.count().onsuccess = () => { next(); locked(() => { held = false; }); };
-})).catch(failed));
 const labeled = (name, tag) => all('label').find(node => node.textContent.trim().startsWith(name))?.querySelector(tag);
 const option = (list, name) => [...list?.options ?? []].find(node => node.textContent.trim().startsWith(name))?.value;
 const plain = name => name.replace(/^(?:dbg|sym)\./, '');
@@ -166,12 +160,11 @@ check('a comparison says how the two sides were read', async () => {
 check('the findings report leads to every place, and its files hold the notes and a comparison', async () => {
   const table = 'Findings', notes = 'Was noch fehlt: \u{1d6fc}\n```';
   if (!await project('known-before')) await opened('known-before', before());
-  const engine = await opened('reported', after());
-  const shownReport = () => find('[role=dialog] section[aria-label="' + table + '"]');
+  await opened('reported', after());
   const report = async () => {
     await view('Explorer');
-    await choice(() => button('More', find('main')), 'Findings report');
-    return until(shownReport, 'the report');
+    (await until(() => button('Findings report'), 'the report button')).click();
+    return until(() => find('[role=dialog] section[aria-label="' + table + '"]'), 'the report');
   };
   expect((await report()).textContent.includes('Nothing here yet.'), 'a new project has findings already');
   await dismiss();
@@ -205,24 +198,6 @@ check('the findings report leads to every place, and its files hold the notes an
     const plainText = text => text.replace(/\s+/g, '');
     expect(plainText(line(at).textContent).includes(plainText(shown)), at + ' shows ' + line(at).textContent + ' and not ' + shown);
   }
-
-  // a report that still waits for the bookmarks shows no rows yet.
-  await view('Explorer');
-  await until(() => button('More', find('main')), 'the tools of the explorer');
-  const unlock = await lockProjects();
-  let early;
-  try {
-    await choice(() => button('More', find('main')), 'Findings report');
-    await until(() => find('[role=dialog]'), 'the dialog of the report');
-    await settled(engine);
-    await frame();
-    early = shownReport();
-  } finally {
-    unlock();
-  }
-  expect(!early, 'a report without its bookmarks');
-  await until(() => rows().length === 3, 'the findings of a busy library');
-  await dismiss();
 
   await compare('known-before');
   await dismiss();

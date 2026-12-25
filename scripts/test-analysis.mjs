@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-analysis.mjs npm run test:offline
 import {
   find, all, button, says, check, expect, until, type, choose, give, upload, fixture, entered, analyzed, resume, home, settled, workspace,
-  address, view, select, go, dismiss, run, comment, history, rename, functions, named, listing, program, runCommand, choice, rowChoice, records, details, explorer, reads, recordType,
+  address, view, select, go, dismiss, run, comment, history, rename, functions, named, listing, program, runCommand, rowChoice, records,
 } from '/suite/page-kit.mjs';
 
 const dialog = () => find('[role=dialog]');
@@ -53,16 +53,22 @@ check('the prototype form starts from the current signature and changes only wha
 
 async function importTypes(source) {
   await view('Explorer');
-  await choice(() => button('More', find('main')), 'Import C header');
+  await press('Import C header', document);
   type(await until(() => field('C declarations', 'textarea'), 'the header form'), source);
   await press('Import declarations');
   await until(() => !dialog(), 'the imported types');
 }
+async function record(table, name) {
+  await view('Explorer');
+  choose(await until(() => find('[aria-label="Record type"]'), 'explorer'), table);
+  type(find('[aria-label="Filter records"]'), name);
+  const row = await until(() => all('details summary').find(node => node.textContent.startsWith(name + ' ')), name);
+  row.click();
+  return row.parentElement;
+}
 const fields = () => find('[aria-label="Native type record"]')?.textContent;
 async function openType(table, name) {
-  await explorer(table, name);
-  const row = () => all('main [aria-label$=" records"] tbody tr').find(row => reads(row).Name === name);
-  await press('Type details', await details(row));
+  await press('Type details', await record(table, name));
   return until(fields, 'the fields of ' + name);
 }
 async function removeType(table, name) {
@@ -227,15 +233,15 @@ check('a number is shown in another form, and the Explorer lists the hint', asyn
   await show('number-base', 'binary');
   await until(() => dialog()?.querySelector('dd')?.textContent === 'mov eax, 1b', 'the binary number');
   await leave();
-  const row = await explorer('ahlj', 'Number as binary');
-  expect(reads(row())['Virtual address'] === '0x401035', 'the row reads ' + row().textContent);
-  await press('Disassembly', await details(row));
+  const row = await record('ahlj', 'Number as binary');
+  expect(row.textContent.includes('0x401035'), 'the row reads ' + row.textContent);
+  await press('Disassembly', row);
   await until(() => listing().includes('1b'), 'the instruction');
   await show('number-base', '');
   await until(() => dialog()?.querySelector('dd')?.textContent === 'mov eax, 0x01', 'the usual number');
   await leave();
   await view('Explorer');
-  await recordType('ahlj');
+  choose(await until(() => find('[aria-label="Record type"]'), 'explorer'), 'ahlj');
   await until(() => says('No hints.'), 'an empty list');
   await removeType('tej', 'mode');
 });

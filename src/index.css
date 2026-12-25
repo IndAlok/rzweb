@@ -30,11 +30,6 @@
     overscroll-behavior: none;
   }
 
-  /* webkit counts the text that a select cuts off as width of the page. */
-  select {
-    contain: paint;
-  }
-
   html,
   body,
   #root {
@@ -350,7 +345,6 @@
     border-radius: 3px;
     background: rgb(var(--sheet));
     color: rgb(var(--ink));
-    text-overflow: ellipsis;
   }
 
   .field:disabled {

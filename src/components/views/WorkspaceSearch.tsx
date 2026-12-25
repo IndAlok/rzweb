@@ -1,11 +1,9 @@
 import { askText } from '@/lib/ask';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
 import { DataTable, type DataColumn } from '@/components/ui/DataTable';
-import { usePages } from '@/hooks/usePages';
 import type { RizinInstance } from '@/lib/rizin';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
-import { reasonOf } from '@/lib/rizin/library';
 import { parseLocation } from '@/lib/rizin/navigation';
 import { formatAddressShort } from '@/lib/utils/format';
 import { getContext, saveSearch } from '@/lib/rizin/contextStore';
@@ -22,8 +20,8 @@ const columns: DataColumn<SearchHit>[] = [
   { title: 'Source', value: row => row.source },
 ];
 const inFunctions: DataColumn<SearchHit>[] = [...columns.slice(0, 2), { title: 'Function', value: row => row.function }, ...columns.slice(2)];
-// every page is another scan of the file. a filter, an order and an export of a longer result take the pages that are here.
-const MOST_PAGES = 10;
+// every page is another scan of the file. a longer result is exported page by page.
+const EXPORT_PAGES = 10;
 // a search over all functions pauses after this many matches.
 const PAUSE_HITS = 20000;
 const sessionQueries = new WeakMap<RizinInstance, SavedQuery[]>();
@@ -67,7 +65,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
   const [saved, setSaved] = useState<SavedQuery[]>(() => sessionQueries.get(instance) ?? []);
   const [savedName, setSavedName] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState<'' | 'search' | 'stopping'>('');
+  const [busy, setBusy] = useState<'' | 'search' | 'export' | 'stopping'>('');
   const [result, setResult] = useState<Result>();
   const abort = useRef<AbortController | null>(null);
 
@@ -82,7 +80,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
   useEffect(() => {
     if (!initial) return;
     show(initial);
-    void run(initial);
+    void run(0, initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -148,11 +146,29 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
       } else setSaved(await saveSearch(id, name, value));
       setSavedName(value ? name : '');
     } catch (error) {
-      setError(reasonOf(error));
+      setError(error instanceof Error ? error.message : String(error));
     }
   }
 
-  const load = useCallback(async (query: WorkspaceQuery, page: number, signal: AbortSignal, continueFrom?: string): Promise<Result> => {
+  // one search or export at a time. a new one stops the last.
+  async function work<R>(kind: 'search' | 'export', task: (signal: AbortSignal) => Promise<R>) {
+    abort.current?.abort();
+    const controller = new AbortController();
+    abort.current = controller;
+    setError('');
+    setBusy(kind);
+    try {
+      const value = await task(controller.signal);
+      return controller.signal.aborted ? null : value;
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : String(error));
+      return null;
+    } finally {
+      if (abort.current === controller) setBusy('');
+    }
+  }
+
+  async function load(query: WorkspaceQuery, page: number, signal: AbortSignal, continueFrom?: string): Promise<Result> {
     if (query.mode === 'records') return { ...await instance.searchRecords({ ...query.search, page, continueFrom }, signal), query };
     if (query.mode === 'mapped') return { ...await instance.searchMapped({ ...query, page }, signal), query };
     const pattern = bytePattern(query.pattern);
@@ -166,60 +182,46 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
         const places = addressesOf(offset);
         return { label: query.pattern.text, kind: 'bytes', source: 'Working file', address: places.length === 1 ? places[0] : null, offset };
       }) };
-  }, [instance, addressesOf]);
+  }
 
   // a search over all functions comes in parts. each part is shown when it is there, and stays when the search is cancelled.
-  // one search at a time. a new one stops the last.
-  async function run(previous?: WorkspaceQuery, before?: Result) {
-    abort.current?.abort();
-    const controller = new AbortController();
-    const { signal } = controller;
-    abort.current = controller;
+  function run(page = 0, previous?: WorkspaceQuery, before?: Result) {
     setResult(before);
-    setError('');
-    setBusy('search');
-    try {
+    return work('search', async signal => {
       const query = previous ?? makeQuery();
       const pause = (before?.total ?? 0) + PAUSE_HITS;
       let found = before;
       do {
-        const part = await load(query, 0, signal, found?.next);
+        const part = await load(query, page, signal, found?.next);
         signal.throwIfAborted();
         found = found ? { ...part, total: found.total + part.total, hits: [...found.hits, ...part.hits] } : part;
         setResult(found);
         instance.markHits(found.hits.flatMap(({ offset, address }) => offset ?? (address === null ? null : offsetOf(address)) ?? []));
       } while (found.functions && !found.functions.unread && found.next && found.total < pause);
-    } catch (error) {
-      if (!signal.aborted) setError(reasonOf(error));
-    } finally {
-      if (abort.current === controller) setBusy('');
-    }
+    });
   }
 
   function searchRest(result: Result) {
-    if (result.query.mode === 'records') return run(result.query, result);
+    if (result.query.mode === 'records') return run(0, result.query, result);
     const query = { ...result.query, [result.query.reverse ? 'end' : 'start']: result.next };
     show(query);
-    return run(query);
+    return run(0, query);
   }
 
-  // the other pages are read when somebody comes near them.
-  const source = useMemo(() => result && !result.functions && result.total > result.hits.length ? {
-    total: result.total, size: result.pageSize, first: result.hits,
-    read: async (page: number, signal: AbortSignal) => {
-      try {
-        const next = await load(result.query, page, signal);
-        if (next.total !== result.total) throw new Error('The matches changed since this search. Search again.');
-        setError('');
-        return next.hits;
-      } catch (error) {
-        if (!signal.aborted) setError(reasonOf(error));
-        throw error;
+  function everyHit({ query, total }: Result, pages: number) {
+    return work('export', async signal => {
+      const hits: SearchHit[] = [];
+      for (let page = 0; page < pages; page++) {
+        const next = await load(query, page, signal);
+        signal.throwIfAborted();
+        if (next.total !== total) throw new Error('The matches changed since this search. Search again.');
+        hits.push(...next.hits);
       }
-    },
-  } : null, [result, load]);
-  const pages = usePages(source);
-  const rows = useMemo(() => pages && pages.total > MOST_PAGES * pages.size ? { ...pages, all: undefined } : pages ?? result?.hits ?? [], [pages, result]);
+      return hits;
+    });
+  }
+
+  const pages = !result ? 0 : result.functions ? 1 : Math.ceil(result.total / result.pageSize);
   const bytes = scope === 'bytes' || scope === 'mapped';
 
   return (
@@ -305,7 +307,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
           {busy && <Button size="sm" type="button" variant="outline" disabled={busy === 'stopping'} onClick={() => {
             abort.current?.abort();
             setBusy('stopping');
-          }}>Cancel search</Button>}
+          }}>{busy === 'export' ? 'Cancel export' : 'Cancel search'}</Button>}
         </form>
         <div className="flex flex-wrap items-end gap-2 text-xs">
           {saved.length > 0 && <>
@@ -324,18 +326,23 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {busy && <p role="status" className="text-sm">
-          {busy === 'stopping' ? 'Waiting for Rizin to finish this report…' : 'Searching…'}
+          {busy === 'stopping' ? 'Waiting for Rizin to finish this report…' : busy === 'export' ? 'Collecting all matches…' : 'Searching…'}
         </p>}
         {result && <>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span role="status">{result.state === 'not-analyzed' ? result.message
-              : `${result.total.toLocaleString()} ${result.total === 1 ? 'match' : 'matches'}` + (result.message ? '. ' + result.message : ' across the search range')}</span>
+              : result.total + ' matches' + (result.message ? '. ' + result.message : ' across the search range')}</span>
             {result.next && !busy && <Button size="sm" variant="outline" onClick={() => void searchRest(result)}>Search the rest</Button>}
+            <Button size="sm" variant="outline" disabled={!result.page}
+              onClick={() => void run(result.page - 1, result.query)}>Previous result page</Button>
+            <Button size="sm" variant="outline" disabled={result.page + 1 >= pages}
+              onClick={() => void run(result.page + 1, result.query)}>Next result page</Button>
           </div>
           <div className="h-[42vh] min-h-44">
-            <DataTable heading title="Workspace matches" noun={['match', 'matches']} rows={rows} columns={result.functions ? inFunctions : columns}
+            <DataTable heading title="Workspace matches" noun={['match', 'matches']} rows={result.hits} columns={result.functions ? inFunctions : columns}
               source={async () => ({ project: await instance.exportedProject() })} options={{ ...asked(result.query), result: result.message }}
-              part={result.state === 'partial' ? 'partial' : undefined}
+              pageName={pages > EXPORT_PAGES ? `page ${result.page + 1} of ${pages}` : result.state === 'partial' ? 'partial' : undefined}
+              loadAll={pages > 1 && pages <= EXPORT_PAGES ? () => everyHit(result, pages) : undefined}
               onNavigate={value => { seek(value); close(); }}
               onFile={offset => {
                 if (offset < instance.imageSize) { showBytes(offset); close(); }

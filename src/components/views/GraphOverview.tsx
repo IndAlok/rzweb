@@ -1,45 +1,91 @@
-import { useMemo } from 'react';
-import { useStore } from 'zustand';
-import { blockBox, type Picture } from '@/lib/graph/picture';
-import { held } from '@/lib/graph/viewport';
-import type { GraphScreen } from './GraphCanvas';
+import type cytoscape from 'cytoscape';
+import { useEffect, useRef } from 'react';
 
-// a small map of the whole graph with a frame around what is on screen.
-export function GraphOverview({ picture, screen, current }: { picture: Picture; screen: GraphScreen; current?: number }) {
-  const { x, y, zoom, width, height } = useStore(screen);
-  const margin = Math.max(picture.width, picture.height) * 0.06;
-  const blocks = useMemo(() => picture.blocks.map(({ node }, i) => {
-    const { left, top, right, bottom } = blockBox(picture, i);
-    return <rect key={node.id} x={left} y={top} width={right - left} height={bottom - top} className={i === current ? 'fill-ink' : undefined} />;
-  }), [picture, current]);
-  const move = (left: number, top: number) => screen.setState(held({ zoom, x: left, y: top }, picture, { width, height }));
+export function GraphOverview({ cy }: { cy: cytoscape.Core }) {
+  const map = useRef<SVGSVGElement>(null);
+  const viewport = useRef<SVGRectElement>(null);
+  useEffect(() => {
+    const svg = map.current!;
+    const rect = viewport.current!;
+    const shapes = svg.querySelectorAll('g rect');
+    const updateViewport = () => {
+      const view = cy.extent();
+      rect.setAttribute('x', String(view.x1));
+      rect.setAttribute('y', String(view.y1));
+      rect.setAttribute('width', String(view.w));
+      rect.setAttribute('height', String(view.h));
+    };
+    const render = () => {
+      // the diagram can be replaced before the next frame.
+      if (cy.destroyed()) return;
+      const box = cy.elements().boundingBox();
+      updateViewport();
+      const margin = Math.max(box.w, box.h) * 0.06;
+      svg.setAttribute(
+        'viewBox',
+        [box.x1 - margin, box.y1 - margin, box.w + 2 * margin, box.h + 2 * margin].join(' '),
+      );
+      cy.nodes().forEach((node, index) => {
+        const shape = shapes[index];
+        if (!shape) return;
+        const bounds = node.boundingBox({ includeLabels: false });
+        shape.setAttribute('x', String(bounds.x1));
+        shape.setAttribute('y', String(bounds.y1));
+        shape.setAttribute('width', String(bounds.w));
+        shape.setAttribute('height', String(bounds.h));
+        shape.setAttribute('opacity', node.hasClass('current') ? '1' : '0.5');
+      });
+    };
+    let frame = 0;
+    const queue = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(render);
+    };
+    render();
+    cy.on('viewport resize', updateViewport);
+    cy.on('position class', queue);
+    return () => {
+      cancelAnimationFrame(frame);
+      cy.off('viewport resize', updateViewport);
+      cy.off('position class', queue);
+    };
+  }, [cy]);
+
   return (
-    <svg aria-label="Graph overview" role="group" tabIndex={0}
-      viewBox={[-margin, -margin, picture.width + 2 * margin, picture.height + 2 * margin].join(' ')}
-      className="h-28 w-40 cursor-crosshair touch-none border border-edge bg-sheet short:h-20"
-      onKeyDown={event => {
+    <svg
+      ref={map}
+      aria-label="Graph overview"
+      role="group"
+      tabIndex={0}
+      className="absolute bottom-4 left-4 h-28 w-40 max-w-[40%] cursor-crosshair rounded border bg-background/90 text-primary"
+      onKeyDown={(event) => {
         const dx = Number(event.key === 'ArrowLeft') - Number(event.key === 'ArrowRight');
         const dy = Number(event.key === 'ArrowUp') - Number(event.key === 'ArrowDown');
         if (!dx && !dy) return;
         event.preventDefault();
         event.stopPropagation();
-        move(x + (dx * width) / 4, y + (dy * height) / 4);
+        cy.panBy({ x: (dx * cy.width()) / 4, y: (dy * cy.height()) / 4 });
       }}
-      onPointerDown={event => {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        goTo(event.currentTarget, event.clientX, event.clientY);
+      onClick={(event) => {
+        const matrix = event.currentTarget.getScreenCTM();
+        if (!matrix) return;
+        const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+        cy.pan({ x: cy.width() / 2 - p.x * cy.zoom(), y: cy.height() / 2 - p.y * cy.zoom() });
       }}
-      onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) goTo(event.currentTarget, event.clientX, event.clientY); }}>
-      <title>Click or drag to center, or use arrow keys to pan</title>
-      <g className="fill-edge">{blocks}</g>
-      <rect x={-x / zoom} y={-y / zoom} width={width / zoom} height={height / zoom} className="fill-ink/10 stroke-ink" vectorEffect="non-scaling-stroke" />
+    >
+      <title>Click to center or use arrow keys to pan</title>
+      <g fill="currentColor">
+        {cy.nodes().map((node) => (
+          <rect key={node.id()} />
+        ))}
+      </g>
+      <rect
+        ref={viewport}
+        fill="currentColor"
+        fillOpacity=".12"
+        stroke="currentColor"
+        vectorEffect="non-scaling-stroke"
+      />
     </svg>
   );
-
-  function goTo(svg: SVGSVGElement, clientX: number, clientY: number) {
-    const matrix = svg.getScreenCTM();
-    if (!matrix) return;
-    const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
-    move(width / 2 - point.x * zoom, height / 2 - point.y * zoom);
-  }
 }

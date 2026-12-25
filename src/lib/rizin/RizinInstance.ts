@@ -1,5 +1,4 @@
 import { EngineLog } from './engineLog';
-import { ListReceiver } from './longLists';
 import { checkFileSize } from '../../../mcp/src/fileBytes';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import type { MappedSearch } from '../../../mcp/src/mappedSearch';
@@ -10,7 +9,6 @@ import type { AnalysisPlan } from '../../../mcp/src/passes';
 import { requireAddress, type Address } from './analysisModel';
 import type { FlagEdit } from '../../../mcp/src/flags';
 import type { TextLayout } from '../../../mcp/src/containers/hexText';
-import type { Table } from '../../../mcp/src/records';
 import type { AnnotationEdit } from '../../../mcp/src/annotation';
 import type { StringScan } from '../../../mcp/src/stringScan';
 import type { DecompilerChoice } from '../../../mcp/src/decompiler';
@@ -82,7 +80,6 @@ const stoppable = new Set<RizinMethod>([...reads, 'startAnalysis', 'executeComma
 export class RizinInstance {
   private readonly worker: Worker;
   private readonly listener: (event: MessageEvent<RizinOutbound>) => void;
-  private lists = new ListReceiver();
   private readonly pending = new Map<number, PendingRequest>();
   // shared memory needs a cross-origin isolated page. some webkit builds have none even there.
   private readonly stopFlag = globalThis.crossOriginIsolated && globalThis.SharedArrayBuffer
@@ -290,10 +287,6 @@ export class RizinInstance {
 
   flags(space: string, change?: FlagEdit) {
     return this.send<'flags'>({ id: ++this.nextId, method: 'flags', space, change });
-  }
-
-  readRecords(table: Table) {
-    return this.send<'readRecords'>({ id: ++this.nextId, method: 'readRecords', table });
   }
 
   settings() {
@@ -669,12 +662,7 @@ export class RizinInstance {
     return Object.assign(answer, { id: request.id });
   }
 
-  private handleMessage(message: RizinOutbound): void {
-    if ('rows' in message) {
-      this.lists.add(message);
-      return;
-    }
-    const data = this.lists.join(message);
+  private handleMessage(data: RizinOutbound): void {
     if (data.trace) this.log.add('id' in data ? this.pending.get(data.id)?.method ?? null : null, data.trace);
     if ('event' in data) {
       this.handleEvent(data);
@@ -787,7 +775,6 @@ export class RizinInstance {
     this.pending.forEach(entry => entry.reject(reason));
     this.file = null;
     this.analysisData = null;
-    this.lists = new ListReceiver();
     this.commandCatalog = {};
     this.temporary = false;
     this.pending.clear();

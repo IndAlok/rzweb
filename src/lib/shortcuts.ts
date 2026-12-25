@@ -129,7 +129,7 @@ const CODE_KEYS = {
   g: 'goTo', x: 'references', n: 'rename', ';': 'comment', y: 'type', ' ': 'graph', h: 'hex', d: 'decompiler', Escape: 'back',
 } as const;
 export type CodeCommand = (typeof CODE_KEYS)[keyof typeof CODE_KEYS];
-const codeViews: readonly ActivePanel[] = ['disasm', 'graph', 'callgraph', 'decompiler'];
+const codeViews: readonly ActivePanel[] = ['disasm', 'graph', 'decompiler'];
 
 // what a single letter does in a view of code. the hex view only takes the one that asks for an address.
 export function codeCommand(event: Stroke & Pick<KeyboardEvent, 'target' | 'isComposing'>, view: ActivePanel): CodeCommand | null {
@@ -198,19 +198,6 @@ export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyS
     ],
   },
   {
-    view: 'graph',
-    items: [
-      { keys: ['Arrows'], description: 'Go through a block, along its edges and to the blocks beside it' },
-      { keys: ['Page Down'], description: 'Block that follows' },
-      { keys: ['Page Up'], description: 'Block before' },
-      { keys: ['Home'], description: 'Entry of the function' },
-      { keys: ['Enter'], description: 'Follow a jump or call, or open a function' },
-      { keys: ['+'], description: 'Zoom in' },
-      { keys: ['-'], description: 'Zoom out' },
-      { keys: ['0'], description: 'Fit the graph' },
-    ],
-  },
-  {
     view: 'scripts',
     items: [
       { keys: [MOD_KEY, 'Enter'], description: 'Run the script' },
@@ -226,21 +213,6 @@ export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyS
       { keys: ['Home'], description: 'Start of the row, or of the file with Ctrl' },
       { keys: ['End'], description: 'End of the row, or of the file with Ctrl' },
       { keys: ['Enter'], description: 'Edit the byte while editing is on' },
-    ],
-  },
-  {
-    view: 'info',
-    items: [
-      { keys: ['Tab'], description: 'Next part of the page' },
-      { keys: ['Arrows'], description: 'Next address, copy button or section' },
-      { keys: ['Enter'], description: 'Open the address, or copy the value' },
-    ],
-  },
-  {
-    view: 'explorer',
-    items: [
-      { keys: ['Arrows'], description: 'In the list at the left, choose a type of record' },
-      { keys: ['Letters'], description: 'Go to the type that starts with them' },
     ],
   },
 ];
