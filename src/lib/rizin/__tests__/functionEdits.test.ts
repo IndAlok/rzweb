@@ -104,10 +104,11 @@ parity('moves the end of a function in both directions', async () => {
 parity('moves the end of a function on arm, thumb, aarch64 and mips', async () => {
   // af counts the instruction in a delay slot of mips twice.
   const counted = ({ blocks, refs }: ReturnType<typeof parsed>) => ({ refs, blocks: blocks.map((block: object) => ({ ...block, ninstr: 0 })) });
-  for (const [name, bytes] of [['arm.o', 12], ['thumb.o', 8], ['a64.o', 12], ['mips.o', 12]] as const) {
+  for (const [name, bytes] of [['arm.o', 12], ['thumb.o', 8], ['a64.o', 12], ['mips.o', 4]] as const) {
     const { session, sent } = await recorded({ name, data: fixture(name) }, { analysisDepth: 1 });
     await session.startAnalysisJob();
-    const address = (await startOf(session, 'sym.main'))!;
+    // rizin reads the calls of mips.o as branches, so its main holds the start of others.
+    const address = (await startOf(session, name === 'mips.o' ? 'sym.inc' : 'sym.main'))!;
     const found = await shape(session, address);
     const native = () => parsed(reference(resolve(fixtures!, name), ['aa', ...sent, ...shapes(address)]).slice(-2));
     expect(found, name).toEqual(native());
