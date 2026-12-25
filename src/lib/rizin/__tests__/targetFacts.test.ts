@@ -148,8 +148,8 @@ it('puts the facts of a file next to those of the chosen target', () => {
     maps: [{ from: '0x8000', to: '0x9000', permissions: 'r-x', name: '' }], mapCount: 1,
   };
   expect(factRows(facts, chosen)).toEqual([
-    ['Format', 'elf64, AMD x86-64 architecture, linux', 'raw'],
-    ['Processor', 'x86, 64-bit, little endian', 'arm, cortexm, 16-bit, little endian'],
+    ['Format', 'elf64 · AMD x86-64 architecture · linux', 'raw'],
+    ['Processor', 'x86 · 64-bit · little endian', 'arm · cortexm · 16-bit · little endian'],
     ['Base address', '0x400000', '0x8000'],
     ['Entry point', '0x401060', 'None'],
     ['Mapped', '0x400000 to 0x402000 in 2 parts', '0x8000 to 0x9000'],
@@ -157,7 +157,7 @@ it('puts the facts of a file next to those of the chosen target', () => {
   ]);
   expect(factRows(facts).map(row => row[2])).toEqual(Array(6).fill(undefined));
   expect(factRows({ ...facts, format: null, machine: null, os: null, base: null, entries: [{ address: '0x10', type: 'init' }] }).slice(0, 4)).toEqual([
-    ['Format', 'Not recognized', undefined], ['Processor', 'x86, 64-bit, little endian', undefined],
+    ['Format', 'Not recognized', undefined], ['Processor', 'x86 · 64-bit · little endian', undefined],
     ['Base address', 'None', undefined], ['Entry point', '0x10 (init)', undefined],
   ]);
 });

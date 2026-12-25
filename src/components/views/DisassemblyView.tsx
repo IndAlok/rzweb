@@ -1,8 +1,8 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { LineActions } from '@/components/shell/menus';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from '@/components/ui';
-import { useCodeWindow, useMedia, useRowHeight } from '@/hooks';
+import { useCodeWindow, useLongPress, useMedia, useRowHeight } from '@/hooks';
 import { copyText } from '@/lib/copy';
 import { copyRange, rangeFormats } from '@/lib/copyRange';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
@@ -12,7 +12,7 @@ import { ARROWS, columnsFor, lineAt, listingRows, widestText } from '@/lib/rizin
 import { listingText, type RowText } from '@/lib/rizin/listingText';
 import { useRowActions } from '@/lib/rowActions';
 import { SMALL } from '@/lib/screens';
-import { keyText, MOD_KEY, opensBeside } from '@/lib/shortcuts';
+import { opensBeside } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import { formatAddressShort } from '@/lib/utils/format';
 import { useSettingsStore } from '@/stores';
@@ -23,7 +23,7 @@ import { JumpArrows, JumpEdges } from './JumpArrows';
 import { ListingLine } from './ListingLine';
 import { codeStart, EDGE, notesStart, type ListingLook } from './listingLook';
 import { useListingCursor } from './useListingCursor';
-import { ownEvent, useRowInput } from './useRowInput';
+import { useRowDrag } from './useRowDrag';
 
 export interface DisassemblyViewProps {
   lines: RzDisasmLine[];
@@ -58,13 +58,11 @@ const places = new WeakMap<RzDisasmLine[], { jump: unknown; top: number }>();
 // rows that stay visible around the target of a jump.
 const AROUND = 6;
 // the least width of the field for a comment, in characters.
-const FIELD = 64;
+const FIELD = 44;
 
 // where an instruction leads: its jump, or the data that it uses.
 const targetsOf = ({ jump, fail, refs }: RzDisasmLine) =>
   [...new Set([jump, ...refs.map(({ addr }) => addr), fail])].filter((to): to is Address => to !== undefined);
-
-const same = (address: Address) => address;
 
 export function DisassemblyView(props: DisassemblyViewProps) {
   const { lines, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags } = props;
@@ -83,19 +81,15 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   const known = useMemo(() => ({ names, strings }), [names, strings]);
   const total = rows.starts[lines.length];
   const { box, ruler, first, last, top, height, room, character, onScroll, scrollTo, reveal } = useCodeWindow(total, rowHeight);
-  const columns = useMemo(() => columnsFor(lines, room - EDGE, { address: showAddress, bytes: showBytes, phone }), [lines, room, showAddress, showBytes, phone]);
+  const columns = useMemo(() => columnsFor(lines, room - EDGE, { address: showAddress, bytes: showBytes, phone, touch }), [lines, room, showAddress, showBytes, phone, touch]);
   // long lines scroll sideways, all of them together.
-  const widest = useMemo(() => widestText(lines, touch ? strings : null), [lines, strings, touch]);
-  const width = Math.max(room, codeStart(columns) + columns.mnemonic + widest + 1);
-  const look = useMemo<ListingLook>(() => ({ id, known, columns, room, rowHeight, phone, touch }), [id, known, columns, room, rowHeight, phone, touch]);
+  const width = useMemo(() => Math.max(room, codeStart(columns) + columns.mnemonic + widestText(lines, touch ? strings : null) + 1), [lines, strings, columns, touch, room]);
+  const look = useMemo<ListingLook>(() => ({ id, known, columns, room: width, rowHeight, phone }), [id, known, columns, width, rowHeight, phone]);
 
-  const lineOf = useCallback((place: Address) => rowAt(lines, place), [lines]);
-  const { at, current, from, to, range, setRange, moveTo, tell } = useListingCursor(address, onSelect, { placeOf: same, addressOf: same, lineOf });
+  const { at, current, from, to, range, setRange, moveTo, tell } = useListingCursor(lines, address, onSelect);
   const several = range !== null && from < to;
   const edited = useMemo(() => editing ? rowAt(lines, editing.addr) : -1, [lines, editing]);
   const go = (index: number, { extend = false, byKey = false } = {}) => {
-    // a second line at the same address is no place of its own.
-    while (byKey && index > current && index < lines.length - 1 && lines[index].offset === at) index++;
     const next = lines[index].offset;
     if (extend) setRange({ from: range?.from ?? at, to: next });
     else if (range) setRange(null);
@@ -175,7 +169,7 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     };
     return [
       ...text ? [{ label: 'Selected text', run: () => void copyText(text) }] : [],
-      { label: 'With addresses', keys: keyText([MOD_KEY, 'C']), run: () => copy(start, end, 'rows') },
+      { label: 'With addresses', keys: 'Ctrl+C', run: () => copy(start, end, 'rows') },
       { label: 'With addresses and bytes', run: () => copy(start, end, 'bytes') },
       { label: start < end ? 'Instructions only' : 'Instruction only', run: () => copy(start, end, 'instructions') },
       null,
@@ -197,7 +191,8 @@ export function DisassemblyView(props: DisassemblyViewProps) {
         { label: 'No highlight', choice: true, checked: !color, run: () => onHighlight(line.offset, '') },
         ...colors.map(name => ({ label: name[0].toUpperCase() + name.slice(1), swatch: tintOf(name), choice: true, checked: name === color, run: () => onHighlight(line.offset, name) })),
       ],
-      copy: { label: start < end ? `Copy ${(end - start + 1).toLocaleString()} instructions` : 'Copy instruction', items: () => copies(start, end) },
+      rows: end - start + 1,
+      copies: () => copies(start, end),
       select: before === undefined ? undefined
         : { label: `Select from ${formatAddressShort(before)} to here`, run: () => setRange({ from: before, to: line.offset }) },
     });
@@ -213,6 +208,40 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     openMenu(index, left + codeStart(columns) * character, edge + rows.starts[index + 1] * rowHeight - top.current);
   };
 
+  const lineOf = (target: EventTarget) => {
+    const row = (target as Element).closest('[data-offset]');
+    return row && box.current!.contains(row) ? Number(row.getAttribute('aria-rowindex')) - 1 : -1;
+  };
+  const touched = useRef(false);
+  // the row was selected when the button went down, and the click that follows says nothing new.
+  const pressed = useRef(false);
+  const press = useLongPress((x, y, target) => {
+    const index = lineOf(target);
+    if (index >= 0) openMenu(index, x, y);
+  });
+  const drag = useRowDrag(box, {
+    rowAt: y => lineAt(rows, Math.max(0, Math.min(total - 1, Math.floor((y - box.current!.getBoundingClientRect().top + box.current!.scrollTop) / rowHeight)))),
+    select: (start, end) => {
+      setRange({ from: lines[start].offset, to: lines[end].offset });
+      moveTo(lines[end].offset, true);
+    },
+    done: tell,
+  });
+
+  const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    touched.current = event.pointerType === 'touch';
+    pressed.current = false;
+    press.handlers.onPointerDown(event);
+    const target = event.target as Element;
+    // on a mac, control and a click ask for the menu.
+    if (touched.current || event.button !== 0 || event.ctrlKey || target.closest('button, [data-comment]')) return;
+    const index = lineOf(target);
+    if (index < 0) return;
+    if (!event.shiftKey) drag.press(index, event.clientY);
+    if (target.closest('[role=link]') || (index === current && !several && !event.shiftKey)) return;
+    pressed.current = true;
+    go(index, { extend: event.shiftKey });
+  };
   const act = (link: HTMLElement, index: number, beside: boolean) => {
     const { to: target, more, references, flags } = link.dataset;
     if (more !== undefined) openMenuBelow(index);
@@ -220,24 +249,51 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     else if (flags !== undefined) onFlags(lines[index].offset);
     else (beside ? onBeside : onNavigate)(addressValue(target)!);
   };
-  const input = useRowInput({
-    box, height, rowHeight, rows: total, rowOf: line => rows.starts[line], lineAt: row => lineAt(rows, row), lines: lines.length, current, several,
-    go, tell, act, openMenu, openMenuBelow,
-    select: (start, end) => {
-      setRange({ from: lines[start].offset, to: lines[end].offset });
-      moveTo(lines[end].offset, true);
-    },
-  });
+  const onClick = (event: MouseEvent<HTMLElement>) => {
+    const target = event.target as Element;
+    const index = lineOf(target);
+    if (index < 0 || target.closest('[data-comment]')) return;
+    const link = target.closest<HTMLElement>('[role=link], [data-more]');
+    // a finger selects the row first.
+    if (!link || (touched.current && index !== current)) {
+      if (!pressed.current) go(index, { extend: event.shiftKey });
+      pressed.current = false;
+    }
+    // text that was selected with the mouse can end on a link.
+    else if (window.getSelection()?.isCollapsed !== false) act(link, index, opensBeside(event));
+  };
+  const onContextMenu = (event: MouseEvent<HTMLElement>) => {
+    if ((event.target as Element).closest('[data-comment]')) return;
+    event.preventDefault();
+    if (press.done()) return;
+    press.cancel();
+    const index = lineOf(event.target);
+    // the menu key gives no position.
+    if (index >= 0 && (event.clientX || event.clientY)) openMenu(index, event.clientX + 1, event.clientY + 1);
+    else if (current >= 0) openMenuBelow(current);
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (!lines.length || event.altKey || ownEvent(event) || input.step(event)) return;
+    const target = event.target as HTMLElement;
+    if (!lines.length || event.altKey || target.closest('button, [data-comment]')) return;
     const { key } = event;
     const beside = opensBeside(event);
-    const link = (event.target as HTMLElement).closest<HTMLElement>('[role=link]');
+    const link = target.closest<HTMLElement>('[role=link]');
     const line: RzDisasmLine | undefined = lines[current];
+    const row = rows.starts[Math.max(0, current)];
+    const page = Math.max(1, Math.floor(height / rowHeight) - 1);
+    const steps: Record<string, () => number> = {
+      ArrowDown: () => current + 1, ArrowUp: () => current - 1, Home: () => 0, End: () => lines.length - 1,
+      PageDown: () => Math.max(current + 1, lineAt(rows, Math.min(total - 1, row + page))), PageUp: () => Math.min(current - 1, lineAt(rows, Math.max(0, row - page))),
+    };
+    if (!beside && Object.prototype.hasOwnProperty.call(steps, key)) {
+      box.current!.focus({ preventScroll: true });
+      go(Math.max(0, Math.min(lines.length - 1, steps[key]())), { extend: event.shiftKey, byKey: true });
+      return event.preventDefault();
+    }
     // every other key acts on the row that the page knows.
     if (!['Shift', 'Control', 'Meta'].includes(key)) flushSync(tell);
-    if (key === 'Enter' && link) act(link, input.lineOf(link), beside);
+    if (key === 'Enter' && link) act(link, lineOf(link), beside);
     else if (key === 'Enter' && beside && line && targetsOf(line).length) onBeside(targetsOf(line)[0]);
     else if (key === 'Enter' && !beside && line?.jump !== undefined) onNavigate(line.jump);
     else if (beside && !event.shiftKey && key.toLowerCase() === 'a') setRange({ from: lines[0].offset, to: lines[lines.length - 1].offset });
@@ -252,6 +308,7 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   const latest = useRef(entriesFor);
   useLayoutEffect(() => { latest.current = entriesFor; });
   useRowActions(useMemo(() => phone && current >= 0 ? { label: formatAddressShort(lines[current].offset), entries: () => latest.current(current) } : null, [phone, lines, current]));
+  useEffect(() => press.cancel, [press]);
 
   const [firstLine, lastLine] = total && character ? [lineAt(rows, first), lineAt(rows, last - 1)] : [0, -1];
   const shown = Array.from({ length: lastLine - firstLine + 1 }, (_, i) => firstLine + i);
@@ -270,8 +327,21 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     <div className="pane relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <span ref={ruler} aria-hidden="true" className="code invisible absolute">{'0'.repeat(100)}</span>
       <div ref={box} role="grid" tabIndex={0} aria-label="Instructions" aria-multiselectable="true" aria-rowcount={lines.length} aria-activedescendant={current < 0 ? undefined : id + current}
-        data-scroll="" dir="ltr" className={cn('code min-h-0 flex-1 cursor-default overflow-auto overscroll-contain outline-none pointer-coarse:select-none', input.dragging && 'select-none')}
-        {...input.handlers} onScroll={() => { input.cancel(); onScroll(); }} onKeyDown={onKeyDown} onBlur={tell}>
+        data-scroll="" dir="ltr" className={cn('code min-h-0 flex-1 cursor-default overflow-auto overscroll-contain outline-none pointer-coarse:select-none', drag.dragging && 'select-none')}
+        onScroll={() => { press.cancel(); onScroll(); }} onKeyDown={onKeyDown} onClick={onClick} onContextMenu={onContextMenu} onBlur={tell}
+        onPointerDown={onPointerDown} onPointerMove={event => { press.handlers.onPointerMove(event); drag.onPointerMove(event); }}
+        onPointerUp={() => {
+          press.cancel();
+          drag.release();
+          // a link that was pressed gives the focus back, because its row can leave the page.
+          if (document.activeElement?.matches('[role=link]')) box.current!.focus({ preventScroll: true });
+        }} onPointerCancel={() => { press.cancel(); drag.release(); }}
+        onMouseDown={event => {
+          // shift selects rows here, not text.
+          if (!event.shiftKey || (event.target as Element).closest('[data-comment]')) return;
+          event.preventDefault();
+          box.current!.focus({ preventScroll: true });
+        }}>
         <div role="presentation" className="relative min-w-full" style={{ height: total * rowHeight, width: width > room ? width + 'ch' : undefined }}>
           {arrows && <JumpEdges box={box} height={height} {...arrows} />}
           {shown.map(index => (

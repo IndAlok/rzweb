@@ -95,7 +95,7 @@ it('starts the actions of a row with the ones that fit below the view', () => {
   const first = (leads?: number | null) => addressEntries(page(), leads).filter(entry => entry !== null).slice(0, 3).map(({ label, blocked }) => [label, blocked]);
   expect(first(0x2040)).toEqual([['Go to 0x2040', undefined], ['References', undefined], ['Comment', undefined]]);
   // the row keeps its width where there is nothing to follow.
-  expect(first(null)).toEqual([['Go to target', 'This line leads nowhere.'], ['References', undefined], ['Comment', undefined]]);
+  expect(first(null)).toEqual([['Go to target', 'This instruction leads nowhere.'], ['References', undefined], ['Comment', undefined]]);
   expect(first().map(([label]) => label)).toEqual(['References', 'Comment', 'Rename']);
   addressEntries(page(), 0x2040)[0]!.run!();
   expect(act.goTo).toHaveBeenCalledWith(0x2040);
@@ -104,22 +104,14 @@ it('starts the actions of a row with the ones that fit below the view', () => {
 it('adds what the row of a listing knows to the menu of its address', () => {
   const row = (change: Partial<LineActions> = {}): LineActions => ({
     targets: [{ to: 0x2040, name: 'sym.next' }], follow: vi.fn(), beside: { label: 'Open in second pane', open: vi.fn() }, comment: vi.fn(),
-    highlight: [{ label: 'No highlight' }], copy: { label: 'Copy instruction' }, ...change,
+    highlight: [{ label: 'No highlight' }], rows: 1, copies: () => [{ label: 'With addresses' }], ...change,
   });
   const labels = (change?: Partial<LineActions>) => addressEntries({ ...page(), act: { ...page().act, decode: vi.fn() } }, undefined, row(change)).map(entry => entry?.label ?? '');
   expect(labels()).toEqual(['Go to 0x2040', 'Open in second pane', 'References', 'Comment', '', 'Rename', 'Set type', 'Highlight', 'Bookmark address', '',
     'Show in hex', 'Decode overrides', '', 'Copy address', 'Copy instruction', '', 'Inspector']);
   // a phone has no second pane, and its bar shows the first three.
   expect(labels({ beside: undefined }).slice(0, 3)).toEqual(['Go to 0x2040', 'References', 'Comment']);
-  expect(labels({ targets: [], select: { label: 'Select from 0x1000 to here' } })).toEqual(expect.arrayContaining(['Go to target', 'Select from 0x1000 to here']));
-  // a line that is no instruction itself opens its own one where nothing else is behind it.
-  const decompiled = { first: { label: 'Open instruction' }, highlight: undefined };
-  expect(labels(decompiled).slice(0, 4)).toEqual(['Open instruction', 'Go to 0x2040', 'Open in second pane', 'References']);
-  expect(labels({ ...decompiled, targets: [] }).slice(0, 3)).toEqual(['Open instruction', 'Open in second pane', 'References']);
-  const alone = row({ ...decompiled, targets: [] });
-  addressEntries(page(), undefined, alone).find(entry => entry?.label === 'Open in second pane')!.run!();
-  expect(alone.beside!.open).toHaveBeenCalledWith(0x1000);
-  expect(labels(decompiled)).not.toContain('Highlight');
+  expect(labels({ targets: [], rows: 12, select: { label: 'Select from 0x1000 to here' } })).toEqual(expect.arrayContaining(['Go to target', 'Copy 12 instructions', 'Select from 0x1000 to here']));
   const several = row({ targets: [{ to: 0x2040 }, { to: 0x3000, name: 'obj.table' }] });
   const all = addressEntries(page(), undefined, several).find(entry => entry?.label === 'All targets')!.items!();
   expect(all.map(entry => [entry!.label, entry!.hint])).toEqual([['0x2040', undefined], ['0x3000', 'obj.table']]);

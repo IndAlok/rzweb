@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { problemReport } from '@/lib/problemReport';
 import { downloadBytes } from '@/lib/utils/download';
 import { Button } from './Button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from './Dialog';
 
 export function ProblemReport() {
   const [details, setDetails] = useState(false);
@@ -26,16 +25,5 @@ export function ProblemReport() {
       <Button size="sm" variant="outline" disabled={!text}
         onClick={() => downloadBytes(new TextEncoder().encode(text), 'rzweb-report.json')}>Save report</Button>
     </div>
-  );
-}
-
-export function ProblemDialog({ close }: { close: () => void }) {
-  return (
-    <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent aria-describedby={undefined}>
-        <DialogHeader><DialogTitle>Report a problem</DialogTitle></DialogHeader>
-        <ProblemReport />
-      </DialogContent>
-    </Dialog>
   );
 }

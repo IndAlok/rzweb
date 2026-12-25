@@ -1,6 +1,6 @@
 import type { EngineFiles } from '../../../mcp/src/engineFile';
 import RizinWorker from './rizin.worker.ts?worker';
-import type { LoadedBytes, LoadedRuntime, RizinControl, RizinLoadPhase, RizinOutbound } from './rizinProtocol';
+import type { LoadedRuntime, RizinControl, RizinOutbound } from './rizinProtocol';
 
 export interface RizinModule {
   print: (text: string) => void;
@@ -31,7 +31,13 @@ export interface RizinModule {
   _printErrHandler?: (text: string) => void;
 }
 
-export type ProgressCallback = (phase: RizinLoadPhase, loaded?: LoadedBytes) => void;
+export interface LoadProgress {
+  phase: 'initializing' | 'downloading' | 'processing' | 'ready' | 'error';
+  progress: number;
+  message: string;
+}
+
+export type ProgressCallback = (progress: LoadProgress) => void;
 
 export function destroyRizinWorker(worker: Worker | null | undefined): void {
   worker?.terminate();
@@ -77,9 +83,9 @@ export async function createRizinWorker(
 
     const abort = () => fail(signal?.reason);
     const handleDecodeError = () => fail('Invalid Rizin initialization response');
-    const report: ProgressCallback = (phase, loaded) => {
+    const report = (progress: LoadProgress) => {
       try {
-        onProgress?.(phase, loaded);
+        onProgress?.(progress);
       } catch (error) {
         console.error('Rizin progress notification failed', error);
       }
@@ -89,8 +95,8 @@ export async function createRizinWorker(
       if (!('event' in data)) return;
       wait();
       if (data.event === 'progress') {
+        report({ phase: data.phase, progress: data.progress, message: data.message });
         if (data.phase === 'error') fail(data.message);
-        else report(data.phase, data.loaded);
       } else if (data.event === 'runtime') {
         runtime = data.runtime;
       } else if (data.event === 'ready') {
@@ -108,7 +114,7 @@ export async function createRizinWorker(
 
     w.addEventListener('messageerror', handleDecodeError);
     signal?.addEventListener('abort', abort, { once: true });
-    report('initializing');
+    report({ phase: 'initializing', progress: 5, message: 'Loading Rizin module...' });
     const init: RizinControl = { control: 'init', runtime };
     if (signal?.aborted) return;
     try {

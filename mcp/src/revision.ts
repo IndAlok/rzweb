@@ -71,17 +71,6 @@ function findSection(rzdb: Uint8Array, path: string) {
 
 export const readSection = (rzdb: Uint8Array, path: string) => findSection(rzdb, path)?.text;
 
-// the number of functions, without making text of a whole project. each has a line of its own.
-export function functionCount(rzdb: Uint8Array) {
-  const title = new TextEncoder().encode('/core/analysis/functions\n');
-  const next = (at: number) => (rzdb.indexOf(10, at) + 1) || rzdb.length;
-  let at = 0;
-  while (at < rzdb.length && !(rzdb[at] === title[0] && title.every((byte, i) => rzdb[at + i] === byte))) at = next(at);
-  let count = 0;
-  for (at += title.length; at < rzdb.length && rzdb[at] !== 10; at = next(at)) count++;
-  return count;
-}
-
 // a section of a project with another text. everything else keeps its bytes.
 export function editSection(rzdb: Uint8Array, path: string, change: (text: string) => string) {
   const section = findSection(rzdb, path);

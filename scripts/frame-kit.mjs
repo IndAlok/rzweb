@@ -19,6 +19,8 @@ export function write(control, value) {
   control.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+// held for a command of the page.
+export const mod = /mac|iphone|ipad/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
 export const stroke = (control, key, more) => control.dispatchEvent(
   new (control.ownerDocument.defaultView.KeyboardEvent)('keydown', { key, bubbles: true, cancelable: true, ...more }));
 
@@ -133,13 +135,6 @@ export async function rowChoice(row, name, doc = document) {
   if (!item) throw Error(name + ' is not in the menu of the row');
   item.click();
 }
-
-// a saved project on the start page: its row, the button that opens it, and what its menu offers.
-const organize = (name, doc) => doc.querySelector(`[aria-label="Organize ${name}"]`);
-export const projectRow = (name, doc = document) => organize(name, doc)?.closest('li, tr');
-export const savedProject = (name, doc = document) => projectRow(name, doc)?.querySelector('button');
-export const projectChoice = (name, action, doc = document) => choice(() => organize(name, doc), action, doc);
-export const libraryChoice = (action, doc = document) => choice(() => doc.querySelector('[aria-label="More for the library"]'), action, doc);
 
 // a view by its tab, or from the menu when the tab has no room.
 export async function openView(name, doc = document) {

@@ -13,9 +13,3 @@ export const visibleParts = (text: string) => /^ +$/.test(text) ? ['', '\\x20'.r
   : text.split(hidden).map((part, i) => i % 2 ? Array.from(part, escape).join('') : part);
 
 export const visibleText = (text: string) => visibleParts(text).join('');
-
-// a line of code or of a comment. its tabs are only space.
-export const visibleLine = (line: string) => line.trim() && visibleText(line.replace(/\t/g, ' '));
-
-// letters that are read from right to left turn numbers and signs behind them around.
-export const turnsLine = (text: string) => /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/.test(text);

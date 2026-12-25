@@ -1,7 +1,7 @@
 // drives the production ui like a user: files, tabs, views, terminal and projects.
 // a suite imports it from /suite/page-kit.mjs, adds checks and ends with run('its name').
-import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, rowChoice, savedProject, stroke } from './frame-kit.mjs';
-export { blocked, choice, libraryChoice, menuItem, offers, places, projectChoice, projectRow, rowChoice, stroke, views } from './frame-kit.mjs';
+import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, mod, offers, openView as view, rowChoice, stroke } from './frame-kit.mjs';
+export { blocked, choice, menuItem, mod, offers, places, rowChoice, stroke, views } from './frame-kit.mjs';
 export { runCommand, view };
 
 export const log = message => fetch('/log?' + encodeURIComponent(message));
@@ -42,9 +42,9 @@ export async function until(probe, step, limit = 60000) {
   }
 }
 
-window.addEventListener('unhandledrejection', event => problems.push('unhandled ' + event.reason));
+window.addEventListener('unhandledrejection', event => problems.push('unhandled ' + event.reason + ' ' + event.reason?.stack));
 // a resize observer that ran out of time reports no error object.
-window.addEventListener('error', event => event.error && problems.push('uncaught ' + event.error));
+window.addEventListener('error', event => event.error && problems.push('uncaught ' + event.error + ' ' + event.error.stack + ' ' + event.filename + ':' + event.lineno));
 window.confirm = message => {
   asked.push(message);
   return page.answer;
@@ -209,7 +209,7 @@ export const ready = name => active(name) && address();
 // the cells of the rows that a table has on the screen, and of a few around them.
 export const records = title => all(`[aria-label="${title} records"] tbody tr`).map(row => [...row.querySelectorAll('[data-column]')].map(cell => cell.textContent.trim()));
 export const upload = () => find('[aria-label="File upload"]');
-export const saved = savedProject;
+export const saved = name => find('[aria-label="Organize ' + name + '"]')?.parentElement.querySelector('button');
 export const question = () => find('[role=alertdialog]:not([data-question])');
 
 export async function entered(name) {
@@ -266,6 +266,7 @@ export async function analyzed(engine) {
 export async function workspace(name, data) {
   if (all('button[aria-pressed][title]').length === 1 && ready(name)) return engines.get(name);
   await home();
+  await until(() => !says('CONTEXTS:') || saved(name) || find('[aria-label="Search projects"]'), 'library');
   if (await project(name)) {
     const engine = await resume(name);
     await settled(engine);
@@ -358,13 +359,15 @@ export async function history() {
   await runCommand('Context history');
   await until(() => find('[role=dialog] article'), 'revisions');
 }
+// the home page has a button for them, the workspace a menu.
 export async function openSettings(section) {
-  await runCommand('Settings');
+  if (upload()) find('[title="Settings"]').click();
+  else await runCommand('Settings');
   await until(() => find('[role=dialog] [role=tablist]'), 'settings');
   if (section) await dialogTab(section);
 }
 export const shortcut = (key, code) =>
-  document.dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true }));
+  document.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, ...mod }));
 // the address field finds everything else as well.
 export const searching = () => field()?.getAttribute('aria-expanded') === 'true';
 export async function openPalette() {

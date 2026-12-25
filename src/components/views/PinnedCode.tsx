@@ -5,7 +5,7 @@ import type { Place } from '@/lib/rizin/navigation';
 import { CodeView } from './CodeView';
 import type { DisassemblyViewProps } from './DisassemblyView';
 
-interface PinnedCodeProps extends Omit<DisassemblyViewProps, 'lines' | 'address' | 'jump' | 'onSelect' | 'onNavigate'> {
+interface PinnedCodeProps extends Omit<DisassemblyViewProps, 'lines' | 'address' | 'jump' | 'onSelect' | 'onNavigate' | 'className'> {
   source: CodeSource;
   place: Place;
   go: (place: Place, byKey?: boolean) => void;

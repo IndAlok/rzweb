@@ -7,11 +7,14 @@ from secrets import token_hex
 from hashlib import sha256
 import json
 import platform
+import tarfile
 from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Event, Thread
+from time import monotonic
 from urllib.parse import unquote
 
 import benchmark_program
+import pictures
 
 repository = Path(__file__).resolve().parents[1]
 root = Path(environ.get('RZWEB_DIST') or repository / 'dist').resolve()
@@ -51,8 +54,10 @@ if not cycles and not recovery and not measured and not workbench and environ.ge
         raise RuntimeError('The exchange test requires RZWEB_NATIVE and RZWEB_WASM_DIR')
     exchange_token = token_hex(32)
     probe = f'globalThis.exchangeToken = "{exchange_token}";\n'.encode() + probe
-complete = Event()
+complete, asked = Event(), Event()
 passed = False
+# a png of the page for each failed check, below names that begin like this.
+shots, taken, session = environ.get('RZWEB_PICTURES'), 0, None
 offline = False
 
 
@@ -79,6 +84,18 @@ def grows():
         return False
     print(f'memory grew from {settled} to {last} MiB between cycle 10 and {cycles}', flush=True)
     return True
+
+
+def show():
+    global taken
+    if not shots:
+        return
+    taken += 1
+    try:
+        pictures.picture(kind, tmp, session, f'{shots}-{taken}.png')
+        print(f'picture {Path(shots).name}-{taken}.png', flush=True)
+    except Exception as error:
+        print(f'no picture: {error!r}', flush=True)
 
 
 class PeakMemory(Thread):
@@ -172,6 +189,9 @@ class Handler(SimpleHTTPRequestHandler):
                 offline = True
             elif message == 'server online':
                 offline = False
+            # the page waits for the answer before it leaves the place.
+            if message.startswith('not ok') or message.startswith('FAIL') and not taken:
+                show()
             if message.startswith(('PASS', 'FAIL')):
                 passed = message.startswith('PASS') and not grows()
                 complete.set()
@@ -240,6 +260,7 @@ IDBObjectStore.prototype.put = function(...args) {
             self.send_error(503)
             return
         elif self.path == '/':
+            asked.set()
             # Preserve the exact release index for the service worker.
             data = (root / 'index.html').read_bytes() + b'<script type="module">' + probe + b'</script>'
         else:
@@ -256,15 +277,10 @@ if __name__ == '__main__':
     if not (root / 'offline.js').exists():
         raise SystemExit('Run npm run build:offline first')
     with TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
-        sample = Path(tmp) / 'tiny'
-        # some systems start every function with an extra instruction.
-        run(['cc', '-O0', '-g', '-no-pie', '-fcf-protection=none', '-x', 'c', '-', '-o', sample], check=True,
-            input=b'#line 1 "fixture.c"\nstatic int inc(int x){return x+1;} int main(void){return inc(2);}')
-        run(['cc', '-ffreestanding', '-fno-pie', '-O0', '-nostdlib', '-no-pie', '-fcf-protection=none',
-             '-Wl,--build-id=none,-Ttext=0xffff800000001000,-e,main',
-             '-x', 'c', '-', '-o', sample.parent / 'high.elf'],
-            input=b'int main(void) { return 42; }', check=True)
-        run(['ar', 'rcSD', sample.parent / 'objects.a', sample], check=True)
+        # the same programs on every system. not every one has a compiler for them.
+        with tarfile.open(repository / '.github/samples.tar.xz') as samples:
+            samples.extractall(tmp, [item for item in samples if item.name.startswith('page/')], filter='data')
+        sample = Path(tmp) / 'page/tiny'
         bench_inputs = {}
         if measured:
             sizes = environ.get('RZWEB_BENCH_SIZES', '1,10,50,100' if bench else '1,10,50').split(',')
@@ -295,6 +311,7 @@ if __name__ == '__main__':
             'firefox': ['firefox', '--headless', '--no-remote', '--profile', tmp],
             'webkit': ['MiniBrowser', f'--geometry={width}x{height}'],
             'chromium': ['chromium', '--headless', '--no-first-run', f'--window-size={width},{height}', '--user-data-dir=' + tmp],
+            'safari': [*pictures.DRIVER],
         }
         command = profiles[kind]
         if kind == 'webkit':
@@ -305,6 +322,10 @@ if __name__ == '__main__':
         if environ.get('RZWEB_SITE_LIMIT'):
             # in kib for all sites. one of them gets a fifth.
             settings['dom.quotaManager.temporaryStorage.fixedLimit'] = int(environ['RZWEB_SITE_LIMIT']) * 1024 * 5
+        if shots and kind in ('chromium', 'firefox'):
+            command.append('--remote-debugging-port=0')
+            # everything else stays as a person has it.
+            settings['remote.prefs.recommended'] = 'false'
         if environ.get('RZWEB_CONTRAST') == '1':
             # the browser replaces the colours of the page. webkit has no such mode here.
             settings['browser.display.document_color_use'] = 2
@@ -322,12 +343,24 @@ if __name__ == '__main__':
             command += ['--force-renderer-accessibility', '--enable-blink-features=ComputedAccessibilityInfo']
         if exchange_token:
             run(['npm', '--prefix', repository / 'mcp', 'run', 'build'], check=True)
-        with Popen([*command, url]) as browser:
+        with Popen(command if kind == 'safari' else [*command, url]) as browser:
             try:
-                limit = 600 + 45 * cycles + (90 if exchange_token or workbench else 0) + (bench or 2 * latency) * sum(60 + 6 * int(size) for size in bench_inputs) + large
-                if not complete.wait(limit) or not passed:
-                    raise SystemExit('offline smoke failed or timed out')
+                if kind == 'safari':
+                    session = pictures.open_safari(url, int(width), int(height))
+                opened = monotonic()
+                while not asked.wait(1):
+                    # one that does not know an option ends at once.
+                    if browser.poll() or monotonic() > opened + 120:
+                        raise SystemExit('the browser did not open the page')
+                limit = int(environ.get('RZWEB_LIMIT') or 0) or 600 + 45 * cycles + (90 if exchange_token or workbench else 0) + (bench or 2 * latency) * sum(60 + 6 * int(size) for size in bench_inputs) + large
+                if not complete.wait(limit):
+                    show()
+                    raise SystemExit(f'no end after {limit} s')
+                if not passed:
+                    raise SystemExit('offline smoke failed')
             finally:
+                if session:
+                    pictures.close_safari(session)
                 browser.terminate()
                 try:
                     browser.wait(timeout=10)

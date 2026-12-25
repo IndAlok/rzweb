@@ -58,7 +58,7 @@ it('cleans up undecodable startup messages and initialization timeouts', async (
 
 it('waits for a slow engine that keeps reporting', async () => {
   vi.useFakeTimers();
-  const progress = { event: 'progress', phase: 'downloading', loaded: { received: 1048576 } };
+  const progress = { event: 'progress', phase: 'downloading', progress: 20, message: 'Downloading Rizin' };
   const slow = createRizinWorker();
   for (let minute = 0; minute < 4; minute++) {
     vi.advanceTimersByTime(60000);

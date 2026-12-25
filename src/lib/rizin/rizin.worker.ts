@@ -9,7 +9,6 @@ import { checkSessionExports, type RuntimeManifest } from '../../../mcp/src/runt
 import { RizinSession } from './rizinSession';
 import type { RizinModule } from './RizinLoader';
 import type {
-  LoadedBytes,
   LoadedRuntime,
   RizinInbound,
   RizinLoadPhase,
@@ -46,12 +45,8 @@ function emit(event: RizinWorkerEvent): void {
   post(event);
 }
 
-function notifyProgress(phase: RizinLoadPhase, loaded?: LoadedBytes): void {
-  emit({ event: 'progress', phase, loaded });
-}
-
-function notifyFailure(message: string): void {
-  emit({ event: 'progress', phase: 'error', message });
+function notifyProgress(phase: RizinLoadPhase, progress: number, message: string): void {
+  emit({ event: 'progress', phase, progress, message });
 }
 
 let runtimeManifest: RuntimeManifest | undefined;
@@ -119,33 +114,33 @@ function createModuleConfig(): Record<string, unknown> {
     onRuntimeInitialized: () => {
       try {
         if (runtimeManifest) checkSessionExports(ctx.Module as Record<string, unknown>, runtimeManifest);
-        guardCalls(ctx.Module as RizinModule, error => notifyFailure(error.message));
+        guardCalls(ctx.Module as RizinModule, error => notifyProgress('error', 0, error.message));
         session = new RizinSession(ctx.Module as RizinModule, emit);
         session.stop = {
           requested: () => stopFlag !== null && Atomics.load(stopFlag, running % stopFlag.length) === running,
           clear: () => { begin(running); },
         };
       } catch (error) {
-        notifyFailure(String(error));
+        notifyProgress('error', 0, String(error));
         return;
       }
-      notifyProgress('ready');
+      notifyProgress('ready', 100, 'Rizin ready');
       emit({ event: 'ready' });
     },
     onAbort: (msg: string) => {
-      notifyFailure(`Rizin module aborted: ${msg}`);
+      notifyProgress('error', 0, `Rizin module aborted: ${msg}`);
     },
   };
 }
 
 function init(runtime?: LoadedRuntime): void {
   if (ctx.Module) return;
-  notifyProgress('initializing');
+  notifyProgress('initializing', 5, 'Loading Rizin module...');
   ctx.Module = createModuleConfig();
   void (runtime ? startRuntime(runtime) : loadRuntime())
-    .then(() => { if (!session) notifyProgress('processing'); })
+    .then(() => { if (!session) notifyProgress('processing', 50, 'Initializing Rizin...'); })
     .catch((error) => {
-      notifyFailure(`Rizin could not be loaded. ${error instanceof Error ? error.message : String(error)}`);
+      notifyProgress('error', 0, `Failed to load rizin.js: ${error instanceof Error ? error.message : String(error)}`);
     });
 }
 
@@ -157,14 +152,15 @@ function downloadProgress() {
     received += bytes;
     if (performance.now() - announced < 250) return;
     announced = performance.now();
-    notifyProgress('downloading', { received, total });
+    notifyProgress('downloading', total ? 20 + Math.round(30 * Math.min(1, received / total)) : 20,
+      `Downloading Rizin, ${Math.round(received / 1048576)} MB received`);
   };
 }
 
 const pin = import.meta.env.VITE_RIZIN_MANIFEST_SHA256;
 
 async function loadRuntime(): Promise<void> {
-  notifyProgress('downloading');
+  notifyProgress('downloading', 20, 'Downloading Rizin...');
   const received = downloadProgress();
   const compile = async (glue: ArrayBuffer, wasm: ArrayBuffer) =>
     ({ script: new Blob([glue], { type: 'text/javascript' }), module: await WebAssembly.compile(wasm) });
@@ -187,7 +183,7 @@ async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'm
   const mod = ctx.Module as RizinModule & Record<string, unknown>;
   mod.instantiateWasm = (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
     WebAssembly.instantiate(module, imports).then(instance => done(instance, module))
-      .catch(error => notifyFailure(`Could not start Rizin. ${error}`));
+      .catch(error => notifyProgress('error', 0, `Could not start Rizin. ${error}`));
     return {};
   };
   if (manifest) {
@@ -357,11 +353,14 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'checkpoint':
       return { ok: await active.checkpoint() };
     case 'close':
+      say('worker: close begins');
       await active.close();
+      say('worker: close ends');
       return {};
   }
 }
 
+const say = (text: string) => { void fetch('/log?' + encodeURIComponent('  ' + text + ' at ' + Math.round(performance.timeOrigin + performance.now()) % 1000000)); };
 async function handleRequest(request: RizinRequest): Promise<void> {
   if (!session) {
     post({ id: request.id, ok: false, error: 'Rizin session is not ready' });
@@ -404,6 +403,7 @@ ctx.addEventListener('message', event => {
     } else searches.delete(message.id);
     return;
   }
+  if (message.method === 'close') say('worker: close arrived');
   // Cancellation only sets a flag. Queueing it behind startAnalysis deadlocks the control path.
   if (message.method === 'cancelAnalysis') {
     void handleRequest(message);

@@ -4,8 +4,8 @@
 import {
   find, all, button, says, check, expect, until as wait, type, choose, fixture, address, workspace, view, named, open, line, home, resume,
   heading, linkIn, select, go, pane, insert, submit, settled, openPalette, dismiss, engines, workers, launch, add, entered, analyzed, show, comment, rename, run,
-  asked, page, pause, question, request, store, tab, spoken, views, runCommand, searching, offers, offer, stroke, choice, rowChoice, notices, closeNotices,
-  callChain, functions, saved,
+  asked, page, pause, question, request, store, tab, spoken, views, runCommand, searching, offers, offer, mod, stroke, choice, rowChoice, notices, closeNotices,
+  callChain, functions,
 } from '/suite/page-kit.mjs';
 
 // the prompt is read from the page, which takes the renderer without webgl.
@@ -506,7 +506,7 @@ check('the function list keeps its width, and a reset brings back the first layo
   document.body.append(frame);
   const inside = () => frame.contentDocument;
   type(await until(() => inside()?.querySelector('[aria-label="Search projects"]'), 'library in another window'), 'tables');
-  (await until(() => saved('tables', inside()), 'the project there')).click();
+  (await until(() => inside().querySelector('[aria-label="Organize tables"]')?.parentElement.querySelector('button'), 'the project there')).click();
   await until(() => size('sidebar', inside()) === wide, 'the same width in another window', () => ', but ' + size('sidebar', inside()));
   frame.remove();
 
@@ -583,7 +583,7 @@ check('each view has one name in the tabs, the palette and the shortcuts', async
     await enter(title);
     await until(() => !searching() && shown() === title, title + ' from the palette', seen);
   }
-  press('/', 'Slash', { ctrlKey: true });
+  press('/', 'Slash', mod);
   await until(() => says('Keyboard Shortcuts'), 'shortcuts');
   const group = all('[role=dialog] section').find(part => part.querySelector('h3').textContent === 'Views');
   const digits = [...group.querySelectorAll('dt')].map(node => node.textContent.replace('Go to ', ''));

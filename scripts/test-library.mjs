@@ -4,7 +4,7 @@
 import {
   page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, ready, address, upload, saved,
   entered, launch, resume, home, settled, analyzed, functions, named, view, line, select, comment, unlock, submit, history, dismiss,
-  request, store, workspace, longFunction, run, runCommand, openSettings, projectState, notices, projectChoice, projectRow, libraryChoice,
+  request, store, workspace, longFunction, run, runCommand, openSettings, projectState, notices,
 } from '/suite/page-kit.mjs';
 
 const files = new Map();
@@ -48,7 +48,7 @@ const pressed = async (name, root) => (await until(() => button(name, root), 'bu
 
 check('the form tells what a file is and how it opens with other choices', async () => {
   await offered('sample.exe', await fixture('pe64.exe'));
-  expect(fact('Format')[1].startsWith('pe64') && fact('Processor')[1] === 'x86, 64-bit, little endian', 'facts ' + JSON.stringify(facts()));
+  expect(fact('Format')[1].startsWith('pe64') && fact('Processor')[1] === 'x86 · 64-bit · little endian', 'facts ' + JSON.stringify(facts()));
   const base = fact('Base address')[1];
   expect(field('Base address').placeholder === base, 'the field names another base');
   type(field('Base address'), '0x500000');
@@ -63,7 +63,7 @@ check('the form tells what a file is and how it opens with other choices', async
   expect(upload() && !await project('sample.exe'), 'a project that cannot be opened is in the library');
   type(field('Base address'), '');
   await until(() => button('Analyze') && fact('Format').length === 2, 'the detected facts alone');
-  await rawTarget('arm, 32-bit', '0x8000');
+  await rawTarget('arm · 32-bit', '0x8000');
   await until(() => fact('Format')[2] === 'raw' && fact('Base address')[2] === '0x8000', 'the raw target');
   // another file keeps the target. the base of the one before is gone.
   await offered('image.bin', await fixture('raw.bin'));
@@ -82,7 +82,7 @@ check('a raw image opens for any processor, also from the workspace', async () =
   await until(() => field('Byte order')?.options.length === 2 && field('Bits'), 'byte orders of mips');
   choose(field('Byte order'), 'true');
   choose(field('Bits'), '32');
-  await until(() => fact('Processor')[2] === 'mips, 32-bit, big endian', 'the chosen processor');
+  await until(() => fact('Processor')[2] === 'mips · 32-bit · big endian', 'the chosen processor');
   await pressed('Analyze');
   await settled(await entered('firmware'));
   expect(BigInt(address()) === 0x10000n, 'opened at ' + address());
@@ -99,7 +99,7 @@ check('a raw image opens for any processor, also from the workspace', async () =
   choose(field('Bits'), '16');
   type(field('Raw base address'), '0x8000000');
   choose(depthOf(dialog()), '0');
-  await until(() => fact('Processor')[2] === 'arm, cortexm, 16-bit, little endian', 'the chosen cpu');
+  await until(() => fact('Processor')[2] === 'arm · cortexm · 16-bit · little endian', 'the chosen cpu');
   await pressed('Open', dialog());
   await settled(await entered('cortex'));
   expect((await project('cortex')).target.cpu === 'cortexm' && BigInt(address()) === 0x8000000n, 'the second image');
@@ -123,7 +123,7 @@ check('a library opens at a chosen base and again at another one', async () => {
   await pressed('Open in another way', dialog());
   await until(() => field('Base address'), 'base of the copy');
   type(field('Base address'), '0x900000');
-  await until(() => fact('Base address')?.[2] === '0x900000', 'the other base');
+  await until(() => fact('Base address')[2] === '0x900000', 'the other base');
   await pressed('Analyze', dialog());
   await until(() => all('button[aria-pressed][title="moved"]').length === 2, 'a second tab');
   await analyzed(workers.at(-1));
@@ -137,7 +137,7 @@ check('a library opens at a chosen base and again at another one', async () => {
 
 check('a file that is saved already offers each of its projects', async () => {
   const data = new Blob([await fixture('raw.bin'), 'known twice']);
-  for (const [name, label] of [['narrow', 'x86, 32-bit'], ['wide', 'x86, 64-bit']]) {
+  for (const [name, label] of [['narrow', 'x86 · 32-bit'], ['wide', 'x86 · 64-bit']]) {
     await offered(name, data);
     await rawTarget(label, '0x1000');
     await pressed('Analyze');
@@ -145,11 +145,11 @@ check('a file that is saved already offers each of its projects', async () => {
     await settled(await entered(name));
   }
   await offered('again', data);
-  await rawTarget('x86, 32-bit', '0x1000');
+  await rawTarget('x86 · 32-bit', '0x1000');
   await pressed('Analyze');
   const offer = await until(() => field('Saved projects of this file'), 'the saved projects');
   const rows = [...offer.querySelectorAll('li')].map(row => row.innerText.replace(/\s+/g, ' '));
-  expect(rows.length === 2 && rows[0].startsWith('Resume narrow') && rows[0].includes('x86, 32-bit') && rows[1].startsWith('Resume wide'),
+  expect(rows.length === 2 && rows[0].startsWith('Resume narrow') && rows[0].includes('x86 · 32-bit') && rows[1].startsWith('Resume wide'),
     'the chosen target is not first: ' + rows);
   await pressed('Resume wide');
   await settled(await entered('wide'));
@@ -261,7 +261,7 @@ check('the original bytes come back in one step and changes go back to the snaps
   await until(() => line(main).textContent.includes('before the snapshot'), 'the comment of the snapshot');
   await history();
   const rows = all('[role=dialog] article').map(row => row.innerText);
-  expect(rows[0].startsWith('Restore, current') && rows[0].includes('Restored from Snapshot of '), 'newest revision ' + rows[0]);
+  expect(rows[0].startsWith('Restore · Current') && rows[0].includes('Restored from Snapshot of '), 'newest revision ' + rows[0]);
   expect(rows[1].startsWith('Edits'), 'the state before is gone: ' + rows[1]);
   expect(button('Export v1', dialog()), 'the older format is refused for an ordinary project');
   await dismiss();
@@ -334,7 +334,7 @@ check('an analysis that died with its window is shown and does not start again',
   // the list is read again when the page opens.
   await workspace('states');
   await home();
-  const card = await until(() => projectRow('killed'), 'the project');
+  const card = await until(() => saved('killed'), 'the project');
   expect(/Analysis ended unexpectedly during aa+\./.test(card.innerText), 'the card says ' + card.innerText);
   const engine = await resume('killed');
   await settled(engine);
@@ -346,18 +346,17 @@ check('an analysis that died with its window is shown and does not start again',
   await settled(engine);
   await until(() => !field('Analysis'), 'the finished analysis');
   await home();
-  await until(() => projectRow('killed') && !projectRow('killed').innerText.includes('unexpectedly'), 'a clean card');
+  await until(() => saved('killed') && !saved('killed').innerText.includes('unexpectedly'), 'a clean card');
 });
 
-const card = projectRow;
+const card = name => saved(name)?.parentElement;
 // the list fills in after the page is shown.
 const search = async words => type(await until(() => field('Search projects'), 'library'), words);
 async function listed(name) {
   await search(name);
   return until(() => card(name), name + ' in the library');
 }
-// what failed is a notice, what worked is said in the line at the lower edge.
-const told = () => [...notices(), find('footer [role=status]')].map(node => node?.innerText.replace(/\s+/g, ' ')).join('\n');
+const told = () => notices().map(notice => notice.innerText.replace(/\s+/g, ' ')).join('\n');
 const revisions = () => store('revisions', 'readonly', rows => request(rows.getAll()));
 async function autosaves(count) {
   const main = await select('main');
@@ -454,8 +453,7 @@ check('a file that does not fit opens after space is freed, or in memory', async
     expect(functions().length && !await project('in memory'), 'the private tab');
     await answered(true, home);
     const count = (await library()).length;
-    await listed('states');
-    await projectChoice('states', 'Fork');
+    button('Fork', await listed('states')).click();
     await until(() => told().includes('Unable to fork project. There is no room left in this browser.'), 'the reason');
     expect((await library()).length === count, 'half a fork is left');
   } finally {
@@ -471,8 +469,7 @@ check('an analysis of the old cache comes back from the file that was analyzed',
   const { rzdb } = await store('revisions', 'readonly', rows => request(rows.get(currentRevisionId)));
   const count = (await library()).length;
   page.answer = true;
-  await listed('cached');
-  await projectChoice('cached', 'Delete context');
+  (await listed('cached')).querySelector('[title="Delete context"]').click();
   await until(async () => (await library()).length < count, 'the deleted project');
   page.answer = false;
   expect(!(await library()).some(row => row.id === id), 'another project was deleted');
@@ -515,10 +512,9 @@ check('a project names where it came from', async () => {
   const file = await download('states.rzwebprj', () => button('Export project', dialog()).click());
   await dismiss();
   await home();
-  await listed('states');
-  await projectChoice('states', 'Fork');
-  const fork = await until(() => projectRow('states (fork)'), 'the fork');
-  expect(fork.innerText.includes('Fork of states'), 'the fork says ' + fork.innerText);
+  button('Fork', await listed('states')).click();
+  await until(() => saved('states (fork)'), 'the fork');
+  expect(saved('states (fork)').innerText.includes('Fork of states'), 'the fork says ' + saved('states (fork)').innerText);
   await settled(await resume('states (fork)'));
   await history();
   expect(says('Fork of states.') && says('Copied from states'), 'the history of the fork');
@@ -549,7 +545,7 @@ check('one member of an archive opens from the workspace, saved or private', asy
     const part = await until(() => field('Object or slice', dialog()), 'the members');
     choose(part, '0');
     await until(() => facts().length && says('contain only this selection'), 'facts of the member');
-    const name = all('[role=dialog] option').find(option => option.value === '0').textContent.split(' at 0x')[0];
+    const name = all('[role=dialog] option').find(option => option.value === '0').textContent.split(' · ')[0];
     if (privately) all('[role=dialog] label').find(label => label.innerText.includes('Private workspace')).querySelector('input').click();
     const before = (await library()).length;
     await pressed('Analyze', dialog());
@@ -579,7 +575,7 @@ check('a small part of a large container opens alone', async () => {
   expect(row.fileSize === part.length, 'the project holds ' + row.fileSize + ' bytes');
 });
 
-check('many projects are listed at once, renamed, archived and packed', async () => {
+check('many projects are paged, renamed, archived and packed', async () => {
   await workspace('states');
   await home();
   const source = await project('states');
@@ -595,29 +591,34 @@ check('many projects are listed at once, renamed, archived and packed', async ()
   await home();
   const names = () => all('[aria-label^="Organize many "]').map(node => node.getAttribute('aria-label').slice(9));
   await search('many');
-  const counted = count => document.querySelector('#library-title + [role=status]')?.textContent.startsWith(count + ' of ');
-  await until(() => counted(20) && names().length === 20, 'all projects');
+  await until(() => says('20 active') && says('1/3') && names().length === 8, 'the first page');
   const seen = names();
-  expect(new Set(seen).size === 20, 'projects ' + seen);
+  button('Next').click();
+  await until(() => says('2/3'), 'the second page');
+  seen.push(...names());
+  button('Next').click();
+  await until(() => says('3/3') && names().length === 4, 'the last page');
+  seen.push(...names());
+  expect(new Set(seen).size === 20 && !button('Next'), 'pages ' + seen);
 
   const renamed = 'many — größer 名前';
   window.prompt = () => ` ${renamed} `;
-  await projectChoice(seen[16], 'Rename');
-  await listed(renamed);
+  button('Rename', card(seen[16])).click();
+  const row = await listed(renamed);
   window.prompt = () => null;
-  await projectChoice(renamed, 'Rename');
+  button('Rename', row).click();
   await search('many');
-  await until(() => counted(20) && names().includes(renamed), 'the renamed project');
-  await projectChoice(seen[0], 'Archive');
-  await until(() => counted(19) && !saved(seen[0]), 'the archived project');
-  await libraryChoice('Show archived');
-  await until(() => counted(1) && saved(seen[0]), 'the archive');
-  await projectChoice(seen[0], 'Unarchive');
-  await until(() => counted(0) && says('No archived project matches'), 'an empty archive');
-  await libraryChoice('Show active');
-  await until(() => counted(20), 'all projects again');
+  await until(() => says('20 active') && names()[0] === renamed, 'the renamed project in front');
+  choose(field('Organize ' + seen[0]), 'archive');
+  await until(() => says('19 active') && !saved(seen[0]), 'the archived project');
+  await pressed('Show archived');
+  await until(() => says('1 archived') && saved(seen[0]), 'the archive');
+  choose(field('Organize ' + seen[0]), 'archive');
+  await until(() => says('0 archived'), 'an empty archive');
+  await pressed('Show active');
+  await until(() => says('20 active'), 'all projects again');
 
-  const packed = await download('rzweb-projects.zip', () => libraryChoice('Export matches'));
+  const packed = await download('rzweb-projects.zip', () => button('Export matches').click());
   for (const id of ids) await store('contexts', 'readwrite', rows => request(rows.delete(id)));
   await workspace('states');
   await home();

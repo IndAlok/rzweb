@@ -38,11 +38,6 @@
     padding: 0;
   }
 
-  th,
-  td {
-    padding: 0;
-  }
-
   button,
   input,
   select,
@@ -127,22 +122,6 @@
     background-color: transparent !important;
     color: inherit !important;
   }
-
-  /* further lines of the instruction that the cursor is on. */
-  [aria-current='location'] {
-    outline: 1px dotted;
-    outline-offset: -1px;
-  }
-
-  /* a highlight is a colour that somebody chose, so its row keeps a stripe of it. */
-  .tinted::before {
-    content: '';
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 4px;
-    forced-color-adjust: none;
-    background: var(--tint);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -219,22 +198,6 @@
   .pane:not(:focus-within) .tinted,
   .pane:not(:focus-within) .tinted * {
     color: rgb(var(--ink));
-  }
-
-  /* names in letters that run from right to left stay in their places. */
-  .turned span {
-    unicode-bidi: isolate;
-  }
-
-  /* where a search hits. a box, because hues belong to the code. */
-  .found {
-    outline: 1px solid rgb(var(--ink-3));
-    outline-offset: -1px;
-    background: rgb(var(--line));
-  }
-
-  .block-cursor .found {
-    outline-color: currentColor;
   }
 
   .tab {
@@ -315,15 +278,6 @@
   /* a sign of work that shows only when the work takes a moment. */
   .late {
     animation: late 0s 0.2s backwards;
-  }
-
-  /* a line where text goes on above or below. the first two lie on it as long as there is nothing. */
-  .scroll-edges {
-    background:
-      linear-gradient(rgb(var(--raised)), rgb(var(--raised))) 0 0 / 100% 1px local no-repeat,
-      linear-gradient(rgb(var(--raised)), rgb(var(--raised))) 0 100% / 100% 1px local no-repeat,
-      linear-gradient(rgb(var(--rule)), rgb(var(--rule))) 0 0 / 100% 1px scroll no-repeat,
-      linear-gradient(rgb(var(--rule)), rgb(var(--rule))) 0 100% / 100% 1px scroll no-repeat;
   }
 
   .mono {

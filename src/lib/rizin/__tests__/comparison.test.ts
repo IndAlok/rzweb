@@ -95,7 +95,7 @@ it('pairs code of two processors by name only', () => {
   // reading the instructions of both would only list everything twice.
   expect(unreadCode(report.rows)).toEqual({ baseline: [], current: [] });
   expect(comparisonWarnings(finishComparison(report, [], []), { depth: 1 }, { depth: 1 })).toEqual([
-    'The processors differ. The baseline is for x86, 64-bit, little endian and this project is for arm, 32-bit, little endian. Records are only matched by name and contents, and code is not compared.',
+    'The processors differ. The baseline is for x86 \u00b7 64-bit \u00b7 little endian and this project is for arm \u00b7 32-bit \u00b7 little endian. Records are only matched by name and contents, and code is not compared.',
     'The file formats differ. The baseline is ELF64 and this project is ELF32.',
     'The base addresses differ. The baseline starts at 0x400000 and this project starts at 0x8000000. What only moved with its file is listed as moved.',
   ]);
@@ -115,9 +115,9 @@ it('warns when the sides were read or analyzed in different ways', () => {
   const image = { arch: 'x86', bits: 64, bigEndian: false, base: 0x400000 };
   const raw = (more = {}) => comparedTarget(command => settings[command], null, { ...image, ...more });
   expect(sideLabel(raw({ cpu: 'zen', regions: [{ offset: 0, address: 0x400000, size: 16 }, { offset: 16, address: 0x500000, size: 16 }] })))
-    .toBe('raw image \u00b7 x86, zen, 64-bit, little endian \u00b7 base 0x400000 \u00b7 2 regions');
+    .toBe('raw image \u00b7 x86 \u00b7 zen \u00b7 64-bit \u00b7 little endian \u00b7 base 0x400000 \u00b7 2 regions');
   // a file without a known format, opened without a target.
-  expect(sideLabel(comparedTarget(command => settings[command], null))).toBe('raw image \u00b7 x86, 64-bit, little endian \u00b7 base 0x0');
+  expect(sideLabel(comparedTarget(command => settings[command], null))).toBe('raw image \u00b7 x86 \u00b7 64-bit \u00b7 little endian \u00b7 base 0x0');
   expect(warnings([1, 1], [], raw())).toEqual(['The file formats differ. The baseline is ELF64 and this project is a raw image.']);
   const split = raw({ regions: [{ offset: 0, address: 0x400000, size: 16 }] });
   expect(comparisonWarnings(finish(side(raw()), side(split)), { depth: 1 }, { depth: 1 }))

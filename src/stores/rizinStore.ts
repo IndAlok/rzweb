@@ -1,26 +1,79 @@
 import { create } from 'zustand';
-import type { LoadedBytes } from '@/lib/rizin/rizinProtocol';
+import { persist } from 'zustand/middleware';
 
-// a failure keeps the phase in which it came.
-export type LoadPhase = 'idle' | 'initializing' | 'downloading' | 'processing' | 'opening' | 'ready';
+export interface RizinFile {
+  name: string;
+  data: Uint8Array;
+  size: number;
+}
+
+type LoadPhase = 'idle' | 'initializing' | 'downloading' | 'processing' | 'analyzing' | 'ready' | 'error';
 
 interface RizinState {
   isLoading: boolean;
+  loadProgress: number;
   loadPhase: LoadPhase;
-  loaded?: LoadedBytes;
+  loadMessage: string;
+  currentVersion: string;
+  cachedVersions: string[];
   error: string | null;
 
   setLoading: (loading: boolean) => void;
-  setLoadPhase: (phase: LoadPhase, loaded?: LoadedBytes) => void;
+  setLoadProgress: (progress: number) => void;
+  setLoadPhase: (phase: LoadPhase) => void;
+  setLoadMessage: (message: string) => void;
+  setCurrentVersion: (version: string) => void;
+  setCachedVersions: (versions: string[]) => void;
+  addCachedVersion: (version: string) => void;
+  removeCachedVersion: (version: string) => void;
   setError: (error: string | null) => void;
+  reset: () => void;
 }
 
-export const useRizinStore = create<RizinState>()(set => ({
+const initialState = {
   isLoading: false,
-  loadPhase: 'idle',
+  loadProgress: 0,
+  loadPhase: 'idle' as LoadPhase,
+  loadMessage: '',
+  currentVersion: '',
+  cachedVersions: [] as string[],
   error: null,
+};
 
-  setLoading: isLoading => set({ isLoading }),
-  setLoadPhase: (loadPhase, loaded) => set({ loadPhase, loaded }),
-  setError: error => set({ error }),
-}));
+export const useRizinStore = create<RizinState>()(
+  persist(
+    (set, get) => ({
+      ...initialState,
+
+      setLoading: (isLoading) => set({ isLoading }),
+      setLoadProgress: (loadProgress) => set({ loadProgress }),
+      setLoadPhase: (loadPhase) => set({ loadPhase }),
+      setLoadMessage: (loadMessage) => set({ loadMessage }),
+      setCurrentVersion: (currentVersion) => set({ currentVersion }),
+      setCachedVersions: (cachedVersions) => set({ cachedVersions }),
+      addCachedVersion: (version) =>
+        set((state) => ({
+          cachedVersions: state.cachedVersions.includes(version)
+            ? state.cachedVersions
+            : [...state.cachedVersions, version],
+        })),
+      removeCachedVersion: (version) =>
+        set((state) => ({
+          cachedVersions: state.cachedVersions.filter((v) => v !== version),
+        })),
+      setError: (error) => set({ error }),
+      reset: () =>
+        set({
+          ...initialState,
+          cachedVersions: get().cachedVersions,
+        }),
+    }),
+    {
+      name: 'rzweb-rizin',
+      partialize: (state) => ({
+        currentVersion: state.currentVersion,
+        cachedVersions: state.cachedVersions,
+      }),
+    }
+  )
+);

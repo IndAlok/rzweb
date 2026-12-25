@@ -1,9 +1,11 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { toast } from '@/lib/toast';
-import { Button, Dialog, DialogPanel, Progress } from '@/components/ui';
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Progress } from '@/components/ui';
 import type { RzwebContext } from '@/lib/rizin';
 import { hasArtifact } from '@/lib/rizin/contextStore';
+import { importLibrary, isLibraryExport, maxLibraryBytes, savedCopy, skippedText } from '@/lib/rizin/library';
 import type { ProjectBundle } from '@/lib/rizin/projectBundle';
+import { importProjectContext, openProject } from '@/lib/rizin/projectImport';
 import { useSettingsStore } from '@/stores';
 import { savedFile, type LoadedFile } from '@/stores/fileStore';
 
@@ -44,7 +46,6 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
   }
 
   const add = (bundle: ProjectBundle, from: string) => run('Checking ' + bundle.name, async stop => {
-    const { importProjectContext } = await import('@/lib/rizin/projectImport');
     onOpen(savedFile(await importProjectContext(bundle, usualDepth, stop, { origin: { kind: 'import', name: from } })));
   });
 
@@ -58,7 +59,6 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
     event.target.value = '';
     if (!file) return;
     await run('Reading ' + file.name, async (stop, progress) => {
-      const { importLibrary, isLibraryExport, maxLibraryBytes, savedCopy, skippedText } = await import('@/lib/rizin/library');
       if (file.size > maxLibraryBytes) throw new Error('Choose a project or library export up to 300 MiB.');
       const bytes = new Uint8Array(await file.arrayBuffer());
       stop.throwIfAborted();
@@ -74,7 +74,6 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
         }
         return;
       }
-      const { openProject } = await import('@/lib/rizin/projectImport');
       const bundle = await openProject(bytes);
       if (!bundle) {
         if (!onDatabase) throw new Error('A raw Rizin project needs its binary. Open the binary first, then load the project from the workspace.');
@@ -96,19 +95,32 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
       <input ref={input} type="file" accept=".rzdb,.rzwebprj,.zip,application/octet-stream" className="hidden"
         onChange={event => void read(event)} />
       {work && <Dialog open onOpenChange={() => work.stop.abort(new DOMException('Cancelled', 'AbortError'))}>
-        <DialogPanel width="sm" title="Opening project files" text={<span role="status">{work.text}</span>}
-          actions={<Button variant="outline" disabled={work.stop.signal.aborted}
-            onClick={() => work.stop.abort(new DOMException('Cancelled', 'AbortError'))}>Cancel</Button>}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Opening project files</DialogTitle>
+            <DialogDescription role="status" className="break-words">{work.text}</DialogDescription>
+          </DialogHeader>
           {work.total > 0 && <Progress label="Projects added" value={work.done} max={work.total} />}
-        </DialogPanel>
+          <DialogFooter>
+            <Button variant="outline" disabled={work.stop.signal.aborted}
+              onClick={() => work.stop.abort(new DOMException('Cancelled', 'AbortError'))}>Cancel</Button>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>}
       {question && <Dialog open onOpenChange={() => setQuestion(null)}>
-        <DialogPanel width="sm" title={question.copy.name + ' is already in the library'}
-          text={`The saved project has the same file and analysis as this project file. It was last changed on ${new Date(question.copy.updatedAt).toLocaleString()}.`}
-          actions={<>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="mr-6 break-words leading-tight">{question.copy.name} is already in the library</DialogTitle>
+            <DialogDescription>
+              The saved project has the same file and analysis as this project file. It was last changed on{' '}
+              {new Date(question.copy.updatedAt).toLocaleString()}.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:space-x-0">
             <Button variant="outline" onClick={() => answer(() => add(question.bundle, question.from))}>Keep both</Button>
             <Button onClick={() => answer(() => openCopy(question.copy))}>Open the saved one</Button>
-          </>} />
+          </DialogFooter>
+        </DialogContent>
       </Dialog>}
     </>
   );

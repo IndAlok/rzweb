@@ -132,8 +132,14 @@ export default defineConfig({
       output: {
         manualChunks: {
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          // what the start page shows. tabs and popovers come with the pages that have them.
-          'ui-vendor': ['@radix-ui/react-dialog'],
+          'ui-vendor': [
+            '@radix-ui/react-dialog',
+            '@radix-ui/react-dropdown-menu',
+            '@radix-ui/react-tabs',
+            '@radix-ui/react-tooltip',
+            '@radix-ui/react-popover',
+            '@radix-ui/react-select',
+          ],
           terminal: [
             '@xterm/xterm',
             '@xterm/addon-fit',
@@ -141,7 +147,7 @@ export default defineConfig({
             '@xterm/addon-web-links',
           ],
           graph: ['cytoscape', 'cytoscape-dagre'],
-          state: ['zustand'],
+          state: ['zustand', '@tanstack/react-query'],
         },
       },
     },

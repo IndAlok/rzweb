@@ -1,6 +1,6 @@
 // terminal, scripts, hex, search, palette, settings and tables of the production ui.
 // run it with RZWEB_SUITE=scripts/test-panels.mjs npm run test:offline
-import { answerQuestions, choice, command, functionList, goTo, offers, openView } from '/suite/frame-kit.mjs';
+import { answerQuestions, choice, command, functionList, goTo, mod, offers, openView } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -314,8 +314,7 @@ function hiddenControls(root) {
       moved(item);
       ({ box, hits, reached } = look());
     }
-    // a grid that does not take the focus itself gives it to one of its cells.
-    const focused = doc.activeElement === item || item.matches('[role=grid]:not([tabindex])') && item.querySelector('[role=gridcell] [tabindex="0"]');
+    const focused = doc.activeElement === item;
     if (inside && reached && focused) continue;
     const name = node => node && (node.getAttribute('aria-label') || node.title || node.textContent.trim().slice(0, 40) || node.tagName);
     hidden.push(`${name(item)} at ${[box.left, box.top, box.width, box.height].map(Math.round)} ${!inside ? 'in a box that does not scroll' : reached ? 'without the focus' : 'under ' + name(hits[0])}`);
@@ -750,7 +749,7 @@ try {
   });
 
   const palette = async text => {
-    key(document.body, 'k', { ctrlKey: true, code: 'KeyK' });
+    key(document.body, 'k', { ...mod, code: 'KeyK' });
     const field = await until(() => address().ariaExpanded === 'true' && address(), 'open field');
     enter(field, text);
     await sleep(400);
@@ -889,9 +888,6 @@ try {
     await until(() => button('Analyze', doc), 'chosen file');
     await look('chosen file');
     await press('Analyze', doc);
-    // on a small screen the functions are behind a button.
-    await until(() => one('[aria-label=Places], [aria-label="Show function list"]', doc), 'workspace in the second window', 60000);
-    await functionList(doc);
     await until(() => one('[data-function-name]', doc), 'analysis in the second window', 60000);
     assert(!lost.length, lost.join('\n'));
   });

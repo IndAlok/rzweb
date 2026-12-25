@@ -401,6 +401,7 @@ function readFsBytes(module: RizinModule, path: string): Uint8Array | null {
 
 // Owns the Rizin module inside the worker: native calls, FS, JSON parsing, and
 // persistence. State reaches the facade via the injected `emit` and snapshot().
+const say = (text: string) => { void fetch('/log?' + encodeURIComponent('  ' + text + ' at ' + Math.round(performance.timeOrigin + performance.now()) % 1000000)); };
 export class RizinSession {
   private module: RizinModule;
   private emit: (event: RizinWorkerEvent) => void;
@@ -2463,7 +2464,9 @@ export class RizinSession {
     const contextId = this.runtimeConfig.contextId;
     if (contextId) {
       if (!projectData?.length) return false;
+      say('save ' + reason);
       const project = await projectKey(projectData);
+      say('save: key');
       const unchanged = project === this.saved?.project && image === this.saved.image && depth === this.saved.depth;
       if (unchanged && (reason === 'edits' || reason === 'park')) return true;
       if (unchanged && job) {
@@ -2485,6 +2488,7 @@ export class RizinSession {
         achievedDepth: depth,
         changes: restoredFrom ? changes : [...changes, ...this.byteChanges(image)],
       });
+      say('save: committed');
       if (!rev) {
         this.reportSave({ kind: 'missing', message: 'The saved project was removed in another window.' });
         return false;
@@ -2493,6 +2497,7 @@ export class RizinSession {
       this.saved = { project, image, depth };
       if (isSnapshot(reason)) this.snapshotKey = project;
       await this.keepStorageLimit();
+      say('save: limit kept');
       return true;
     }
 
@@ -3463,10 +3468,13 @@ export class RizinSession {
 
   async close(): Promise<void> {
     this.cancelScheduledPersist();
+    if (this.file) say('session: waits for ' + this.pendingWrites + ' writes');
     await this.saving.catch(() => false);
     if (this.file) {
       try {
+        say('session: flush, dirty ' + this.persistDirty);
         if (this._isOpen) await this.flush();
+        say('session: flushed');
       } catch {
         // A failed final persist must not block teardown.
       }
@@ -3474,6 +3482,7 @@ export class RizinSession {
       if (this.nativeApi && this.nativeSessionId != null) {
         try {
           this.nativeApi.closeSession(this.nativeSessionId);
+          say('session: native closed');
         } catch {
           // Ignore native session teardown failures during cleanup.
         }

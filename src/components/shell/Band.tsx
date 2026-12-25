@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useEngineState, useMedia, useReferences, useSettled } from '@/hooks';
-import { bandParts, bandProfile, columnsOf, FILLS, nearest, paintBand, reader, shifted, zoomed, type BandParts, type BandView } from '@/lib/band';
+import { bandParts, bandProfile, columnsOf, nearest, paintBand, shifted, zoomed, type BandParts, type BandView } from '@/lib/band';
 import { runInTurns } from '@/lib/idle';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
@@ -44,6 +44,12 @@ const LEAST = 256;
 // how far from a tick a pointer still means it.
 const REACH = 2;
 const CHAR = 6.3;
+// the colour of each of KINDS and how strong it is. code without a function stays grey until the analysis finds one.
+const FILLS: readonly [string, number][] = [['--edge', 0.25], ['--edge', 0.5], ['--fill-data', 1], ['--edge', 0.35], ['--fill-text', 1], ['--fill-lib', 1], ['--fill-func', 1]];
+
+const reader = (bytes: Uint8Array | Blob) => bytes instanceof Uint8Array
+  ? async (at: number, length: number) => bytes.subarray(at, at + length)
+  : async (at: number, length: number) => new Uint8Array(await bytes.slice(at, at + length).arrayBuffer());
 
 const nobody: FunctionOrder = { starts: [], rows: [] };
 const nowhere: readonly number[] = [];

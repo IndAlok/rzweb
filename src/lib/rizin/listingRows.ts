@@ -1,5 +1,4 @@
-import { formatAddressShort } from '@/lib/utils/format';
-import { visibleLine, visibleText } from '@/lib/visibleText';
+import { formatAddressShort, plainText } from '@/lib/utils/format';
 import type { RzDisasmLine, RzFunction, RzReference } from '@/types/rizin';
 import { addAddress, type Address } from './analysisModel';
 import { functionChanges } from './listing';
@@ -41,7 +40,7 @@ const linesIn = (text: string) => {
 
 // rizin prints name() for a function without known arguments.
 export function signatureOf(fn: RzFunction) {
-  const text = visibleLine((fn.signature ?? '').replace(/;?\s*$/, ''));
+  const text = plainText(fn.signature ?? '').replace(/;?\s*$/, '');
   return /^\S+\s*\(\s*\)$/.test(text) ? '' : text;
 }
 
@@ -71,12 +70,12 @@ export function listingRows(lines: RzDisasmLine[], functions: ReadonlyMap<Addres
         const continues = owner !== null && owner !== offset;
         const signature = fn && !continues && signatureOf(fn);
         own = owner === null ? '' : fn?.name || formatAddressShort(owner);
-        parts.head = { address: owner, name: visibleText(own), continues, facts: fn && !continues ? factsOf(fn) : '' };
+        parts.head = { address: owner, name: plainText(own), continues, facts: fn && !continues ? factsOf(fn) : '' };
         if (i) parts.gap = true;
         if (signature) parts.signature = signature;
       }
       const labels = flags.filter(flag => flag !== own);
-      if (labels.length) parts.labels = labels.map(visibleText);
+      if (labels.length) parts.labels = labels.map(plainText);
       if (xrefs.length) parts.from = xrefs;
       lead[i] = Object.keys(parts).length;
       if (lead[i]) above.set(i, parts);
@@ -105,6 +104,7 @@ export interface Columns {
   bytes: number;
   mnemonic: number;
   arrows: boolean;
+  notes: boolean;
 }
 
 // in characters. eight lanes and the way to the instruction.
@@ -117,8 +117,8 @@ const PAGE = 64;
 // with the prefix that some of x86 have.
 export const mnemonicOf = (disasm: string) => /^(?:(?:notrack|bnd|lock|rep(?:n?[ez])?|xacquire|xrelease) )?\S*/.exec(disasm)![0];
 
-// the bytes go first in a narrow pane, then the arrows.
-export function columnsFor(lines: RzDisasmLine[], room: number, show: { address: boolean; bytes: boolean; phone: boolean }): Columns {
+// without a mouse there is no title to show the notes, so they stay in the row.
+export function columnsFor(lines: RzDisasmLine[], room: number, show: { address: boolean; bytes: boolean; phone: boolean; touch: boolean }): Columns {
   let [digits, size, mnemonic] = [8, 1, 7];
   for (const { offset, bytes, disasm, type } of lines.slice(0, PAGE)) {
     digits = Math.max(digits, formatAddressShort(offset).length - 2);
@@ -136,16 +136,14 @@ export function columnsFor(lines: RzDisasmLine[], room: number, show: { address:
     mnemonic: mnemonic + 1,
     bytes: !show.phone && show.bytes && room >= code + NOTES + ARROWS + width ? width : 0,
     arrows: !show.phone && room >= code + NOTES + ARROWS,
+    notes: show.touch || room >= code + NOTES,
   };
 }
-
-// a note that would lose more than its end is left to the title of its row.
-export const holdsNote = (room: number, length: number) => room >= Math.min(NOTES, length);
 
 // longer lines are cut, and the inspector has the rest.
 const WIDEST = 240;
 
-export const longest = (text: string) => text.includes('\n') ? Math.max(...text.split('\n', MOST_LINES).map(line => line.length)) : text.length;
+const longest = (text: string) => text.includes('\n') ? Math.max(...text.split('\n', MOST_LINES).map(line => line.length)) : text.length;
 
 // how many characters the lines have behind their mnemonic. with strings, their notes count as well.
 export function widestText(lines: RzDisasmLine[], strings: ReadonlyMap<Address, string> | null) {

@@ -1,20 +1,6 @@
-import type { Address } from '@/lib/rizin/analysisModel';
 import { ARROWS, type Columns } from '@/lib/rizin/listingRows';
-import { lineText, type Hue, type Known, type Token } from '@/lib/rizin/operands';
-import { formatAddress } from '@/lib/utils/format';
+import { lineText, type Known, type Token } from '@/lib/rizin/operands';
 import type { RzDisasmLine } from '@/types/rizin';
-
-export const hues: Record<Hue, string> = {
-  func: 'text-func', lib: 'text-lib', text: 'text-text', data: 'text-data', ext: 'text-ext', flow: 'text-flow', 'ink-2': 'text-ink-2', 'ink-3': 'text-ink-3',
-};
-
-// the leading zeros and the digits. eight are enough on a phone to tell the lines of a function apart, and the name of the row has the whole address.
-export function addressParts(address: Address, phone: boolean) {
-  const text = formatAddress(address, 32).slice(2);
-  const digits = text.replace(/^0+(?=.)/, '');
-  if (!phone) return [text.slice(0, text.length - digits.length), digits];
-  return ['', digits.length > 8 ? '\u2026' + digits.slice(-7) : digits];
-}
 
 // what all lines of a listing have in common.
 export interface ListingLook {
@@ -22,12 +8,10 @@ export interface ListingLook {
   id: string;
   known: Known;
   columns: Columns;
-  // the characters of a row that are in view.
+  // the characters that fit into a row.
   room: number;
   rowHeight: number;
   phone: boolean;
-  // without a mouse there is no title. what is cut can be scrolled to instead.
-  touch: boolean;
 }
 
 // the space at the left edge, in characters.

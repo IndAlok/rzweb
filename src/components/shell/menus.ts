@@ -1,6 +1,6 @@
 import type { BarMenu, MenuEntry, MenuItem } from '@/components/ui/Menu';
 import { densities, type Appearance } from '@/lib/appearance';
-import { addressValue, type Address } from '@/lib/rizin/analysisModel';
+import type { Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
 import { ALT_KEY, KEYS, keyText, MOD_KEY } from '@/lib/shortcuts';
 import { THEMES } from '@/lib/themes';
@@ -85,14 +85,6 @@ export const paneEntries = ({ act, views, pane, temporary }: Pick<Page, 'act' | 
 ];
 const densityNames = { compact: 'Compact', normal: 'Normal', large: 'Large' };
 
-// how every page of the app looks.
-export const appearanceEntries = ({ theme, density }: Page['appearance'], change: Page['act']['appearance']): MenuEntry[] => [
-  { label: 'Theme', items: () => [{ id: 'system' as const, name: 'Follow the system' }, ...THEMES].map(({ id, name }) =>
-    ({ label: name, run: () => change({ theme: id }), checked: theme === id, choice: true })) },
-  { label: 'Rows and controls', items: () => densities.map(id =>
-    ({ label: densityNames[id], run: () => change({ density: id }), checked: density === id, choice: true })) },
-];
-
 export function menusOf(page: Page): BarMenu[] {
   const { act, closed, busy, shown } = page;
   const kept = closed ?? (page.temporary ? 'A private tab is never stored.' : undefined);
@@ -147,7 +139,10 @@ export function menusOf(page: Page): BarMenu[] {
       item('Inspector', () => act.toggle('inspector'), undefined, { checked: shown.inspector, keys: keyText(KEYS.inspector) }),
       ...page.small ? [] : [item('Terminal drawer', () => act.toggle('drawer'), closed, { checked: shown.drawer, keys: keyText(KEYS.drawer) })],
       line,
-      ...appearanceEntries(page.appearance, act.appearance),
+      { label: 'Theme', items: () => [{ id: 'system' as const, name: 'Follow the system' }, ...THEMES].map(({ id, name }) =>
+        item(name, () => act.appearance({ theme: id }), undefined, { checked: page.appearance.theme === id, choice: true })) },
+      { label: 'Rows and controls', items: () => densities.map(density =>
+        item(densityNames[density], () => act.appearance({ density }), undefined, { checked: page.appearance.density === density, choice: true })) },
       { label: 'Columns of the listing', items: () => [
         item('Addresses', () => act.column('addresses'), undefined, { checked: page.columns.addresses }),
         item('Bytes', () => act.column('bytes'), undefined, { checked: page.columns.bytes }),
@@ -220,47 +215,44 @@ export interface AddressActions extends Pick<Page, 'address' | 'marked' | 'shown
 
 // what the row of a listing knows and does itself.
 export interface LineActions {
-  // opens the row itself, for example the instruction of a decompiled line.
-  first?: MenuItem;
-  // where the row leads, its jump first.
+  // where the instruction leads, its jump first.
   targets: { to: Address; name?: string }[];
   follow: (to: Address) => void;
   beside?: { label: string; open: (to: Address) => void };
   // opens the field in the row. without it a dialog asks.
   comment?: Act;
-  highlight?: MenuItem[];
-  // of all selected rows together.
-  copy: MenuItem;
+  highlight: MenuItem[];
+  // the selected rows, which a copy takes together.
+  rows: number;
+  copies: () => MenuEntry[];
   select?: MenuItem;
 }
 
-const nowhere = 'This line leads nowhere.';
+const nowhere = 'This instruction leads nowhere.';
 
 // leads is null when the instruction on screen goes nowhere, undefined when that is not known.
 export function addressEntries({ act, address, marked, shown }: AddressActions, leads?: Address | null, row?: LineActions): MenuEntry[] {
   const targets = row?.targets ?? (leads == null ? [] : [{ to: leads }]);
   const target = targets[0]?.to;
   const goTo = row?.follow ?? act.goTo;
-  const beside = target ?? (row?.first && addressValue(address));
   return [
-    ...row?.first ? [row.first] : [],
-    ...target !== undefined ? [{ label: 'Go to ' + formatAddressShort(target), keys: row && 'Enter', run: () => goTo(target) }]
-      : leads === undefined && !row || row?.first ? [] : [{ label: 'Go to target', blocked: nowhere }],
-    ...row?.beside ? [beside == null ? { label: row.beside.label, blocked: nowhere } : { label: row.beside.label, keys: keyText([MOD_KEY, 'Enter']), run: () => row.beside!.open(beside) }] : [],
+    ...leads === undefined && !row ? [] : [target === undefined ? { label: 'Go to target', blocked: nowhere }
+      : { label: 'Go to ' + formatAddressShort(target), keys: row && 'Enter', run: () => goTo(target) }],
+    ...row?.beside ? [target === undefined ? { label: row.beside.label, blocked: nowhere } : { label: row.beside.label, keys: keyText([MOD_KEY, 'Enter']), run: () => row.beside!.open(target) }] : [],
     ...targets.length > 1 ? [{ label: 'All targets', items: () => targets.map(({ to, name }) => ({ label: formatAddressShort(to), hint: name, run: () => goTo(to) })) }] : [],
     { label: 'References', keys: row && keyText(KEYS.references), run: act.references },
     { label: 'Comment', keys: row && keyText(KEYS.comment), run: row?.comment ?? act.comment },
     line,
     { label: 'Rename', keys: row && keyText(KEYS.rename), run: act.rename },
     { label: 'Set type', keys: row && keyText(KEYS.type), run: act.type },
-    ...row?.highlight ? [{ label: 'Highlight', items: () => row.highlight! }] : [],
+    ...row ? [{ label: 'Highlight', items: () => row.highlight }] : [],
     { label: marked ? 'Remove bookmark' : 'Bookmark address', run: act.bookmark },
     line,
     { label: 'Show in hex', keys: row && keyText(KEYS.hex), run: act.bytes },
     ...act.decode ? [{ label: 'Decode overrides', run: act.decode }] : [],
     line,
     { label: 'Copy address', run: act.copyAddress, hint: address },
-    ...row ? [row.copy] : [],
+    ...row ? [{ label: row.rows > 1 ? `Copy ${row.rows.toLocaleString()} instructions` : 'Copy instruction', items: row.copies }] : [],
     ...row?.select ? [row.select] : [],
     line,
     { label: 'Inspector', run: () => act.toggle('inspector'), checked: shown.inspector },

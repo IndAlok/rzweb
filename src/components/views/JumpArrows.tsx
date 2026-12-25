@@ -16,10 +16,6 @@ interface Props {
 // the space of a dash and the gap behind it.
 const DASH = 4;
 
-// a drawing keeps its colours when the system chooses those of the page.
-const OTHERS = 'text-ink-3 forced-colors:text-[CanvasText]';
-const OWN = 'text-flow forced-colors:text-[Highlight]';
-
 // the rows of a listing in pixels, from its first line.
 const middleOf = ({ starts, lead }: ListingRows, line: number, rowHeight: number) => (starts[line] + lead[line]) * rowHeight + Math.floor(rowHeight / 2) + 0.5;
 
@@ -103,8 +99,8 @@ export const JumpArrows = memo(function JumpArrows({ firstLine, lastLine, ...pro
   const height = rows.starts[lastLine + 1] * rowHeight - top;
   return (
     <svg aria-hidden="true" className="pointer-events-none absolute" style={{ left, top }} width={width} height={height} viewBox={`0 ${top} ${width} ${height}`} shapeRendering="crispEdges">
-      <Drawn strokes={others} className={OTHERS} />
-      {mine && <Drawn strokes={mine} className={OWN} />}
+      <Drawn strokes={others} className="text-ink-3" />
+      {mine && <Drawn strokes={mine} className="text-flow" />}
     </svg>
   );
 });
@@ -145,8 +141,8 @@ export function JumpEdges({ box, height, ...props }: Props & { box: RefObject<HT
   return (
     <div aria-hidden="true" className="pointer-events-none sticky top-0 z-[1] h-0">
       <svg className="absolute top-0" style={{ left }} width={width} height={height}>
-        <path d={heads.others} className={OTHERS} fill="currentColor" />
-        <path d={heads.own} className={OWN} fill="currentColor" />
+        <path d={heads.others} className="text-ink-3" fill="currentColor" />
+        <path d={heads.own} className="text-flow" fill="currentColor" />
       </svg>
     </div>
   );

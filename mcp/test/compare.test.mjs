@@ -80,7 +80,7 @@ test('warns before it compares other processors or another depth', { skip }, asy
   const { open, compare } = await comparing(t);
   const [tiny, arm, deeper] = [await open(sample('tiny'), { depth: 1 }), await open(sample('arm.o'), { depth: 1 }), await open(sample('tiny'), { depth: 2 })];
   const report = await compare(tiny, arm);
-  assert.match(report.warnings[0], /^The processors differ\. The baseline is for x86, 64-bit, little endian and this project is for arm, 32-bit, little endian\./);
+  assert.match(report.warnings[0], /^The processors differ\. The baseline is for x86 · 64-bit · little endian and this project is for arm · 32-bit · little endian\./);
   assert.match(report.warnings[1], /^The file formats differ\. The baseline is ELF64 and this project is ELF32\./);
   assert.deepEqual(report.items.filter(row => ['section offset', 'address', 'position', 'order'].includes(row.matchedBy)), []);
   assert.deepEqual(report.items.filter(row => row.matchedBy === 'name' && row.table === 'functions').map(row => plain(row.current.name)).sort(), ['inc', 'main']);

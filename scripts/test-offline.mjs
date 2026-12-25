@@ -1,4 +1,4 @@
-import { answerQuestions, choice, command, goTo, libraryChoice, offers, openView, places, projectChoice, projectRow, rowChoice, savedProject } from '/suite/frame-kit.mjs';
+import { answerQuestions, choice, command, goTo, offers, openView, places, rowChoice } from '/suite/frame-kit.mjs';
 
 const log = (v) => fetch('/log?' + encodeURIComponent(v));
 const until = async (f, name, timeoutMs = 60000) => {
@@ -47,7 +47,6 @@ try {
   const cache = await caches.open(key);
   await log('cached ' + (await cache.keys()).length + ' assets');
   const urls = await cache.keys();
-  if (!urls.some(({ url }) => /\/assets\/harbour-[^/]+\.elf$/.test(url))) throw Error('the sample needs the network');
   const workerUrl = urls.find(item => new URL(item.url).pathname.startsWith('/assets/rizin.worker-')).url;
   const manifestUrl = urls.find(item => item.url.endsWith('/manifest.json'));
   const goodManifest = await cache.match(manifestUrl);
@@ -124,7 +123,7 @@ try {
   if (member.options.length !== 2 || !member.options[1].textContent.includes('tiny')) throw Error('archive index');
   member.value = '0';
   member.dispatchEvent(new Event('change', { bubbles: true }));
-  await until(() => document.body.innerText.includes('ELF, x86-64, 64-bit'), 'header preview');
+  await until(() => document.body.innerText.includes('ELF · x86-64 · 64-bit'), 'header preview');
   await log('archive member preview OK');
   (await until(() => btn('Analyze'), 'analyze')).click();
   await until(() => /(Downloading|Initializing) Rizin/.test(document.body.innerText), 'loading progress');
@@ -236,9 +235,7 @@ try {
   const listingSearch = await until(() => sel('[aria-label="Search listing"]'), 'function listing');
   set(listingSearch, 'inc');
   await until(() => sel('[aria-label="Next matching line"]:not(:disabled)'), 'listing search result');
-  // a narrow head has its actions in a menu.
-  const listingAction = name => btn(name) ? btn(name).click() : choice(() => sel('[aria-label="More for the listing"]'), name);
-  await listingAction('Save JSON');
+  sel('[aria-label="Export listing with addresses"]').click();
   const listingData = await until(() => [...downloads].find(([key]) =>
     key.startsWith('function-') && key.endsWith('.json')), 'listing export');
   const listing = JSON.parse(listingData[1]);
@@ -252,9 +249,9 @@ try {
     engineSelect.dispatchEvent(new Event('change', { bubbles: true }));
     await until(() => sel('[aria-label="Function listing"]')?.textContent.includes('push'), 'pseudo selection');
   }
-  const refreshed = new Promise(done => new MutationObserver(done).observe(sel('[aria-label="Function listing"]'), { attributeFilter: ['aria-busy'] }));
-  await listingAction('Retry');
-  await refreshed;
+  const previousListing = sel('[aria-label="Function listing"]');
+  btn('Retry').click();
+  await until(() => !previousListing.isConnected, 'listing refresh');
   const instruction = await until(() => sel('[aria-label="Function listing"] [title^="Open instruction at "]'), 'mapped instruction');
   instruction.click();
   await until(() => btn('Disasm')?.getAttribute('aria-selected') === 'true', 'assembly link');
@@ -397,22 +394,23 @@ try {
   const header = new Uint8Array(await exported.slice(0, 9).arrayBuffer());
   if (new TextDecoder().decode(header.slice(0, 8)) !== 'RZWEBPRJ' || header[8] !== 3) throw Error('bundle version');
   sel('[title="Back to Home"]').click();
-  const listed = () => document.querySelectorAll('[aria-label^="Organize "]').length;
-  await projectChoice(savedName, 'Fork');
-  await until(() => projectRow(savedName + ' (fork)'), 'fork');
+  const card = name => sel('[aria-label="Organize ' + name + '"]');
+  (await until(() => btn('Fork'), 'library')).click();
+  const fork = await until(() => card(savedName + ' (fork)'), 'fork');
   window.prompt = () => 'offline, sample';
-  await projectChoice(savedName + ' (fork)', 'Edit tags');
+  fork.value = 'tags';
+  fork.dispatchEvent(new Event('change', { bubbles: true }));
   await until(() => document.body.innerText.includes('#offline'), 'tag');
   set(sel('[aria-label="Search projects"]'), 'offline');
-  await until(() => listed() === 1, 'filter');
-  await libraryChoice('Export matches');
+  await until(() => document.querySelectorAll('[title="Delete context"]').length === 1, 'filter');
+  btn('Export matches').click();
   const zip = await until(() => downloads.get('rzweb-projects.zip'), 'export');
   if (!zip.startsWith('PK') || !zip.includes('projects.json')) throw Error('library ZIP');
   set(sel('[aria-label="Search projects"]'), savedName);
-  await until(() => listed() === 2, 'reset filter');
-  await projectChoice(savedName, 'Delete context');
-  await until(() => !projectRow(savedName), 'delete source');
-  savedProject(savedName + ' (fork)').click();
+  await until(() => document.querySelectorAll('[title="Delete context"]').length === 2, 'reset filter');
+  card(savedName).parentElement.querySelector('[title="Delete context"]').click();
+  await until(() => !card(savedName), 'delete source');
+  card(savedName + ' (fork)').parentElement.querySelector('button').click();
   await until(() => document.body.innerText.includes('entry0'), 'resume fork');
   await until(() => sel('[aria-label="Go to virtual address"]:enabled'), 'open fork');
   await until(async () => (await bookmarks()).some((row) => row.startsWith('entry ')), 'the bookmark of the fork', 10000);
@@ -493,7 +491,7 @@ try {
   rawInput.files = data.files;
   rawInput.dispatchEvent(new Event('change', { bubbles: true }));
   const profile = await until(() => sel('[aria-label="Target profile"]'), 'target profile');
-  profile.value = [...profile.options].find(option => option.textContent.includes('arm, 32-bit')).value;
+  profile.value = [...profile.options].find(option => option.textContent.includes('arm · 32-bit')).value;
   profile.dispatchEvent(new Event('change', { bubbles: true }));
   set(await until(() => sel('[aria-label="Raw base address"]'), 'base address'), '0x4000');
   btn('Split mapping').click();
@@ -559,11 +557,11 @@ try {
   btn('Apply size').click();
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'grow file');
   sel('[title="Back to Home"]').click();
-  const saved = await until(() => savedProject('raw.bin'), 'saved raw');
+  const saved = await until(() => sel('[aria-label="Organize raw.bin"]'), 'saved raw');
   const storage = [...document.querySelectorAll('summary')].find(s => s.textContent === 'Project storage');
   storage.click();
   await until(() => document.body.innerText.includes('Unique originals'), 'storage report');
-  saved.click();
+  saved.parentElement.querySelector('button').click();
   await until(() => sel('[aria-label="Go to virtual address"]'), 'reopen raw');
   await switchPanel('Hex');
   (await until(() => btn('Changes'), 'reopened changes')).click();
@@ -579,7 +577,7 @@ try {
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'redo resize');
   await log('resize and saved undo/redo OK');
   sel('[title="Back to Home"]').click();
-  await until(() => projectRow(savedName + ' (fork)'), 'library before recovery');
+  await until(() => card(savedName + ' (fork)'), 'library before recovery');
   const read = request => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -606,10 +604,10 @@ try {
   const name = await until(() => sel('[aria-label="Recovery name for legacy"]'), 'legacy cache candidate');
   set(name, 'Recovered sample');
   btn('Recover').click();
-  const recovered = await until(() => savedProject('Recovered sample'), 'recovered project');
+  const recovered = await until(() => sel('[aria-label="Organize Recovered sample"]'), 'recovered project');
   if (!await read(legacy.transaction('analyses').objectStore('analyses').get(hash))) throw Error('lost original cache');
   legacy.close();
-  recovered.click();
+  recovered.parentElement.querySelector('button').click();
   await until(() => document.body.innerText.includes('entry0'), 'recovered function list');
   await log('legacy checkpoint recovery OK');
   sel('[title="Back to Home"]').click();
@@ -672,7 +670,7 @@ try {
   wideRawInput.files = wideRawTransfer.files;
   wideRawInput.dispatchEvent(new Event('change', { bubbles: true }));
   const wideProfile = await until(() => sel('[aria-label="Target profile"]'), 'wide raw target');
-  wideProfile.value = [...wideProfile.options].find(option => option.textContent.includes('x86, 64-bit')).value;
+  wideProfile.value = [...wideProfile.options].find(option => option.textContent.includes('x86 · 64-bit')).value;
   wideProfile.dispatchEvent(new Event('change', { bubbles: true }));
   set(await until(() => sel('[aria-label="Raw base address"]'), 'wide base'), '0xffff800000001001');
   btn('Split mapping').click();

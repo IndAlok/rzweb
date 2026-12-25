@@ -143,7 +143,7 @@ withEngine('reports the bytes that arrive while the engine downloads', async () 
     const glue = files['rizin.js']!;
     const half = glue.length >> 1;
     await expect.poll(() => typeof send).toBe('function');
-    const reports = () => messages.flatMap(message => 'event' in message && message.event === 'progress' && message.loaded ? [message.loaded.received] : []);
+    const reports = () => messages.flatMap(message => 'event' in message && message.event === 'progress' ? [message.progress] : []);
     let before = reports().length;
     for (const part of [glue.subarray(0, half), glue.subarray(half)]) {
       await new Promise(done => setTimeout(done, 300));

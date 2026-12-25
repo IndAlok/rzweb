@@ -131,7 +131,7 @@ it('says where a project came from', () => {
   expect(originText({ origin: { kind: 'fork', name: 'first' } })).toBe('Fork of first');
   expect(originText({ origin: { kind: 'member', name: 'samples.a' } })).toBe('From samples.a');
   expect(originText({ origin: { kind: 'import', name: 'x.rzwebprj' }, editedFrom: 'a'.repeat(64) }))
-    .toBe('Imported from x.rzwebprj, edited before import, original not included');
+    .toBe('Imported from x.rzwebprj · Edited before import, original not included');
   expect(originText({})).toBeUndefined();
 });
 
