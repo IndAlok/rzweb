@@ -67,6 +67,12 @@ function faults() {
     const reason = unusable(node);
     if (reason) found.push(`${nameOf(node)}: ${reason}`);
   }
+  // safari can keep the width that the content had before its scrollbar came.
+  for (const box of each('*', top)) {
+    const { overflowY, borderLeftWidth, borderRightWidth } = getComputedStyle(box);
+    const bar = Math.round(box.offsetWidth - box.clientWidth - parseFloat(borderLeftWidth) - parseFloat(borderRightWidth));
+    if (/auto|scroll/.test(overflowY) && bar > 0 && box.scrollWidth - box.clientWidth === bar) found.push(titleOf(box) + ': its content lies under the scrollbar');
+  }
   // text that ends without a sign that it goes on.
   const walker = doc().createTreeWalker(top, NodeFilter.SHOW_TEXT);
   const range = doc().createRange();
