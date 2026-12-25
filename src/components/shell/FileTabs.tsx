@@ -43,7 +43,7 @@ export const FileTabs = memo(function FileTabs({ row, tabs, active, most, onSele
             const { id, file, copy, phase, trouble, unsaved } = tab;
             const shown = id === active;
             return (
-              <div key={id} className={cn('group relative flex h-[30px] shrink-0 items-center rounded-t-lg border border-b-0 pl-3 pr-1 font-mono text-xs',
+              <div key={id} translate="no" className={cn('group relative flex h-[30px] shrink-0 items-center rounded-t-lg border border-b-0 pl-3 pr-1 font-mono text-xs',
                 shown ? '-mb-px h-[31px] border-rule bg-sheet text-ink' : 'border-transparent text-ink-2 hover:text-ink')}>
                 <button type="button" title={tabName(tab)} aria-pressed={shown} className="flex h-full items-center gap-2 focus-visible:-outline-offset-2"
                   onClick={() => onSelect(id)} onKeyDown={event => onKeyDown(event, index)}>
@@ -67,7 +67,7 @@ export const FileTabs = memo(function FileTabs({ row, tabs, active, most, onSele
         </div>
       </div>
       {over && (
-        <MenuButton label="Open binaries" entries={() => tabs.map(tab => ({ label: tabName(tab), run: () => onSelect(tab.id), checked: tab.id === active, choice: true }))}>
+        <MenuButton label="Open binaries" entries={() => tabs.map(tab => ({ label: tabName(tab), code: 'all', run: () => onSelect(tab.id), checked: tab.id === active, choice: true }))}>
           {props => <button type="button" {...props} aria-label="All open binaries" className="mb-1 grid h-6 w-5 shrink-0 place-items-center rounded text-ink-2 hover:bg-line hover:text-ink">
             <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
           </button>}

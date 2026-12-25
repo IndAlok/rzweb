@@ -32,7 +32,7 @@ export function SmallBar({ menus, tabs, active, onSelect, onClose, full, onAdd, 
   const shown = tabs.find(({ id }) => id === active);
   const files = (): MenuEntry[] => [
     ...tabs.map(tab => ({
-      label: tabName(tab), run: () => onSelect(tab.id), checked: tab.id === active, choice: true,
+      label: tabName(tab), code: 'all', run: () => onSelect(tab.id), checked: tab.id === active, choice: true,
       hint: tab.trouble ?? (tab.phase ? 'analysis is running' : tab.file.temporary ? 'private' : undefined),
     })),
     null,
@@ -46,7 +46,7 @@ export function SmallBar({ menus, tabs, active, onSelect, onClose, full, onAdd, 
         {props => (
           <button type="button" {...props} title={shown && tabName(shown)} className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-1 text-left active:bg-line aria-expanded:bg-line focus-visible:-outline-offset-2">
             {shown?.unsaved && <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 bg-ink-2" />}
-            <span className="min-w-0 truncate font-mono">{shown?.file.name}</span>
+            <span translate="no" className="min-w-0 truncate font-mono">{shown?.file.name}</span>
             {shown?.copy && <span className="shrink-0 font-mono text-ink-3">({shown.copy})</span>}
             {shown?.trouble && <span className="shrink-0 text-danger">{shown.trouble === 'Rizin stopped' ? 'stopped' : 'failed'}</span>}
             {tabs.length > 1 && <span className="shrink-0 text-ink-3" title={tabs.length + ' open files'}>{tabs.length}</span>}

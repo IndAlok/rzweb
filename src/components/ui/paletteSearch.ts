@@ -1,5 +1,6 @@
 import type { Work } from '@/lib/idle';
 import { tableAddress } from '@/lib/rizin/tableData';
+import { halfWidth } from '../../../mcp/src/location';
 
 export const MAX_RESULTS = 50;
 
@@ -86,4 +87,4 @@ export function* finding<T>({ rows, name, at }: Names<T>, input: string): Work<T
 }
 
 // a number, or a name or number with something added, is a place before it is a part of a name.
-export const isPlace = (input: string) => /^(?:file:)?\d/i.test(input) || /\S\s*[+-]\s*(?:0x[0-9a-f]+|\d+)$/i.test(input);
+export const isPlace = (input: string) => /^(?:file:)?\d|\S\s*[+-]\s*(?:0x[0-9a-f]+|\d+)$/i.test(halfWidth(input));

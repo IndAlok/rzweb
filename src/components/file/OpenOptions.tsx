@@ -5,8 +5,9 @@ import { FreeSpace } from '@/components/file/FreeSpace';
 import { PrivateChoice } from '@/components/file/PrivateChoice';
 import { FactTable, TargetChoice } from '@/components/file/TargetChoice';
 import { useAnswer } from '@/hooks';
+import { codeSize, memoryNote } from '@/lib/deviceMemory';
 import { computeFileHash, createContext, listContextsForHash, type RzwebContext } from '@/lib/rizin';
-import type { StoredFile } from '@/lib/rizin/contextStore';
+import { storageRefused, type StoredFile } from '@/lib/rizin/contextStore';
 import { fileHeader } from '@/lib/rizin/fileHeader';
 import { importFile } from '@/lib/rizin/fileImport';
 import { fileMembers, type FileMember } from '@/lib/rizin/fileMembers';
@@ -16,7 +17,7 @@ import { freeSpace } from '@/lib/rizin/storageSpace';
 import { TargetPreview } from '@/lib/rizin/targetPreview';
 import { isStorageFull } from '@/lib/rizin/transaction';
 import { formatSize } from '@/lib/utils/format';
-import { useSettingsStore } from '@/stores';
+import { useSettingsStore, useTabStore } from '@/stores';
 import { savedFile, type LoadedFile } from '@/stores/fileStore';
 import { checkFileSize, wholeFileBytes } from '../../../mcp/src/fileBytes';
 import { projectName } from '../../../mcp/src/names';
@@ -49,6 +50,7 @@ interface Props {
 
 export function OpenOptions({ file: container, temporary, onTemporary, source, onOpen, openButton, children, frame, direct }: Props) {
   const usualDepth = useSettingsStore(({ noAnalysis, analysisDepth }) => noAnalysis ? 0 : analysisDepth);
+  const tabs = useTabStore(state => state.tabs);
   const [chosenDepth, setDepth] = useState<number>();
   const depth = chosenDepth ?? source?.analysisDepth ?? usualDepth;
   const [draft, setDraft] = useState(emptyDraft);
@@ -63,6 +65,8 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
   // how much room is missing.
   const [full, setFull] = useState(0);
   const [freeing, setFreeing] = useState(false);
+  // why the file could not become a project.
+  const [unsaved, setUnsaved] = useState('');
   // it was asked for without an analysis, whatever the depth says.
   const [skipping, setSkipping] = useState(false);
   const ways = useRef<HTMLDivElement>(null);
@@ -89,6 +93,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
   const reconsider = useCallback(() => {
     setMatches(undefined);
     setFull(0);
+    setUnsaved('');
   }, []);
   const change = useCallback((next: Partial<OpeningDraft>) => {
     setDraft(current => ({ ...current, ...next }));
@@ -134,6 +139,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
   const refusal = problem ?? (detected?.value && opened?.problem);
 
   const importing = useRef<AbortController>(undefined);
+  const cancelled = () => !!importing.current?.signal.aborted;
   useEffect(() => () => importing.current?.abort(), []);
 
   // a large file goes into the store while it is hashed.
@@ -155,13 +161,16 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
   async function open({ again = !!source, inMemory = temporary, skip = skipping } = {}) {
     if (!choice) return false;
     const analysisDepth = skip ? 0 : depth;
+    let saving = false;
+    importing.current = undefined;
     setSkipping(skip);
     setBusy(true);
+    setUnsaved('');
     try {
       checkFileSize(size);
       // whether the file opens that way can still be open.
       if (differs && !opened?.value) await preview?.describe(choice.target, choice.loadBase);
-      if (inMemory) {
+      if (inMemory || await storageRefused()) {
         const data = large ? file : new Uint8Array(await file.arrayBuffer());
         onOpen({
           id: crypto.randomUUID(), name: projectName(file.name), data, tab: {}, size, loadedAt: Date.now(), temporary: true, analysisDepth, ...choice,
@@ -184,6 +193,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
         onOpen(savedFile(context));
         return true;
       };
+      saving = true;
       if (known) return await add({ hash: known.artifactHash, size });
       // a small one is just tried, the browser's numbers are too rough for it.
       const missing = large ? size - await freeSpace() : 0;
@@ -196,7 +206,9 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
       if (isStorageFull(error)) {
         const missing = needed - await freeSpace();
         setFull(missing > 0 ? missing : needed);
-      } else if (!importing.current?.signal.aborted) toast.error(error instanceof Error ? error.message : 'Unable to open the selected binary.');
+      } else if (cancelled()) return false;
+      else if (saving) setUnsaved(reasonOf(error));
+      else toast.error(reasonOf(error));
       return false;
     } finally {
       setBusy(false);
@@ -210,6 +222,9 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
   };
 
   const { damage } = detected?.value ?? {};
+  const facts = (differs ? opened?.value : undefined) ?? detected?.value;
+  const note = facts && memoryNote({ size, code: codeSize(size, facts), depth },
+    direct ? [] : tabs.map(({ file: { size } }) => ({ size, code: codeSize(size), depth: usualDepth })));
   const parts = <>
     {membersProblem && <p role="status">{membersProblem} Only the whole file is available.</p>}
     {!!members?.length && (
@@ -245,7 +260,13 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
       reconsider();
     }} />
   );
+  const unsavedText = large ? 'open it without saving. It is then read from the disk, and your changes stay in memory until you export them.'
+    : 'open it in memory and export what you want to keep.';
+  const openUnsaved = (
+    <Button size="sm" variant="outline" disabled={busy} onClick={() => void open({ inMemory: true })}>{large ? 'Open without saving' : 'Open in memory'}</Button>
+  );
   const answers = <>
+    {note && <p role="status" className="border-y border-rule py-3">{note}</p>}
     {matches && (
       <div role="group" aria-label="Saved projects of this file" className="grid gap-2 border-y border-rule py-3">
         <div>
@@ -283,15 +304,22 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, o
           <p className="font-semibold [overflow-wrap:anywhere]">There is no room for {known && 'another project of '}{projectName(file.name)} in this browser.</p>
           <p className="text-ink-2">
             {!known && `It has ${formatSize(size)}${full < size ? `, and this site can store ${formatSize(size - full)} more` : ''}. `}
-            Free space to save it as a project, or{' '}
-            {large ? 'open it without saving. It is then read from the disk, and your changes stay in memory until you export them.'
-              : 'open it in memory and export what you want to keep.'}
+            Free space to save it as a project, or {unsavedText}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={busy} onClick={() => setFreeing(true)}>Free space</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void open({ inMemory: true })}>{large ? 'Open without saving' : 'Open in memory'}</Button>
+          {openUnsaved}
         </div>
+      </div>
+    )}
+    {unsaved && (
+      <div role="alert" className="grid gap-2 border-y border-rule py-3">
+        <div>
+          <p className="font-semibold [overflow-wrap:anywhere]">{projectName(file.name)} could not be saved in this browser.</p>
+          <p className="text-ink-2">{unsaved} Try again, or {unsavedText}</p>
+        </div>
+        <div>{openUnsaved}</div>
       </div>
     )}
     {freeing && <FreeSpace needed={full || needed} retry={() => open({ again: true })} onClose={() => setFreeing(false)} />}

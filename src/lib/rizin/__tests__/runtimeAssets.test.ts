@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expect, it, vi, afterEach } from 'vitest';
-import { verifiedRuntime } from '../runtimeAssets';
+import { download, verifiedRuntime } from '../runtimeAssets';
 import { clearCache, getCachedVersions } from '../offlineCache';
 import { checkSessionExports, parseManifest } from '../../../../mcp/src/runtimeManifest';
 
@@ -54,6 +54,23 @@ it('replaces a damaged cached copy from the server and keeps the first error wit
     online = false;
     await expect(verifiedRuntime('/runtime', digest(manifest), request)).rejects.toThrow(/mismatch/);
   }
+});
+
+it('writes every part to its place as it arrives, whatever size was announced', async () => {
+  const text = 'the engine is read in parts';
+  // a part that was kept for later shows the bytes of the last one.
+  const answer = () => {
+    const part = new Uint8Array(4);
+    let at = 0;
+    return { ok: true, body: { getReader: () => ({ read: async () => {
+      if (at >= text.length) return { done: true, value: undefined };
+      const { written } = new TextEncoder().encodeInto(text.slice(at, at + 4), part);
+      at += 4;
+      return { done: false, value: part.subarray(0, written) };
+    } }) } } as unknown as Response;
+  };
+  for (const size of [undefined, 0, 5, text.length, 100])
+    expect(new TextDecoder().decode(await download('/rizin.js', async () => answer(), undefined, undefined, size))).toBe(text);
 });
 
 const current = 'rzweb-offline-' + 'c'.repeat(64);

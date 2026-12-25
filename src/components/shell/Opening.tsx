@@ -54,7 +54,7 @@ export function FirstLoad({ name = '', cancel, ...load }: Load & { name?: string
       </div>
       <main className="flex min-h-0 flex-1 md:grid md:grid-cols-[minmax(420px,476px)_minmax(0,1fr)]">
         <div className="grid w-full grid-cols-1 content-start gap-4 overflow-y-auto border-rule bg-chrome p-7 md:border-r max-sm:p-4">
-          <h1 ref={takeFocus} tabIndex={-1} className="text-2xl font-semibold outline-none [overflow-wrap:anywhere]">Opening {projectName(name).slice(0, 120)}</h1>
+          <h1 ref={takeFocus} tabIndex={-1} className="text-2xl font-semibold outline-none [overflow-wrap:anywhere]">Opening <span translate="no">{projectName(name).slice(0, 120)}</span></h1>
           <Stages {...load} />
           <p className="max-w-[46ch] text-ink-2">The analysis starts when the page is open, and you can look around while it runs.</p>
           {cancel && <Button variant="outline" className="justify-self-start" onClick={cancel}>Cancel opening</Button>}
@@ -72,7 +72,7 @@ export function OpenFailed({ name = '', problem, phase, temporary, retry, openAn
   return (
     <div role="alert" className="absolute inset-0 z-10 overflow-y-auto bg-sheet p-7 max-sm:p-4">
       <div className="grid max-w-xl gap-4">
-        <h2 className="text-2xl font-semibold [overflow-wrap:anywhere]">Could not open {projectName(name).slice(0, 120)}</h2>
+        <h2 className="text-2xl font-semibold [overflow-wrap:anywhere]">Could not open <span translate="no">{projectName(name).slice(0, 120)}</span></h2>
         <p className="text-danger [overflow-wrap:anywhere]">{problem}</p>
         <p className="text-ink-2">
           {engine ? 'The engine comes from this site. Check the connection, then retry.'

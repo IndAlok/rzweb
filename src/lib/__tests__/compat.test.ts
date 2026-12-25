@@ -1,0 +1,66 @@
+import { createHash } from 'node:crypto';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+
+const taken: [object, string][] = [
+  [globalThis, 'structuredClone'], [Object, 'hasOwn'], [Crypto.prototype, 'randomUUID'], [Crypto.prototype, 'subtle'],
+  [DataView.prototype, 'getBigUint64'], [DataView.prototype, 'getBigInt64'],
+  [AbortSignal.prototype, 'reason'], [AbortSignal.prototype, 'throwIfAborted'], [AbortController.prototype, 'abort'],
+];
+const natives = taken.map(([owner, name]) => Object.getOwnPropertyDescriptor(owner, name)!);
+const numbers = new DataView(Uint8Array.of(0x80, 1, 2, 3, 4, 5, 6, 0xf7, 0x7f, 0xff).buffer);
+const read = () => [true, false].flatMap(little => [0, 1, 2].flatMap(at => [numbers.getBigUint64(at, little), numbers.getBigInt64(at, little)]));
+const native = read();
+
+beforeAll(async () => {
+  for (const [owner, name] of taken.slice(0, -1)) Reflect.deleteProperty(owner, name);
+  // like a browser that knows no reason.
+  const { value: abort } = natives.at(-1)!;
+  AbortController.prototype.abort = function () { abort.call(this); };
+  vi.resetModules();
+  await import('../compat');
+});
+afterAll(() => taken.forEach(([owner, name], index) => Object.defineProperty(owner, name, natives[index])));
+
+it('reads 64-bit numbers like the browser', () => {
+  expect(read()).toEqual(native);
+});
+
+it('makes ids that a store takes', () => {
+  const ids = Array.from({ length: 50 }, () => crypto.randomUUID());
+  for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(new Set(ids).size).toBe(50);
+});
+
+it('hashes a file on a page without https', async () => {
+  const data = Uint8Array.from({ length: 200 }, (_, i) => i);
+  const part = data.subarray(7, 150);
+  for (const input of [data, part, data.buffer, new Uint8Array()])
+    expect(Buffer.from(await crypto.subtle.digest('SHA-256', input)).toString('hex')).toBe(createHash('sha256').update(new Uint8Array(input)).digest('hex'));
+});
+
+it('stops work with the reason that was given', () => {
+  const controller = new AbortController();
+  const { signal } = controller;
+  expect(signal.reason).toBeUndefined();
+  signal.throwIfAborted();
+  const seen: unknown[] = [];
+  signal.addEventListener('abort', () => seen.push(signal.reason));
+  controller.abort('moved on');
+  controller.abort('too late');
+  expect(seen).toEqual(['moved on']);
+  expect(signal.reason).toBe('moved on');
+  expect(() => signal.throwIfAborted()).toThrow('moved on');
+  const plain = new AbortController();
+  plain.abort();
+  expect(plain.signal.reason).toMatchObject({ name: 'AbortError' });
+});
+
+it('copies the plain data of a graph', () => {
+  const layers = { name: 'a', rows: [['b'], []], at: { x: 1, y: null } };
+  const copy = structuredClone(layers);
+  expect(copy).toEqual(layers);
+  expect(copy.rows[0]).not.toBe(layers.rows[0]);
+  expect(copy.at).not.toBe(layers.at);
+  const { hasOwn } = Object as any;
+  expect([hasOwn(layers, 'rows'), hasOwn(layers, 'toString'), hasOwn(Object.create(null), 'a')]).toEqual([true, false, false]);
+});

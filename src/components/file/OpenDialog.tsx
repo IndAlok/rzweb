@@ -19,7 +19,7 @@ export function OpenDialog({ file, privately = false, source, onOpen, close }: P
     <Dialog open onOpenChange={close}>
       <OpenOptions file={file} temporary={temporary} onTemporary={setTemporary} source={source} onOpen={onOpen} openButton={openButton}
         frame={(options, actions) => (
-          <DialogPanel title={'Open ' + file.name} focusFirst={openButton} actions={actions}
+          <DialogPanel title={<>Open <span translate="no">{file.name}</span></>} focusFirst={openButton} actions={actions}
             text={source ? 'Opens the original file again as a new project. Notes, tags and saved searches come along. Names, comments and bookmarks belong to the old addresses and stay in the project they are in.'
               : 'Check how Rizin reads the file, or choose another way.'}>{options}</DialogPanel>
         )}>

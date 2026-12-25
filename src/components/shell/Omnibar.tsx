@@ -117,8 +117,9 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   useEffect(() => () => useUIStore.getState().closePalette(), [rizin]);
 
   const text = query.trim();
-  const command = text.startsWith('>') ? text.slice(1).trim() : null;
-  const wantedHelp = help && text.startsWith('?') ? text.slice(1).trim() : null;
+  // the second one is what an input method for chinese or japanese types.
+  const command = /^[>＞]/.test(text) ? text.slice(1).trim() : null;
+  const wantedHelp = help && /^[?？]/.test(text) ? text.slice(1).trim() : null;
   const searching = open && command === null && wantedHelp === null && text !== '';
 
   const { value: flags, loading } = useEngineData(rizin, 'flags', revision, async rz => (await rz.flags('*')).flags, searching);
@@ -269,7 +270,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
           onClick={() => { if (!open) openPalette(); }}
           onChange={event => { if (!open) openPalette(event.target.value); else change(event.target.value); }} onKeyDown={onKeyDown} />
         <span id={id + '-hint'} hidden>An address, a name, a name plus or minus a number, file: and an offset, or &gt; and a Rizin command. ? finds commands.</span>
-        {!open && here && <span className="min-w-0 flex-1 truncate font-mono text-xs" aria-hidden="true" title={here} onClick={() => input.current?.click()}>{here}</span>}
+        {!open && here && <span translate="no" className="min-w-0 flex-1 truncate font-mono text-xs" aria-hidden="true" title={here} onClick={() => input.current?.click()}>{here}</span>}
         {busy && <Busy className="mr-1 shrink-0" />}
         {!open && <Kbd keys={KEYS.search} className="max-lg:hidden" />}
         {open
@@ -302,7 +303,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
               {described.details?.map(({ title, lines }, i) => (
                 <Fragment key={i}>
                   <p className="mt-2 font-semibold text-ink">{title}</p>
-                  {lines.map(({ text: example, comment }, j) => <p key={j}><span className="font-mono text-xs text-ink">{example}</span> {comment}</p>)}
+                  {lines.map(({ text: example, comment }, j) => <p key={j}><span translate="no" className="font-mono text-xs text-ink">{example}</span> {comment}</p>)}
                 </Fragment>
               ))}
             </div>
@@ -326,10 +327,10 @@ function Row({ id, index, offer, active, mark, choose }: { id: string; index: nu
       className={cn('flex min-h-control cursor-default items-center gap-4 px-3', blocked !== undefined && 'text-ink-3', active && 'bg-ink text-sheet')}
       onPointerMove={() => { if (!active) mark(); }} onClick={choose}>
       <span className="min-w-0 flex-1">
-        <span className={cn('block truncate', code && 'font-mono text-xs leading-5')}>{label}</span>
+        <span translate={code ? 'no' : undefined} className={cn('block truncate', code && 'font-mono text-xs leading-5')}>{label}</span>
         {more && <span className={cn('block truncate pb-1 text-xs', !active && 'text-ink-2')}>{more}</span>}
       </span>
-      {note && <span className={cn('max-w-[45%] shrink-0 truncate font-mono text-xs', !active && 'text-ink-3')}>{note}</span>}
+      {note && <span translate="no" className={cn('max-w-[45%] shrink-0 truncate font-mono text-xs', !active && 'text-ink-3')}>{note}</span>}
     </div>
   );
 }

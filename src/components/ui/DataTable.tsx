@@ -14,7 +14,7 @@ import { displayCell, tableContent, tableIndex, tableRows, type Sort } from '@/l
 import type { ReportState } from '@/lib/rizin/rizinProtocol';
 import { useRowActions } from '@/lib/rowActions';
 import { SHORT, SMALL } from '@/lib/screens';
-import { MOD_KEY, opensBeside } from '@/lib/shortcuts';
+import { composes, findKey, latinKey, MOD_KEY, opensBeside } from '@/lib/shortcuts';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { downloadBytes } from '@/lib/utils/download';
@@ -361,7 +361,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
     else if (key === 'Enter' && currentRow !== undefined) openRow(currentRow, opensBeside(event));
     else if (key === ' ' && plain) setOpen(!open);
     else if (key === 'Escape' && open) setOpen(false);
-    else if (key === 'c' && opensBeside(event) && currentRow !== undefined && !String(window.getSelection())) void copyText(nameOf(currentRow), visibleText(nameOf(currentRow)));
+    else if (latinKey(event) === 'c' && opensBeside(event) && currentRow !== undefined && !String(window.getSelection())) void copyText(nameOf(currentRow), visibleText(nameOf(currentRow)));
     else if (key.length === 1 && plain) {
       setQuery(query + key);
       field.current?.focus();
@@ -370,7 +370,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
     event.stopPropagation();
   };
   const onFieldKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (composes(event.nativeEvent)) return;
     if (event.key === 'Escape' && query) setQuery('');
     else if (event.key === 'ArrowDown' && count) {
       moveTo(Math.max(0, current));
@@ -384,7 +384,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
   };
   // the browser itself would only find the rows that are drawn.
   const onFind = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'f' || !opensBeside(event) || event.shiftKey || event.altKey) return;
+    if (!findKey(event)) return;
     event.preventDefault();
     event.stopPropagation();
     field.current?.focus();
@@ -498,7 +498,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
             {/* one line high: what does not fit beside the rest is not there at all. */}
             <span className={cn('flex h-5 min-w-0 flex-1 flex-wrap gap-x-3 overflow-hidden text-ink-2', amount && 'max-sm:hidden')} title={note ? undefined : origin}>
               {note ? <span className="min-w-0 truncate">{note}</span> : <>
-                {state?.command && <span className="font-mono text-xs leading-5 text-ink-3">{state.command}</span>}
+                {state?.command && <span translate="no" className="font-mono text-xs leading-5 text-ink-3">{state.command}</span>}
                 {origin && <span className="min-w-0 flex-[1_1_16ch] truncate">{origin}</span>}
               </>}
             </span>
@@ -521,7 +521,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
           {small
             ? <thead role="rowgroup" className="sr-only"><tr role="row" aria-rowindex={1}>{columns.map(column => <th key={column.title} role="columnheader">{column.title}</th>)}</tr></thead>
             : <TableHead columns={columns} sort={sort} onSort={setSort} onWidth={onWidth} onReset={() => setColumnWidth(title)} leave={() => { if (count) moveTo(Math.max(0, current)); focusRows(); }} />}
-          <tbody ref={body} role="rowgroup" className={cn('relative block w-full [grid-template-columns:inherit]', !small && 'min-w-[var(--table)]')} style={{ height, '--shift': shift + 'px' } as CSSProperties} {...pointer} {...press.handlers}>
+          <tbody ref={body} role="rowgroup" translate="no" className={cn('relative block w-full [grid-template-columns:inherit]', !small && 'min-w-[var(--table)]')} style={{ height, '--shift': shift + 'px' } as CSSProperties} {...pointer} {...press.handlers}>
             {drawn.map(at => <TableRow key={at} row={rowAt(at)} at={at} top={(at - base) * rowHeight} height={rowHeight} id={`${id}-${at}`} columns={columns} digits={digits} links={links} current={at === current} more={!small && (at === current || at === hovered)} small={small} />)}
           </tbody>
         </table>

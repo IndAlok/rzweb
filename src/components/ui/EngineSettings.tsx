@@ -98,7 +98,7 @@ export function EngineSettings({ rizin, name }: { rizin: RizinInstance; name: st
             return (
               <li key={key} className="flex items-start justify-between gap-4 py-2">
                 <div className="min-w-0 text-xs text-ink-2">
-                  <label htmlFor={locked ? undefined : id} className="block break-all font-mono text-ink">{key}</label>
+                  <label htmlFor={locked ? undefined : id} translate="no" className="block break-all font-mono text-ink">{key}</label>
                   {description && <p>{description}</p>}
                   {multiple && <p>Any of: {options!.join(', ')}</p>}
                   {locked && <p>{locked}</p>}
@@ -109,7 +109,7 @@ export function EngineSettings({ rizin, name }: { rizin: RizinInstance; name: st
                   {saving === key && <p role="status">Saving…</p>}
                   {failure?.name === key && <p role="alert" className="text-danger">{failure.message}</p>}
                 </div>
-                {locked ? <span className="max-w-44 shrink-0 break-all text-right font-mono text-xs text-ink-2">{value}</span>
+                {locked ? <span translate="no" className="max-w-44 shrink-0 break-all text-right font-mono text-xs text-ink-2">{value}</span>
                   : <Control id={id} setting={setting} save={next => void save(key, next)} />}
               </li>
             );

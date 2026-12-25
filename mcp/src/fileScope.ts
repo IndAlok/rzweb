@@ -24,9 +24,9 @@ async function resolved(file: string): Promise<string> {
   }
 }
 
-const holds = (folder: string, file: string) => {
-  const way = path.relative(folder, file);
-  return way !== '..' && !way.startsWith('..' + path.sep) && !path.isAbsolute(way);
+export const holds = (folder: string, file: string, { relative, sep, isAbsolute } = path) => {
+  const way = relative(folder, file);
+  return way !== '..' && !way.startsWith('..' + sep) && !isAbsolute(way);
 };
 
 // the path to use for a file that a client named.
