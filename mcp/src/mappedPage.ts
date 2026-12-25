@@ -1,6 +1,7 @@
 import { ToolError } from './toolError.js';
 import { address64, addressValue, requireAddress, requireMapped, visibleMapping, type Address } from './location.js';
 import { decodeInstructionComment, escapedBytes } from './annotation.js';
+import { flagsAt } from './flags.js';
 import { list, parseNativeJson, reportsAt } from './nativeJson.js';
 import { variableLines, type Variable } from './typeLayout.js';
 
@@ -62,7 +63,8 @@ function describeBare(rows: Op[], command: ReadCommand) {
   const at = bare.map(row => requireAddress(row.offset));
   const bytes = command('p8 @@@= ' + bare.map((row, i) => at[i] + ' ' + Math.min(row.size, 256)).join(' ')).trim().split('\n');
   if (bytes.length !== bare.length) throw new Error('Incomplete mapped byte read.');
-  const [flags, from, to, notes] = ['fl.j', 'axfj', 'axtj', 'C.j'].map(report => reportsAt(command, report, at));
+  const flags = flagsAt(command, at);
+  const [from, to, notes] = ['axfj', 'axtj', 'C.j'].map(report => reportsAt(command, report, at));
   bare.forEach((row, i) => {
     const note = notes[i].find(({ type }) => type === 'CCu')?.name;
     row.bytes = bytes[i];

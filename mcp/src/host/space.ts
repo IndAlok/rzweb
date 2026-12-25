@@ -58,7 +58,7 @@ type Content = Iterable<Uint8Array> | AsyncIterable<Uint8Array>;
 export async function saveSealed(space: Space, destination: string, size: number, content: Content, header: Uint8Array = new Uint8Array()) {
   const { folder, key, limit, reserve } = space;
   const temporary = destination + '.' + randomUUID() + '.tmp';
-  await fs.mkdir(path.dirname(destination), { recursive: true });
+  await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
   // every write waits for the disk. an engine process may not call fsync.
   const file = await fs.open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_SYNC, 0o600);
   try {

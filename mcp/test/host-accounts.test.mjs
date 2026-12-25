@@ -343,6 +343,56 @@ test('an account goes 14 days after its last use, not earlier', { skip }, async 
   assert.equal((await readdir(join(store, 'accounts'))).length, 0);
 });
 
+test('an account that never stored a file goes after 30 days, also when the others are kept for longer', { skip }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'rzweb-host-'));
+  const store = join(folder, 'store');
+  const config = join(folder, 'config.json');
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  t.mock.method(console, 'log', () => {});
+  const real = Date.now;
+  let ahead = 0;
+  t.mock.method(Date, 'now', () => real() + ahead);
+  const day = 24 * 3_600_000;
+  const during = async (limits, task) => {
+    await writeFile(config, JSON.stringify({ listen: 0, store, limits: { disk_reserve_mb: 0, ...limits } }));
+    const server = await startHere(readConfig(config));
+    try {
+      return await task(async (key, path, options) => {
+        const answer = await fetch(server.address + path, { ...options, headers: { accept: 'application/json', authorization: 'Bearer ' + key } });
+        return { status: answer.status, body: await answer.text() };
+      });
+    } finally {
+      await server.close(0);
+    }
+  };
+  const accounts = async () => (await readdir(join(store, 'accounts'))).length;
+  const [empty, emptied, full] = [newKey(), newKey(), newKey()];
+  const long = { idle_days: 60 };
+  await during(long, async ask => {
+    for (const key of [empty, emptied, full]) assert.equal((await ask(key, '/account', { method: 'PATCH', body: '{"write":true,"commands":false}' })).status, 200);
+    for (const key of [emptied, full]) assert.equal((await ask(key, '/files/a', { method: 'PUT', body: 'abc' })).status, 201);
+    assert.equal((await ask(emptied, '/files/a', { method: 'DELETE' })).status, 200);
+    const left = async key => Math.round((Date.parse(JSON.parse((await ask(key, '/account')).body).kept_until) - Date.now()) / day);
+    assert.deepEqual([await left(empty), await left(emptied), await left(full)], [30, 60, 60]);
+    assert.match((await ask(full, '/privacy')).body, /An account that never stored a file goes after 30 days\./);
+  });
+  ahead = 29.9 * day;
+  await during(long, async () => assert.equal(await accounts(), 3));
+  ahead = 30.1 * day;
+  await during(long, async ask => {
+    assert.equal(await accounts(), 2);
+    assert.equal((await ask(full, '/files/a')).status, 200);
+  });
+  // what counts for all accounts counts for an empty one too.
+  await during({}, async ask => {
+    assert.equal((await ask(empty, '/account', { method: 'PATCH', body: '{"write":true,"commands":false}' })).status, 200);
+    assert.doesNotMatch((await ask(empty, '/privacy')).body, /never stored a file/);
+  });
+  assert.equal(await accounts(), 2);
+  ahead = 44.2 * day;
+  await during({}, async () => assert.equal(await accounts(), 0));
+});
+
 test('a full disk keeps everything that is there', { skip }, async t => {
   const { bavail, bsize } = await (await import('node:fs/promises')).statfs(tmpdir());
   // the room that has to stay free is more than there is.
@@ -371,7 +421,7 @@ test('damage is told, not hidden', { skip }, async t => {
 });
 
 test('other websites get no answer, and one visitor cannot make accounts without end', { skip }, async t => {
-  const host = await startHost(t, { origins: ['https://tab.example'], visitor_header: 'x-real-ip', limits: { new_accounts_per_day: 3 } });
+  const host = await startHost(t, { origins: ['https://tab.example'], visitor_header: 'x-real-ip' });
   const { key } = await connect(t, host);
   const auth = { authorization: 'Bearer ' + key };
   const evil = { origin: 'https://evil.example', ...auth };
@@ -388,15 +438,17 @@ test('other websites get no answer, and one visitor cannot make accounts without
   assert.equal((await fetch(host.url + '/files', { headers: { origin: host.address, ...auth } })).status, 200);
 
   const put = (who, address) => fetch(host.url + '/files/a', { method: 'PUT', body: 'x', headers: { authorization: 'Bearer ' + who, 'x-real-ip': address } });
-  const keys = Array.from({ length: 5 }, newKey);
-  assert.deepEqual([(await put(keys[0], '2001:db8:1:2::1')).status, (await put(keys[1], '2001:db8:1:2:aaaa::9')).status, (await put(keys[2], '2001:0db8:0001:0002:0:0:0:3')).status], [201, 201, 201]);
-  const over = await put(keys[3], '2001:db8:1:2:ffff:ffff:ffff:ffff');
+  const keys = Array.from({ length: 7 }, newKey);
+  // all networks of one customer count as one address.
+  const own = ['2001:db8:1:2::1', '2001:db8:1:2:aaaa::9', '2001:0db8:0001:0002:0:0:0:3', '2001:db8:1:3::1', '2001:db8:1:ffff::1'];
+  for (const [at, address] of own.entries()) assert.equal((await put(keys[at], address)).status, 201, address);
+  const over = await put(keys[5], '2001:db8:1:4::1');
   assert.equal(over.status, 429);
   assert.match((await over.json()).message, /Too many new accounts/);
   // whoever has an account goes on, and so does the neighbour.
   assert.equal((await put(keys[0], '2001:db8:1:2::1')).status, 201);
-  assert.equal((await put(keys[3], '2001:db8:1:3::1')).status, 201);
-  assert.equal((await put(keys[4], '192.0.2.7')).status, 201);
+  assert.equal((await put(keys[5], '2001:db8:2:3::1')).status, 201);
+  assert.equal((await put(keys[6], '192.0.2.7')).status, 201);
   // the same limit counts for a tool that needs an account.
   const tool = await modern(host, newKey())('tools/call', { name: 'file_upload_link', arguments: {} }, { headers: { 'x-real-ip': '2001:db8:1:2::77' } });
   assert.match(tool.result.content[0].text, /Too many new accounts/);

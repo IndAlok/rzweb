@@ -209,6 +209,25 @@ test('graphs match the blocks and calls of the native release', { skip }, async 
   assert.equal((await call('call_graph', { context_id, address: '0x0' }, true)).code, 'not-found');
 });
 
+test('a chosen flag space hides no name from the call graph and from data', { skip }, async t => {
+  const { call } = await workspace(t, true, true);
+  const { context_id } = await call('context_create', { path: join(fixtures, 'debug-pie') });
+  await call('analysis_start', { context_id, depth: 1 });
+  const [{ vaddr }] = native('debug-pie', 'izj');
+  const read = async () => [(await call('call_graph', { context_id })).nodes,
+    (await call('disasm', { context_id, address: hex(vaddr), count: 1 })).rows[0].flags];
+  const before = await read();
+  await call('command', { context_id, command: 'fs symbols' });
+  const [nodes, flags] = await read();
+  assert.deepEqual([nodes, flags], before);
+  const titles = native('debug-pie', 'aa;fs symbols', 'agC json').nodes.map(node => node.title);
+  assert.ok(nodes.some(node => node.name.startsWith('reloc.')) && nodes.every(node => titles.includes(node.name)));
+  const [line] = native('debug-pie', `fs symbols;pdJ 1 @ ${vaddr} @e:asm.lines=false`);
+  assert.ok(flags.length && flags.every(flag => line.text.includes(`;-- ${flag}:`)), line.text);
+  const chosen = parseNativeJson((await call('command', { context_id, command: 'fslj' })).output).find(space => space.selected);
+  assert.equal(chosen.name, 'symbols');
+});
+
 test('an analysis reports each stage and keeps the finished ones when its request is cancelled', { skip }, async t => {
   const { client, call } = await workspace(t);
   const { context_id } = await call('context_create', { path: join(fixtures, 'debug-pie') });
