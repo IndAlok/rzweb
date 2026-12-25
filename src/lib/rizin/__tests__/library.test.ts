@@ -23,7 +23,9 @@ vi.mock('../RizinInstance', () => ({
 }));
 
 const original = Uint8Array.from({ length: 4000 }, (_, i) => i);
-const index = (zip: Uint8Array) => JSON.parse(new TextDecoder().decode(unzipSync(zip)['projects.json']));
+const unzip = async (zip: Blob) => unzipSync(new Uint8Array(await zip.arrayBuffer()));
+const index = async (zip: Blob) => JSON.parse(new TextDecoder().decode((await unzip(zip))['projects.json']));
+const zipped = (files: Record<string, Uint8Array>) => new Blob([zipSync(files) as Uint8Array<ArrayBuffer>]);
 
 async function library() {
   const image = FileBytes.of(original).copy().write(100, Uint8Array.of(7));
@@ -71,7 +73,7 @@ it('exports the healthy projects and names the damaged ones', async () => {
   const { data, skipped } = await exportLibrary([good, bad, lost]);
   expect(skipped.map((row) => row.name)).toEqual(['bad', 'lost']);
   expect(skipped[1].reason).toContain('original file is missing');
-  expect(index(data).map((row: any) => [row.name, !!row.path, !!row.skipped]))
+  expect((await index(data)).map((row: any) => [row.name, !!row.path, !!row.skipped]))
     .toEqual([['good', true, false], ['bad', false, true], ['lost', false, true]]);
   await deleteContext(good.id);
   const result = await importLibrary(data, 2);
@@ -82,18 +84,18 @@ it('keeps going past broken entries of a zip and refuses one that is no export',
   const project = await createContext({ name: 'kept', data: Uint8Array.of(21), rzdb: Uint8Array.of(22) });
   const { data } = await exportLibrary([project]);
   await deleteContext(project.id);
-  const files = unzipSync(data);
-  const [row] = index(data);
+  const files = await unzip(data);
+  const [row] = await index(data);
   const rows = [
     null, { name: 'no file', path: '../../etc/passwd' }, { name: 'proto', path: '__proto__' },
     { name: 'wrong bytes', path: 'raw.bin', originalHash: 'ab' }, { ...row, name: 'cut', path: 'cut.rzwebprj' }, row,
   ];
-  const zip = zipSync({ ...files, 'raw.bin': Uint8Array.of(1), 'cut.rzwebprj': files[row.path].subarray(0, -1),
+  const zip = zipped({ ...files, 'raw.bin': Uint8Array.of(1), 'cut.rzwebprj': files[row.path].subarray(0, -1),
     'projects.json': strToU8(JSON.stringify(rows)) });
   const result = await importLibrary(zip, 2);
   expect([result.added, result.skipped.map((item) => item.name)])
     .toEqual([1, ['Project 1', 'no file', 'proto', 'wrong bytes', 'cut']]);
-  await expect(importLibrary(zipSync({ 'a.txt': strToU8('x') }), 2)).rejects.toThrow('not an RzWeb library export');
+  await expect(importLibrary(zipped({ 'a.txt': strToU8('x') }), 2)).rejects.toThrow('not an RzWeb library export');
   await expect(importLibrary(zip, 2, { signal: AbortSignal.abort(new Error('stopped')) })).rejects.toThrow('stopped');
 });
 
@@ -117,7 +119,7 @@ it('exports the library in the format of earlier releases and names what it cann
   const raw = await createContext({ name: 'raw', data: Uint8Array.of(3, 4), rzdb: Uint8Array.of(5), target });
   const { data, skipped } = await exportLibrary([edited, plain, raw], { legacy: true });
   expect(skipped).toEqual([{ name: 'raw', reason: expect.stringContaining('address mapping') }]);
-  const files = unzipSync(data);
+  const files = await unzip(data);
   const bundle = decodeProjectBundle(files['0001-edited.rzwebprj'])!;
   expect([bundle.name, bundle.binary[100], [...bundle.rzdb]]).toEqual(['edited', 7, [1]]);
   expect([...files['0002-plain.bin']]).toEqual([1, 2]);
@@ -126,7 +128,8 @@ it('exports the library in the format of earlier releases and names what it cann
 it('refuses an export above the limit before it reads a file', async () => {
   const ctx = await createContext({ name: 'huge', data: Uint8Array.of(200, 1) });
   await deleteContext((await createContext({ name: 'other', data: Uint8Array.of(200, 2) })).id);
-  await expect(exportLibrary([ctx, { ...ctx, fileSize: 300 * 1024 * 1024 }])).rejects.toThrow('300 MB');
+  const small = Array(12).fill({ ...ctx, fileSize: 90 * 2 ** 20 });
+  await expect(exportLibrary([ctx, ...small])).rejects.toThrow('These projects hold 1080 MB. One export can hold 1024 MB.');
 });
 
 it('says where a project came from', () => {
@@ -164,7 +167,7 @@ it('finds the saved copy of a project file', async () => {
   const { readProject } = await import('../projectBundle');
   const read = async (ctx: Awaited<ReturnType<typeof createContext>>) => {
     const { data } = await exportLibrary([ctx]);
-    return (await readProject(unzipSync(data)[index(data)[0].path]))!;
+    return (await readProject((await unzip(data))[(await index(data))[0].path]))!;
   };
   const data = Uint8Array.of(202, 1);
   const saved = await createContext({ name: 'once', data, rzdb: Uint8Array.of(1), image: FileBytes.of(Uint8Array.of(202, 9)) });

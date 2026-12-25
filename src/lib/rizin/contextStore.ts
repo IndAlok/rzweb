@@ -174,7 +174,18 @@ export const partLock = (id: string) => 'rzweb-import:' + id;
 
 export async function storePart(id: string, index: number, data: Blob) {
   const db = await getDB();
-  await atomicWrite(() => db.transaction('artifacts', 'readwrite'), tx => tx.store.put({ hash: `part:${id}:${String(index).padStart(6, '0')}`, data }));
+  try {
+    await atomicWrite(() => db.transaction('artifacts', 'readwrite'), (tx) => {
+      const put = tx.store.put({ hash: `part:${id}:${String(index).padStart(6, '0')}`, data });
+      // a thread that hashes has no time to end it later.
+      tx.commit();
+      return put;
+    });
+  } catch (error) {
+    // webkit stores no blobs in a private window.
+    if ((error as Error).name !== 'DataCloneError') throw error;
+    throw new Error('This private window cannot store files above 100 MiB. Open it as a private workspace, or save it in a normal window.');
+  }
 }
 
 // the parts that no project has taken, unless a window is still reading that file.

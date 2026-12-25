@@ -181,6 +181,18 @@ test('an upload and the project made of it count once', async t => {
   assert.ok((await stat(await files.target('program'))).nlink === 1);
 });
 
+test('an account with room for it gets a file above 100 mib back', async t => {
+  const size = 101 * MiB;
+  const room = await space(t, { limit: 3 * size, fileLimit: size });
+  const files = new AccountFiles(room);
+  const data = Buffer.alloc(size, 'firmware');
+  await files.put('disk.img', size, [data]);
+  const { place } = await files.open('disk.img');
+  const store = new SealedStore(room);
+  const { artifactHash } = await store.importFile(place, { offset: 0, size }, async () => {}, bytes => store.createContext({ name: 'disk.img', data: bytes }));
+  assert.ok(data.equals((await store.getArtifact(artifactHash)).data.whole()));
+});
+
 test('a save that ends in the middle leaves the old file', async t => {
   const room = await space(t);
   const files = new AccountFiles(room);

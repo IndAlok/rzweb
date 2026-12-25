@@ -29,6 +29,7 @@ import type { OwnWork, Start } from '../../../mcp/src/ownWork';
 import type { ProjectFile } from '../../../mcp/src/projectFiles';
 import type { MapEdit, OpenMap } from '../../../mcp/src/fileMaps';
 import type { FilesChange, ListedFile } from './sessionFiles';
+import type { FilePart } from '../../../mcp/src/fileBytes';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
 
 export interface RizinFile {
@@ -131,6 +132,11 @@ export interface SaveIssue {
   message: string;
 }
 
+export interface FilePosition {
+  done: number;
+  total: number;
+}
+
 export interface RizinStateSnapshot {
   saveIssue?: SaveIssue | null;
   pendingSave?: boolean;
@@ -199,7 +205,7 @@ export type RizinRequest =
   | { id: number; method: 'getXrefs'; address: Address; scope?: XrefScope }
   | { id: number; method: 'getCallGraph'; address: Address; mode: CallGraphMode; expanded?: Address[] }
   | { id: number; method: 'getDecompilation'; address: Address; engine?: DecompilerChoice }
-  | { id: number; method: 'exportProject'; format?: import('./projectBundle').ProjectFormat; attached?: boolean }
+  | { id: number; method: 'exportProject'; format?: import('./projectBundle').ProjectFormat; attached?: boolean; fileHash?: string }
   | { id: number; method: 'projectFiles'; change?: FilesChange }
   | { id: number; method: 'projectFile'; hash: string }
   | { id: number; method: 'fileMaps'; change?: MapEdit }
@@ -214,7 +220,7 @@ export type RizinRequest =
   | { id: number; method: 'replayEdit'; direction: EditDirection }
   | { id: number; method: 'resetImage' }
   | { id: number; method: 'patchFile'; offset: number; hex: string }
-  | { id: number; method: 'exportBinary'; text?: TextLayout }
+  | { id: number; method: 'exportBinary'; text?: TextLayout; part?: FilePart }
   | { id: number; method: 'copyProject' }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'debugNote' }
@@ -273,7 +279,7 @@ export interface RizinResultMap {
   getXrefs: { xrefs: XrefsResult };
   getCallGraph: { graph: CallGraphResult };
   getDecompilation: FunctionListing;
-  exportProject: { data: Uint8Array };
+  exportProject: { data: Uint8Array | Blob };
   projectFiles: { files: ListedFile[] };
   projectFile: { data: Uint8Array | Blob | null };
   fileMaps: { maps: OpenMap[] };
@@ -329,7 +335,9 @@ export type RizinWorkerEvent =
   | { event: 'persistence'; issue: SaveIssue | null; head: string | null; pending: boolean }
   | { event: 'notice'; notice: RizinNotice }
   | { event: 'analysisChanged'; analysis: AnalysisData | null; state: RizinStateSnapshot }
-  | { event: 'job'; job: AnalysisJob };
+  | { event: 'job'; job: AnalysisJob }
+  // of the running request.
+  | ({ event: 'reading' } & FilePosition);
 
 // each request has a slot in the shared flag. the page writes its id there to stop it, the worker the negative id
 // when it begins. the message reaches scripts that only wait.

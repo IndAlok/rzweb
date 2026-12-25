@@ -1,4 +1,5 @@
 import { beforeChanges, forkContext, getContext, getRevision, listRevisionMeta, recordAnalysisJob } from '@/lib/rizin/contextStore';
+import { hashFile } from '@/lib/rizin/fileImport';
 import { originalOf } from '@/lib/rizin/library';
 import { libraryProject } from '@/lib/rizin/linkedLibraries';
 import { sameNames, tabTitle } from '@/lib/rizin/tabNames';
@@ -20,6 +21,8 @@ import type { WorkspaceQuery } from '../../mcp/src/workspaceSearch';
 import type { AnalysisPlan } from '../../mcp/src/passes';
 import { OpenDialog } from '@/components/file/OpenDialog';
 import { useProjectFiles } from '@/components/file/ProjectFiles';
+import { Reading } from '@/components/file/Reading';
+import { useWork } from '@/components/file/Work';
 import { ProjectNotes } from '@/components/file/ProjectNotes';
 import { RevisionHistory } from '@/components/file/RevisionHistory';
 import type { ProjectFormat } from '@/lib/rizin/projectBundle';
@@ -135,6 +138,7 @@ export default function AnalysisPage() {
   const [analysisOpen, setAnalysisOpen] = useState(false);
   const [inspector, setInspector] = useState(false);
   const [savingProject, setSavingProject] = useState(false);
+  const { run: readFirst, view: reading } = useWork('Saving project');
   const [opening, setOpening] = useState<{ file: File; source?: RzwebContext; beginning?: Beginning; address?: Address } | null>(null);
   // where a tab goes once its engine is ready.
   const [arrival, setArrival] = useState<{ id: string; address: Address } | null>(null);
@@ -657,19 +661,26 @@ export default function AnalysisPage() {
   const handleSaveProject = useCallback(async (format: ProjectFormat = 'bundle', attached = !!currentFile?.temporary) => {
     if (!activeInstance || !currentFile) return;
 
-    setSavingProject(true);
-    try {
-      const data = await activeInstance.exportProject(format, attached);
+    const save = async (fileHash?: string) => {
+      const data = await activeInstance.exportProject(format, attached, fileHash);
       const baseName = currentFile.name.replace(/[\\/:*?"<>|]+/g, '_') || 'rzweb-project';
       const extension = { bundle: 'rzwebprj', 'without-file': 'without-file.rzwebprj', legacy: 'v1.rzwebprj', raw: 'rzdb' }[format];
       downloadBytes(data, `${baseName}.${extension}`);
       toast.success('Project download started');
+    };
+    setSavingProject(true);
+    try {
+      // a large private file was not hashed when it was opened.
+      const { data: file } = currentFile;
+      if (format === 'raw' || activeInstance.fileHash || !(file instanceof File)) await save();
+      else await readFirst('Reading ' + file.name, async (signal, report) =>
+        save(await hashFile(file, { signal, onProgress: done => report(done, file.size) })));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to save project.');
     } finally {
       setSavingProject(false);
     }
-  }, [activeInstance, currentFile]);
+  }, [activeInstance, currentFile, readFirst]);
 
   const handleToggleWriteMode = useCallback(async () => {
     if (!activeInstance) return;
@@ -1250,7 +1261,7 @@ export default function AnalysisPage() {
               {currentView === 'decompiler' && decompiled}
               {currentView === 'hex' && activeInstance && <HexView key={activeTabId} addressesOf={links.addressesOf} onCursor={navigation.moveCursor} onCode={navigation.openCode} rizin={activeInstance} baseAddress={hexLayout.base} totalSize={hexLayout.size} writeMode={writeMode} discard={discardChanges} />}
               {currentView === 'strings' && <StringsView key={activeTabId} strings={strings} {...tableControls}
-                state={reports?.strings} onReload={async scan => activeInstance?.reloadReport('strings', scan)} onReferences={address => navigation.seek(address, 'xrefs')} />}
+                state={reports?.strings} onReload={async scan => activeInstance?.reloadReport('strings', scan)} progress={activeInstance && <Reading instance={activeInstance} />} onReferences={address => navigation.seek(address, 'xrefs')} />}
               {currentView === 'graph' && flowGraph && <GraphView key={activeTabId} {...flowGraph} onSeek={address => navigation.seek(address, 'graph')} />}
               {currentView === 'xrefs' && activeInstance && <XrefsView rizin={activeInstance} revision={analysisRevision} address={currentAddress} onSeek={navigation.openCode} onBeside={navigation.openBeside} />}
               {currentView === 'explorer' && activeInstance && <Suspense fallback={<p className="p-3 text-sm">Loading Explorer…</p>}><ExplorerView projectId={activeTabId!} currentAddress={currentAddress} inspect={setMappedAddress} key={activeTabId} rizin={activeInstance} revision={analysisRevision} onPhysical={navigation.openFile} onSeek={navigation.openCode} onHex={navigation.openHex} onOpen={file => setOpening({ file })} onLibrary={file => void openLibrary(file)} onAnalyzeAgain={() => void analyzeAgain()} /></Suspense>}
@@ -1346,7 +1357,7 @@ export default function AnalysisPage() {
           </div>
           {/* keeps its place, or each save would move the page */}
           {!currentFile?.temporary && <span role="status" className={cn(!pendingSave && 'invisible')}>Project changes pending</span>}
-          {currentFile?.temporary ? <div>Private · memory only</div> : <div className="hidden md:block">RzWeb</div>}
+          {currentFile?.temporary ? <div>{currentFile.data instanceof Blob ? 'Private · read from the disk' : 'Private · memory only'}</div> : <div className="hidden md:block">RzWeb</div>}
         </div>
       </footer>
 
@@ -1424,6 +1435,7 @@ export default function AnalysisPage() {
         if (opening.address !== undefined && tabById(file.id)) setArrival({ id: file.id, address: opening.address });
       }} />}
       {projectFiles.view}
+      {reading}
       {questions[0] && <LeaveDialog key={questions[0].id} {...questions[0]} />}
     </div>
   );

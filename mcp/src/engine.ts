@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { parseInventory } from './runtimeInventory.js';
 import { checkAsset, checkSessionExports, parseManifest, runtimeFiles } from './runtimeManifest.js';
 import { EngineFile, type EngineFiles } from './engineFile.js';
+import type { Progress } from './fileSearch.js';
 import type { FileBytes } from './fileBytes.js';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type RawTarget, type OpenRaw } from './target.js';
 import { parseNativeJson } from './nativeJson.js';
@@ -136,7 +137,9 @@ export class WasmEngine {
   lostMaps: string[] = [];
   // true while the client that asked for the running command no longer wants it.
   stopRequested: () => boolean = () => false;
-  // much larger reports run the engine out of its 2 gib of memory.
+  // is told how far a command has read a large file.
+  reading: Progress = () => {};
+  // much larger reports run the engine out of memory.
   reportLimit = 128 * 1024 * 1024;
 
   get hasApplyProject(): boolean {
@@ -240,6 +243,7 @@ export class WasmEngine {
     const configure = () => this.cmd('e log.level=3;e scr.pager=;e scr.color=0');
     try {
       this.file = new EngineFile(mod.FS, this.filePath, bytes);
+      this.file.reading = (at, size) => this.reading(at, size);
       if (debugFile) stageFile(mod.FS, this.debugFile = debugFile);
       if (target) this.openTarget(api, id, target, bytes.size);
       else this.openFile(api, id, rzdb?.byteLength ? projectBase(rzdb) : loadBase, Boolean(rzdb?.byteLength));

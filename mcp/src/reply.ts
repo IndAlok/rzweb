@@ -22,5 +22,5 @@ export function failure(error: unknown) {
   if (error instanceof OutputTooLarge) {
     return errorResult('too-large', 'Rizin\'s report is too large to read. Use describe_location for one address or search_file for text.', error.message);
   }
-  return errorResult(codeOf(error), error instanceof Error ? error.message : String(error), error instanceof ToolError ? error.detail : undefined);
+  return errorResult(codeOf(error), reasonOf(error), error instanceof ToolError ? error.detail : undefined);
 }

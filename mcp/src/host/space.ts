@@ -5,7 +5,7 @@ import path from 'node:path';
 import { cached, CHUNK, FileBytes } from '../fileBytes.js';
 import type { ClientFile, ClientFiles } from '../fileScope.js';
 import { cleanName } from '../names.js';
-import { DiskContextStore, type FilePart } from '../store.js';
+import { DiskContextStore, type FileContents, type ImportPart } from '../store.js';
 import { ToolError } from '../toolError.js';
 import { SealedFile, sealedSize, writeSealed } from './sealed.js';
 
@@ -86,13 +86,15 @@ export async function saveSealed(space: Space, destination: string, size: number
 
 const full = () => new ToolError('storage-full', 'The disk of the server is full. It takes no new files at the moment, and nothing was deleted. Try again later.');
 
-function* piecesOf(data: Uint8Array | FileBytes) {
-  if (!(data instanceof FileBytes)) yield data;
-  else for (let at = 0; at < data.size; at += CHUNK) yield data.slice(at, at + CHUNK);
+function* piecesOf(data: FileContents) {
+  for (const part of [data].flat()) {
+    if (!(part instanceof FileBytes)) yield part;
+    else for (let at = 0; at < part.size; at += CHUNK) yield part.slice(at, at + CHUNK);
+  }
 }
 
 const bytesOf = (data: string | Uint8Array | FileBytes) => typeof data === 'string' ? new TextEncoder().encode(data) : data;
-const sizeOf = (data: Uint8Array | FileBytes) => data instanceof FileBytes ? data.size : data.length;
+const sizeOf = (data: FileContents) => [data].flat().reduce((sum, part) => sum + (part instanceof FileBytes ? part.size : part.length), 0);
 
 function using<T>(file: string, key: Uint8Array, use: (file: SealedFile) => T): T {
   const sealed = new SealedFile(file, key);
@@ -104,7 +106,7 @@ function using<T>(file: string, key: Uint8Array, use: (file: SealedFile) => T): 
 }
 
 // a file out of an archive stays in memory. nothing readable may reach the disk.
-async function unpacked({ size, unpack }: Extract<FilePart, { unpack: unknown }>, limit: number, step: (done: number) => Promise<void>) {
+async function unpacked({ size, unpack }: Extract<ImportPart, { unpack: unknown }>, limit: number, step: (done: number) => Promise<void>) {
   const fits = (count: number) => {
     if (count > limit) throw new ToolError('too-large', `This server opens files up to ${mebibytes(limit)}. This one is larger when it is unpacked.`);
   };
@@ -149,8 +151,13 @@ export class SealedStore extends DiskContextStore {
     await saveSealed(this.space, file, sizeOf(bytes), piecesOf(bytes));
   }
 
+  // it is sealed on the disk, so it is opened whole.
+  protected override async openLarge(file: string) {
+    return FileBytes.of(await this.read(file));
+  }
+
   override async importFile<T>(
-    place: string, part: FilePart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>,
+    place: string, part: ImportPart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>,
   ): Promise<T> {
     const { data, whole } = 'unpack' in part ? { data: await unpacked(part, this.space.fileLimit, step), whole: false }
       : using(place, this.space.key, file => ({ data: file.bytes(part.offset, part.offset + part.size), whole: part.size === file.size }));
@@ -249,7 +256,7 @@ export class AccountFiles implements ClientFiles {
     return clean;
   }
 
-  async save(contents: Record<string, Uint8Array | FileBytes>, replace: boolean) {
+  async save(contents: Record<string, FileContents>, replace: boolean) {
     const taken = async (name: string) => fs.stat(await this.target(name)).then(() => true, () => false);
     if (!replace) {
       for (const name of Object.keys(contents)) {

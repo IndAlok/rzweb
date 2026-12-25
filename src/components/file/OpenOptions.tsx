@@ -7,7 +7,7 @@ import { useAnswer } from '@/hooks';
 import { computeFileHash, createContext, listContexts, listContextsForHash, type RzwebContext } from '@/lib/rizin';
 import type { StoredFile } from '@/lib/rizin/contextStore';
 import { fileHeader } from '@/lib/rizin/fileHeader';
-import { importFile } from '@/lib/rizin/fileImport';
+import { importFile, storedAlike } from '@/lib/rizin/fileImport';
 import { fileMembers, type FileMember } from '@/lib/rizin/fileMembers';
 import { placeText, reasonOf } from '@/lib/rizin/library';
 import { readDraft, wayOf, type OpeningDraft } from '@/lib/rizin/rawMapping';
@@ -183,7 +183,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, b
       };
       if (known) return await add({ hash: known.artifactHash, size });
       // a small one is just tried, the browser's numbers are too rough for it.
-      const missing = large ? size - await freeSpace() : 0;
+      const missing = large && !await storedAlike(file) ? size - await freeSpace() : 0;
       if (missing > 0) {
         setFull(missing);
         return false;
@@ -193,7 +193,7 @@ export function OpenOptions({ file: container, temporary, onTemporary, source, b
       if (isStorageFull(error)) {
         const missing = needed - await freeSpace();
         setFull(missing > 0 ? missing : needed);
-      } else if (!importing.current?.signal.aborted) toast.error(error instanceof Error ? error.message : 'Unable to open the selected binary.');
+      } else if (!importing.current?.signal.aborted) toast.error(reasonOf(error));
       return false;
     } finally {
       setBusy(false);

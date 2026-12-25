@@ -344,6 +344,8 @@ saved projects have a test of their own. it saves some with the published site (
 RZWEB_RELEASED_DIST=/path/to/published/dist python3 scripts/test-migration.py
 ```
 
+`RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-large.mjs npm run test:offline` takes a file of 101 MiB through saving, editing, searching, restoring and every export. `RZWEB_LARGE_MIB=3072` makes it 3 GiB, which takes about an hour and needs 10 GiB of disk.
+
 with `RZWEB_NATIVE` set, the benchmark opens, analyzes, saves and reopens generated programs of 1, 10, 50 and 100 MiB. they have 30 functions and about 280 strings per MiB. one round at 100 MiB takes about two minutes on four cores, and longer when other programs keep them busy.
 
 ```sh
@@ -398,8 +400,9 @@ Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_
 
 - Before a file opens, the form shows what Rizin makes of it: format, processor, base address, entry point, mapped range and the types, calling conventions and decompilers there are. Choose another base, processor or raw mapping there. **Open in another way** in the library does the same with the file of a saved project. From an open project it also takes along the comments, bookmarks, highlights and function names that you set, to the same place in the file. Each project keeps its analysis depth. Settings has the one for new files.
 - Private workspaces keep files, terminal history, scripts and bookmarks in memory. Close the workspace to discard them. App preferences and runtime caches remain. Explicit downloads persist. Only run trusted scripts.
+- There is no limit for the size of a file. Above 100 MiB it is read in pieces and never held in memory. To save it, the browser needs as much free storage as the file has bytes. The form says how much is missing before it reads the file, and can open it without saving. Later snapshots hold only the changed blocks. A private workspace reads such a file from the disk, so leave it there until you close the workspace. Searches, strings and comparisons say how far they are and can be stopped.
 - **Context history** has room for notes about the whole project. They are saved as you type, and forks and project files take them along. Comments belong to one address.
-- Search the library by name, file hash or tags. Export matches includes every filtered project across pages, current revisions only, up to 256 MiB. **Open project** accepts the ZIP, adds what is missing and skips projects that are already there. Files without a saved revision export as binaries. `projects.json` lists every project, including damaged ones that could not be exported.
+- Search the library by name, file hash or tags. Export matches includes every filtered project across pages, current revisions only. Files up to 100 MiB may have 1 GiB together, larger ones go in without a limit. **Open project** accepts the ZIP, adds what is missing and skips projects that are already there. Files without a saved revision export as binaries. `projects.json` lists every project, including damaged ones that could not be exported.
 - The address field and the palette take the same text: a virtual address in decimal or with `0x`, the name of a function, flag or symbol, one of them plus or minus a number, or `file:` and an offset in the file. A name that several symbols share opens the search. The palette also finds strings, imports, exports, sections and bookmarks.
 - The page, the terminal and the engine stand at one address. A project opens where it was left. Back and forward follow each tab's history and return to the view, the row, the byte in Hex and the filter of a table. The footer names the file, the section, the function or the closest flag, and the distance from there. Each part leads to its start.
 - In Disasm, use **Linear from selection** to read 64 rows from any address, then **Previous 64** or **Next 64**. Strings and ranges marked as data have a row of their own. A label opens Flags and a reference opens its address.
@@ -441,4 +444,4 @@ With the offline build in place, run `RZWEB_TAB_CYCLES=50 npm run test:offline`.
 
 Select a Unix archive or universal Mach-O file on the home page. **Object or slice** lists names, file offsets and sizes. Select a member to preview its header and choose the loader and analysis depth. Each selected member becomes a standalone project. Its offsets start at zero, and exporting the project includes only the selected bytes. Choose **Whole file** to return to the original input.
 
-The picker reads regular Unix archives, including GNU and BSD long names, Microsoft libraries and universal files whose slices are archives. It does not follow external references in thin archives. Object directories are limited to 4,096 entries and GNU name tables to 4 MiB. The upload limit applies to the original file.
+The picker reads regular Unix archives, including GNU and BSD long names, Microsoft libraries and universal files whose slices are archives. It does not follow external references in thin archives. Object directories are limited to 4,096 entries and GNU name tables to 4 MiB.

@@ -1,5 +1,5 @@
-import { readIn } from './fileImport';
+import { runJob, type Job } from './fileImport';
 
-self.onmessage = ({ data: { file, id } }: MessageEvent<{ file: File; id: string }>) => {
-  readIn(file, id, (done) => self.postMessage({ done })).then((stored) => self.postMessage({ stored }), (error) => self.postMessage({ error }));
+self.onmessage = ({ data }: MessageEvent<Job>) => {
+  runJob(data, (done) => self.postMessage({ done })).then((answer) => self.postMessage({ answer }), (error) => self.postMessage({ error }));
 };

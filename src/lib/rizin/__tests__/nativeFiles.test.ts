@@ -483,6 +483,7 @@ parity(
       expect(() => session.resizeFile(17)).toThrow('Unlock');
       session.setWriteMode(true);
       for (const n of [-1, 0, 1.5]) expect(() => session.resizeFile(n)).toThrow();
+      expect(() => session.resizeFile(2 ** 34 + 1000, 171)).toThrow('A file can grow by up to 16 GiB at once with this fill byte. With 00 it can grow by more.');
       session.resizeFile(300, 171);
       await check(300);
       session.resizeFile(128);
@@ -640,7 +641,7 @@ withEngine('keeps two files with the same name apart when one is mapped again, c
   await session.startAnalysisJob();
   expect([await comment('0x20004'), await comment(high), await comment('0x9004'), byte('0x20004')]).toEqual(['of the raw file', 'later', '', 0x84]);
   const bundle = (await readProject(await session.exportProject()))!;
-  expect([bundle.metadata!.target, bundle.binary.length]).toEqual([target, 256]);
+  expect([bundle.metadata!.target, bundle.binary!.length]).toEqual([target, 256]);
   const copy = (await forkContext(raw.id))!;
   for (const id of [raw.id, copy.id]) {
     await open(id);
