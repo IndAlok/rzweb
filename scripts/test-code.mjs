@@ -437,6 +437,7 @@ check('a comment that is not saved waits for its function', async () => {
   expect(document.activeElement !== field(), 'the field took the keyboard');
   stroke(instructions(), ';');
   expect(document.activeElement === field(), 'the letter leads to the field');
+  expect(field().selectionStart === 'for main'.length, 'the caret is not behind the text');
   // it is saved while another view is open.
   engine.hold('editAnnotation');
   stroke(field(), 'Enter');
@@ -490,13 +491,15 @@ check('a narrow listing leaves out bytes, arrows and comments', async () => {
   ].filter(Boolean).join(' ');
   const main = find('main');
   const seen = [has()];
+  // with a finger a long comment is scrolled to, so it stays.
+  const last = matchMedia('(pointer: coarse)').matches ? 'comments' : 'comments > ';
   for (let width = 900; width >= 220; width -= 20) {
     main.style.width = width + 'px';
     await until(() => instructions().offsetWidth === width, 'a listing of ' + width);
     await painted();
     if (has() !== seen.at(-1)) seen.push(has());
   }
-  expect(seen.join(' > ') === 'bytes arrows comments > arrows comments > comments > ', 'the columns go like this: ' + seen.join(' > '));
+  expect(seen.join(' > ') === 'bytes arrows comments > arrows comments > ' + last, 'the columns go like this: ' + seen.join(' > '));
   expect(line(noted).querySelector('[title="a note"]'), 'the comment is not in the title');
   main.style.width = '';
   await until(() => has() === seen[0], 'all columns');

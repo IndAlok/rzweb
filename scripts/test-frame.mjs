@@ -923,8 +923,8 @@ check('without room the lists lie over the view, and the lines above and below i
       const place = q('nav[aria-label=Location]');
       expect(place.textContent.includes('.text') && place.textContent.includes('main') && place.scrollWidth <= place.clientWidth + 1, 'the place is ' + place.textContent + where);
       await until(() => ['read only', 'saved', 'Ready'].every(word => q('footer').textContent.includes(word)), 'the state' + where, () => ', but ' + q('footer').textContent);
-      const command = q('[aria-label="Command of this view"]') ?? q('[title="What Rizin ran for this view"]');
-      expect(!!command?.getClientRects().length === wide >= 900, 'the command of the view is ' + (wide < 900 ? 'in the way' : 'missing') + where + ': ' + q('footer').textContent);
+      const command = () => !!(q('[aria-label="Command of this view"]') ?? q('[title="What Rizin ran for this view"]'))?.getClientRects().length;
+      await until(() => command() === beside, 'the command of the view ' + (beside ? 'below' : 'away from') + ' it' + where, () => ', but ' + q('footer').textContent);
 
       // the inspector lies over the view and follows it.
       const before = box('main').width;
