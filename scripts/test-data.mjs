@@ -5,18 +5,6 @@ import {
   home, settled, analyzed, view, line, address, byteAtCursor, pane, submit, command, named, unlock, dismiss, openPalette, run, runCommand, choice, rowChoice, offer, mod, stroke, records,
 } from '/suite/page-kit.mjs';
 
-{
-  const seen = [];
-  const { focus } = HTMLElement.prototype;
-  const name = node => node ? (node.tagName + '.' + (node.getAttribute?.('role') ?? '') + ' ' + (node.dataset?.label ?? node.getAttribute?.('aria-label') ?? node.textContent ?? '').slice(0, 24)) : 'none';
-  HTMLElement.prototype.focus = function (...rest) { seen.push(Math.round(performance.now()) + ' focus ' + name(this) + ' from ' + new Error().stack.split('\n').slice(1, 6).map(line => line.trim().replace(/https?:\/\/[^/]+\//, '').slice(0, 70)).join(' < ')); return focus.apply(this, rest); };
-  addEventListener('focusin', event => seen.push(Math.round(performance.now()) + ' focusin ' + name(event.target)), true);
-  addEventListener('blur', event => { if (event.target === window) seen.push(Math.round(performance.now()) + ' the window lost it'); }, true);
-  addEventListener('keydown', event => seen.push(Math.round(performance.now()) + ' key ' + event.key + ' on ' + name(event.target)), true);
-  globalThis.focusLog = () => { for (const line of seen.splice(0).slice(-40)) console.log(line), fetch('/log?' + encodeURIComponent('  ' + line)); };
-}
-
-
 const files = new Map();
 HTMLAnchorElement.prototype.click = async function () {
   files.set(this.download, new Uint8Array(await (await fetch(this.href)).arrayBuffer()));
@@ -260,9 +248,7 @@ check('the menu of a row opens by mouse, key, button and finger', async () => {
     },
     finger: () => touch('pointerdown'),
   };
-  focusLog();
   for (const [way, open] of Object.entries(ways)) {
-    fetch('/log?' + encodeURIComponent('  now by ' + way + ', focus ' + document.activeElement.outerHTML.slice(0, 120) + ' ' + innerWidth + 'x' + innerHeight + ' ' + document.hasFocus()));
     await open();
     await until(() => find('[role=menu]'), 'a menu by ' + way);
     if (way === 'finger') {
@@ -271,7 +257,6 @@ check('the menu of a row opens by mouse, key, button and finger', async () => {
     }
     expect([`show ${at()} in hex`, 'copy value', 'copy row', 'details'].every(name => entries().includes(name)), `by ${way} it has ` + entries());
     stroke(document.activeElement, 'Escape');
-    setTimeout(focusLog, 1500);
     await until(() => !find('[role=menu]') && document.activeElement === rows, 'a closed menu after ' + way);
   }
   await rowChoice(() => text().parentElement, 'Copy row');

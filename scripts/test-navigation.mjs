@@ -462,7 +462,7 @@ check('the page stays where it is whatever the footer says', async () => {
         await is(words, 'going to ' + text);
         heights.push(footer.offsetHeight);
         const last = [...path().querySelectorAll('button')].pop();
-        expect(last.scrollWidth <= last.clientWidth && last.getBoundingClientRect().right <= width, text + ' is cut off at ' + width + ' px: ' + [last.scrollWidth, last.clientWidth, last.offsetWidth, last.getBoundingClientRect().width, last.getBoundingClientRect().right, devicePixelRatio, getComputedStyle(last).fontFamily, last.textContent, last.className]);
+        expect(last.scrollWidth <= last.clientWidth && last.getBoundingClientRect().right <= width, text + ' is cut off at ' + width + ' px');
       }
       expect(new Set(heights).size === 1, 'the footer is ' + heights + ' px high at ' + width + ' px');
     }
