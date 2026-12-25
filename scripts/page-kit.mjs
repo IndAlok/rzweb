@@ -299,7 +299,11 @@ export async function listed(name) {
 }
 // a link of a row by what it is: call 0x1139, DATA from 0x4010.
 export const linkIn = (row, name) => row && [...row.querySelectorAll('[role=link]')].find(node => node.title === name || node.textContent === name);
-export const graph = () => find('[aria-label="Graph connections"]')?.textContent ?? '';
+// the text of a graph is in its list.
+export const graph = () => {
+  button('List and paths')?.click();
+  return find('[aria-label="Graph connections"]')?.textContent ?? '';
+};
 export const byteAtCursor = () => find('span.tabular-nums.bg-primary')?.textContent;
 
 export async function select(name) {

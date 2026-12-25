@@ -95,6 +95,6 @@ const count = (n: number, noun: string) => n + ' ' + noun + (n === 1 ? '' : 's')
 export function graphShare({ nodes, edges, totals }: GraphElements, variant: 'cfg' | 'call') {
   const [node, edge] = variant === 'call' ? ['function', 'call'] : ['block', 'edge'];
   return nodes.length === totals.nodes && edges.length === totals.edges
-    ? count(nodes.length, node) + ' · ' + count(edges.length, edge)
+    ? count(nodes.length, node) + ', ' + count(edges.length, edge)
     : `Showing ${nodes.length} of ${count(totals.nodes, node)} and ${edges.length} of ${count(totals.edges, edge)}`;
 }

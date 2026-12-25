@@ -48,8 +48,6 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "coi-serviceworker": "^0.1.7",
-    "cytoscape": "^3.35.1",
-    "cytoscape-dagre": "^4.1.0",
     "fflate": "^0.8.4",
     "idb": "^8.0.4",
     "lucide-react": "^0.577.0",

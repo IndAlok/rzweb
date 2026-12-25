@@ -22,8 +22,8 @@ export default tseslint.config(
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': 'off',
-      // messages, menus, panes and shortcuts are the app's own now.
-      'no-restricted-imports': ['error', { patterns: ['sonner', 'cmdk', 'react-hotkeys-hook', 'react-resizable-panels', '@radix-ui/react-select', '@radix-ui/react-scroll-area', '@radix-ui/react-progress', '@radix-ui/react-toast'] }],
+      // messages, menus, panes, shortcuts and graphs are the app's own now.
+      'no-restricted-imports': ['error', { patterns: ['sonner', 'cmdk', 'react-hotkeys-hook', 'react-resizable-panels', '@radix-ui/react-select', '@radix-ui/react-scroll-area', '@radix-ui/react-progress', '@radix-ui/react-toast', 'cytoscape', 'cytoscape-dagre'] }],
     },
   },
   {
