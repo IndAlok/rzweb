@@ -181,6 +181,10 @@ parity('changes a setting for good and refuses what the engine does not take', a
     ['io.va', 'false', 'io.va cannot be changed here. The app sets it.'],
     ['cmd.fcn.new', 'wx 90', /can run commands/],
   ] as const) await expect(session.editSetting(name, wrong)).rejects.toThrow(reason);
+  for (const [command, reason] of [
+    ['e asm.syntax=zzz', 'asm.syntax takes one of these: att, intel, jz, masm, regnum.'],
+    ['e asm.pcalign = 7', 'Rizin does not take "7" for asm.pcalign.'],
+  ]) expect(await session.executeCommandDetailed(command)).toMatchObject({ status: 'error', error: reason });
 
   const changed = [
     { name: 'analysis.depth', opened: '64', value: '32' }, { name: 'asm.syntax', opened: 'intel', value: 'att' },

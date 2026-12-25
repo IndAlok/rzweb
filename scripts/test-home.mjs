@@ -21,7 +21,7 @@ async function sized(width, height, use, early) {
   document.body.append(frame);
   early?.(frame.contentWindow);
   try {
-    const inside = await until(() => frame.contentDocument?.querySelector('footer [aria-live]') && frame.contentDocument, 'the page at ' + width);
+    const inside = await until(() => frame.contentDocument?.querySelector('footer [role=status]') && frame.contentDocument, 'the page at ' + width);
     await use(inside, frame.contentWindow);
   } finally {
     frame.remove();

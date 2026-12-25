@@ -40,7 +40,7 @@ interface Props {
 }
 
 export function AttachedFiles({ rizin, projectId, files, attaching, companion, companionError, withRecords, onWithRecords, onDebug, onFindDebug, onForget, onSeek, onOpen, onAnalyzeAgain }: Props) {
-  const { busy, error, work, change, read } = attaching;
+  const { busy, error, notes, work, change, read } = attaching;
   // a small screen has the records first.
   const [open, setOpen] = useKept('Explorer/files', !useMedia(SMALL));
   const [limit, setLimit] = useState(step);
@@ -79,6 +79,7 @@ export function AttachedFiles({ rizin, projectId, files, attaching, companion, c
       </div>
       {busy && <p role="status">{busy}</p>}
       {(error || companionError) && <p role="alert" className="text-danger [overflow-wrap:anywhere]">{error || companionError}</p>}
+      {notes.map(note => <p key={note} role="status" className="text-ink-2 [overflow-wrap:anywhere]"><VisibleText text={note} /></p>)}
       {open && <>
         {companion && !debug && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <span translate="no" className="font-mono text-xs [overflow-wrap:anywhere]"><VisibleText text={companion.fileName} /></span>{identity}{records}

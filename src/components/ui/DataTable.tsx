@@ -502,7 +502,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
               </>}
             </span>
           </div>
-          <span aria-live="polite" aria-atomic="true" className="sr-only">{useSettled(note ?? amount, 700)}</span>
+          <span role="status" className="sr-only">{useSettled(note ?? amount, 700)}</span>
           {pageLabel && <Button variant="outline" size="sm" onClick={pageStep}>{pageLabel}</Button>}
           {tools && !inSheet && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">{tools}</div>}
         </div>

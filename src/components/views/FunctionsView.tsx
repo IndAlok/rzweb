@@ -194,7 +194,7 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
       <div className="flex h-8 shrink-0 items-center gap-2 pl-3 pr-1.5 pointer-coarse:h-11">
         <h2 className="font-semibold">Functions</h2>
         <span className="min-w-0 flex-1 truncate tabular-nums text-ink-3">{rows.length.toLocaleString()}{filter && ` of ${functions.length.toLocaleString()}`}</span>
-        <span aria-live="polite" aria-atomic="true" className="sr-only">{filter && `${rows.length.toLocaleString()} of ${functions.length.toLocaleString()} functions`}</span>
+        <span role="status" className="sr-only">{filter && `${rows.length.toLocaleString()} of ${functions.length.toLocaleString()} functions`}</span>
         <MenuButton label="Order of the functions" entries={() => [
           ...(Object.keys(functionOrders) as FunctionOrder[]).map(id => ({ label: functionOrders[id], run: () => setOrder(id), checked: order === id, choice: true })),
           null,

@@ -1,4 +1,4 @@
-import { matchDebugFile, pdbPath, type DebugIdentity } from './debugMatch.js';
+import { matchDebugFile, mayBeDebugFile, pdbPath, type DebugIdentity } from './debugMatch.js';
 import type { FileBytes } from './fileBytes.js';
 import { projectPath, type FileRole } from './projectFiles.js';
 import { parseRecords } from './records.js';
@@ -61,13 +61,17 @@ export function withFiles<Result>(fs: FileSystem, files: readonly DataFile[], us
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 // what a chosen file is to the program. reference data and a debug file prove it, for the others the program names what it needs. raw bytes name nothing.
-export function roleOf(path: string, data: Uint8Array, program: FileBytes, run: (command: string) => string, target?: RawTarget): FileRole {
-  if (isReferenceData(path, data)) return 'data';
-  if (target) return 'other';
+// the note says why a file that looks like a debug file is not used as one.
+export function roleOf(path: string, data: Uint8Array, program: FileBytes, run: (command: string) => string, target?: RawTarget): { role: FileRole; note?: string } {
+  if (isReferenceData(path, data)) return { role: 'data' };
+  if (target) return { role: 'other' };
+  let note;
   try {
     matchDebugFile(program, data);
-    return 'debug';
-  } catch { /* another kind of file */ }
+    return { role: 'debug' };
+  } catch (error) {
+    if (mayBeDebugFile(data)) note = `${nameOf(path)} is not used as a debug file. ${error instanceof Error ? error.message : error}`;
+  }
   const named = (command: 'ilj' | 'ixfj') => parseRecords(command, run(command)).some(row => nameOf(projectPath(String(row))) === nameOf(path));
-  return named('ilj') ? 'library' : named('ixfj') ? 'source' : 'other';
+  return named('ilj') ? { role: 'library' } : named('ixfj') ? { role: 'source' } : { role: 'other', note };
 }

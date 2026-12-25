@@ -513,7 +513,7 @@ test('one customer with many networks of ipv6 gets as much as four of them', () 
 
 test('a wrong setting stops the server with a reason', { skip }, async t => {
   for (const [config, reason] of [
-    [{ limit: {} }, /config file is not right.*"limit"/],
+    [{ limit: {} }, /config file is not right.*"limit".*Did you mean limits\?/],
     [{ limits: { engines: 0 } }, /limits\.engines/],
     [{ engine: { folder: join(RZWEB_WASM_DIR, 'nothing') } }, /There is no engine in .*nothing/],
     [{ engine: { folder: RZWEB_WASM_DIR, manifest: '0'.repeat(64) } }, /Runtime manifest mismatch/],

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { engineFolder } from '../engineFolder.js';
+import { likely } from '../options.js';
 
 const MiB = 2 ** 20;
 const count = z.number().int().positive();
@@ -55,6 +56,14 @@ const shape = z.strictObject({
   }).prefault({}),
 });
 
+type Place = { properties?: Record<string, Place> };
+function meant(issue: z.core.$ZodIssue): string {
+  if (issue.code !== 'unrecognized_keys') return '';
+  const place = issue.path.reduce<Place | undefined>((at, key) => at?.properties?.[String(key)], z.toJSONSchema(shape, { io: 'input' }) as Place);
+  const names = issue.keys.flatMap(key => likely(key, Object.keys(place?.properties ?? {})) ?? []);
+  return names.length ? `. Did you mean ${names.join(', ')}?` : '';
+}
+
 export type Config = ReturnType<typeof readConfig>;
 
 export function readConfig(file: string | undefined) {
@@ -67,7 +76,7 @@ export function readConfig(file: string | undefined) {
     }
   }
   const { data: values, error } = shape.safeParse(given);
-  if (error) throw new Error('The config file is not right. ' + error.issues.map(({ path: at, message }) => `${at.join('.') || 'file'}: ${message}`).join('. '));
+  if (error) throw new Error('The config file is not right. ' + error.issues.map(issue => `${issue.path.join('.') || 'file'}: ${issue.message}${meant(issue)}`).join('. '));
   const { limits, engine, visitor_header, ...rest } = values;
   const found = engine ? { dir: engine.folder, pin: engine.manifest } : engineFolder();
   if (!found.dir) throw new Error('There is no engine. Run npm run engine, or name its folder in the config file.');

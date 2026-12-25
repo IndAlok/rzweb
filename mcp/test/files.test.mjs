@@ -86,7 +86,12 @@ test('a debug file gives the names, variables and lines of native rizin', { skip
   assert.equal(wrong.code, 'invalid-debug-file');
   assert.match(wrong.detail, /build ID/);
   assert.equal((await call('project_files', on)).total, 0);
-  const { file } = await call('attach_file', { ...on, path: debug });
+  const other = await call('attach_file', { ...on, path: join(containers, 'other.debug') });
+  assert.equal(other.file.role, 'other');
+  assert.equal(other.note, 'other.debug is not used as a debug file. The GNU build ID differs from the original binary.');
+  await call('detach_file', { ...on, path: 'other.debug' });
+  const { file, note } = await call('attach_file', { ...on, path: debug });
+  assert.equal(note, undefined);
   assert.deepEqual([file.path, file.role, file.late], ['shapes.debug', 'debug', undefined]);
   assert.equal(engine.cmd('ixj').trim(), expected[2]);
   await call('context_close', on);

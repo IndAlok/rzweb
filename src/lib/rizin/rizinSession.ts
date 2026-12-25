@@ -26,7 +26,7 @@ import { currentRecords } from '../../../mcp/src/elfCompanion';
 import { SessionFiles, type FilesChange, type NewFile } from './sessionFiles';
 import { editMaps, knownMaps, lostText, mapChanges, readMaps, restoreMaps, type MapChanges, type MapEdit, type OpenMap } from '../../../mcp/src/fileMaps';
 import { readCatalog } from '../../../mcp/src/commandHelp';
-import { prepareSetting, readSettings, settingValues, textListing } from '../../../mcp/src/settings';
+import { prepareSetting, readSettings, refusedSetting, settingValues, textListing } from '../../../mcp/src/settings';
 import { countText, planSteps, stepsText, type AnalysisPlan, type Step, type StepId } from '../../../mcp/src/passes';
 import { endingOf, programName } from '../../../mcp/src/names';
 import { dropChangedVariables, editTypedAddress, type TypedAddressEdit } from '../../../mcp/src/typedAddress';
@@ -3108,6 +3108,7 @@ export class RizinSession {
         const { fileImage: before, achievedDepth: depth } = this;
         this.syncWrites();
         const written = this.fileImage !== before;
+        if (result.error && !result.stderr.trim()) result.error = refusedSetting(this.readPlain, originalCmd) ?? result.error;
         if (!this.writeMode && !written && writesBytes(originalCmd)) result.error = lockedReason(result);
         const effect = written ? 'file' : commandEffect(originalCmd, result);
         if (!result.error) this.countStages(depthAfter(depth, originalCmd, result.stderr), written && !writesBytes(originalCmd));
@@ -3372,8 +3373,8 @@ export class RizinSession {
   }
 
   async projectFiles(change?: FilesChange) {
-    if (change) await this.changeFiles(change);
-    return this.files.list(this.record.files);
+    const notes = change && await this.changeFiles(change);
+    return (await this.files.list(this.record.files)).map(file => notes?.has(file.path) ? { ...file, note: notes.get(file.path) } : file);
   }
 
   // the ranges of memory that show a file, after a change if there is one.
@@ -3389,11 +3390,12 @@ export class RizinSession {
     return await this.files.read(hash) ?? null;
   }
 
-  private async describeFile({ path, role, data, projectId }: NewFile): Promise<ProjectFile> {
+  private async describeFile({ path, role, data, projectId }: NewFile): Promise<{ file: ProjectFile; note?: string }> {
     const name = projectPath(path);
     if (!name) throw new Error('A file needs a name in the project.');
+    const { note, ...found } = role ? { role, note: undefined } : roleOf(name, data, this.original!, this.readPlain, this.file!.target);
     const file: ProjectFile = {
-      path: name, role: role ?? roleOf(name, data, this.original!, this.readPlain, this.file!.target), sha256: await computeFileHash(data), size: data.length,
+      path: name, ...found, sha256: await computeFileHash(data), size: data.length,
       addedAt: Date.now(), projectId,
     };
     if (file.role === 'debug') this.matchDebugFile(data);
@@ -3403,7 +3405,7 @@ export class RizinSession {
       file.signatures = signatures.length;
     }
     this.files.add(file, data);
-    return file;
+    return { file, note };
   }
 
   // the content of reference data that the project lists, checked again.
@@ -3478,11 +3480,16 @@ export class RizinSession {
     if (placed) this.note(workChange(placed, waiting?.items.length ?? 0));
   }
 
-  private async changeFiles(change: FilesChange) {
+  // the notes of the files that were added, by path.
+  private async changeFiles(change: FilesChange): Promise<Map<string, string> | undefined> {
     const { files } = this.record;
     if (!this.file || !this._isOpen) throw new Error('Open a file before changing the files of its project.');
-    if ('found' in change) return this.findFile(files, change.found);
-    const added = 'add' in change ? await Promise.all(change.add.map(file => this.describeFile(file))) : 'link' in change ? [change.link] : [];
+    if ('found' in change) {
+      await this.findFile(files, change.found);
+      return;
+    }
+    const described = 'add' in change ? await Promise.all(change.add.map(file => this.describeFile(file))) : [];
+    const added = 'link' in change ? [change.link] : described.map(({ file }) => file);
     const next = 'remove' in change ? removeFile(files, change.remove) : addFiles(files, added);
     await this.files.prepare(next, this.original!, this.filePath);
     const reopen = debugFile(files)?.sha256 !== debugFile(next)?.sha256;
@@ -3491,6 +3498,7 @@ export class RizinSession {
       this.record.files = listed;
       return {};
     }, () => filesChange({ added, removed: files.find(file => !next.includes(file) && !added.length) }), reopen);
+    return new Map(described.flatMap(({ file, note }) => note ? [[file.path, note] as const] : []));
   }
 
   // the bytes of a file that the project lists. nothing else about the project changes.

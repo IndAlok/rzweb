@@ -108,7 +108,7 @@ const seen = new Set();
 async function look(place) {
   await pause(200);
   // the last message lies over the page for a moment.
-  await until(() => !each('[aria-live]').some(node => getComputedStyle(node).position === 'absolute' && node.offsetWidth > 9 && node.textContent), 'the end of the message', 20000);
+  await until(() => !each('[role=status]').some(node => getComputedStyle(node).position === 'absolute' && node.offsetWidth > 9 && node.textContent), 'the end of the message', 20000);
   for (const text of ['', ' with wide text']) {
     doc().documentElement.classList.toggle(wide, !!text);
     await pause(150);

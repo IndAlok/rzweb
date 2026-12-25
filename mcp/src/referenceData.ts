@@ -47,20 +47,22 @@ export function checkPackInfo({ name, version, engine, license, source }: PackIn
   return { name, version, engine, license, ...(source !== undefined && { source }) };
 }
 
+// text says why a zip file is no pack.
 function openPack(data: Uint8Array) {
   const { source } = FileBytes.of(data);
   if (!zip.matches(data.subarray(0, 64), source)) return;
   const pack = openZip(source);
   const members = new Map([...pack.members()].flatMap(member => member && !member.kind ? [[member.name, member] as const] : []));
   const member = members.get(manifestName);
-  if (!member || (member.size ?? 0) > manifestLimit) return;
+  if (!member) return `This zip file has no ${manifestName}, which says what a pack holds.`;
+  if ((member.size ?? 0) > manifestLimit) return `Its ${manifestName} is larger than ${manifestLimit / 2 ** 20} MiB.`;
   let manifest;
   try {
     manifest = JSON.parse(new TextDecoder().decode(whole(pack.open(member).unpack(), manifestLimit)));
   } catch {
-    return;
+    return `Its ${manifestName} is damaged or no JSON.`;
   }
-  return manifest?.format === packId ? { pack, members, manifest } : undefined;
+  return manifest?.format === packId ? { pack, members, manifest } : `Its ${manifestName} does not have the format ${packId}.`;
 }
 
 // a format file is a script of rizin. only definitions are let through, so that it cannot run anything else.
@@ -70,6 +72,9 @@ function readDefinitions(data: Uint8Array) {
   if (data.length > formatLimit) return 'It is larger than 1 MiB.';
   const lines = new TextDecoder().decode(data).split(/\r?\n/);
   const wrong = lines.findIndex(line => line.trim() && !line.startsWith('#') && !definition.test(line.trimEnd()));
+  if (/^(?:pfn [\w.]+|td) +[^\s"][^"]*$/.test(lines[wrong]?.trimEnd())) {
+    return `Line ${wrong + 1} has no quotes. Write ${lines[wrong].startsWith('td') ? 'td "the C type"' : 'pfn name "the format"'}.`;
+  }
   if (wrong >= 0) return `Line ${wrong + 1} is no definition. Only pfn, td and pfo with a name are allowed, one on each line.`;
   return lines.some(line => line.startsWith('pfn ')) ? undefined : 'It defines no format with pfn.';
 }
@@ -77,7 +82,7 @@ function readDefinitions(data: Uint8Array) {
 export function isReferenceData(path: string, data: Uint8Array) {
   if (signatureFile.test(path) || !readDefinitions(data)) return true;
   try {
-    return !!openPack(data);
+    return typeof openPack(data) === 'object';
   } catch {
     // a damaged zip is a file like any other.
     return false;
@@ -89,8 +94,8 @@ export async function readReferenceData(path: string, data: Uint8Array, engine?:
   const [ending] = signatureFile.exec(path) ?? [];
   if (ending) return { signatures: [{ path: 'signatures' + ending.toLowerCase(), data }], formats: [] };
   const opened = openPack(data);
-  if (!opened) {
-    const wrong = readDefinitions(data);
+  if (typeof opened !== 'object') {
+    const wrong = opened ?? readDefinitions(data);
     if (wrong) throw invalid(path + ' is no signature file (.sig, .pat), pack or format file. ' + wrong);
     return { signatures: [], formats: [{ path, data }] };
   }

@@ -61,7 +61,7 @@ export const AnalysisState = memo(function AnalysisState({ instance, stopped, st
   return (
     <div className={strip ? 'relative shrink-0 bg-chrome' : cn('flex flex-1 items-center gap-3 px-3 font-sans text-sm', !note && 'min-w-0')}>
       {/* the numbers change every second, so only the stage is said. */}
-      <p aria-live="polite" aria-atomic="true" className="sr-only">{note?.text.split(' So far ')[0]}</p>
+      <p role="status" className="sr-only">{note?.text.split(' So far ')[0]}</p>
       {note ? (
         <section aria-label="Analysis" className={cn('flex items-center gap-3', strip ? 'min-h-11 border-t border-rule px-3 py-1 low:min-h-0' : 'flex-1')}>
           {running && <Progress value={progress} label="Analysis" className={cn('shrink-0', strip ? 'w-14' : 'w-24')} />}
