@@ -41,8 +41,8 @@ const where = (error: unknown) => error instanceof Error
   ? { error: error.name, code: (error as { code?: string }).code, stack: error.stack?.split('\n').filter(line => /^\s+at /.test(line)).slice(0, 4).map(line => line.trim()) } : { error: typeof error };
 
 export async function startHost(config: Config) {
-  const { engine, listen, origins, space, idleDays, emptyDays } = config;
-  const accounts = new Accounts(config.store, space, idleDays, emptyDays);
+  const { engine, listen, origins, space, idleDays } = config;
+  const accounts = new Accounts(config.store, space, idleDays);
   let address = config.address ?? '';
   const engines = new Engines(config.engines, () => ({ address, idleDays }), engine);
   const links = new Links();
@@ -89,7 +89,7 @@ export async function startHost(config: Config) {
   // everybody can make accounts, so a visitor gets a few a day.
   async function begin(req: IncomingMessage, id: string) {
     if (await accounts.exists(id)) return;
-    if (!visitors.allow(req, 'account', config.accountsPerDay, 24 * 3600, 1)) {
+    if (!visitors.allow(req, 'account', config.accountsPerDay, 24 * 3600)) {
       throw new ToolError('busy', 'Too many new accounts from your network today. Use a key that you have, or come back tomorrow.');
     }
     await accounts.create(id);

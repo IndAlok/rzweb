@@ -82,7 +82,7 @@ thead th{color:var(--ink-3);font-size:14px}
 .list p{margin:0;max-width:none;color:var(--ink-2)}
 .list strong{color:var(--ink)}
 .boxes{display:flex;flex-wrap:wrap;gap:0 24px;margin:4px 0}
-@media(max-width:560px){thead{display:none}tr{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--rule);padding:8px 0}th,td{border:0;padding:2px 0}td:nth-child(n+3){grid-column:1/-1}td.actions{text-align:left;white-space:normal}.actions button{margin:4px 6px 0 0;min-height:40px}.field{flex-wrap:wrap}}
+@media(max-width:560px){thead{display:none}tr{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--rule);padding:8px 0}th,td{border:0;padding:2px 0}td.actions{grid-column:1/-1;text-align:left;white-space:normal}.actions button{margin:4px 6px 0 0;min-height:40px}.field{flex-wrap:wrap}}
 @media(forced-colors:active){button.main{border-width:2px}}
 `;
 const styleHash = `'sha256-${createHash('sha256').update(style).digest('base64')}'`;
@@ -130,7 +130,7 @@ export interface SignInFacts {
 }
 
 export class Pages {
-  constructor(private readonly address: () => string, private readonly config: Pick<Config, 'space' | 'idleDays' | 'emptyDays' | 'engines' | 'operator' | 'machine' | 'jobs'>) {}
+  constructor(private readonly address: () => string, private readonly config: Pick<Config, 'space' | 'idleDays' | 'engines' | 'operator' | 'machine' | 'jobs'>) {}
 
   // true when the path was one of a script.
   script(res: ServerResponse, pathname: string) {
@@ -194,7 +194,7 @@ The file goes to ${new URL(this.address()).host}, encrypted with your key, and i
 <p class="quiet">Up to ${mebibytes(fileLimit)}. The link works once, for the next ${Math.max(1, Math.round((until - Date.now()) / 60_000))} minutes.</p>
 ${keyField('Go on')}
 <div id="send" hidden><div id="choose" class="drop"><span class="choose">Choose a file<input type="file" id="file" aria-label="Choose a file"></span><span class="quiet">or drop it here</span></div>
-<div id="running" hidden><progress id="bar" max="1" value="0" aria-label="Sent"></progress><div class="row"><button type="button" id="stop">Stop</button><span id="sent" class="quiet number"></span></div></div></div>${said}`,
+<div id="running" hidden><progress id="bar" max="1" value="0" aria-label="Sent"></progress><div class="row"><button type="button" id="stop">Stop</button></div></div></div>${said}`,
     });
   }
 
@@ -245,7 +245,7 @@ You make the key on the page of <a href="/account">your account</a>. It is the a
   }
 
   privacy(res: ServerResponse) {
-    const { idleDays, emptyDays, operator, machine, engines: { idle }, jobs: { kept } } = this.config;
+    const { idleDays, operator, machine, engines: { idle }, jobs: { kept } } = this.config;
     this.send(res, {
       title: 'Privacy of the RzWeb online server',
       body: html`<h1>Privacy</h1>
@@ -260,7 +260,7 @@ The program is deleted when the analysis ends, the result as soon as your browse
 <h2>Shared projects</h2>
 <p>Your browser encrypts a project before it sends it, and the key is only in the link. The server cannot read it. It keeps the encrypted project until the link ends, or until you delete it in the browser that made it.</p>
 <h2>How long</h2>
-<p>${idleDays} days after the last use the server deletes the account with everything in it. ${emptyDays < idleDays && `An account that never stored a file goes after ${emptyDays} days. `}You can do that at once: with the button on the page of <a href="/account">your account</a>, or with the tool <code>account_delete</code>.</p>
+<p>${idleDays} days after the last use the server deletes the account with everything in it. You can do that at once: with the button on the page of <a href="/account">your account</a>, or with the tool <code>account_delete</code>.</p>
 ${machine?.backup_days && html`<p>${machine.name ?? 'The company behind the machine'} copies the whole disk every night and keeps each copy for ${machine.backup_days} days. Deleted files are still in those copies, encrypted.</p>`}
 <h2>What is not stored</h2>
 <p>No names, no mail addresses. Your IP address stays in memory for about a day, to count new accounts, programs, links and wrong keys. The log has times and error codes, without addresses, file names or content.

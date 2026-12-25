@@ -51,7 +51,7 @@ export function InfoRecords({ table: { title, rows, columns, note }, width, onAl
       <div className="flex min-h-5 flex-wrap items-baseline gap-x-3">
         <h3 className="font-semibold">{title}</h3>
         <span className="tabular-nums text-ink-2">{more > 0 && shown.length.toLocaleString() + ' of '}{rows.length.toLocaleString()} {rows.length === 1 ? 'item' : 'items'}</span>
-        {onAll && <Button variant="link" size="sm" data-stop="" tabIndex={-1} className="ml-auto h-5 px-0" aria-label={`Open in Explorer, ${title}`} onClick={onAll}>Open in Explorer</Button>}
+        {onAll && <Button variant="link" size="sm" data-stop="" tabIndex={-1} className="ml-auto h-5 px-0" onClick={onAll}>Open in Explorer</Button>}
       </div>
       {note && <p className="text-ink-2">{note}</p>}
       {fits ? (

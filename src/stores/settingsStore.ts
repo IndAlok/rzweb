@@ -19,6 +19,7 @@ interface SettingsState extends Appearance {
   letterKeys: boolean;
   terminalFontSize: number;
   terminalScrollback: number;
+  terminalCursorBlink: boolean;
   terminalAutocompleteMinChars: number;
   terminalAutocompleteMaxResults: number;
   terminalHistory: 'project' | 'shared';
@@ -55,6 +56,7 @@ interface SettingsState extends Appearance {
   setLetterKeys: (enabled: boolean) => void;
   setTerminalFontSize: (size: number) => void;
   setTerminalScrollback: (lines: number) => void;
+  setTerminalCursorBlink: (blink: boolean) => void;
   setTerminalAutocompleteMinChars: (chars: number) => void;
   setTerminalAutocompleteMaxResults: (count: number) => void;
   setTerminalHistory: (scope: 'project' | 'shared') => void;
@@ -91,6 +93,7 @@ export const defaultSettings = {
   letterKeys: true,
   terminalFontSize: 14,
   terminalScrollback: 10000,
+  terminalCursorBlink: true,
   terminalAutocompleteMinChars: 2,
   terminalAutocompleteMaxResults: 12,
   terminalHistory: 'project' as const,
@@ -140,6 +143,7 @@ export const useSettingsStore = create<SettingsState>()(
       setLetterKeys: (letterKeys) => set({ letterKeys }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize }),
       setTerminalScrollback: (terminalScrollback) => set({ terminalScrollback }),
+      setTerminalCursorBlink: (terminalCursorBlink) => set({ terminalCursorBlink }),
       setTerminalAutocompleteMinChars: (terminalAutocompleteMinChars) => set({
         terminalAutocompleteMinChars: clampInt(terminalAutocompleteMinChars, 1, 10),
       }),

@@ -7,12 +7,11 @@ import { getArtifact, getContext, getRevision } from './contextStore';
 import { toBlob } from './blobSource';
 import { createRizinWorker } from './RizinLoader';
 import { RizinInstance } from './RizinInstance';
-import type { RizinFile } from './rizinProtocol';
 
 export interface ComparisonSource {
   contextId: string;
   revisionId: string | null;
-  signal: AbortSignal;
+  signal?: AbortSignal;
 }
 
 async function withBaseline<R>({ contextId, revisionId, signal }: ComparisonSource,
@@ -27,7 +26,7 @@ async function withBaseline<R>({ contextId, revisionId, signal }: ComparisonSour
   }
   const { artifactHash: original, name, target, loadBase } = context;
   const hash = await imageHash(original, revision?.stored, revision?.image);
-  return readCopy({ name, data: revision?.image ? toBlob(revision.image) : artifact.data, target, loadBase }, instance => read(instance, {
+  return withReadOnlyFile({ name, data: revision?.image ? toBlob(revision.image) : artifact.data, target, loadBase }, instance => read(instance, {
     ...hashFields(hash), ...(hash !== original && { original }),
     revision: revisionId, depth: revision?.achievedDepth ?? 0, savedBy: revision?.identity?.runtimeKey,
   }), signal, revision?.rzdb);
@@ -76,19 +75,17 @@ export async function compareFunctions(current: RizinInstance, source: Compariso
   });
 }
 
-type Read<R> = (instance: RizinInstance) => Promise<R>;
-
-export const withReadOnlyFile = <R>(file: RizinFile, read: Read<R>, signal?: AbortSignal, project?: Uint8Array) =>
-  readCopy(file, read, signal, project, 90);
-
-// without a limit only where the person can cancel.
-async function readCopy<R>(file: RizinFile, read: Read<R>, signal?: AbortSignal, project?: Uint8Array, seconds?: number) {
+export async function withReadOnlyFile<R>(
+  file: import('./rizinProtocol').RizinFile,
+  read: (instance: RizinInstance) => Promise<R>,
+  signal?: AbortSignal,
+  project?: Uint8Array,
+) {
   signal?.throwIfAborted();
   const instance = new RizinInstance(await createRizinWorker({ signal }));
   const stop = () => instance.discard(new Error('Read cancelled.'));
   signal?.addEventListener('abort', stop, { once: true });
-  const timer = seconds && setTimeout(() => instance.discard(new Error(
-    `Rizin did not finish reading ${file.name} in ${seconds} seconds. Nothing was changed. Try again when nothing else is running.`)), seconds * 1000);
+  const timer = setTimeout(() => instance.discard(new Error('Rizin did not finish reading ' + file.name + ' in 90 seconds. Nothing was changed. Try again when nothing else is running.')), 90000);
   try {
     signal?.throwIfAborted();
     await instance.open(file, { deferAnalysis: true, noAnalysis: true, enableCache: false }, project);

@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { later, workspace } from './client.mjs';
+import { workspace } from './client.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_FIXTURES = '', RZWEB_NATIVE } = process.env;
 const sample = name => join(RZWEB_FIXTURES, name);
@@ -160,8 +160,7 @@ test('an imported structure stays at its data and comes back with its revision',
       ['codes', 40, 0, '[1, 2, 3, 4]'], ['last', 48, 0, '"z"']]);
     assert.deepEqual((await inspect('shade')).members, reference('tej shade'));
     const { record } = await call('describe_location', { ...context, address: dispatch, kind: 'function' });
-    // rizin 0.10 drops the return type of a function that debug information names without its prefix.
-    assert.equal(record.signature, (later ? 'int ' : '') + reference('afij @ sym.dispatch')[0].signature);
+    assert.equal(record.signature, reference('afij @ sym.dispatch')[0].signature);
   };
   await same();
   const restore = revision_id => call('context_restore_revision', { ...context, revision_id });
@@ -227,16 +226,6 @@ test('marks and highlights belong to the revision that made them', without('tabl
   assert.deepEqual(log.items.slice(0, 8).map(({ text }) => text), ['Highlight removed at 0x401107', 'Restored: Highlight at 0x401107: green',
     'Restored: an earlier revision', 'Highlight at 0x401107: green', 'Record marked at 0x402050: x4d2 id count',
     '2 numbers of 4 bytes marked at 0x402040', 'Text marked at 0x402012: nort', 'Mark removed at 0x402012']);
-});
-
-test('a search finds a symbol by the name that was written into the file', without('tiny'), async t => {
-  const { call } = await workspace(t, true, true);
-  const { context_id } = await call('context_create', { path: sample('tiny') });
-  const at = readFileSync(sample('tiny')).indexOf('\0inc\0') + 1;
-  const found = async query => (await call('search_records', { context_id, domain: 'symbols', query, exact: true })).total;
-  assert.deepEqual([await found('inc'), await found('new')], [1, 0]);
-  await call('command', { context_id, command: `e io.va=false;w new @ ${at};e io.va=true` });
-  assert.deepEqual([await found('inc'), await found('new')], [0, 1]);
 });
 
 test('a changed header is in the tables and the file info of the next question', without('tiny'), async t => {

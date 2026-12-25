@@ -1,7 +1,7 @@
 import { ToolError } from './toolError.js';
 import { commentArgument } from './annotation.js';
 import { address64, requireAddress } from './location.js';
-import { parseNativeJson, reportsAt } from './nativeJson.js';
+import { parseNativeJson } from './nativeJson.js';
 
 export interface FlagRecord {
   name: string;
@@ -75,11 +75,6 @@ export function withSpace<T>(run: Run, space: string, action: () => T): T {
     // eslint-disable-next-line no-unsafe-finally -- a space that stays changed matters more than the first error.
     if (current(spaces(run)) !== current(list)) throw new Error('Could not restore the previous flag space.');
   }
-}
-
-// native names a place by all of its flags, whichever space is chosen.
-export function flagsAt(run: Run, places: string[]) {
-  return places.length ? withSpace(run, '*', () => reportsAt(run, 'fl.j', places)) : [];
 }
 
 export function readFlags(run: Run, space = '*'): FlagPage {

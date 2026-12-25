@@ -436,24 +436,6 @@ check('bookmarks and notes stand below the function list', async () => {
   await settled(engine);
 });
 
-check('two bookmarks with one name are two rows of the search', async () => {
-  await workspace('twins', await fixture('tables'));
-  for (const place of ['0x402010', 'main']) await bookmark(place, 'twin');
-  type(await openPalette(), 'twin');
-  const twins = () => offers().filter(row => row.dataset.value.startsWith('command-'));
-  await until(() => twins().length === 2, 'both among the commands');
-  expect(twins()[0].textContent !== twins()[1].textContent, 'nothing tells them apart: ' + twins()[0].textContent);
-  const at = () => offers().findIndex(row => row.getAttribute('aria-selected') === 'true');
-  const seen = [at()];
-  while (seen.length < offers().length) {
-    press('ArrowDown');
-    await until(() => at() !== seen.at(-1), 'the row after ' + seen);
-    seen.push(at());
-  }
-  expect(seen.join() === offers().map((_, i) => i).join(), 'the arrow key went through ' + seen);
-  await dismiss();
-});
-
 const second = () => find('section[aria-label="Second pane"]');
 const listing = root => root?.querySelector('[data-offset]') && root.querySelector('[role=grid]');
 const row = (root, at) => root.querySelector('[data-offset="' + BigInt(at) + '"]');

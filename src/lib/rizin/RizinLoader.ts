@@ -1,4 +1,3 @@
-import type { RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 import type { EngineFiles } from '../../../mcp/src/engineFile';
 import RizinWorker from './rizin.worker.ts?worker';
 import type { LoadedBytes, LoadedRuntime, RizinControl, RizinLoadPhase, RizinOutbound } from './rizinProtocol';
@@ -26,8 +25,7 @@ export interface RizinModule {
   runtimeKey?: string;
   hasHeaderImport?: boolean;
   databases?: string[];
-  manifest?: RuntimeManifest;
-  profile?: { version: string; variant: RuntimeManifest['variant']; sessionAbi?: number; build: string };
+  profile?: { version: string; variant: string; sessionAbi?: number; build: string };
   // asked at every point where a running command can stop.
   breakRequested?: () => boolean;
   _printHandler?: (text: string) => void;

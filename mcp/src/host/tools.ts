@@ -56,7 +56,7 @@ export async function accountState({ accounts }: Host, { id, space }: Pick<Calle
   const exists = await accounts.exists(id);
   return {
     used: exists ? await folderSize(space.folder) : 0, limit: space.limit, file_limit: space.fileLimit,
-    kept_until: exists ? new Date(await accounts.goesAt(id)).toISOString() : undefined,
+    kept_until: exists ? new Date(accounts.goesAt(await accounts.lastUse(id))).toISOString() : undefined,
   };
 }
 
