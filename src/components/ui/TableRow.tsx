@@ -7,7 +7,8 @@ import { LONGEST, nameColumn, PLACES, type DataColumn } from './tableLayout';
 import { VisibleText } from './VisibleText';
 
 export interface TableRowProps<T> {
-  row: T;
+  // undefined until its page is read.
+  row: T | undefined;
   // the place in the list, and the pixels below the first drawn block.
   at: number;
   top: number;
@@ -25,6 +26,9 @@ export interface TableRowProps<T> {
   small: boolean;
 }
 
+// titles that are shorter in front of their value.
+const BRIEF: Record<string, string> = { 'File offset': 'File', Destination: 'To' };
+
 // the table finds what was pressed by the attributes.
 function Places({ title, text, digits, open }: { title: string; text: string; digits: number; open?: 'address' | 'file' }) {
   const places = text.split(' ');
@@ -40,7 +44,15 @@ function Places({ title, text, digits, open }: { title: string; text: string; di
 }
 
 function Row<T>({ row, at, top, height, id, columns, digits, links, current, more, small }: TableRowProps<T>) {
+  if (row === undefined) return (
+    <tr role="row" id={id} data-at={at} aria-rowindex={at + 2} aria-busy="true" aria-selected={current || undefined}
+      className={cn('absolute inset-x-0 px-2', current && 'block-cursor')} style={{ top: `calc(var(--shift) + ${top}px)`, height }}>
+      <td role="gridcell" className="block text-ink-3">{(at + 1).toLocaleString()}</td>
+    </tr>
+  );
   const name = small ? nameColumn(columns, row) : undefined;
+  // the address that needs no name in front.
+  const first = columns.findIndex(({ kind }) => kind === 'address');
   return (
     <tr role="row" id={id} data-at={at} aria-rowindex={at + 2} aria-selected={current || undefined}
       className={cn('absolute inset-x-0', small ? 'flex flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden border-b border-rule px-3 pt-1' : 'grid [grid-template-columns:inherit] pl-0.5', current ? 'block-cursor' : 'hover:bg-line hover:[--ground:var(--line)]')}
@@ -55,7 +67,7 @@ function Row<T>({ row, at, top, height, id, columns, digits, links, current, mor
           <td key={title} role="gridcell" data-column={i}
             className={cn('block whitespace-pre', small ? column === name ? 'order-first basis-full truncate leading-5' : 'shrink-0 leading-[18px]' : cn('truncate px-1.5', number && 'text-right'),
               (place || number) && 'text-ink-2', typeof tone === 'function' ? tone(row) : tone)}>
-            {small && number && <span className="font-sans text-ink-3">{title} </span>}
+            {small && (number || place) && i !== first && <span className="font-sans text-ink-3">{BRIEF[title] ?? title} </span>}
             {text === null ? <span className="text-ink-3" aria-label="Missing">—</span>
               : render ? render(row, text)
               : place ? <Places title={title} text={text} digits={digits[i]} open={links[place] ? place : undefined} />

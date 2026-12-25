@@ -141,6 +141,27 @@ export const savedProject = (name, doc = document) => projectRow(name, doc)?.que
 export const projectChoice = (name, action, doc = document) => choice(() => organize(name, doc), action, doc);
 export const libraryChoice = (action, doc = document) => choice(() => doc.querySelector('[aria-label="More for the library"]'), action, doc);
 
+// the open details of a table row.
+export async function details(row) {
+  const grid = (await soon(row, 'row for the details', 60000)).closest('table');
+  row().cells[0].dispatchEvent(new (grid.ownerDocument.defaultView.MouseEvent)('mousedown', { bubbles: true, cancelable: true }));
+  await soon(() => row()?.id === grid.getAttribute('aria-activedescendant'), 'cursor on the row');
+  const open = () => grid.closest('section').querySelector('[aria-label^="Details of "]');
+  if (!open()) stroke(grid, ' ');
+  return soon(open, 'details');
+}
+
+// the table for one type of record in the explorer. the types are a list, and a select where there is no room for one.
+export async function recordType(kind, doc = document) {
+  const types = await soon(() => doc.querySelector('[aria-label="Record type"]'), 'types of the explorer', 60000);
+  const option = types.querySelector(`[value="${kind}"], [data-table="${kind}"]`);
+  if (types.tagName === 'SELECT') {
+    types.value = kind;
+    types.dispatchEvent(new (doc.defaultView.Event)('change', { bubbles: true }));
+  } else option.click();
+  return soon(() => doc.querySelector(`[aria-label="${option.textContent} records"]`), option.textContent);
+}
+
 // a view by its tab, or from the menu when the tab has no room.
 export async function openView(name, doc = document) {
   const tabs = () => [...doc.querySelectorAll('[role=tablist][aria-label=Views] [role=tab]')];

@@ -170,7 +170,7 @@ check('the findings report leads to every place, and its files hold the notes an
   const shownReport = () => find('[role=dialog] section[aria-label="' + table + '"]');
   const report = async () => {
     await view('Explorer');
-    (await until(() => button('Findings report'), 'the report button')).click();
+    await choice(() => button('More', find('main')), 'Findings report');
     return until(shownReport, 'the report');
   };
   expect((await report()).textContent.includes('Nothing here yet.'), 'a new project has findings already');
@@ -208,11 +208,11 @@ check('the findings report leads to every place, and its files hold the notes an
 
   // a report that still waits for the bookmarks shows no rows yet.
   await view('Explorer');
-  const opener = await until(() => button('Findings report'), 'the report button');
+  await until(() => button('More', find('main')), 'the tools of the explorer');
   const unlock = await lockProjects();
   let early;
   try {
-    opener.click();
+    await choice(() => button('More', find('main')), 'Findings report');
     await until(() => find('[role=dialog]'), 'the dialog of the report');
     await settled(engine);
     await frame();

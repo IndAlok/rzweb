@@ -640,14 +640,15 @@ check('binary info badges and long lists', async () => {
   await analyzed(await launch('pie', await fixture('debug-pie')));
   page.alter = null;
   await view('Info');
-  const badge = name => all('div.rounded').find(node => node.textContent.trim().startsWith(name) && node.querySelector('svg'));
-  await until(() => badge('NX'), 'security badges');
+  const fact = name => all('[aria-label="Binary info"] dt').find(node => node.textContent === name)?.nextElementSibling;
+  await until(() => fact('NX'), 'protections');
   const wrong = [];
-  if (!badge('PIE')?.textContent.endsWith('on')) wrong.push('PIE is shown as off');
-  if (!/partial|full/i.test(badge('RELRO')?.textContent ?? '')) wrong.push('RELRO does not say which kind');
-  const list = () => all('section').find(node => node.querySelector('h4')?.textContent === 'Relocations');
+  if (fact('PIE')?.textContent !== 'on') wrong.push('PIE is shown as off');
+  if (!/^(partial|full)$/.test(fact('RELRO')?.textContent)) wrong.push('RELRO does not say which kind');
+  if (!/cannot be executed/.test(fact('NX').parentElement.title)) wrong.push('nothing says what NX means');
+  const list = () => all('section').find(node => node.querySelector('h3')?.textContent === 'Relocations');
   if (!/\d of 100 items/.test(list().innerText)) wrong.push('the list does not say that it is cut');
-  if (!/3 more fields/.test(list().innerText)) wrong.push('hidden fields are not mentioned');
+  if (!list().textContent.includes('value-0-10')) wrong.push('the last field is missing');
   for (let step = 0; step < 6 && !list().textContent.includes('value-99-0'); step++) {
     [...list().querySelectorAll('button')].find(node => /^Show \d+ more$/.test(node.textContent.trim()))?.click();
     await pause(100);
@@ -656,8 +657,8 @@ check('binary info badges and long lists', async () => {
   await add('windows', await fixture('pe64.exe'));
   await entered('windows');
   await view('Info');
-  await until(() => badge('NX'), 'security badges');
-  if (badge('RELRO')) wrong.push('RELRO is shown for a file that has none');
+  await until(() => fact('Class')?.textContent === 'PE32+' && fact('NX'), 'protections');
+  if (fact('RELRO')) wrong.push('RELRO is shown for a file that has none');
   expect(!wrong.length, wrong.join(', '));
 });
 

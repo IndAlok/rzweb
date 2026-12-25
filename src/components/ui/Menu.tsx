@@ -9,6 +9,8 @@ import { SheetHead } from './Sheet';
 
 export interface MenuItem {
   label: string;
+  // fewer words, for the bar of a small screen.
+  brief?: string;
   // what the item does, or its state at the right.
   run?: () => void;
   keys?: string;

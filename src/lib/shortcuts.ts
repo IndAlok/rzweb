@@ -228,4 +228,19 @@ export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyS
       { keys: ['Enter'], description: 'Edit the byte while editing is on' },
     ],
   },
+  {
+    view: 'info',
+    items: [
+      { keys: ['Tab'], description: 'Next part of the page' },
+      { keys: ['Arrows'], description: 'Next address, copy button or section' },
+      { keys: ['Enter'], description: 'Open the address, or copy the value' },
+    ],
+  },
+  {
+    view: 'explorer',
+    items: [
+      { keys: ['Arrows'], description: 'In the list at the left, choose a type of record' },
+      { keys: ['Letters'], description: 'Go to the type that starts with them' },
+    ],
+  },
 ];
