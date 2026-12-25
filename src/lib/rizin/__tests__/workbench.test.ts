@@ -440,7 +440,7 @@ parity('names section, function and offset of an address', async ({ onTestFinish
     const around = addresses.map(address => session.describeAddress(address));
     const answers = reference(process.env.RZWEB_FIXTURES + '/' + file,
       ['aa', ...addresses.flatMap(address => ['iS.j', 'afij', 'fdj'].map(report => `${report} @ ${address}`))]).slice(1)
-      .map(answer => (answer ? [parseNativeJson(answer)].flat() : []).map(row => ({ name: row.name, address: addressValue(row.vaddr ?? row.offset) }))[0] ?? null);
+      .map(answer => (answer ? [parseNativeJson(answer)].flat() : []).map(row => ({ name: row.name, address: addressValue(row.vaddr ?? row.offset) })).find(row => row.address !== null) ?? null);
     expect(around.flatMap(({ section, fn, flag }) => [section, fn, flag])).toEqual(answers);
     return addresses.map((address, index) => {
       const path = locationPath(address, around[index], fileLinks(maps, files, data.length));
@@ -453,7 +453,9 @@ parity('names section, function and offset of an address', async ({ onTestFinish
     '.text main', '.text main +0x4', '.text entry0 +0x2a', '.rodata str.north +0x1', '.rodata', '.bss +0x5', 'segment.LOAD0 +0x10',
   ]);
   // nothing is there. the closest flag is a mark at 0, or the end of the program far below.
-  expect(await names('tables', [0x10, 0x500000, '18446744073709551360'])).toEqual(['0x10', '0x500000', '0xffffffffffffff00']);
+  expect(await names('tables', [0x10, 0, 0x500000, '18446744073709551360'])).toEqual(['0x10', '0x0', '0x500000', '0xffffffffffffff00']);
+  // the first section of an elf file has no address, and rizin finds it at 0.
+  expect(await names('debug-pie', [0])).toEqual(['segment.LOAD0']);
   expect(await names('high.elf', ['18446603336221200388', '18446603336221208576'])).toEqual(['.text entry0 +0x4', '0xffff800000003000']);
   expect(await names('raw.bin', [0, 0x3])).toEqual(['fcn.00000000', 'fcn.00000000 +0x3']);
 });

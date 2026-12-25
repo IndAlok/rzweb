@@ -12,6 +12,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import { listContexts, listRevisionMeta } from '@/lib/rizin/contextStore';
 import { compareFunctions, compareProject } from '@/lib/rizin/compareProject';
 import { chooseFunction, otherFunctions } from '@/lib/rizin/functionChoice';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 
 export type Comparison = Awaited<ReturnType<typeof compareProject>>;
 type Detail = Awaited<ReturnType<typeof compareFunctions>>;
@@ -80,14 +81,14 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
   useEffect(() => {
     let active = true;
     void listContexts().then(items => { if (active) setContexts(items); }, error => {
-      if (active) setError(String(error));
+      if (active) setError(reasonOf(error));
     });
     return () => { active = false; controller.current?.abort(); };
   }, []);
   useEffect(() => {
     let active = true;
     void listRevisionMeta(project).then(items => { if (active) setRevisions(items); }, error => {
-      if (active) setError(String(error));
+      if (active) setError(reasonOf(error));
     });
     return () => { active = false; };
   }, [project]);

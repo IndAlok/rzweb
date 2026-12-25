@@ -122,8 +122,12 @@ check('a table and its export tell where the rows come from', async () => {
 check('the info view shows needed versions, notes and what rizin worked out', async () => {
   await opened('debug-pie');
   await view('Info');
+  const file = new Uint8Array(await new Blob([await fixture('debug-pie')]).arrayBuffer());
+  const written = Array.from(file, byte => byte.toString(16).padStart(2, '0')).join('');
+  // 20 bytes behind the head of the note and the name GNU.
+  const id = written.split('040000001400000003000000474e5500')[1].slice(0, 40);
   const lines = [
-    'libc.so.6 GLIBC_2.2.5, GLIBC_2.34', 'GNU ABI tag Linux 3.2.0', 'GNU Build ID 49188df82c15594fe31b7cdb7e00616608390a21', 'Language c worked out by Rizin',
+    'libc.so.6 GLIBC_2.2.5, GLIBC_2.34', 'GNU ABI tag Linux 3.2.0', 'GNU Build ID ' + id, 'Language c worked out by Rizin',
   ];
   const words = text => text.replace(/\s/g, '');
   const sheet = () => words(find('[aria-label="Binary info"]')?.textContent ?? '');

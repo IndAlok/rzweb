@@ -79,7 +79,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
     let active = true;
     if (!instance.temporary) void getContext(id).then(project => {
       if (active) setSaved(project?.searches ?? []);
-    }).catch(error => { if (active) setError(String(error)); });
+    }).catch(error => { if (active) setError(reasonOf(error)); });
     return () => { active = false; abort.current?.abort(); };
   }, [id, instance]);
 

@@ -81,7 +81,7 @@ import type {
 import { packProject } from '../../../mcp/src/projectExtras';
 import { encodeProjectBundle, type ProjectFormat } from './projectBundle';
 import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
-import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, withSwitchDefaults } from './graphs';
+import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, withSwitchDefaults } from './graphs';
 import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
 import { assembleFunctionBriefing, mapFunctionSummary } from '../context/briefing';
 import { filterByQuery, paginate } from '../context/pagination';
@@ -3163,7 +3163,7 @@ export class RizinSession {
 
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
     address = functionAt(command => parseNativeJson(this.readView(command)), address)?.offset ?? address;
-    const fromAflj = buildCallGraphFromFunctions(functions, address, { mode, expanded });
+    const fromAflj = nameCallTargets(buildCallGraphFromFunctions(functions, address, { mode, expanded }), this.readPlain);
     // agc knows callees only.
     if (fromAflj.nodes.length > 0 || mode === 'global' || mode === 'callers') {
       return fromAflj;

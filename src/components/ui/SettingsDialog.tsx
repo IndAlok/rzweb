@@ -5,6 +5,7 @@ import { useMedia } from '@/hooks/useMedia';
 import { codeSizes, densities, type Density } from '@/lib/appearance';
 import { clearCache, getCachedVersions, type RizinInstance } from '@/lib/rizin';
 import { fontProblem } from '@/lib/fonts';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import { setting, settingsNamed, settingsPages } from '@/lib/settingNames';
 import { systemTheme, THEMES, type ThemeId } from '@/lib/themes';
 import { confirmed } from '@/lib/ask';
@@ -154,7 +155,7 @@ function OpenSettings({ project }: SettingsProps) {
       await clearCache();
       setVersions(await getCachedVersions());
       toast.success('Removed the offline installation.');
-    } catch (error) { toast.error(String(error)); }
+    } catch (error) { toast.error('Offline installation not removed', { description: reasonOf(error) }); }
   };
 
   // the control that the search led to is only there when the dialog is.

@@ -75,6 +75,10 @@ check('labels and references of the listing lead somewhere', async () => {
   await view('Strings');
   await view('Flags');
   await until(() => find('[aria-label="Filter Flags"]')?.value === '' && names().length > 1, 'all flags again');
+  find('[aria-label="Previous address"]').click();
+  await until(() => find('[aria-label="Filter Strings"]'), 'the strings before them');
+  find('[aria-label="Previous address"]').click();
+  await until(() => find('[aria-label="Filter Flags"]')?.value === '0x402012' && names().length === 1, 'the flags of the address after going back');
 
   await workspace('alpha');
   const caller = await select('main');

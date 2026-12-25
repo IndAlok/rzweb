@@ -253,7 +253,7 @@ parity(
   async () => {
     const { buildCfgElements } = await import('../graphs');
     const path = resolve(fixtures!, 'debug-pie');
-    const [functions, mainBlocks] = reference(path, ['aa;aflj', 'afbj @ main']);
+    const [functions, mainBlocks, calls] = reference(path, ['aa;aflj', 'afbj @ main', 'agC json']);
     const nativeFunctions = parseNativeJson(functions);
     const main = nativeFunctions.find((fn: {name: string}) => fn.name === 'main');
     const blocks = parseNativeJson(mainBlocks);
@@ -275,7 +275,9 @@ parity(
       expect(edges.sort()).toEqual(expected.sort());
       const global = session.getCallGraph(main.offset, 'global');
       expect(global.truncated).toBe(false);
-      expect(global.nodes.some(node => node.label?.endsWith('other'))).toBe(true);
+      const titles = new Map(parseNativeJson(calls).nodes.map((node: {offset: number, title: string}) => [node.offset, node.title]));
+      expect(global.nodes.map(node => node.label)).toEqual(global.nodes.map(node => titles.get(node.offset as number)));
+      expect(global.nodes.some(node => node.label.startsWith('reloc.'))).toBe(true);
       const allCalls = [];
       for (const fn of nativeFunctions) {
         for (const ref of fn.callrefs ?? []) {

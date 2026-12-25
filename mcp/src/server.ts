@@ -31,7 +31,7 @@ import { editTypedAddress } from './typedAddress.js';
 import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, signatureOf } from './analysisInspection.js';
 import { enrichXrefNames, queryXrefs, readXrefSites, type XrefEntry, type XrefsResult } from './xrefs.js';
 import { functionAt, functionVariables } from './analysisModel.js';
-import { buildCallGraphFromFunctions, buildCfgElements, withSwitchDefaults, type BasicBlock, type GraphElements } from './graphs.js';
+import { buildCallGraphFromFunctions, buildCfgElements, nameCallTargets, withSwitchDefaults, type BasicBlock, type GraphElements } from './graphs.js';
 import { readFileLinks } from './fileLinks.js';
 import { describeAddress, locationPath } from './locationPath.js';
 import { fileOffsetOf, instructionPage, instructionRow, nextReadable, readableMapping } from './mappedPage.js';
@@ -1599,9 +1599,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       if (!Array.isArray(functions)) return errorResult('unavailable', 'No function report received.');
       const focus = address && functionAt(command => engine.cmdj(command), hex(address))?.offset;
       if (address && focus == null) return errorResult('not-found', 'No function record at ' + hex(address));
-      const graph = buildCallGraphFromFunctions(functions, focus ?? 0, {
+      const graph = nameCallTargets(buildCallGraphFromFunctions(functions, focus ?? 0, {
         mode: address ? direction ?? 'neighborhood' : 'global', expanded: expand?.map(hex), nodeCap: max_nodes, edgeCap: max_nodes && max_nodes * 4,
-      });
+      }), run);
       return jsonResult({
         nodes: graph.nodes.map(({ offset, label, size, expandable }) => (
           { address: requireAddress(offset), name: label, size, expandable: expandable || undefined })),

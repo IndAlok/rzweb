@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import { runtimeReport } from '@/lib/rizin/runtimeAssets';
 import { downloadBytes } from '@/lib/utils/download';
 import { Button } from './Button';
@@ -94,7 +95,7 @@ function PinnedReport() {
     ).then((result) => {
       if (!abort.signal.aborted) setData(result);
     }).catch((reason) => {
-      if (!abort.signal.aborted) setError(String(reason));
+      if (!abort.signal.aborted) setError(reasonOf(reason));
     });
     return () => abort.abort();
   }, [retry]);
