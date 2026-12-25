@@ -30,6 +30,7 @@ export async function openPort(page: string, attach: (wire: Wire) => void): Prom
     const done = () => {
       if (tab?.id !== id) return false;
       tab = null;
+      clearInterval(beat);
       // a link lets a tab in once.
       secret = fresh();
       return true;
@@ -40,10 +41,12 @@ export async function openPort(page: string, attach: (wire: Wire) => void): Prom
       onmessage: () => {}, onclose: () => {},
     };
     tab = { id, wire, close: wire.close };
+    // webkit gives the page the end of a long message only when something comes after it.
+    const beat = setInterval(() => res.write('\n'), 500);
     res.on('close', () => { if (done()) wire.onclose('The tab was closed.'); });
-    // webkit holds back the first bytes of a type it would have to guess.
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-    wire.send(JSON.stringify({ tab: id }));
+    // webkit 2.52 keeps the first 512 bytes back until there are more.
+    wire.send(JSON.stringify({ tab: id }).padEnd(1024));
     attach(wire);
     wire.onmessage(hello);
   };

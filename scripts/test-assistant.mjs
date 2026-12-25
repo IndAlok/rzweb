@@ -44,8 +44,10 @@ const view = () => find('[aria-label="Conversation"]');
 const field = () => find('textarea[placeholder="Ask about this program"]');
 const ends = () => all('article[data-end]').map(node => node.dataset.end);
 
-const ended = (count, end) => until(() => ends().length === count && ends().at(-1) === end, `question ${count} that ends with ${end}`)
-  .catch(error => { throw new Error(error.message + ': ' + (view()?.textContent ?? 'no view').slice(-300)); });
+// a question that could not be asked comes back to the field, and a notice says why.
+const shown = () => [(view()?.textContent ?? 'no view').slice(-400), 'field: ' + field()?.value, ...all('[data-notice]').map(node => 'notice: ' + node.textContent)].join(' | ');
+const waited = (test, what) => until(test, what).catch(error => { throw new Error(error.message + ': ' + shown()); });
+const ended = (count, end) => waited(() => ends().length === count && ends().at(-1) === end, `question ${count} that ends with ${end}`);
 // enter sends, as it does for a person.
 async function ask(text, ...next) {
   answers = next;
@@ -87,7 +89,7 @@ async function before() {
   (await until(() => button('Ask')?.disabled === false && button('Ask'), 'a question that can be sent')).click();
   await until(() => heard.length > 1, 'the question at the provider');
   expect(JSON.stringify(asked).includes('models.test'), 'the host is not named: ' + JSON.stringify(asked));
-  await until(() => ends().at(-1) === 'done', 'the answer').catch(error => { throw new Error(error.message + ': ' + (view()?.textContent ?? 'no view').slice(-300)); });
+  await waited(() => ends().at(-1) === 'done', 'the answer');
   expect(find('[data-tool]')?.dataset.state === 'done', 'the tool ' + find('[data-tool]')?.textContent);
   expect(heard.at(-1).messages.some(({ role, content }) => role === 'tool' && content.includes('main')), 'the result did not go back');
   await log('tools offered ' + heard.at(-1).tools.length);
@@ -160,8 +162,7 @@ const orders = async () => {
 const MAIN = '0x401115', INC = '0x401106';
 const naming = (name, address = MAIN) => calls('rename_function', { address, name });
 const noting = (text, address = MAIN) => calls('set_comment', { address, text });
-const proposal = words => until(() => find('[role=group][aria-label="Proposed change"]')?.textContent.includes(words) && find('[role=group][aria-label="Proposed change"]'), 'a proposal of ' + words)
-  .catch(error => { throw new Error(error.message + ': ' + view()?.textContent.slice(-400)); });
+const proposal = words => waited(() => find('[role=group][aria-label="Proposed change"]')?.textContent.includes(words) && find('[role=group][aria-label="Proposed change"]'), 'a proposal of ' + words);
 const press = async name => (await until(() => button(name, view()), 'the button ' + name + ' in ' + view().textContent.slice(-300))).click();
 const steps = () => all('article:last-of-type [data-tool]').map(node => node.dataset.tool + ' ' + node.dataset.state).join(', ');
 const results = () => heard.at(-1).messages.filter(({ role }) => role === 'tool').map(({ content }) => content);

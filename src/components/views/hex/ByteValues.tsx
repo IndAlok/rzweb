@@ -11,19 +11,19 @@ import { byteOrders } from './searchEntries';
 
 function useByteOrder(pane: HexPane) {
   const chosen = useUIStore(state => state.bigEndian);
-  const { big = false } = useShownBytes(pane) ?? {};
-  return chosen ?? big;
+  const { big: own = false } = useShownBytes(pane) ?? {};
+  return { own, big: chosen ?? own };
 }
 
 export function ByteOrder({ pane }: { pane: HexPane }) {
-  const big = useByteOrder(pane);
+  const { own, big } = useByteOrder(pane);
   const choose = useUIStore(state => state.setBigEndian);
-  return <Button variant="ghost" size="sm" className="h-6 px-2" title={byteOrders(big)} onClick={() => choose(!big)}>{big ? 'BE' : 'LE'}</Button>;
+  return <Button variant="ghost" size="sm" className="h-6 px-2" title={byteOrders(big)} onClick={() => choose(big === own ? !big : null)}>{big ? 'BE' : 'LE'}</Button>;
 }
 
 // everything that the bytes from the cursor on can mean.
 export function ValueTable({ pane }: { pane: HexPane }) {
-  const big = useByteOrder(pane);
+  const { big } = useByteOrder(pane);
   const shown = useShownBytes(pane);
   const values = useMemo(() => byteValues(shown?.bytes ?? new Uint8Array(0), big), [shown?.bytes, big]);
   const [typing, setTyping] = useState<{ name: string; text: string; problem?: string } | null>(null);
@@ -64,8 +64,8 @@ export function ValueTable({ pane }: { pane: HexPane }) {
       <tbody ref={body} onKeyDown={onKeyDown}>
         {values.map((value, i) => (
           <tr key={value.name} tabIndex={i === row ? 0 : -1} onFocus={() => setRow(i)} className="group/value h-5 align-top focus-visible:-outline-offset-1 pointer-coarse:h-9">
-            <td className="text-ink-2">{value.name}</td>
-            <td className="select-text font-mono text-xs leading-5">
+            <td className="text-ink-2 pointer-coarse:leading-9">{value.name}</td>
+            <td className="select-text font-mono text-xs leading-5 pointer-coarse:leading-9">
               {typing?.name === value.name ? <>
                 <input autoFocus aria-label={'New value as ' + value.name} aria-invalid={!!typing.problem} className="field sm w-full px-1" value={typing.text} autoComplete="off" autoCapitalize="none" spellCheck={false}
                   onChange={({ target }) => setTyping({ name: value.name, text: target.value })} onBlur={() => setTyping(null)}
@@ -77,7 +77,7 @@ export function ValueTable({ pane }: { pane: HexPane }) {
                     event.preventDefault();
                     event.stopPropagation();
                   }} />
-                {typing.problem && <p role="alert" className="font-sans text-danger">{typing.problem}</p>}
+                {typing.problem && <p role="alert" className="font-sans leading-5 text-danger">{typing.problem}</p>}
               </> : value.text === null ? <span className="text-ink-3">—</span>
                 : <span title={value.text.length > 24 ? value.text : write ? 'Click to change' : undefined} onClick={() => edit(value)}
                   className={cn('block truncate', value.name.startsWith('utf') && 'text-text', write && 'cursor-text decoration-dotted underline-offset-2 hover:underline')}>{value.text}</span>}
@@ -98,7 +98,7 @@ export function ValueTable({ pane }: { pane: HexPane }) {
 // the values inside of the view, for a frame that does not show them.
 export function ByteValues({ pane, below }: { pane: HexPane; below: boolean }) {
   return (
-    <aside aria-label="Inspector" className={cn('shrink-0 overflow-y-auto overscroll-contain border-rule bg-sheet px-3 pb-3', below ? 'h-2/5 border-t' : 'w-[264px] border-l')}>
+    <aside aria-label="Inspector" className={cn('shrink-0 overflow-y-auto overscroll-contain border-rule bg-sheet px-3 pb-3', below ? 'h-2/5 border-t' : 'w-[300px] border-l')}>
       <div className="flex h-8 items-center justify-between"><h2 className="font-semibold">Values</h2><ByteOrder pane={pane} /></div>
       <ValueTable pane={pane} />
     </aside>

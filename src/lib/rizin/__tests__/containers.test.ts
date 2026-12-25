@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { zipSync } from 'fflate';
 import { Archive, type Step } from '../../../../mcp/src/containers/archive';
 import { Input, type Chunks } from '../../../../mcp/src/containers/bytes';
 import { bunzip2 } from '../../../../mcp/src/containers/bzip2';
@@ -348,6 +349,18 @@ describe('names, loops and bombs', () => {
     expect(archive.members.map((_, i) => archive.row(i).name)).toEqual(['../../etc/passwd', '/absolute', 'a\ufffdgpj.exe', 'line\ufffdbreak\ufffd[2J']);
     for (const { name } of archive.members) expect(archive.content(archive.resolve(name)).size).toBe(1);
     expect(archive.resolve('a\ufffdgpj.exe')).toBe(2);
+  });
+
+  it.each([0, 6] as const)('a changed byte in a zip file is found by its checksum, level %s', (level) => {
+    const data = zipSync({ a: [program.slice(0, 9000), { level }] });
+    const read = () => {
+      const archive = Archive.open(sourceOf(data), 'changed.zip')!;
+      finish(archive.list());
+      return whole(archive.content(0).unpack());
+    };
+    expect(read()).toEqual(program.slice(0, 9000));
+    data[31 + (level ? 4000 : 100)] ^= 1;
+    expect(read).toThrow('damaged');
   });
 
   it('a comment that looks like the end of a zip file does not hide its files', () => {
