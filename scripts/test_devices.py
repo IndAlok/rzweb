@@ -134,6 +134,12 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(row['state'], 'failed')
         self.assertIn('only 1 of', row['notes'][-1])
 
+    def test_the_table_names_what_did_not_pass(self):
+        row = dict(agent='Version/14.1.2 Safari/605', build='abc', date='2026-12-25', notes=[])
+        text = devices.table({('safari-14', 'compat'): dict(row, part='compat', state='passed'),
+                              ('safari-14', 'page:1/3'): dict(row, part='page:1/3', state='no report', notes=['silent | for\n300 s'])})
+        self.assertEqual(text.splitlines()[2:], ['| computer | macos big sur | safari 14.1.2 | abc | 2026-12-25 | 1 of 2: compat | page:1/3: no report, silent \\| for 300 s |'])
+
     def test_a_page_without_a_word_is_tried_again_and_named(self):
         with patch.object(devices, 'SILENCE', 0):
             service, code = self.run_with(lambda name: ['started {"agent":"a","isolated":true}'], 'edge', '--parts', 'compat')

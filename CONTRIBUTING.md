@@ -58,6 +58,23 @@ RZWEB_BROWSER_BIN=google-chrome RZWEB_FIXTURES=<dir>/files RZWEB_CONTAINERS=<dir
 
 `<dir>` is the unpacked `.github/samples.tar.xz`. [scripts/pack-samples.sh](scripts/pack-samples.sh) makes that archive from the generators of rzwasi. the engine is the commit of rzwasi that suites.yml names. it is built once and then comes from the cache.
 
+### pictures of the views
+
+`python3 scripts/run-suites.py chromium views` takes a picture of the start page and of every view in both themes, below `suite-logs/views-1/`. nothing compares them here.
+
+for a comparison in each pull request, make a web project at [percy](https://percy.io) and add its token as the repository secret `PERCY_TOKEN`. the job `Pictures of the views` then sends the 34 pictures, on `main` too, because those are what a pull request is compared with. without the secret, also in pull requests from forks, it does nothing and passes.
+
+### real phones and old browsers
+
+nothing on GitHub runs there. [scripts/test-devices.py](scripts/test-devices.py) runs the page suites on devices of browserstack, against a build in [the lab](docs/server.md#the-lab):
+
+```bash
+npm run build:offline
+RZWEB_SECRETS=<file with LAB_URL and LAB_KEY> python3 scripts/test-devices.py iphone safari-14 --parts compat,workbench
+```
+
+without names it runs everything on all devices, which takes hours. it needs the user name and the key of browserstack in the environment or in `~/.config/browserstack.env`. `device-logs/` then has a report and a picture for each part, and `results.jsonl`. started again it goes on with what has no report yet.
+
 ## Commits and PRs
 
 Imperative subjects. `Fix hex view scroll sync` is the shape. Close issues with `Closes #123`. Fill the PR template.

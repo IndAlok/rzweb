@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
 import { afterEach, expect, it, vi } from 'vitest';
-import { holdJob, runningJobs } from '../jobLock';
+import { holdJob, pageLock, runningJobs } from '../jobLock';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -20,6 +20,13 @@ for (const kind of ['with', 'without']) (kind === 'with' && !navigator.locks ? i
   expect(await runningJobs(['first'])).toEqual(new Set());
   await expect(holdJob('failing', () => Promise.reject(new Error('no')))).rejects.toThrow('no');
   expect(await runningJobs(['failing'])).toEqual(new Set());
+});
+
+it.skipIf(!navigator.locks)('a job whose page is gone does not count, also when its lock stayed', async () => {
+  void holdJob('here', () => new Promise(() => {}), pageLock());
+  void holdJob('left', () => new Promise(() => {}), 'rzweb-page:closed');
+  await vi.waitFor(async () => expect((await navigator.locks.query()).held).toHaveLength(3));
+  expect(await runningJobs(['here', 'left'])).toEqual(new Set(['here']));
 });
 
 it('a job whose worker is gone is free, and leaves no database behind', async () => {

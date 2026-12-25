@@ -209,6 +209,8 @@ it closes by itself after that time and after a restart. whoever has `LAB_KEY` c
 | `GET /run/<name>` | what a device opens. it forgets what the page stored there before and leads to `/` |
 | `GET /report/<name>?after=<line>&wait=<seconds>` with the key | new lines of the run and its result, `PASS ...` or `FAIL ...` |
 
+[scripts/test-devices.py](../scripts/test-devices.py) does all of this for a build and a list of devices, see [contributing](../CONTRIBUTING.md#real-phones-and-old-browsers).
+
 the key goes into `authorization: Bearer <key>`. a suite reports with `fetch('/log?' + encodeURIComponent(text))`, like in `scripts/page-kit.mjs`. the same program runs on your own computer with `node server/lab.mjs`.
 
 chrome 87 and older on macos trust the certificates of the system, where the one of let's encrypt can be missing. let the test tool accept it (`acceptInsecureCerts`).

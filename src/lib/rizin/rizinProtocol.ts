@@ -74,6 +74,8 @@ export interface RizinInstanceConfig {
   maxOutputBytes?: number;
   enableCache?: boolean;
   contextId?: string;
+  // the lock of the page that shows it.
+  page?: string;
   deferAnalysis?: boolean;
 }
 

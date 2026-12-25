@@ -123,7 +123,7 @@ const clean = `<!doctype html><title>lab</title><script>
 function enter(name, res) {
   if (!runs.has(name)) throw new Refused(404, 'There is no run with this name.');
   res.writeHead(200, {
-    'content-type': types.html, 'cache-control': 'no-store', 'clear-site-data': '"storage"',
+    'content-type': types.html, 'cache-control': 'no-store',
     'set-cookie': `rzweb_lab=${secret}.${name}; Path=/; Max-Age=${Math.ceil((until - Date.now()) / 1000)}; HttpOnly; SameSite=Lax`
       + (address.startsWith('https:') ? '; Secure' : ''),
   }).end(clean);

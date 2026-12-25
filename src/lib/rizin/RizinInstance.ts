@@ -21,6 +21,7 @@ import { noteFailure } from '../failures';
 import { reads } from './closing';
 import type { ErrorCode } from '../../../mcp/src/toolError';
 import type { ToolAnswer } from '../../../mcp/src/reply';
+import { pageLock } from './jobLock';
 import { atOnce, type Aside, type ListedTool } from './toolHost';
 import toolScript from './tools.worker.ts?worker&url';
 import type { SearchOptions } from './fileSearch';
@@ -293,7 +294,7 @@ export class RizinInstance {
     this.file = file;
     this.notices = [];
     this.lastStderr = '';
-    const result = await this.send<'open'>({ id: ++this.nextId, method: 'open', file, config, restoreProjectData });
+    const result = await this.send<'open'>({ id: ++this.nextId, method: 'open', file, config: config?.contextId ? { ...config, page: pageLock() } : config, restoreProjectData });
     this.noteAnalysis(result.analysis);
     this.commandCatalog = result.commandCatalog;
   }

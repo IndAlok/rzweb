@@ -329,7 +329,11 @@ check('an analysis that died with its window is shown and does not start again',
   await pressed('Analyze', other);
   await until(async () => (await project('killed'))?.job === 'analyzing' && (await project('killed')).jobDetail, 'a running analysis');
   frame.remove();
-  await until(async () => !(await navigator.locks?.query())?.held.some(lock => lock.name.startsWith('rzweb-job:')), 'the end of the worker');
+  // safari 15 keeps the lock of the worker, but not the one of its page.
+  await until(async () => {
+    const names = ((await navigator.locks?.query())?.held ?? []).map(lock => lock.name);
+    return !names.some(name => name.startsWith('rzweb-job:') && names.includes(name.split(' of ')[1]));
+  }, 'the end of the worker');
   await openSettings();
   await dismiss();
   // the list is read again when the page opens.

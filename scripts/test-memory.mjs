@@ -9,7 +9,7 @@ const MiB = 2 ** 20;
 const reloaded = sessionStorage.getItem('reloaded') === '1';
 let main;
 const note = () => line(main)?.querySelector('.text-code-comment')?.textContent ?? '';
-const messages = () => all('[role=alert], [role=alertdialog], [data-toast]').map(node => node.innerText.trim()).filter(Boolean).join(' / ');
+const messages = () => all('[role=alert], [role=alertdialog]').map(node => node.innerText.trim()).filter(Boolean).join(' / ');
 
 async function before() {
   await analyzed(await launch('small'));

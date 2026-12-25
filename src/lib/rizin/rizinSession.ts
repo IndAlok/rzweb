@@ -158,6 +158,7 @@ interface RuntimeConfig {
   maxOutputBytes: number;
   enableCache: boolean;
   contextId?: string;
+  page?: string;
   deferAnalysis: boolean;
 }
 
@@ -2802,6 +2803,7 @@ export class RizinSession {
       maxOutputBytes: config?.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
       enableCache: config?.enableCache ?? true,
       contextId,
+      page: config?.page,
       deferAnalysis: config?.deferAnalysis ?? false,
     };
 
@@ -3701,7 +3703,7 @@ export class RizinSession {
         const { contextId } = tab.runtimeConfig;
         if (depth) tab.runtimeConfig.analysisDepth = depth;
         if (status === 'analyzing') {
-          if (contextId && !release) void holdJob(id, () => new Promise<void>(done => { release = done; }));
+          if (contextId && !release) void holdJob(id, () => new Promise<void>(done => { release = done; }), tab.runtimeConfig.page);
         } else {
           release?.();
           release = undefined;
@@ -3778,7 +3780,7 @@ export class RizinSession {
       status: 'analyzing',
     });
     const run = () => this.runAnalysisJob(jobId, steps, plan);
-    return this.runtimeConfig.contextId ? holdJob(jobId, run) : run();
+    return this.runtimeConfig.contextId ? holdJob(jobId, run, this.runtimeConfig.page) : run();
   }
 
   private async runAnalysisJob(jobId: string, steps: StepId[], { passes, range }: AnalysisPlan): Promise<AnalysisJob> {

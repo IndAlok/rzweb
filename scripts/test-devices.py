@@ -422,6 +422,24 @@ def latest(file, build=None):
     return {(row['device'], row['part']): row for row in rows if not build or row['build'] == build}
 
 
+def table(rows):
+    """a line for each device, from its last reports."""
+    lines = ['| device | system | browser | build | date | passed | not passed |', '| --- | --- | --- | --- | --- | --- | --- |']
+    for name, (browser, options, _) in DEVICES.items():
+        mine = [row for (device, _), row in rows.items() if device == name]
+        if not mine:
+            continue
+        system = options.get('os', 'ios' if browser == 'safari' else 'android').replace('OS X', 'macos').lower() + ' ' + options['osVersion'].lower()
+        # safari on a phone has the version of its system, and `latest` is only known to the browser.
+        version = re.search({'safari': r'Version/([\d.]+)', 'samsung': r'SamsungBrowser/([\d.]+)', 'edge': r'Edg/(\d+)', 'firefox': r'Firefox/([\d.]+)'}.get(browser, r'Chrome/(\d+)'),
+                            ' '.join(row['agent'] for row in mine))
+        good = [row['part'] for row in mine if row['state'] == 'passed']
+        bad = [f"{row['part']}: {row['state']}, {(row['notes'] or [''])[-1]}".replace('|', '\\|').replace('\n', ' ')[:300] for row in mine if row['state'] != 'passed']
+        lines.append(f"| {options.get('deviceName', 'computer')} | {system} | {browser} {version[1] if version else ''} | {', '.join(sorted({row['build'] for row in mine}))} | "
+                     f"{max(row['date'] for row in mine)} | {len(good)} of {len(mine)}: {', '.join(good)} | {'<br>'.join(bad)} |")
+    return '\n'.join(lines) + '\n'
+
+
 def main():
     parser = ArgumentParser(description=__doc__, formatter_class=RawDescriptionHelpFormatter)
     parser.add_argument('devices', nargs='*', help='names like safari-14, or beginnings like iphone. all of them without a name')
@@ -429,7 +447,11 @@ def main():
     parser.add_argument('--dist', type=Path, default=root / 'dist')
     parser.add_argument('--out', type=Path, default=Path('device-logs'), help='reports, pictures and results.jsonl')
     parser.add_argument('--keep', action='store_true', help='leaves the build in the lab for the next start')
+    parser.add_argument('--table', action='store_true', help='runs nothing, prints the last reports in --out as a table')
     options = parser.parse_args()
+    if options.table:
+        print(table(latest(options.out / 'results.jsonl')), end='')
+        return
     chosen = [name for name in DEVICES if not options.devices or any(name.startswith(start) for start in options.devices)]
     unknown = [start for start in options.devices if not any(name.startswith(start) for name in DEVICES)]
     if unknown:

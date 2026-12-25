@@ -8,7 +8,7 @@ const steps = globalThis.sizes ?? ['file 10', 'file 25', 'file 50', 'file 99', '
 const kept = JSON.parse(sessionStorage.getItem('sizes') ?? '{"next":0,"ended":[],"lost":[]}');
 const keep = () => sessionStorage.setItem('sizes', JSON.stringify(kept));
 const kind = step => step.split(' ')[0];
-const messages = () => all('[role=alert], [role=alertdialog], [data-toast]').map(node => node.innerText.trim()).filter(Boolean).join(' / ');
+const messages = () => all('[role=alert], [role=alertdialog]').map(node => node.innerText.trim()).filter(Boolean).join(' / ');
 
 // functions of 4 KiB with a branch in each 45 bytes. each calls the next one.
 const LENGTH = 4096;

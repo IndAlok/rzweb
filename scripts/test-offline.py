@@ -130,14 +130,21 @@ def grows():
     return True
 
 
-def show():
+def show(name=None):
     global taken
     if not shots:
         return
-    taken += 1
+    if name:
+        file = Path(shots, name + '.png')
+        file.parent.mkdir(exist_ok=True)
+    else:
+        taken += 1
+        file = Path(f'{shots}-{taken}.png')
     try:
-        pictures.picture(kind, tmp, session, f'{shots}-{taken}.png')
-        print(f'picture {Path(shots).name}-{taken}.png', flush=True)
+        pictures.picture(kind, tmp, session, file)
+        if not name:
+            print(f'picture {file.name}', flush=True)
+        return True
     except Exception as error:
         print(f'no picture: {error!r}', flush=True)
 
@@ -307,6 +314,8 @@ class Handler(SimpleHTTPRequestHandler):
             elif message.startswith('hold '):
                 late = message[5:]
                 arrives.clear()
+            elif message.startswith('view ') and shots and not show(message[5:]):
+                return self.send_error(500)
             elif message == 'let go':
                 arrives.set()
             elif message == 'online server gone':

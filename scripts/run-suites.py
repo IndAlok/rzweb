@@ -41,8 +41,8 @@ def jobs(names):
     if not names and environ.get('RZWEB_OLD'):
         # the oldest browsers have no colours of the system, and the dev server is for new ones.
         SUITES[:] = [name for name in SUITES if name not in ('contrast', 'dev')]
-    # webkit has no colours of the system here and no small window, and online needs a page that knows the address of its server.
-    for name in names or [name for name in SUITES if name != 'online' and (name not in ('contrast', 'phone') or options.browser in ('chromium', 'firefox'))]:
+    # webkit has no colours of the system here and no small window, online needs a page that knows the address of its server, and the pictures of views are for a person.
+    for name in names or [name for name in SUITES if name not in ('online', 'views') and (name not in ('contrast', 'phone') or options.browser in ('chromium', 'firefox'))]:
         name, _, part = name.partition(':')
         if name not in SUITES:
             raise SystemExit(f'no suite {name}, there are {" ".join(SUITES)}')
