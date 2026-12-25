@@ -26,7 +26,7 @@ const views: readonly View[] = [
   { id: 'scripts', title: 'Scripts', icon: ScrollText },
   { id: 'explorer', title: 'Explorer', icon: Layers },
   { id: 'flags', title: 'Flags', icon: Flag },
-  { id: 'callgraph', title: 'Call Graph', icon: Network },
+  { id: 'callgraph', title: 'Call graph', icon: Network },
   { id: 'imports', title: 'Imports', icon: Package, digit: 6 },
   { id: 'exports', title: 'Exports', icon: ArrowUpRight, digit: 7 },
   { id: 'sections', title: 'Sections', icon: Layers, digit: 8 },

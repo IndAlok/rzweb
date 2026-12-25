@@ -221,7 +221,7 @@ function OpenSettings({ project }: SettingsProps) {
               </SettingRow>
               <SettingRow label="Preferences" hint={setting('reset-preferences').hint}>
                 <Button id="reset-preferences" size="sm" variant="outline" onClick={async () => {
-                  if (!await confirmed('Reset the theme and every setting under General, Terminal, Analysis and I/O & Storage to its default?', {
+                  if (!await confirmed('Reset the theme and every setting under General, Terminal, Analysis and Storage to its default?', {
                     accept: 'Reset preferences', danger: true, text: 'Projects, scripts, allowed extensions and command history are kept.',
                   })) return;
                   settings.resetSettings();
@@ -268,7 +268,7 @@ function OpenSettings({ project }: SettingsProps) {
               <Switch {...setting('skip-analysis')}
                 checked={settings.noAnalysis} usual={usual.noAnalysis} onChange={settings.setNoAnalysis} />
               <Choice {...setting('max-output')} value={settings.maxOutputSizeMb} usual={usual.maxOutputSizeMb}
-                options={[4, 8, 16, 32, 64].map(size => [size, size + ' MB'])} onChange={settings.setMaxOutputSizeMb} />
+                options={[4, 8, 16, 32, 64].map(size => [size, size + ' MiB'])} onChange={settings.setMaxOutputSizeMb} />
             </>)}
             {pane('io', <>
               <Scope>The cache counts when a file is opened.</Scope>

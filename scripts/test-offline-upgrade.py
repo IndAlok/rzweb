@@ -6,7 +6,7 @@ from os import environ
 from pathlib import Path
 import re
 from subprocess import DEVNULL, Popen, TimeoutExpired, run
-from sys import platform
+from sys import exc_info, platform
 import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -29,9 +29,22 @@ if versions['earlier'] == versions['candidate']:
     raise ValueError('Provide two different verified offline distributions')
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # a browser that ends drops its connections.
+        if not isinstance(exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=staging, **kwargs)
+    # see Handler in test-offline.py.
+    protocol_version = 'HTTP/1.1'
+    disable_nagle_algorithm = True
+
+    def translate_path(self, path):
+        # a kept connection outlives the release that it began with.
+        self.directory = str(staging)
+        return super().translate_path(path)
 
     def log_message(self, *args):
         pass
@@ -121,7 +134,7 @@ class Transition(SimpleHTTPRequestHandler):
 
 test_path = '/.rzweb/test-upgrade'
 with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirectory() as folder,
-      ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server,
+      Server(('127.0.0.1', 0), Handler) as server,
       ThreadingHTTPServer(('127.0.0.1', 0), Transition) as redirect):
     # the same program on every system. not every one has a compiler for it.
     with tarfile.open(Path(__file__).resolve().parent.parent / '.github/samples.tar.xz') as samples:
@@ -148,6 +161,13 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
         step.clear()
         with Popen([*command, url + '?' + phase], env=environ | {'XDG_DATA_HOME': profile, 'XDG_CACHE_HOME': profile}) as browser:
             try:
+                if kind == 'safari':
+                    step.wait(4)
+                    try:
+                        said = run(['osascript', '-e', 'tell application "Safari" to get URL of tabs of windows'], capture_output=True, text=True, timeout=15)
+                        print('windows', phase, said.stdout.strip(), said.stderr.strip(), flush=True)
+                    except TimeoutExpired:
+                        print('windows: no answer', flush=True)
                 if not step.wait(300) or (result and not result.startswith('PASS ')):
                     raise SystemExit(f'offline upgrade failed in {phase}: {result}')
             finally:

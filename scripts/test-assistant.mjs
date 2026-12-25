@@ -171,6 +171,8 @@ async function fresh() {
   if (!view()) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true, cancelable: true }));
   page.answer = true;
   await until(field, 'the assistant');
+  // the earlier ones are read after the field is there.
+  await until(() => ends().length || /onversations (stay|end) with/.test(view().textContent), 'the earlier conversations');
   if (ends().length) await conversations('New conversation');
   await until(() => !ends().length, 'a new conversation');
 }

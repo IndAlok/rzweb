@@ -72,6 +72,12 @@ const names: Partial<Record<RizinMethod, string>> = {
   getDecompilation: 'a listing', getCallGraph: 'a call graph', getXrefs: 'references', searchFileBytes: 'a search',
   readRecords: 'a list', searchRecords: 'a search', searchMapped: 'a search', compareRevision: 'a comparison', reloadReport: 'a report', importProject: 'a restore',
   editSetting: 'a setting', readTool: 'a tool', callTool: 'a tool', changeTool: 'a change', applySignatures: 'signatures',
+  open: 'the file', describeInstruction: 'an instruction', describeFunction: 'a function', describeAddress: 'an address', readComment: 'a comment', inspectType: 'a type',
+  listFunctions: 'functions', listStrings: 'strings', flags: 'flags', settings: 'settings', getAutocomplete: 'suggestions', functionBriefing: 'a summary', findings: 'a report',
+  readMemory: 'bytes', readFileSlice: 'bytes', mappedPage: 'bytes', fileMaps: 'the memory map', dataMarks: 'data', formatSources: 'formats', readFormats: 'a format',
+  editAnnotation: 'an edit', editFunction: 'an edit', editInstruction: 'an edit', editType: 'an edit', editTypedAddress: 'an edit',
+  patchFile: 'an edit', spliceFile: 'an edit', resizeFile: 'an edit', replayEdit: 'an edit', resetImage: 'an edit',
+  evaluate: 'an evaluation', calculate: 'a calculation', checksums: 'checksums', matchDebugFile: 'a debug file', debugNote: 'a debug file', debugQuery: 'a debug file',
   flush: 'a save', checkpoint: 'a save', forkLive: 'a save', exportProject: 'an export', exportedProject: 'an export', exportBinary: 'an export', exportRange: 'an export',
   exportForAnalysis: 'an export', takeAnalysis: 'the result of the online server',
 };

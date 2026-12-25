@@ -377,7 +377,7 @@ async function autosaves(count) {
 
 check('limits for saved projects are kept and hold from the next save on', async () => {
   const limits = async () => {
-    await openSettings('I/O & Storage');
+    await openSettings('Storage');
     await until(() => find('#kept-autosaves')?.value, 'the limits');
     return [find('#kept-autosaves').value, find('#storage-limit').value];
   };

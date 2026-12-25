@@ -44,7 +44,7 @@ export function LegacyCache() {
   return (
     <SettingRow label="Legacy analysis cache" hint={<span role="status">
       Clearing this cache keeps saved projects. {!stats ? 'Loading…' : stats.unavailable ? 'The browser could not open it.' :
-        `${stats.entryCount} cached ${stats.entryCount === 1 ? 'binary' : 'binaries'} (${(stats.totalBytes / 1024 / 1024).toFixed(1)} MB)`}
+        `${stats.entryCount} cached ${stats.entryCount === 1 ? 'binary' : 'binaries'} (${(stats.totalBytes / 1024 / 1024).toFixed(1)} MiB)`}
     </span>}>
       <div className="flex shrink-0 flex-wrap justify-end gap-2">
         {file && current && (

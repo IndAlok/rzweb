@@ -149,7 +149,7 @@ export function GraphView({
   const spot = useMemo(() => picture && spotOf(picture, current, at), [picture, current, at]);
   const shown = list ? matches : picture?.drawn ?? drawn;
   const share = graphShare(shown, variant);
-  const title = calls ? 'Call Graph' : 'Control Flow Graph';
+  const title = calls ? 'Call graph' : 'Control flow graph';
 
   // the list can be ahead of the diagram, and a file holds what the status says.
   const awaited = useRef<{ about: typeof about }>(null);

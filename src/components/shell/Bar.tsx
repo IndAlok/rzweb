@@ -22,7 +22,7 @@ const arrow = 'grid h-control w-6 shrink-0 place-items-center rounded text-ink-2
 export function Bar({ menus, narrow, home, steps, step, tabs, search }: BarProps) {
   return (
     <header data-pane="" className="flex h-9 shrink-0 items-center border-b border-rule bg-chrome pr-2 pointer-coarse:h-12">
-      <button type="button" title="Back to Home" onClick={home} className="grid h-full w-11 shrink-0 place-items-center text-ink hover:bg-line focus-visible:-outline-offset-2"><Mark /></button>
+      <button type="button" title="Back to home" onClick={home} className="grid h-full w-11 shrink-0 place-items-center text-ink hover:bg-line focus-visible:-outline-offset-2"><Mark /></button>
       {narrow
         ? <MainMenu menus={menus} className="mr-2 grid h-full w-11 shrink-0 place-items-center text-ink-2 hover:bg-line hover:text-ink aria-expanded:bg-line focus-visible:-outline-offset-2" />
         : <MenuBar label="Main menu" menus={menus} />}

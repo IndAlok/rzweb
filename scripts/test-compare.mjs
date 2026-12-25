@@ -53,10 +53,10 @@ const row = name => all('[aria-label="Analysis differences records"] tbody tr').
 const warnings = () => all('[aria-label="Before you read this comparison"] li').map(node => node.textContent);
 
 // compares the open project with another one. without a revision, with the original file of it.
-async function compare(baseline, revision = 'analysis ·') {
+async function compare(baseline, revision = 'analysis,') {
   if (!find('[role=dialog]')) await runCommand('Compare analysis');
   const projects = await until(() => labeled('Baseline project', 'select'), 'comparison');
-  const id = await until(() => option(projects, baseline + ' ·'), 'project ' + baseline);
+  const id = await until(() => option(projects, baseline + ','), 'project ' + baseline);
   // the dialog keeps its baseline, and a list only reports a change when there is one.
   if (projects.value !== id) choose(projects, id);
   if (revision) choose(labeled('Baseline revision', 'select'), await until(() => option(labeled('Baseline revision', 'select'), revision), 'its analysis'));
@@ -83,7 +83,7 @@ check('two known builds differ where their source does', async () => {
   await compare('known-before');
   await until(() => records('Analysis differences').length === expected.functions.length, 'the functions');
   same(functions(), [...expected.functions].sort(), 'functions');
-  expect(says('Baseline · ELF64 · x86, 64-bit, little endian · base 0x400000 · ') && says('This project · ELF64 · x86'), 'what the sides are');
+  expect(says('Baseline: ELF64, x86, 64-bit, little endian, base 0x400000, ') && says('This project: ELF64, x86'), 'what the sides are');
   same(warnings(), [], 'warnings');
   fits('dialog');
   await rowChoice(() => row('sym.pick'), 'Compare instructions');

@@ -21,7 +21,7 @@ export function ExtensionDialog({ extension, before, temporary, allow, close }: 
             </ul>
           )}
           <p>It cannot reach the network, other projects or your files. It is stopped after {duration(seconds)}, or when its
-            output is larger than {megabytes} MB.</p>
+            output is larger than {megabytes} MiB.</p>
           <p>Once allowed, it runs in {temporary ? 'this tab' : 'every project'} without this question until its text changes.</p>
         </div>}
         actions={<>

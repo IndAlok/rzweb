@@ -173,7 +173,7 @@ const kept = async name => {
   await until(() => shown().includes('kept note'), 'comment in ' + name);
 };
 async function home(name) {
-  if (!select('[aria-label="File upload"]')) await press('Back to Home');
+  if (!select('[aria-label="File upload"]')) await press('Back to home');
   return until(() => projectRow(name), name + ' in the library');
 }
 async function restore(text, row) {

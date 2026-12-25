@@ -606,7 +606,7 @@ try {
     await panel('Scripts');
     await until(editor, 'editor');
     const names = scriptNames();
-    const remove = one('[aria-label="Saved scripts"] [title="Delete"]');
+    const remove = one('[aria-label="Saved scripts"] [aria-label^="Delete "]');
     remove.focus({ focusVisible: true });
     await until(() => getComputedStyle(remove).opacity === '1', 'visible delete button with the focus on it');
     remove.click();
@@ -624,7 +624,7 @@ try {
     enter(one('[placeholder="script.rz"]'), 'invoice\u202efdp.rz');
     await press('Save');
     const name = String.raw`invoice\u202efdp.rz`;
-    const remove = await until(() => all('[aria-label="Saved scripts"] [title="Delete"]').find(node => node.getAttribute('aria-label') === 'Delete ' + name), 'the script by its shown name');
+    const remove = await until(() => all('[aria-label="Saved scripts"] [aria-label^="Delete "]').find(node => node.getAttribute('aria-label') === 'Delete ' + name), 'the script by its shown name');
     assert(scriptNames().includes(name), 'the list has ' + scriptNames().join());
     remove.click();
     await until(() => says(`Deleted “${name}”`), 'the message with the shown name');
@@ -856,7 +856,7 @@ try {
     await record(db, 'analyses', cached(await digest(tiny), 'tiny', tiny.length));
     await record(db, 'analyses', { ...cached('f'.repeat(64), 'only-copy.bin', 4096), projectData: new Uint8Array(1) });
     db.close();
-    const dialog = await settings('I/O & Storage');
+    const dialog = await settings('Storage');
     await until(() => dialog.textContent.includes('2 cached binaries'), 'two entries');
     questions.length = 0;
     answer = false;
@@ -986,7 +986,7 @@ try {
     };
     const room = all('span', row).find(node => node.textContent === row.dataset.functionName).clientWidth;
     if (room < 80) lost.push('a function name has ' + room + ' px');
-    for (const view of ['Terminal', 'Disasm', 'Hex', 'Strings', 'Scripts', 'Explorer', 'Sections', 'Graph', 'Call Graph', 'Xrefs', 'Flags']) {
+    for (const view of ['Terminal', 'Disasm', 'Hex', 'Strings', 'Scripts', 'Explorer', 'Sections', 'Graph', 'Call graph', 'Xrefs', 'Flags']) {
       await panel(view, doc);
       // a new terminal moves its input to the cursor with the first prompt.
       if (view === 'Terminal') await until(() => one('.xterm-helper-textarea', doc)?.style.left, 'prompt in the second window');
@@ -996,7 +996,7 @@ try {
       lost.push(...hiddenControls(doc.body).map(name => view + ': ' + name));
     }
     await command('Settings', doc);
-    for (const section of ['General', 'Terminal', 'Analysis', 'I/O & Storage', 'Assistant', 'Runtime', 'Engine']) {
+    for (const section of ['General', 'Terminal', 'Analysis', 'Storage', 'Assistant', 'Runtime', 'Engine']) {
       openTab(await until(() => all('[role=dialog] [role=tab]', doc).find(tab => tab.textContent.trim() === section), section));
       await sleep(300);
       lost.push(...hiddenControls(one('[role=dialog]', doc)).map(name => section + ': ' + name));
@@ -1068,7 +1068,7 @@ try {
       const request = db.transaction('analyses').objectStore('analyses').getAll();
       request.onsuccess = () => resolve(request.result.map(entry => entry.fileName));
     });
-    const dialog = await settings('I/O & Storage');
+    const dialog = await settings('Storage');
     answer = true;
     (await until(() => all('button', dialog).find(item => /^Clear (?!all$)/.test(item.textContent.trim()) && !item.disabled), 'button for one analysis')).click();
     await until(async () => (await names()).length === 1, 'one entry left');

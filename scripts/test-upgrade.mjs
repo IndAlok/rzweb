@@ -6,7 +6,7 @@ const command = async name => {
   return response.json();
 };
 const wait = async (fn, description) => {
-  const deadline = performance.now() + 240000;
+  const deadline = performance.now() + 60000;
   while (performance.now() < deadline) {
     const value = await fn();
     if (value) return value;
@@ -74,6 +74,16 @@ async function choose(release) {
   frame.remove();
 }
 
+const began = performance.now();
+let before;
+const look = async () => {
+  const r = await navigator.serviceWorker.getRegistration();
+  const seen = JSON.stringify({ installing: r?.installing?.state, waiting: r?.waiting?.state, active: r?.active?.state, controller: navigator.serviceWorker.controller?.state,
+    same: navigator.serviceWorker.controller === r?.active, status: await state().then(s => s && [s.current?.slice(14, 20), s.available?.map(a => a.version.slice(0, 40))], e => e.message),
+    clients: await fetch('/.rzweb/offline-clients').then(r => r.ok ? r.json() : r.status, e => e.message) });
+  if (seen !== before) await command('OK look ' + phase + ' ' + Math.round(performance.now() - began) + ' ' + seen);
+  before = seen;
+};
 const phases = {
   async install() {
     const registration = await navigator.serviceWorker.register('/offline.js');
@@ -116,13 +126,21 @@ const phases = {
     const again = (await command('requests')).filter(path => kept.includes(path));
     assert(!again.length, 'The resumed update downloaded again: ' + again.join(', '));
     assert(await version() === earlier, 'The waiting worker replaced a live client.');
+    await look();
     await command('OK resumed update kept ' + kept.length + ' files');
     window.location.replace(transition);
   },
 
   async activate() {
     const updated = await wait(async () => {
+      await look();
       const info = await state();
+      if (performance.now() - began > 20000 && Number(localStorage.away ?? 0) < 3) {
+        localStorage.away = Number(localStorage.away ?? 0) + 1;
+        await command('OK away again ' + localStorage.away);
+        window.location.replace(transition);
+        await new Promise(() => {});
+      }
       return info?.available.find(item => item.id === info.current)?.version === candidate && info;
     }, 'waiting for the new controller');
     assert(updated.available.length === 2 && updated.available.some(item => item.version === earlier),
@@ -137,6 +155,7 @@ const phases = {
     bytes[bytes.length >> 1] ^= 1;
     const repaired = new Uint8Array(await (await cache.match(engine)).arrayBuffer());
     assert(repaired.length === bytes.length && repaired.every((byte, index) => byte === bytes[index]), 'The damaged engine stayed in the cache.');
+    await look();
     await command('OK damaged engine replaced');
 
     await command('disconnect');

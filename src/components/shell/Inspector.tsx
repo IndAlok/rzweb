@@ -176,7 +176,7 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
           <Part title="Function">
             <dl>
               <Fact name="Name" value={String(about.name)} copy={copy}>
-                <button type="button" className="text-left text-func hover:underline" onClick={() => open(start)}>{visibleText(String(about.name))}</button>
+                <button type="button" title={visibleText(String(about.name))} className="line-clamp-4 text-left text-func hover:underline" onClick={() => open(start)}>{visibleText(String(about.name))}</button>
               </Fact>
               {!!facts.value?.signature && <Fact name="Signature" value={facts.value.signature} copy={copy} wide />}
               <Fact name="Range" value={`${formatAddressShort(about.minbound as Address)} to ${formatAddressShort(about.maxbound as Address)}`} copy={copy} />

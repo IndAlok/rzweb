@@ -112,5 +112,5 @@ withEngine('opens a file whose sections do not fit into the output limit', async
   const data = new Uint8Array([...fixture('tiny'), 0, ...Buffer.from('a text of some length\0'.repeat(500))]);
   await session.open({ name: 'many', data }, { deferAnalysis: true, enableCache: false, maxOutputBytes: 32768 });
   expect(session.snapshotAnalysis()?.reports?.strings).toMatchObject({
-    status: 'partial', message: 'izzj is above the 32.0 KB output limit. Showing izj with narrower coverage. ' + advice });
+    status: 'partial', message: 'izzj is above the 32 KiB output limit. Showing izj with narrower coverage. ' + advice });
 });

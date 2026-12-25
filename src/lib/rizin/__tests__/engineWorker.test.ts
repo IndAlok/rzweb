@@ -307,7 +307,9 @@ withEngine('answers the tools through the worker of a tab', async () => {
   expect(names()).toContain('begin');
   expect(await call('context_list')).toMatchObject({ isError: true });
   const reading = tab.callTool('binary_info');
-  await vi.waitFor(() => expect(tab.waiting).toEqual(['readTool']), { interval: 1 });
+  // the request leaves before the next event, so no answer can come first.
+  for (let turn = 0; turn < 100 && !tab.waiting.length; turn++) await Promise.resolve();
+  expect(tab.waiting).toEqual(['readTool']);
   expect(hasUnsavedWork(tab)).toBe(false);
   await reading;
   expect(tab.waiting).toEqual([]);

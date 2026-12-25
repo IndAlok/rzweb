@@ -164,7 +164,7 @@ withEngine('shows the start of a listing that is above the output limit', async 
   await session.executeCommand('af @ 0x4000');
   const { disasm, message } = await session.getFunctionDetails('0x4000');
   expect(disasm).toHaveLength(64);
-  expect(message).toContain('above the 64.0 KB output limit. Showing its first 64 instructions.');
+  expect(message).toContain('above the 64 KiB output limit. Showing its first 64 instructions.');
 });
 
 withEngine('waits for scripts and reports what they throw later', async ({ onTestFinished }) => {

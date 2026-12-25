@@ -272,7 +272,7 @@ export async function show(name) {
 export async function home() {
   if (upload()) return;
   page.answer = true;
-  find('[title="Back to Home"]').click();
+  find('[title="Back to home"]').click();
   await until(() => {
     if (question()?.textContent.includes('has unsaved text')) button('Close without saving', question())?.click();
     return upload();

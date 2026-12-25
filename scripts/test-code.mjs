@@ -252,7 +252,7 @@ const pressFor = async (at, name) => {
 
 check('a call graph keeps its functions while they are visited', async () => {
   await workspace('chain', callChain(7));
-  await graphOf('0x401020', 'Call Graph');
+  await graphOf('0x401020', 'Call graph');
   const shows = (list, what) => {
     const wanted = list.map(n => '0x4010' + n).join(' ');
     return until(async () => await functionsIn() === wanted, what);
@@ -271,12 +271,12 @@ check('a call graph keeps its functions while they are visited', async () => {
   caller.querySelectorAll('details').forEach(node => { node.open = true; });
   (await until(() => button('Site 0x401030', caller), 'a call site')).click();
   await until(() => address() === '0x401030' && line('0x401030'), 'the call');
-  await view('Call Graph');
+  await view('Call graph');
   await drawn('the call graph again');
   await shows(['10', '20', '30', '40', '50'], 'the same functions');
 
   // another function gets its own graph.
-  await graphOf('0x401000', 'Call Graph');
+  await graphOf('0x401000', 'Call graph');
   await shows(['00', '10'], 'the first function');
   await pressFor('0x401010', 'Center here');
   await shows(['00', '10', '20'], 'a new center');
@@ -292,7 +292,7 @@ check('a call graph keeps its functions while they are visited', async () => {
 
 check('one component of a call graph is drawn alone', async () => {
   await workspace('pie', await fixture('debug-pie'));
-  await graphOf('0x1139', 'Call Graph');
+  await graphOf('0x1139', 'Call graph');
   button('Global (capped)').click();
   const parts = await until(() => find('[aria-label="Connected component"]'), 'components');
   await drawn('the whole program');

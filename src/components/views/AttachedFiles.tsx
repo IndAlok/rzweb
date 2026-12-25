@@ -61,19 +61,19 @@ export function AttachedFiles({ rizin, projectId, files, attaching, companion, c
   const Mark = open ? ChevronDown : ChevronRight;
   return (
     <section aria-label="Files of this project" className="shrink-0 space-y-1.5 border-b border-rule px-3 py-1.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="-ml-1 mr-auto flex min-h-[var(--control)] min-w-0 items-center gap-1 text-left text-ink-2 hover:text-ink">
           <Mark size={14} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0">
-            {files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'} beside the program` : 'Libraries, sources and a debug file can stay with this project.'}
+            {files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'} beside the program` : 'No files beside the program'}
             {!!missing && `, ${missing} without its bytes`}
           </span>
         </button>
         {open && <>
           <ChooseFiles label="Add files" multiple disabled={!!busy} onFiles={chosen => void read(chosen)}>Add files</ChooseFiles>
-          {!raw && <Button size="sm" variant="outline" disabled={!!busy} onClick={onDebug}
+          {!raw && <Button size="sm" variant="ghost" disabled={!!busy} onClick={onDebug}
             title="An ELF debug file, a PDB, or the file in Contents/Resources/DWARF of a .dSYM folder">Attach debug file</Button>}
-          {!raw && <Button size="sm" variant="outline" disabled={!!busy} onClick={onFindDebug}>Find debug file</Button>}
+          {!raw && <Button size="sm" variant="ghost" disabled={!!busy} onClick={onFindDebug}>Find debug file</Button>}
           {!raw && <SourceChoice rizin={rizin} projectId={projectId} files={files} />}
         </>}
       </div>

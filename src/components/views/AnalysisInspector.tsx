@@ -218,14 +218,14 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
   return (
     <Dialog open onOpenChange={next => { if (!next && !busy) close(); }}>
       <DialogPanel focusFirst={first} title={'Analysis at ' + formatAddressShort(address)} width="lg" tall className="space-y-3"
-        text="Inspect the instruction, its overrides or the containing function, or run the code from here on test values.">
-        <div className="sticky -top-1 z-10 -mx-5 -mt-1 flex flex-wrap items-center border-b border-rule bg-raised px-5 pt-1 low:static">
+        text="Inspect the instruction, its overrides or the containing function, or run the code from here on test values."
+        actions={(tab === 'instruction' || tab === 'function') && info && <Button variant="outline" onClick={() => downloadBytes(
+          new TextEncoder().encode(JSON.stringify(info, null, 2)), tab + '-' + info.address + '.json')}>Export JSON</Button>}>
+        <div className="scrollbar-hidden sticky -top-1 z-10 -mx-5 -mt-1 flex overflow-x-auto border-b border-rule bg-raised px-5 pt-1 low:static">
           {(Object.keys(parts) as InspectorPart[]).map(id => (
             <button key={id} ref={id === part ? first : undefined} type="button" aria-pressed={tab === id} disabled={busy} onClick={() => { setTab(id); setAction(''); setError(''); }}
-              className={cn('h-field border-b-2 px-2.5 focus-visible:-outline-offset-2 disabled:text-ink-3', tab === id ? 'border-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink')}><span className="steady" data-text={parts[id]}>{parts[id]}</span></button>
+              className={cn('h-field shrink-0 border-b-2 px-2.5 focus-visible:-outline-offset-2 disabled:text-ink-3', tab === id ? 'border-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink')}><span className="steady" data-text={parts[id]}>{parts[id]}</span></button>
           ))}
-          {(tab === 'instruction' || tab === 'function') && info && <Button size="sm" variant="outline" className="mb-1 ml-auto" onClick={() => downloadBytes(
-            new TextEncoder().encode(JSON.stringify(info, null, 2)), tab + '-' + info.address + '.json')}>Export JSON</Button>}
         </div>
         {tab === 'overrides'
           ? <DecodeOverrides instance={instance} address={address} revision={revision} busy={busy} setBusy={setBusy} />

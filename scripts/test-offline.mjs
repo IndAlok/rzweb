@@ -226,7 +226,7 @@ try {
   await until(() => addr.placeholder === site && sel('[data-offset="' + callSite.from + '"]'), 'follow call');
   sel('[aria-label="Previous address"]').click();
   await until(() => addr.placeholder === mainAt, 'back from call site');
-  await switchPanel('Call Graph');
+  await switchPanel('Call graph');
   (await until(() => btn('List and paths'), 'call graph')).click();
   await until(() => btn('Site ' + site), 'linked call graph site');
   btn('Global (capped)').click();
@@ -343,7 +343,7 @@ try {
   frame.remove();
   await log('private storage OK');
   window.confirm = () => true;
-  sel('[title="Back to Home"]').click();
+  sel('[title="Back to home"]').click();
   const upload = await until(() => sel('[aria-label="File upload"]'), 'return home');
   upload.files = fixtureFiles(savedName);
   upload.dispatchEvent(new Event('change', { bubbles: true }));
@@ -421,7 +421,7 @@ try {
   const exported = await until(() => projectFiles.get(savedName + '.rzwebprj'), 'saved project download');
   const header = new Uint8Array(await exported.slice(0, 9).arrayBuffer());
   if (new TextDecoder().decode(header.slice(0, 8)) !== 'RZWEBPRJ' || header[8] !== 3) throw Error('bundle version');
-  sel('[title="Back to Home"]').click();
+  sel('[title="Back to home"]').click();
   const listed = () => document.querySelectorAll('[aria-label^="Organize "]').length;
   await projectChoice(savedName, 'Fork');
   await until(() => projectRow(savedName + ' (fork)'), 'fork');
@@ -504,7 +504,7 @@ try {
   await until(sourceShown, 'source attached again');
   await log('source lines and files of a fork OK');
 
-  sel('[title="Back to Home"]').click();
+  sel('[title="Back to home"]').click();
   const rawInput = await until(() => sel('[aria-label="File upload"]'), 'home for raw');
   const data = new DataTransfer();
   data.items.add(new File([Uint8Array.from({length:256}, (_, i) => i)], 'raw.bin'));
@@ -576,7 +576,7 @@ try {
   set(await until(() => field('Fill byte'), 'fill'), 'ab');
   btn('Apply size').click();
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'grow file');
-  sel('[title="Back to Home"]').click();
+  sel('[title="Back to home"]').click();
   const saved = await until(() => savedProject('raw.bin'), 'saved raw');
   const storage = [...document.querySelectorAll('summary')].find(s => s.textContent === 'Project storage');
   storage.click();
@@ -597,7 +597,7 @@ try {
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'redo resize');
   if (document.body.innerText.includes('Offset outside the file.')) throw Error('undo of a resize leads out of the file');
   await log('resize and saved undo/redo OK');
-  sel('[title="Back to Home"]').click();
+  sel('[title="Back to home"]').click();
   await until(() => projectRow(savedName + ' (fork)'), 'library before recovery');
   const read = request => new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -631,7 +631,7 @@ try {
   recovered.click();
   await until(() => document.body.innerText.includes('entry0'), 'recovered function list');
   await log('legacy checkpoint recovery OK');
-  sel('[title="Back to Home"]').click();
+  sel('[title="Back to home"]').click();
   const highInput = await until(() => sel('[aria-label="File upload"]'), 'home for high');
   const highTransfer = new DataTransfer();
   highTransfer.items.add(new File([await (await fetch('/high.elf')).blob()], 'high.elf'));
@@ -685,7 +685,7 @@ try {
   (await until(() => btn('0xffff800000001000'), 'wide block navigation')).click();
   await until(() => highLocation.placeholder === '0xffff800000001000', 'wide graph seek');
   await log('wide function, adjacent instructions, references, history and graph OK');
-  sel('[title="Back to Home"]').click();
+  sel('[title="Back to home"]').click();
   const wideRawInput = await until(() => sel('[aria-label="File upload"]'), 'home for wide raw');
   const wideRawTransfer = new DataTransfer();
   wideRawTransfer.items.add(new File([Uint8Array.from({ length: 256 }, (_, i) => i)], 'wide.bin'));
@@ -716,7 +716,7 @@ try {
   await log('64-bit raw region navigation OK');
   btn('Close').click();
   await until(() => !sel('[aria-label="Mapped virtual address"]'), 'dismiss raw view');
-  sel('[title="Back to Home"]').click();
+  sel('[title="Back to home"]').click();
   await until(() => sel('[aria-label="File upload"]'), 'home for projects');
   const projectInput = sel('input[accept*=".rzwebprj"]');
   const chooseProject = (file) => {
@@ -761,7 +761,7 @@ try {
   if (globalThis.exchangeToken) await log('browser to SDK to browser with native project verification OK');
   await log('rejected project left library intact and exported project reopened OK');
   await command('Settings');
-  (await until(() => btn('I/O & Storage'), 'storage settings')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  (await until(() => btn('Storage'), 'storage settings')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
   const version = (await (await fetch(base + 'VERSION')).text()).trim();
   const terms = await until(() => sel(`a[href="${base}licenses.txt"]`) && [...document.querySelectorAll('a[href$=".txt"]')], 'licenses');
   const texts = await Promise.all(terms.map(async (link) => (await fetch(link.href)).text()));

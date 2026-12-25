@@ -41,7 +41,7 @@ it('a list names its own command, not the last one that the engine ran', () => {
 
 it('writes times and sizes short', () => {
   expect([0.04, 3.21, 99.6, 412.4, 1240, 32_900].map(duration)).toEqual(['0.0 ms', '3.2 ms', '100 ms', '412 ms', '1.2 s', '33 s']);
-  expect([0, 812, 16_700, 4_800_000].map(amount)).toEqual(['0 B', '812 B', '16.7 kB', '4.8 MB']);
+  expect([0, 812, 16_700, 4_800_000].map(amount)).toEqual(['0 B', '812 B', '16.3 KiB', '4.6 MiB']);
 });
 
 it('blames the command that failed, not the one that gave the answer', () => {

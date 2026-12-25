@@ -36,6 +36,7 @@ import { describeAddress } from '../../../mcp/src/locationPath';
 import { editFlags, readFlags, type FlagEdit } from '../../../mcp/src/flags';
 import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotation';
 import { functionListing, listingEngines, type DecompilerChoice } from '../../../mcp/src/decompiler';
+import { formatSize } from '../utils/format';
 import { completionLine, scalarBoundary } from './terminalText';
 import { commandBridge, commandEffect, OutputTooLarge, requireComplete, textWindow, writesBytes, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
 import { address64, instructionPage, mappedPage, readableMapping, withMarkedData } from './mappedPage';
@@ -269,18 +270,6 @@ const ANSI_STRIP_RE = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, 'g');
 
 // Matches Rizin's command-parser debug lines so we can drop them from stderr.
 const PARSER_DEBUG_RE = /^\s*DEBUG:\s/;
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KB', 'MB', 'GB', 'TB'];
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex++;
-  }
-  return `${value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2)} ${units[unitIndex]}`;
-}
 
 // Parses a `p8` hex dump into raw bytes. Skips whitespace and stops at the first
 // non-hex character (e.g. a truncation note), tolerating short or odd reads.
@@ -802,7 +791,7 @@ export class RizinSession {
         this.emitNotice({
           severity: 'error',
           code: 'output-truncated',
-          message: (options.commandLabel || 'Command output') + ' exceeded ' + formatBytes(limit) + '.',
+          message: (options.commandLabel || 'Command output') + ' exceeded ' + formatSize(limit) + '.',
           detail: 'Raise the limit for command output in Settings and reopen the binary for larger reports.',
         });
       }
@@ -2110,7 +2099,7 @@ export class RizinSession {
       this.activeOutputCapture = null;
 
       if (capture?.truncated) {
-        const limitLabel = formatBytes(maxOutputBytes);
+        const limitLabel = formatSize(maxOutputBytes);
         const suffix = `[output truncated at ${limitLabel}]`;
         this.stdoutBuffer.push(suffix);
 
@@ -2133,7 +2122,7 @@ export class RizinSession {
       invalidUtf8: false,
       outputBytes: new TextEncoder().encode(text).length,
       stderr: this.stderrBuffer.join('\n'),
-      truncated: this.stdoutBuffer.includes(`[output truncated at ${formatBytes(maxOutputBytes)}]`),
+      truncated: this.stdoutBuffer.includes(`[output truncated at ${formatSize(maxOutputBytes)}]`),
       durationMs: Date.now() - startedAt,
     };
   }
@@ -2312,7 +2301,7 @@ export class RizinSession {
       this.analysisData[key] = value;
       state = command === commands[0] ? this.headersOutdated && headerReports.includes(key) ? { status: 'stale', command, message: fileChanged } : { status: 'ready', command } : {
         status: 'partial', command,
-        message: commands[0] + (truncated ? ` is above the ${formatBytes(this.runtimeConfig.maxOutputBytes)} output limit.`
+        message: commands[0] + (truncated ? ` is above the ${formatSize(this.runtimeConfig.maxOutputBytes)} output limit.`
           : ' was unavailable.' + because) + ' Showing ' + command + ' with narrower coverage.' + (truncated ? raiseLimit : ''),
       };
     } else {
@@ -2343,7 +2332,7 @@ export class RizinSession {
     const reports = this.analysisData?.reports;
     if (!whole && result.loaded && reports) reports.strings = {
       ...reports.strings!, status: 'partial',
-      message: `Only strings in data sections are listed. Reload to scan all ${formatBytes(this.imageSize)}.`,
+      message: `Only strings in data sections are listed. Reload to scan all ${formatSize(this.imageSize)}.`,
     };
     return result;
   }
@@ -2441,8 +2430,8 @@ export class RizinSession {
         const shown = hasUsableDisasmPayload(listed);
         return {
           disasm: shown ? listed : undefined, updatedAt: Date.now(),
-          message: `This function's listing is ${formatBytes(listing.outputBytes)}, above the ${
-            formatBytes(this.runtimeConfig.maxOutputBytes)} output limit. ` +
+          message: `This function's listing is ${formatSize(listing.outputBytes)}, above the ${
+            formatSize(this.runtimeConfig.maxOutputBytes)} output limit. ` +
             (shown ? 'Showing its first 64 instructions. ' : '') +
             'Raise the limit for command output in Settings and reopen the binary to see all of it.',
         };
@@ -2792,7 +2781,7 @@ export class RizinSession {
     this.emitNotice({
       severity: excess ? 'warning' : 'info',
       code: 'storage-limit',
-      message: excess ? `Your projects are ${formatBytes(excess)} above the storage limit.` : 'Old autosaves were removed to stay within the storage limit.',
+      message: excess ? `Your projects are ${formatSize(excess)} above the storage limit.` : 'Old autosaves were removed to stay within the storage limit.',
       detail: excess ? 'Nothing else can be removed automatically. Delete projects or raise the limit in Settings.' : undefined,
     });
   }
@@ -2969,7 +2958,7 @@ export class RizinSession {
       this.emitNotice({
         severity: 'warning',
         code: 'large-binary',
-        message: `Large binary (${formatBytes(original.size)}). Analysis will occupy this worker.`,
+        message: `Large binary (${formatSize(original.size)}). Analysis will occupy this worker.`,
         detail: 'Analysis runs in this tab\'s WebAssembly worker. The page opens first. That worker stays busy until the job finishes.',
       });
     }

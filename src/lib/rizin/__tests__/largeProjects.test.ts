@@ -75,7 +75,7 @@ it('leaves in one file with its original at the end, and comes back into any lib
   const estimate = vi.fn(async () => ({ usage: 0, quota: 50 * MiB }));
   vi.stubGlobal('navigator', { locks: navigator.locks, storage: { estimate } });
   await expect(importProjectContext((await openProject(project))!, 2, { onProgress: progress })).rejects.toThrow(
-    'There is no room for disk in this browser. It has 101 MB, and this site can store 50 MB more. Free space under Project storage');
+    'There is no room for disk in this browser. It has 101 MiB, and this site can store 50 MiB more. Free space under Project storage');
   expect(progress).not.toHaveBeenCalled();
   estimate.mockResolvedValue({ usage: 0, quota: 200 * MiB });
   const stop = new AbortController();

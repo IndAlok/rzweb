@@ -174,7 +174,7 @@ export default function HomePage() {
               ) : <>
                 <div className="flex flex-wrap gap-2">
                   <Button ref={chooser} onClick={() => picker.current?.click()}>Choose file</Button>
-                  <Button variant="outline" disabled={!!closed} title={closed ?? 'Open a saved RzWeb project'} onClick={files.choose}>Open Project</Button>
+                  <Button variant="outline" disabled={!!closed} title={closed ?? 'Open a saved RzWeb project'} onClick={files.choose}>Open project</Button>
                   <Button variant="outline" loading={sampling} onClick={() => void trySample()}>Try a sample</Button>
                 </div>
                 <PrivateChoice checked={temporary} onChange={setTemporary} />

@@ -79,7 +79,7 @@ export function Notices() {
   </>;
 }
 
-// the last thing that worked, for the status line, where what does not fit shows above it. in a box of its own it wraps. unseen, it is only said.
+// the last thing that worked, for the status line, where one that does not fit shows above it instead. in a box of its own it wraps. unseen, it is only said.
 export function LastMessage({ look }: { look: 'line' | 'box' | 'unseen' }) {
   const message = useMessages(state => state.message);
   const line = useRef<HTMLSpanElement>(null);
@@ -88,7 +88,7 @@ export function LastMessage({ look }: { look: 'line' | 'box' | 'unseen' }) {
   return <>
     {message?.busy && look === 'line' && <Busy />}
     <span ref={line} role="status" className={{
-      line: 'min-w-0 truncate', unseen: 'sr-only',
+      line: cn('min-w-0 truncate', cut && 'opacity-0'), unseen: 'sr-only',
       // it goes by itself, so what lies below can be used meanwhile.
       box: 'pointer-events-none absolute inset-x-0 bottom-full z-20 border-rule bg-raised px-3 [overflow-wrap:anywhere] [&:not(:empty)]:border-t [&:not(:empty)]:py-2',
     }[look]}>{message?.text}</span>

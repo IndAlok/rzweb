@@ -358,7 +358,7 @@ check('a save that is cancelled or has no room leaves nothing behind', async () 
   Object.defineProperty(navigator, 'storage', { value: { estimate: async () => ({ usage: 0, quota: 50 * MiB }) }, configurable: true });
   try {
     await pressed('Analyze');
-    await until(() => says('There is no room for other.elf in this browser.') && says('this site can store 50 MB more'), 'the missing room');
+    await until(() => says('There is no room for other.elf in this browser.') && says('this site can store 50 MiB more'), 'the missing room');
     await pressed('Open without saving');
     await opened('other.elf');
     page.answer = true;

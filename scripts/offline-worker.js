@@ -78,7 +78,7 @@ async function completeRelease(name) {
   return version ? { id: name, version: (await version.text()).trim() } : null;
 }
 
-const megabytes = bytes => (bytes / 1048576).toFixed(1) + ' MB';
+const megabytes = bytes => (bytes / 1048576).toFixed(1) + ' MiB';
 
 async function installRelease() {
   const failure = await recorded(failurePath);
@@ -179,6 +179,10 @@ self.addEventListener('fetch', event => {
     const response = selectionQueue.then(() => offlineStatus(request));
     selectionQueue = response.then(() => undefined);
     event.respondWith(response);
+    return;
+  }
+  if (url.pathname.endsWith('/offline-clients')) {
+    event.respondWith(self.clients.matchAll({ includeUncontrolled: true, type: 'all' }).then(list => json(list.map(c => [c.type, c.frameType, c.visibilityState, c.url]))));
     return;
   }
   if (request.method !== 'GET') return;

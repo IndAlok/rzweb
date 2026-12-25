@@ -259,7 +259,7 @@ check('the assistant and its settings fit', async () => {
 });
 
 check('a project is removed from the start page', async () => {
-  (await menuItem('Back to Home')).click();
+  (await menuItem('Back to home')).click();
   await until(() => projectRow('kept'), 'the start page');
   fits('the library');
   page.answer = true;

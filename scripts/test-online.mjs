@@ -169,7 +169,7 @@ check('a key is made, a project is sent, and everything is deleted again', async
   await until(() => !dialog(), 'the sent project');
   await fetch(server + '/files/zz.bin', { method: 'PUT', headers: { authorization: 'Bearer ' + key }, body: 'zz' });
   await openSettings('Online server');
-  await until(() => field('Delete sent.bin.rzwebprj') && says('It answers.') && / of 256(\.0+)? MB used\. Everything is deleted on /.test(dialog().textContent), 'the file and the state');
+  await until(() => field('Delete sent.bin.rzwebprj') && says('It answers.') && / of 256(\.0+)? MiB used\. Everything is deleted on /.test(dialog().textContent), 'the file and the state');
   expect(!dialog().textContent.includes(key), 'the key is shown without being asked for');
   const panel = () => find('[role=tabpanel][data-state=active]');
   await agreed(() => used('Delete sent.bin.rzwebprj', dialog));

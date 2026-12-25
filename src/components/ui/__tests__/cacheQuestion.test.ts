@@ -26,7 +26,7 @@ it('names only the analyses that belong to no project', () => {
   const text = asked([entry('kept'), entry('lost.bin'), entry('other')], new Set(['kept']));
   expect(text).toContain('all 3 cached analyses');
   expect(text).toContain('2 of them belong to no saved project');
-  expect(text).toContain('lost.bin (2 KB)\nother (2 KB)');
+  expect(text).toContain('lost.bin (2 KiB)\nother (2 KiB)');
   expect(text).not.toContain('kept (');
 });
 

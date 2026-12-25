@@ -116,7 +116,7 @@ try {
   await until(() => document.body.innerText.includes('Snapshot saved'), 'saved types and variables');
   await log('typed instruction, variable edit, C header import and layout OK');
 
-  select('[title="Back to Home"]').click();
+  select('[title="Back to home"]').click();
   await open('shapes-stripped');
   await openView('Explorer');
   const companion = await until(() => select('[aria-label="Debug file"]'), 'companion selector');
@@ -149,18 +149,18 @@ try {
   watch.disconnect();
   if (mixed) throw new Error('old listing at a new address');
 
-  select('[title="Back to Home"]').click();
+  select('[title="Back to home"]').click();
   await open('tiny');
   await selectFunction('sym.inc');
-  select('[title="Back to Home"]').click();
+  select('[title="Back to home"]').click();
   await open('rebased');
   await selectFunction('sym.inc');
   await command('Compare analysis');
   const baseline = await until(() => labeled('Baseline project', 'select'), 'comparison project');
-  const tiny = await until(() => [...baseline.options].find(option => option.textContent.trim().startsWith('tiny ·')), 'saved tiny baseline');
+  const tiny = await until(() => [...baseline.options].find(option => option.textContent.trim().startsWith('tiny,')), 'saved tiny baseline');
   choose(baseline, tiny.value);
   const revision = await until(() => [...labeled('Baseline revision', 'select').options]
-    .find(option => option.textContent.trim().startsWith('analysis ·')), 'baseline analysis revision');
+    .find(option => option.textContent.trim().startsWith('analysis,')), 'baseline analysis revision');
   choose(labeled('Baseline revision', 'select'), revision.value);
   await press('Compare');
   await until(() => labeled('Scope', 'select'), 'analysis differences');

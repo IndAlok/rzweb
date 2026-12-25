@@ -18,6 +18,8 @@ const PAIRS = HEX.map(pair => pair + ' ');
 const origins = { 'mmap.': 'zero-filled, not stored in the file', 'vmap.': 'made by the loader, can differ from the file' };
 
 function Dump({ address, bytes, columns }: { address: string; bytes: Uint8Array; columns: number }) {
+  // as wide as in the listing, or as its last address needs. a small screen has no room for zeros in front.
+  const digits = Math.max(columns === 8 ? 0 : 8, (BigInt(address) + BigInt(bytes.length)).toString(16).length);
   return (
     <pre translate="no" aria-label="Mapped byte values" tabIndex={0} className="code max-w-full overflow-x-auto rounded border border-rule bg-sheet px-2 py-1">
       {Array.from({ length: Math.ceil(bytes.length / columns) }, (_, row) => {
@@ -25,7 +27,7 @@ function Dump({ address, bytes, columns }: { address: string; bytes: Uint8Array;
         const start = (BigInt(address) + BigInt(row * columns)).toString(16);
         return (
           <span key={row}>
-            <span className="text-ink-3">{'0'.repeat(16 - start.length)}</span><span className="text-ink-2">{start}</span>{'  '}
+            <span className="text-ink-3">{'0'.repeat(digits - start.length)}</span><span className="text-ink-2">{start}</span>{'  '}
             {piecesOf(part, PAIRS).map(({ text, look }, i) => <span key={i} className={look}>{text}</span>)}{' '.repeat((columns - part.length) * 3 + 1)}
             {piecesOf(part, LETTERS).map(({ text, look }, i) => <span key={i} className={look}>{text}</span>)}{'\n'}
           </span>
@@ -68,16 +70,17 @@ export function MappedView({ instance, start, close, showFile, bookmark }: {
           go(target);
         }}>
           <Button type="button" variant="outline" size="sm" disabled={trail.length === 1} onClick={() => setTrail(last => last.slice(0, -1))}><ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true" />Back</Button>
-          <Input ref={field} aria-label="Mapped virtual address" className="sm w-48 font-mono" placeholder={address} value={input} required autoComplete="off" autoCapitalize="none" spellCheck={false}
+          <Input ref={field} aria-label="Mapped virtual address" className="sm w-40 font-mono" placeholder={address} value={input} required autoComplete="off" autoCapitalize="none" spellCheck={false}
             onChange={({ target }) => {
               target.setCustomValidity(address64(target.value.trim()) ? '' : 'Use an unsigned 64-bit address.');
               setInput(target.value);
             }} />
           <Button type="submit" size="sm">Go</Button>
           {bookmark(address)}
-          <span className="ml-auto" />
-          <Button type="button" variant="ghost" size="sm" disabled={!page?.previous} onClick={() => go(page?.previous)}>Previous bytes</Button>
-          <Button type="button" variant="ghost" size="sm" disabled={!page?.next} onClick={() => go(page?.next)}>Next bytes</Button>
+          <span className="ml-auto flex gap-2">
+            <Button type="button" variant="ghost" size="sm" disabled={!page?.previous} onClick={() => go(page?.previous)}>Previous bytes</Button>
+            <Button type="button" variant="ghost" size="sm" disabled={!page?.next} onClick={() => go(page?.next)}>Next bytes</Button>
+          </span>
         </form>
         {error ? <p role="alert">{error}</p> : !page ? <p className="late text-ink-2">Reading…</p> : (
           <div className="grid min-w-0 gap-3">

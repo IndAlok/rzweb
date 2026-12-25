@@ -204,7 +204,7 @@ export async function runExtension(extension: Extension, source: string, { call,
   let open = 0;
   const count = (size: number) => {
     written += size;
-    if (written > megabytes * 2 ** 20) throw new Error(`The extension was stopped. Its output is larger than ${megabytes} MB.${higher('megabytes', megabytes)}`);
+    if (written > megabytes * 2 ** 20) throw new Error(`The extension was stopped. Its output is larger than ${megabytes} MiB.${higher('megabytes', megabytes)}`);
   };
   const answer = async (name: ApiName, args: unknown[]) => {
     const reason = apiNames.includes(name) ? refusal(extension, name) : `Extensions have no rz.${name}.`;

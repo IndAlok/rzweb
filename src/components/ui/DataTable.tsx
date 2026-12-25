@@ -473,7 +473,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
   const exportButton = source && (
     <MenuButton label={'Export ' + title} entries={() => (Object.keys(exportFormats) as ExportFormat[]).map(format => (
       { label: `Export ${title} as ${exportFormats[format]}${exportedPart ? ', ' + exportedPart : ''}`, run: () => void download(format) }))}>
-      {props => <Button variant="outline" size="sm" aria-label={'Export ' + title} disabled={busy || !count} {...props}>Export</Button>}
+      {props => <Button variant={inSheet ? 'outline' : 'ghost'} size="sm" aria-label={'Export ' + title} disabled={busy || !count} {...props}>Export</Button>}
     </MenuButton>
   );
 

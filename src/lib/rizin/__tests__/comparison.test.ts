@@ -118,9 +118,9 @@ it('warns when the sides were read or analyzed in different ways', () => {
   const image = { arch: 'x86', bits: 64, bigEndian: false, base: 0x400000 };
   const raw = (more = {}) => comparedTarget(command => settings[command], null, { ...image, ...more });
   expect(sideLabel(raw({ cpu: 'zen', regions: [{ offset: 0, address: 0x400000, size: 16 }, { offset: 16, address: 0x500000, size: 16 }] })))
-    .toBe('raw image \u00b7 x86, zen, 64-bit, little endian \u00b7 base 0x400000 \u00b7 2 regions');
+    .toBe('raw image, x86, zen, 64-bit, little endian, base 0x400000, 2 regions');
   // a file without a known format, opened without a target.
-  expect(sideLabel(comparedTarget(command => settings[command], null))).toBe('raw image \u00b7 x86, 64-bit, little endian \u00b7 base 0x0');
+  expect(sideLabel(comparedTarget(command => settings[command], null))).toBe('raw image, x86, 64-bit, little endian, base 0x0');
   expect(warnings([1, 1], [], raw())).toEqual(['The file formats differ. The baseline is ELF64 and this project is a raw image.']);
   const split = raw({ regions: [{ offset: 0, address: 0x400000, size: 16 }] });
   expect(comparisonWarnings(finish(side(raw()), side(split)), { depth: 1 }, { depth: 1 }))

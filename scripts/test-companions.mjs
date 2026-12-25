@@ -48,7 +48,7 @@ check('files stay with a project, and a debug file has to belong to the program'
   await analyzed(engine);
   expect(!named('area'), 'the stripped program has names');
   await records('ixj');
-  await until(() => beside()?.innerText.includes('can stay with this project'), 'the empty list');
+  await until(() => beside()?.innerText.includes('No files beside the program'), 'the empty list');
   give(field('Debug file'), await fixture('other.debug'), 'other.debug');
   await until(() => beside().innerText.includes('build ID differs'), 'the refused debug file');
   give(field('Debug file'), await fixture('shapes.debug'), 'shapes.debug');
@@ -146,7 +146,7 @@ check('a symbol server is asked for a debug file only on request', async () => {
   await until(() => find('[role=dialog] [role=progressbar]')?.getAttribute('aria-valuenow') > 0, 'the progress');
   await pressed('Stop', dialog());
   await until(() => button('Download', dialog()) && button('Cancel', dialog()) && !find('[role=dialog] [role=progressbar]'), 'the stopped download');
-  expect(!find('[role=dialog] [role=alert]') && beside().innerText.includes('can stay with this project'), 'something was kept of the stopped download');
+  expect(!find('[role=dialog] [role=alert]') && beside().innerText.includes('No files beside the program'), 'something was kept of the stopped download');
 
   await lookUp('found');
   await answer('shapes.debug');

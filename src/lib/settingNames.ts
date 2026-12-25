@@ -1,7 +1,7 @@
 import { onlineServer } from '@/lib/server/client';
 
 export const settingsPages = {
-  general: 'General', terminal: 'Terminal', analysis: 'Analysis', io: 'I/O & Storage', ...onlineServer() && { online: 'Online server' }, assistant: 'Assistant', runtime: 'Runtime', engine: 'Engine',
+  general: 'General', terminal: 'Terminal', analysis: 'Analysis', io: 'Storage', ...onlineServer() && { online: 'Online server' }, assistant: 'Assistant', runtime: 'Runtime', engine: 'Engine',
 };
 
 // the settings by the id of their control: the page they are on, the name there and what it says about them.
@@ -28,7 +28,7 @@ const names = {
   'io-cache': ['io', 'Write cache', 'Rizin keeps its writes in memory until they are committed.'],
   'assistant-provider': ['assistant', 'Provider of the assistant', 'Answers questions about the open program with a key of your own, or with a model on your computer.'],
   'kept-autosaves': ['io', 'Autosaves per project', 'Older ones are removed. Snapshots, pinned revisions, the initial project and the analysis before the first change stay.'],
-  'storage-limit': ['io', 'Storage limit (MB)', 'Above it, the oldest autosaves of all projects that are not pinned go first. Empty means no limit.'],
+  'storage-limit': ['io', 'Storage limit (MiB)', 'Above it, the oldest autosaves of all projects that are not pinned go first. Empty means no limit.'],
 } satisfies Record<string, [page: keyof typeof settingsPages, label: string, hint?: string]>;
 
 type SettingId = keyof typeof names;

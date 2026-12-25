@@ -44,7 +44,7 @@ function Request({ request, copy, run }: { request: LoggedRequest; copy: (text: 
           <ChevronRight size={14} strokeWidth={1.5} className={cn(open && 'rotate-90')} aria-hidden="true" />
         </button>
         <time className="shrink-0 tabular-nums text-ink-3 max-sm:hidden" dateTime={new Date(at).toISOString()}>{clock.format(at)}</time>
-        <p className="w-40 shrink-0 truncate font-sans text-ink-2 max-md:hidden">{method ? describeRequest(method) : 'the engine itself'}</p>
+        <p className="w-28 shrink-0 truncate font-sans text-ink-2 max-md:hidden">{method ? describeRequest(method).replace(/^(an?|the) /, '') : 'engine'}</p>
         <CommandRow entry={{ ...main, ms: request.ms, size: request.size }} problem={trouble(request)} copy={copy} run={run} />
       </div>
       {open && (

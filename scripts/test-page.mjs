@@ -19,7 +19,7 @@ check('every open view follows a rename', async () => {
     [listingName()]: () => find('[aria-label="Function listing"]')?.textContent ?? '',
     Xrefs: () => find('[aria-label="Cross-references records"]')?.textContent ?? '',
     Flags: () => find('[aria-label="Flags records"]')?.textContent ?? '',
-    'Call Graph': graph,
+    'Call graph': graph,
   };
   const missed = [];
   const first = named('inc').dataset.functionName;
@@ -438,7 +438,7 @@ async function keepOpen() {
   button('Keep open', question()).click();
   await until(() => !question(), 'closed question');
   await pause(200);
-  expect(!question() && find('[title="Back to Home"]'), 'asked again or left the page');
+  expect(!question() && find('[title="Back to home"]'), 'asked again or left the page');
 }
 
 check('leaving with an engine that never answers', async () => {
@@ -455,7 +455,7 @@ check('leaving with an engine that never answers', async () => {
   const waited = [];
   const ways = {
     'closing the tab': () => find('[aria-label="Close alpha"]').click(),
-    'going home': () => find('[title="Back to Home"]').click(),
+    'going home': () => find('[title="Back to home"]').click(),
     'browser back': () => window.history.back(),
   };
   for (const [name, act] of Object.entries(ways)) {
@@ -481,7 +481,7 @@ check('leaving with an engine that never answers', async () => {
     places.push(args[2]);
     return act.apply(this, args);
   }])));
-  find('[title="Back to Home"]').click();
+  find('[title="Back to home"]').click();
   await until(upload, 'home page');
   engine.release();
   await pause(500);
@@ -607,7 +607,7 @@ check('a project that cannot open offers its history and its original', async ()
   expect([...revision.querySelectorAll('button')].find(node => node.textContent === 'Restore').disabled, 'restore is offered');
   button('Fork', revision).click();
   await until(() => named('older_name'), 'the older revision in the workspace', 60000);
-  expect(find('[title="Back to Home"]') && !tab('damaged'), 'the broken tab stayed');
+  expect(find('[title="Back to home"]') && !tab('damaged'), 'the broken tab stayed');
   await dismiss().catch(() => undefined);
   await home();
   (await until(() => saved('damaged'), 'damaged project')).click();
@@ -735,7 +735,7 @@ check('project storage names leftovers, debug files and known recoveries', async
 
 check('every view scrolls in one place, in the colours of the theme', async () => {
   const engine = await workspace('pie', await fixture('debug-pie'));
-  const titles = ['Disasm', 'Graph', listingName(), 'Hex', 'Strings', 'Imports', 'Exports', 'Sections', 'Flags', 'Explorer', 'Xrefs', 'Call Graph', 'Info', 'Assistant', 'Terminal', 'Scripts'];
+  const titles = ['Disasm', 'Graph', listingName(), 'Hex', 'Strings', 'Imports', 'Exports', 'Sections', 'Flags', 'Explorer', 'Xrefs', 'Call graph', 'Info', 'Assistant', 'Terminal', 'Scripts'];
   const wrong = [];
   for (const [theme, scheme] of [['Rizin Light', 'light'], ['Rizin Dark', 'dark']]) {
     await runCommand(theme);
@@ -913,7 +913,7 @@ check('a cut or missing listing says why', async () => {
   page.alter = data => {
     if (engine.sent.get(data.id) !== 'getFunctionDetails') return;
     delete data.result;
-    Object.assign(data, { ok: false, error: 'Function report exceeded 16 MB.' });
+    Object.assign(data, { ok: false, error: 'Function report exceeded 16 MiB.' });
   };
   await view('Disasm');
   row.querySelector('[aria-label^="Open function "]').click();

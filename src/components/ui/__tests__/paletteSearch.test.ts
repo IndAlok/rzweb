@@ -73,7 +73,7 @@ it.each([
 });
 
 it('matches a menu entry by its letters in order', () => {
-  expect(matches('cgr', 'Call Graph')).toBe(true);
+  expect(matches('cgr', 'Call graph')).toBe(true);
   expect(matches('', 'Hex')).toBe(true);
   expect(matches('xeh', 'Hex')).toBe(false);
 });

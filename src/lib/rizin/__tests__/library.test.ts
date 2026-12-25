@@ -146,7 +146,7 @@ it('refuses an export above the limit before it reads a file', async () => {
   const ctx = await createContext({ name: 'huge', data: Uint8Array.of(200, 1) });
   await deleteContext((await createContext({ name: 'other', data: Uint8Array.of(200, 2) })).id);
   const small = Array(12).fill({ ...ctx, fileSize: 90 * 2 ** 20 });
-  await expect(exportLibrary([ctx, ...small])).rejects.toThrow('These projects hold 1080 MB. One export can hold 1024 MB.');
+  await expect(exportLibrary([ctx, ...small])).rejects.toThrow('These projects hold 1080 MiB. One export can hold 1024 MiB.');
 });
 
 it('says where a project came from', () => {

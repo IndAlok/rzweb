@@ -22,7 +22,7 @@ const picture: Picture = { ...shape, ...layout, ...strokesOf(layout, [1, 0, 2]) 
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 it('draws every block and every edge once', () => {
-  const file = graphSvg(picture, 'Control Flow Graph');
+  const file = graphSvg(picture, 'Control flow graph');
   expect(count(file, '<rect')).toBe(graph.nodes.length + 1);
   // the first arrow is a shape that the other two use again.
   expect(count(file, '<path')).toBe(graph.edges.length + 1);
@@ -31,7 +31,7 @@ it('draws every block and every edge once', () => {
 });
 
 it('has words in the text in the order of the listing', () => {
-  const words = graphSvg(picture, 'Control Flow Graph').replace(/<title>.*?<\/title>/g, '').replace(/<[^>]*>/g, '');
+  const words = graphSvg(picture, 'Control flow graph').replace(/<title>.*?<\/title>/g, '').replace(/<[^>]*>/g, '');
   expect(words).toContain('0x1000 &lt;script&gt;');
   expect(words).toContain('1000 cmp edi');
 });

@@ -42,7 +42,7 @@ export const Location = memo(function Location({ instance, address, revision, li
   const access = sections.find(({ name }) => name === last.current[0]?.name)?.perm;
   return <>
     <button type="button" translate="no" title="Copy address" onClick={() => copy(address64(address)!)} className="h-full shrink-0 pl-3 text-ink hover:underline focus-visible:-outline-offset-2 max-lg:hidden max-sm:block max-sm:h-11 max-sm:pl-0">{formatAddressShort(address)}</button>
-    <nav aria-label="Location" translate={error ? undefined : 'no'} className={cn('flex h-full min-w-0 shrink items-center overflow-hidden border-r border-rule px-3', !value && !error && 'invisible transition-[visibility] delay-200', className)}>
+    <nav aria-label="Location" translate={error ? undefined : 'no'} className={cn('flex h-full min-w-0 shrink items-center overflow-hidden border-r border-rule px-3 sm:max-w-[40vw]', !value && !error && 'invisible transition-[visibility] delay-200', className)}>
       {error ? <p role="status" title={error} className="truncate">Section and function not read: {error}</p> : last.current.map(({ name, address: at }, index) => (
         <button key={index} type="button" title={address64(at)!} onClick={() => open(at)}
           className={cn('truncate hover:text-ink hover:underline max-sm:h-full', index === 1 && 'text-ink', index && !/^[+-]0x/.test(name) && 'ml-3', name.length < 12 && 'shrink-0')}>

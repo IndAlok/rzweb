@@ -43,13 +43,13 @@ const processor = ({ arch = 'unknown processor', bits = 0, endian, cpu }: Compar
 
 export function sideLabel(target: ComparedTarget) {
   return [target.format, processor(target), target.base && 'base ' + target.base,
-    target.regions && target.regions.length > 1 && target.regions.length + ' regions'].filter(Boolean).join(' \u00b7 ');
+    target.regions && target.regions.length > 1 && target.regions.length + ' regions'].filter(Boolean).join(', ');
 }
 
 export const depthLabel = (depth: number) => depth && stages[depth - 1] ? depths[stages[depth - 1]].name + ' (' + stages[depth - 1] + ')' : 'no analysis';
 
 export const describeSide = (target: ComparedTarget | undefined, { depth, savedBy }: ComparedSide) =>
-  [target && sideLabel(target), depthLabel(depth), savedBy && 'engine build ' + savedBy.slice(savedBy.indexOf(':') + 1).slice(0, 8)].filter(Boolean).join(' \u00b7 ');
+  [target && sideLabel(target), depthLabel(depth), savedBy && 'engine build ' + savedBy.slice(savedBy.indexOf(':') + 1).slice(0, 8)].filter(Boolean).join(', ');
 
 export const sameProcessor = (a?: ComparedTarget, b?: ComparedTarget) =>
   !a || !b || (a.arch === b.arch && a.bits === b.bits && a.endian === b.endian);

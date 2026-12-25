@@ -231,7 +231,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
       <DialogPanel title="Search workspace" text="Search names, strings, references and instructions, the bytes of the file, or memory as Rizin maps it."
-        width="xl" tall={!!busy || !!result} focusFirst={field} className="flex flex-col gap-3">
+        width="xl" tall focusFirst={field} className="flex flex-col gap-3">
         <form className="grid shrink-0 gap-3" onSubmit={event => {
           event.preventDefault();
           void run();

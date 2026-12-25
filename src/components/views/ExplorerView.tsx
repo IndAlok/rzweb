@@ -227,7 +227,7 @@ export function ExplorerView({
     </Button>
     {small ? others.map(({ label, run, blocked }) => <Button key={label} variant="outline" size="sm" disabled={!!blocked} onClick={run}>{label}</Button>)
       : <MenuButton label="More for records" entries={() => others}>
-        {props => <Button variant="outline" size="sm" {...props}>More</Button>}
+        {props => <Button variant="ghost" size="sm" {...props}>More</Button>}
       </MenuButton>}
   </>;
   return (

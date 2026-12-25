@@ -129,7 +129,7 @@ export function menusOf(page: Page): BarMenu[] {
       item('Context history', act.history, page.failed && !page.temporary ? undefined : kept),
       line,
       item('Close tab', act.closeTab),
-      item('Back to Home', act.home),
+      item('Back to home', act.home),
     ] },
     { label: 'Edit', entries: () => [
       item('Undo byte edit', () => act.replay('undo'), change(page.edits.undo, 'undo')),

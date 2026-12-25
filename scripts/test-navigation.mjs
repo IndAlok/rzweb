@@ -344,8 +344,8 @@ check('a comparison stays beside the code', async () => {
   await compare();
   const baseline = await until(() => labeled('Baseline project', 'select'), 'comparison');
   const option = (list, name) => [...list.options].find(node => node.textContent.trim().startsWith(name))?.value;
-  choose(baseline, await until(() => option(baseline, 'debug-pie ·'), 'the other project'));
-  const revision = await until(() => option(labeled('Baseline revision', 'select'), 'analysis ·'), 'its analysis');
+  choose(baseline, await until(() => option(baseline, 'debug-pie,'), 'the other project'));
+  const revision = await until(() => option(labeled('Baseline revision', 'select'), 'analysis,'), 'its analysis');
   choose(labeled('Baseline revision', 'select'), revision);
   button('Compare').click();
   choose(await until(() => labeled('Scope', 'select'), 'differences'), 'functions');
@@ -470,10 +470,10 @@ check('the footer says where an address is, and each part leads there', async ()
   page.alter = data => {
     if (engine.sent.get(data.id) !== 'describeAddress') return;
     delete data.result;
-    Object.assign(data, { ok: false, error: 'Function report exceeded 16 MB.' });
+    Object.assign(data, { ok: false, error: 'Function report exceeded 16 MiB.' });
   };
   go('main+4');
-  await until(() => visible() && path().textContent.includes('Function report exceeded 16 MB.') && words() === '', 'the reason why there is no path',
+  await until(() => visible() && path().textContent.includes('Function report exceeded 16 MiB.') && words() === '', 'the reason why there is no path',
     () => ', but ' + (visible() ? path().textContent : 'nothing'));
   page.alter = null;
   go('0x401106');
@@ -484,7 +484,7 @@ check('the page stays where it is whatever the footer says', async () => {
   await tables();
   await pane('none');
   await select('main');
-  const long = 'main_' + 'as_long_as_c_plus_plus_names_them_'.repeat(4);
+  const long = 'main_' + 'as_long_as_c_plus_plus_names_them_'.repeat(7);
   await rename('main', long);
   const footer = path().closest('footer');
   try {
@@ -496,6 +496,8 @@ check('the page stays where it is whatever the footer says', async () => {
         await is(words, 'going to ' + text);
         heights.push(footer.offsetHeight);
         const last = [...path().querySelectorAll('button')].pop();
+        const chip = footer.querySelector('[title="What Rizin ran for this view"]');
+        expect(!chip || chip.scrollWidth <= chip.clientWidth, 'the command runs over its neighbor at ' + width + ' px');
         expect(last.scrollWidth <= last.clientWidth && last.getBoundingClientRect().right <= width, text + ' is cut off at ' + width + ' px');
       }
       expect(new Set(heights).size === 1, 'the footer is ' + heights + ' px high at ' + width + ' px');

@@ -137,7 +137,7 @@ check('a script that prints without an end is stopped, and a long output shows w
     const { bottom } = find('[aria-label="Script output"] > :last-child').getBoundingClientRect();
     return output().endsWith('reopen the binary.') && Math.abs(bottom - pane.getBoundingClientRect().bottom) < 32;
   }, 'its last line');
-  expect(output().includes('Error: The script was stopped. It printed more than 16 MB.'), 'it says ' + output().slice(-200));
+  expect(output().includes('Error: The script was stopped. It printed more than 16 MiB.'), 'it says ' + output().slice(-200));
   const left = output().match(/… (.+) lines are left out here …/)?.[1];
   expect(left?.replace(/\D/g, '') === '7388800', 'left out are ' + left);
   await press('Clear');
@@ -233,7 +233,7 @@ check('unsaved script text is asked about on every way out', async () => {
   await until(() => !leaving(), 'an opened script that nobody changed');
   await write('iS');
   expect(leaving(), 'a reload drops the text');
-  for (const leave of [() => find('[aria-label="Close alpha"]').click(), () => find('[title="Back to Home"]').click(), () => window.history.back()]) {
+  for (const leave of [() => find('[aria-label="Close alpha"]').click(), () => find('[title="Back to home"]').click(), () => window.history.back()]) {
     leave();
     await until(() => question()?.textContent.includes('The script “draft.rz” has unsaved text.'), 'the question');
     button('Keep open', question()).click();
@@ -398,7 +398,7 @@ check('an extension that does not end is stopped, by its limit or by hand', asyn
   await until(() => said().includes('Error: It printed more than 10000 times.'), 'the end of a loop that prints');
   await load('loop.js', extension('Loop', ['@kind exporter', '@megabytes 1'], 'return { name: "big", content: new Uint8Array(2 ** 20 + 1) };'));
   await start(true);
-  await until(() => said() === 'Error: The extension was stopped. Its output is larger than 1 MB. Its line with @megabytes can allow up to 64.', 'the end of a large output');
+  await until(() => said() === 'Error: The extension was stopped. Its output is larger than 1 MiB. Its line with @megabytes can allow up to 64.', 'the end of a large output');
 });
 
 check('the edits of an extension are made together, and only when it ends well', async () => {

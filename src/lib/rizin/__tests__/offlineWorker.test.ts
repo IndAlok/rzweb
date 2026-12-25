@@ -132,7 +132,7 @@ it('downloads a release once when the browser refuses to store it', async () => 
   const caches = new Storage();
   caches.limit = first.bytes - 1;
   const install = worker(first, caches);
-  for (let visit = 0; visit < 3; visit++) await expect(install.send('install')).rejects.toThrow(/needs 0\.0 MB.*Quota/);
+  for (let visit = 0; visit < 3; visit++) await expect(install.send('install')).rejects.toThrow(/needs 0\.0 MiB.*Quota/);
   expect(install.requested).toHaveLength(Object.keys(first.files).length);
   expect(await caches.keys()).toEqual([control]);
   const nearly = site('nearly');

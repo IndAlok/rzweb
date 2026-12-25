@@ -757,7 +757,7 @@ export default function AnalysisPage() {
   const copyBytes = async () => {
     if (!activeInstance) return;
     const range = activeInstance.selected ?? (bytePane ? { from: byteCursor(), to: byteCursor() + 1 } : null);
-    if (range && range.to - range.from > MOST_COPIED) throw new Error('Up to 1 MB can be copied at once.');
+    if (range && range.to - range.from > MOST_COPIED) throw new Error('Up to 1 MiB can be copied at once.');
     const bytes = range ? hexOf(await activeInstance.readFileSlice(range.from, range.to - range.from))
       : String((await activeInstance.describeInstruction(here))?.record?.bytes ?? '');
     if (bytes) await copyText(bytes.replace(/..(?!$)/g, '$& '));

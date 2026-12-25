@@ -18,7 +18,7 @@ const find = (label: string, change?: Partial<Page>) => all(change).find(command
 
 it('has every command of the earlier toolbar under its name', () => {
   const names = new Set(all().map(({ label }) => label));
-  for (const name of ['Back to Home', 'Unlock editing', 'Save binary', 'Save project', 'Snapshot this context', 'Search workspace', 'Run analysis',
+  for (const name of ['Back to home', 'Unlock editing', 'Save binary', 'Save project', 'Snapshot this context', 'Search workspace', 'Run analysis',
     'Compare analysis', 'Context history', 'Open project file', 'Settings', 'Open another binary', 'Export without file', 'Export v1', 'Export .rzdb', 'Open in another way',
     'Previous address', 'Next address', 'Bookmark address', 'Inspect mapped bytes', 'Close tab', 'Reset layout', 'Keyboard shortcuts']) expect(names).toContain(name);
   expect(find('Lock editing', { writable: true })).toBeDefined();
@@ -38,7 +38,7 @@ it('lists every view and every kind of second pane once', () => {
 it('says why a command cannot be used', () => {
   const closed = 'The file is still opening.';
   const stillThere = all({ closed }).filter(({ blocked }) => blocked === undefined).map(({ label }) => label);
-  expect(stillThere).toEqual(['Open another binary', 'Open project file', 'Close tab', 'Back to Home', ...VIEW_GROUPS.flat().map(id => VIEWS.find(view => view.id === id)!.title),
+  expect(stillThere).toEqual(['Open another binary', 'Open project file', 'Close tab', 'Back to home', ...VIEW_GROUPS.flat().map(id => VIEWS.find(view => view.id === id)!.title),
     'Function list', 'Inspector', 'Follow the system', 'Rizin Dark', 'Midnight', 'Nord', 'Dracula', 'Carbon', 'High Contrast Dark', 'Rizin Light', 'Solarized Light', 'High Contrast Light',
     'Compact', 'Normal', 'Large', 'Addresses', 'Bytes', 'Source lines', 'Reset layout', 'Address or name', 'Settings', 'Keyboard shortcuts', 'Formats and processors', 'Engine report', 'Report a problem', 'Licenses']);
   expect(find('Save project', { closed }).blocked).toBe(closed);

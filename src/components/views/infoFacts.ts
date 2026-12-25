@@ -176,7 +176,7 @@ const headerRow = ({ pf, vaddr, ...row }: Fields): Fields => ({
 
 // everything that rizin says about the file itself, in the order of a data sheet.
 // the hashes are fields, or words while there are none.
-export function infoSheet(info: unknown, fileSize = 0, digests?: Fields | string): InfoSheet | null {
+export function infoSheet(info: unknown, fileSize = 0, digests?: Fields | string, fileName?: string): InfoSheet | null {
   const root = asFields(info);
   if (!root) return null;
   const overview = asFields(root.overview) ?? root;
@@ -188,8 +188,8 @@ export function infoSheet(info: unknown, fileSize = 0, digests?: Fields | string
   if (!missing(least) || !missing(most)) bin.instructions = least === most || missing(least) || missing(most) ? byteCount(Number(most ?? least)) : `${least} to ${byteCount(Number(most))}`;
   if (missing(bin.nx)) bin.nx = bin.NX;
 
-  // the engine keeps a file in a folder of its own, with a part of its hash in front.
-  const name = typeof core.file === 'string' ? core.file.replace(/^\/work\/(?:[0-9a-f]{16}-)?/, '') : undefined;
+  // the engine keeps a file in a folder of its own, with a part of its hash in front and only plain letters in the name.
+  const name = fileName ?? (typeof core.file === 'string' ? core.file.replace(/^\/work\/(?:[0-9a-f]{16}-)?/, '') : undefined);
   const file: InfoFact[] = [
     ...known({ name }, [['name', 'Name']]),
     ...size ? known({ size }, [['size', 'Size', bytes]]) : [],

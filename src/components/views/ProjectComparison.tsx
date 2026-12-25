@@ -57,7 +57,7 @@ interface Props {
 export function ComparisonDialog({ close, seek, ...props }: Props & { close: () => void }) {
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogPanel title="Compare analysis" text="Compare this session with a saved revision or the original file of another project." width="xl" className="flex flex-col gap-3">
+      <DialogPanel title="Compare analysis" text="Compare this session with a saved revision or the original file of another project." width="xl" tall className="flex flex-col gap-3">
         <ProjectComparison {...props} seek={address => { seek(address); close(); }} />
       </DialogPanel>
     </Dialog>
@@ -197,16 +197,16 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
           {props => <Select {...props} value={project} disabled={busy}
             onChange={event => { setProject(event.target.value); setRevisions([]); setRevision(''); changeBaseline(); }}>
             {contexts.map(row => <option key={row.id} value={row.id}>
-              {row.name} · {row.id.slice(0, 6)}{row.id === id ? ' · This project' : ''}
+              {row.name}, {row.id.slice(0, 6)}{row.id === id ? ', this project' : ''}
             </option>)}
           </Select>}
         </Field>
         <Field label="Baseline revision" className="flex-[1_1_15rem]">
           {props => <Select {...props} value={revision} disabled={busy}
             onChange={event => { setRevision(event.target.value); changeBaseline(); }}>
-            <option value="">Original file · No saved analysis</option>
+            <option value="">Original file, no saved analysis</option>
             {revisions.map(row => <option key={row.id} value={row.id}>
-              {row.reason} · {new Date(row.createdAt).toLocaleString()} · {row.change?.slice(0, 80) ?? row.id.slice(0, 6)}
+              {row.reason}, {new Date(row.createdAt).toLocaleString()}, {row.change?.slice(0, 80) ?? row.id.slice(0, 6)}
             </option>)}
           </Select>}
         </Field>
@@ -220,8 +220,8 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
         <div className="grid shrink-0 gap-1 text-ink-2 [overflow-wrap:anywhere]">
           {comparison?.project.revision !== head &&
             <p role="status" className="font-semibold text-ink">This project changed after the comparison. Compare again to see it as it is now.</p>}
-          <p>Baseline · {describeSide(report.baseline, comparison!.baseline)}</p>
-          <p>This project · {describeSide(report.current, comparison!.project)}</p>
+          <p>Baseline: {describeSide(report.baseline, comparison!.baseline)}</p>
+          <p>This project: {describeSide(report.current, comparison!.project)}</p>
           <p role="status" className="text-ink">{comparison!.summary}</p>
           {comparison!.warnings.length > 0 && <ul aria-label="Before you read this comparison" className="grid list-disc gap-1 pl-4 text-ink">
             {comparison!.warnings.map(text => <li key={text}>{text}</li>)}
@@ -270,7 +270,7 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
         </form>}
       </>}
       {detail && <>
-        <p role="status" ref={showResult} className="shrink-0 [overflow-wrap:anywhere]">Control flow blocks {detail.blocksEqual ? 'match' : 'differ'} · {detail.baseline} → {detail.current}</p>
+        <p role="status" ref={showResult} className="shrink-0 [overflow-wrap:anywhere]">Control flow blocks {detail.blocksEqual ? 'match' : 'differ'}: {detail.baseline} → {detail.current}</p>
         {changed.blocks.length > 0 &&
           <div className="h-56 shrink-0 border border-rule"><DataTable heading title="Block differences" noun={['block', 'blocks']} rows={changed.blocks} columns={blockColumns}
             source={source} options={compared} /></div>}

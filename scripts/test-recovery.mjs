@@ -151,7 +151,7 @@ try {
   await wait(() => restarted()?.textContent.includes('local copy after fork'), 'recovered last saved revision');
   if (workers.size !== 1 || workers.has(current)) throw Error('worker not replaced exactly once');
   await log('worker failure, restart and confirmed edits OK');
-  query('[title="Back to Home"]').click();
+  query('[title="Back to home"]').click();
   (await wait(() => savedProject('two-windows'), 'original in library')).click();
   const original = await selectMain(document);
   await wait(() => original()?.textContent.includes('other window edit'), 'original preserved');

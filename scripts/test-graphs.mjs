@@ -445,7 +445,7 @@ check('a diagram that is asked for before it is there is the one of its function
 check('a graph of calls goes from function to function', async () => {
   await workspace('pie', await fixture('debug-pie'));
   const main = await select('main');
-  await shown(main, 'Call Graph');
+  await shown(main, 'Call graph');
   const { nodes, edges } = await model('call');
   const xml = await drawing('call');
   const fills = new Set([...xml.querySelectorAll('tspan')].map(node => node.getAttribute('fill')));
@@ -461,7 +461,7 @@ check('a graph of calls goes from function to function', async () => {
   key('Enter');
   await until(() => line(next) || !button('Neighborhood'), 'the function after enter');
   expect(address() === next, 'enter opened ' + address());
-  await view('Call Graph');
+  await view('Call graph');
   await drawn('the call graph again');
   await painted();
   const other = nodes.findIndex(({ offset }) => offset === Number(next));
@@ -480,7 +480,7 @@ check('a graph of calls goes from function to function', async () => {
 
 check('a narrow pane has the files and the parts of a graph in its menu', async () => {
   await workspace('pie', await fixture('debug-pie'));
-  await shown(await select('main'), 'Call Graph');
+  await shown(await select('main'), 'Call graph');
   button('Global (capped)').click();
   await until(() => find('[aria-label="Connected component"]'), 'the parts');
   await pane('hex');
@@ -506,7 +506,7 @@ check('the controls stay while another function is read, and nothing of the last
   await workspace('chain', callChain(20));
   const head = () => find('[aria-label="Filter graph nodes"]');
   const share = () => all('[role=status]').map(node => node.textContent).find(text => /functions|blocks|Loading/.test(text)) ?? '';
-  for (const name of ['Graph', 'Call Graph']) {
+  for (const name of ['Graph', 'Call graph']) {
     await shown('0x401000', name);
     const old = share();
     const seen = [];
@@ -528,7 +528,7 @@ check('the controls stay while another function is read, and nothing of the last
 
 check('the list starts again when the next graph is shorter', async () => {
   await workspace('chain60', callChain(60));
-  await shown('0x401000', 'Call Graph');
+  await shown('0x401000', 'Call graph');
   button('Global (capped)').click();
   await until(() => says('60 functions'), 'the whole program');
   button('List and paths').click();

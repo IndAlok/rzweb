@@ -28,7 +28,7 @@ export interface SkippedProject {
 
 export const skippedText = (rows: SkippedProject[]) => rows.map(({ name, reason }) => name + ': ' + reason).join('\n');
 
-const inMB = (bytes: number) => Math.round(bytes / 2 ** 20) + ' MB';
+const inMB = (bytes: number) => Math.round(bytes / 2 ** 20) + ' MiB';
 
 async function packSaved(ctx: RzwebContext, legacy: boolean) {
   const workspace = await readWorkspace(ctx.id);

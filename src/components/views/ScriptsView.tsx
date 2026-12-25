@@ -23,7 +23,7 @@ import { visibleText } from '@/lib/visibleText';
 import { tabState } from '@/lib/utils/tabState';
 import { languageExtension, editorTheme, completionSource, languageOf } from '@/lib/codemirror';
 import { Button, Input, MenuButton, ScrollArea, Splitter } from '@/components/ui';
-import { Ellipsis, Plus, Trash2, X } from 'lucide-react';
+import { Ellipsis, Plus, X } from 'lucide-react';
 import type { RizinInstance } from '@/lib/rizin';
 import { describeRequest } from '@/lib/rizin/closing';
 import type { ScriptResult } from '@/lib/rizin/scriptApi';
@@ -408,11 +408,10 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
                       next?.querySelector('button')?.focus();
                       remove(script);
                     }}
-                    className="grid w-7 shrink-0 place-items-center opacity-0 focus:opacity-100 focus-visible:-outline-offset-2 group-hover:opacity-100 pointer-coarse:w-11 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100"
+                    className="shrink-0 px-2 text-xs opacity-0 focus:opacity-100 focus-visible:-outline-offset-2 group-hover:opacity-100 pointer-coarse:px-3 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100"
                     aria-label={`Delete ${visibleText(script.name)}`}
-                    title="Delete"
                   >
-                    <Trash2 {...icon} />
+                    Delete
                   </button>
                 </div>
               );

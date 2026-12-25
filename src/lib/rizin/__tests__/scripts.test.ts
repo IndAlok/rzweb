@@ -305,7 +305,7 @@ withEngine('a cut output says how to get all of it', async () => {
   expect(await run('const { truncated, output } = rz.result("pd 100"); return [truncated, output.length > 0].join()')).toEqual({ output: 'true,true' });
   // a loop that never ends would fill the memory of the page.
   const printed = await run('for (let i = 0; i < 5000; i++) console.log("x");');
-  expect(printed).toEqual({ output: Array(512).fill('x').join('\n'), error: 'The script was stopped. It printed more than 1 KB. ' + advice, line: 1 });
+  expect(printed).toEqual({ output: Array(512).fill('x').join('\n'), error: 'The script was stopped. It printed more than 1 KiB. ' + advice, line: 1 });
 });
 
 withEngine('a timer that fires after the end of its script changes nothing', async () => {

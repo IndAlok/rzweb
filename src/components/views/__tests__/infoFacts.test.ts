@@ -13,6 +13,10 @@ const group = (title: string, more: object = {}, size?: number) => Object.fromEn
 const read = ({ columns, rows }: InfoTable) => rows.map(row => Object.fromEntries(columns.map(column => [column.title, displayCell(column, row)])));
 
 describe('infoSheet', () => {
+  it('has the name of the file as it was chosen', () => {
+    expect(infoSheet({ core: { ...core, file: '/work/____.elf' } }, 0, undefined, 'שלום.elf')!.groups[0].facts[0]).toMatchObject({ name: 'Name', text: 'שלום.elf' });
+  });
+
   it('sorts what rizin says into groups and says it in words', () => {
     expect(sheetOf({}).groups.map(({ title }) => title)).toEqual(['File', 'Format', 'Build', 'Processor', 'Protections', 'Hashes', 'Opened in Rizin as']);
     expect(group('File')).toEqual({ Name: 'a.elf', Size: '1,500 bytes' });

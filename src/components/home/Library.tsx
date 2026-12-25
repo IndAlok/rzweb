@@ -139,7 +139,7 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
           <Button size="sm" variant="outline" onClick={refresh}>Retry</Button>
         </div>
       )}
-      {refused && <p className="border-t border-rule pt-3 text-ink-2">There is no library here, because this browser saves nothing for this site. A project that you exported opens with Open Project.</p>}
+      {refused && <p className="border-t border-rule pt-3 text-ink-2">There is no library here, because this browser saves nothing for this site. A project that you exported opens with Open project.</p>}
       {!projects && !problem && !refused && (
         <div aria-hidden="true" className="late border-t border-rule">
           {[0, 1, 2].map(row => <div key={row} className="flex h-[39px] items-center gap-4 border-b border-rule"><span className="h-4 w-[13%] bg-line" /><span className="h-2 w-1/4 bg-line" /></div>)}

@@ -936,7 +936,7 @@ export async function getStorageLimits(): Promise<StorageLimits> {
 
 export async function setStorageLimits({ autosaves, bytes }: StorageLimits) {
   if (!Number.isInteger(autosaves) || autosaves < 1 || autosaves > 100) throw new Error('Keep 1 to 100 autosaves.');
-  if (bytes !== null && !(Number.isSafeInteger(bytes) && bytes >= 2 ** 20)) throw new Error('The storage limit starts at 1 MB.');
+  if (bytes !== null && !(Number.isSafeInteger(bytes) && bytes >= 2 ** 20)) throw new Error('The storage limit starts at 1 MiB.');
   const db = await getDB();
   await atomicWrite(() => db.transaction('analysisIndex', 'readwrite'), tx => tx.store.put({ contextId: LIMITS, autosaves, bytes }));
 }

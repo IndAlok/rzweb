@@ -189,7 +189,7 @@ check('the search knows every kind of thing, and says when nothing has a name', 
 
 check('the search leads to each setting', async () => {
   await workspace('tables', await fixture('tables'));
-  for (const [text, page, name] of [['addresses in the', 'General', 'Addresses in the listing'], ['analysis level', 'Analysis', 'Analysis level'], ['storage limit', 'I/O & Storage', 'Storage limit (MB)']]) {
+  for (const [text, page, name] of [['addresses in the', 'General', 'Addresses in the listing'], ['analysis level', 'Analysis', 'Analysis level'], ['storage limit', 'Storage', 'Storage limit (MiB)']]) {
     type(await openPalette(), text);
     await until(() => chosen()?.startsWith(name + 'Settings, ' + page), name + ' among the offers', 10000);
     stroke(field(), 'Enter');

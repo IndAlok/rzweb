@@ -342,7 +342,7 @@ Use a packaged [rzwasi](https://github.com/IndAlok/rzwasi) build with `manifest.
 
 The offline worker verifies the packaged manifest against a digest embedded in the app and checks both runtime files before loading them. Export important projects separately. The browser may evict local storage.
 
-Settings, I/O & Storage shows whether the installation is complete, still running or failed, and why. it needs about 62 MB of site storage, and an update needs that much again next to the installed version. an install that the browser stopped goes on where it was. "Remove offline files" lasts until you choose "Install for offline use".
+Settings, Storage shows whether the installation is complete, still running or failed, and why. it needs about 62 MB of site storage, and an update needs that much again next to the installed version. an install that the browser stopped goes on where it was. "Remove offline files" lasts until you choose "Install for offline use".
 
 if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay.
 

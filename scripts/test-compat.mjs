@@ -61,7 +61,7 @@ check('a press on a result leaves the search open', async () => {
 check('the control with the keyboard is marked', async () => {
   await workspace('compat');
   document.activeElement.blur();
-  const node = find('[title="Back to Home"]');
+  const node = find('[title="Back to home"]');
   node.focus();
   await frame();
   const { outlineStyle, outlineWidth } = getComputedStyle(node);

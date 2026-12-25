@@ -138,7 +138,7 @@ it('exports a table with what it was made from, and the same bytes every time', 
 
 - File: \`\`a\`b.elf\`\`, 0 bytes, SHA-256 ${fileHash}
 - The bytes were changed. SHA-256 of the original file aa
-- Read as: ELF64 \u00b7 x86, 64-bit, little endian \u00b7 base 0x400000 \u00b7 Full (aaa)
+- Read as: ELF64, x86, 64-bit, little endian, base 0x400000, Full (aaa)
 - Revision: r1, with later changes that are not saved
 - Settings: \`asm.syntax=att\`, \`flirt.sig.file=(local path)\`
 - Engine: Rizin 0.9.1, build wasm
