@@ -4,7 +4,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 from os import environ
-from subprocess import Popen, run, TimeoutExpired
+from subprocess import PIPE, Popen, run, TimeoutExpired
 from secrets import token_hex
 from hashlib import sha256
 from socketserver import TCPServer
@@ -85,6 +85,9 @@ passed = False
 # a png of the page for each failed check, below names that begin like this.
 shots, taken, session = environ.get('RZWEB_PICTURES'), 0, None
 offline = False
+# the hosted server beside the page, at the address that the page was built with.
+online = environ.get('RZWEB_ONLINE') == '1'
+online_port = 8790
 
 
 def browser_memory(pid):
@@ -122,6 +125,23 @@ def show():
         print(f'picture {Path(shots).name}-{taken}.png', flush=True)
     except Exception as error:
         print(f'no picture: {error!r}', flush=True)
+
+
+class OnlineServer:
+    def __init__(self, folder, page):
+        self.config = Path(folder) / 'online.json'
+        self.config.write_text(json.dumps(dict(listen=online_port, store=str(Path(folder) / 'online'), origins=[page], limits=dict(disk_reserve_mb=0))))
+        self.start()
+
+    def start(self):
+        self.process = Popen(['node', repository / 'mcp/dist/host/index.js', '--config', self.config], stdout=PIPE, text=True)
+        # it says so when it can be asked.
+        if '"started"' not in self.process.stdout.readline():
+            raise SystemExit('the online server did not start')
+
+    def stop(self):
+        self.process.kill()
+        self.process.communicate()
 
 
 class PeakMemory(Thread):
@@ -238,6 +258,10 @@ class Handler(SimpleHTTPRequestHandler):
                 offline = not {'offline', 'secure'}.intersection(refused)
             elif message == 'server online':
                 offline = False
+            elif message == 'online server gone':
+                hosted.stop()
+            elif message == 'online server back':
+                hosted.start()
             # the page waits for the answer before it leaves the place.
             if message.startswith('not ok') or message.startswith('FAIL') and not taken:
                 show()
@@ -359,6 +383,7 @@ if __name__ == '__main__':
         Thread(target=server.serve_forever, daemon=True).start()
         host = 'rzweb.test' if 'secure' in refused else '127.0.0.1'
         url = f'http://{host}:{server.server_port}/'
+        hosted = OnlineServer(tmp, url[:-1]) if online else None
         # every browser starts with the window of a small laptop.
         width, height = environ.get('RZWEB_WINDOW', '1280x800').split('x')
         environ.update(MOZ_HEADLESS_WIDTH=width, MOZ_HEADLESS_HEIGHT=height)
@@ -437,4 +462,6 @@ if __name__ == '__main__':
                     browser.wait(timeout=10)
                 except TimeoutExpired:
                     browser.kill()
+                if hosted:
+                    hosted.stop()
                 server.shutdown()

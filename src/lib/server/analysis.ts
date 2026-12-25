@@ -51,7 +51,7 @@ async function finished(path: string, { signal, onProgress }: Options) {
 // what the open file has to answer.
 interface OpenFile {
   exportForAnalysis: () => PromiseLike<{ data: Blob; runtimeKey?: string }>;
-  takeAnalysis: (project: Uint8Array, depth: number) => PromiseLike<unknown>;
+  takeAnalysis: (project: Uint8Array, depth: number, wanted: number) => PromiseLike<unknown>;
 }
 
 // the program and its result are deleted there as soon as this ends, however it ends.
@@ -72,7 +72,7 @@ export async function analyzeOnline(
     const result = await finished(path, options);
     const project = new Uint8Array(await (await ask(path + '/result', { signal })).arrayBuffer());
     signal.throwIfAborted();
-    await instance.takeAnalysis(project, result.depth);
+    await instance.takeAnalysis(project, result.depth, plan.depth ?? result.depth);
     return result;
   } finally {
     // without this answer the server deletes both by itself when nobody asks for them any more.

@@ -11,11 +11,12 @@ reports=$(mktemp -d "${TMPDIR:-/tmp}/rzweb-reports.XXXXXXXX")
 reports=$(realpath "$reports")
 bash "$port/test-profile.sh" "$RZWEB_NATIVE" "$RZWEB_WASM_DIR" "$reports"
 export RZWEB_INVENTORY="$reports/inventory.json"
-export RZWEB_CONTAINERS="$reports/containers"
-export RZWEB_FIXTURES="$reports/fixtures"
+# the clients open the packed samples: their tests hold addresses, and another compiler moves them.
+mkdir "$reports/samples"
+tar xJf .github/samples.tar.xz -C "$reports/samples"
+export RZWEB_CONTAINERS="$reports/samples/containers"
+export RZWEB_FIXTURES="$reports/samples/files"
 export RZWEB_TEST_ELF="$RZWEB_FIXTURES/tiny"
-# only the tests of the clients read these.
-python3 "$port/programs.py" "$RZWEB_FIXTURES"
 # The debug build can emit tens of megabytes of diagnostics per suite.
 logged() {
     local log="$reports/$1.log"
@@ -27,7 +28,11 @@ logged() {
     fi
 }
 
-logged web npm test | tee "$reports/web.txt"
+# the page's tests of the server start it.
+npm --prefix mcp run build
+# two files of four gibibytes at once are too much for a machine with 16.
+logged web npm test -- --exclude '**/{largeFiles,zip}.test.ts' | tee "$reports/web.txt"
+logged large npm test -- --maxWorkers=1 largeFiles zip | tee -a "$reports/web.txt"
 logged mcp npm --prefix mcp test | tee "$reports/mcp.txt"
 # with an older engine there is everything that a test can ask for.
 if [[ -n ${RZWEB_OLDER_WASM_DIR:-} ]] && grep -aE '[1-9][0-9]* skipped|skipped [1-9]' "$reports"/{web,mcp}.txt; then

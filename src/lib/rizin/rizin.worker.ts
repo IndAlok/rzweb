@@ -344,7 +344,7 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return { data: await active.exportForAnalysis(), runtimeKey: active.runtimeKey };
     case 'importProject':
     case 'takeAnalysis':
-      if (request.method === 'takeAnalysis') await active.takeAnalysis(request.data, request.depth);
+      if (request.method === 'takeAnalysis') await active.takeAnalysis(request.data, request.depth, request.wanted);
       else await active.importProject(request.data, request.revisionId);
       return {
         analysis: active.snapshotAnalysis(),

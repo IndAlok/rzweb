@@ -85,10 +85,9 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
 
   async function read(file: File) {
     await run('Reading ' + file.name, async (stop, report) => {
-      const { isLibraryExport, savedCopy } = await import('@/lib/rizin/library');
-      const refused = await storageRefused();
+      const { isLibraryExport } = await import('@/lib/rizin/library');
       if (await isLibraryExport(file)) {
-        if (refused) throw new Error('This browser saves nothing for this site, so it has no library. Unpack the export and open one of its projects.');
+        if (await storageRefused()) throw new Error('This browser saves nothing for this site, so it has no library. Unpack the export and open one of its projects.');
         return addLibrary(file, stop, report);
       }
       const { openProject } = await import('@/lib/rizin/projectImport');
@@ -99,11 +98,17 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
         if (file.size > projectLimit) throw new Error(`${file.name} has ${formatSize(file.size)} and is no project file.`);
         return onDatabase(new Uint8Array(await file.arrayBuffer()));
       }
-      if (refused) return openInMemory(bundle);
-      const copy = await savedCopy(bundle);
-      if (copy) setQuestion({ bundle, from: file.name, copy });
-      else await add(bundle, file.name);
+      await take(bundle, file.name);
     });
+  }
+
+  // a project that was read already, from a file or a link.
+  async function take(bundle: ProjectBundle, from: string) {
+    if (await storageRefused()) return openInMemory(bundle);
+    const { savedCopy } = await import('@/lib/rizin/library');
+    const copy = await savedCopy(bundle);
+    if (copy) setQuestion({ bundle, from, copy });
+    else await add(bundle, from);
   }
 
   const answer = (task: () => Promise<void>) => {
@@ -130,5 +135,5 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
       </Dialog>}
     </>
   );
-  return { choose: () => input.current?.click(), read, busy: work.busy, view };
+  return { choose: () => input.current?.click(), read, open: (bundle: ProjectBundle, from: string) => run('Opening ' + bundle.name, () => take(bundle, from)), busy: work.busy, view };
 }

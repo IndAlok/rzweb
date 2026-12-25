@@ -88,7 +88,7 @@ import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, Revisio
 import {
   ProjectConflict, createContext, commitRevision, getContext, getProjectData, getRevision, listRevisionMeta, openOriginal, putArtifact, readWorkspace,
   enforceStorageLimit, isSnapshot, recordAnalysisJob, recordAnalysisStage, rememberBase, rememberDownload, rememberSeek, settleJobs,
-  toggleBookmark,
+  toggleBookmark, updateContext,
 } from './contextStore';
 import { holdJob } from './jobLock';
 import { checkProjectFile, fileLayout, savedHere } from '../../../mcp/src/foreignProject';
@@ -1103,14 +1103,22 @@ export class RizinSession {
   }
 
   // takes over what another machine found in the project that exportForAnalysis gave out.
-  async takeAnalysis(project: Uint8Array, depth: number): Promise<void> {
+  async takeAnalysis(project: Uint8Array, depth: number, wanted: number): Promise<void> {
     const { sent } = this;
     const now = this.persistNativeProject();
     if (!sent || sent.image !== this.fileImage || !now || await projectKey(now) !== sent.project) {
       throw new Error('The project was changed since it was sent, so the result does not fit any more. Nothing was replaced.');
     }
-    await this.importProject(project, undefined, depth);
+    const { analysisDepth } = this.runtimeConfig;
+    this.runtimeConfig.analysisDepth = wanted;
+    try {
+      await this.importProject(project, undefined, depth);
+    } catch (error) {
+      this.runtimeConfig.analysisDepth = analysisDepth;
+      throw error;
+    }
     this.sent = undefined;
+    await updateContext(this.runtimeConfig.contextId!, { analysisDepth: wanted });
   }
 
   // depth is given with an analysis of the open project.

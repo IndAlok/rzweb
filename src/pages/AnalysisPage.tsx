@@ -92,6 +92,9 @@ const WorkspaceSearch = lazyView(() => import('@/components/views/WorkspaceSearc
 const ProjectComparison = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ProjectComparison));
 const ComparisonDialog = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ComparisonDialog));
 const AnalysisDialog = lazyView(() => import('@/components/views/AnalysisDialog').then(m => m.AnalysisDialog));
+const OnlineAnalysis = lazyView(() => import('@/components/online/OnlineAnalysis').then(m => m.OnlineAnalysis));
+const SendDialog = lazyView(() => import('@/components/online/SendDialog').then(m => m.SendDialog));
+const ShareDialog = lazyView(() => import('@/components/online/ShareDialog').then(m => m.ShareDialog));
 const AnalysisInspector = lazyView(() => import('@/components/views/AnalysisInspector').then(m => m.AnalysisInspector));
 const FormatsDialog = lazyView(() => import('@/components/file/FormatsDialog').then(m => m.FormatsDialog));
 const EngineLogDialog = lazyView(() => import('@/components/shell/EngineLogDialog').then(m => m.EngineLogDialog));
@@ -977,6 +980,13 @@ export default function AnalysisPage() {
     await handleRestoreRevision(saved.id, saved.rzdb);
   };
 
+  const [serverDialog, setServerDialog] = useState<'analysis' | 'send' | 'share' | null>(null);
+  const takenOnline = (instance: RizinInstance) => () => {
+    if (activeTabId) updateTab(activeTabId, { stopped: undefined });
+    setAnalysisRevision(v => v + 1);
+    succeeded(instance, 'Analysis taken over');
+  };
+
   const handleCancelJob = useCallback(() => {
     if (activeInstance) void activeInstance.cancelAnalysis().catch(error => reportFailure(activeInstance, error));
   }, [activeInstance, reportFailure]);
@@ -1146,6 +1156,7 @@ export default function AnalysisPage() {
     inspect: () => setInspector({}), evaluate: () => setInspector({ part: 'evaluate' }), types: () => setDeclaring(true),
     strings: () => void activeInstance?.reloadReport('strings').then(() => succeeded(activeInstance, 'Strings read')).catch(report),
     debug: () => debugInput.current?.click(), typeList: () => explore({ table: 'tj' }), problem: () => setProblemOpen(true),
+    analyzeOnline: () => setServerDialog('analysis'), send: () => setServerDialog('send'), share: () => setServerDialog('share'),
     log: () => setLogOpen(true), memory: () => setMappedAddress(addressText),
     settings: (section, row) => setSettingsDialogOpen(true, section, row), shortcuts: () => setShortcutsDialogOpen(true), formats: () => setFormatsOpen(true),
     licenses: () => openText('licenses.txt'),
@@ -1519,6 +1530,12 @@ export default function AnalysisPage() {
       {analysisOpen && activeInstance && activeTabId && <Suspense fallback={null}>
         <AnalysisDialog key={activeTabId} instance={activeInstance} start={handleRunPlan(activeInstance, activeTabId)}
           report={error => reportFailure(activeInstance, error)} close={() => setAnalysisOpen(false)} />
+      </Suspense>}
+
+      {serverDialog && activeInstance && activeTabId && currentFile && <Suspense fallback={null}>
+        {serverDialog === 'analysis' && <OnlineAnalysis key={activeTabId} instance={activeInstance} onTaken={takenOnline(activeInstance)} close={() => setServerDialog(null)} />}
+        {serverDialog === 'send' && <SendDialog key={activeTabId} instance={activeInstance} name={currentFile.name} close={() => setServerDialog(null)} />}
+        {serverDialog === 'share' && <ShareDialog key={activeTabId} instance={activeInstance} name={currentFile.name} close={() => setServerDialog(null)} />}
       </Suspense>}
 
       {inspector && activeInstance && <Suspense fallback={null}>

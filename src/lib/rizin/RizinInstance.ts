@@ -486,8 +486,8 @@ export class RizinInstance {
     return this.send<'exportForAnalysis'>({ id: ++this.nextId, method: 'exportForAnalysis' });
   }
 
-  async takeAnalysis(data: Uint8Array, depth: number): Promise<void> {
-    const result = await this.send<'takeAnalysis'>({ id: ++this.nextId, method: 'takeAnalysis', data, depth });
+  async takeAnalysis(data: Uint8Array, depth: number, wanted: number): Promise<void> {
+    const result = await this.send<'takeAnalysis'>({ id: ++this.nextId, method: 'takeAnalysis', data, depth, wanted });
     this.noteAnalysis(result.analysis);
     this.commandCatalog = result.commandCatalog;
   }

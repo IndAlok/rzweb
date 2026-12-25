@@ -255,7 +255,7 @@ export type RizinRequest =
   | { id: number; method: 'exportRange'; offset: number; length: number }
   | { id: number; method: 'copyProject' }
   | { id: number; method: 'exportForAnalysis' }
-  | { id: number; method: 'takeAnalysis'; data: Uint8Array; depth: number }
+  | { id: number; method: 'takeAnalysis'; data: Uint8Array; depth: number; wanted: number }
   | { id: number; method: 'matchDebugFile'; data: Uint8Array }
   | { id: number; method: 'debugNote' }
   | { id: number; method: 'runScript'; source: string; language: ScriptLanguage }

@@ -16,6 +16,7 @@ import { FirstLoad } from '@/components/shell/Opening';
 import { Button } from '@/components/ui';
 import { lazyView } from '@/components/ui/lazyView';
 import { useHandedFile } from '@/hooks/useHandedFile';
+import { useShareLink } from '@/hooks/useShareLink';
 import type { RzwebContext } from '@/lib/context/types';
 import { whenIdle } from '@/lib/idle';
 import { hasArtifact, storageRefused } from '@/lib/rizin/contextStore';
@@ -28,6 +29,7 @@ import { savedFile, type LoadedFile } from '@/stores/fileStore';
 const OpenOptions = lazyView(() => import('@/components/file/OpenOptions').then(m => m.OpenOptions));
 const OpenDialog = lazyView(() => import('@/components/file/OpenDialog').then(m => m.OpenDialog));
 const FormatsDialog = lazyView(() => import('@/components/file/FormatsDialog').then(m => m.FormatsDialog));
+const SharedProject = lazyView(() => import('@/components/online/SharedProject').then(m => m.SharedProject));
 const SettingsDialog = lazyView(() => import('@/components/ui/SettingsDialog').then(m => m.SettingsDialog));
 const ShortcutsDialog = lazyView(() => import('@/components/ui/ShortcutsDialog').then(m => m.ShortcutsDialog));
 const ProblemDialog = lazyView(() => import('@/components/ui/ProblemReport').then(m => m.ProblemDialog));
@@ -61,6 +63,8 @@ export default function HomePage() {
   }, [navigate, setCurrentFile]);
   const files = useProjectFiles({ onOpen: launch, onAdded: refresh });
   useHandedFile(file => file.name.endsWith('.rzwebprj') ? void files.read(file) : setFile(file));
+
+  const [sharedHash, closeShared] = useShareLink();
 
   const resume = async (project: RzwebContext) => {
     if (opening) return;
@@ -162,6 +166,7 @@ export default function HomePage() {
       </div>
       <Suspense fallback={null}>
         {again && <OpenDialog {...again} onOpen={launch} close={() => setAgain(null)} />}
+        {sharedHash && <SharedProject key={sharedHash} hash={sharedHash} onOpen={(bundle, from) => void files.open(bundle, from)} close={closeShared} />}
         {settingsOpen && <SettingsDialog project={null} close={() => setSettingsDialogOpen(false)} />}
         {shortcutsOpen && <ShortcutsDialog close={() => setShortcutsDialogOpen(false)} />}
         {formatsOpen && <FormatsDialog close={() => setFormatsOpen(false)} />}

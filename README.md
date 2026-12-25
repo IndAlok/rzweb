@@ -359,6 +359,14 @@ npm run build:offline
 npm run test:offline
 ```
 
+the parts for the online server are tested against a real one on this computer, with a build of its own:
+
+```sh
+(cd mcp && npm run build)
+VITE_ONLINE_SERVER_URL=http://127.0.0.1:8790 npm run build:offline
+python3 scripts/run-suites.py chromium online
+```
+
 The native checks cover the Explorer on a debug ELF and compare raw maps, bytes and instructions for eight profiles. Raw mode bypasses format detection. Choose the architecture and base address before opening the file. The project keeps that interpretation through forks and v2 exports. The [coverage report](docs/port/implementation.md) lists tested configurations and remaining work.
 
 #### upgrade and benchmark
@@ -480,6 +488,15 @@ chrome, edge and other chromium browsers can install the page. it then has a win
 - The component, the filter and the path you choose apply to the diagram, its map and both exports. **List and paths** shows the incoming and outgoing edges of each node. Select a start and a destination there, or **Path from here** in the menu of a block, to find a shortest directed path. **More** has the paths you looked for before as **Recent graph paths**. Clear **Block text** there to see the shape of a large function.
 - A diagram holds the 3,000 blocks nearest to the current address and says how many are missing. The list and the JSON export have every block.
 - In the call graph, choose callers, callees or both. Click a function to select it, then open it, expand its neighbors or center the graph on it. The graph stays as it is while you visit its functions.
+
+### online server
+
+everything works without it, and nothing goes there unless you send it. a build without an address in `online.json` shows none of this. [what the server does and stores](docs/server.md)
+
+- **Analyze on the online server** in the Analysis menu is for phones and slow computers. the program goes there without its name, the result comes back into the open project, and the server deletes both.
+- **Share a link** in the File menu makes a link to the names, comments, types, notes and the analysis, never to the program. it is encrypted in the browser, and the key is only in the link. it ends after 1, 7 or 30 days. whoever opens it needs the same file. a project with byte edits can not be shared this way.
+- **Send to the online server** in the File menu puts the project where ai apps that speak mcp can work on it. it needs a key that the page makes for you. nobody can replace a lost key.
+- **Settings**, Online server lists the files and links and deletes them, one by one or all at once.
 
 ### Recover an older project
 
