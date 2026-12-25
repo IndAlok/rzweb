@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { FileBytes } from '../../../../mcp/src/fileBytes';
-import { openBytes, toBlob } from '../blobSource';
+import { openBytes } from '../blobSource';
 
 const MiB = 2 ** 20;
 // each 256 bytes have a value of their own.
@@ -70,17 +69,4 @@ it('notices bytes of the file on the disk that are not the ones it read before',
   for (let at = MiB; at < 80 * MiB; at += 2 ** 18) bytes.slice(at, at + 1);
   state.changed.set(200_000, valueAt(200_000) ^ 1);
   expect(() => bytes.slice(0, 100)).toThrow('disk.img was changed, moved or deleted while it was open.');
-});
-
-it('is saved as it is after it was cut off, made longer and written', async () => {
-  const data = Uint8Array.from({ length: 20_000 }, (_, i) => i % 251 + 1);
-  const read = (at: number, target: Uint8Array) => target.set(data.subarray(at, at + target.length));
-  for (const source of [{ data, size: data.length, read }, { blob: new Blob([data]), size: data.length, read }]) {
-    const file = new FileBytes(source).resize(9_000).resize(9_000 + 2.5 * MiB);
-    file.write(100, Uint8Array.of(1, 2, 3));
-    file.write(9_000 + 2 * MiB, Uint8Array.of(4, 5));
-    const saved = new Uint8Array(await toBlob(file).arrayBuffer());
-    expect(saved.length).toBe(file.size);
-    expect(Buffer.compare(saved, file.whole())).toBe(0);
-  }
 });

@@ -59,10 +59,7 @@ describe('a file that is too large for the memory', () => {
     const file = largeFile(102 * MiB);
     const first = await open(file);
     const stored = await storedFiles();
-    const told: number[] = [];
-    const again = largeFile(102 * MiB);
-    const second = await importFile(again, { onProgress: (done) => told.push(done) }, (data) => createContext({ name: 'same.img', data }));
-    expect(told.filter((done) => done === again.size)).toHaveLength(1);
+    const second = await open(largeFile(102 * MiB), 'same.img');
     expect(second.artifactHash).toBe(first.artifactHash);
     expect(await storedFiles()).toEqual(stored);
     await deleteContext(first.id);

@@ -158,7 +158,7 @@ Run `npm test` with `RZWEB_WASM_DIR` and `RZWEB_TEST_ELF` set as in the [workspa
 
 ## What leaves the machine
 
-the server opens no connection by itself. with `--allow-network`, `find_debug_file` sends a symbol server the build ID, or the PDB name with GUID and age. with `--relay` it connects to that relay. everything a tool returns goes to your client, and a client with a hosted model sends it on to that provider: names, strings, listings, comments. the file is never returned whole, only what a listing, `read_bytes` or `command` shows of it. exports are written to your disk. use a local model for files that must stay here.
+the server opens no connection, except to the relay that `--relay` names. everything a tool returns goes to your client, and a client with a hosted model sends it on to that provider: names, strings, listings, comments. the file is never returned whole, only what a listing, `read_bytes` or `command` shows of it. exports are written to your disk. use a local model for files that must stay here.
 
 ## Failures
 
@@ -243,7 +243,7 @@ To import headers that include each other, give `edit_type` all of them as `file
 
 `list_records` looks up the system calls (`aslj`), registers (`arpj`) and instruction descriptions (`aoda`) that Rizin knows for the target. `read_format` reads a header or another record with a format description, such as `elf_header` of `elf64`, in a copy of the project that is thrown away.
 
-`find_debug_file` asks a symbol server for the debug file of this very build, by the build ID or by the PDB name with GUID and age. the first call shows which address gets which id, and the size. with `download: true` it is downloaded, checked and attached. a PDB can come as a cabinet (`.pd_`). it is off without `--allow-network`.
+`find_debug_file` asks a symbol server for the debug file of this very build, by the build ID or by the PDB name with GUID and age. the first call shows which address gets which id, and the size. with `download: true` it is downloaded, checked and attached. a PDB can come as a cabinet (`.pd_`). it is off without `--allow-network`, and nothing else opens a connection.
 
 `apply_signatures` names functions by their code, with a signature file (`.sig`, `.pat`) or pack that `attach_file` added. nothing is downloaded, and `runtime_info` lists in `data` what the engine has itself. a pack is a zip file with signatures in `sigdb/<format>/<processor>/<bits>/`, format files in `format/` and this `manifest.json`:
 

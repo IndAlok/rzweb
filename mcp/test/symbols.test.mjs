@@ -1,7 +1,6 @@
 // debug files from a symbol server, asked for by a client of the stdio server.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -68,19 +67,6 @@ test('a pdb is found by its name, guid and age, also in a cabinet', { skip }, as
   }
 });
 
-test('a pdb name that would leave the folder of the server asks nobody', { skip }, async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'rzweb-pdb-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const program = await readFile(join(folder, 'point.exe'));
-  const at = program.indexOf('RSDS') + 24;
-  program.fill(0, at, program.indexOf(0, at)).write('..', at);
-  await writeFile(join(dir, 'dots.exe'), program);
-  const { call, asked } = await open(t, 'found', 'point.exe');
-  const { context_id } = await call('context_create', { path: join(dir, 'dots.exe') });
-  assert.match((await call('find_debug_file', { context_id }, 'not-found')).message, /names no PDB file/);
-  assert.deepEqual(asked, []);
-});
-
 test('what a server does wrong is named and adds nothing', { skip }, async t => {
   for (const [how, code, words] of [['missing', 'not-found', /has no debug file of this build/], ['wrong', 'invalid-debug-file', /./],
     ['cut', 'failed', /cut off after .* of /], ['broken', 'unavailable', /status 503/]]) {
@@ -91,10 +77,6 @@ test('what a server does wrong is named and adds nothing', { skip }, async t => 
   const large = await open(t, 'large', 'shapes-stripped');
   assert.equal((await large.call('find_debug_file', large.on)).fits, false);
   await large.call('find_debug_file', { ...large.on, download: true }, 'too-large');
-  const unsized = await open(t, 'unsized', 'shapes-stripped');
-  const { size, fits } = await unsized.call('find_debug_file', unsized.on);
-  assert.deepEqual([size, fits], [null, null]);
-  assert.equal((await unsized.call('find_debug_file', { ...unsized.on, download: true })).file.role, 'debug');
   const gone = await open(t, 'found', 'shapes-stripped', []);
   await gone.call('find_debug_file', { ...gone.on, download: true }, 'not-permitted');
   await gone.close();

@@ -11,6 +11,7 @@ from socketserver import TCPServer
 import json
 import platform
 import re
+from sys import exc_info
 import tarfile
 from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Event, Thread
@@ -199,6 +200,11 @@ class Server(ThreadingHTTPServer):
         TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address
 
+    def handle_error(self, request, client_address):
+        # a browser that ends drops its connections.
+        if not isinstance(exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
 
 def from_source(path, accept='text/html'):
     try:
@@ -210,6 +216,11 @@ def from_source(path, accept='text/html'):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    # windows runs out of sockets now and then when every file takes a new one.
+    protocol_version = 'HTTP/1.1'
+    # an answer on a kept connection would wait for the browser to confirm its headers.
+    disable_nagle_algorithm = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(root), **kwargs)
 
@@ -221,9 +232,6 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
     def end_headers(self):
-        # from the store of the browser it would load although nobody asks the offline copy for it.
-        if '/assets/tools.worker-' in self.path:
-            self.send_header('Cache-Control', 'no-store')
         if 'isolation' not in refused:
             self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
             self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')

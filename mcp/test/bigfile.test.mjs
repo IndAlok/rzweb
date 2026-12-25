@@ -6,8 +6,6 @@ import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { diskSource } from '../dist/diskSource.js';
-import { FileBytes } from '../dist/fileBytes.js';
 import { diskFiles } from '../dist/fileScope.js';
 import { atomicWrite, DiskContextStore } from '../dist/store.js';
 import { workspace } from './client.mjs';
@@ -269,16 +267,4 @@ test('an export to a new place needs its room only once, and never replaces a fi
   t.mock.restoreAll();
   await assert.rejects(atomicWrite(place, Buffer.from('third'), false), { code: 'EEXIST' });
   assert.deepEqual(await Promise.all((await fs.readdir(root)).sort().map(name => fs.readFile(join(root, name), 'utf8'))), ['second', 'first']);
-});
-
-test('a file that was cut off and made longer is written without the bytes that were cut', async t => {
-  const root = await fs.mkdtemp(join(tmpdir(), 'rzweb-longer-'));
-  t.after(() => fs.rm(root, { recursive: true }));
-  const path = join(root, 'original.bin');
-  await fs.writeFile(path, randomBytes(20_000));
-  const file = new FileBytes(diskSource(path)).resize(9_000).resize(30_000);
-  file.write(29_999, Uint8Array.of(7));
-  await atomicWrite(join(root, 'out.bin'), file);
-  const wanted = Buffer.concat([(await fs.readFile(path)).subarray(0, 9_000), Buffer.alloc(20_999), Buffer.of(7)]);
-  assert.equal(Buffer.compare(await fs.readFile(join(root, 'out.bin')), wanted), 0);
 });

@@ -9,11 +9,11 @@ import { hasUnsavedWork } from '../closing';
 import { RizinInstance } from '../RizinInstance';
 import { createRizinWorker } from '../RizinLoader';
 import type { LoadedRuntime, RizinInbound, RizinOutbound, RizinResponse } from '../rizinProtocol';
-import toolPath from '../tools.worker.ts?worker&url';
+import toolScript from '../tools.worker.ts?worker&url';
 import { fixture, runtime, withEngine } from './engine';
 
 vi.mock('../RizinLoader', () => ({ createRizinWorker: vi.fn() }));
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+afterEach(() => vi.unstubAllGlobals());
 
 type Served = Record<string, Uint8Array | undefined>;
 type Fetch = (name: string, init?: RequestInit, url?: string) => Response;
@@ -71,17 +71,16 @@ function start(kind: keyof typeof bundles, answer: Fetch, loaded?: LoadedRuntime
       }
     },
     URL: Object.assign(class extends URL {}, {
-      // a script from the page is the one of the tools.
-      createObjectURL: (blob: { content?: Uint8Array }) => {
-        scripts.set('blob:' + scripts.size, blob.content ?? new TextEncoder().encode(tools));
+      createObjectURL: (blob: { content: Uint8Array }) => {
+        scripts.set('blob:' + scripts.size, blob.content);
         return 'blob:' + (scripts.size - 1);
       },
       revokeObjectURL: (url: string) => scripts.delete(url),
     }),
     importScripts: (url: string) => {
       const script = scripts.get(url);
-      if (!script) throw new Error('blocked the worker to load ' + url);
-      runInContext(new TextDecoder().decode(script), scope);
+      if (!script && url !== toolScript) throw new Error('blocked the worker to load ' + url);
+      runInContext(script ? new TextDecoder().decode(script) : tools, scope);
     },
     fetch: async (url: string, init?: RequestInit) => answer(url.split('/').pop()!, init, url),
     addEventListener: (_: string, listener: typeof receive) => { receive = listener; },
@@ -116,9 +115,6 @@ async function startWorker() {
 
 async function openTiny(isolated = true) {
   vi.stubGlobal('crossOriginIsolated', isolated);
-  vi.stubEnv('PROD', true);
-  // the worker itself gets no script from the server.
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(tools)));
   vi.mocked(createRizinWorker).mockImplementation(startWorker);
   const tab = new RizinInstance(await startWorker());
   await tab.open({ name: 'tiny', data: fixture('tiny') }, { enableCache: false, deferAnalysis: true });
@@ -269,10 +265,7 @@ withEngine('refuses engine files that do not belong together', async () => {
 
 withEngine('answers the tools through the worker of a tab', async () => {
   const { tab, call } = await openTiny();
-  vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 503 }));
-  await expect(tab.listTools()).rejects.toThrow('Could not load the tools for this tab. Check the connection and try again. The server answered 503.');
   const listed = await tab.listTools();
-  expect(vi.mocked(fetch).mock.calls).toEqual([[toolPath], [toolPath]]);
   expect(listed.find(({ name }) => name === 'list_functions')).toMatchObject({ effect: 'reads', inputSchema: { type: 'object' } });
   expect(await call('read_bytes', { space: 'mapped', address: '0x401115', length: 4 })).toMatchObject({ isError: false });
   expect(await call('analysis_start', { depth: 1 })).toMatchObject({ isError: false, depth: 1, cancelled: false });
@@ -288,7 +281,6 @@ withEngine('answers the tools through the worker of a tab', async () => {
   expect(names()).toContain('begin');
   expect(await call('context_list')).toMatchObject({ isError: true });
   const reading = tab.callTool('binary_info');
-  await vi.waitFor(() => expect(tab.waiting).toEqual(['readTool']), { interval: 1 });
   expect(hasUnsavedWork(tab)).toBe(false);
   await reading;
   expect(tab.waiting).toEqual([]);

@@ -47,8 +47,7 @@ export function debugQuery(program: FileBytes): DebugQuery {
     if (!id) throw new ToolError('not-found', 'This program has no build ID, so no server can find its debug file.');
     return { kind: 'elf', id, name: name ?? id.slice(0, 16) + '.debug' };
   }
-  // . and .. are steps in an address.
-  if (!id || !name || /^\.\.?$/.test(name)) throw new ToolError('not-found', 'This program names no PDB file, so no server can find one.');
+  if (!id || !name) throw new ToolError('not-found', 'This program names no PDB file, so no server can find one.');
   return { kind: 'pdb', id, name };
 }
 

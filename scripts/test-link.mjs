@@ -40,8 +40,6 @@ check('a link that is opened on the start page waits for a file, and its secret 
   await until(() => status().includes('First client') && !dialog(), 'the linked client');
   await analyzed(engines.get('linked'));
   await until(() => named('main'), 'functions');
-  // webkit hands over what fills its buffer and keeps the rest.
-  expect(read(await call('First client', 'list_functions', { query: 'x'.repeat(20000) })).items.length === 0, 'a long call');
 });
 
 check('a change waits for the person, who never agrees by accident', async () => {

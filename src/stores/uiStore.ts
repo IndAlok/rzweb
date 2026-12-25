@@ -47,7 +47,7 @@ interface UIState {
   closePalette: () => void;
   setSettingsDialogOpen: (open: boolean, page?: string, row?: string) => void;
   setShortcutsDialogOpen: (open: boolean) => void;
-  setBigEndian: (bigEndian: boolean | null) => void;
+  setBigEndian: (bigEndian: boolean) => void;
   // a place that names no address is only another view of the current one.
   show: (place: { view: ActivePanel; filter: string; listing: ListingTarget; address?: Address }, hexJump: boolean) => void;
 }
