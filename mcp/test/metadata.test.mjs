@@ -42,7 +42,7 @@ test('binary_info names versions and notes', without('debug-pie', 'pe64.exe'), a
   const { bin, versions, notes } = await call('binary_info', program);
   assert.deepEqual(bin, native('debug-pie', 'ij').bin);
   assert.deepEqual(versions, { needed: [{ library: 'libc.so.6', versions: ['GLIBC_2.2.5', 'GLIBC_2.34'] }], defined: [] });
-  assert.deepEqual(notes.map(note => note.value), [undefined, '49188df82c15594fe31b7cdb7e00616608390a21', 'Linux 3.2.0']);
+  assert.deepEqual(notes.map(note => note.value), [undefined, 'aca988d1a633d8c0ae4d85763de9e06765aaedb9', 'Linux 3.2.0']);
   const windows = await open('pe64.exe');
   assert.equal((await call('binary_info', windows)).notes, undefined);
 });

@@ -131,6 +131,9 @@ function listedPart(start: bigint, end: bigint, count: number, command: ReadComm
       if (!code.has(at)) decode(at);
       const op = code.get(at);
       if (!op) break;
+      // with some processors the printed listing goes on inside of the word.
+      const following = lines[i + 1]?.at;
+      if (op.opcode === 'invalid' && following !== undefined && following < at + BigInt(op.size)) op.size = Number(following - at);
       rows.push(op);
     }
     next = at + BigInt(rows[rows.length - 1].size);

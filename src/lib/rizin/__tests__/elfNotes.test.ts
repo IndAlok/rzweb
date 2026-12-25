@@ -58,7 +58,7 @@ function elf(notes: Note[], { little, wide, align = 4, segment = false }: Shape)
 it.skipIf(!fixtures)('reads the notes that readelf prints', () => {
   expect(notesOf(fixture('debug-pie'))).toEqual({ notes: [
     { owner: 'GNU', type: 'Properties', size: 16 },
-    { owner: 'GNU', type: 'Build ID', size: 20, value: '49188df82c15594fe31b7cdb7e00616608390a21' },
+    { owner: 'GNU', type: 'Build ID', size: 20, value: 'aca988d1a633d8c0ae4d85763de9e06765aaedb9' },
     { owner: 'GNU', type: 'ABI tag', size: 16, value: 'Linux 3.2.0' },
   ] });
   expect(notesOf(fixture('high.elf'))).toEqual({ notes: [] });

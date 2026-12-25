@@ -18,7 +18,7 @@ jobs:
   engine:
     uses: ./.github/workflows/engine.yml
     with:
-      commit: 85b1d7fb49ef2cf55192bd537730682f3b0c0c10
+      commit: a2867e19d4e4a20a6836253f1150cc35706740b9
 
   page:
     name: Offline page
