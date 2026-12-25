@@ -518,6 +518,9 @@ if __name__ == '__main__':
             'safari': [*pictures.DRIVER],
         }
         command = profiles[kind]
+        if environ.get('RZWEB_WINDOWED') == '1' and kind != 'webkit':
+            # a screen reader needs a window.
+            command = [part for part in command if part != '--headless']
         if kind == 'webkit':
             # its option for this is newer than many systems.
             environ.update(XDG_DATA_HOME=tmp, XDG_CACHE_HOME=tmp, XDG_CONFIG_HOME=tmp)
