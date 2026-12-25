@@ -1,5 +1,6 @@
 import { create, createStore, type StateCreator } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { Companion } from './tabStore';
 
 const MAX_HISTORY_SIZE = 1000;
 const PERSISTED_HISTORY_SIZE = 100;
@@ -7,6 +8,8 @@ const PERSISTED_HISTORY_SIZE = 100;
 interface SessionState {
   commandHistory: string[];
   addToHistory: (command: string) => void;
+  // what the second pane showed last.
+  pane?: Companion;
 }
 
 const initialize: StateCreator<SessionState> = (set) => ({
@@ -28,7 +31,7 @@ const STORAGE_KEY = 'rzweb-sessions';
 const savedSession = (name: string) => {
   // what the browser refused to store, newest first.
   let unsaved: string[] = [];
-  return persist<SessionState, [], [], Pick<SessionState, 'commandHistory'>>(
+  return persist<SessionState, [], [], Pick<SessionState, 'commandHistory' | 'pane'>>(
     (set, get, api) => {
       const { addToHistory, ...state } = initialize(set, get, api);
       return {
@@ -46,9 +49,11 @@ const savedSession = (name: string) => {
       name,
       partialize: (state) => ({
         commandHistory: state.commandHistory.slice(0, PERSISTED_HISTORY_SIZE),
+        pane: state.pane,
       }),
       merge: (saved, current) => ({
         ...current,
+        pane: (saved as SessionState | undefined)?.pane,
         commandHistory: [
           ...new Set([...unsaved, ...((saved as SessionState | undefined)?.commandHistory ?? []), ...current.commandHistory]),
         ],

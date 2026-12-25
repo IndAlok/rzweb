@@ -94,7 +94,7 @@ function checkValue({ name, type, options, multiple }: EngineSetting, value: str
 
 // why rizin refused `e name=value`, for which it gives no reason.
 export function refusedSetting(run: Run, command: string) {
-  const [, name, quoted, plain] = /^\s*e\s+([\w.]+)\s*=\s*(?:'([^']*)'|([^\s;'"]*))\s*$/.exec(command) ?? [];
+  const [, name, quoted, plain] = /^\s*e\s+([\w.]+)=(?:'([^']*)'|([^\s;'"]*))\s*$/.exec(command) ?? [];
   if (!name) return undefined;
   const value = quoted ?? plain;
   const setting = readSettings(run, { opened: new Map(), raw: false }).find(row => row.name === name);

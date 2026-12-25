@@ -32,7 +32,7 @@ import { editTypedAddress } from './typedAddress.js';
 import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, signatureOf } from './analysisInspection.js';
 import { enrichXrefNames, queryXrefs, readXrefSites, type XrefEntry, type XrefsResult } from './xrefs.js';
 import { functionAt, functionVariables } from './analysisModel.js';
-import { buildCallGraphFromFunctions, buildCfgElements, nameCallTargets, withSwitchDefaults, type BasicBlock, type GraphElements } from './graphs.js';
+import { buildCallGraphFromFunctions, buildCfgElements, nameCallTargets, withOutsideCalls, withSwitchDefaults, withUnresolvedJumps, type BasicBlock, type GraphElements } from './graphs.js';
 import { readFileLinks } from './fileLinks.js';
 import { describeAddress, locationPath } from './locationPath.js';
 import { fileOffsetOf, instructionPage, instructionRow, nextReadable, readableMapping, storedEnds } from './mappedPage.js';
@@ -65,7 +65,7 @@ import { commandEffect, OutputTooLarge, textWindow, writesBytes, type CommandRep
 import { EditHistory } from './editHistory.js';
 import { checkFileSize, FileBytes, readWhole, wholeFileBytes } from './fileBytes.js';
 import * as z from 'zod';
-import { mostRegions, placedTarget, type RawTarget } from './target.js';
+import { mostRegions, placedTarget, presentTarget, type RawTarget } from './target.js';
 import {
   encodeProjectBundle, isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin, notProject,
 } from './projectBundle.js';
@@ -493,7 +493,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       throw new ToolError('unavailable', `Could not read the list "${tables[table]}".`, reasonOf(error));
     }
   };
-  const records = (table: Table, target?: RawTarget) => listed(table, report => readTable(table, report, target));
+  const records = (table: Table, target?: RawTarget) => listed(table, report =>
+    readTable(table, report, target, table === 'omlj' ? parseNativeJson(run('olj')) : undefined));
   // an entry gets the exact address of its other end and the name of the function there.
   const named = (refs: XrefsResult) => {
     const { to, from, ...rest } = enrichXrefNames(refs, run);
@@ -790,7 +791,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         + 'Repeat the call with the index or the name of one, or with a list of them for files in files. An empty list opens the container itself. '
         + 'existing lists saved projects of the same file. detected tells what Rizin makes of the file: '
         + 'its format, processor, base, entries, maps and the resources that exist for it. With a target or load_base, opened_as tells the same for the chosen way. '
-        + 'target_from takes the target of a saved project, such as the one of an earlier build.',
+        + 'target_from takes the target of a saved project, such as the one of an earlier build, with the ranges as they are mapped there now.',
       inputSchema: {
         path: z.string(), name: z.string().trim().min(1).max(255).optional(),
         analysis_depth: z.number().int().min(1).max(3).optional(),
@@ -800,8 +801,11 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     exclusive(async ({ path: chosen, name, analysis_depth, target: given, target_from, member, allow_growth, load_base }, extra) => {
       if (given && target_from !== undefined) return errorResult('invalid-argument', 'Give either target or target_from.');
-      const wanted = target_from === undefined ? given : (await requireContext(target_from)).target;
-      if (target_from !== undefined && !wanted) return errorResult('invalid-argument', 'This project was not opened with a target.');
+      const source = target_from === undefined ? undefined : await requireContext(target_from);
+      const wanted = source ? source.target : given;
+      if (source && !wanted) return errorResult('invalid-argument', 'This project was not opened with a target.');
+      const saved = source && await store.getCurrentRzdb(source.id);
+      const maps = saved?.length ? readRecord(saved).maps : undefined;
       const file = await files.open(chosen);
       let from: ImportPart = { offset: 0, size: file.size };
       let title = file.name;
@@ -867,16 +871,17 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       // what the container says about a file counts when nothing else was chosen.
       const { arch, bits, bigEndian = false, cpu } = place ?? {};
       const said = !program && arch && bits ? { arch, bits, bigEndian, cpu } : undefined;
-      const target = wanted ? placedTarget(wanted, place) : said && placedTarget(said, place);
-      if (place?.text && !target) {
+      const named = wanted ? placedTarget(wanted, place) : said && placedTarget(said, place);
+      if (place?.text && !named) {
         return errorResult('invalid-argument', 'The file names its addresses, but no processor. Repeat the call with a target of arch, bits and bigEndian.',
           { base: place.base, regions: place.regions?.length ?? 1, entry: place.entry });
       }
       const loadBase = load_base && address64(hex(load_base))!;
-      if (target && loadBase) return errorResult('invalid-base', 'A raw target has its own base.');
+      if (named && loadBase) return errorResult('invalid-base', 'A raw target has its own base.');
       return store.importFile(file.place, from, reading(extra, from.size ?? 0), async (data, hash) => {
         // only unpacking told the size of some.
         checkFileSize(data.size);
+        const target = maps ? presentTarget(named!, maps, source!.fileSize, data.size) : named;
         const opened = { id: crypto.randomUUID(), ending, target, loadBase, artifactHash: hash };
         type Facts = TargetFacts | { error: string };
         const describe = async (as: Opened): Promise<Facts> => {
@@ -1599,7 +1604,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     'read_bytes',
     {
       description: 'Read bytes as hex, by file offset or by mapped address. For a file offset, addresses tells where its first byte is mapped. '
-        + 'For a mapped address, file_offset tells where the file stores it. stored is false for memory that the loader fills and for what a cut file lacks.',
+        + 'For a mapped address, file_offset tells where the file stores it, though the loader writes the addresses of relocations there. stored is false for memory that the loader fills and for what a cut file lacks.',
       inputSchema: {
         context_id: z.string(), space: z.enum(['file', 'mapped']), address: hexAddress, length: z.number().int().min(1).max(65536),
       },
@@ -1626,7 +1631,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const size = Math.min(length, inFile > 0 ? inFile : Number(remaining));
       const bytes = run(`p8 ${size} @ ${at}`).trim();
       if (bytes.length !== size * 2) throw new Error('Incomplete mapped byte read.');
-      const file_offset = inFile > 0 ? fileOffsetOf(range, Boolean(target)) : null;
+      const file_offset = inFile > 0 ? fileOffsetOf(range, parseNativeJson(run('olj')), Boolean(target)) : null;
       return jsonResult({
         address: at, length: size, hex: bytes, permissions: map.perm, map: { name: map.name, from: map.from, to: map.to },
         file_offset, stored: file_offset !== null, next: nextReadable(range, size),
@@ -1661,18 +1666,19 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     'function_graph',
     {
       description: 'Basic blocks of a function and the jumps between them. external marks a jump target outside the function. A switch edge lists its cases. '
-        + 'max_nodes keeps the blocks nearest to the address, totals counts the whole graph.',
+        + 'max_nodes keeps the blocks nearest to the address, totals counts the whole graph. '
+        + 'unresolved_jumps lists jumps to a computed address that Rizin did not follow, so blocks can be missing behind them.',
       inputSchema: { context_id: z.string(), address: hexAddress, max_nodes: maxNodes },
     },
     exclusive(async ({ context_id, address, max_nodes }) => {
       await ensureLive(context_id);
       const fn = functionAt(command => engine.cmdj(command), hex(address));
       if (!fn) return errorResult('not-found', 'No function record at ' + hex(address));
-      const blocks = withSwitchDefaults(run, engine.cmdj('afbj @ ' + requireAddress(fn.offset)) as BasicBlock[]);
+      const blocks = withUnresolvedJumps(run, withSwitchDefaults(run, engine.cmdj('afbj @ ' + requireAddress(fn.offset)) as BasicBlock[]));
       const graph = buildCfgElements({ nodes: blocks }, max_nodes, blocks, hex(address));
       return jsonResult({
         address: requireAddress(fn.offset), name: fn.name, blocks: graph.nodes.map(({ offset, size, external }) => ({ address: requireAddress(offset), size, external })),
-        edges: edgeEnds(graph), truncated: graph.truncated, totals: graph.totals,
+        edges: edgeEnds(graph), truncated: graph.truncated, totals: graph.totals, unresolved_jumps: graph.unresolved?.map(requireAddress),
       });
     })
   );
@@ -1681,7 +1687,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     'call_graph',
     {
       description: 'Callers and callees of one function, or the calls between all functions. expandable marks functions with more neighbours. '
-        + 'expand adds those of further functions, direction leaves only the callers or the callees.',
+        + 'expand adds those of further functions, direction leaves only the callers or the callees. '
+        + 'outside_calls has the calls in code that belongs to no function, which are no edges.',
       inputSchema: {
         context_id: z.string(), address: hexAddress.optional(), direction: z.enum(['callers', 'callees']).optional(),
         expand: z.array(hexAddress).max(64).optional(), max_nodes: maxNodes,
@@ -1693,13 +1700,18 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       if (!Array.isArray(functions)) return errorResult('unavailable', 'No function report received.');
       const focus = address && functionAt(command => engine.cmdj(command), hex(address))?.offset;
       if (address && focus == null) return errorResult('not-found', 'No function record at ' + hex(address));
-      const graph = nameCallTargets(buildCallGraphFromFunctions(functions, focus ?? 0, {
-        mode: address ? direction ?? 'neighborhood' : 'global', expanded: expand?.map(hex), nodeCap: max_nodes, edgeCap: max_nodes && max_nodes * 4,
-      }), run);
+      const mode = address ? direction ?? 'neighborhood' : 'global';
+      const expanded = expand?.map(hex) ?? [];
+      const graph = withOutsideCalls(nameCallTargets(buildCallGraphFromFunctions(functions, focus ?? 0, {
+        mode, expanded, nodeCap: max_nodes, edgeCap: max_nodes && max_nodes * 4,
+      }), run), functions, run, { mode, open: [focus ?? 0, ...expanded] });
       return jsonResult({
         nodes: graph.nodes.map(({ offset, label, size, expandable }) => (
           { address: requireAddress(offset), name: label, size, expandable: expandable || undefined })),
         edges: edgeEnds(graph), truncated: graph.truncated, totals: graph.totals,
+        outside_calls: graph.outside && { total: graph.outside.length,
+          first: graph.outside.slice(0, 100).map(({ from, to }) => ({ from: requireAddress(from), to: requireAddress(to) })) },
+        note: graph.uncounted,
       });
     })
   );
@@ -2013,7 +2025,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     'apply_signatures',
     {
       description: 'Name functions by their code, with a signature file or pack that attach_file added. Takes an analyzed project. '
-        + 'Names from you or from symbols stay. The result is one revision, so context_restore_revision takes all of it back. '
+        + 'Names from you or from symbols stay. Names from a debug file are replaced, like in native Rizin: replaced counts them, and previous is the name before. The result is one revision, so context_restore_revision takes all of it back. '
         + 'list_functions with the query flirt. lists every function that was named.',
       needs: 'write',
       inputSchema: { context_id: z.string(), path: z.string().min(1).max(1024) },

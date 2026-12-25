@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import agc from '../__fixtures__/agc-hello.json';
 import agf from '../__fixtures__/agf-hello.json';
 import aflj from '../__fixtures__/aflj-mini.json';
-import { buildCallGraphFromAgc, buildCallGraphFromFunctions, buildCfgElements, cutGraph, graphSelection, withSwitchDefaults } from '../graphs';
+import { buildCallGraphFromAgc, buildCallGraphFromFunctions, buildCfgElements, cutGraph, graphSelection, withOutsideCalls, withSwitchDefaults, withUnresolvedJumps } from '../graphs';
+import { OutputTooLarge } from '../../../../mcp/src/command';
 import { chooseGraph, graphShare } from '../graphIndex';
 
 describe('graph parsers', () => {
@@ -177,6 +178,46 @@ it('cuts a large function around the selected block', () => {
   expect(graphShare({ ...graph, nodes: [{ ...graph.nodes[0], external: true }, ...graph.nodes.slice(1)] }, 'cfg')).toBe('638 blocks, 638 edges');
   // the middle keeps both sides.
   expect(buildCfgElements({ nodes: blocks }, 3, blocks, 100 * 16).nodes.map(node => node.offset)).toEqual([99 * 16, 100 * 16, 101 * 16]);
+});
+
+it('names the computed jumps that rizin did not follow', () => {
+  const steps: Record<string, object[]> = {
+    '0x20 4': [{ offset: 0x20, type: 'mov' }, { offset: 0x22, type: 'rjmp' }],
+    '0x30 8': [{ offset: 0x30, type: 'ujmp' }, { offset: 0x34, type: 'nop' }],
+    '0x40 6': [{ offset: 0x40, type: 'irjmp', ptr: 0x4000 }],
+    '0x50 6': [{ offset: 0x50, type: 'irjmp', ptr: 0x5000 }],
+    '0x60 1': [{ offset: 0x60, type: 'ret' }],
+  };
+  const flags: Record<string, object[]> = { '0x4000': [{ name: 'reloc.puts' }], '0x5000': [{ name: 'obj.handler' }] };
+  const run = (command: string) => {
+    if (command === 'fslj') return '[]';
+    const [, report, places] = /^(pDj|fl\.j) @@@?= (.*)$/.exec(command)!;
+    const asked = report === 'pDj' ? places.match(/\S+ \S+/g)! : places.split(' ');
+    return asked.map(place => JSON.stringify((report === 'pDj' ? steps : flags)[place])).join('\n');
+  };
+  const blocks = withUnresolvedJumps(run, [{ addr: 0x10, size: 4, jump: 0x20 }, { addr: 0x20, size: 4 }, { addr: 0x30, size: 8 },
+    { addr: 0x40, size: 6 }, { addr: 0x50, size: 6 }, { addr: 0x60, size: 1 }]);
+  // the slot of an import says where its jump leads.
+  expect(blocks.map(block => block.unresolved)).toEqual([undefined, 0x22, 0x30, undefined, 0x50, undefined]);
+  expect(buildCfgElements({ nodes: blocks }, 2, blocks).unresolved).toEqual([0x22, 0x30, 0x50]);
+  expect(buildCfgElements({ nodes: blocks.slice(5) }, 2, blocks.slice(5)).unresolved).toBeUndefined();
+});
+
+it('counts the calls in code outside of every function', () => {
+  const functions = [
+    { offset: 0x10, minbound: 0x10, maxbound: 0x40, callrefs: [{ from: 0x12, to: 0x50, type: 'CALL' }] },
+    { offset: 0x50, minbound: 0x50, maxbound: 0x60 },
+  ];
+  // the second one stands between the blocks of the first function, the third one behind all functions.
+  const references = [[0x12, 0x50, 'CALL'], [0x30, 0x50, 'CALL'], [0x90, 0x10, 'CALL'], [0x92, 0x50, 'CODE']].map(([from, to, type]) => ({ from, to, type }));
+  const found = (mode: 'neighborhood' | 'callers' | 'callees' | 'global', focus: number) =>
+    withOutsideCalls(buildCallGraphFromFunctions(functions, focus, { mode }), functions, () => JSON.stringify(references), { mode, open: [focus] })
+      .outside?.map(({ from }) => from);
+  expect([found('global', 0), found('callers', 0x50), found('callees', 0x50), found('callees', 0x10), found('callers', 0x10), found('neighborhood', 0x10)])
+    .toEqual([[0x30, 0x90], [0x30], undefined, [0x30], [0x90], [0x30, 0x90]]);
+  const graph = buildCallGraphFromFunctions(functions, 0x10);
+  const large = withOutsideCalls(graph, functions, () => { throw new OutputTooLarge('Too long.'); }, { open: [0x10] });
+  expect([large.nodes.length, large.uncounted]).toEqual([2, expect.stringContaining('were not looked for')]);
 });
 
 it('limits a neighborhood to callers or callees', () => {

@@ -54,24 +54,17 @@ elif 'secure' in refused and kind == 'webkit':
 translation = environ.get('RZWEB_TRANSLATE')
 if bench < 0 or latency < 0 or sum(bool(mode) for mode in (recovery, cycles, bench, latency, workbench)) > 1:
     raise ValueError('Run recovery, lifecycle, workbench and benchmarks separately')
-if measured and not (environ.get('RZWEB_NATIVE') or environ.get('RZWEB_BENCH_PROGRAMS')):
-    raise ValueError('Benchmarks require RZWEB_NATIVE to check endpoint bytes, or the programs of an earlier one in RZWEB_BENCH_PROGRAMS')
+if measured and not environ.get('RZWEB_NATIVE'):
+    raise ValueError('Benchmarks require RZWEB_NATIVE to check endpoint bytes')
 if workbench and not (environ.get('RZWEB_FIXTURES') and environ.get('RZWEB_CONTAINERS')):
     raise ValueError('Set RZWEB_FIXTURES and RZWEB_CONTAINERS for the workbench suite')
 suite = ('test-recovery.mjs' if recovery else 'test-lifecycle.mjs' if cycles
          else 'test-benchmark.mjs' if bench else 'test-latency.mjs' if latency else 'test-dev.mjs' if dev or site else 'test-workbench.mjs' if workbench else 'test-offline.mjs')
 probe = Path(environ.get('RZWEB_SUITE') or Path(__file__).with_name(suite)).read_bytes()
 if cycles:
-    probe = f'globalThis.keepsWorkers = {int(environ.get("RZWEB_KEEP_WORKERS") == "1")};\n'.encode() + probe
     probe = f'globalThis.lifecycleCycles = {cycles};\n'.encode() + probe
 if bench:
     probe = f'globalThis.benchmarkRuns = {bench};\n'.encode() + probe
-    # 0.9.1 has no offline copy.
-    if not (root / 'offline.js').exists():
-        worker, = (root / 'assets').glob('rizin.worker-*.js')
-        probe = f'globalThis.publishedWorker = "/assets/{worker.name}";\n'.encode() + probe
-    # the suite opens the page once more in a frame.
-    probe = b"if (self !== top) throw 'not in a frame';\n" + probe
 if latency:
     probe = f'globalThis.latencyRuns = {latency};\n'.encode() + probe
 large = int(environ.get('RZWEB_LARGE_MIB', '0'))
@@ -90,8 +83,6 @@ def readable(suite):
 probe = readable(f'globalThis.refused = {refused}; globalThis.site = {json.dumps(site)}; globalThis.old = {json.dumps(old or '')};\n'.encode() + probe)
 exchange_token = None
 benchmark_memory = []
-# bytes of the build that went to the browser.
-served = 0
 # memory after a number of tab cycles. it settles in the first ten.
 cycle_memory = {}
 MEMORY_GROWTH = 1.25
@@ -120,18 +111,12 @@ link_port = 8791
 
 def browser_memory(pid):
     # the memory of all processes of the profile. the js heap leaves out wasm and workers.
-    if kind == 'safari':
-        # the driver is not its parent.
-        return 'PSS unavailable'
     try:
         import psutil
         parent = psutil.Process(pid)
         processes = [parent, *parent.children(recursive=True)]
-        rows = [p.memory_full_info() for p in processes]
-        # only linux divides what several processes share.
-        measure = 'pss' if hasattr(rows[0], 'pss') else 'uss'
-        total = sum(getattr(row, measure) for row in rows)
-        return f'{total / (1024 * 1024):.1f} MiB {measure.upper()} across {len(processes)} processes'
+        total = sum(p.memory_full_info().pss for p in processes)
+        return f'{total / (1024 * 1024):.1f} MiB PSS across {len(processes)} processes'
     except (ImportError, AttributeError, OSError):
         return 'PSS unavailable'
     except psutil.Error as error:
@@ -262,9 +247,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def copyfile(self, source, output):
-        global served
         while data := source.read(1 << 16):
-            served += len(data) * (not self.path.startswith(('/benchmark/', '/suite/')))
             rest = memoryview(data)
             while rest:
                 try:
@@ -343,9 +326,9 @@ class Handler(SimpleHTTPRequestHandler):
                 row = {'step': message[23:], 'peak': sampler.finish(), 'afterClose': browser_memory(browser.pid)}
                 benchmark_memory.append(row)
                 print(row, flush=True)
-            if (measured or cycles) and message.startswith('PASS ') and environ.get('RZWEB_BENCH_RESULT'):
+            if measured and message.startswith('PASS ') and environ.get('RZWEB_BENCH_RESULT'):
                 result = json.loads(message[5:])
-                result.update(host=platform.platform(), **(dict(cycleMemory=cycle_memory) if cycles else dict(referenceFiles=bench_inputs, memory=benchmark_memory)))
+                result.update(host=platform.platform(), referenceFiles=bench_inputs, memory=benchmark_memory)
                 Path(environ['RZWEB_BENCH_RESULT']).write_text(json.dumps(result, indent=2) + '\n')
             if message.startswith('cached '):
                 # without a worker that keeps the page its later parts come from here.
@@ -384,10 +367,8 @@ class Handler(SimpleHTTPRequestHandler):
             name = self.path.rsplit('/', 1)[-1]
             if name == 'inputs':
                 data = json.dumps(bench_inputs).encode()
-            elif name == 'served':
-                data = str(served).encode()
             elif name in bench_inputs:
-                data = (programs / ('bench-' + name)).read_bytes()
+                data = (sample.parent / ('bench-' + name)).read_bytes()
             else:
                 self.send_error(404)
                 return
@@ -469,7 +450,7 @@ IDBObjectStore.prototype.put = function(...args) {
 
 
 if __name__ == '__main__':
-    if not site and not bench and not (root / 'offline.js').exists():
+    if not site and not (root / 'offline.js').exists():
         raise SystemExit('Run npm run build:offline first')
     # on windows a process of the browser can still hold a file.
     with TemporaryDirectory(ignore_cleanup_errors=True) as tmp, Server(('127.0.0.1', 0), Handler) as server:
@@ -478,7 +459,7 @@ if __name__ == '__main__':
                 built, root = root, Path(tmp) / script
                 run(['node', Path(__file__).with_name(script), built, root, change], check=True)
         source = f'{urlsplit(site).scheme}://{urlsplit(site).netloc}' if site else ''
-        base = urlsplit(site).path.rstrip('/') + '/' if site else re.search(r'src="([^"]*)(?:register-offline|coi-serviceworker\.min)\.js"', (root / 'index.html').read_text())[1]
+        base = urlsplit(site).path.rstrip('/') + '/' if site else re.search(r'src="([^"]*)register-offline\.js"', (root / 'index.html').read_text())[1]
         if dev:
             engine, = (root / 'runtime').iterdir()
             sources = Popen(['node', Path(__file__).with_name('dev-server.mjs'), Path(tmp) / 'vite', f'/runtime/{engine.name}',
@@ -490,13 +471,25 @@ if __name__ == '__main__':
             samples.extractall(tmp, [item for item in samples if item.name.startswith('page/')], filter='data')
         sample = Path(tmp) / 'page/tiny'
         bench_inputs = {}
-        programs = Path(environ.get('RZWEB_BENCH_PROGRAMS') or sample.parent)
         if measured:
             sizes = environ.get('RZWEB_BENCH_SIZES', '1,10,50,100' if bench else '1,10,50').split(',')
-            if not {'1', '10', '50', '100'}.issuperset(sizes):
-                raise ValueError('Choose benchmark sizes from 1, 10, 50 and 100 MiB')
-            bench_inputs = {size: row for size, row in (json.loads((programs / 'inputs.json').read_text()) if environ.get('RZWEB_BENCH_PROGRAMS')
-                            else benchmark_program.prepare(programs, sizes, environ['RZWEB_NATIVE'])).items() if size in sizes}
+            for size in set(sizes + ['1']):
+                if size not in ('1', '10', '50', '100'):
+                    raise ValueError('Choose benchmark sizes from 1, 10, 50 and 100 MiB')
+                binary = sample.parent / ('bench-' + size)
+                contents = benchmark_program.build(binary, int(size))
+                length = int(size) * 1024 * 1024
+                checked = run([environ['RZWEB_NATIVE'], '-N', '-qq', '-n', '-e', 'scr.color=0',
+                               '-c', 'pxj 16 @ 0', '-c', 'pxj 16 @ ' + str(length - 16), binary],
+                              check=True, capture_output=True, text=True, timeout=120)
+                first, last = map(json.loads, checked.stdout.splitlines())
+                if first[:4] != [127, 69, 76, 70] or last != list(range(16)):
+                    raise RuntimeError('Native fixture endpoint bytes are incorrect')
+                with binary.open('rb') as stream:
+                    digest = sha256()
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                        digest.update(chunk)
+                bench_inputs[size] = dict(first=first, last=last, sha256=digest.hexdigest(), **contents)
         Thread(target=server.serve_forever, daemon=True).start()
         host = 'rzweb.test' if 'secure' in refused else '127.0.0.1'
         url = f'http://{host}:{server.server_port}{base}'

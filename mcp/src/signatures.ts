@@ -19,6 +19,8 @@ export interface SignatureReceipt {
   matches: SignatureMatch[];
   // functions that became part of a matched one, because its signature is longer.
   merged: number;
+  // functions whose names came from a debug file. rizin gives them the name of the signature.
+  replaced: number;
   // the targets that a pack covers, for a file where nothing matched.
   targets?: string[];
 }
@@ -64,7 +66,8 @@ export function applySignatures(run: Run, logged: Run, { pack, signatures }: Ref
   const matches = flagged(run).filter(({ address, name }) => !known.has(address + name)).map(({ address, name }) =>
     ({ address, signature: name.slice(prefix.length), name: after.get(address) ?? name, previous: before.get(address) ?? '' }));
   const merged = [...before.keys()].filter(address => !after.has(address)).length;
+  const replaced = matches.filter(({ name, previous }) => previous.startsWith('dbg.') && name !== previous).length;
   const changed = !!matches.length || !!merged;
   const targets = pack && !changed ? [...new Set(signatures.map(({ path }) => path.split('/').slice(1, 4).join(' ')))] : undefined;
-  return { changed, matches, merged, ...(targets && { targets }) };
+  return { changed, matches, merged, replaced, ...(targets && { targets }) };
 }

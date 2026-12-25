@@ -3,7 +3,7 @@ import { allMarks } from '../../../mcp/src/dataMarks';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import { findRecords } from '../../../mcp/src/instructionSearch';
 import { searchMapped, type MappedSearch } from '../../../mcp/src/mappedSearch';
-import { commandOf, readTable, selectFunctions, type Table } from '../../../mcp/src/records';
+import { baseOf, commandOf, placeRelocations, readTable, selectFunctions, type Table } from '../../../mcp/src/records';
 import { captureFunctions } from '../../../mcp/src/functionComparison';
 import { captureAnalysis } from '../../../mcp/src/semanticComparison';
 import { exportedProject, type ExportedProject } from '../../../mcp/src/exportManifest';
@@ -39,7 +39,7 @@ import { functionListing, listingEngines, type DecompilerChoice } from '../../..
 import { formatSize } from '../utils/format';
 import { completionLine, scalarBoundary } from './terminalText';
 import { commandBridge, commandEffect, OutputTooLarge, requireComplete, textWindow, writesBytes, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
-import { address64, instructionPage, mappedPage, readableMapping, withMarkedData } from './mappedPage';
+import { address64, instructionPage, mappedPage, readableMapping, withMarkedData, type OpenFile } from './mappedPage';
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
 import { scanBytes, stopper, type Progress, type SearchOptions } from './fileSearch';
@@ -84,7 +84,7 @@ import type {
 import { packProject } from '../../../mcp/src/projectExtras';
 import { encodeProjectBundle, type ProjectFormat } from './projectBundle';
 import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
-import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, outgoingCalls, withSwitchDefaults } from './graphs';
+import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, outgoingCalls, withOutsideCalls, withSwitchDefaults, withUnresolvedJumps } from './graphs';
 import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
 import { assembleFunctionBriefing, mapFunctionSummary } from '../context/briefing';
 import { filterByQuery, paginate } from '../context/pagination';
@@ -2431,7 +2431,7 @@ export class RizinSession {
     const graph = read('agf json', 'Function graph') ?? read('agf json_disasm', 'Function graph');
     if (!hasUsableGraphPayload(graph)) return {};
     const blocks = read('afbj', 'Basic blocks');
-    return { graph, blocks: Array.isArray(blocks) ? withSwitchDefaults(this.readPlain, blocks) : undefined };
+    return { graph, blocks: Array.isArray(blocks) ? withUnresolvedJumps(this.readPlain, withSwitchDefaults(this.readPlain, blocks)) : undefined };
   }
 
   // where the next command runs.
@@ -3200,7 +3200,8 @@ export class RizinSession {
 
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
     address = functionAt(command => parseNativeJson(this.readView(command)), address)?.offset ?? address;
-    const fromAflj = nameCallTargets(buildCallGraphFromFunctions(functions, address, { mode, expanded }), this.readPlain);
+    const fromAflj = withOutsideCalls(nameCallTargets(buildCallGraphFromFunctions(functions, address, { mode, expanded }), this.readPlain),
+      functions, this.readPlain, { mode, open: [address, ...expanded] });
     // agc knows callees only.
     if (fromAflj.nodes.length > 0 || mode === 'global' || mode === 'callers') {
       return fromAflj;
@@ -3283,8 +3284,10 @@ export class RizinSession {
   }
 
   async readRecords(table: Table) {
-    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id)), this.file?.target);
-    return { items: await read(table), maps: await read('omlj') };
+    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id)), this.file?.target,
+      id === 'omlj' ? parseNativeJson(await this.executeCommand('olj')) as OpenFile[] : undefined);
+    const items = await read(table);
+    return { items: table === 'irj' ? placeRelocations(items, baseOf(await read('iIj'))) : items, maps: await read('omlj') };
   }
 
   findings(bookmarks: { address: Address; name: string }[]) {

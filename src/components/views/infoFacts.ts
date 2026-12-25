@@ -1,4 +1,4 @@
-import { tableSources, versionSummary, type Table } from '@/lib/rizin/records';
+import { placeRelocations, tableSources, versionSummary, type Table } from '@/lib/rizin/records';
 import { fileOffset, tableAddress, type Column } from '@/lib/rizin/tableData';
 import { formatField, formatSize } from '@/lib/utils/format';
 import { rightsOf } from './planLayout';
@@ -229,7 +229,8 @@ export function infoSheet(info: unknown, fileSize = 0, digests?: Fields | string
   ];
   const records = (key: string) => Array.isArray(root[key]) ? (root[key] as unknown[]).map(row => asFields(row) ?? { value: row }) : [];
   const segments = records('segments').map((row): Fields => ({ ...row, ...(typeof row.perm === 'string' && { perm: rightsOf(row.perm) }) }));
-  const relocations = records('relocations').map((row): Fields => row.sym_va === 0 ? { ...row, sym_va: null } : row);
+  const relocations = placeRelocations(records('relocations'), bin.baddr).map(({ address, ...row }): Fields => (
+    { ...row, ...(!missing(address) && { vaddr: address }), ...(row.sym_va === 0 && { sym_va: null }) }));
   // a flag that nothing has is said once.
   const plain = relocations.some(row => row.is_ifunc === false) && !relocations.some(row => row.is_ifunc);
   const header = records('headerFields').map(headerRow);

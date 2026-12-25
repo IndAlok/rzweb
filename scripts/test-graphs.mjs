@@ -245,6 +245,27 @@ check('the cursor brings its block into view, a click leaves the graph where it 
   expect(near(last().top, before.top) && near(last().left, before.left), 'a click moved the graph');
 });
 
+check('a graph says what lies behind a jump that rizin could not follow', async () => {
+  // a jump to rax hides the next block, which calls the function at the end.
+  const code = new Uint8Array(0x26).fill(0xcc);
+  code.set([0xe8, 27, 0, 0, 0, 0xff, 0xe0]);
+  code.set([0xe8, 11, 0, 0, 0, 0xc3], 0x10);
+  code.set([0xb8, 1, 0, 0, 0, 0xc3], 0x20);
+  await workspace('computed', program(code));
+  await shown('0x401000');
+  const remark = text => all('[role=status]').find(node => node.innerText.includes(text));
+  expect(remark('Blocks can be missing. Rizin did not find out where this jump leads: 0x401005.'), 'the graph says ' + all('[role=status]').map(node => node.innerText));
+  expect((await model()).unresolved.join() === String(0x401005), 'the export has no jump');
+  await shown('0x401020');
+  expect(!remark('Blocks can be missing'), 'a function without a computed jump has a remark');
+  await shown('0x401020', 'Call graph');
+  const outside = await until(() => remark('1 call is in code that belongs to no function'), 'the call outside');
+  expect(/0x401010 to \S+\.$/.test(outside.innerText.trim()), 'the call is ' + outside.innerText);
+  expect((await model('call')).outside.map(({ from }) => from).join() === String(0x401010), 'the export has no call');
+  button('0x401010', outside).click();
+  await until(() => address() === '0x401010' && !diagram(), 'the listing of the call');
+});
+
 check('a graph that fits stays fitted in another pane, and nothing hides its cursor', async () => {
   const { main, nodes } = await flow();
   const fit = () => find('[title="Fit graph"]').click();

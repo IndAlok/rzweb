@@ -1,10 +1,11 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { RawRegions } from '@/components/file/RawRegions';
 import { Field, Input, Select } from '@/components/ui';
 import { useAnswer } from '@/hooks';
 import type { RzwebContext } from '@/lib/rizin';
-import { placeText } from '@/lib/rizin/projectInfo';
-import { automatic, otherProcessor, wayOf, type OpeningDraft } from '@/lib/rizin/rawMapping';
+import { mappingNow } from '@/lib/rizin/contextStore';
+import { placeText, reasonOf } from '@/lib/rizin/projectInfo';
+import { automatic, draftOf, otherProcessor, type OpeningDraft } from '@/lib/rizin/rawMapping';
 import type { TargetPreview } from '@/lib/rizin/targetPreview';
 import { cn } from '@/lib/utils';
 import { factLabels, factRows, type TargetFacts } from '../../../mcp/src/targetFacts';
@@ -56,6 +57,17 @@ export function TargetChoice({ draft, onChange, preview, ownBase, mapped, length
   const options = useAnswer(preview, other && arch ? arch : null, engine => engine.describeProcessor(arch));
   const known = processors?.value?.find(processor => processor.arch === arch);
   const found = options?.value;
+
+  // why the mapping of a project could not be taken.
+  const [refused, setRefused] = useState('');
+  const take = async (id: string) => {
+    setRefused('');
+    try {
+      onChange(draftOf(await mappingNow(id, length)));
+    } catch (error) {
+      setRefused(reasonOf(error));
+    }
+  };
 
   // starts with what rizin takes by itself.
   useEffect(() => {
@@ -114,8 +126,8 @@ export function TargetChoice({ draft, onChange, preview, ownBase, mapped, length
           </Field>}
         </>}
         {children}
-        {mapped.length > 0 && <Field label="Use mapping from">
-          {about => <Select {...about} aria-label="Use mapping from" value="" onChange={event => onChange(wayOf(mapped.find(({ id }) => id === event.target.value)))}>
+        {mapped.length > 0 && <Field label="Use mapping from" problem={refused}>
+          {about => <Select {...about} aria-label="Use mapping from" value="" onChange={event => void take(event.target.value)}>
             <option value="">Choose a project</option>
             {mapped.map(project => <option key={project.id} value={project.id}>{project.name}, {placeText(project)}</option>)}
           </Select>}

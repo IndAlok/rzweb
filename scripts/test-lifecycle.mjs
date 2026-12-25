@@ -54,8 +54,7 @@ window.Worker = class extends Worker {
   }
   terminate() {
     if (live.get(this)?.size) failures.push('pending requests on termination');
-    // a leak on purpose: only the memory can tell.
-    if (live.delete(this) && globalThis.keepsWorkers) return;
+    live.delete(this);
     super.terminate();
   }
 };
