@@ -15,21 +15,26 @@ export interface Permission {
   allow(need: Need): void;
 }
 
-function Proposal({ step: { state, needs, change }, permission }: { step: Step; permission?: Permission }) {
+function Proposal({ step: { state, needs, change, undone }, permission }: { step: Step; permission?: Permission }) {
   const asks = state === 'asks' && permission;
   const ready = useStill(asks ? change : undefined);
   if (!change) return null;
+  // the words are those of the log, which only holds what was done.
+  const label = state === 'done' ? undone ? 'Taken back' : 'Done' : ['waiting', 'asks', 'running'].includes(state) ? 'Proposed' : 'Not done';
   const side = (label: string, text: string) => <div className="flex gap-2">
-    <dt className="w-12 shrink-0 text-ink-2">{label}</dt>
+    <dt className="w-20 shrink-0 text-ink-2">{label}</dt>
     <dd className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono [overflow-wrap:anywhere]">{text ? decidedText(text) : <span className="font-sans text-ink-2">nothing</span>}</dd>
   </div>;
   return (
     <div role={asks ? 'group' : undefined} aria-label={asks ? 'Proposed change' : undefined} className="space-y-1 border-l-2 border-rule py-1 pl-3 text-xs">
-      <p className="max-h-40 overflow-auto [overflow-wrap:anywhere]">{visibleText(change.text)}</p>
-      {(change.before !== undefined || change.after !== undefined) && <dl className="space-y-0.5">
+      <dl className="space-y-0.5">
+        <div className="flex gap-2">
+          <dt className="w-20 shrink-0 text-ink-2">{label}</dt>
+          <dd className="max-h-40 min-w-0 overflow-auto [overflow-wrap:anywhere]">{visibleText(change.text)}</dd>
+        </div>
         {change.before !== undefined && side('Before', change.before)}
         {change.after !== undefined && side('After', change.after)}
-      </dl>}
+      </dl>
       {asks && <>
         {needs === 'commands' && <p className="text-ink-2">Commands of Rizin are off until you allow them. One that changes the program still asks.</p>}
         <div className="flex flex-wrap gap-2 pt-1">

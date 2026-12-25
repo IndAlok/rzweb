@@ -1154,7 +1154,7 @@ export class RizinSession {
 
     const revision = revisionId ? await getRevision(revisionId, this.original) : undefined;
     if (revisionId && (!revision || revision.contextId !== this.runtimeConfig.contextId)) {
-      throw new Error('Snapshot does not belong to this context.');
+      throw new Error('Snapshot does not belong to this project.');
     }
     const ownProject = !revision && savedHere(projectData, this._fileHash);
     const image = revision ? revision.image ?? this.original : this.fileImage;
@@ -2958,8 +2958,8 @@ export class RizinSession {
       this.emitNotice({
         severity: 'warning',
         code: 'large-binary',
-        message: `Large binary (${formatSize(original.size)}). Analysis will occupy this worker.`,
-        detail: 'Analysis runs in this tab\'s WebAssembly worker. The page opens first. That worker stays busy until the job finishes.',
+        message: `Large binary (${formatSize(original.size)}). The analysis can take a while.`,
+        detail: 'What needs Rizin waits until it has finished.',
       });
     }
 
@@ -2968,7 +2968,7 @@ export class RizinSession {
         this.emitNotice({
           severity: 'warning',
           code: 'auto-analysis-disabled',
-          message: 'Auto-analysis is disabled. Function and graph views stay empty until you run aa, aaa, or aaaa.',
+          message: 'This file was opened without analysis. Functions and graphs show after Analysis, Run analysis.',
         });
       }
       const refreshResult = await this.refreshAnalysisData({

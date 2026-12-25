@@ -134,7 +134,7 @@ const killed = () => new Promise((_, reject) => setTimeout(() =>
 async function edit(name, commands, ...words) {
   for (let tries = 1; ; tries++) {
     await terminal(...commands);
-    await choose('Snapshot this context');
+    await choose(select('[role=menubar]') ? 'Snapshot this project' : 'Snapshot this context');
     try {
       return await until(async () => {
         const data = await stored();
@@ -177,7 +177,7 @@ async function home(name) {
   return until(() => projectRow(name), name + ' in the library');
 }
 async function restore(text, row) {
-  await choose('Context history');
+  await choose('Project history');
   const article = await until(() => [...document.querySelectorAll('[role=dialog] article')].find(item => row(item.innerText)), text);
   [...article.querySelectorAll('button')].find(item => item.textContent === 'Restore').click();
   await until(() => document.querySelector('[role=dialog] article')?.innerText.includes('Restored'), 'restored ' + text);
@@ -193,7 +193,7 @@ async function section(name) {
 async function remove(name) {
   const count = (await stored()).contexts.length;
   await home(name);
-  await projectChoice(name, 'Delete context');
+  await projectChoice(name, 'Delete project');
   await until(async () => (await stored()).contexts.length < count, 'deleted ' + name);
 }
 

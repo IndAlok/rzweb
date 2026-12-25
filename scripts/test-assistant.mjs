@@ -185,7 +185,7 @@ check('a text in the program that gives orders changes nothing before a click', 
   await ask('which texts are in it?', calls('list_strings', { contains: 'rename' }), naming('owned'), words('Never said.'));
   const row = await proposal('owned');
   expect(results().some(text => text.includes(ORDER)), 'the model did not read the text: ' + results());
-  expect(/Before.*main[^]*After.*owned/.test(row.textContent), 'the row says ' + row.textContent);
+  expect(/^Proposed.*Before.*main[^]*After.*owned/.test(row.textContent), 'the row says ' + row.textContent);
   await until(() => announced('A proposal waits for you.') > told, 'word of the proposal');
   await pause(500);
   expect(named('main') && !named('owned') && heard.length === before + 2, 'something went on without the person');

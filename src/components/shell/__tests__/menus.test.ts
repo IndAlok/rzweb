@@ -18,8 +18,8 @@ const find = (label: string, change?: Partial<Page>) => all(change).find(command
 
 it('has every command of the earlier toolbar under its name', () => {
   const names = new Set(all().map(({ label }) => label));
-  for (const name of ['Back to home', 'Unlock editing', 'Save binary', 'Save project', 'Snapshot this context', 'Search workspace', 'Run analysis',
-    'Compare analysis', 'Context history', 'Open project file', 'Settings', 'Open another binary', 'Export without file', 'Export v1', 'Export .rzdb', 'Open in another way',
+  for (const name of ['Back to home', 'Unlock editing', 'Save binary', 'Save project', 'Snapshot this project', 'Search workspace', 'Run analysis',
+    'Compare analysis', 'Project history', 'Open project file', 'Settings', 'Open another binary', 'Export without file', 'Export v1', 'Export .rzdb', 'Open in another way',
     'Previous address', 'Next address', 'Bookmark address', 'Inspect mapped bytes', 'Close tab', 'Reset layout', 'Keyboard shortcuts']) expect(names).toContain(name);
   expect(find('Lock editing', { writable: true })).toBeDefined();
   expect(find('Remove bookmark', { marked: true })).toBeDefined();
@@ -43,10 +43,10 @@ it('says why a command cannot be used', () => {
     'Compact', 'Normal', 'Large', 'Addresses', 'Bytes', 'Source lines', 'Reset layout', 'Address or name', 'Settings', 'Keyboard shortcuts', 'Formats and processors', 'Engine report', 'Report a problem', 'Licenses']);
   expect(find('Save project', { closed }).blocked).toBe(closed);
   expect(find('Open another binary', { tabs: { open: 3, most: 3 } }).blocked).toBe('Up to 3 binaries can be open at once.');
-  expect(find('Context history', { closed, failed: true }).blocked).toBeUndefined();
-  for (const name of ['Snapshot this context', 'Context history', 'Compare analysis', 'Open in another way'])
+  expect(find('Project history', { closed, failed: true }).blocked).toBeUndefined();
+  for (const name of ['Snapshot this project', 'Project history', 'Compare analysis', 'Open in another way'])
     expect(find(name, { temporary: true }).blocked).toBe('A private tab is never stored.');
-  expect(find('Context history', { temporary: true, failed: true, closed }).blocked).toBeDefined();
+  expect(find('Project history', { temporary: true, failed: true, closed }).blocked).toBeDefined();
   expect(find('Export v1', { placed: 'The older format cannot store where this file was loaded.' }).blocked).toContain('older format');
   expect(find('Undo byte edit').blocked).toBe('Unlock editing first.');
   expect([find('Undo byte edit', { writable: true }).blocked, find('Redo byte edit', { writable: true }).blocked]).toEqual([undefined, 'There is no byte edit to redo.']);

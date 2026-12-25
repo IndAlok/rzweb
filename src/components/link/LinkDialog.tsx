@@ -24,7 +24,7 @@ const Name = ({ children }: { children: string }) => <span translate="no">{visib
 const Calls = ({ link: { calls } }: { link: Link }) => calls.length ? (
   <section aria-label="Calls">
     <h3 className="font-semibold">Calls</h3>
-    <p className="mb-1 text-xs text-ink-2">The newest one comes first. Changes stand in the context history as well.</p>
+    <p className="mb-1 text-xs text-ink-2">The newest one comes first. Changes stand in the project history as well.</p>
     {[...calls].reverse().map(({ id, name, args, state, time, text }) =>
       <ToolRow key={id} name={name} args={args} text={JSON.stringify(args, null, 2)} state={state} time={time} result={text} to="the client" />)}
   </section>

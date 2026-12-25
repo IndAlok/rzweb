@@ -417,7 +417,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       <div role="group" aria-label="Saved projects of this file" className="grid gap-2 border-y border-rule py-3">
         <div>
           <p className="font-semibold">This file already has {matches.length === 1 ? 'a project' : `${matches.length} projects`}.</p>
-          <p className="text-ink-2">Resume keeps names, comments and analysis. New context starts a separate history.</p>
+          <p className="text-ink-2">Resume keeps names, comments and analysis. New project starts a separate history.</p>
         </div>
         <ul className="-m-1 grid max-h-48 gap-1.5 overflow-auto p-1">
           {matches.map((context, index) => (
@@ -431,7 +431,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
             </li>
           ))}
         </ul>
-        <Button size="sm" variant="outline" className="justify-self-start" onClick={() => void open({ again: true })} loading={busy}>New context</Button>
+        <Button size="sm" variant="outline" className="justify-self-start" onClick={() => void open({ again: true })} loading={busy}>New project</Button>
       </div>
     )}
     {reading && (

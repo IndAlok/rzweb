@@ -974,7 +974,7 @@ check('a screen reader gets a role and a name for everything it can reach', asyn
   const words = row.computedName ?? row.getAttribute('aria-label');
   if (words !== '0x00401107 mov rbp, rsp') wrong.push('the instruction is read as ' + words);
 
-  for (const title of ['Search workspace', 'Run analysis', 'Compare analysis', 'Context history', 'Settings']) {
+  for (const title of ['Search workspace', 'Run analysis', 'Compare analysis', 'Project history', 'Settings']) {
     await runCommand(title);
     const dialog = await until(() => find('[role=dialog]'), title);
     for (const part of dialog.querySelectorAll('[role=tab]')) {

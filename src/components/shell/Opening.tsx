@@ -72,7 +72,7 @@ export function OpenFailed({ name = '', problem, phase, temporary, retry, openAn
 }) {
   const engine = phase === 'initializing' || phase === 'downloading';
   return (
-    <div role="alert" className="absolute inset-0 z-10 overflow-y-auto bg-sheet p-7 max-sm:p-4">
+    <div role="alert" className="absolute inset-0 z-20 overflow-y-auto bg-sheet p-7 max-sm:p-4">
       <div className="grid max-w-xl gap-4">
         <h2 className="text-2xl font-semibold [overflow-wrap:anywhere]">Could not open <span translate="no">{projectName(name).slice(0, 120)}</span></h2>
         <p className="text-danger [overflow-wrap:anywhere]">{problem}</p>
@@ -87,7 +87,7 @@ export function OpenFailed({ name = '', problem, phase, temporary, retry, openAn
           <Button ref={takeFocus} onClick={retry}>Retry opening</Button>
           <Button variant="outline" onClick={openAnotherWay}>Open in another way</Button>
           {!temporary && <>
-            <Button variant="outline" onClick={history}>Context history</Button>
+            <Button variant="outline" onClick={history}>Project history</Button>
             <Button variant="outline" onClick={startAgain}>Start again from the original</Button>
           </>}
           <Button variant="outline" onClick={close}>Close tab</Button>
@@ -98,10 +98,10 @@ export function OpenFailed({ name = '', problem, phase, temporary, retry, openAn
   );
 }
 
-// another file of the same page. the last view stays behind it.
+// another file of the same page, over the view that it opens in.
 export function OpeningNext(load: Load) {
   return (
-    <div className="absolute inset-0 z-10 overflow-y-auto bg-sheet/90 p-7 max-sm:p-4">
+    <div className="absolute inset-0 z-20 overflow-y-auto bg-sheet p-7 max-sm:p-4">
       <div className="grid max-w-[420px] gap-3">
         <p>Opening this binary…</p>
         <Stages {...load} />

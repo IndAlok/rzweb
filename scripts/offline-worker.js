@@ -181,10 +181,6 @@ self.addEventListener('fetch', event => {
     event.respondWith(response);
     return;
   }
-  if (url.pathname.endsWith('/offline-clients')) {
-    event.respondWith(self.clients.matchAll({ includeUncontrolled: true, type: 'all' }).then(list => json(list.map(c => [c.type, c.frameType, c.visibilityState, c.url]))));
-    return;
-  }
   if (request.method !== 'GET') return;
   const route = request.mode === 'navigate' && ['', 'analyze', 'analyze/'].some(name => url.pathname === base + name);
   const path = route ? base + 'index.html' : url.pathname;

@@ -505,7 +505,7 @@ check('the recipe of the readme analyzes a new file from a script, and it stays 
   await play(engine, 'recipe.rz', 'aa\naaa\nafn renamed @ main\ns main');
   await until(() => named('renamed') && !named('main'), 'the new name');
   expect(says('This script changed the project.'), 'no word about the change');
-  expect(!says('Auto-analysis is disabled.'), 'it still says that views stay empty');
+  expect(!says('This file was opened without analysis.'), 'it still says that views stay empty');
   const place = address();
   expect(BigInt(place) === BigInt(named('renamed').dataset.functionAddress), 'the page stands at ' + place);
   await until(() => !says('Project changes pending'), 'saved project');

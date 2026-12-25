@@ -111,7 +111,7 @@ check('a revision that is saved beside an open comparison can be chosen at once'
   const before = revisions().length;
   await rename('pick', 'chosen_later');
   await until(() => says('This project changed after the comparison.'), 'the note that the comparison is old');
-  await runCommand('Snapshot this context');
+  await runCommand('Snapshot this project');
   await until(() => revisions().length > before, 'the new revisions');
   button('Close pane').click();
 });
@@ -266,7 +266,7 @@ check('a project exported without its file opens where that file is known', asyn
   const removed = async name => {
     await home();
     page.answer = true;
-    await projectChoice(name, 'Delete context');
+    await projectChoice(name, 'Delete project');
     await until(() => !saved(name), 'removed project');
     page.answer = false;
   };

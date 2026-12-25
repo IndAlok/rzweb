@@ -170,7 +170,7 @@ check('the search knows every kind of thing, and says when nothing has a name', 
   await openPalette();
   await until(() => groups().join() === 'Recent locations,Views', 'the places seen and the views before a letter', 5000);
   for (const [text, group, offer] of [
-    ['main', 'Functions', 'main'], ['.text', 'Sections', '.text'], ['north', 'Strings', 'north'], ['cross-ref', 'Views', 'Xrefs'], ['snapshot', 'Commands', 'Snapshot this context'],
+    ['main', 'Functions', 'main'], ['.text', 'Sections', '.text'], ['north', 'Strings', 'north'], ['cross-ref', 'Views', 'Xrefs'], ['snapshot', 'Commands', 'Snapshot this project'],
     ['0x401020', 'Go to', '0x401020'], ['>pdf', 'Run in the terminal', 'pdf'], ['?entropy', 'Rizin commands', ''],
   ]) {
     type(field(), text);
@@ -429,7 +429,7 @@ check('bookmarks and notes stand below the function list', async () => {
   await until(() => names() === 'start here,palette', 'the bookmark again');
   type(marks().querySelector('textarea'), 'look at the palette');
   await until(async () => (await project('marks')).notes === 'look at the palette', 'the notes in the project');
-  await runCommand('Context history');
+  await runCommand('Project history');
   await until(() => find('[role=dialog] textarea')?.value === 'look at the palette', 'the same notes in the history');
   type(find('[role=dialog] textarea'), 'done');
   await dismiss();
@@ -954,6 +954,20 @@ check('without room the lists lie over the view, and the lines above and below i
   });
 });
 
+check('two panes on top of each other leave the inspector its place', async () => {
+  await workspace('upright', await fixture('tables'));
+  await inWindow('upright', async ({ size, q, each, press }) => {
+    const beside = () => q('section[aria-label="Second pane"]').getBoundingClientRect().top < 400;
+    await size(1290, 1700);
+    press('Second pane');
+    (await until(() => each('[data-menu] [role^=menuitem]').find(node => node.dataset.label === 'hex'), 'the hex view in the menu')).click();
+    await until(() => q('section[aria-label="Second pane"]') && !beside(), 'a pane below');
+    await until(() => q('aside[aria-label=Inspector]'), 'the inspector');
+    await size(1290, 800);
+    await until(() => beside() && !q('aside[aria-label=Inspector]'), 'room for two panes in a row');
+  });
+});
+
 check('what is wrong with the analysis can be read in a narrow window', async () => {
   const engine = await workspace('stale', await fixture('tables'));
   await pane('terminal');
@@ -1281,7 +1295,7 @@ check('a private file says so everywhere', async () => {
   await analyzed(engine);
   expect(find('[aria-label="Open binaries"]').textContent.includes('private'), 'its tab looks like any other');
   expect(find('footer').textContent.includes('private, in memory only'), 'the state is ' + find('footer').textContent);
-  for (const name of ['Snapshot this context', 'Context history', 'Compare analysis', 'Open in another way']) {
+  for (const name of ['Snapshot this project', 'Project history', 'Compare analysis', 'Open in another way']) {
     expect(await blocked(name) === 'A private tab is never stored.', name + ' says ' + await blocked(name));
   }
   fold(true);

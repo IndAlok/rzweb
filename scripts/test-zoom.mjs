@@ -176,8 +176,8 @@ for (const [width, height] of [[320, 256], [640, 400]]) {
     await press('Analyze');
     const listing = () => each('[role=tablist][aria-label=Views] [role=tab]').length && q('main [data-offset]');
     // the window before left a project of the same file.
-    await until(() => listing() || control('New context'), 'the workspace', 180000);
-    if (!listing()) await press('New context');
+    await until(() => listing() || control('New project'), 'the workspace', 180000);
+    if (!listing()) await press('New project');
     await until(listing, 'the listing', 180000);
     await until(() => !/Running aa|analysis is running/i.test(doc().body.innerText), 'the end of the analysis', 180000);
     for (const name of await views(doc())) {

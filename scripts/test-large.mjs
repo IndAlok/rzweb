@@ -96,7 +96,7 @@ async function write(offset, values) {
 }
 async function snapshot() {
   await until(() => projectState()[2] === 'Project: saved', 'the autosave');
-  await runCommand('Snapshot this context');
+  await runCommand('Snapshot this project');
   await until(() => projectState()[1]?.endsWith('as in the last snapshot') && projectState()[2] === 'Project: saved', 'the snapshot');
 }
 async function offered(name, data = large) {
@@ -235,7 +235,7 @@ check('a fork of a large file gets another size and is compared with the first p
   expect(String(await records()) === String(before), 'the file was stored again');
   await home();
   page.answer = true;
-  await projectChoice('large.elf (fork)', 'Delete context');
+  await projectChoice('large.elf (fork)', 'Delete project');
   await until(() => !saved('large.elf (fork)'), 'the removed fork');
   page.answer = false;
   expect(String(await records()) === String(before), 'the file of the first project was removed');
@@ -259,7 +259,7 @@ check('the same large file opens again as a raw image without being stored again
   depth('0');
   await pressed('Open');
   await until(known, 'the saved project');
-  await pressed('New context');
+  await pressed('New project');
   await settled(await opened('large.img'));
   await until(() => address() === '0x10000000', 'the base address');
   expect(String(await records()) === String(before), 'the file was stored again');
@@ -294,7 +294,7 @@ check('a project file and an export of the library hold the large file and bring
     await until(() => saved('large.elf'), 'the library');
     page.answer = true;
     for (const name of ['large.elf', 'large.img']) {
-      await projectChoice(name, 'Delete context');
+      await projectChoice(name, 'Delete project');
       await until(() => !saved(name), 'the library without ' + name);
     }
     page.answer = false;

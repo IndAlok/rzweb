@@ -45,7 +45,7 @@ check('listing, graph and hex show each edit, undo, redo and restore', async () 
   const missed = [];
   const see = async (what, probe) => until(probe, what).catch(() => missed.push(what));
   await pane('terminal');
-  await runCommand('Snapshot this context');
+  await runCommand('Snapshot this project');
   await until(() => says('Snapshot saved'), 'saved snapshot');
   await unlock();
   // the listing asked for after the comment arrives when the rename is already queued.
@@ -324,6 +324,7 @@ check('switching back and forth while a file opens', async () => {
   await until(() => line(main), 'listing of the first tab');
   tab('slow').click();
   await until(() => active('slow') && says('Opening this binary'), 'loading panel');
+  expect(!says('No functions yet'), 'a file that still opens is said to have no functions');
   await show('alpha');
   slow.release();
   await pause(300);
@@ -350,13 +351,13 @@ check('a removed function stays away after reopening and after another analysis'
   await until(() => says('Project changes pending'), 'pending save', 5000).catch(() => undefined);
   await until(() => !says('Project changes pending'), 'saved project');
   await home();
-  const told = announced('Restored context');
+  const told = announced('Project restored');
   const reopened = await resume('removed');
   await pause(1500);
   await settled(reopened);
   expect(!reopened.count('startAnalysis'), 'analysis started by itself');
   expect(named('main') && !named('inc'), 'the removed function is back');
-  expect(announced('Restored context') > told, 'no word about the restored project');
+  expect(announced('Project restored') > told, 'no word about the restored project');
   expect(says('has been edited') && says('What you named, marked or removed stays as it is.'), 'no word about a new analysis');
   (await until(() => button('Continue analysis'), 'a control to analyze again')).click();
   await analyzed(reopened);
@@ -601,7 +602,14 @@ check('a project that cannot open offers its history and its original', async ()
   (await until(() => saved('damaged'), 'damaged project')).click();
   const panel = await until(() => all('[role=alert]').find(node => node.textContent.includes('Could not open')), 'error panel');
   expect(panel.textContent.includes('damaged'), 'the panel does not name the project');
-  (await until(() => button('Context history', panel), 'history in the error panel')).click();
+  await view('Strings');
+  const covered = [...panel.querySelectorAll('h2, p')].filter(node => {
+    const { left, top, height } = node.getBoundingClientRect();
+    return !panel.contains(document.elementFromPoint(left + 4, top + height / 2));
+  });
+  expect(!covered.length, 'under the view: ' + covered.map(node => node.textContent).join(' | '));
+  expect(!says('No functions yet'), 'a file that is not open is said to have no functions');
+  (await until(() => button('Project history', panel), 'history in the error panel')).click();
   const revision = await until(() => all('[role=dialog] article')
     .find(row => button('Fork', row) && !row.querySelector('strong').textContent.includes('current')), 'older revisions');
   expect([...revision.querySelectorAll('button')].find(node => node.textContent === 'Restore').disabled, 'restore is offered');
@@ -691,7 +699,7 @@ check('home page: empty file, link name and recent files', async () => {
   await dismiss();
   await home();
   page.answer = true;
-  await projectChoice('deleted', 'Delete context');
+  await projectChoice('deleted', 'Delete project');
   await until(() => !saved('deleted'), 'deleted project');
   page.answer = false;
   if (!saved('kept')) wrong.push('the other project is gone');

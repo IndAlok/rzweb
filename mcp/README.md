@@ -121,7 +121,7 @@ With `--tab` and the address of the page, the tools work on the file that is ope
 2. Open the link in the browser. If the file is already open, choose "Link an AI client" in the Tools menu there and paste the link.
 3. The page names the file and asks. Choose "Link".
 
-- the page asks before each change and each Rizin command. "Allow all changes" and "Allow all commands" last until the link ends. changes are in the context history of the project
+- the page asks before each change and each Rizin command. "Allow all changes" and "Allow all commands" last until the link ends. changes are in the project history
 - the tools take no `context_id`, because a tab has one project. the ones that open, compare, delete or export projects or read files of this computer are missing, and so are the options `--allow-write`, `--allow-raw`, `--files`, `--keep-revisions` and `--storage-budget`
 - a link is for one tab and one client. with `--http` all clients of the port share it. it ends with "End link", when the file or the client closes, and after an hour without a call. the next call then brings a new link
 - the server listens on a random port of `127.0.0.1`. it takes only the page that `--tab` names, with the secret of the link, and one wrong secret closes it for a second

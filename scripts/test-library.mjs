@@ -142,7 +142,7 @@ check('a file that is saved already offers each of its projects', async () => {
     await offered(name, data);
     await rawTarget(label, '0x1000');
     await pressed('Analyze');
-    if (name === 'wide') await pressed('New context');
+    if (name === 'wide') await pressed('New project');
     await settled(await entered(name));
   }
   await offered('again', data);
@@ -197,7 +197,7 @@ check('edits, notes, saves and downloads are told apart', async () => {
   await comment(main, 'before the snapshot');
   await pressed('Save comment');
   await until(() => states()[1].endsWith('changed since the last snapshot'), 'a changed analysis');
-  await runCommand('Snapshot this context');
+  await runCommand('Snapshot this project');
   await until(() => states()[1].endsWith('as in the last snapshot'), 'the snapshot');
   await unlock();
   await written('wx 90 @ ' + main);
@@ -226,7 +226,7 @@ check('the original bytes come back in one step and changes go back to the snaps
   await comment(main, 'before the snapshot');
   await pressed('Save comment');
   await until(() => states()[1].endsWith('changed since the last snapshot'), 'the comment');
-  await runCommand('Snapshot this context');
+  await runCommand('Snapshot this project');
   await until(() => states()[1].endsWith('as in the last snapshot'), 'the snapshot');
   await unlock();
   await written('wx 90 @ ' + main);
@@ -466,7 +466,7 @@ check('an analysis of the old cache comes back from the file that was analyzed',
   const count = (await library()).length;
   page.answer = true;
   await listed('cached');
-  await projectChoice('cached', 'Delete context');
+  await projectChoice('cached', 'Delete project');
   await until(async () => (await library()).length < count, 'the deleted project');
   page.answer = false;
   expect(!(await library()).some(row => row.id === id), 'another project was deleted');

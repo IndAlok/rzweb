@@ -399,7 +399,7 @@ check('a highlight colours an instruction in the listing and its block in the gr
 check('notes are saved as they are typed, and go with the project', async () => {
   await workspace('noted', page.tiny);
   const notes = async () => {
-    await runCommand('Context history');
+    await runCommand('Project history');
     return until(() => {
       const area = field('Notes', 'textarea');
       return area && !area.disabled && area;

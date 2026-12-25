@@ -50,7 +50,7 @@ check('the page shows what it writes while a browser translates it', async () =>
   await pause(200);
   choose(find('#density'), 'normal');
   await dismiss();
-  await runCommand('Snapshot this context');
+  await runCommand('Snapshot this project');
   await settled(engine);
   await fresh('snapshot');
   await pane('hex');

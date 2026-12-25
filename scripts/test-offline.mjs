@@ -380,7 +380,7 @@ try {
   await replaceComment('', note);
   await replaceComment(note, '');
   await log('native comment replacement, Unicode and clear OK');
-  await command('Context history');
+  await command('Project history');
   const projectNotes = 'about the whole file π\n' + note;
   set(await until(() => sel('[role="dialog"] textarea:not(:disabled)'), 'project notes'), projectNotes);
   (await until(() => btn('Export history'), 'revision history')).click();
@@ -435,7 +435,7 @@ try {
   if (!zip.startsWith('PK') || !zip.includes('projects.json')) throw Error('library ZIP');
   set(sel('[aria-label="Search projects"]'), savedName);
   await until(() => listed() === 2, 'reset filter');
-  await projectChoice(savedName, 'Delete context');
+  await projectChoice(savedName, 'Delete project');
   await until(() => !projectRow(savedName), 'delete source');
   savedProject(savedName + ' (fork)').click();
   await until(() => document.body.innerText.includes('entry0'), 'resume fork');
@@ -701,7 +701,7 @@ try {
   wideDepth.value = '0';
   wideDepth.dispatchEvent(new Event('change', { bubbles: true }));
   (await until(() => btn('Open'), 'wide raw open')).click();
-  (await until(() => btn('New context'), 'independent interpretation of the same bytes')).click();
+  (await until(() => btn('New project'), 'independent interpretation of the same bytes')).click();
   await until(() => sel('[aria-label="Go to virtual address"]:enabled')?.placeholder === '0xffff800000001001', 'wide raw start');
   await command('Inspect mapped bytes');
   const wideRawAddr = await until(() => sel('[aria-label="Mapped virtual address"]'), 'wide mapping');

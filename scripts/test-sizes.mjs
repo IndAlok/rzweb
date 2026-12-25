@@ -1,6 +1,6 @@
 // how large a file a device opens and analyzes before it runs out of memory, and whether the page said so before. each size gets a page
 // of its own, so this file runs once for each. it takes up to an hour, test-devices.py --parts sizes runs it on phones.
-import { all, button, expect, find, give, log, pause, prepare, program, project, says, until, upload } from '/suite/page-kit.mjs';
+import { all, button, expect, find, give, log, pause, prepare, program, project, says, until, upload, workers } from '/suite/page-kit.mjs';
 
 const MiB = 2 ** 20;
 // mebibytes of a file with little code, and of code.
@@ -43,7 +43,9 @@ async function next() {
 
 async function open(step) {
   const name = step.replace(' ', '-');
-  give(await until(upload, 'the start page'), content(step), name);
+  const file = content(step);
+  await log('made ' + step);
+  give(await until(upload, 'the start page'), file, name);
   const start = await until(() => button('Analyze'), 'the button for the analysis', 120000);
   await until(() => !says('Reading…'), 'the header');
   await pause(300);
@@ -59,7 +61,8 @@ async function open(step) {
       await log('still at work');
     }
     const row = await project(name);
-    return row?.job === 'idle' && find('main [data-offset]') ? 'finished' : messages();
+    // idle is also what a project is before its analysis starts.
+    return workers.at(-1)?.count('startAnalysis') && row?.job === 'idle' && find('main [data-offset]') ? 'finished' : messages();
   }, 'end of the analysis', 600000).catch(error => error.message);
   return `${outcome.slice(0, 300)} after ${((performance.now() - began) / 1000).toFixed(0)} s`;
 }

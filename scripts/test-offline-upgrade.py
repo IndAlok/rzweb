@@ -150,7 +150,7 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
         'webkit': ['MiniBrowser'],
         'chromium': ['chromium', '--headless', '--no-first-run', '--user-data-dir=' + profile],
         # a session of safaridriver forgets its storage, so this is the safari of the person who runs it.
-        'safari': environ.get('START', '').split(),
+        'safari': ['open', '-W', '-a', 'Safari'],
     }[kind]
     if kind == 'safari' and run(['pgrep', '-x', 'Safari'], stdout=DEVNULL).returncode == 0:
         raise SystemExit('quit safari first, this test starts and stops it')
@@ -159,7 +159,7 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
     # the resumed update continues in the activate phase.
     for phase in ('install', 'resume', 'cold'):
         step.clear()
-        with Popen([*command, url + '?' + phase, *environ.get('AFTER', '').split()], env=environ | {'XDG_DATA_HOME': profile, 'XDG_CACHE_HOME': profile}) as browser:
+        with Popen([*command, url + '?' + phase], env=environ | {'XDG_DATA_HOME': profile, 'XDG_CACHE_HOME': profile}) as browser:
             try:
                 if not step.wait(300) or (result and not result.startswith('PASS ')):
                     raise SystemExit(f'offline upgrade failed in {phase}: {result}')

@@ -112,7 +112,7 @@ try {
   await until(() => question?.startsWith('RzWebColor is used by RzWebPoint.'), 'question about a type in use');
   await press('Close');
   await openView('Disasm');
-  await command('Snapshot this context');
+  await command('Snapshot this project');
   await until(() => document.body.innerText.includes('Snapshot saved'), 'saved types and variables');
   await log('typed instruction, variable edit, C header import and layout OK');
 

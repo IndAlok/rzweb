@@ -263,7 +263,7 @@ check('a project is removed from the start page', async () => {
   await until(() => projectRow('kept'), 'the start page');
   fits('the library');
   page.answer = true;
-  await choice(() => find('[aria-label="Organize kept"]'), 'Delete context');
+  await choice(() => find('[aria-label="Organize kept"]'), 'Delete project');
   await until(async () => !await project('kept'), 'the end of the project');
 });
 

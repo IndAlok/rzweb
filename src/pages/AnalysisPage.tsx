@@ -553,7 +553,7 @@ export default function AnalysisPage() {
           const fresh = rz.analysisState === 'new';
           if (fresh && rz.analyzed.wanted) setBeginning({ id: tabId, entry: opened });
           if (!cancelled) {
-            toast.success(fresh ? 'Binary opened' : 'Restored context');
+            toast.success(fresh ? 'Binary opened' : 'Project restored');
           }
         } else if (entry.instance.failure) {
           throw new Error('The worker stopped while this tab was inactive. Retry to reopen the file. Unsaved changes may have been lost.');
@@ -713,8 +713,8 @@ export default function AnalysisPage() {
     if (target?.linear === false && target.address === addressValue(fcn.offset)) setAnalysisRevision(v => v + 1);
     navigation.openFunction(fcn.offset);
   }, [navigation, target]);
-  // any analysis ends what this notice says.
-  const warnings = alerts.filter(({ code }) => code !== 'auto-analysis-disabled' || fresh);
+  // any analysis ends what these notices say.
+  const warnings = alerts.filter(({ code }) => code === 'auto-analysis-disabled' ? fresh : code !== 'large-binary' || fresh || analyzing);
   const tableControls = useMemo(() => ({
     imageSize, source: async () => ({ project: await activeInstance!.exportedProject() }),
     onNavigate: navigation.openCode, onBeside: navigation.openBeside, onFile: navigation.openFile,
@@ -1022,7 +1022,7 @@ export default function AnalysisPage() {
     if (!saved) throw new Error('This project has no snapshot to go back to.');
     const state = saved.reason === 'open' ? 'initial project' : saved.reason === 'analysis' ? 'analysis' : 'snapshot';
     if (!await confirmed(`Go back to the ${state} of ${new Date(saved.createdAt).toLocaleString()}?`, {
-      accept: 'Go back', text: 'Bytes, names, comments and analysis return to that state. The current state stays in the context history.',
+      accept: 'Go back', text: 'Bytes, names, comments and analysis return to that state. The current state stays in the project history.',
     })) return;
     if (!await activeInstance.flush()) throw new Error(activeInstance.saveIssue?.message ?? 'The current state could not be saved first.');
     await handleRestoreRevision(saved.id, saved.rzdb);
@@ -1164,7 +1164,7 @@ export default function AnalysisPage() {
     closeList();
     navigation.openView(id);
   };
-  const inspectorWanted = inspectorOpen ?? (companion === 'none' ? roomy : roomySplit);
+  const inspectorWanted = inspectorOpen ?? (companion === 'none' || stacked ? roomy : roomySplit);
   const listShown = functionsBeside ? sidebarOpen : over === 'functions';
   const inspectorShown = inspectorBeside ? inspectorWanted : over === 'inspector';
   const parts = useMemo(() => ({ functions: listShown, inspector: inspectorShown, drawer: showDrawer }), [listShown, inspectorShown, showDrawer]);
@@ -1375,7 +1375,7 @@ export default function AnalysisPage() {
   );
 
   const functionList = <div className="flex h-full min-h-0 flex-col">
-    <FunctionsView className="min-h-0 flex-1" key={activeTabId} functions={functions} analyzing={analyzing} tab={currentFile?.tab} selected={fn ? target?.address : null}
+    <FunctionsView className="min-h-0 flex-1" key={activeTabId} functions={functions} analyzing={analyzing} opened={analysisReady} tab={currentFile?.tab} selected={fn ? target?.address : null}
       onSelect={on.openFunction} onRename={handleRenameFunction} onShowInHex={on.openBytes} onReferences={on.openReferences} onAsk={on.ask} />
     {activeTabId && activeInstance && <Marks id={activeTabId} marks={marks} current={markHere} temporary={activeInstance.temporary} open={marksOpen} onToggle={toggleMarks}
       onOpen={on.openMark} onShowInHex={on.openBytes} onRename={on.renameMark} onRemove={on.removeMark} copy={on.copy} />}
@@ -1678,7 +1678,7 @@ export default function AnalysisPage() {
       {problemOpen && <ProblemDialog close={() => setProblemOpen(false)} />}
       {formatsOpen && <Suspense fallback={null}><FormatsDialog close={() => setFormatsOpen(false)} /></Suspense>}
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogPanel title="Context history" width="lg" className="grid content-start gap-4"
+        <DialogPanel title="Project history" width="lg" className="grid content-start gap-4"
           text={activeInstance ? 'Restore creates a new revision with the saved analysis and file bytes.' : 'This project is not open. Fork a revision to continue from it in a separate project.'}>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={!activeInstance || savingProject} onClick={() => void handleSaveProject('bundle', withFiles)}>Export project</Button>

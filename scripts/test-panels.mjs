@@ -1012,7 +1012,7 @@ try {
     tabInView('Engine report');
     await press('Close', doc);
     await until(() => !one('[role=dialog]', doc), 'closed settings');
-    for (const title of ['Search workspace', 'Run analysis', 'Compare analysis', 'Context history']) {
+    for (const title of ['Search workspace', 'Run analysis', 'Compare analysis', 'Project history']) {
       await command(title, doc);
       const dialog = await until(() => one('[role=dialog]', doc), title);
       await sleep(300);

@@ -93,7 +93,7 @@ export default function HomePage() {
       if (!await hasArtifact(saved.artifactHash)) throw new Error('The original file of this project is no longer stored.');
       launch(savedFile(saved));
     } catch (error) {
-      toast.error('Unable to reopen that context. ' + reasonOf(error));
+      toast.error('Unable to reopen that project. ' + reasonOf(error));
       refresh();
     } finally {
       setOpening(null);

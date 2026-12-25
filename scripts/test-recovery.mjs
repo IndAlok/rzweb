@@ -70,7 +70,7 @@ try {
   const project = async name => (await readAll('contexts')).find(ctx => ctx.name === name);
   const head = async () => (await project('two-windows')).currentRevisionId;
   const snapshot = async () => {
-    await command('Snapshot this context');
+    await command('Snapshot this project');
   };
   const source = await project('two-windows');
   const initial = source.currentRevisionId;

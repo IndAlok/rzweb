@@ -84,8 +84,8 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
     if (text !== null) await change('', () => update(id, { tags: parseTags(text) }));
   };
   const remove = async ({ id }: RzwebContext) => {
-    if (!await confirmed('Delete this context and its snapshots?', { accept: 'Delete', danger: true, text: 'The binary stays if another context still uses it.' })) return;
-    await change('Unable to delete that context.', async () => {
+    if (!await confirmed('Delete this project and its snapshots?', { accept: 'Delete', danger: true, text: 'The binary stays if another project still uses it.' })) return;
+    await change('Unable to delete that project.', async () => {
       await (await store()).deleteContext(id);
       forgetProjectSession(id);
       useTabStore.getState().closeTab(id);
@@ -104,7 +104,7 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
     { label: 'Export', run: () => onExport([project]), blocked: exporting ? 'Another export is running.' : undefined },
     { label: project.archived ? 'Unarchive' : 'Archive', run: () => void change('', () => update(project.id, { archived: !project.archived })) },
     null,
-    { label: 'Delete context', run: () => void remove(project), danger: true },
+    { label: 'Delete project', run: () => void remove(project), danger: true },
   ];
   const more = (): MenuEntry[] => [
     { label: 'Sort by', items: () => SORTS.map(([by, label, descending]) => ({ label, choice: true, checked: sort.by === by, run: () => setSort({ by, descending }) })) },

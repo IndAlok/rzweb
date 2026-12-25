@@ -256,7 +256,7 @@ export async function add(name, data = page.tiny) {
   const options = await until(() => find('[role=dialog]'), 'opening options');
   (await until(() => button('Analyze', options), 'analyze button of ' + name)).click();
   // a file that was saved before is offered first.
-  const again = await until(() => !options.isConnected || button('New context', options), 'a tab for ' + name);
+  const again = await until(() => !options.isConnected || button('New project', options), 'a tab for ' + name);
   if (again !== true) again.click();
 }
 export async function resume(name) {
@@ -423,7 +423,7 @@ export async function unlock() {
   await until(() => find('[title="Lock editing"]'), 'unlocked editing');
 }
 export async function history() {
-  await runCommand('Context history');
+  await runCommand('Project history');
   await until(() => find('[role=dialog] article'), 'revisions');
 }
 export async function openSettings(section) {

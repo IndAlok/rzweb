@@ -441,7 +441,7 @@ check('the focus goes on to the next project, however late the question gives it
     for (let left = 3; left > 1; left--) {
       const [row] = all('[role=grid][aria-label=Projects] tbody tr');
       const name = row.querySelector('button').textContent;
-      await projectChoice(name, 'Delete context');
+      await projectChoice(name, 'Delete project');
       await until(() => !projectRow(name), 'the deleted ' + name);
       const next = find('[role=grid][aria-label=Projects] tbody button');
       expect(document.activeElement === next, 'the focus is on ' + document.activeElement.outerHTML.slice(0, 200));
@@ -449,7 +449,7 @@ check('the focus goes on to the next project, however late the question gives it
   } finally {
     window.setTimeout = soon;
   }
-  await projectChoice(find('[role=grid][aria-label=Projects] tbody button').textContent, 'Delete context');
+  await projectChoice(find('[role=grid][aria-label=Projects] tbody button').textContent, 'Delete project');
   await until(() => button('Clear filter'), 'the empty list');
   page.answer = false;
   button('Clear filter').click();
@@ -489,7 +489,7 @@ check('the library is sorted, walked through and used with the keyboard', async 
     expect(table().tBodies[0].querySelectorAll('[tabindex="0"]').length === 1, 'more than one tab stop');
   }
   page.answer = true;
-  await projectChoice('keys b', 'Delete context');
+  await projectChoice('keys b', 'Delete project');
   await until(() => !projectRow('keys b'), 'the deleted project');
   page.answer = false;
   await until(() => at() === 'keys c', 'the focus on the next project');
@@ -500,7 +500,7 @@ check('the library is sorted, walked through and used with the keyboard', async 
   await until(() => at() === 'keys c', 'the focus in the library');
   for (const name of ['keys a', 'keys c']) {
     page.answer = true;
-    await projectChoice(name, 'Delete context');
+    await projectChoice(name, 'Delete project');
     await until(() => !projectRow(name), 'the deleted ' + name);
     page.answer = false;
   }
