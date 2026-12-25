@@ -85,6 +85,14 @@ export const paneEntries = ({ act, views, pane, temporary }: Pick<Page, 'act' | 
 ];
 const densityNames = { compact: 'Compact', normal: 'Normal', large: 'Large' };
 
+// how every page of the app looks.
+export const appearanceEntries = ({ theme, density }: Page['appearance'], change: Page['act']['appearance']): MenuEntry[] => [
+  { label: 'Theme', items: () => [{ id: 'system' as const, name: 'Follow the system' }, ...THEMES].map(({ id, name }) =>
+    ({ label: name, run: () => change({ theme: id }), checked: theme === id, choice: true })) },
+  { label: 'Rows and controls', items: () => densities.map(id =>
+    ({ label: densityNames[id], run: () => change({ density: id }), checked: density === id, choice: true })) },
+];
+
 export function menusOf(page: Page): BarMenu[] {
   const { act, closed, busy, shown } = page;
   const kept = closed ?? (page.temporary ? 'A private tab is never stored.' : undefined);
@@ -139,10 +147,7 @@ export function menusOf(page: Page): BarMenu[] {
       item('Inspector', () => act.toggle('inspector'), undefined, { checked: shown.inspector, keys: keyText(KEYS.inspector) }),
       ...page.small ? [] : [item('Terminal drawer', () => act.toggle('drawer'), closed, { checked: shown.drawer, keys: keyText(KEYS.drawer) })],
       line,
-      { label: 'Theme', items: () => [{ id: 'system' as const, name: 'Follow the system' }, ...THEMES].map(({ id, name }) =>
-        item(name, () => act.appearance({ theme: id }), undefined, { checked: page.appearance.theme === id, choice: true })) },
-      { label: 'Rows and controls', items: () => densities.map(density =>
-        item(densityNames[density], () => act.appearance({ density }), undefined, { checked: page.appearance.density === density, choice: true })) },
+      ...appearanceEntries(page.appearance, act.appearance),
       { label: 'Columns of the listing', items: () => [
         item('Addresses', () => act.column('addresses'), undefined, { checked: page.columns.addresses }),
         item('Bytes', () => act.column('bytes'), undefined, { checked: page.columns.bytes }),

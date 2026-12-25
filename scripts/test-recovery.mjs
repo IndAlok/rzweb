@@ -1,6 +1,6 @@
 // Two independent browser windows share IndexedDB. Only the first worker has
 // the optional one-shot quota fault provided by the disposable test server.
-import { answerQuestions, command, rowChoice } from '/suite/frame-kit.mjs';
+import { answerQuestions, command, rowChoice, savedProject } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const errors = [];
@@ -100,7 +100,7 @@ try {
   worker.postMessage({ control: 'fixture-quota' });
   await snapshot();
   (await wait(() => button('Free space'), 'quota warning')).click();
-  window.confirm = message => /^Permanently remove \d older autosaves\?/.test(message);
+  window.confirm = message => /^Permanently remove \d older autosaves?\?/.test(message);
   (await wait(() => button('Remove autosaves'), 'autosaves that can go')).click();
   await wait(async () => !query('[role=dialog]') && !button('Retry save') && await head() !== full, 'save after the cleanup');
   const left = (await readAll('revisions')).filter(({ contextId }) => contextId === 'spare').map(({ id }) => id).sort();
@@ -117,10 +117,10 @@ try {
   frame.height = '800';
   frame.src = '/';
   document.body.appendChild(frame);
-  const organize = await wait(() => frame.contentDocument?.querySelector('[aria-label="Organize two-windows"]'), 'second library');
+  const there = await wait(() => frame.contentDocument && savedProject('two-windows', frame.contentDocument), 'second library');
   const other = frame.contentDocument;
   answerQuestions(other);
-  organize.parentElement.querySelector('button').click();
+  there.click();
   const peerLine = await selectMain(other);
   await wait(() => peerLine()?.textContent.includes('before second window'), 'peer reads latest head', other);
   await setComment(other, peerLine, 'other window edit');
@@ -152,8 +152,7 @@ try {
   if (workers.size !== 1 || workers.has(current)) throw Error('worker not replaced exactly once');
   await log('worker failure, restart and confirmed edits OK');
   query('[title="Back to Home"]').click();
-  const resume = await wait(() => query('[aria-label="Organize two-windows"]'), 'original in library');
-  resume.parentElement.querySelector('button').click();
+  (await wait(() => savedProject('two-windows'), 'original in library')).click();
   const original = await selectMain(document);
   await wait(() => original()?.textContent.includes('other window edit'), 'original preserved');
   await setComment(other, peerLine, 'second peer revision');

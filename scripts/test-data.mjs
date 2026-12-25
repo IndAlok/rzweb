@@ -33,7 +33,7 @@ async function openedRaw(name, data) {
   give(await until(upload, 'home page'), new Blob([data]), name);
   await until(() => says('Header preview') && !says('Reading…'), 'header preview');
   const profile = await until(() => find('[aria-label="Target profile"]'), 'target profile');
-  choose(profile, [...profile.options].find(option => option.textContent.includes('x86 · 64-bit')).value);
+  choose(profile, [...profile.options].find(option => option.textContent.includes('x86, 64-bit')).value);
   type(await until(() => find('[aria-label="Raw base address"]'), 'base address'), '0x10000');
   (await until(() => button('Analyze'), 'analyze button')).click();
   const engine = await entered(name);

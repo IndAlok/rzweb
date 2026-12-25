@@ -6,6 +6,9 @@ import type { Work } from './idle';
 export const KINDS = ['none', 'meta', 'data', 'code', 'text', 'library', 'function'] as const;
 export type BandKind = (typeof KINDS)[number];
 
+// the colour of each kind and how strong it is. code without a function stays grey until the analysis finds one.
+export const FILLS: readonly [string, number][] = [['--edge', 0.25], ['--edge', 0.5], ['--fill-data', 1], ['--edge', 0.35], ['--fill-text', 1], ['--fill-lib', 1], ['--fill-func', 1]];
+
 // ranges of file offsets. kinds are indices into KINDS.
 export interface BandParts { from: Float64Array; to: Float64Array; kinds: Uint8Array }
 
@@ -101,6 +104,10 @@ function fullness(bytes: Uint8Array, counts: Uint16Array): number {
   // a short sample cannot reach eight bits.
   return Math.min(1, bits / Math.min(7.2, Math.log2(bytes.length) || 1));
 }
+
+export const reader = (bytes: Uint8Array | Blob) => bytes instanceof Uint8Array
+  ? async (at: number, length: number) => bytes.subarray(at, at + length)
+  : async (at: number, length: number) => new Uint8Array(await bytes.slice(at, at + length).arrayBuffer());
 
 // how long the page waits for the values at most, in milliseconds.
 const TURN = 4;

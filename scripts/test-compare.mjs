@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compare.mjs npm run test:offline
 import {
   page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, project, show, entered, launch, resume, add, analyzed, settled, home, history,
-  rename, named, dismiss, select, comment, line, address, view, run, runCommand, choice, rowChoice, records, listing, frame,
+  rename, named, dismiss, select, comment, line, address, view, run, runCommand, choice, rowChoice, records, listing, frame, projectChoice,
 } from '/suite/page-kit.mjs';
 import { after, before, elf, expected } from '/suite/known-builds.mjs';
 
@@ -75,7 +75,7 @@ check('two known builds differ where their source does', async () => {
   await compare('known-before');
   await until(() => records('Analysis differences').length === expected.functions.length, 'the functions');
   same(functions(), [...expected.functions].sort(), 'functions');
-  expect(says('Baseline · ELF64 · x86 · 64-bit · little endian · base 0x400000 · ') && says('This project · ELF64 · x86'), 'what the sides are');
+  expect(says('Baseline · ELF64 · x86, 64-bit, little endian · base 0x400000 · ') && says('This project · ELF64 · x86'), 'what the sides are');
   same(warnings(), [], 'warnings');
   fits('dialog');
   await rowChoice(() => row('sym.pick'), 'Compare instructions');
@@ -218,7 +218,7 @@ check('a project exported without its file opens where that file is known', asyn
   const removed = async name => {
     await home();
     page.answer = true;
-    (await until(() => saved(name), name + ' in the library')).parentElement.querySelector('[title="Delete context"]').click();
+    await projectChoice(name, 'Delete context');
     await until(() => !saved(name), 'removed project');
     page.answer = false;
   };
