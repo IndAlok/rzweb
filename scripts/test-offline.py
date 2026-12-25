@@ -566,8 +566,6 @@ if __name__ == '__main__':
         if most:
             # like a small computer: when the browser needs more the system ends all of it.
             command = ['systemd-run', '--user', '--scope', '--quiet', '-p', 'OOMPolicy=stop', '-p', 'MemoryMax=' + most, '-p', 'MemorySwapMax=0', *command]
-        net = Path(tmp).with_suffix('.net.json')
-        command.append(f'--log-net-log={net}')
         with Popen(command if kind == 'safari' else [*command, url]) as browser:
             try:
                 if kind == 'safari':
@@ -591,24 +589,6 @@ if __name__ == '__main__':
                 if session:
                     pictures.close_safari(session)
                 browser.terminate()
-                if not passed:
-                    sleep(3)
-                    lines = net.read_text(errors='replace').splitlines()
-                    constants = json.loads(re.match(r'\{"constants":(.*),?$', lines[0].rstrip().rstrip(','))[1])
-                    kinds = {number: name for name, number in constants['logEventTypes'].items()}
-                    errors = {number: name for name, number in constants['netError'].items()}
-                    addresses = {}
-                    for line in lines[1:]:
-                        try:
-                            event = json.loads(line.rstrip().rstrip(','))
-                        except ValueError:
-                            continue
-                        what, params, source = kinds.get(event.get('type')), event.get('params') or {}, event.get('source', {}).get('id')
-                        if 'url' in params:
-                            addresses[source] = params['url']
-                        code = params.get('net_error', 0)
-                        if code < 0 and code not in (-1, -2, -3, -400) and '127.0.0.1' in addresses.get(source, '127.0.0.1') or 'NETWORK' in what and 'CHANGED' in what:
-                            print('net', event.get('time'), what, errors.get(code, code), addresses.get(source, ''), json.dumps(params)[:200], flush=True)
                 try:
                     browser.wait(timeout=10)
                 except TimeoutExpired:

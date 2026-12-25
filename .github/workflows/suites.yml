@@ -62,16 +62,12 @@ jobs:
     name: ${{ matrix.old || matrix.browser }} ${{ matrix.share }}
     needs: page
     runs-on: ${{ matrix.browser == 'Safari' && 'macos-15-intel' || contains(matrix.browser, 'Windows') && 'windows-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { browser: Edge on Windows, share: 1/5 }
-          - { browser: Edge on Windows, share: 2/5 }
-          - { browser: Edge on Windows, share: 3/5 }
-          - { browser: Edge on Windows, share: 4/5 }
-          - { browser: Edge on Windows, share: 5/5 }
+        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Chromium", "Firefox", "WebKit", "Edge on Windows", "Firefox on Windows", "Safari"]') }}
+        share: ['1/6']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -115,17 +111,7 @@ jobs:
           export RZWEB_BROWSER_BIN
           printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
           # safari has one window for its driver.
-          mkdir kept
-          end=$((SECONDS + 1500))
-          while [ $SECONDS -lt $end ]; do
-            n=$((n + 1))
-            "${start[@]}" scripts/run-suites.py $kind assistant contrast home data:1/2 --at-once 2 --limit 150 && continue
-            bad=1
-            for f in suite-logs/*.log; do cp $f kept/$n-$(basename $f); grep -hE '^(net |FAIL|Trace|[A-Za-z]*Error)' $f | cut -c1-400 || true; done
-          done
-          echo "rounds $n"
-          cp kept/*.log suite-logs/ || true
-          exit ${bad:-0}
+          "${start[@]}" scripts/run-suites.py $kind home recovery offline --at-once 1 --limit 300
       - uses: actions/download-artifact@v8
         if: ${{ !cancelled() && matrix.share == '1/6' }}
         with:
