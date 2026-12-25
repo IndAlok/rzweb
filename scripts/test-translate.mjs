@@ -69,7 +69,7 @@ check('addresses, code, names and commands are not translated', async () => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const { parentElement: node, data } = walker.currentNode;
-      if (!/[a-z]/i.test(data) || !node.translate || !node.getClientRects().length || node.closest('script, style, [data-notice], [role=status], [aria-live]')) continue;
+      if (!/[a-z]/i.test(data) || !node.translate || !node.getClientRects().length || node.closest('script, style, [data-notice], [role=status]')) continue;
       const code = /mono/i.test(getComputedStyle(node).fontFamily) && !node.closest('[role=columnheader], header, footer');
       if (code || /\b(first_step|entry0|sym\.|0x[0-9a-f]{5})|^words$/.test(data)) seen.add(`${where}: ${data.trim().slice(0, 40)}`);
     }

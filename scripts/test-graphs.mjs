@@ -8,7 +8,7 @@ import { closeMenus, mod } from '/suite/frame-kit.mjs';
 
 const diagram = () => find('[data-graph]');
 const list = () => find('[aria-label="Graph connections"]');
-const said = () => find('main p[aria-live=polite].sr-only')?.textContent ?? '';
+const said = () => find('[aria-live=polite].sr-only')?.textContent ?? '';
 const zoom = () => Number(/\d+/.exec(find('[title="Actual size"]').textContent)[0]) / 100;
 const box = shape => ['x', 'y', 'width', 'height'].map(name => Number(shape?.getAttribute(name)));
 const near = (a, b, room = 1.5) => Math.abs(a - b) <= room;

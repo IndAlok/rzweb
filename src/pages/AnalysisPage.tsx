@@ -116,7 +116,7 @@ import { Button, Dialog, DialogPanel, Sheet } from '@/components/ui';
 import { SettingsDialog } from '@/components/ui/SettingsDialog';
 import { ShortcutsDialog } from '@/components/ui/ShortcutsDialog';
 import { ProblemDialog } from '@/components/ui/ProblemReport';
-import { enter, finderOf, findIn, waiting } from '@/lib/panes';
+import { enter, finderOf, findIn } from '@/lib/panes';
 import { cn } from '@/lib/utils';
 import { useFileTaking } from '@/hooks/useFileTaking';
 import type { RzBinInfo, RzFunction, RzString, RzImport, RzExport, RzSection } from '@/types/rizin';
@@ -1352,7 +1352,7 @@ export default function AnalysisPage() {
     },
     // the keyboard goes along, on the tabs from one to the other.
     view: id => {
-      if (id === currentView) on.main(); else if (!document.activeElement?.closest('[aria-label=Views]') && mainRef.current) waiting(mainRef.current).focus({ preventScroll: true });
+      if (id === currentView) on.main(); else if (!document.activeElement?.closest('[aria-label=Views]')) mainRef.current?.focus({ preventScroll: true });
       view(id);
     },
     undo: () => toast.info(currentView === 'hex' && !writeMode ? 'Unlock editing first.' : 'Only byte edits can be undone, in the Hex view or the Edit menu.'),
@@ -1406,7 +1406,6 @@ export default function AnalysisPage() {
 
   const mainView = (
     <main ref={mainRef} aria-label={titleOf(currentView)} data-pane="" tabIndex={-1} onFocus={() => setFront(false)} className="relative h-full bg-sheet outline-none">
-      <span data-wait="" tabIndex={-1} className="sr-only" />
       {loadError && !activeInstance && !isLoading ? (
         <OpenFailed name={currentFile?.name} problem={loadError} phase={loadPhase} temporary={!!currentFile?.temporary} retry={() => setLoadAttempt(attempt => attempt + 1)}
           openAnotherWay={() => void openAnotherWay()} history={() => setHistoryOpen(true)} startAgain={() => void startAgain()} close={act.closeTab} />

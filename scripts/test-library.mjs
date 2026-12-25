@@ -362,7 +362,7 @@ async function listed(name) {
   return until(() => card(name), name + ' in the library');
 }
 // what failed is a notice, what worked is said in the line at the lower edge.
-const told = () => [...notices(), find('footer [aria-live]')].map(node => node?.innerText.replace(/\s+/g, ' ')).join('\n');
+const told = () => [...notices(), find('footer [role=status]')].map(node => node?.innerText.replace(/\s+/g, ' ')).join('\n');
 const revisions = () => store('revisions', 'readonly', rows => request(rows.getAll()));
 async function autosaves(count) {
   const main = await select('main');

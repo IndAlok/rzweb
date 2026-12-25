@@ -92,6 +92,21 @@ function checkValue({ name, type, options, multiple }: EngineSetting, value: str
   if (!value) refuse('cannot be empty, because a project does not keep an empty text.');
 }
 
+// why rizin refused `e name=value`, for which it gives no reason.
+export function refusedSetting(run: Run, command: string) {
+  const [, name, quoted, plain] = /^\s*e\s+([\w.]+)\s*=\s*(?:'([^']*)'|([^\s;'"]*))\s*$/.exec(command) ?? [];
+  if (!name) return undefined;
+  const value = quoted ?? plain;
+  const setting = readSettings(run, { opened: new Map(), raw: false }).find(row => row.name === name);
+  if (!setting) return `Rizin has no setting named ${name}.`;
+  try {
+    checkValue(setting, value);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return `Rizin does not take ${value ? `"${value}"` : 'an empty text'} for ${name}.`;
+}
+
 // rizin reports success for a name or a value that it does not take, and keeps any text where a number belongs.
 // returns the step that changes it. `set` runs a command whose changes stay and returns what the engine logged.
 export function prepareSetting(run: Run, project: ProjectText, scope: SettingScope, name: string, value: string): (set: Run) => Promise<SettingReceipt> {

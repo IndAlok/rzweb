@@ -21,6 +21,8 @@ export type FilesChange = { add: NewFile[] } | { link: ProjectFile } | { remove:
 
 export interface ListedFile extends ProjectFile {
   stored: boolean;
+  // why a debug file that was just added is only another file.
+  note?: string;
 }
 
 // the bytes of the listed files for a project file, once each, as far as they are there.

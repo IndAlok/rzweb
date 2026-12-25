@@ -22,7 +22,7 @@ export function TargetProposals({ preview, look, draft, disabled, onChoose }: Pr
     <section aria-label="Unknown file" className="grid gap-2">
       <p>Rizin does not know this format. {lookText(look)}</p>
       {possible && !answer && <p role="status" className="late text-ink-2">Trying the processors…</p>}
-      {answer?.problem && <p role="alert">The processors could not be tried. {answer.problem}</p>}
+      {answer?.problem && <p role="status">The processors could not be tried. {answer.problem}</p>}
       {answer?.value && !answer.value.length && <p className="text-ink-2">It does not read like the code of any processor. You can still choose one.</p>}
       {!!answer?.value?.length && <ul aria-label="Proposals" className="grid gap-2">
         {answer.value.map(({ target, sure, reasons }) => {

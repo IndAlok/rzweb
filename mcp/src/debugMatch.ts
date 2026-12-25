@@ -153,6 +153,22 @@ export function debugNote(program: FileBytes) {
   }
 }
 
+// a file with debug information of any build.
+export function mayBeDebugFile(data: Uint8Array) {
+  const file = FileBytes.of(data);
+  if (startsWith(file, hexOf(new TextEncoder().encode(pdbStart)))) return true;
+  try {
+    if (cab.matches(data, file)) return !!unpackedPdb(data);
+    if (isApple(file)) return appleFacts(file).hasDebugInfo;
+    if (!isElf(file.slice(0, 5))) return false;
+    const { hasDebugInfo, split } = readElfDebugIdentity(file);
+    return hasDebugInfo || split;
+  } catch {
+    // a damaged one of another program is a file like any other.
+    return false;
+  }
+}
+
 // proves that a debug file is of this very build. data is the part of it for this program.
 export function matchDebugFile(program: FileBytes, data: Uint8Array): { identity: DebugIdentity; data: Uint8Array } {
   if (data.length > companionByteLimit) throw new Error('Choose a debug file up to 32 MiB.');

@@ -98,9 +98,11 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
       const bundle = await openProject(file);
       stop.throwIfAborted();
       if (!bundle) {
+        const { notProject, projectLimit } = await import('@/lib/rizin/projectBundle');
+        const wrong = notProject(file.name, new Uint8Array(await file.slice(0, 256).arrayBuffer()));
+        if (wrong) throw wrong;
         if (!onDatabase) throw new Error('A raw Rizin project needs its binary. Open the binary first, then load the project from the workspace.');
-        const { projectLimit } = await import('@/lib/rizin/projectBundle');
-        if (file.size > projectLimit) throw new Error(`${file.name} has ${formatSize(file.size)} and is no project file.`);
+        if (file.size > projectLimit) throw new Error(`${file.name} has ${formatSize(file.size)}. A Rizin project can have up to ${formatSize(projectLimit)}.`);
         return onDatabase(new Uint8Array(await file.arrayBuffer()));
       }
       await take(bundle, file.name);

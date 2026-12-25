@@ -73,6 +73,10 @@ withDebug('shows the lines of a debug file in an analyzed project and refuses th
   const [functions] = await read();
   await expect(session.projectFiles({ add: [{ path: 'x', role: 'debug', data: sample('other.debug') }] })).rejects.toThrow('build ID differs');
   expect(await session.projectFiles()).toEqual([]);
+  const [other] = await session.projectFiles({ add: [{ path: 'a/other.debug', data: sample('other.debug') }] });
+  expect(other).toMatchObject({ role: 'other', note: 'other.debug is not used as a debug file. The GNU build ID differs from the original binary.' });
+  expect((await session.projectFiles())[0].note).toBeUndefined();
+  await session.projectFiles({ remove: 'a/other.debug' });
   expect(await lines()).toMatch(/^No source info/);
   expect((await session.projectFiles({ add: [{ path: 'shapes.debug', data: sample('shapes.debug') }] }))[0].late).toBe(true);
   expect(JSON.parse(await lines()).length).toBeGreaterThan(3);

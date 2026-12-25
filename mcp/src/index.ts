@@ -3,18 +3,15 @@ import path from 'node:path';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { serveInThread, type ThreadOptions } from './engineThread.js';
 import { isLoopback } from './loopback.js';
+import { readOptions } from './options.js';
 
 // what only some options need is loaded with them, because clients wait for the start.
 
-function flag(name: string): boolean {
-  return process.argv.includes(name);
-}
+let given: Map<string, string[]>;
 
-function argValue(name: string): string | undefined {
-  const index = process.argv.indexOf(name);
-  if (index === -1) return undefined;
-  return process.argv[index + 1];
-}
+const flag = (name: string): boolean => given.has(name);
+
+const argValue = (name: string): string | undefined => given.get(name)?.[0];
 
 function count(name: string, max: number): number | undefined {
   if (!flag(name)) return undefined;
@@ -26,7 +23,7 @@ function count(name: string, max: number): number | undefined {
 function httpPort(): number | null {
   if (!flag('--http')) return null;
   const value = argValue('--http');
-  const port = !value || value.startsWith('--') ? 8788 : Number(value);
+  const port = !value ? 8788 : Number(value);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--http needs a port from 0 to 65535.');
   return port;
 }
@@ -71,6 +68,10 @@ async function symbolServers() {
 }
 
 async function main(): Promise<void> {
+  given = readOptions(process.argv.slice(2), {
+    '--files': 'values', '--allow-write': 'switch', '--allow-raw': 'switch', '--allow-network': 'switch', '--keep-revisions': 'value', '--storage-budget': 'value',
+    '--debuginfod': 'value', '--pdb-server': 'value', '--http': 'maybe', '--tab': 'value', '--relay': 'value',
+  }, ' RZWEB_CONTEXT_DIR in the environment names the folder of the projects.');
   const page = tabPage();
   const relay = relayAddress();
   const rights = {
@@ -80,14 +81,13 @@ async function main(): Promise<void> {
   const port = httpPort();
   const megabytes = count('--storage-budget', 2 ** 32);
   const limits = { autosaves: count('--keep-revisions', 100), budget: megabytes && megabytes * 2 ** 20 };
-  const named = process.argv.flatMap((arg, i, all) => arg === '--files' ? [all[i + 1]] : []);
-  const folders = named.length ? named : process.env.RZWEB_FILES?.split(path.delimiter).filter(Boolean) ?? [];
+  const folders = given.get('--files') ?? process.env.RZWEB_FILES?.split(path.delimiter).filter(Boolean) ?? [];
   const files = folders.length ? await (await import('./fileScope.js')).chosenFolders(folders) : undefined;
-  const options: ThreadOptions = { rights, files, limits, symbols: await symbolServers() };
+  const thread: ThreadOptions = { rights, files, limits, symbols: await symbolServers() };
 
   let end: ((reason: string) => Promise<void>) | undefined;
   const serve = async (transport: Transport | Promise<Transport>) => {
-    if (!page) return serveInThread(transport, { options });
+    if (!page) return serveInThread(transport, { options: thread });
     const { serveTab } = await import('./tabServer.js');
     const open = relay ? (await import('./tabRelay.js')).openRelay.bind(null, page, relay) : (await import('./tabPort.js')).openPort.bind(null, page);
     end = await serveTab(await transport, open);
