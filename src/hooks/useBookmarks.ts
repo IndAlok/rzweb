@@ -3,6 +3,7 @@ import { toast } from '@/lib/toast';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { getContext, toggleBookmark } from '@/lib/rizin/contextStore';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import { address64, compareAddresses } from '@/lib/rizin/mappedPage';
 
 export type Bookmark = { name: string; address: Address };
@@ -20,7 +21,7 @@ export function useBookmarks(id: string | null, instance: RizinInstance | null, 
   useEffect(() => {
     if (!id || !instance) return;
     let active = true;
-    readBookmarks(id, instance).then(marks => { if (active) setKnown({ instance, marks }); }, error => toast.error(String(error)));
+    readBookmarks(id, instance).then(marks => { if (active) setKnown({ instance, marks }); }, error => toast.error('Bookmarks not read', { description: reasonOf(error) }));
     return () => { active = false; };
   }, [id, instance, revision]);
   const read = known?.instance === instance ? known.marks : none;

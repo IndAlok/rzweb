@@ -25,6 +25,7 @@ interface SavedInput {
   data: Uint8Array | { path: string; changes?: StoredImage };
   target?: RawTarget;
   loadBase?: string;
+  ending?: string;
   rzdb: Uint8Array | null;
   address?: Address;
   // the other side. its functions decide which code is read here.
@@ -95,7 +96,7 @@ if (parentPort && workerData?.data) {
       if (maps) engine.showMaps(maps);
       value.format = engine.withFiles(stagedFormats(own), folder => readFormats(run, folder, own, query));
     }
-    if (input.start) value.evaluated = evaluateInstructions(run, input.start);
+    if (input.start) value.evaluated = evaluateInstructions(run, input.start, engine.profile().version);
     if (input.address != null) {
       value.functions = captureFunctions(run, [input.address]);
       value.target = readTarget(run, input.target);

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Busy, Button, Check, Dialog, DialogPanel, Field, Input, Select } from '@/components/ui';
 import { asTyped } from '@/lib/asTyped';
 import { DataTable, type DataColumn } from '@/components/ui/DataTable';
 import { byteCount } from '../../../mcp/src/changeLog';
 import { describeSide } from '../../../mcp/src/comparedSide';
-import { useKept } from '@/hooks';
+import { useEngineState, useKept } from '@/hooks';
 import { functionPartners, notCompared, type AnalysisDifference } from '../../../mcp/src/semanticComparison';
 import { differenceColumns, differencesTable, withoutCommentText } from '../../../mcp/src/report';
 import type { Address } from '@/lib/rizin/analysisModel';
@@ -12,6 +12,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import { listContexts, listRevisionMeta } from '@/lib/rizin/contextStore';
 import { compareFunctions, compareProject } from '@/lib/rizin/compareProject';
 import { chooseFunction, otherFunctions } from '@/lib/rizin/functionChoice';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 
 export type Comparison = Awaited<ReturnType<typeof compareProject>>;
 type Detail = Awaited<ReturnType<typeof compareFunctions>>;
@@ -42,6 +43,9 @@ const blockColumns: DataColumn<Detail['blocks'][number]>[] = [
   { title: 'Differences', value: row => row.changes?.join(', ') },
 ];
 const differences: DataColumn<AnalysisDifference>[] = differenceColumns.map(column => / name$/.test(column.title) ? { ...column, main: true } : column);
+
+// the table of functions fills the window, so the instructions of a pair come up below it.
+const showResult = (node: HTMLElement | null) => node?.scrollIntoView({ block: 'start' });
 
 interface Props {
   id: string;
@@ -75,22 +79,28 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
   const [chosen, setChosen] = useState<AnalysisDifference | null>(null);
   const [partner, setPartner] = useState('');
   const [bytes, setBytes] = useState(false);
+  const { head } = useEngineState(rizin, () => ({ head: rizin.head }));
+  const functionList = useId();
   const controller = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let active = true;
-    void listContexts().then(items => { if (active) setContexts(items); }, error => {
-      if (active) setError(String(error));
-    });
+    void listContexts().then(items => {
+      if (!active) return;
+      setContexts(items);
+      setProject(chosen => items.some(row => row.id === chosen) ? chosen : id);
+    }, error => { if (active) setError(reasonOf(error)); });
     return () => { active = false; controller.current?.abort(); };
-  }, []);
+  }, [id, setProject]);
   useEffect(() => {
     let active = true;
-    void listRevisionMeta(project).then(items => { if (active) setRevisions(items); }, error => {
-      if (active) setError(String(error));
-    });
+    void listRevisionMeta(project).then(items => {
+      if (!active) return;
+      setRevisions(items);
+      setRevision(chosen => items.some(row => row.id === chosen) ? chosen : '');
+    }, error => { if (active) setError(reasonOf(error)); });
     return () => { active = false; };
-  }, [project]);
+  }, [project, head, setRevision]);
 
   function begin() {
     controller.current?.abort();
@@ -208,7 +218,7 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
       {error && <p role="alert" className="shrink-0 text-danger [overflow-wrap:anywhere]">{error}</p>}
       {report && <>
         <div className="grid shrink-0 gap-1 text-ink-2 [overflow-wrap:anywhere]">
-          {comparison?.project.revision !== rizin.head &&
+          {comparison?.project.revision !== head &&
             <p role="status" className="font-semibold text-ink">This project changed after the comparison. Compare again to see it as it is now.</p>}
           <p>Baseline · {describeSide(report.baseline, comparison!.baseline)}</p>
           <p>This project · {describeSide(report.current, comparison!.project)}</p>
@@ -232,7 +242,7 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
           </Field>
         </div>
         <div className="flex min-h-[max(18rem,41vh)] flex-1 flex-col border border-rule">
-          <DataTable heading title={shown.table} noun={['difference', 'differences']} rows={visible} columns={differences} source={source} forExport={withoutCommentText}
+          <DataTable heading className="flex-1" title={shown.table} noun={['difference', 'differences']} rows={visible} columns={differences} source={source} forExport={withoutCommentText}
             empty={scope && notCompared(scope) || (filter === 'all' ? 'Neither side has any.' : 'No differences of this kind.')}
             options={{ Scope: domain || 'All records', Show: filter }} leftOut={shown.leftOut}
             menu={row => {
@@ -249,9 +259,9 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
         {others && <form aria-label="Compare with another function" className="flex shrink-0 flex-wrap items-end gap-2"
           onSubmit={event => { event.preventDefault(); compareChosen(); }}>
           <Field className="flex-[1_1_15rem]" label={<>Compare {(chosen!.current ?? chosen!.baseline)!.name} at {(chosen!.current ?? chosen!.baseline)!.address} with a function of {others.side === 'baseline' ? 'the baseline' : 'this project'}</>}>
-            {props => <Input {...props} {...asTyped} autoFocus list="other-functions" className="font-mono" placeholder="Name or address" value={partner} onChange={event => setPartner(event.target.value)} />}
+            {props => <Input {...props} {...asTyped} autoFocus list={functionList} className="font-mono" placeholder="Name or address" value={partner} onChange={event => setPartner(event.target.value)} />}
           </Field>
-          <datalist id="other-functions">
+          <datalist id={functionList}>
             {others.functions.filter(entry => (entry.name + ' ' + entry.address).includes(partner.trim())).slice(0, 100)
               .map(entry => <option key={entry.address} value={entry.address!}>{entry.name}</option>)}
           </datalist>
@@ -260,7 +270,7 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
         </form>}
       </>}
       {detail && <>
-        <p role="status" className="shrink-0 [overflow-wrap:anywhere]">Control flow blocks {detail.blocksEqual ? 'match' : 'differ'} · {detail.baseline} → {detail.current}</p>
+        <p role="status" ref={showResult} className="shrink-0 [overflow-wrap:anywhere]">Control flow blocks {detail.blocksEqual ? 'match' : 'differ'} · {detail.baseline} → {detail.current}</p>
         {changed.blocks.length > 0 &&
           <div className="h-56 shrink-0 border border-rule"><DataTable heading title="Block differences" noun={['block', 'blocks']} rows={changed.blocks} columns={blockColumns}
             source={source} options={compared} /></div>}

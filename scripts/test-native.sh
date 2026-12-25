@@ -28,8 +28,15 @@ logged() {
     fi
 }
 
-logged web npm test | tee "$reports/web.txt"
-logged mcp npm --prefix mcp test | tee "$reports/mcp.txt"
+# the page's tests of the server start it.
+npm --prefix mcp run build
+# the list of the findings is not in a public copy.
+without=()
+if [[ ! -d docs/port ]]; then without=(-- --exclude src/lib/__tests__/findings.test.ts); fi
+logged web npm test "${without[@]}" | tee "$reports/web.txt"
+NODE_OPTIONS=--test-reporter=tap logged mcp npm --prefix mcp test | tee "$reports/mcp.txt"
+# logs of run-suites.py with the same engine, when there are any, say which views were tested.
+node scripts/inventory.mjs "$RZWEB_INVENTORY" "$reports/mcp.txt" ${RZWEB_PAGE_LOGS:+"$RZWEB_PAGE_LOGS"/*.log}
 # with an older engine there is everything that a test can ask for.
 if [[ -n ${RZWEB_OLDER_WASM_DIR:-} ]] && grep -aE '[1-9][0-9]* skipped|skipped [1-9]' "$reports"/{web,mcp}.txt; then
     echo "Tests were left out" >&2

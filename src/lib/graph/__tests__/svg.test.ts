@@ -51,3 +51,10 @@ it('stays a valid file with names of any kind', () => {
 it('shows the colour of a highlighted instruction', () => {
   expect(count(graphSvg(picture, '', new Map([[0x1000, 'red']])), '<rect')).toBe(graph.nodes.length + 2);
 });
+
+it('keeps the spaces inside a text', () => {
+  const spaced = blocksOf(graph, new Map([['a', { labels: [], rows: [{ line: cmp, remarks: ['"a   b"'] }] }]]), { calls: false, text: true, addresses: true, known: { names: new Map(), strings: new Map() } });
+  const file = graphSvg({ ...picture, blocks: spaced }, '');
+  expect(file).toContain('&quot;a   b&quot;');
+  expect(file).toMatch(/<g [^>]*xml:space="preserve"/);
+});

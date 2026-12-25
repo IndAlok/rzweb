@@ -2,6 +2,52 @@
 
 the page works without it. everything here is an addition that one can run on a machine of one's own.
 
+## trying it on your own computer
+
+with an engine from `npm run engine` and the packages of `mcp/` installed:
+
+```sh
+npm --prefix mcp run build
+node mcp/dist/host/index.js
+```
+
+it listens on `http://localhost:8790` for programs of this computer only and keeps its files in `~/.rzweb/server`. `--config <file>` gives it settings.
+
+## settings
+
+one json file, on the machine `/etc/rzweb/server.json`. no key is needed, and one that the server does not know stops it with a reason. `systemctl restart rzweb` reads the file again.
+
+| key | default | is |
+| --- | --- | --- |
+| `listen` | 8790 | a port of this computer, or the path of a socket |
+| `address` | the port on localhost | the address that people use |
+| `store` | `~/.rzweb/server` | the folder of the accounts |
+| `visitor_header` | `x-real-ip` behind a socket, else none | where the web server in front writes the address of a visitor |
+| `origins` | `["https://rizin.pages.dev"]` | web pages that may send files and call tools |
+| `engine` | the one of `npm run engine` | `{"folder": "...", "manifest": "<sha-256 of its manifest.json>"}`. the digest can be left out |
+| `operator` | none | `{"name": "...", "contact": "..."}` for the privacy page: who runs this server, and where abuse is reported. **enter it before others use the server** |
+| `machine` | none | `{"name": "...", "backup_days": 7}` for the same page: whose machine it is, and how long copies of its disk are kept |
+| `client_documents` | `false` | `true` lets an app sign in with the address of its own description |
+| `limits` | | the numbers below, and those of the [page](#what-the-page-asks-it-for) |
+
+`install.sh` writes `address`, `listen` and `store` and leaves everything else in the file alone.
+
+| key in `limits` | default | is |
+| --- | --- | --- |
+| `account_mb`, `file_mb` | 256, 100 | everything in one account, and one file |
+| `idle_days` | 14 | days without use before an account is deleted |
+| `disk_reserve_mb` | 2048 | what stays free on the disk. below that nobody can store anything new |
+| `new_accounts_per_day` | 20 | of one network |
+| `engines`, `engines_mb`, `engine_mb` | 10, 3000, 900 | accounts that work at the same time, the memory of all engines, and of one |
+| `engine_idle_s`, `engine_hold_s`, `engine_turn_s` | 300, 2, 60 | seconds that an engine stays after its last call, that it is safe from others after a call, and that it may work while others wait |
+| `call_cpu_s`, `call_wait_s` | 300, 900 | processor time of one call, and how long a call may take in all |
+| `calls_per_account`, `line_s` | 8, 45 | calls of one account at a time, and seconds that a call waits for a free engine |
+| `connections` | 512 | open connections |
+
+a network is one ipv4 address or one /64 of ipv6. all networks of one /48 together get four times as much.
+
+anybody can make an account, so somebody who wants to can fill the disk within days: 20 accounts of 256 mb are 5 gb. nothing of others is lost then, but new files are refused until accounts end. `rzweb state` says so. smaller numbers for `new_accounts_per_day` and `account_mb` make it slower.
+
 ## the machine
 
 ubuntu 24.04 on x86-64, empty. 2 cores, 4 gib of memory and 10 gb of disk are enough, and a container (lxc) will do. the host name has to lead to it on port 80 and 443.
@@ -23,7 +69,7 @@ ubuntu 24.04 on x86-64, empty. 2 cores, 4 gib of memory and 10 gb of disk are en
 | where | what |
 | --- | --- |
 | `/opt/rzweb/<version>` | the program with its engine. `current` and `previous` lead to two of them |
-| `/etc/rzweb` | `server.json` (settings of the server, see above), `install.conf` (answers for the script), and files that the script writes again each time |
+| `/etc/rzweb` | `server.json` ([settings](#settings) of the server), `install.conf` (answers for the script), and files that the script writes again each time |
 | `/var/lib/rzweb` | the encrypted folders of the accounts |
 | `/var/lib/rzweb-mirror`, `/var/lib/rzweb-lab`, `/var/lib/rzweb-acme` | engine files, the build under test, the questions of the certificate authority |
 
@@ -131,6 +177,7 @@ curl https://<host name>/health   # the short answer for a monitor: 200 or 503
 | --- | --- |
 | `the certificate ends in ... days` | `certbot renew` says why. port 80 has to reach the machine, the authority asks there |
 | `the disk is ... % full` | the row `disk` says who has it. the server refuses new files before that and never deletes one early |
+| `the server takes no new files` | the row `disk` says who has the room. the server never deletes an account early, smaller limits help from then on |
 | `engines were ended since the start` | single files needed more memory than one account gets. only a problem when it grows every day |
 | `the engine could not be copied` | the next try comes within the hour. the page does not need the copy |
 

@@ -16,6 +16,7 @@ import { roleOf, withFiles } from '../../../mcp/src/attachedFiles';
 import { readReferenceData, type DataFile } from '../../../mcp/src/referenceData';
 import { applySignatures } from '../../../mcp/src/signatures';
 import { attachedFormats, readFormats, stagedFormats, type FormatQuery } from '../../../mcp/src/formatDescriptions';
+import { calculate } from '../../../mcp/src/calculator';
 import { checksumAlgorithms, checksums, type ChecksumRange } from '../../../mcp/src/checksum';
 import { placeWork, takeWork } from '../../../mcp/src/ownWork';
 import { addFiles, afterWork, debugFile, projectPath, removeFile, type ProjectFile } from '../../../mcp/src/projectFiles';
@@ -80,7 +81,7 @@ import type {
 import { packProject } from '../../../mcp/src/projectExtras';
 import { encodeProjectBundle, type ProjectFormat } from './projectBundle';
 import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
-import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, withSwitchDefaults } from './graphs';
+import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, outgoingCalls, withSwitchDefaults } from './graphs';
 import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
 import { assembleFunctionBriefing, mapFunctionSummary } from '../context/briefing';
 import { filterByQuery, paginate } from '../context/pagination';
@@ -90,6 +91,8 @@ import {
   enforceStorageLimit, isSnapshot, recordAnalysisJob, recordAnalysisStage, rememberBase, rememberDownload, rememberSeek, settleJobs,
   toggleBookmark, updateContext,
 } from './contextStore';
+import * as library from './contextStore';
+import type { CommitDetails, ToolHost } from './toolHost';
 import { holdJob } from './jobLock';
 import { checkProjectFile, fileLayout, savedHere } from '../../../mcp/src/foreignProject';
 import { readBase, saveAtBase } from '../../../mcp/src/loadBase';
@@ -192,6 +195,8 @@ const reportCommands: Record<ReportName, [string[], string]> = {
   functions: [['aflj'], 'Functions'], strings: [['izzj', 'izj'], 'Strings'], imports: [['iij'], 'Imports'],
   exports: [['iEj'], 'Exports'], sections: [['iSj'], 'Sections'],
 };
+const headerReports: ReportName[] = ['imports', 'exports', 'sections'];
+const fileChanged = 'The file changed after this report was read.';
 const PERSIST_THROTTLE_MS = 1500;
 
 interface Moment {
@@ -235,6 +240,10 @@ export interface StopSignal {
   clear(): void;
 }
 const stopped = 'Stopped before it finished.';
+
+// rizin 0.9 says nothing about a write that a locked file refused, 0.10 only that it failed.
+const lockedReason = ({ error, stderr }: TimedCommand) =>
+  !error || /\bwrite\b/i.test(error + stderr) ? [error, 'Unlock editing first.'].filter(Boolean).join('\n') : error;
 
 interface StageJob {
   id: string;
@@ -444,6 +453,8 @@ export class RizinSession {
   private sentStrings?: unknown[];
   private listed?: { from: unknown[]; rows: unknown[] };
   private reportsRead: { image: FileBytes | null; source?: string } | null = null;
+  // rizin reads the headers only when it opens a file.
+  private headersOutdated = false;
   private filePath = '';
   private analysisCompleted = false;
   private _fileHash = '';
@@ -846,7 +857,10 @@ export class RizinSession {
 
   private openDescriptor(api: NativeSessionApi, id: number, writeMode: boolean) {
     const opened = this.openFileIn(api, id, writeMode);
-    if (opened) this.openedMaps = knownMaps(this.mapCommand);
+    if (opened) {
+      this.openedMaps = knownMaps(this.mapCommand);
+      this.headersOutdated = false;
+    }
     return opened;
   }
 
@@ -929,11 +943,15 @@ export class RizinSession {
   // session resets these to defaults on every open/load, so re-apply them here.
   // scr.color=3 enables truecolor SGR output so the terminal shows Rizin's
   // native syntax highlighting. scr.utf8 stays off to keep output ASCII-safe.
+  // tools read without colors, as the server does.
+  private plain = false;
+
   private applyDisplayDefaults(): void {
     this.runNativeCommand(
       'e scr.color=3;e scr.color.args=true;e scr.color.bytes=true;e scr.prompt=false;e scr.utf8=false;e scr.utf8.curvy=false;e log.level=3;e scr.pager=',
       { context: 'metadata', commandLabel: 'Native bootstrap', suppressNotice: true }
     );
+    if (this.plain) this.runNativeCommand('e scr.color=0', { context: 'metadata', suppressNotice: true });
   }
 
   // a project carries the i/o settings of the session that saved it, older runtimes keep them.
@@ -1515,13 +1533,14 @@ export class RizinSession {
     this.scriptUndo = null;
     this.dirty = true;
     this.imageChanged = true;
+    this.headersOutdated = true;
     this.achievedDepth = 0;
     this.analysisCompleted = false;
     if (this.analysisData) {
       this.analysisData.functionDetails = {};
       // other objects, because the page is sent only those.
       this.analysisData.reports = Object.fromEntries(Object.entries(this.analysisData.reports ?? {}).map(([name, report]) => [name,
-        report.status === 'ready' || report.status === 'partial' ? { ...report, status: 'stale', message: 'The file changed after this report was read.' } : report]));
+        report.status === 'ready' || report.status === 'partial' ? { ...report, status: 'stale', message: fileChanged } : report]));
     }
     this.schedulePersist();
     this.emitAnalysisChanged();
@@ -1695,7 +1714,7 @@ export class RizinSession {
     const { script } = this;
     const writes = writesBytes(source);
     if (writes && this.lock.unlocked) result.error = [result.error, this.commitWrites()].filter(Boolean).join('\n') || undefined;
-    else if (writes && !this.engineFile?.written) result.error ??= 'Unlock editing first.';
+    else if (writes && !this.engineFile?.written) result.error = lockedReason(result);
     if (!script) return;
     script.writes ||= writes;
     if (!result.error) script.depth = depthAfter(script.depth, source, result.stderr);
@@ -1861,8 +1880,12 @@ export class RizinSession {
 
   // without references and variables, which are most of a row. the page asks for those of one function.
   private listedFunctions() {
-    const from = this.analysisData!.functions;
-    if (this.listed?.from !== from) this.listed = { from, rows: from.map(listedFunction) };
+    const from = this.analysisData!.functions as FunctionLike[];
+    if (this.listed?.from !== from) {
+      const calls = new Map<Address, number>();
+      for (const { target } of from.flatMap(outgoingCalls)) calls.set(target, (calls.get(target) ?? 0) + 1);
+      this.listed = { from, rows: from.map(fn => ({ ...listedFunction(fn), calls: calls.get(fn.offset!) ?? 0 })) };
+    }
     return this.listed.rows;
   }
 
@@ -1887,15 +1910,17 @@ export class RizinSession {
     this.emit({ event: 'analysisChanged', analysis: this.snapshotAnalysis(), state: this.snapshot() });
   }
 
+  private nativeCatalog() {
+    return this.parseJSON(this.nativeApi?.getCommandCatalog?.(this.nativeSessionId!) ?? '{}') as Record<string, unknown>;
+  }
+
   private loadCommandCatalogFromNative(): Record<string, RizinCommandHelpEntry> | null {
     if (!this.hasNativeSession() || !this.nativeApi?.getCommandCatalog || this.nativeSessionId == null) {
       return null;
     }
 
     try {
-      const raw = this.nativeApi.getCommandCatalog(this.nativeSessionId);
-      const parsed = this.parseJSON(raw);
-      const catalog = readCatalog(parsed);
+      const catalog = readCatalog(this.nativeCatalog());
       return Object.keys(catalog).length > 0 ? catalog : null;
     } catch {
       return null;
@@ -2248,7 +2273,7 @@ export class RizinSession {
     let state: ReportState;
     if (valid) {
       this.analysisData[key] = value;
-      state = command === commands[0] ? { status: 'ready', command } : {
+      state = command === commands[0] ? this.headersOutdated && headerReports.includes(key) ? { status: 'stale', command, message: fileChanged } : { status: 'ready', command } : {
         status: 'partial', command,
         message: commands[0] + (truncated ? ` is above the ${formatBytes(this.runtimeConfig.maxOutputBytes)} output limit.`
           : ' was unavailable.' + because) + ' Showing ' + command + ' with narrower coverage.',
@@ -2306,7 +2331,6 @@ export class RizinSession {
       { key: 'libraries', commands: ['ilj'], label: 'Libraries' },
       { key: 'mainAddress', commands: ['iMj'], label: 'Main address' },
       { key: 'segments', commands: ['iSSj'], label: 'Segments' },
-      { key: 'hashes', commands: ['iTj'], label: 'Hashes' },
       { key: 'versionInfo', commands: ['iVj'], label: 'Version info' },
       { key: 'relocations', commands: ['irj'], label: 'Relocations' },
       { key: 'maps', commands: ['omlj'], label: 'Mapped ranges' },
@@ -2527,6 +2551,16 @@ export class RizinSession {
 
   reloadReport(name: ReportName, scan?: StringScan): ReportState {
     if (!this._isOpen || !this.analysisData) throw new Error('No file loaded');
+    if (this.headersOutdated && headerReports.includes(name)) {
+      if (!this.reopenProject(this.projectText.save())) {
+        this._isOpen = false;
+        throw new Error('Rizin could not open the changed file. Reopen the last saved revision.');
+      }
+      for (const key of headerReports) this.loadArrayIntoAnalysis(key, ...reportCommands[key]);
+      this.loadInfoIntoAnalysis();
+      this.emitAnalysisChanged();
+      return this.analysisData.reports![name]!;
+    }
     const before = scan && setScan(this.readPlain, scan);
     const [commands, label] = reportCommands[name];
     try {
@@ -2731,7 +2765,7 @@ export class RizinSession {
     const contextId = config?.contextId;
     const context = contextId ? await getContext(contextId) : undefined;
     if (contextId && !context) throw new Error('This saved project no longer exists.');
-    const original = context ? await openOriginal(context.artifactHash) : await openBytes(file.data ?? new Uint8Array());
+    const original = context ? await openOriginal(context.artifactHash, file.picked) : await openBytes(file.data ?? new Uint8Array());
     if (!original) throw new Error('The original file of this project is no longer stored.');
     checkFileSize(original.size);
     this.file = file;
@@ -2972,8 +3006,10 @@ export class RizinSession {
     const original = data || !this.original ? await openBytes(data ?? new Uint8Array()) : this.original;
     checkFileSize(original.size);
     if (target) validateTarget(target, original.size);
+    // some formats are known only by the ending of the name.
+    const name = data instanceof File ? data.name : !data && this.file?.name || 'preview';
     await this.close();
-    this.file = { name: 'preview', target };
+    this.file = { name, target };
     this.original = original;
     this.loadBase = loadBase;
     this.buildStablePaths(this.file, 'preview');
@@ -3068,7 +3104,7 @@ export class RizinSession {
         const { fileImage: before, achievedDepth: depth } = this;
         this.syncWrites();
         const written = this.fileImage !== before;
-        if (!result.error && !this.writeMode && !written && writesBytes(originalCmd)) result.error = 'Unlock editing first.';
+        if (!this.writeMode && !written && writesBytes(originalCmd)) result.error = lockedReason(result);
         const effect = written ? 'file' : commandEffect(originalCmd, result);
         if (!result.error) this.countStages(depthAfter(depth, originalCmd, result.stderr), written && !writesBytes(originalCmd));
 
@@ -3161,7 +3197,7 @@ export class RizinSession {
 
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
     address = functionAt(command => parseNativeJson(this.readView(command)), address)?.offset ?? address;
-    const fromAflj = buildCallGraphFromFunctions(functions, address, { mode, expanded });
+    const fromAflj = nameCallTargets(buildCallGraphFromFunctions(functions, address, { mode, expanded }), this.readPlain);
     // agc knows callees only.
     if (fromAflj.nodes.length > 0 || mode === 'global' || mode === 'callers') {
       return fromAflj;
@@ -3256,7 +3292,7 @@ export class RizinSession {
   }
 
   evaluate(start: StartState) {
-    return evaluateInstructions(this.annotationCommand, start);
+    return evaluateInstructions(this.annotationCommand, start, this.module.profile?.version);
   }
 
   describeFunction(address: Address) {
@@ -3358,7 +3394,11 @@ export class RizinSession {
       addedAt: Date.now(), projectId,
     };
     if (file.role === 'debug') this.matchDebugFile(data);
-    if (file.role === 'data') file.pack = (await readReferenceData(name, data, this.module.profile?.version)).pack;
+    if (file.role === 'data') {
+      const { pack, signatures } = await readReferenceData(name, data, this.module.profile?.version);
+      file.pack = pack;
+      file.signatures = signatures.length;
+    }
     this.files.add(file, data);
     return file;
   }
@@ -3400,6 +3440,14 @@ export class RizinSession {
   readFormats(own: DataFile[], query: FormatQuery, maps?: MapChanges) {
     restoreMaps(this.mapCommand, this.openedMaps, maps);
     return withFiles(this.module.FS, stagedFormats(own), folder => readFormats(this.annotationCommand, folder, own, query));
+  }
+
+  calculate(text: string, expression: string | undefined, address: Address) {
+    // a line that is not finished fails often, and that is no notice.
+    return calculate(command => {
+      const { output, stderr, error } = this.runSessionCommand(command, { context: 'command', suppressNotice: true, returnFailure: true, direct: true });
+      return { stdout: output, stderr: stderr || (error ?? '') };
+    }, text, expression, address);
   }
 
   checksums(range?: ChecksumRange, algorithms: readonly string[] = []) {
@@ -3455,6 +3503,13 @@ export class RizinSession {
     this.emitAnalysisChanged();
   }
 
+  // the program without any project.
+  private openFresh(files: ProjectFile[]) {
+    this.files.stage(files);
+    if (!this.openDescriptor(this.nativeApi!, this.nativeSessionId!, this.writeMode)) throw new Error('Could not open the program with this file.');
+    this.applyDisplayDefaults();
+  }
+
   // opens the program again with another debug file. rizin takes its names and types only into a program without any work.
   private async relist(next: ProjectFile[]) {
     const { files, runs } = this.record;
@@ -3462,9 +3517,7 @@ export class RizinSession {
     this.record = { ...this.record, files: next };
     const project = this.projectText.save();
     const open = (list: ProjectFile[]) => {
-      this.files.stage(list);
-      if (!this.openDescriptor(this.nativeApi!, this.nativeSessionId!, this.writeMode)) throw new Error('Could not open the program with this file.');
-      this.applyDisplayDefaults();
+      this.openFresh(list);
       restoreMaps(this.mapCommand, this.openedMaps, this.record.maps);
     };
     if (!Object.keys(runs).length) {
@@ -3501,7 +3554,8 @@ export class RizinSession {
     const apply = prepareSetting(this.settingCommand, this.projectText, this.settingScope, name, value);
     return this.commitAnnotation(() => apply(command => {
       const result = this.runSessionCommand(command, { context: 'command', commandLabel: 'Setting', suppressNotice: true, returnFailure: true, direct: true });
-      requireComplete(result);
+      // rizin 0.10 fails when it refuses a value. the value that is left says so too, with the name of the setting.
+      if (result.status !== 'error') requireComplete(result);
       return result.stderr;
     }), settingChange, 'file');
   }
@@ -3555,6 +3609,138 @@ export class RizinSession {
     }
     this.emitAnalysisChanged();
     return receipt;
+  }
+
+  // for the tools that a client of the page calls.
+  get toolHost(): ToolHost {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const tab = this;
+    const report = (command: string, direct: boolean, maxOutputBytes: number) => {
+      const { output, status, error, outputBytes, truncated, invalidUtf8, stderr, interrupted = false } = tab.runSessionCommand(command, {
+        context: 'command', suppressNotice: true, returnFailure: true, raw: true, direct, maxOutputBytes,
+      });
+      return { output: tab.stripAnsi(output), status, error, outputBytes, truncated, invalidUtf8, log: tab.stripAnsi(stderr).slice(0, 65536), interrupted };
+    };
+    let release: (() => void) | undefined;
+    return {
+      library,
+      get contextId() { return tab.runtimeConfig.contextId; },
+      get head() { return tab.head; },
+      get file() { return tab.file!; },
+      get hash() { return tab._fileHash; },
+      get original() { return tab.original!; },
+      get image() { return tab.fileImage!; },
+      get edits() { return tab.edits.snapshot(); },
+      get depth() { return tab.achievedDepth; },
+      get analysisDepth() { return tab.runtimeConfig.analysisDepth; },
+      get loadBase() { return tab.loadBase; },
+      get ownBase() { return tab.ownBase; },
+      get runtimeKey() { return tab.module.runtimeKey; },
+      get runtime() { return tab.module; },
+      get settingScope() { return tab.settingScope; },
+      get pdb() { return tab.files.pdb; },
+      get saveIssue() { return tab.saveIssue; },
+      get record() { return tab.record; },
+      set record(record) { tab.record = record; },
+      analysisKey: () => tab.analysisKey(),
+      stopRequested: () => tab.stop.requested(),
+      run: (command, call, limit) => report(command, call === 'command', limit),
+      catalog: () => tab.nativeCatalog(),
+      save: () => tab.persistNativeProject(),
+      followBase: () => tab.followBase(),
+      readPlain: on => {
+        tab.plain = on;
+        tab.applyDisplayDefaults();
+      },
+      settle: async () => {
+        tab.cancelScheduledPersist();
+        await tab.saving.catch(() => false);
+      },
+      editBytes: command => {
+        const locked = !tab.writeMode;
+        if (locked) tab.setWriteMode(true);
+        try {
+          const result = report(command, true, 16 * 1024 * 1024);
+          try {
+            tab.syncWrites();
+          } catch (error) {
+            result.error ??= reasonOf(error);
+          }
+          return result;
+        } finally {
+          if (locked && tab.writeMode) tab.setWriteMode(false);
+        }
+      },
+      open: (project, image, loadBase, edits) => {
+        const state = tab.moment();
+        const previous = tab.loadBase;
+        Object.assign(tab, { fileImage: image, loadBase, imageChanged: image !== tab.original });
+        tab.stageImage(image);
+        if (tab.reopenProject(project)) {
+          tab.edits.restore(edits, image);
+          return;
+        }
+        Object.assign(tab, { fileImage: state.image, loadBase: previous, imageChanged: state.imageChanged });
+        tab._isOpen = false;
+        throw new Error('Could not go back to the project as it was. Reopen the last saved revision.');
+      },
+      openFresh: files => tab.openFresh(files),
+      showMaps: maps => {
+        restoreMaps(tab.mapCommand, tab.openedMaps, maps);
+        tab.record.maps = maps;
+      },
+      withFiles: (files, use) => withFiles(tab.module.FS, files, use),
+      readFile: async hash => {
+        const data = await tab.files.read(hash);
+        return data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+      },
+      commit: (reason, details) => tab.commitTool(reason, details),
+      job: async (id, status, depth, stage) => {
+        const { contextId } = tab.runtimeConfig;
+        if (depth) tab.runtimeConfig.analysisDepth = depth;
+        if (status === 'analyzing') {
+          if (contextId && !release) void holdJob(id, () => new Promise<void>(done => { release = done; }));
+        } else {
+          release?.();
+          release = undefined;
+        }
+        const states = { analyzing: 'analyzing', idle: 'idle', failed: 'failed', interrupted: 'failed' } as const;
+        tab.emitJob({
+          id, contextId: contextId ?? 'anonymous', phase: status === 'idle' ? 'cancelled' : stage ?? status, progress: status === 'idle' ? 100 : 5,
+          message: status === 'analyzing' ? `Running ${stage}.` : status === 'idle' ? 'Analysis cancelled between stages' : 'Analysis failed.', status: states[status],
+        });
+        if (!contextId) return true;
+        if (status === 'analyzing' && stage && await recordAnalysisStage(contextId, id, stage)) return true;
+        return Boolean(await recordAnalysisJob(contextId, id, states[status], undefined, depth));
+      },
+    };
+  }
+
+  private async commitTool(reason: RevisionReason, { changes = [], depth, restoredFrom, edits, jobId }: CommitDetails) {
+    const { contextId } = this.runtimeConfig;
+    const before = { changes: [...this.changes], achievedDepth: this.achievedDepth, neverAnalyzed: this.neverAnalyzed, analysisData: this.analysisData };
+    this.cancelScheduledPersist();
+    try {
+      if (depth !== undefined) this.achievedDepth = depth;
+      if (depth) this.neverAnalyzed = false;
+      if (restoredFrom) this.edits.restore(edits, this.fileImage!);
+      const bytes = this.byteChanges(this.fileImage!);
+      for (const change of changes) if (!bytes.includes(change)) this.note(change);
+      if (this.analysisData) this.analysisData = { ...this.analysisData, functionDetails: {} };
+      await this.refreshAnalysisData(this.refreshPlan('file'), false);
+      if (contextId) {
+        const saved = await this.persistCurrentAnalysis(reason, { restoredFrom, ...jobId && { job: { id: jobId, continues: false } } });
+        if (!saved) throw new Error('Could not save this edit.');
+        this.persistDirty = false;
+      } else if (this.runtimeConfig.enableCache) this.schedulePersist();
+    } catch (error) {
+      Object.assign(this, before);
+      throw error;
+    }
+    if (jobId) {
+      this.emitJob({ id: jobId, contextId: contextId ?? 'anonymous', phase: 'idle', progress: 100, message: 'Analysis complete.', status: 'idle' });
+    }
+    this.emitAnalysisChanged();
   }
 
   getDecompilation(address: number | string, engine: DecompilerChoice = 'auto') {

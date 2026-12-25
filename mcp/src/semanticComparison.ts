@@ -171,9 +171,12 @@ const plainName = (name: string) => name.replace(automaticName, '$1$2').replace(
 // of several functions with one name, rizin gives all but the first their address too.
 const givenName = ({ name, address }: Entry) => plainName(address && name.endsWith('_' + address) ? name.slice(0, -address.length - 1) : name);
 
+// the return type before a short name can hold its letters.
+const nameIn = (text: string, name: string) => name ? text.lastIndexOf(name, text.indexOf('(')) : -1;
+
 // a missing return type is printed as void once a project is reopened, and only some prototypes end with a semicolon.
 function signature(name: string, text: string) {
-  const start = name ? text.indexOf(name) : -1;
+  const start = nameIn(text, name);
   if (start < 0) return text;
   return (text.slice(0, start) || 'void ') + plainName(name) + text.slice(start + name.length).replace(/;\s*$/, '');
 }
@@ -252,8 +255,13 @@ function byAddress(rows: Entry[]) {
 }
 
 // a prototype repeats the name of its function.
-const valueOf = (row: Entry, field: string) =>
-  field === 'signature' && row.data.signature != null ? String(row.data.signature).replace(plainName(row.name), '') : row.data[field];
+function valueOf(row: Entry, field: string) {
+  const value = row.data[field];
+  if (field !== 'signature' || typeof value !== 'string') return value;
+  const name = plainName(row.name);
+  const start = nameIn(value, name);
+  return start < 0 ? value : value.slice(0, start) + value.slice(start + name.length);
+}
 
 function differences(baseline: Entry[], current: Entry[], key: RowTable, sameCpu: boolean, sameFile: boolean): AnalysisDifference[] {
   const result: AnalysisDifference[] = [];
@@ -327,7 +335,7 @@ function differences(baseline: Entry[], current: Entry[], key: RowTable, sameCpu
     if (key !== 'sections') match('section offset', row => alone(row) ? row.relative : null, renamed);
     match('address', row => alone(row) ? row.address : null, renamed);
   }
-  if (key === 'symbols' || key === 'comments') matchEqual(row => JSON.stringify([row.name, row.data]));
+  if (key === 'symbols' || key === 'comments' || key === 'marks') matchEqual(row => JSON.stringify([row.name, row.data]));
   const leftOver = (status: 'added' | 'removed', row: Entry): AnalysisDifference => {
     const difference: AnalysisDifference = { table: key, status, [status === 'added' ? 'current' : 'baseline']: row };
     if (alone(row)) return difference;
@@ -388,7 +396,7 @@ export function compareAnalysis(baseline: AnalysisSnapshot, current: AnalysisSna
       return report;
     }
     if (key === 'references') {
-      for (const row of compareReferences(sides[0], sides[1], sameFile())) rows.push(row);
+      for (const row of compareReferences(sides[0], sides[1], sameFile(), sameCpu)) rows.push(row);
       return report;
     }
     const [left, right] = [baseline, current].map(side => indexRows(side, key).filter(row => key !== 'flags' || !functionNames.has(row.name)));
@@ -434,6 +442,11 @@ export function comparisonWarnings(report: ReturnType<typeof finishComparison>, 
   // functions, variables and references without functions have the sentence above.
   const known = (reason?: string) => reason === noFunctions ? undefined : reason;
   warnings.push(...report.reports.map(row => notCompared({ ...row, baseline: known(row.baseline), current: known(row.current) })).filter(Boolean));
+  // the rows of sections have checksums, which is all that tells about bytes that are no code.
+  const [before, now] = [baseline, current].map(({ sha256, changedBlocks }) => sha256 ?? changedBlocks);
+  if (before && now && before !== now && !report.rows.some(row => row.table === 'sections' && row.status !== 'unchanged')) {
+    warnings.push('The two files differ in bytes that belong to no section. No table lists these bytes.');
+  }
   const unread = report.rows.filter(needsCode).length;
   if (unread) {
     warnings.push('The code of ' + count(unread) + (unread === 1 ? ' function' : ' functions') + ' was not compared. Only the first ' + bodyLimit +

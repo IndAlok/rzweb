@@ -518,6 +518,11 @@ check('private tabs are asked about once on every way out', async () => {
   const engine = await launch('secret');
   await analyzed(engine);
   const start = asked.length;
+  window.location.hash = 'here';
+  await pause(300);
+  window.history.back();
+  await pause(300);
+  expect(!upload() && !window.location.hash && asked.length === start, 'another hash of the same page counts as a way out');
   window.history.back();
   await pause(600);
   expect(!upload(), 'browser back dropped the private tab');
@@ -813,6 +818,30 @@ check('dialogs have names, close one at a time and give the focus back', async (
   await closes('[role=dialog]', 'closed settings');
   await focused(field, 'the settings kept the focus');
   expect(!wrong.length, wrong.join(', '));
+});
+
+// five times what a quiet machine is allowed, so this finds a slow page and not a busy machine.
+check('code and views that were open before come back in time', async () => {
+  await workspace('tiny');
+  const times = {};
+  const measure = async (kind, act, there) => {
+    const start = performance.now();
+    act();
+    await until(there, kind);
+    await painted();
+    (times[kind] ??= []).push(performance.now() - start);
+  };
+  for (let run = 0; run < 6; run++) {
+    const target = run % 2 ? '0x401115' : '0x40110d';
+    await measure('an address', () => go(target), () => line(target) && address() === target);
+    await view('Strings');
+    await until(() => find('[aria-label="Strings records"]'), 'the strings');
+    await measure('a view', () => void view('Disasm'), () => line(target));
+  }
+  for (const [kind, values] of Object.entries(times)) {
+    const middle = values.sort((a, b) => a - b)[values.length >> 1];
+    expect(middle < 1000, `${kind} took ${Math.round(middle)} ms`);
+  }
 });
 
 check('a function of 5,000 instructions', async () => {

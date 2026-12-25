@@ -5,6 +5,7 @@ import { useMedia } from '@/hooks/useMedia';
 import { codeSizes, densities, type Density } from '@/lib/appearance';
 import { clearCache, getCachedVersions, type RizinInstance } from '@/lib/rizin';
 import { fontProblem } from '@/lib/fonts';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import { setting, settingsNamed, settingsPages } from '@/lib/settingNames';
 import { systemTheme, THEMES, type ThemeId } from '@/lib/themes';
 import { confirmed } from '@/lib/ask';
@@ -108,14 +109,15 @@ function ThemePicker() {
 function CodeFont() {
   const codeFont = useSettingsStore(state => state.codeFont);
   const setCodeFont = useSettingsStore(state => state.setCodeFont);
-  const [name, setName] = useState(codeFont);
+  const [typed, setTyped] = useState<string | null>(null);
+  const name = typed ?? codeFont;
   const problem = fontProblem(codeFont);
-  const save = () => setCodeFont(name.trim());
+  const save = (font = name.trim()) => { setTyped(null); setCodeFont(font); };
   return (
-    <SettingRow {...setting('code-font')} reset={codeFont && <ResetSetting {...setting('code-font')} to="JetBrains Mono" run={() => { setName(''); setCodeFont(''); }} />}>
+    <SettingRow {...setting('code-font')} reset={codeFont && <ResetSetting {...setting('code-font')} to="JetBrains Mono" run={() => save('')} />}>
       <div className="w-36 shrink-0">
         <Input id="code-font" className="sm" autoComplete="off" spellCheck={false} placeholder="JetBrains Mono" aria-describedby="code-font-hint code-font-problem"
-          value={name} onChange={({ target }) => setName(target.value)} onBlur={save} onKeyDown={event => { if (event.key === 'Enter' && !composes(event.nativeEvent)) save(); }} />
+          value={name} onChange={({ target }) => setTyped(target.value)} onBlur={() => save()} onKeyDown={event => { if (event.key === 'Enter' && !composes(event.nativeEvent)) save(); }} />
         <p id="code-font-problem" role="status" className="pt-1 text-xs text-danger">{problem}</p>
       </div>
     </SettingRow>
@@ -154,7 +156,7 @@ function OpenSettings({ project }: SettingsProps) {
       await clearCache();
       setVersions(await getCachedVersions());
       toast.success('Removed the offline installation.');
-    } catch (error) { toast.error(String(error)); }
+    } catch (error) { toast.error('Offline installation not removed', { description: reasonOf(error) }); }
   };
 
   // the control that the search led to is only there when the dialog is.
@@ -269,9 +271,9 @@ function OpenSettings({ project }: SettingsProps) {
                 <SettingRow label="Offline installation" hint={versions.join(', ')}>
                   <div className="flex flex-wrap justify-end gap-2">
                     {import.meta.env.VITE_RIZIN_MANIFEST_SHA256 && (
-                      <Button size="sm" variant="outline" asChild><a href="/offline-recovery.html" target="_blank" rel="noopener">Offline recovery</a></Button>
+                      <Button size="sm" variant="outline" className="h-auto min-h-control whitespace-normal" asChild><a href={import.meta.env.BASE_URL + 'offline-recovery.html'} target="_blank" rel="noopener">Offline recovery</a></Button>
                     )}
-                    <Button size="sm" variant="outline" onClick={() => void removeOffline()}>Remove offline files</Button>
+                    <Button size="sm" variant="outline" className="h-auto min-h-control whitespace-normal" onClick={() => void removeOffline()}>Remove offline files</Button>
                   </div>
                 </SettingRow>
               )}

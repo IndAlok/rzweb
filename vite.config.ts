@@ -76,13 +76,15 @@ export function bundledLicenses() {
 }
 
 // the two fonts that the first page shows, so that no text is drawn twice.
+let base = '/';
 const preloadFonts: Plugin = {
   name: 'preload-fonts',
   apply: 'build',
+  configResolved: config => { base = config.base; },
   transformIndexHtml: {
     order: 'post',
     handler: (_, { bundle = {} }) => Object.keys(bundle).filter(name => /(national-park|jetbrains-mono)-400-[^/]*\.woff2$/.test(name)).map(name => ({
-      tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: '/' + name }, injectTo: 'head',
+      tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: base + name }, injectTo: 'head',
     })),
   },
 };
@@ -143,7 +145,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           compat: ['src/lib/compat.ts'],
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'react-vendor': ['react', 'react-dom', 'react-dom/client'],
           // what the start page shows. tabs and popovers come with the pages that have them.
           'ui-vendor': ['@radix-ui/react-dialog'],
           terminal: [

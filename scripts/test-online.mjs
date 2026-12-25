@@ -58,7 +58,7 @@ check('the server analyzes a program, and the page has the result', async () => 
   await pressed('Send and analyze', dialog);
   await titled('Analyzed on the online server');
   const count = Number(/Found ([\d,]+) functions/.exec(dialog().textContent)?.[1]);
-  expect(count > 5, 'the result says ' + dialog().textContent);
+  expect(count > 5 && dialog().textContent.includes('The server has deleted the program'), 'the result says ' + dialog().textContent);
   await pressed('Close', dialog);
   await until(() => named('main'), 'main in the function list');
   expect(!engine.count('startAnalysis'), 'the browser analyzed it as well');

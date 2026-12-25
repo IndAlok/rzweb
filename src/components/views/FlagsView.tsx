@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { asTyped } from '@/lib/asTyped';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
+import { useKept } from '@/hooks';
 import { Button, Input, Select } from '@/components/ui';
 import { DataTable, type DataColumn } from '@/components/ui/DataTable';
 import type { RizinInstance } from '@/lib/rizin';
@@ -93,7 +94,8 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
   const [size, setSize] = useState('1');
   const [alias, setAlias] = useState('');
   const request = useRef<symbol | null>(null);
-  const shown = useRef(initial.space);
+  const [keptSpace, keepSpace] = useKept(asked ? null : 'Flag space', initial.space);
+  const shown = useRef(keptSpace);
   const busy = state.status === 'loading';
   const selected = page.spaces.find(item => item.name === page.space);
 
@@ -112,10 +114,16 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
     request.current = id;
     if (!quiet) setState(change ? { status: 'loading', message: 'Saving flag change…' } : pending);
     try {
-      const result = await rizin.flags(space, change);
+      const result = await rizin.flags(space, change).catch(error => {
+        // the terminal can rename or remove the space.
+        if (change || space === initial.space || id !== request.current) throw error;
+        toast.error('Flag space ' + space + ' not read', { description: (error instanceof Error ? error.message : String(error)) + ' All spaces are shown.' });
+        return rizin.flags(initial.space);
+      });
       if (id !== request.current) return;
       if (result.space !== shown.current) setFilter('');
       shown.current = result.space;
+      keepSpace(result.space);
       setPage(result);
       setState({ status: 'ready', command: 'flj' });
       if (!quiet) reset();
@@ -127,11 +135,11 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
     } finally {
       if (id === request.current) request.current = null;
     }
-  }, [rizin]);
+  }, [rizin, keepSpace]);
 
   useEffect(() => {
     setPage(initial);
-    void refresh('*');
+    void refresh(shown.current);
     return () => { request.current = null; };
   }, [refresh]);
 

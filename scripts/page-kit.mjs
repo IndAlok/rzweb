@@ -69,13 +69,11 @@ export const announced = phrase => spoken.filter(({ words, before }) => words.in
 window.Worker = class extends Worker {
   constructor(url, options) {
     super(url, options);
-    // the engine that only looks at a file belongs to no tab.
-    if (!String(url).includes('rizin.worker-') || options?.name === 'preview') return;
-    this.sent = new Map();
-    this.done = [];
-    this.commands = [];
-    workers.push(this);
+    if (!/rizin\.worker[-.]/.test(url)) return;
+    // the engine that only looks at a file belongs to no tab, until it opens one.
+    if (options?.name !== 'preview') this.watch();
     this.addEventListener('message', event => {
+      if (!this.sent) return;
       const { data } = event;
       if (!event.released) {
         page.alter?.(data, this);
@@ -95,7 +93,14 @@ window.Worker = class extends Worker {
       this.sent.delete(data.id);
     });
   }
+  watch() {
+    this.sent = new Map();
+    this.done = [];
+    this.commands = [];
+    workers.push(this);
+  }
   postMessage(message, ...rest) {
+    if (!this.sent && message.method === 'open') this.watch();
     if (this.sent && message.method) this.sent.set(message.id, message.method);
     if (this.sent && message.command) this.commands.push(message.command);
     return super.postMessage(message, ...rest);
@@ -231,7 +236,10 @@ export const saved = savedProject;
 export const question = () => find('[role=alertdialog]:not([data-question])');
 
 export async function entered(name) {
-  await until(() => ready(name), 'workspace for ' + name, 60000);
+  // the first engine takes a minute in safari on an old mac.
+  await until(() => ready(name), 'workspace for ' + name, 180000);
+  // the dev server shows the tab before it has sent everything that the engine needs.
+  await until(() => workers.length, 'engine for ' + name);
   engines.set(name, workers.at(-1));
   return engines.get(name);
 }
@@ -302,6 +310,7 @@ export async function explorer(kind, query = '') {
   await view('Explorer');
   const title = (await recordType(kind)).getAttribute('aria-label');
   type(find('[aria-label="Filter records"]'), query);
+  // the filter also finds records that name it only in their details.
   const first = () => all(`[aria-label="${title}"] tbody [aria-rowindex]`).find(row => row.textContent.toLowerCase().includes(query.toLowerCase()));
   if (query) await until(first, kind + ' records for ' + query);
   return first;
@@ -461,10 +470,12 @@ async function recover() {
 
 export async function prepare() {
   await until(upload, 'home page');
-  await navigator.serviceWorker?.ready;
-  await until(() => !navigator.serviceWorker || navigator.serviceWorker.controller, 'offline cache');
+  // the dev server and a place without service workers install nothing.
+  const installs = Boolean(navigator.serviceWorker && document.querySelector('script[src$="register-offline.js"]'));
+  if (installs && !page.uncontrolled) await until(() => navigator.serviceWorker.controller, 'offline cache');
   page.tiny = await (await fetch('/tiny')).blob();
-  await log('cached page fixtures');
+  // then the server has to stay.
+  await log(installs && !page.uncontrolled ? 'cached page fixtures' : 'page fixtures');
 }
 
 export async function run(title) {

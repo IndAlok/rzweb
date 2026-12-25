@@ -68,6 +68,8 @@ async function compare(baseline, revision = 'analysis ·') {
 function fits(place) {
   const { scrollWidth, clientWidth } = labeled('Baseline project', 'select').closest('form').parentElement;
   expect(scrollWidth <= clientWidth, 'the comparison is ' + (scrollWidth - clientWidth) + ' px too wide for the ' + place);
+  const list = [...document.querySelectorAll('[role=grid]')].find(node => /differences records$/.test(node.getAttribute('aria-label')));
+  expect(list.clientHeight > 80, 'the list of the ' + place + ' is ' + list.clientHeight + ' px high');
 }
 
 // the two known builds, the newer one in front.
@@ -86,11 +88,31 @@ check('two known builds differ where their source does', async () => {
   fits('dialog');
   await rowChoice(() => row('sym.pick'), 'Compare instructions');
   await until(() => records('Instruction differences').length, 'the instructions of pick');
+  const { top } = find('[aria-label="Instruction differences"]').getBoundingClientRect();
+  expect(top < innerHeight, 'the instructions are at ' + top + ' px of ' + innerHeight + ', below what is on the screen');
   same(records('Instruction differences').map(cells => cells.slice(0, 3)), [['changed', 'jz 0x40103e  function+14', 'jz 0x401042  function+18']], 'instructions');
   same(records('Block differences').map(cells => [cells[0], cells.at(-1)]), [['changed', 'jump']], 'blocks');
   button('Open in second pane').click();
   await until(() => !find('[role=dialog]') && records('Instruction differences').length, 'the comparison beside the code');
   fits('second pane');
+  const { y } = find('main').getBoundingClientRect();
+  button('Close pane').click();
+  await until(() => !button('Close pane'), 'one pane');
+  same(y, find('main').getBoundingClientRect().y, 'the height of the page beside the comparison');
+});
+
+check('a revision that is saved beside an open comparison can be chosen at once', async () => {
+  await opened('compared-beside', after());
+  await compare('compared-beside');
+  await until(() => says('No differences.'), 'the project against its own analysis');
+  button('Open in second pane').click();
+  const revisions = () => [...labeled('Baseline revision', 'select')?.options ?? []].map(node => node.textContent);
+  await until(() => !find('[role=dialog]') && revisions().length > 1, 'the comparison beside the code');
+  const before = revisions().length;
+  await rename('pick', 'chosen_later');
+  await until(() => says('This project changed after the comparison.'), 'the note that the comparison is old');
+  await runCommand('Snapshot this context');
+  await until(() => revisions().length > before, 'the new revisions');
   button('Close pane').click();
 });
 
@@ -153,6 +175,7 @@ check('a comparison says how the two sides were read', async () => {
   await known();
   await compare('known-before', '');
   const found = await until(() => warnings().length && warnings(), 'warnings');
+  fits('dialog with warnings');
   expect(/^The analysis depths differ\. The baseline has no analysis and this project has /.test(found[0]), found[0]);
   same(found.slice(1), ['The baseline has no analyzed functions. Select an analyzed revision to compare functions, variables and references.'], 'warnings');
   expect(says('Not compared: functions, variables, references.'), 'what was left out');

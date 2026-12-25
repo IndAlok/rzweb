@@ -24,6 +24,8 @@ export interface SignatureReceipt {
 }
 
 const prefix = 'flirt.';
+// rizin 0.10 reports a pack without signatures for this file as an error.
+const noneFits = /^core: (?:No signature file found in the sigdb|Cannot apply signatures due to unknown FLIRT arch)/;
 
 function named(run: Run) {
   const rows = parseNativeJson(run('aflj').trim() || '[]') as { offset: Address; name: string }[];
@@ -46,7 +48,7 @@ export function applySignatures(run: Run, logged: Run, { pack, signatures }: Ref
   if (!before.size) throw new ToolError('invalid-argument', 'Signatures name functions, and none are known yet. Analyze the file first.');
   const apply = (command: string) => {
     const [, reason] = /^ERROR: (?:FLIRT: )?(.+)/m.exec(stripAnsi(logged(command))) ?? [];
-    if (reason) throw new ToolError('invalid-pack', 'Rizin cannot read these signatures: ' + reason);
+    if (reason && !(pack && noneFits.test(reason))) throw new ToolError('invalid-pack', 'Rizin cannot read these signatures: ' + reason);
   };
   const known = new Set(flagged(run).map(({ address, name }) => address + name));
   if (pack) {

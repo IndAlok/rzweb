@@ -9,7 +9,7 @@ import { decodeProjectBundle, readProject } from '../dist/projectBundle.js';
 import { FileBytes } from '../dist/fileBytes.js';
 import { decodeExtras } from '../dist/projectExtras.js';
 import { DiskContextStore } from '../dist/store.js';
-import { workspace } from './client.mjs';
+import { later, workspace } from './client.mjs';
 
 const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE, RZWEB_CONTAINERS } = process.env;
 const skip = !RZWEB_WASM_DIR || !fixtures;
@@ -97,6 +97,8 @@ test('a project name keeps its letters and loses what hides or reorders text', a
   assert.equal((await call('context_get', { context_id: id })).name, '名前');
   await call('context_update', { context_id: id, name: '\u202e' }, true);
   assert.equal((await call('context_fork', { context_id: id, name: 'copy\u202e' })).name, 'copy');
+  await call('context_fork', { context_id: id, name: ' \u202e' }, true);
+  assert.equal((await call('context_fork', { context_id: id })).name, '名前 (fork)');
 });
 
 test('the library is searched, organised and cleaned up through tools', async t => {
@@ -461,7 +463,7 @@ test('a new project tells what its file is and how it was opened', { skip }, asy
   });
   assert.equal(maps.length, mapCount);
   assert.ok(maps.some(map => map.from === '0x401000' && map.permissions === 'r-x'));
-  assert.deepEqual([resources.conventions, resources.syscalls, resources.types, resources.prototypes, resources.pseudocode], [5, 363, 137, 526, true]);
+  assert.deepEqual([resources.conventions, resources.syscalls, resources.types, resources.prototypes, resources.pseudocode], [later ? 7 : 5, 363, 137, 526, true]);
 
   const raw = await call('context_create', { path: at('tiny'), target: { arch: 'arm', bits: 16, bigEndian: false, cpu: 'cortexm', base: 0x8000 } });
   assert.deepEqual(raw.detected, plain.detected);

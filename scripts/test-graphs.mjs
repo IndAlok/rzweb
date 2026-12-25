@@ -1,7 +1,7 @@
 // the graphs of functions and calls: mouse, keys, touch, list, menus and states.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-graphs.mjs npm run test:offline
 import {
-  find, all, button, says, check, expect, until, pause, painted, type, choose, fixture, address, workspace, analyzed, launch, home, view, named, line, page,
+  find, all, button, says, check, expect, until, pause, painted, type, choose, fixture, address, workspace, analyzed, launch, home, view, named, open, line, page,
   select, go, pane, runCommand, stroke, choice, rowChoice, longFunction, callChain, program, run,
 } from '/suite/page-kit.mjs';
 import { closeMenus, mod } from '/suite/frame-kit.mjs';
@@ -409,6 +409,39 @@ check('a graph that is read, missing or failed says so', async () => {
   await until(() => line('0x2000'), 'the listing of the place');
 });
 
+check('a diagram that is asked for before it is there is the one of its function', async () => {
+  const { main } = await flow();
+  const { postMessage } = Worker.prototype;
+  const held = [];
+  Worker.prototype.postMessage = function (message, ...rest) {
+    if (message.sizes) held.push(() => postMessage.call(this, message, ...rest));
+    else postMessage.call(this, message, ...rest);
+  };
+  try {
+    // no other check draws this one.
+    const name = 'deregister_tm_clones';
+    const other = named(name).dataset.functionAddress;
+    const ask = async () => {
+      open(name);
+      await until(() => address() === other && says('arranging'), 'a graph without places');
+      files.clear();
+      await choice(() => button('Export'), 'SVG');
+    };
+    await ask();
+    open('main');
+    await until(() => address() === main, main);
+    await drawn('the graph of main');
+    await painted();
+    expect(!files.size, 'a file of another function: ' + files.get('cfg.svg')?.slice(0, 200));
+    await ask();
+    held.splice(0).forEach(send => send());
+    const xml = new DOMParser().parseFromString(await until(() => files.get('cfg.svg'), 'the file'), 'image/svg+xml');
+    expect(xml.documentElement.textContent.includes(other.slice(2)), 'another graph than ' + other);
+  } finally {
+    Worker.prototype.postMessage = postMessage;
+  }
+});
+
 check('a graph of calls goes from function to function', async () => {
   await workspace('pie', await fixture('debug-pie'));
   const main = await select('main');
@@ -467,6 +500,50 @@ check('a narrow pane has the files and the parts of a graph in its menu', async 
   await until(() => says(`Showing ${size} of ${nodes.length} functions`), 'one part');
   await pane('none');
   choose(await until(() => find('[aria-label="Connected component"]'), 'the parts again'), '');
+});
+
+check('the controls stay while another function is read, and nothing of the last one comes back', async () => {
+  await workspace('chain', callChain(20));
+  const head = () => find('[aria-label="Filter graph nodes"]');
+  const share = () => all('[role=status]').map(node => node.textContent).find(text => /functions|blocks|Loading/.test(text)) ?? '';
+  for (const name of ['Graph', 'Call Graph']) {
+    await shown('0x401000', name);
+    const old = share();
+    const seen = [];
+    const watch = new MutationObserver(() => seen.push(head() ? share() : 'no controls'));
+    watch.observe(document.body, { childList: true, characterData: true, subtree: true });
+    try {
+      open('004010a0');
+      await until(() => address() === '0x4010a0', 'the other function');
+      await drawn(name + ' of the other function');
+      await until(() => !share().includes('Loading') && (name === 'Graph' || share() !== old), 'what is shown of it');
+    } finally {
+      watch.disconnect();
+    }
+    expect(!seen.includes('no controls'), 'the controls went away in the ' + name);
+    const left = seen.findIndex(text => text !== old);
+    expect(name === 'Graph' || !seen.slice(left).includes(old), 'the last function came back: ' + seen.join(' | '));
+  }
+});
+
+check('the list starts again when the next graph is shorter', async () => {
+  await workspace('chain60', callChain(60));
+  await shown('0x401000', 'Call Graph');
+  button('Global (capped)').click();
+  await until(() => says('60 functions'), 'the whole program');
+  button('List and paths').click();
+  await until(list, 'the list');
+  // the function list only holds the rows on the screen.
+  const search = find('[aria-label="Search functions"]');
+  type(search, '4013b0');
+  (await until(() => named('004013b0'), 'the last function')).querySelector('[aria-label^="Open function "]').click();
+  type(search, '');
+  await until(() => list().querySelector('[aria-current]')?.textContent.includes('004013b0'), 'the last function in the list');
+  button('Callers').click();
+  await until(() => says('1 function'), 'the callers of the first one');
+  await until(() => list().querySelectorAll('article').length === 1, 'the only function in the list');
+  button('Neighborhood').click();
+  button('Diagram').click();
 });
 
 check('another theme changes the graph at once', async () => {

@@ -219,11 +219,13 @@ RzWeb asks before the first run of an extension, and again when its text has cha
 
 | browser | oldest version | systems it reaches | how it was checked | what is missing there |
 | --- | --- | --- | --- | --- |
-| chrome, edge, opera, samsung internet | 87 | windows 7 and 8, android 5, macos 10.11 | suites in chromium 156 without everything that 87 lacks | nothing |
-| firefox | 78 | windows 7, macos 10.9 | suites in firefox 153 without everything that 78 lacks | a running command cannot be stopped, only the engine restarted (from 79 on it can) |
-| safari | 14.1 | macos 10.14, ios 14.5 | suites in webkitgtk 2.54 without everything that 14.1 lacks | the same until 15.2 |
+| chrome, edge, opera, samsung internet | 87 | windows 7 and 8, android 7.1, macos 10.12 | chrome 87 itself on macos 10.13 opens the sample, suites in chromium 156 without everything that 87 lacks | the engine on older systems, see below |
+| firefox | 78 | windows 7, macos 10.9 | firefox 78 itself on macos 10.11 opens the sample, suites in firefox 153 without everything that 78 lacks | a running command cannot be stopped, only the engine restarted (from 79 on it can) |
+| safari | 14.1 | macos 10.14, ios 14.5 | safari 14.1 itself on macos 11 opens the sample, suites in webkitgtk 2.54 without everything that 14.1 lacks | the same until 15.2 |
 
-none of the three was run itself in its oldest version. the build turns the syntax down to es2020, reads every script that it wrote with a parser of that year, and stops when one of them holds anything newer. styles that these browsers would drop get a plain rule beside them (`scripts/css-fallbacks.mjs`). what they lack is listed in `scripts/old-browser-gaps.json`, taken from the browser data of mdn. an older browser, or one without webassembly, gets a sentence that says which one to use, before it loads anything else.
+chrome before 105 asks the system which certificates to trust. macos before 10.12.1 and android before 7.1.1 do not know the one of github pages, where the engine of the public site lies. chrome 87 on macos 10.10 shows the page there and says that the engine could not be reached. firefox brings its own certificates and works, and so does a copy that has the engine on its own site.
+
+the build turns the syntax down to es2020, reads every script that it wrote with a parser of that year, and stops when one of them holds anything newer. styles that these browsers would drop get a plain rule beside them (`scripts/css-fallbacks.mjs`). what they lack is listed in `scripts/old-browser-gaps.json`, taken from the browser data of mdn. an older browser, or one without webassembly, gets a sentence that says which one to use, before it loads anything else.
 
 the first releases of safari 14.1 can hang when a site opens its database for the first time. reload the page then.
 
@@ -234,7 +236,8 @@ opening, reading, searching and exporting work in all of them, also when they co
 | what is refused | what happens | what the page says |
 | --- | --- | --- |
 | the isolation headers, shared memory | a long command or script ends with a restart of the engine, which opens the last save | the button and the terminal offer the restart |
-| scripts from memory, by the content policy | the engine loads from its address | nothing |
+| scripts from memory, by the [content policy](#content-policy) | the engine loads from its address, no JavaScript scripts and no extensions | this site does not allow them |
+| the right types of wasm and json files | nothing changes | nothing |
 | https | no offline use, a copy goes the old way | settings: not possible without https |
 | the database, for example in a private window | files and project files open in memory, exports work | this browser saves nothing for this site |
 | room for another project | the file opens in memory when you want | there is no room for it, with the way to free some |
@@ -292,11 +295,46 @@ earlier directories stay online, so a deployed site keeps its engine when a newe
 
 [the online server](docs/server.md) keeps a second copy with smaller downloads. the page asks it only when the first host fails or brings less than 2 mb in ten seconds, and checks the same digests. its address stands in `online.json`. without that file's host the page works as before.
 
-to serve the site below another path, add it to the build: `npm run build -- --base=/tools/rzweb/`. the offline build below only works at the origin root.
+to serve the site below another path, add it to the build: `npm run build -- --base=/tools/rzweb/`, or `npm run build:offline -- --base=/tools/rzweb/`, and put `dist/` into that folder. every path of one origin shares the saved projects and settings, the offline files are kept apart.
+
+### check what was published
+
+```sh
+node scripts/check-site.mjs https://example.org/ dist
+RZWEB_SITE=https://example.org/ RZWEB_BROWSER=chromium npm run test:offline
+```
+
+the first compares every file, both licenses, the engine and the headers with the build in `dist/`, or without it with the list of an offline build. the second opens a sample with the files of the site in a browser.
+
+### go back to an earlier build
+
+keep the hashed files of the build before in `assets/`: a browser that comes back can still ask for them.
+
+- to an earlier offline build: publish its `dist/`. visitors get it like an update, once all tabs are closed. their projects stay.
+- to a build without offline use: also publish `scripts/remove-offline.js` as `offline.js`. without it, visitors with an offline copy never see the change. it removes that copy once their tabs are closed, projects and settings stay.
+
+### content policy
+
+nothing in RzWeb needs a content policy. a site that sets one needs at least this, written for a `_headers` file:
+
+```text
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' 'sha256-wPK9vsalHRPjxI6kCBl1fbgK62OwCrcksoNgW9iO4LY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'
+/assets/rizin.worker-*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self' blob:; object-src 'none'
+```
+
+- without `'unsafe-eval'` in the second line there are no JavaScript scripts. Rizin scripts still run.
+- without `'unsafe-eval'`, the `sha256` and `data:` in the first line there are no extensions.
+- a normal build loads the engine from another host: add that host to `connect-src` in both lines. an offline build brings its own.
+- the parts for the [online server](docs/server.md) need the host in `online.json` in `connect-src` of the first line.
+
+`RZWEB_WITHOUT=policy` serves the offline build with these lines and fails when a browser reports anything against them.
 
 ## Local runtime and offline build
 
-Use a packaged [rzwasi](https://github.com/IndAlok/rzwasi) build with `manifest.json`. The offline build checks the sizes and SHA-256 digests of both runtime files and puts them under a versioned path in `dist/`. Serve that directory over local HTTP at the origin root. The server can run without internet access. A normal web build loads the [pinned engine](#engine-of-a-deployed-site) from its host.
+Use a packaged [rzwasi](https://github.com/IndAlok/rzwasi) build with `manifest.json`. The offline build checks the sizes and SHA-256 digests of both runtime files and puts them under a versioned path in `dist/`. Serve that directory over local HTTP. The server can run without internet access. A normal web build loads the [pinned engine](#engine-of-a-deployed-site) from its host.
 
 The offline worker verifies the packaged manifest against a digest embedded in the app and checks both runtime files before loading them. Export important projects separately. The browser may evict local storage.
 
@@ -333,7 +371,7 @@ For a complete run of the synthetic comparison suites, install dependencies in R
 RZWEB_NATIVE=/path/to/native/bin/rizin npm run test:native
 ```
 
-The command verifies the runtime, generates fresh fixtures, runs the seven tools and both client suites, then compares native CLI, native session and restored project results. It prints the directory containing the JSON lines, CSV files and fixtures. Offline browser tests run separately (see [below](#upgrade-and-benchmark)). The generated `inventory.json` ties each recorded check to a specific runtime manifest. Set `RZWEB_PREVIOUS_INVENTORY` to a prior report to detect regressions.
+The command verifies the runtime, generates fresh fixtures, runs the packaged tools and both client suites, then compares native CLI, native session and restored project results. It prints the directory containing the JSON lines, CSV files and fixtures. Offline browser tests run separately (see [below](#upgrade-and-benchmark)). The generated `inventory.json` ties each recorded check to a specific runtime manifest. Set `RZWEB_PREVIOUS_INVENTORY` to a prior report to detect regressions.
 
 To include the report in Settings, point the offline build at the report and the same runtime used for the comparison.
 
@@ -393,11 +431,29 @@ RZWEB_BENCH_RUNS=20 RZWEB_BENCH_RESULT=benchmark.json npm run test:offline
 
 `node scripts/compare-benchmark.mjs before.json benchmark.json` lists every median, p95 and memory peak that grew by more than 10 %. it refuses results of another machine or browser and leaves out measures with fewer than 20 runs.
 
-`RZWEB_LATENCY_RUNS=20` measures the page instead: opening a function, going back to it, switching views and files, scrolling and filtering, also while this or another file is analyzed. it warns when the first feedback takes more than 100 ms or something shown before takes more than 200 ms. the result also has the bytes copied between page and worker and the storage used.
+`RZWEB_LATENCY_RUNS=20` measures the page instead: opening a function, going back to it, switching views and files, scrolling and filtering, also while this or another file is analyzed. it warns when the first feedback takes more than 100 ms or something shown before takes more than 200 ms. the result also has the bytes copied between page and worker and the storage used. `RZWEB_BENCH_RESULT=page.json` keeps it for `compare-benchmark.mjs`. a release is compared with the one before it, both measured on the same quiet machine.
 
 `RZWEB_TAB_CYCLES=50` opens and closes a file 50 times. it fails when a worker or a request is left over, or when the browser uses 25 % more memory after the last cycle than after the tenth.
 
 `RZWEB_BENCH_SIZES=1,10` limits the sizes. all of them use firefox unless `RZWEB_BROWSER` says `chromium` or `webkit`.
+
+## When something fails
+
+| message | cause and what to do |
+| --- | --- |
+| `Incompatible Rizin session ABI.` | The engine is older or newer than the page. Build both from the same release, or leave `VITE_WASM_BASE_URL` unset. |
+| `Runtime manifest mismatch.` | The host serves another engine than the one the page was built with. Publish that engine again, or build the page with the digest of the new one. |
+| `engine.json names no engine.` | The build has no digest to trust. Enter the one that the rzwasi deploy printed, or set `RZWEB_UNPINNED_ENGINE=1` for local work. |
+| `Runtime does not match the manifest` | The package in `RZWEB_WASM_DIR` was changed or is not complete. Extract it again. |
+| `This engine package has no LICENSES.txt.` | The package is from an older rzwasi. Package it again. |
+| `There is no room left in this browser.` | Free space under **Project storage** on the home page. What is saved stays. |
+| `An older RzWeb window still uses this storage.` | Close the other windows of this site and retry. |
+| `A newer RzWeb has opened this storage.` | This window is from before an update. Reload it. |
+| `This project was saved by a newer version of RzWeb.` | Update the page, or export the project as v1 where it was saved. |
+| `Project checksum mismatch.` | The project file is damaged. Take another copy of it, or an older revision in **Context history**. |
+| ` is still running. Press Ctrl+C again to restart the engine.` | The command does not look for a stop, or the site is served without the headers in `public/_headers`. The restart opens the last save. |
+
+Tests that say `skipped` need an engine or samples. Set the variables under [running individual checks](#running-individual-checks).
 
 ## Community
 
@@ -414,9 +470,9 @@ License: LGPL-3.0
 
 ### Working offline
 
-Serve the offline build at the root of a dedicated origin on localhost or HTTPS. Use the COOP and COEP headers in `public/_headers` and a fallback to `index.html` for `/analyze`. The first visit installs a service worker that verifies and caches the app, worker, runtime and manifest. Keep the server available until installation finishes. Close all tabs on that origin to allow a newer worker to activate. Browser storage limits and eviction can remove offline data.
+Serve the offline build on localhost or HTTPS, best at the root of an origin of its own, or in the folder that it was built for. Use the COOP and COEP headers in `public/_headers` and a fallback to `index.html` for `/analyze`. The first visit installs a service worker that verifies and caches the app, worker, runtime and manifest. Keep the server available until installation finishes. Close all tabs on that origin to allow a newer worker to activate. Browser storage limits and eviction can remove offline data.
 
-On Linux x86-64 with Firefox, Python 3.9+ and a C compiler, run the following after building offline.
+With Firefox and Python 3.9 or newer, run the following after building offline.
 
 ```sh
 npm run test:offline
@@ -429,10 +485,19 @@ The smoke test uses a temporary profile. Its server stops serving app resources 
 
 Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_DIR` set to add a local SDK round trip. Install the dependencies under `mcp/` first. The harness exchanges its own synthetic project over loopback and compares the saved function list, comments and main instruction with the matching native session driver. This test-only route is absent from the application.
 
+`python3 scripts/run-suites.py chromium` runs every suite, or the ones you name, each with a fresh profile, and lists at the end what failed. it needs `RZWEB_FIXTURES` and `RZWEB_CONTAINERS`, the folders in `.github/samples.tar.xz`. one after the other they take about 20 minutes in chromium, 28 in firefox and 45 in webkit on a machine of github. a new `scripts/test-<name>.mjs` is found by its first lines.
+
+`python3 scripts/qualify.py <engine package> <offline build> <new folder>` runs all checks of a release and writes one report. it builds nothing. what could not run is listed, and then the answer is not good but incomplete.
+
+`python3 scripts/release.py <folder of all releases> <reports>` makes a new folder there out of such a report, or one of each variant: the engine, the offline build, the report, the native inventory, the differences, the compressed comparison, the changes, what is supported and `SHA256SUMS`. it refuses a report with a failed check and archives of another engine, says what was not checked, and never touches an earlier release. nothing is uploaded.
+
 the same suites take these switches:
 
+- `RZWEB_DEV=1` opens a sample with the dev server.
+
+- `RZWEB_MEMORY_MAX=2048M` limits the memory of the browser on linux with systemd. `scripts/test-memory.mjs` is the suite for it. firefox uses 1.4 GiB with its file of 50 MiB.
 - `RZWEB_OLD=chrome87`, `firefox78` or `safari14` (with `RZWEB_BROWSER` as chromium, firefox or webkit) takes away what that version lacks before the page starts.
-- `RZWEB_WITHOUT=all`, or some of `isolation,scripts,secure,projects,room,settings,clipboard,webgl,offline,windows`, refuses these. `scripts/test-restricted.mjs` is the suite for it.
+- `RZWEB_WITHOUT=all`, or some of `isolation,types,policy,scripts,secure,projects,room,settings,clipboard,webgl,offline,windows`, refuses these. `scripts/test-restricted.mjs` is the suite for it.
 - `RZWEB_TRANSLATE=fonts` or `texts` translates the page while it works, the way chrome or the others do. `scripts/test-translate.mjs` checks that nothing gets lost and that names, addresses and commands stay as they are.
 - `RZWEB_WINDOW=390x844` starts with a window of that size.
 
@@ -481,6 +546,9 @@ chrome, edge and other chromium browsers can install the page. it then has a win
 - In Flags, **Edit** changes the address, size, original name, comment or space of one flag. Other flags at its address stay as they are.
 - Imports lists the stub of each name and the relocation that fills in its address. Click either one to follow it.
 - Explorer lists the files that belong to a project, such as libraries, sources and a debug file. a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. source lines are there at once, names and types after **Analyze again with this debug file**. Rizin reads no lines from a PDB. project files name attached files with their SHA-256 and carry their bytes when you ask for it in **Context history**.
+- a signature file (`.sig`, `.pat`) or a pack of them, added in the same place, names the functions with the same code: **Apply signatures** lists each match. a pack says its license and the release of Rizin it is for, and one with changed files is refused. nothing is downloaded.
+- **Read as a format** under Tools reads a file header or another record at an address, with the descriptions of Rizin or a format file (`pfn` lines) that you added.
+- **Checksums** in the menu of the hex view covers the selection or the whole file. `=` in the search field calculates (`=main+0x10*4`), assembles (`=mov eax, 1`) and disassembles (`=90c3`).
 - **Source lines** in Disasm puts file and line above the first instruction of each line. click one for its text. **Attach source folder** finds the files by the end of their paths and asks when several fit. only files that you choose are read.
 - in Explorer, **Libraries**, link a library to the saved project of its file. Imports then opens the function there.
 - Drag a graph to move it. The wheel or a pinch zooms at the pointer, `+` and `-` at the selected block, and `0` fits the graph into the view. The arrow keys go through the lines of a block, along its edges and to the blocks beside it, and `Home` leads to the entry. Double-click a line or press `Enter` to follow its jump or call. Hold `Ctrl`/`Cmd` to open it in the second pane.

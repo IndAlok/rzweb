@@ -8,7 +8,7 @@ import { columnsFor, factsOf, fitting, holdsNote, lineAt, listingRows, mnemonicO
 const line = (offset: Address, more: Partial<RzDisasmLine> = {}): RzDisasmLine =>
   ({ offset, size: 1, disasm: 'nop', bytes: '90', type: 'nop', refs: [], xrefs: [], flags: [], ...more });
 const fn = (offset: Address, more: Partial<RzFunction> = {}) =>
-  ({ offset, name: 'sym.f' + offset, size: 40, realsz: 30, nbbs: 2, indegree: 0, signature: `sym.f${offset}();`, ...more }) as RzFunction;
+  ({ offset, name: 'sym.f' + offset, size: 40, realsz: 30, nbbs: 2, signature: `sym.f${offset}();`, ...more }) as RzFunction;
 const known = (...functions: RzFunction[]) => new Map(functions.map(item => [item.offset, item]));
 
 it('gives a function, its signature, its labels and the references rows of their own', () => {
@@ -20,7 +20,7 @@ it('gives a function, its signature, its labels and the references rows of their
     line(20, { fn: 32 }),
     line(32, { fn: 32, flags: ['sym.f32'] }),
   ];
-  const rows = listingRows(lines, known(fn(16, { signature: 'int sym.f16(int64_t arg1);', indegree: 1 }), fn(32)));
+  const rows = listingRows(lines, known(fn(16, { signature: 'int sym.f16(int64_t arg1);' }), fn(32)));
   expect([...rows.above]).toEqual([
     [0, {
       head: { address: 16, name: 'sym.f16', continues: false, facts: '30 bytes, 2 blocks, called from 1 place' },
@@ -63,8 +63,9 @@ it('counts the lines of comments and structures, up to a limit', () => {
 });
 
 it('says how large a function is and leaves out what rizin does not know', () => {
-  expect(factsOf(fn(1, { realsz: 1, nbbs: 1, indegree: 1234 }))).toBe('1 byte, 1 block, called from 1,234 places');
-  expect(factsOf(fn(1, { realsz: 0, nbbs: 0 }))).toBe('40 bytes');
+  const calls = Array.from({ length: 1234 }, (_, addr) => ({ addr, type: 'CALL' }));
+  expect(factsOf(fn(1, { realsz: 1, nbbs: 1 }), [...calls, { addr: 7, type: 'CODE' }, { addr: 8, type: 'DATA' }])).toBe('1 byte, 1 block, called from 1,234 places');
+  expect(factsOf(fn(1, { realsz: 0, nbbs: 0 }), [])).toBe('40 bytes');
   expect(signatureOf(fn(1))).toBe('');
   expect(signatureOf(fn(1, { signature: 'void main(void);\n' }))).toBe('void main(void)');
   expect(signatureOf(fn(1, { signature: undefined }))).toBe('');

@@ -5,7 +5,7 @@ import type { FunctionEdit } from '../../../../mcp/src/analysisInspection';
 import type { TypeEdit } from '../../../../mcp/src/typeWorkspace';
 import { stripAnsi } from '../../utils/format';
 import { parseNativeJson } from '../nativeJson';
-import { fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
+import { fixture, fixtures, later, parity, reference, startSession, withEngine } from './engine';
 
 // the samples of programs.py.
 const withSample = (name: string, compare = withEngine) => existsSync(resolve(fixtures ?? '', name)) ? compare : it.skip;
@@ -124,7 +124,7 @@ withSample('layouts', parity)('gives variables and parameters array and function
     expect(current().replace('const ', ''), value).toBe((parseNativeJson(stored[i]) as { stack: { type: string }[] }).stack[0].type);
   }
   await session.editFunction(main, type('const pair_t *'));
-  expect(current()).toBe('pair_t *');
+  expect(current()).toBe(later ? 'const pair_t *' : 'pair_t *');
   // the release makes an int of the first and an int [3] of the second.
   for (const [value, shown] of [['int (*)(char *, int)', `int (*${name})(char *arg0, int arg1)`], ['int (*)[3]', 'int (*)[3]']]) {
     await session.editFunction(main, type(value));
@@ -316,7 +316,7 @@ struct entry {
 const entryValues = [
   ['tag', 0, 0, '"a"'], ['at.x', 4, 0, '3'], ['at.y', 8, 0, '-4'], ['tone', 12, 0, 'PALE'],
   ['kind', 16, 0, '5'], ['level', 16, 3, '17'], ['code', 17, 0, '1000'], ['run', 24, 0, '0x401126'],
-  ['value.bytes', 32, 0, '""'], ['value.real', 32, 0, '1.5'], ['value.word', 32, 0, '0'],
+  ['value.bytes', 32, 0, '[0, 0, 0, 0, 0, 0, 248, 63]'], ['value.real', 32, 0, '1.5'], ['value.word', 32, 0, '0'],
   ['codes', 40, 0, '[1, 2, 3, 4]'], ['last', 48, 0, '"z"'],
 ];
 
@@ -327,11 +327,13 @@ withSample('layouts', parity)('an imported header, a structure in data and a cha
   const reports = ['tsj entry', 'tsj spot', 'tuj number', 'tej shade', 'ttj handler', 'avglj', 'afij @ sym.dispatch'];
   const known = reference(path, ['aaa;td "' + entryHeader.replace(/\n */g, ' ') + '";avgt first "struct entry";' +
     'afs "int sym.dispatch(struct entry *item, enum shade tone)" @ sym.dispatch', ...reports]).slice(1).map(text => parseNativeJson(text));
-  expect(known.at(-1)[0].signature).toBe('int sym.dispatch(struct entry *item, enum shade tone);');
+  const signature = 'int sym.dispatch(struct entry *item, enum shade tone);';
+  // rizin 0.10 drops the return type of a function that debug information names without its prefix.
+  expect(known.at(-1)[0].signature).toBe(later ? signature.slice(4) : signature);
   const same = async () => {
     for (const [i, report] of reports.entries()) {
       const shown = await read(report);
-      if (report.startsWith('afij')) expect(shown[0].signature).toBe(known[i][0].signature);
+      if (report.startsWith('afij')) expect(shown[0].signature).toBe(signature);
       else expect(shown, report).toEqual(known[i]);
     }
     const { size, values } = session.inspectType('type', 'entry', at);

@@ -30,6 +30,11 @@ async function write(source) {
   document.execCommand('insertText', false, source);
   await until(() => text() === source, 'the text');
 }
+// with ctrl, or cmd on a mac.
+function keyed(node, key, keyCode) {
+  const mac = /Mac/.test(navigator.platform);
+  node.dispatchEvent(new KeyboardEvent('keydown', { key, code: key === 's' ? 'KeyS' : key, keyCode, ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }));
+}
 // the file that the page saves next.
 async function saved(save) {
   const { click } = HTMLAnchorElement.prototype;
@@ -155,6 +160,56 @@ check('the api part lists the calls that a script has, and completion knows them
   page.answer = true;
   expect(await play(engine, 'names.js', 'return 1') === '1', 'a run does not show its output');
   page.answer = false;
+});
+
+check('a narrow view shows one part, and the keyboard goes on when its part goes away', async () => {
+  await load('narrow.rz', 'afl');
+  const box = editor().closest('main');
+  const parts = () => all('[aria-label="Part of this view"] button');
+  editor().focus();
+  box.style.maxWidth = '420px';
+  try {
+    await until(() => parts().length === 4, 'the parts');
+    expect(document.activeElement === editor(), 'the editor lost the keyboard to ' + document.activeElement.outerHTML.slice(0, 120));
+    parts().find(node => node.textContent === 'Output').click();
+    await until(() => !editor()?.offsetParent && parts().includes(document.activeElement) && document.activeElement.textContent === 'Output', 'the keyboard on the open part');
+    parts().find(node => node.textContent === 'Saved').click();
+    await until(() => find('[title="New script"]')?.offsetParent && !find('[aria-label="Script output"]')?.offsetParent, 'only the list');
+    parts().find(node => node.textContent === 'Script').click();
+    await until(() => editor()?.offsetParent && text() === 'afl', 'the text again');
+  } finally {
+    box.style.maxWidth = '';
+  }
+  await until(() => !parts().length && editor()?.offsetParent, 'all parts');
+});
+
+check('ctrl-enter in the editor runs the script and leaves its text alone', async () => {
+  const engine = await workspace('alpha');
+  const source = '# a comment\necho by key';
+  await load('keys.rz', source);
+  editor().focus();
+  const before = engine.count('runScript');
+  keyed(editor(), 'Enter', 13);
+  await until(() => engine.count('runScript') > before && output() === 'by key', 'the output of the script');
+  expect(text() === source, 'the text changed: ' + JSON.stringify(text()));
+});
+
+check('ctrl-s in the name of a script saves the script, not the project', async () => {
+  await workspace('alpha');
+  await load('named.rz', 'echo named');
+  const field = find('[aria-label="Script name"]');
+  field.focus();
+  keyed(field, 's', 83);
+  await until(() => all('[aria-label="Saved scripts"] button').some(node => node.textContent === 'named.rz'), 'the script in the list');
+});
+
+check('a script is downloaded as it stands in the editor, with an ending', async () => {
+  await workspace('taken');
+  for (const [name, file, source] of [['words.js', 'words.js', "console.log('größe');"], ['plain', 'plain.rz', 'afl']]) {
+    await load(name, source);
+    const taken = await saved(() => choice(() => find('[title="More for scripts"]'), 'Download script'));
+    expect(taken.name === file && taken.text === source, `${name} is saved as ${taken.name}: ${taken.text}`);
+  }
 });
 
 check('unsaved script text is asked about on every way out', async () => {

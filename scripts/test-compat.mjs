@@ -1,7 +1,7 @@
 // what the page has to do in the oldest browsers as well. run it with
 // RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compat.mjs npm run test:offline, alone and with RZWEB_OLD=chrome87, firefox78 or safari14.
 import {
-  all, button, check, dismiss, expect, find, frame, give, home, listingName, longFunction, openSettings, page, pause, project, projectRow, run, saved, says, stroke, until, upload, view, workspace,
+  all, button, check, dismiss, expect, find, frame, give, home, listingName, log, longFunction, openSettings, page, pause, project, projectRow, run, saved, says, stroke, until, upload, view, workspace,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -174,8 +174,10 @@ check('a browser that cannot run the engine is told what to use', async () => {
   expect(/^RzWeb needs WebAssembly, which is turned off in this browser: .+\.$/.test(off.text), 'it says ' + off.text);
   const old = await notice('delete String.prototype.replaceAll;');
   expect(/^This browser is too old for RzWeb: open it in Chrome 87, .+\.$/.test(old.text), 'it says ' + old.text);
+  const early = await notice('WebAssembly.validate = () => false;');
+  expect(/^This browser is too old for RzWeb: /.test(early.text), 'without a part of webassembly it says ' + early.text);
   // the browser may look ahead and fetch the scripts of the page, but nothing starts them.
-  expect(!off.engine && !old.engine, 'the engine was loaded');
+  expect(!off.engine && !old.engine && !early.engine, 'the engine was loaded');
   const { text } = await notice('', 'allow-same-origin');
   expect(text.includes('RzWeb needs JavaScript: turn it on for this site.'), 'without scripts it says ' + text);
 });
@@ -188,6 +190,8 @@ check('a page that does not start says why', async () => {
 });
 
 check('an analysis in another window counts as running until that window is gone', async () => {
+  // webkit asks the server for the engine of a frame, not the offline worker.
+  await log('server online');
   await home();
   const other = Object.assign(document.createElement('iframe'), { src: '/', width: 1280, height: 800 });
   document.body.append(other);

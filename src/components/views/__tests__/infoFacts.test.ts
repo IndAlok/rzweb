@@ -22,6 +22,8 @@ describe('infoSheet', () => {
       Architecture: 'x86', 'Word size': '64 bits', 'Byte order': 'little endian', 'Instruction length': '1 to 16 bytes', 'Instruction start': 'every 4 bytes',
     });
     expect(group('Protections')).toEqual({ Canary: 'on', NX: 'on', PIE: 'off', RELRO: 'partial' });
+    const links = sheetOf({}).groups[1].facts.filter(({ address }) => address).map(({ name }) => name);
+    expect([group('Format')['Load address'], links]).toEqual(['0x0', ['Base address']]);
   });
   it('shows what it does not know, with the name that rizin gave it', () => {
     const { 'Some new Flag': flag, Pic: pic } = group('Format', { binaryInfo: { ...binaryInfo, some_newFlag: true } });
@@ -39,6 +41,12 @@ describe('infoSheet', () => {
     expect([entries.rows, tables, more, libraries]).toEqual([[], [], [], []]);
     expect(infoSheet(null)).toBeNull();
     expect(group('Processor', { binaryInfo: { minopsz: 4, maxopsz: 4 } })).toEqual({ 'Instruction length': '4 bytes' });
+  });
+  it('says why there are no hashes yet', () => {
+    const hashes = (digests: object | string) => infoSheet({ binaryInfo: {} }, 1, digests as string)!.groups.find(({ title }) => title === 'Hashes')?.facts;
+    expect(hashes('Reading the file\u2026')).toEqual([{ name: 'State', text: 'Reading the file\u2026' }]);
+    expect(hashes({ sha256: 'ab', xxhash: 'cd' })).toEqual([{ name: 'SHA-256', text: 'ab' }, { name: 'Xxhash', text: 'cd' }]);
+    expect(hashes({})).toBeUndefined();
   });
   it('says both sizes only when rizin has another one', () => {
     expect(group('File', {}, 2048)).toEqual({ Name: 'a.elf', Size: '2,048 bytes', 'Size in Rizin': '1,500 bytes' });

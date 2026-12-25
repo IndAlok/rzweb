@@ -1,5 +1,6 @@
 import '../compat';
 import { guardCalls } from '../../../mcp/src/command';
+import { codeOf } from '../../../mcp/src/toolError';
 import { runtimeKey } from '../../../mcp/src/stages';
 import { download, verifiedRuntime } from './runtimeAssets';
 import { checkSessionExports, hasPatch, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
@@ -9,12 +10,14 @@ import { checkSessionExports, hasPatch, type RuntimeManifest } from '../../../mc
 import { RizinSession } from './rizinSession';
 import type { RizinModule } from './RizinLoader';
 import { ListSender } from './longLists';
+import type { Aside, AsideResult, StartTabTools, TabTools } from './toolHost';
 import type {
   LoadedBytes,
   LoadedRuntime,
   RizinInbound,
   RizinLoadPhase,
   RizinRequest,
+  ToolRequest,
   RizinResponse,
   RizinResult,
   RizinWorkerEvent,
@@ -34,6 +37,8 @@ interface WorkerScope {
   postMessage: (message: unknown) => void;
   addEventListener: (type: 'message', listener: (event: { data: RizinInbound; origin: string }) => void) => void;
   importScripts?: (...urls: string[]) => void;
+  // what the script of the tools leaves here.
+  startTabTools?: StartTabTools;
 }
 
 const ctx = self as unknown as WorkerScope;
@@ -64,6 +69,8 @@ function notifyFailure(message: string): void {
 let runtimeManifest: RuntimeManifest | undefined;
 let session: RizinSession | null = null;
 const searches = new Set<number>();
+const calls = new Map<number, AbortController>();
+const asides = new Map<number, { resolve: (result: AsideResult) => void; reject: (error: Error) => void }>();
 let running = 0;
 // when the running request last told how far it is.
 let told = 0;
@@ -232,13 +239,45 @@ async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'm
     return {};
   };
   if (manifest) {
-    runtimeManifest = manifest;
+    runtimeManifest = mod.manifest = manifest;
     mod.profile = { version: manifest.version, variant: manifest.variant, sessionAbi: manifest.sessionAbi?.version, build: pin! };
     mod.runtimeKey = runtimeKey(manifest);
     mod.hasHeaderImport = hasPatch(manifest, 'header-status');
     mod.databases = manifest.databases;
   }
   return runGlue(script);
+}
+
+// the tools come with a script of their own, because most tabs never use them.
+let tools: TabTools | undefined;
+async function loadTools(active: RizinSession, script: string): Promise<TabTools> {
+  if (tools) return tools;
+  try {
+    if (import.meta.env.PROD && ctx.importScripts) ctx.importScripts(script);
+    else await import(/* @vite-ignore */ script);
+  } catch (error) {
+    throw new Error(`Could not load the tools for this tab. Check the connection and try again. ${error}`);
+  }
+  return tools = ctx.startTabTools!(active.toolHost, { aside, canStop: stopFlag !== null });
+}
+
+// the page opens a second engine, because an older browser starts no worker from a worker.
+let lastAside = 0;
+function aside(ask: Aside, signal?: AbortSignal): Promise<AsideResult> {
+  const id = ++lastAside;
+  return new Promise<AsideResult>((resolve, reject) => {
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort', () => reject(new Error('Stopped.')), { once: true });
+    asides.set(id, { resolve, reject });
+    emit({ event: 'aside', asked: id, request: running, ask });
+  }).finally(() => asides.delete(id));
+}
+
+const isTool = (request: RizinRequest): request is ToolRequest => request.method === 'callTool' || request.method === 'readTool';
+
+async function callTool(active: RizinSession, { id, name, args, script }: ToolRequest) {
+  const table = await loadTools(active, script);
+  return table.call(name, args, { requestId: id, signal: calls.get(id)!.signal });
 }
 
 async function dispatch(active: RizinSession, request: RizinRequest): Promise<RizinResult> {
@@ -394,6 +433,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return await active.formatSources();
     case 'readFormats':
       return { formats: active.readFormats(request.own, request.query, request.maps) };
+    case 'calculate':
+      return { found: active.calculate(request.text, request.expression, request.address) };
     case 'checksums':
       return active.checksums(request.range, request.algorithms);
     case 'copyProject':
@@ -425,11 +466,19 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return { ok: await active.flush() };
     case 'checkpoint':
       return { ok: await active.checkpoint() };
+    case 'listTools':
+      return { tools: (await loadTools(active, request.script)).list };
+    case 'readTool':
+    case 'callTool':
+      return callTool(active, request);
     case 'close':
       await active.close();
       return {};
   }
 }
+
+// cancellation only sets a flag. queueing it behind the analysis deadlocks the control path.
+const outOfTurn = (request: RizinRequest) => request.method === 'cancelAnalysis' || isTool(request) && request.atOnce;
 
 async function handleRequest(request: RizinRequest): Promise<void> {
   if (!session) {
@@ -437,7 +486,7 @@ async function handleRequest(request: RizinRequest): Promise<void> {
     return;
   }
 
-  if (request.method !== 'cancelAnalysis') {
+  if (!outOfTurn(request)) {
     running = request.id;
     told = performance.now();
     if (begin(running)) {
@@ -454,8 +503,10 @@ async function handleRequest(request: RizinRequest): Promise<void> {
       id: request.id,
       ok: false,
       error: message,
-      errorInfo: { code: 'rpc-error', message },
+      errorInfo: { code: codeOf(error), message },
     });
+  } finally {
+    calls.delete(request.id);
   }
 }
 
@@ -471,14 +522,19 @@ ctx.addEventListener('message', event => {
     else if (message.control === 'stopFlag') stopFlag = message.flag;
     else if (message.control === 'stop') {
       if (message.id === running) session?.endWait();
-    } else searches.delete(message.id);
+      calls.get(message.id)?.abort();
+    } else if (message.control === 'aside') {
+      const asked = asides.get(message.id);
+      if ('error' in message) asked?.reject(Object.assign(new Error(message.error), { code: message.code }));
+      else asked?.resolve(message.result);
+    } else {
+      searches.delete(message.id);
+      calls.get(message.id)?.abort();
+    }
     return;
   }
-  // Cancellation only sets a flag. Queueing it behind startAnalysis deadlocks the control path.
-  if (message.method === 'cancelAnalysis') {
-    void handleRequest(message);
-    return;
-  }
+  if (isTool(message)) calls.set(message.id, new AbortController());
   if (['searchFileBytes', 'searchRecords', 'searchMapped'].includes(message.method)) searches.add(message.id);
-  rpcChain = rpcChain.then(() => handleRequest(message)).catch(() => undefined);
+  if (outOfTurn(message)) void handleRequest(message);
+  else rpcChain = rpcChain.then(() => handleRequest(message)).catch(() => undefined);
 });

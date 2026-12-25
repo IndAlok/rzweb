@@ -4,6 +4,8 @@ import { EditHistory } from '../../../../mcp/src/editHistory';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  computeFileHash,
+  openOriginal,
   beforeChanges,
   commitRevision,
   createContext,
@@ -131,6 +133,31 @@ it('reconstructs sparse checkpoints after pruning, forking and deleting their so
   await db.put('revisions', bad);
   await expect(getRevision(bad.id)).rejects.toThrow('byte count');
   db.close();
+});
+
+it('stores a file under the hash that is known already without computing it again', async () => {
+  const data = bytes([3, 1, 4, 1, 5]);
+  const hash = await computeFileHash(data);
+  const digest = vi.spyOn(crypto.subtle, 'digest');
+  const { artifactHash } = await createContext({ name: 'known.bin', data, hash });
+  expect(digest).not.toHaveBeenCalled();
+  digest.mockRestore();
+  expect(artifactHash).toBe(hash);
+  expect((await openOriginal(hash))!.whole()).toEqual(data);
+});
+
+it('opens the picked file only while it holds the stored bytes', async () => {
+  const data = Uint8Array.of(2, 7, 1, 8);
+  const { artifactHash } = await createContext({ name: 'picked.bin', data });
+  const picked = new Blob([data]);
+  const digest = vi.spyOn(crypto.subtle, 'digest');
+  expect((await openOriginal(artifactHash, picked))!.whole()).toEqual(data);
+  expect(digest).toHaveBeenCalledTimes(1);
+  digest.mockRestore();
+  expect((await openOriginal(artifactHash, new Blob([Uint8Array.of(2, 7, 1, 9)])))!.whole()).toEqual(data);
+  const gone = Object.assign(new Blob([data]), { arrayBuffer: () => Promise.reject(new Error('gone')) });
+  expect((await openOriginal(artifactHash, gone))!.whole()).toEqual(data);
+  expect(await openOriginal('0'.repeat(64), picked)).toBeUndefined();
 });
 
 it('reuses the stored bytes of the head it expects, and writes them again for older records', async () => {
@@ -539,4 +566,16 @@ it('keeps what the library shows of a project beside it', async () => {
   await saveCard(id, { opened: 6 });
   expect(await card()).toBeUndefined();
   expect(await card(fork!.id)).toBeDefined();
+});
+
+it('a restored revision keeps the base that it was saved at', async () => {
+  const at = (base: string) => new TextEncoder().encode(`/core/config\nbin.baddr=${base}\n`);
+  const moved = await createContext({ name: 'moved', data: bytes([1, 2, 7]), rzdb: at('0x500000'), loadBase: '0x500000' });
+  const first = (await getContext(moved.id))!.currentRevisionId!;
+  await commitRevision(moved.id, at('0x500000'), 'manual', { loadBase: '0x500000' });
+  await restoreRevision(moved.id, first);
+  expect((await getContext(moved.id))!.loadBase).toBe('0x500000');
+  await commitRevision(moved.id, at('0xffffffffffffffff'), 'manual', {});
+  await restoreRevision(moved.id, first);
+  expect((await getContext(moved.id))!.loadBase).toBe('0x500000');
 });

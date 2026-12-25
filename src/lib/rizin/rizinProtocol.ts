@@ -35,8 +35,12 @@ import type { MapChanges, MapEdit, OpenMap } from '../../../mcp/src/fileMaps';
 import type { DataFile } from '../../../mcp/src/referenceData';
 import type { SignatureReceipt } from '../../../mcp/src/signatures';
 import type { FormatQuery, readFormats } from '../../../mcp/src/formatDescriptions';
+import type { Calculation } from '../../../mcp/src/calculator';
 import type { ChecksumRange, checksumAlgorithms, checksums } from '../../../mcp/src/checksum';
 import type { FilesChange, ListedFile } from './sessionFiles';
+import type { ErrorCode } from '../../../mcp/src/toolError';
+import type { ToolAnswer } from '../../../mcp/src/reply';
+import type { Aside, AsideResult, ListedTool } from './toolHost';
 import type { FilePart } from '../../../mcp/src/fileBytes';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
 
@@ -46,6 +50,8 @@ export interface RizinFile {
   name: string;
   // of a file without a saved project. a project reads its own from the store.
   data?: Uint8Array | Blob;
+  // what the user picked for a saved project.
+  picked?: Blob;
   // the page knows an open tab by this object.
   tab?: object;
   // of a private file. a saved project knows its own.
@@ -193,6 +199,18 @@ export interface RecordTable {
   maps: unknown[];
 }
 
+interface ToolCall {
+  id: number;
+  // where the tools are loaded from.
+  script: string;
+  name: string;
+  args: Record<string, unknown>;
+  // does not wait for the running request.
+  atOnce?: boolean;
+}
+
+export type ToolRequest = { method: 'readTool' } & ToolCall | { method: 'callTool' } & ToolCall;
+
 export type RizinRequest =
   | { id: number; method: 'open'; file: RizinFile; config?: RizinInstanceConfig; restoreProjectData?: Uint8Array }
   | { id: number; method: 'describeTarget'; question: TargetQuestion }
@@ -236,6 +254,7 @@ export type RizinRequest =
   | { id: number; method: 'formatSources' }
   | { id: number; method: 'readFormats'; own: DataFile[]; query: FormatQuery; maps?: MapChanges }
   | { id: number; method: 'checksums'; range?: ChecksumRange; algorithms?: string[] }
+  | { id: number; method: 'calculate'; text: string; expression?: string; address: Address }
   | { id: number; method: 'fileMaps'; change?: MapEdit }
   | { id: number; method: 'ownWork'; bookmarks: RzwebContext['bookmarks'] }
   | { id: number; method: 'importProject'; data: Uint8Array; revisionId?: string }
@@ -267,6 +286,8 @@ export type RizinRequest =
   | { id: number; method: 'listStrings'; offset?: number; limit?: number; contains?: string }
   | { id: number; method: 'functionBriefing'; address: Address }
   | { id: number; method: 'forkLive'; name: string }
+  | { id: number; method: 'listTools'; script: string }
+  | ToolRequest
   | { id: number; method: 'flush' }
   | { id: number; method: 'checkpoint' }
   | { id: number; method: 'close' };
@@ -341,6 +362,7 @@ export interface RizinResultMap {
   applySignatures: { receipt: SignatureReceipt };
   formatSources: { file: RizinFile; own: DataFile[]; maps?: MapChanges };
   readFormats: { formats: ReturnType<typeof readFormats> };
+  calculate: { found: Calculation };
   checksums: { known: ReturnType<typeof checksumAlgorithms>; found?: ReturnType<typeof checksums> };
   exportForAnalysis: { data: Blob; runtimeKey?: string };
   takeAnalysis: RizinResultMap['importProject'];
@@ -355,6 +377,9 @@ export interface RizinResultMap {
   listStrings: Paginated<{ addr: Address | null; string: string; length?: number }>;
   functionBriefing: { briefing: FunctionBriefing };
   forkLive: { context: RzwebContext };
+  listTools: { tools: ListedTool[] };
+  readTool: ToolAnswer;
+  callTool: ToolAnswer;
   flush: { ok: boolean };
   checkpoint: { ok: boolean };
   close: Record<string, never>;
@@ -364,7 +389,7 @@ export type RizinResult = RizinResultMap[RizinMethod];
 
 export type RizinResponse =
   | { id: number; ok: true; result: RizinResult; state: RizinStateSnapshot }
-  | { id: number; ok: false; error: string; errorInfo?: { code: string; message: string; detail?: string } };
+  | { id: number; ok: false; error: string; errorInfo?: { code: ErrorCode; message: string; detail?: string } };
 
 // the engine as one worker verified and compiled it. another worker starts from it without loading anything.
 export interface LoadedRuntime {
@@ -386,13 +411,16 @@ export type RizinWorkerEvent =
   | { event: 'searched'; request: number; done: number }
   | { event: 'analysisChanged'; analysis: SentAnalysis | null; state: RizinStateSnapshot }
   | { event: 'job'; job: AnalysisJob }
+  // a tool asks for a second engine.
+  | { event: 'aside'; asked: number; request: number; ask: Aside }
   // of the running request.
   | ({ event: 'reading' } & FilePosition);
 
 // each request has a slot in the shared flag. the page writes its id there to stop it, the worker the negative id
 // when it begins. the message reaches scripts that only wait.
 export type RizinControl = { control: 'init'; runtime?: LoadedRuntime } | { control: 'cancelSearch'; id: number }
-  | { control: 'stopFlag'; flag: Int32Array } | { control: 'stop'; id: number };
+  | { control: 'stopFlag'; flag: Int32Array } | { control: 'stop'; id: number }
+  | { control: 'aside'; id: number; result: AsideResult } | { control: 'aside'; id: number; error: string; code?: ErrorCode };
 
 export type RizinInbound = RizinRequest | RizinControl;
 // the parts of a long list go before the message that it belongs to.

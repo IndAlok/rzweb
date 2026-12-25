@@ -29,7 +29,8 @@ export function useKeyboardShortcuts(commands: Commands) {
       const command = pageCommand(event);
       const digit = viewDigit(event);
       if (command) {
-        // the script editor has its own meaning for these.
+        // the script editor has its own meaning for these, and the name of a script for the first.
+        if (command === 'save' && target?.closest?.('[data-saves]')) return;
         const editor = target?.closest?.('.cm-editor');
         if (editor && (command === 'save' || command === 'inspector' || command === 'shortcuts')) return;
         event.preventDefault();

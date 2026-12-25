@@ -461,6 +461,14 @@ it('keeps the pager open for the next view', async () => {
   expect(await second.screen()).toContain('line 200');
 });
 
+it('takes a pasted text that begins with a tab', async () => {
+  const session = new TerminalSession();
+  const { screen, type } = mount(session);
+  type('pd 1;');
+  session.key('\tpdf @ main');
+  expect(await screen()).toEqual(['[0x1000]> pd 1; pdf @ main']);
+});
+
 it('runs pasted commands in order and ends them with the first that fails', async () => {
   const session = new TerminalSession();
   const remember = vi.fn();

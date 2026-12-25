@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { workspace } from './client.mjs';
+import { later, workspace } from './client.mjs';
 
 const skip = !process.env.RZWEB_WASM_DIR;
 const target = { arch: 'x86', bits: 64, bigEndian: false, base: '0x1000' };
@@ -115,13 +115,29 @@ test('a corrected function stays corrected in a deep analysis, and a comparison 
 
   const compare = args => call('compare_contexts', { baseline_id, baseline_revision, ...args });
   const { items, reports } = await compare();
-  assert.deepEqual(items.map(row => [row.table, row.status, (row.baseline ?? row.current).name]), [['functions', 'changed', 'fcn.00001000'],
-    ['references', 'removed', 'CODE fcn.00001000+0x1e \u2192 fcn.00001000+0x22'], ['marks', 'added', 'Data']]);
+  // rizin 0.10 finds a narrower type for an argument.
+  const typed = (...rows) => later ? rows : [];
+  assert.deepEqual(items.map(row => [row.table, row.status, (row.baseline ?? row.current).name]), [...typed(['functions', 'changed', 'fcn.00001028']),
+    ['functions', 'changed', 'fcn.00001000'], ...typed(['variables', 'changed', 'fcn.00001028: arg1']), ['references', 'removed', 'CODE fcn.00001000+0x1e \u2192 fcn.00001000+0x22'], ['marks', 'added', 'Data']]);
   assert.deepEqual(reports.filter(row => Object.keys(row.differences).length).map(row => [row.table, row.differences]),
-    [['functions', { changed: 1 }], ['references', { removed: 1 }], ['marks', { added: 1 }]]);
+    [['functions', { changed: later ? 2 : 1 }], ...typed(['variables', { changed: 1 }]), ['references', { removed: 1 }], ['marks', { added: 1 }]]);
   assert.deepEqual((await compare({ table: 'marks' })).items.map(row => [row.current.address, row.current.data]), [['0x101a', { size: 14 }]]);
   const { blocks, blocksEqual } = await compare({ current_address: '0x1000', baseline_address: '0x1000' });
   assert.equal(blocksEqual, false);
   assert.deepEqual(blocks.items.map(row => [row.status, row.baseline.address, row.changes]),
     [['changed', '0x1000', ['jump', 'size']], ['removed', '0x1022', undefined], ['removed', '0x1024', undefined], ['removed', '0x1027', undefined]]);
+});
+
+test('a function lists the data that points at it', { skip: !process.env.RZWEB_FIXTURES }, async t => {
+  const { call } = await workspace(t);
+  const { context_id } = await call('context_create', { path: join(process.env.RZWEB_FIXTURES, 'mac.o') });
+  await call('analysis_start', { context_id, depth: 2 });
+  const { nodes } = await call('call_graph', { context_id });
+  const incoming = async (address, scope) => (await call('xrefs', { context_id, address, scope })).to.map(({ address, type }) => type + ' ' + address);
+  const [main, direct] = (await Promise.all(nodes.map(async ({ address }) => [address, await incoming(address, 'instruction')])))
+    .find(([, rows]) => rows.some(row => row.startsWith('UNKNOWN')));
+  for (const scope of ['auto', 'function']) {
+    const rows = await incoming(main, scope);
+    assert.deepEqual(direct.filter(row => !rows.includes(row)), [], scope);
+  }
 });

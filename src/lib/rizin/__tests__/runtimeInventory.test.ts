@@ -67,6 +67,16 @@ it('checks both pins without fetching a second engine and filters by declaration
   await expect(runtimeReport('/runtime', legacyId, hash, request)).rejects.toThrow('digest');
 });
 
+it('takes a test of a client by its name instead of a sample', () => {
+  const checked = (checks: object[]) => {
+    const changed = structuredClone(report);
+    Object.assign(changed.items['command/ij'], { checks });
+    return () => parseInventory(JSON.stringify(changed), legacy, legacyId);
+  };
+  expect(checked([{ suite: 'mcp', assertion: 'a rename is kept', status: 'equal' }])).not.toThrow();
+  expect(checked([{ suite: 'mcp', status: 'equal' }])).toThrow('command/ij');
+});
+
 it('rejects missing checks, stale results, incorrect coverage and absent fixture records', () => {
   const parse = (value: unknown) => parseInventory(JSON.stringify(value), legacy, legacyId);
   for (const override of [{ build }, { fixtures: {} }, { items: {} }, { coverage: {} }, { variant: 'jsdec' }]) {

@@ -16,13 +16,6 @@ export interface ClientFile {
   source(): ByteSource;
 }
 
-export function wholeFile(file: ClientFile) {
-  const source = file.source();
-  const data = new Uint8Array(source.size);
-  source.read(0, data);
-  return data;
-}
-
 // the files that clients name in their calls.
 export interface ClientFiles {
   // the folders they are in, when only some may be used.

@@ -1,6 +1,7 @@
 import { whole } from './containers/container.js';
 import { openZip, zip } from './containers/zip.js';
 import { FileBytes } from './fileBytes.js';
+import { hasPatch, type RuntimeManifest } from './runtimeManifest.js';
 import { sha256 } from './sha256.js';
 import { ToolError } from './toolError.js';
 
@@ -137,3 +138,11 @@ export function installedData(databases?: readonly string[]) {
       note: 'Not in this build. Library functions of stripped programs keep names such as fcn.00401000 until you add a signature file or pack.' }) },
   ];
 }
+
+// what a tool says about the engine that it runs on.
+export const engineFacts = (manifest: RuntimeManifest) => ({
+  version: manifest.version, source: manifest.source, sourceDate: manifest.sourceDate, variant: manifest.variant,
+  sessionAbi: manifest.sessionAbi?.version, databases: manifest.databases?.length, data: installedData(manifest.databases),
+  hasHeaderImport: hasPatch(manifest, 'header-status'),
+  functions: manifest.sessionAbi?.functions, toolchain: manifest.provenance?.compiler,
+});

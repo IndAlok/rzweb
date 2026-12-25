@@ -1,12 +1,18 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui';
 import { COPIED, CopyButton } from '@/components/ui/CopyButton';
+import { ReportProblem } from '@/components/ui/ReportProblem';
 import { VisibleText } from '@/components/ui/VisibleText';
 import { ViewMemory } from '@/hooks';
+import { useEngineData } from '@/hooks/useEngineData';
 import { useStops } from '@/hooks/useStops';
 import { useWidth } from '@/hooks/useWidth';
+import type { RizinInstance } from '@/lib/rizin';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import type { Table } from '@/lib/rizin/records';
+import type { ReportState } from '@/lib/rizin/rizinProtocol';
 import { opensBeside } from '@/lib/shortcuts';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import type { RzSection } from '@/types/rizin';
 import { FloorPlan, type Goes } from './FloorPlan';
@@ -14,10 +20,15 @@ import { infoSheet, type InfoFact } from './infoFacts';
 import { InfoRecords } from './InfoRecords';
 
 interface HeaderInfoPanelProps extends Goes {
+  rizin: RizinInstance | null;
+  revision: number;
   info: unknown;
   fileSize?: number;
   sections?: readonly RzSection[];
   onView?: (view: 'sections' | 'explorer') => void;
+  // of the headers.
+  state?: ReportState;
+  onReload: () => Promise<unknown>;
 }
 
 // two columns of facts from this width on.
@@ -63,12 +74,16 @@ function Facts({ facts, across, explained, onNavigate, onBeside }: Goes & { fact
 }
 
 // what rizin knows about the file itself, as a data sheet.
-export function HeaderInfoPanel({ info, fileSize, sections, onView, ...goes }: HeaderInfoPanelProps) {
+export function HeaderInfoPanel({ rizin, revision, info, fileSize, sections, onView, state, onReload, ...goes }: HeaderInfoPanelProps) {
   const box = useRef<HTMLDivElement>(null);
   const memory = useContext(ViewMemory);
   const inside = Math.min(MOST, useWidth(box)) - LEFT - RIGHT;
-  const sheet = useMemo(() => infoSheet(info, fileSize), [info, fileSize]);
+  // a second for each ten mebibytes, so nothing but this view asks for them.
+  const { value: hashes, error } = useEngineData(rizin, 'iTj', revision, engine => engine.readRecords('iTj'));
+  const sheet = useMemo(() => infoSheet(info, fileSize, hashes ? Object.fromEntries((hashes.items as { name: string; value: unknown }[]).map(({ name, value }) => [name, value])) : error ? 'Rizin could not calculate them. ' + error : 'Reading the file…'),
+    [info, fileSize, hashes, error]);
   const [explained, setExplained] = useState(false);
+  const [reading, setReading] = useState(false);
   const stops = useStops(box);
   const filled = !!sheet && inside > 0;
   useLayoutEffect(() => { if (filled) box.current!.scrollTop = memory?.get('Info/top') as number | undefined ?? 0; }, [filled, memory]);
@@ -83,9 +98,21 @@ export function HeaderInfoPanel({ info, fileSize, sections, onView, ...goes }: H
     onView('explorer');
   });
 
+  async function reload() {
+    setReading(true);
+    try {
+      await onReload();
+    } catch (error) {
+      toast.error('Info not reloaded', { description: reasonOf(error) });
+    } finally {
+      setReading(false);
+    }
+  }
+
   return (
     <div ref={box} tabIndex={0} data-first="" role="region" aria-label="Binary info" {...stops} onScroll={() => memory?.set('Info/top', box.current!.scrollTop)}
       className="relative h-full overflow-y-auto overscroll-contain text-sm focus-visible:-outline-offset-2">
+      {state?.status === 'stale' && <div className="sticky top-0 z-10"><ReportProblem message={state.message} busy={reading} onReload={() => void reload()} /></div>}
       {!sheet ? <p className="px-4 py-3 text-ink-2">No binary info available.</p> : inside > 0 && (
         <div className="flex flex-col gap-6 pb-8 pl-4 pr-6 pt-3" style={{ maxWidth: MOST }}>
           <div className={cn('grid gap-y-6', columns === 2 && 'grid-cols-2')} style={{ columnGap: BETWEEN }}>

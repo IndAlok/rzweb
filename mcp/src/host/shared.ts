@@ -83,11 +83,20 @@ export class SharedProjects {
     return sizes.reduce((sum, size) => sum + size, 0);
   }
 
+  // the stream closes the file.
   async read(id: string) {
-    const file = await fs.readFile(this.place(id)).catch(() => { throw gone(); });
-    const until = file.readDoubleBE();
-    if (until <= Date.now()) throw gone();
-    return { until: new Date(until), data: file.subarray(headSize) };
+    const file = await fs.open(this.place(id)).catch(() => { throw gone(); });
+    try {
+      const head = Buffer.alloc(8);
+      await file.read(head, 0, 8, 0);
+      const until = head.readDoubleBE();
+      if (until <= Date.now()) throw gone();
+      const { size } = await file.stat();
+      return { until: new Date(until), size: size - headSize, data: file.createReadStream({ start: headSize }) };
+    } catch (error) {
+      await file.close();
+      throw error;
+    }
   }
 
   async remove(id: string, word: string) {

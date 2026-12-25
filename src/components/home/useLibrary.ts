@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStorageRefused } from '@/hooks/useStorageRefused';
 import type { RzwebContext } from '@/lib/context/types';
-import { listContexts, readCards, type ProjectCard } from '@/lib/rizin/contextStore';
+import { listContexts, readCards, type ProjectCard } from '@/lib/rizin/contextList';
 import { reasonOf } from '@/lib/rizin/projectInfo';
 
 const SLOW = 'Saved projects are not loaded yet. The browser is waiting for their storage. Close other RzWeb windows if this goes on.';
@@ -13,12 +13,15 @@ export function useLibrary() {
   const [problem, setProblem] = useState('');
   const refused = useStorageRefused();
   const requests = useRef(0);
+  const latest = useRef(0);
 
   const refresh = useCallback(() => {
     // a browser can keep a storage request waiting without an answer.
     const slow = setTimeout(setProblem, 4000, SLOW);
     requests.current++;
+    const own = ++latest.current;
     void Promise.all([listContexts(), readCards()]).then(([rows, known]) => {
+      if (own !== latest.current) return;
       setProjects(rows);
       setCards(known);
       setProblem('');
@@ -30,13 +33,19 @@ export function useLibrary() {
     });
   }, []);
 
-  useEffect(refresh, [refresh]);
-  // the window that holds the storage can be closed at any time.
   useEffect(() => {
-    if (!problem || refused) return;
+    refresh();
+    // another window may have changed them.
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [refresh]);
+  // the window that holds the storage or runs an analysis can be closed at any time.
+  const elsewhere = projects?.some(({ job }) => job === 'analyzing');
+  useEffect(() => {
+    if (!problem && !elsewhere || refused) return;
     const timer = setInterval(() => { if (!requests.current) refresh(); }, 3000);
     return () => clearInterval(timer);
-  }, [problem, refused, refresh]);
+  }, [problem, elsewhere, refused, refresh]);
 
   // the projects that were saved before there were cards, or came from a file.
   useEffect(() => {

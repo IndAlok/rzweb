@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { create } from 'zustand';
+import { visibleLines } from './visibleText';
 
 export interface NoticeOptions {
   id?: string | number;
@@ -32,6 +33,9 @@ interface Messages {
 
 export const useMessages = create<Messages>()(() => ({ notices: [], message: null }));
 
+// names of files and functions stand in these messages.
+const shown = (text: ReactNode) => typeof text === 'string' ? visibleLines(text) : text;
+
 let next = 0;
 let held = false;
 const timers = new Map<string | number, ReturnType<typeof setTimeout>>();
@@ -58,7 +62,7 @@ function expire(id: string | number, duration: number) {
 function notify(kind: Notice['kind'], title: ReactNode, options: NoticeOptions = {}, duration = Infinity) {
   const id = options.id ?? 'notice-' + ++next;
   dismiss(id);
-  useMessages.setState(({ notices, offer }) => ({ notices: [...notices, { duration, ...options, id, kind, title }], offer: kind === 'plain' ? id : offer }));
+  useMessages.setState(({ notices, offer }) => ({ notices: [...notices, { duration, ...options, description: shown(options.description), id, kind, title: shown(title) }], offer: kind === 'plain' ? id : offer }));
   if (!held) expire(id, options.duration ?? duration);
   return id;
 }
@@ -77,7 +81,7 @@ function say(text: ReactNode, options: NoticeOptions = {}, busy = false) {
   if (previous) clearTimer(previous.id);
   const { description } = options;
   const full = typeof text === 'string' && typeof description === 'string' ? text.replace(/[.:]$/, '') + '. ' + description : text;
-  useMessages.setState({ message: { id, text: full, busy } });
+  useMessages.setState({ message: { id, text: shown(full), busy } });
   expire(id, busy ? Infinity : options.duration ?? 5000);
   return id;
 }

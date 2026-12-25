@@ -1,7 +1,7 @@
 // listings, graphs, references and the decompiler of the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-code.mjs npm run test:offline
 import {
-  find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, view, named, open, line,
+  find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, settled, view, named, open, line,
   choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, functions, callChain, longFunction, openPalette, offers, offer,
   rowChoice, runCommand, mod, stroke, run, page,
 } from '/suite/page-kit.mjs';
@@ -75,6 +75,10 @@ check('labels and references of the listing lead somewhere', async () => {
   await view('Strings');
   await view('Flags');
   await until(() => find('[aria-label="Filter Flags"]')?.value === '' && names().length > 1, 'all flags again');
+  find('[aria-label="Previous address"]').click();
+  await until(() => find('[aria-label="Filter Strings"]'), 'the strings before them');
+  find('[aria-label="Previous address"]').click();
+  await until(() => find('[aria-label="Filter Flags"]')?.value === '0x402012' && names().length === 1, 'the flags of the address after going back');
 
   await workspace('alpha');
   const caller = await select('main');
@@ -226,6 +230,8 @@ const functionsIn = async () => (await model('call')).nodes.map(node => '0x' + n
 // clicks a function in the diagram. the map knows where it is.
 async function tap(at) {
   const index = (await model('call')).nodes.findIndex(node => node.offset === Number(at));
+  // the graph learns the size of its pane with the next frame.
+  await painted();
   if (!find('[aria-label="Graph overview"]')) button('Map').click();
   const place = shape => ['x', 'y', 'width', 'height'].map(name => Number(shape?.getAttribute(name)));
   const node = await until(() => {
@@ -409,6 +415,65 @@ check('the menu of a row opens by mouse, key and finger', async () => {
   type(await until(field, 'the field of the comment'), '');
   button('Clear comment').click();
   await until(() => !line(main).textContent.includes('the first line') && line(main).offsetHeight === high, 'no comment');
+});
+
+check('a comment that is not saved waits for its function', async () => {
+  const engine = await workspace('unsaved');
+  const field = () => find('[aria-label="Instruction comment"]');
+  const main = await select('main');
+  await comment(main, 'for main');
+  await until(() => document.activeElement === field(), 'the keyboard in the field');
+  const other = functions().map(node => node.dataset.functionName.split('.').pop()).find(name => name !== 'main');
+  const at = await select(other);
+  expect(!field(), 'the field stands in another function');
+  stroke(instructions(), ';');
+  type(await until(field, 'the field of ' + other), 'for the other');
+  await view('Strings');
+  await until(() => !instructions(), 'the strings');
+  await select(other);
+  expect(field()?.value === 'for the other', 'the text is lost with the view');
+  await select('main');
+  expect(field()?.value === 'for main', 'the text is lost with the function');
+  expect(document.activeElement !== field(), 'the field took the keyboard');
+  stroke(instructions(), ';');
+  expect(document.activeElement === field(), 'the letter leads to the field');
+  // it is saved while another view is open.
+  engine.hold('editAnnotation');
+  stroke(field(), 'Enter');
+  await until(() => engine.held, 'the comment on its way');
+  await view('Strings');
+  engine.release();
+  await until(() => engine.done.includes('editAnnotation'), 'the saved comment');
+  await runCommand('Comment');
+  const words = await until(() => find('[role=dialog] textarea'), 'the comment in a dialog');
+  expect(words.value === 'for main', 'the comment is ' + words.value);
+  type(words, 'changed since');
+  words.closest('form').querySelector('[type=submit]').click();
+  await select('main');
+  await until(() => line(main).textContent.includes('; changed since'), 'the changed comment');
+  expect(!field(), 'the saved text came back as an open one');
+  await select(other);
+  stroke(field(), 'Escape');
+  await until(() => !field() && !line(at).textContent.includes('for the other'), 'no comment');
+});
+
+check('a saved comment is on its row before the listing is read again', async () => {
+  const engine = await workspace('at once');
+  const field = () => find('[aria-label="Instruction comment"]');
+  const main = await select('main');
+  await settled(engine);
+  engine.hold('getFunctionDetails');
+  await comment(main, 'just saved');
+  stroke(field(), 'Enter');
+  await until(() => !field(), 'the saved comment');
+  await until(() => engine.held, 'the listing on its way');
+  expect(line(main).textContent.includes('; just saved'), 'after it was saved stands ' + line(main).textContent);
+  stroke(instructions(), ';');
+  expect(field().value === 'just saved', 'the field opens with ' + field().value);
+  stroke(field(), 'Escape');
+  engine.release();
+  await until(() => !engine.held, 'the listing');
+  expect(line(main).textContent.includes('; just saved'), 'the listing has another comment');
 });
 
 check('a narrow listing leaves out bytes, arrows and comments', async () => {

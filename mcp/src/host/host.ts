@@ -3,8 +3,7 @@ import fs from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
-import { gzip } from 'node:zlib';
+import { createGzip } from 'node:zlib';
 import { distribution } from '../engine.js';
 import { runtimeKey } from '../stages.js';
 import { ToolError } from '../toolError.js';
@@ -14,17 +13,19 @@ import type { Config } from './config.js';
 import { Engines } from './engines.js';
 import { Grants, type App } from './grants.js';
 import { Jobs, readPlan } from './jobs.js';
-import { Links, type Link } from './links.js';
+import { Links } from './links.js';
 import { McpEndpoint } from './mcp.js';
 import { Pages } from './pages.js';
 import { SharedProjects } from './shared.js';
 import { scopes, SignIn } from './signIn.js';
 import { AccountFiles, accountOf } from './space.js';
 import { accountState, deleteAccount, downloadLink, HostTools, type Caller, type Host } from './tools.js';
-import { arriving, readBody, readFields, Refused, sendBytes, sendError, sendJson, Visitors } from './web.js';
+import { arriving, readBody, readFields, Refused, sendError, sendJson, sendStream, Visitors } from './web.js';
 import { hostedWording } from './wording.js';
 
 const jsonLimit = 5 * 2 ** 20;
+// bytes of the calls that one visitor has here at the same time.
+const heldLimit = 8 * jsonLimit;
 const hour = 3_600_000;
 
 const instructions = 'RzWeb analyses programs with Rizin. Open or create a context, then call analysis_start and wait. Read tools take context_id. ';
@@ -58,7 +59,7 @@ export async function startHost(config: Config) {
   let closing = false;
 
   // the key itself or a token of an app that signed in.
-  async function callerOf(req: IncomingMessage): Promise<Caller & { withKey: boolean }> {
+  async function callerOf(req: IncomingMessage): Promise<Caller> {
     const visitor = visitors.of(req);
     const metadata = `Bearer resource_metadata="${address}/.well-known/oauth-protected-resource/mcp", scope="${scopes[0]}"`;
     const given = bearer(req);
@@ -94,13 +95,13 @@ export async function startHost(config: Config) {
     await accounts.create(id);
   }
 
-  async function receive(req: IncomingMessage, caller: Pick<Caller, 'id' | 'space'>, name: string) {
+  async function receive(req: IncomingMessage, caller: Pick<Caller, 'id' | 'space'>, name: string, replace?: boolean) {
     const size = sizeOf(req);
     const running = uploads.get(caller.id) ?? 0;
     if (running >= 3) throw new Refused(429, 'busy', 'Three files of this account are on their way already.');
     uploads.set(caller.id, running + 1);
     try {
-      return { name: await new AccountFiles(caller.space).put(name, size, arriving(req)), size };
+      return { name: await new AccountFiles(caller.space).put(name, size, arriving(req), replace), size };
     } finally {
       const left = uploads.get(caller.id)! - 1;
       if (left) uploads.set(caller.id, left);
@@ -111,14 +112,10 @@ export async function startHost(config: Config) {
   async function sendFile(res: ServerResponse, { space }: Pick<Caller, 'space'>, name: string) {
     const file = await new AccountFiles(space).read(name);
     try {
-      res.writeHead(200, {
-        'content-type': 'application/octet-stream', 'content-length': file.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      await sendStream(res, file.pieces(), {
+        'content-length': file.size,
         'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, letter => '%' + letter.charCodeAt(0).toString(16))}`,
       });
-      for (let at = 0; at < file.size && !res.destroyed; at += 2 ** 20) {
-        if (!res.write(file.bytes(at, at + 2 ** 20))) await new Promise<void>(resolve => { res.once('drain', resolve); res.once('close', resolve); });
-      }
-      res.end();
     } finally {
       file.close();
     }
@@ -152,8 +149,7 @@ export async function startHost(config: Config) {
     if (req.method !== 'GET') throw notAllowed(part ? 'GET' : 'GET, DELETE');
     if (!part) return sendJson(res, 200, jobs.about(id));
     const file = await jobs.result(id);
-    const data = await packed(file.bytes()).finally(() => file.close());
-    sendBytes(res, data, { 'content-encoding': 'gzip' });
+    await sendStream(res, file.pieces(), { 'content-encoding': 'gzip' }, createGzip()).finally(() => file.close());
   };
 
   const project: Handler = async (req, res, { pathname, searchParams }) => {
@@ -170,8 +166,8 @@ export async function startHost(config: Config) {
       return sendJson(res, 200, { ok: true });
     }
     if (req.method !== 'GET') throw notAllowed('GET, DELETE');
-    const { data, until } = await shared.read(id);
-    sendBytes(res, data, { expires: until.toUTCString() });
+    const { data, size, until } = await shared.read(id);
+    await sendStream(res, data, { 'content-length': size, expires: until.toUTCString() });
   };
 
   const files: Handler = async (req, res, { pathname }) => {
@@ -214,9 +210,16 @@ export async function startHost(config: Config) {
       }
       case 'PUT': {
         if (req.headers.origin !== undefined && !known) throw new Refused(403, 'not-permitted', 'This browser does not belong to the account of the link. Open the link again.');
-        const received = await receive(req, { id: upload.account, space: upload.space }, upload.name ?? (fileName(name ?? '') || 'file'));
-        links.finish(upload, received);
-        return sendJson(res, 201, received);
+        if (upload.taken) throw new Refused(409, 'busy', 'A file is on its way through this link already.');
+        upload.taken = true;
+        try {
+          // the owner of the account decides alone. an app needs the right to change something.
+          const received = await receive(req, { id: upload.account, space: upload.space }, upload.name ?? (fileName(name ?? '') || 'file'), known || upload.replaces);
+          links.finish(upload, received);
+          return sendJson(res, 201, received);
+        } finally {
+          upload.taken = false;
+        }
       }
       default: throw notAllowed('GET, POST, PUT');
     }
@@ -257,6 +260,9 @@ export async function startHost(config: Config) {
     const caller = await callerOf(req);
     if (req.method !== 'POST') throw notAllowed('POST');
     if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new Refused(415, 'invalid-argument', 'Content-Type has to be application/json.');
+    if (!visitors.hold(req, res, Math.min(Number(req.headers['content-length'] ?? jsonLimit), jsonLimit), heldLimit)) {
+      throw new Refused(429, 'busy', 'Too many large calls from your network at the same time. Try again when one of them is answered.', { 'retry-after': '10' });
+    }
     const text = await readBody(req, jsonLimit);
     await mcp.handle(req, res, caller, text, () => begin(req, caller.id));
   };
@@ -270,7 +276,10 @@ export async function startHost(config: Config) {
       await fs.access(path.join(engine.dir, 'rizin.wasm'), constants.R_OK);
       await fs.access(config.store, constants.W_OK);
       const { bavail, bsize } = await fs.statfs(config.store);
-      sendJson(res, 200, { ok: true, ...facts, memory_free_mb: Math.floor(os.freemem() / 2 ** 20), disk_free_mb: Math.floor(bavail * bsize / 2 ** 20) }, { 'access-control-allow-origin': '*' });
+      const free = bavail * bsize;
+      sendJson(res, 200, {
+        ok: true, ...facts, memory_free_mb: Math.floor(os.freemem() / 2 ** 20), disk_free_mb: Math.floor(free / 2 ** 20), disk_full: free < config.space.reserve,
+      }, { 'access-control-allow-origin': '*' });
     } catch (error) {
       sendJson(res, 503, { ok: false, why: (error as { code?: string }).code ?? 'failed', ...facts }, { 'access-control-allow-origin': '*' });
     }
@@ -309,7 +318,8 @@ export async function startHost(config: Config) {
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     if (closing) throw new Refused(503, 'unavailable', 'The server is restarting. Try again in a minute.', { 'retry-after': '30', connection: 'close' });
-    const url = new URL(req.url ?? '/', 'http://host');
+    const url = URL.parse(req.url ?? '/', 'http://host');
+    if (!url) throw notFound();
     const [, handler] = routes.find(([path]) => path.test(url.pathname)) ?? [];
     if (!handler) throw notFound();
     if (handler !== health && handler !== metadata) checkOrigin(req, res);
@@ -344,7 +354,7 @@ export async function startHost(config: Config) {
 
   const sweep = async () => {
     visitors.forget();
-    const deleted = await accounts.sweep(id => engines.end(id));
+    const deleted = await accounts.sweep(id => deleteAccount(host, id));
     const ended = await shared.sweep();
     if (deleted || ended) log('swept', { accounts: deleted, links: ended });
   };
@@ -380,7 +390,6 @@ export async function startHost(config: Config) {
   };
 }
 
-const packed = promisify(gzip);
 const bearer = (req: IncomingMessage) => /^Bearer +(\S+) *$/i.exec(req.headers.authorization ?? '')?.[1];
 
 function sizeOf(req: IncomingMessage) {

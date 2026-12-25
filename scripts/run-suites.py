@@ -13,24 +13,37 @@ from sys import executable
 from time import monotonic
 
 root = Path(__file__).resolve().parent.parent
-# parts that stay below ten minutes on a slow machine.
-PARTS = dict(offline=1, workbench=1, recovery=1, lifecycle=1, home=1, compare=1, contrast=1, compat=1, restricted=1, install=1, translate=1, large=1,
-             zoom=1, online=1, frame=2, console=2, data=2, metadata=2, analysis=2, formats=2, scripts=2, graphs=2, companions=2, navigation=3, page=3,
-             code=3, library=3, panels=4)
+# parts that stay below ten minutes on a slow machine, all others are one.
+PARTS = dict(frame=2, console=2, data=2, metadata=2, analysis=2, formats=2, scripts=2, graphs=2, companions=2, navigation=3, page=3, code=3, library=3, panels=4)
 # these are started by a switch of the launcher, the others are files with named checks.
-SWITCHES = dict(offline={}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'},
-                contrast={'RZWEB_WORKBENCH': '1', 'RZWEB_CONTRAST': '1', 'RZWEB_SUITE': 'scripts/test-contrast.mjs'})
+# policy is a site with the content policy of the readme, plain one that sends neither the headers nor all types right,
+# dev the dev server.
+SWITCHES = {'policy': {'RZWEB_WITHOUT': 'policy'}, 'plain': {'RZWEB_WITHOUT': 'isolation,types'},
+            'plain-recovery': {'RZWEB_WITHOUT': 'isolation,types', 'RZWEB_RECOVERY': '1'}, 'dev': {'RZWEB_DEV': '1'}} | dict(
+    offline={}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'},
+    contrast={'RZWEB_WORKBENCH': '1', 'RZWEB_CONTRAST': '1', 'RZWEB_SUITE': 'scripts/test-contrast.mjs'})
+# a file is a suite when it says how to start it alone.
+SUITES = list(dict.fromkeys([*SWITCHES, *(path.stem[5:] for path in sorted((root / 'scripts').glob('test-*.mjs'))
+                                         if f'RZWEB_SUITE=scripts/{path.name}' in path.read_text())]))
 # what a file with checks is meant for.
-PLACES = dict(online={'RZWEB_ONLINE': '1'}, restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'})
+PLACES = dict(online={'RZWEB_ONLINE': '1'}, restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'}, memory={'RZWEB_MEMORY_MAX': '2048M'})
 # a check can also stand behind a condition or in a loop.
 CHECK = re.compile(r"""\bcheck(?:Sample)?\((?!name, run\b)(?:(?:'[^']*', )?(?:'([^']+)'|`([^`]+)`|"([^"]+)")|)""")
 
 
 def jobs(names):
+    if not names and not (root / 'node_modules/vite').exists():
+        print('left out dev: the dev server needs npm ci', flush=True)
+        SUITES.remove('dev')
+    if not names and (not which('systemd-run') or run(['systemd-run', '--user', '--scope', '--quiet', 'true'], capture_output=True).returncode):
+        print('left out memory: this system cannot limit the memory of a browser', flush=True)
+        SUITES.remove('memory')
     # webkit has no colours of the system here, and online needs a page that knows the address of its server.
-    for name in names or [name for name in PARTS if name != 'online' and (name != 'contrast' or options.browser in ('chromium', 'firefox'))]:
+    for name in names or [name for name in SUITES if name != 'online' and (name != 'contrast' or options.browser in ('chromium', 'firefox'))]:
         name, _, part = name.partition(':')
-        count = PARTS[name]
+        if name not in SUITES:
+            raise SystemExit(f'no suite {name}, there are {" ".join(SUITES)}')
+        count = PARTS.get(name, 1)
         yield from [(name, *map(int, part.split('/')))] if part else [(name, k, count) for k in range(1, count + 1)]
 
 

@@ -98,7 +98,10 @@ export function SourceText({ rizin, projectId, files, at, radius }: ProjectProps
   useEffect(() => {
     if (!hash) return;
     let active = true;
-    rizin.projectFile(hash).then(data => new Blob(data ? [data as BlobPart] : []).text()).then(text => {
+    rizin.projectFile(hash).then(data => {
+      if (!data) throw new Error('The text of this file is no longer stored here. Open the project again and attach the file.');
+      return new Blob([data as BlobPart]).text();
+    }).then(text => {
       if (active) setText({ hash, lines: text.split(/\r?\n/) });
     }, problem => { if (active) setError(reasonOf(problem)); });
     return () => { active = false; };

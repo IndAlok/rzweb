@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import { runtimeReport } from '@/lib/rizin/runtimeAssets';
 import { downloadBytes } from '@/lib/utils/download';
 import { Button } from './Button';
 import { ProblemReport } from './ProblemReport';
+import { installedData } from '../../../mcp/src/referenceData';
 import {
   dispositions, filterInventory, type Disposition, type RuntimeInventory,
 } from '../../../mcp/src/runtimeInventory';
@@ -69,8 +71,9 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
             <div className="mt-2 space-y-1 pl-3">
               <p>{row.reason}</p>
               <p className="text-ink-2">{row.interface}, {row.family}</p>
+              {row.owner && <p className="text-ink-2">Owner {row.owner}{row.review && ', look at it again with Rizin ' + row.review}</p>}
               {row.checks?.map((test, i) => (
-                <p key={i}>{[test.fixture, test.suite, test.stage, test.command, test.status].filter(Boolean).join(', ')}</p>
+                <p key={i}>{[test.fixture ?? test.assertion, test.suite, test.stage, test.command, test.status].filter(Boolean).join(', ')}</p>
               ))}
               {row.declaration && <pre className="whitespace-pre-wrap font-mono text-xs">{JSON.stringify(row.declaration, null, 2)}</pre>}
               {row.nativeDeclaration && <pre className="whitespace-pre-wrap font-mono text-xs">Native {JSON.stringify(row.nativeDeclaration, null, 2)}</pre>}
@@ -93,7 +96,7 @@ function PinnedReport() {
     ).then((result) => {
       if (!abort.signal.aborted) setData(result);
     }).catch((reason) => {
-      if (!abort.signal.aborted) setError(String(reason));
+      if (!abort.signal.aborted) setError(reasonOf(reason));
     });
     return () => abort.abort();
   }, [retry]);
@@ -118,6 +121,9 @@ function PinnedReport() {
           <dt>Built with</dt><dd>Emscripten {build.compiler.version}, Meson {build.meson}</dd>
           <dt>Subprojects</dt><dd>{Object.keys(build.subprojects).length}</dd>
         </>}
+        {installedData(m.databases)?.map(({ name, files, ...rest }) => <Fragment key={name}>
+          <dt>{name}</dt><dd>{files ? files.toLocaleString('en') + (files === 1 ? ' file' : ' files') : 'None'}{'note' in rest && <span className="block text-ink-2">{rest.note}</span>}</dd>
+        </Fragment>)}
         {inventory && <><dt>Fixtures</dt><dd>{Object.keys(inventory.fixtures).length}</dd></>}
       </dl>
       <div className="flex flex-wrap gap-2">

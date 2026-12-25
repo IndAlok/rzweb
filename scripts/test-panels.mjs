@@ -57,10 +57,12 @@ function openTab(tab) {
 
 const panel = (name, root = document) => openView(name, root);
 
+// a message that goes by itself stands over the page for a moment.
+const passing = root => all('[role=status].bottom-full, [data-whole]', root).some(node => node.textContent);
 async function closeToasts(root = document) {
   await until(() => {
     for (const item of all('[data-notice] [aria-label="Close message"]', root)) item.click();
-    return !one('[data-notice]', root);
+    return !one('[data-notice]', root) && !passing(root);
   }, 'end of notifications');
 }
 
@@ -613,6 +615,21 @@ try {
     await until(() => scriptNames().length === names.length, 'restored script');
   });
 
+  await check('the name of a script shows what would turn its line around', async () => {
+    await panel('Scripts');
+    await until(editor, 'editor');
+    answer = true;
+    await newScript();
+    await write('?v');
+    enter(one('[placeholder="script.rz"]'), 'invoice\u202efdp.rz');
+    await press('Save');
+    const name = String.raw`invoice\u202efdp.rz`;
+    const remove = await until(() => all('[aria-label="Saved scripts"] [title="Delete"]').find(node => node.getAttribute('aria-label') === 'Delete ' + name), 'the script by its shown name');
+    assert(scriptNames().includes(name), 'the list has ' + scriptNames().join());
+    remove.click();
+    await until(() => says(`Deleted “${name}”`), 'the message with the shown name');
+  });
+
   await check('a script that was not stored is not listed as saved', async () => {
     await panel('Scripts');
     await until(editor, 'editor');
@@ -731,6 +748,12 @@ try {
     await unlock();
     await until(() => hexRow(0)?.startsWith('7f 45 4c 46'), 'bytes');
     byteGrid().focus();
+    // padding, so that it stays an elf file.
+    key(byteGrid(), 'Home', { ctrlKey: true });
+    for (let i = 0; i < 8; i++) {
+      key(document.activeElement, 'ArrowRight');
+      await sleep(0);
+    }
     await typeByte('5c');
     for (const name of ['Strings', 'Sections']) {
       await panel(name);
@@ -807,6 +830,27 @@ try {
     assert(dialog.textContent.includes('Keyboard shortcuts'), 'it opened ' + dialog.textContent.slice(0, 20));
   });
 
+  await check('a list that begins with a filter leaves the keyboard of a phone down', async () => {
+    const { matchMedia } = window;
+    const begins = async name => {
+      await command(name);
+      const dialog = await until(() => one('[role=dialog]'), name);
+      await until(() => dialog.contains(document.activeElement), 'the focus in ' + name);
+      const field = document.activeElement.matches('input');
+      await press('Close', dialog);
+      await until(() => !one('[role=dialog]'), 'closed ' + name);
+      return field;
+    };
+    try {
+      for (const touch of [true, false]) {
+        window.matchMedia = query => query === '(pointer: coarse)' ? Object.assign(new EventTarget(), { matches: touch, media: query }) : matchMedia.call(window, query);
+        for (const name of ['Engine log', 'Settings', 'Keyboard shortcuts']) assert(await begins(name) !== touch, `${name} begins ${touch ? 'in its field on a phone' : 'outside its field'}`);
+      }
+    } finally {
+      window.matchMedia = matchMedia;
+    }
+  });
+
   await check('old cached analyses are named before they are deleted', async () => {
     const db = await oldCache();
     await record(db, 'analyses', cached(await digest(tiny), 'tiny', tiny.length));
@@ -816,7 +860,7 @@ try {
     await until(() => dialog.textContent.includes('2 cached binaries'), 'two entries');
     questions.length = 0;
     answer = false;
-    await press('Clear All', dialog);
+    await press('Clear all', dialog);
     await asked();
     assert(questions[0].includes('only-copy.bin'), 'the question does not name the analysis without a project: ' + questions[0]);
     assert(dialog.textContent.includes('2 cached binaries'), 'deleted without a yes');
@@ -824,7 +868,7 @@ try {
     const { clear } = IDBObjectStore.prototype;
     IDBObjectStore.prototype.clear = () => { throw new DOMException('Fixture refusal', 'UnknownError'); };
     try {
-      await press('Clear All', dialog);
+      await press('Clear all', dialog);
       await until(() => says('Cached analysis not deleted'), 'error message');
     } finally {
       IDBObjectStore.prototype.clear = clear;
@@ -835,7 +879,7 @@ try {
     await until(() => !current.disabled, 'enabled button');
     current.click();
     await until(() => dialog.textContent.includes('1 cached binary'), 'one entry left');
-    await press('Clear All', dialog);
+    await press('Clear all', dialog);
     await until(() => dialog.textContent.includes('0 cached binaries'), 'empty cache');
   });
 
@@ -1015,11 +1059,11 @@ try {
     });
     const dialog = await settings('I/O & Storage');
     answer = true;
-    (await until(() => all('button', dialog).find(item => /^Clear (?!All)/.test(item.textContent.trim()) && !item.disabled), 'button for one analysis')).click();
+    (await until(() => all('button', dialog).find(item => /^Clear (?!all$)/.test(item.textContent.trim()) && !item.disabled), 'button for one analysis')).click();
     await until(async () => (await names()).length === 1, 'one entry left');
     assert((await names())[0] === 'tiny', 'the analysis of the other project was deleted');
     db.close();
-    await press('Clear All', dialog);
+    await press('Clear all', dialog);
     await until(() => dialog.textContent.includes('0 cached binaries'), 'empty cache');
     await closeSettings();
   });

@@ -31,6 +31,14 @@ const button = (text: string, label: string, task: () => Promise<unknown>) => {
   return element;
 };
 
+// the rows are made anew. a keyboard that was in one goes on in the row that took its place.
+function fill(list: HTMLElement, rows: HTMLElement[]) {
+  const at = Array.from(list.children).findIndex(row => row.contains(document.activeElement));
+  for (const row of rows) row.tabIndex = -1;
+  list.replaceChildren(...rows);
+  if (at >= 0) (rows[Math.min(at, rows.length - 1)] ?? part('room')).focus();
+}
+
 async function load(): Promise<void> {
   const [account, { files, damaged }] = await Promise.all([ask<Account>('/account', { key }), ask<Files>('/files', { key })]);
   part('who').hidden = true;
@@ -38,7 +46,7 @@ async function load(): Promise<void> {
   part('room').textContent = `${sizeText(account.used)} of ${sizeText(account.limit)} used.`
     + (account.kept_until ? ` Everything is deleted on ${dayText(account.kept_until)} unless you or an app use the account before.` : ' Nothing is stored yet.');
   part('damaged').hidden = !damaged;
-  part('files').replaceChildren(...files.map(({ name, size, changed }) => make('tr', {},
+  fill(part('files'), files.map(({ name, size, changed }) => make('tr', {},
     make('th', { scope: 'row' }, name), make('td', { className: 'number' }, sizeText(size)), make('td', {}, dayText(changed)),
     make('td', { className: 'actions' }, button('Download', 'Download ' + name, () => download(name)),
       button('Delete', 'Delete ' + name, async () => {
@@ -49,7 +57,7 @@ async function load(): Promise<void> {
   part('no-files').hidden = files.length > 0;
   part('file-table').hidden = !files.length;
   rights(part('own'), account, '/account', 'the key');
-  part('apps').replaceChildren(...account.apps.map(app => {
+  fill(part('apps'), account.apps.map(app => {
     const title = app.name || 'An app without a name';
     const row = make('li', {}, make('p', {}, make('strong', {}, title), ` ${app.site}, last signed in ${dayText(app.used)}`));
     const boxes = make('div', { className: 'boxes' });
@@ -94,6 +102,7 @@ keyForm(async given => {
   key = given;
   await load();
   say('');
+  part('room').focus();
 });
 
 part<HTMLInputElement>('file').onchange = async event => {
@@ -123,6 +132,8 @@ part('keep-all').onclick = () => {
 part('delete-all').onclick = event => run(event.currentTarget as HTMLButtonElement, async () => {
   await ask('/account', { key, method: 'DELETE' });
   key = '';
-  part('all').hidden = true;
+  part('all').hidden = sure.hidden = true;
+  part('who').hidden = false;
+  part('key').focus();
   say('Everything is deleted. The key opens an empty account if you use it again.');
 });

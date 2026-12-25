@@ -100,6 +100,40 @@ check('the info panel writes wide addresses in hexadecimal', async () => {
   expect(!decimal, 'decimal addresses: ' + decimal);
 });
 
+check('views of the headers say that the file changed, and read it again on request', async () => {
+  const engine = await workspace('patched', await fixture('tiny'));
+  await unlock();
+  const entry = async byte => {
+    await view('Terminal');
+    await until(() => find('.xterm-helper-textarea'), 'the terminal');
+    await command(engine, `e io.va=false;wx ${byte} @ 0x18;e io.va=true`);
+  };
+  const old = () => all('main [role=status]').find(node => node.textContent.includes('The file changed after this report was read.') && node.getClientRects().length);
+  const again = async (what, shown) => {
+    await until(old, 'the note in ' + what);
+    button('Reload', old().parentElement).click();
+    await until(() => !old() && shown(), 'the changed ' + what);
+  };
+  await entry('30');
+  await view('Info');
+  const shown = at => find('main').textContent.includes(at);
+  await until(() => shown('0x401020'), 'the entry point from before');
+  await again('info', () => shown('0x401030'));
+  await view('Sections');
+  await until(() => find('[aria-label="Sections records"] tbody tr'), 'sections');
+  expect(!old(), 'the sections are still called old');
+  await entry('40');
+  const first = await explorer('iej');
+  await until(() => first()?.textContent.includes('401030'), 'the entry point from before');
+  await until(old, 'the note in entry points');
+  const file = await download('entry-points-read-before-the-last-change.json', () => choice(() => find('[aria-label="Export Entry points"]'), 'Export Entry points as JSON, read before the last change'));
+  expect(JSON.parse(new TextDecoder().decode(file)).manifest.part === 'read before the last change', 'the file does not say that its rows are old');
+  await again('entry points', () => first()?.textContent.includes('401040'));
+  expect(!shown('0x401030'), 'the entry point from before is still listed');
+  await explorer('tj');
+  expect(!old(), 'types are not read from the headers');
+});
+
 // the page has a moment between the parts of a click, as with a real mouse.
 const clickOn = async node => {
   for (const kind of ['mousedown', 'mouseup', 'click']) {
@@ -112,7 +146,7 @@ const layout = () => find('[role=grid][aria-label="Sections in memory and in the
 check('the layout of the sections is one stop, and leads to memory and into the file', async () => {
   await opened('fixture.nes');
   await view('Info');
-  await until(() => layout() && says('ROM and ROM_MIRROR share 16,384 bytes of the file.'), 'what lies on top of each other');
+  await until(() => layout() && says(`ROM and ROM_MIRROR share ${16384..toLocaleString()} bytes of the file.`), 'what lies on top of each other');
   await opened('debug-pie');
   await view('Info');
   await until(layout, 'the layout');
@@ -253,6 +287,15 @@ check('strings can be read from another length and in another encoding', async (
   await pane('terminal');
   submit('e str.encoding=guess');
   await until(() => rowOf('Strings', 'crt1.o') && find('[aria-label="Read strings as"]').value === 'guess', 'the usual list');
+  const only = find('[aria-label="String encoding"]');
+  const other = [...only.options].map(option => option.value).find(name => name && name !== 'ascii');
+  filter('');
+  choose(only, other);
+  await until(() => column('Strings', 'Encoding').every(name => name === other), 'the strings in ' + other);
+  read('4', 'ascii');
+  filter('crt1.o');
+  await until(() => rowOf('Strings', 'crt1.o') && column('Strings', 'Encoding').every(name => name === 'ascii'), 'the list without ' + other);
+  expect(find('[aria-label="String encoding"]').value === '', 'a choice that the list does not have');
 });
 
 // the row of the cursor, and the place of a row among all of them.
@@ -727,7 +770,7 @@ check('the export of all changes turns the original into the edited file', async
 });
 
 check('one flag gets another size, comment and space, and the flag beside it stays', async () => {
-  await opened('tiny');
+  const engine = await opened('tiny');
   await view('Flags');
   const free = () => find('[aria-label="Flag space"]:not(:disabled)');
   const create = async (kind, name, at) => {
@@ -764,6 +807,12 @@ check('one flag gets another size, comment and space, and the flag beside it sta
   expect(texts('other').join() === beside, 'the other flag changed to ' + texts('other'));
   choose(free(), 'marks');
   await until(() => rowOf('Flags', 'point') && texts('point').join() === '0x401000,16,the point,starts here', 'the flag in its new space');
+  await view('Sections');
+  await view('Flags');
+  await until(() => free()?.value === 'marks' && rowOf('Flags', 'point'), 'the space that was chosen before');
+  await pane('terminal');
+  await command(engine, 'fss+ marks; fsr places; fss-');
+  await until(() => says('Flag space marks not read') && free()?.value === '*' && rowOf('Flags', 'point'), 'all flags after the space got another name');
 });
 
 check('a number and a text are found, read in both byte orders, changed, undone and exported', async () => {

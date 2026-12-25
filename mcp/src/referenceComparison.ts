@@ -28,8 +28,8 @@ interface Reference {
 }
 
 const signed = (n: bigint) => (n < 0n ? '-0x' : '+0x') + (n < 0n ? -n : n).toString(16);
-// a name that repeats an address says nothing about the contents.
-const plain = (name: string) => !/(?:^|[._])(?:0x)?[0-9a-f]{4,16}(?:\.\d+)?$/i.test(name);
+// a name that repeats an address says nothing about the contents. words such as added have no digit.
+const plain = (name: string) => !/(?:^|[._])(?:0x|(?=[a-f]*\d))[0-9a-f]{4,16}(?:\.\d+)?$/i.test(name);
 
 function placeReader({ functions, pairs, relative }: ReferenceSide, side: string) {
   const ranges = functions.flatMap(row => {
@@ -76,7 +76,7 @@ function read(source: ReferenceSide, side: string): Reference[] {
 }
 
 // references have no name of their own. they belong together when they lead from the same place in the same function to the same target.
-export function compareReferences(baseline: ReferenceSide, current: ReferenceSide, sameCode: boolean): AnalysisDifference[] {
+export function compareReferences(baseline: ReferenceSide, current: ReferenceSide, sameCode: boolean, sameCpu: boolean): AnalysisDifference[] {
   const rows: AnalysisDifference[] = [];
   let left = read(baseline, 'baseline ');
   let right = read(current, 'current ');
@@ -116,7 +116,8 @@ export function compareReferences(baseline: ReferenceSide, current: ReferenceSid
     const inOrder = (rows: Reference[]) => {
       const groups = new Map<number, Reference[]>();
       for (const row of rows) {
-        if (row.pair === undefined) continue;
+        // for another processor only the function that is reached says anything.
+        if (row.pair === undefined || (!sameCpu && row.to.fn === row.from.fn)) continue;
         if (!groups.has(row.pair)) groups.set(row.pair, []);
         groups.get(row.pair)!.push(row);
       }
@@ -136,8 +137,10 @@ export function compareReferences(baseline: ReferenceSide, current: ReferenceSid
     left = left.filter(row => !used.has(row));
     right = right.filter(row => !used.has(row));
   }
-  match('position', row => row.from.id, differences);
-  match('address', row => row.entry.address!, differences);
+  if (sameCpu) {
+    match('position', row => row.from.id, differences);
+    match('address', row => row.entry.address!, differences);
+  }
   for (const row of left) rows.push({ table: 'references', status: 'removed', baseline: row.entry });
   for (const row of right) rows.push({ table: 'references', status: 'added', current: row.entry });
   return rows;

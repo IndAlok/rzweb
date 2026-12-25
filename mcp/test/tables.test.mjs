@@ -24,7 +24,7 @@ test('an address is named by its section, its function or the closest flag, and 
   const { context_id } = await call('context_create', { path: join(fixtures, 'tables') });
   await call('analysis_start', { context_id, depth: 1 });
   const places = [
-    ['0x40110a', '.text main +0x4'], ['0x402013', '.rodata str.north +0x1'], ['0x402000', '.rodata'], ['0x404045', '.bss +0x5'], ['0x500000', '0x500000'],
+    ['0x40110a', '.text main +0x4'], ['0x402013', '.rodata str.north +0x1'], ['0x402000', '.rodata'], ['0x404045', '.bss +0x5'], ['0x500000', '0x500000'], ['0x0', '0x0'],
   ];
   const reports = ['iS.j', 'afij', 'fdj'];
   const answers = native('tables', places.flatMap(([address]) => reports.map(report => report + ' @ ' + address)));
@@ -36,7 +36,7 @@ test('an address is named by its section, its function or the closest flag, and 
       .map(row => row.name + ' ' + Number(row.vaddr ?? row.offset));
     for (const part of path.slice(0, -1)) assert.ok(starts.includes(part.name + ' ' + Number(part.address)), part.name + ' at ' + part.address);
     assert.equal(path.at(-1).address, address);
-    if (address === '0x500000') assert.equal(file_offset, null);
+    if (names === address) assert.equal(file_offset, null);
     else assert.equal(file_offset, (await call('read_bytes', { ...on, space: 'mapped', length: 1 })).file_offset);
   }
 });

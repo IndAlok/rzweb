@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { afterEach, expect, it, onTestFinished } from 'vitest';
+import { plainSignature } from '../../../../mcp/src/analysisInspection';
 import { startFrom, type Opening, type OwnWork } from '../../../../mcp/src/ownWork';
 import type { RawTarget } from '../../../../mcp/src/target';
 import { createContext, deleteContext, forkContext, getContext, getRevision, listContexts, readLog } from '../contextStore';
@@ -54,7 +55,7 @@ parity('moves a file with its notes and names to another base, like native opens
     expect(settled(await run('aflj'))).toEqual(settled(functions, { [Number(moved(other))]: 'answer' }));
     expect(await run('CC. @ ' + moved(sum))).toBe('adds up');
     expect(await run('ecHj')).toContain(String(Number(moved(main))));
-    expect(await run('afs @ ' + moved(other))).toBe('char answer(int key);');
+    expect(plainSignature(await run('afs @ ' + moved(other)))).toBe('char answer(int key);');
   };
   let session = await open(context.id);
   await session.startAnalysisJob();

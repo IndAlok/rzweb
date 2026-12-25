@@ -16,23 +16,32 @@ export const native = process.env.RZWEB_NATIVE;
 export const fixtures = process.env.RZWEB_FIXTURES;
 export const containers = process.env.RZWEB_CONTAINERS;
 
+const described = runtime && existsSync(resolve(runtime, 'manifest.json')) ? parseManifest(readFileSync(resolve(runtime, 'manifest.json'), 'utf8')) : undefined;
+// some answers of rizin 0.10 differ from those of 0.9.
+export const later = Boolean(described && !described.version.startsWith('0.9.'));
+
 // the first load compiles a 50 mb module.
 vi.setConfig({ testTimeout: 300_000 });
 
 export const withEngine = it.skipIf(!runtime || !fixtures);
 export const fixture = (name: string) => Uint8Array.from(readFileSync(resolve(fixtures!, name)));
 
-export async function startSession(folder = runtime!) {
+// a module holds one session at a time. fresh loads another one.
+export async function startSession(folder = runtime!, fresh = false) {
   // the engine keeps the console of its load for errors. the page gives them to the session.
   const { error } = console;
   console.error = (text: string) => mod._printErrHandler?.(text);
-  const mod = createRequire(import.meta.url)(resolve(folder, 'rizin.js')) as RizinModule & { calledRun?: boolean };
+  const load = createRequire(import.meta.url);
+  if (fresh) delete load.cache[load.resolve(resolve(folder, 'rizin.js'))];
+  const mod = load(resolve(folder, 'rizin.js')) as RizinModule & { calledRun?: boolean };
   console.error = error;
   if (!mod.calledRun) await new Promise<void>(done => { mod.onRuntimeInitialized = done; });
   const description = resolve(folder, 'manifest.json');
   if (!existsSync(description)) return new RizinSession(mod, () => {});
   const manifest = parseManifest(readFileSync(description, 'utf8'));
+  mod.manifest = manifest;
   mod.runtimeKey = runtimeKey(manifest);
+  mod.profile = { version: manifest.version, variant: manifest.variant, build: '' };
   mod.hasHeaderImport = hasPatch(manifest, 'header-status');
   mod.databases = manifest.databases;
   mod.profile = { version: manifest.version, variant: manifest.variant, build: '' };

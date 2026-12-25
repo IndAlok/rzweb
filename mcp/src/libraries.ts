@@ -42,10 +42,11 @@ export function readVersions(run: Run) {
 
 export function readExports(run: Run): LibraryExports {
   const [{ baddr }] = parseRecords('iIj', run('iIj')) as { baddr?: Address }[];
-  const rows = parseRecords('iEj', run('iEj')) as { name: string; vaddr: Address; ordinal: number }[];
+  // iEj leaves out the weak symbols, which a program can import too.
+  const rows = parseRecords('isj', run('isj')) as { name: string; vaddr: Address; ordinal: number; bind: string; is_imported: boolean }[];
   const versions = readVersions(run);
   const exports: LibraryExports['exports'] = new Map();
-  for (const { name, vaddr, ordinal } of rows) exports.set(name, [...exports.get(name) ?? [], { address: address64(vaddr)!, version: versions.get(ordinal) }]);
+  for (const { name, vaddr, ordinal, bind, is_imported } of rows) if (bind !== 'LOCAL' && !is_imported) exports.set(name, [...exports.get(name) ?? [], { address: address64(vaddr)!, version: versions.get(ordinal) }]);
   return { base: address64(baddr), exports };
 }
 

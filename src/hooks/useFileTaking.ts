@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/lib/toast';
-import { projectName } from '../../../mcp/src/names';
+import { projectName } from '../../mcp/src/names';
 
 const asks = () => document.querySelector('[role=dialog], [role=alertdialog]');
 const hasFiles = (data: DataTransfer | null) => !!data && Array.from(data.types).includes('Files');
@@ -23,7 +23,8 @@ export function useFileTaking(take: (file: File) => void) {
     // the pointer left the window when it goes to no element.
     const leave = (event: DragEvent) => { if (!event.relatedTarget) setOver(false); };
     const drop = (event: DragEvent) => {
-      if (!hasFiles(event.dataTransfer)) return;
+      // an editor that took it has its text already.
+      if (event.defaultPrevented || !hasFiles(event.dataTransfer)) return;
       event.preventDefault();
       setOver(false);
       const { files } = event.dataTransfer!;
@@ -33,7 +34,7 @@ export function useFileTaking(take: (file: File) => void) {
     };
     const paste = (event: ClipboardEvent) => {
       const [file] = event.clipboardData?.files ?? [];
-      if (!file || asks() || (event.target as Element | null)?.closest?.('input:not([type=file]), textarea')) return;
+      if (!file || asks() || (event.target as Element | null)?.closest?.('input:not([type=file]), textarea, [contenteditable=true]')) return;
       event.preventDefault();
       latest.current(file);
     };

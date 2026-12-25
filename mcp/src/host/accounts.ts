@@ -102,15 +102,14 @@ export class Accounts {
     return true;
   }
 
-  // deletes the accounts that nobody used for long, and what a crash left. end stops the engine of an account.
-  async sweep(end: (id: string) => Promise<void>, now = Date.now()) {
+  // deletes the accounts that nobody used for long, and what a crash left.
+  async sweep(remove: (id: string) => Promise<boolean>, now = Date.now()) {
     await Promise.all((await fs.readdir(this.removed)).map(name => fs.rm(path.join(this.removed, name), { recursive: true, force: true })));
     let deleted = 0;
     for (const id of await fs.readdir(this.folder)) {
       const used = await this.lastUse(id).catch(() => now);
       if (now >= this.goesAt(used)) {
-        await end(id);
-        if (await this.remove(id)) deleted++;
+        if (await remove(id)) deleted++;
       } else await removeLeftovers(this.home(id), now - hour);
     }
     return deleted;

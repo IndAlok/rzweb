@@ -8,7 +8,6 @@ import { color, commandNotes } from './commandNotes';
 
 const PAGE_LINES = 100;
 const CHUNK_LINES = 500;
-const RULE = color('36', '-'.repeat(60));
 const FIRST: Cell = { row: 0, column: 0 };
 
 export interface TerminalHost {
@@ -39,6 +38,7 @@ interface Queued {
   group?: object;
 }
 
+const dim = (text: string) => color('90', text);
 const yellow = (text: string) => color('33', text);
 const quote = (command: string) => '“' + (command.length > 60 ? command.slice(0, 60) + '…' : command) + '”';
 
@@ -234,7 +234,8 @@ export class TerminalSession {
       this.cursor = moveCaret(input, cursor, -1);
       this.input = input.slice(0, this.cursor) + input.slice(cursor);
     } else if (data === '\x1b[3~') this.input = input.slice(0, cursor) + input.slice(moveCaret(input, cursor, 1));
-    else if (data >= ' ') this.replace(cursor, cursor, data);
+    // a pasted text can begin with a tab.
+    else if (data >= ' ' || data.trimStart() >= ' ') this.replace(cursor, cursor, data);
     else return false;
     return true;
   }
@@ -370,14 +371,13 @@ export class TerminalSession {
     if (all) return false;
     if (key === '\r' || key === '\n') return this.endPager();
     if (key === 'm') {
-      this.append(['']);
       this.printPage();
       return true;
     }
     if (key === 'a') {
       const { lines, next } = this.pager!;
       this.pager!.all = true;
-      this.append(['', color('32', `Rendering all ${lines.length - next} remaining lines, press q to stop...`)]);
+      this.append([dim(`Showing the other ${lines.length - next} lines. q stops.`)]);
       this.printRest();
       return true;
     }
@@ -398,13 +398,10 @@ export class TerminalSession {
     this.append(lines.slice(next, end));
     pager.next = end;
     if (end === lines.length) return this.finishPager();
+    const left = lines.length - end;
     this.append([
-      '',
-      RULE,
-      `\x1b[1;36m  Page ${end / PAGE_LINES}/${Math.ceil(lines.length / PAGE_LINES)}  \x1b[0m|\x1b[33m  Lines ${next + 1}-${end} of ${lines.length}  \x1b[0m|\x1b[32m  ${lines.length - end} more lines  \x1b[0m`,
-      RULE,
-      '\x1b[35m  [m]\x1b[0m Show more  |  \x1b[35m[a]\x1b[0m Show all  |  \x1b[35m[q]\x1b[0m or \x1b[35m[Enter]\x1b[0m Continue to prompt',
-      RULE,
+      dim(`Lines ${next + 1} to ${end} of ${lines.length}, ${left} more ${left === 1 ? 'line' : 'lines'}.`),
+      dim(`m shows the next ${Math.min(left, PAGE_LINES)}, a shows all, q ends here.`),
     ]);
   }
 
@@ -420,7 +417,7 @@ export class TerminalSession {
   }
 
   private finishPager() {
-    this.append([color('36', `-- End of output (${this.pager!.lines.length} total lines) --`)]);
+    this.append([dim(`End of the output, ${this.pager!.lines.length} lines.`)]);
     this.endPager();
   }
 

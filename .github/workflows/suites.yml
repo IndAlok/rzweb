@@ -45,7 +45,13 @@ jobs:
       - name: Build another version to upgrade from
         run: |
           echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
-          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
+          # the version of a page is the one of its engine.
+          cp -r ~/kit/engine ../earlier
+          node -e '
+            const [fs, file] = [require("fs"), "../earlier/manifest.json"];
+            fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), source: "0".repeat(40) }));
+          '
+          RZWEB_WASM_DIR=../earlier npm run build:offline
       - uses: actions/upload-artifact@v7
         with:
           name: earlier
@@ -70,6 +76,9 @@ jobs:
         with:
           name: page
           path: dist
+      - name: Install what the old versions are made with
+        if: matrix.old
+        run: npm ci
       - name: Install WebKitGTK
         if: matrix.browser == 'WebKit'
         run: |
@@ -90,8 +99,16 @@ jobs:
             Firefox) kind=firefox RZWEB_BROWSER_BIN=firefox ;;
             WebKit) kind=webkit RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
             Edge*) kind=chromium start=(python) RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
-            Firefox*) kind=firefox start=(python) RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe' ;;
-            Safari) kind=safari RZWEB_BROWSER_BIN=safaridriver; sudo safaridriver --enable ;;
+            Firefox*)
+              kind=firefox start=(python) RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
+              # it would replace itself between two starts.
+              mkdir -p '/c/Program Files/Mozilla Firefox/distribution'
+              echo '{"policies":{"DisableAppUpdate":true}}' > '/c/Program Files/Mozilla Firefox/distribution/policies.json' ;;
+            Safari)
+              kind=safari RZWEB_BROWSER_BIN=safaridriver
+              sudo safaridriver --enable
+              # it takes no name for the page as an option.
+              echo '127.0.0.1 rzweb.test' | sudo tee -a /etc/hosts ;;
           esac
           export RZWEB_BROWSER_BIN
           printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
@@ -111,11 +128,53 @@ jobs:
         run: |
           start=()
           if [ "$RZWEB_BROWSER" = webkit ]; then start=(xvfb-run -a); fi
+          # the one of the suites can still be there.
+          if [ "$RZWEB_BROWSER" = safari ]; then while pkill -x Safari; do sleep 1; done; fi
           "${start[@]}" "$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)" scripts/test-offline-upgrade.py
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: logs-${{ strategy.job-index }}
+          path: |
+            suite-logs/*.log
+            suite-logs/*.png
+          retention-days: 7
+
+  elsewhere:
+    name: Page in a folder of a site, and from the dev server
+    needs: [engine, page]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - name: Run
+        env:
+          RZWEB_BROWSER_BIN: google-chrome
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_WASM_DIR=~/kit/engine
+          python3 scripts/run-suites.py chromium dev --limit 300
+          npm run build:offline -- --base=/tools/rzweb/
+          python3 scripts/run-suites.py chromium offline recovery --at-once 2 --limit 300
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: logs-elsewhere
           path: |
             suite-logs/*.log
             suite-logs/*.png
@@ -166,6 +225,18 @@ jobs:
           export RZWEB_BROWSER_BIN
           npm run build:offline
           python3 scripts/run-suites.py ${{ matrix.browser }} online --limit 300
+      - name: Pages of the server itself
+        if: ${{ !cancelled() }}
+        env:
+          RZWEB_BROWSER: ${{ matrix.browser }}
+        run: |
+          case ${{ matrix.browser }} in
+            chromium) start=() RZWEB_BROWSER_BIN=google-chrome ;;
+            firefox) start=() RZWEB_BROWSER_BIN=firefox ;;
+            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+          esac
+          export RZWEB_BROWSER_BIN RZWEB_WASM_DIR=~/kit/engine RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny RZWEB_FIXTURES=$PWD/suite-samples/files
+          "${start[@]}" node --test mcp/test/host-pages.test.mjs
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -265,7 +336,8 @@ jobs:
           path: rzwasi
       - uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          # node 24 ends when a blob has more than four gibibytes.
+          node-version: '26'
           cache: npm
           cache-dependency-path: |
             package-lock.json
@@ -282,7 +354,7 @@ jobs:
           sudo apt-get install -y libllvm19 musl-tools
           CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
           export RZWASI_DIR=rzwasi RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older
-          TMPDIR=$RUNNER_TEMP npm run test:native
+          TMPDIR=$RUNNER_TEMP RZWEB_BROWSER_BIN=google-chrome npm run test:native
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

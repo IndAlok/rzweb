@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, symlink, truncate, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
-import { workspace } from './client.mjs';
+import { later, workspace } from './client.mjs';
 
 const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR } = process.env;
 const skip = !RZWEB_WASM_DIR || !fixtures;
@@ -246,4 +246,54 @@ test('a packed file in an archive stands for the one inside, with a target too',
   await writeFile(single, packed);
   assert.equal((await made({ path: single, target }))[1], tiny.length);
   assert.equal((await made({ path: single, target, member: [] }))[1], packed.length);
+});
+
+test('a file that rizin knows by the ending of its name keeps it, in an archive, under another name and in a copy', { skip }, async t => {
+  const { root, call } = await workspace(t, true, true);
+  const letter = Buffer.from('++++++++[>++++++++<-]>+.\n');
+  const modem = Buffer.concat([
+    Buffer.from('7f454c46010101000000000000000000', 'hex'), word([2, 2], [2, 164], [4, 1], [4, 0x1000], [4, 52], [4, 0], [4, 0], [2, 52], [2, 32], [2, 1], [2, 40], [2, 0], [2, 0]),
+    word([4, 1], [4, 0], [4, 0x1000], [4, 0x1000], [4, 0x120], [4, 0x120], [4, 7 * 2 ** 24], [4, 0x1000]), Buffer.alloc(0xcc),
+  ]);
+  await writeFile(join(root, 'letter.BF'), letter);
+  await writeFile(join(root, 'modem.mdt'), modem);
+  await writeFile(join(root, 'both.zip'), zip([['a/letter.bf', letter], ['a/modem.mdt', modem]]));
+  await writeFile(join(root, 'letter.bf.gz'), zlib.gzipSync(letter));
+  const format = async context_id => JSON.parse((await call('command', { context_id, command: 'ij' })).output).core.format;
+  const open = async (path, more) => {
+    const made = await call('context_create', { path: join(root, path), ...more });
+    return [made.context_id, made.detected.format ?? JSON.stringify(made.detected).slice(0, 300)];
+  };
+  const [first, found] = await open('letter.BF', { name: 'letter' });
+  assert.equal(found, 'bf');
+  for (const [path, member, right] of [['modem.mdt', undefined, 'mdt'], ['both.zip', 'a/letter.bf', 'bf'], ['both.zip', 'a/modem.mdt', 'mdt'], ['letter.bf.gz', undefined, 'bf']]) {
+    assert.equal((await open(path, member && { member }))[1], right, path);
+  }
+  const { id: copy } = await call('context_fork', { context_id: first, name: 'copy' });
+  const { context_id: again } = await call('context_start_again', { context_id: first });
+  for (const id of [first, copy, again]) assert.equal(await format(id), 'bf');
+});
+
+// a small file for each format that rizin reads and other tests do not open. kinds.py and formats.py of rzwasi write them.
+test('a file of every format opens as what it is, and a complete one is not called damaged', { skip }, async t => {
+  const { root, call } = await workspace(t);
+  const samples = join(import.meta.dirname, 'formats');
+  const { file_formats } = await call('list_formats');
+  const known = new Set(file_formats.map(({ id }) => id.replace('xtr.', '')));
+  const names = await readdir(samples);
+  const found = {};
+  for (const name of names) {
+    const { detected } = await call('context_create', { path: join(samples, name), member: [] });
+    found[name] = detected.format;
+    assert.equal(detected.damage, null, name);
+    // a c64 program has no mark.
+    if (name !== 'fixture.prg') assert.ok(known.has(detected.format), `${name}: ${detected.format}`);
+  }
+  // rizin 0.10 reads the objects of the c166 with the same loader as the other omf files.
+  assert.equal(new Set(Object.values(found)).size, names.length - (later ? 1 : 0));
+  assert.deepEqual([found['sep.bin'], found['fixture.cart'], found['fixture.md'], found['modem.mdt'], found['fixture.prg']], ['sep64', 'elf', 'smd', 'mdt', null]);
+
+  const cut = join(root, 'cut.dol');
+  await writeFile(cut, (await readFile(join(samples, 'fixture.dol'))).subarray(0, 0x110));
+  assert.match((await call('context_create', { path: cut })).detected.damage, /^This file was cut short .* \.text0, \.data0\.$/);
 });

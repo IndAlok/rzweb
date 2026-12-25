@@ -117,6 +117,10 @@ export class SealedFile implements ByteSource {
     return data;
   }
 
+  * pieces() {
+    for (let at = 0; at < this.size; at += BLOCK) yield this.bytes(at, at + BLOCK);
+  }
+
   close() {
     closeSync(this.file);
   }

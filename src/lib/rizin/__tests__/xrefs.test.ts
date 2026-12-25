@@ -85,6 +85,16 @@ it('never reports a malformed or failed reference query as an empty result', () 
   expect(() => queryXrefs(() => [], '0xffffffffffffffff')).toThrow('invalid native address');
 });
 
+it('counts the data that points at a function without a known type', () => {
+  const call = { from: 0x30, to: 8, type: 'CALL' };
+  const pointer = { from: 0x40, to: 8, type: 'UNKNOWN' };
+  const read = (command: string) => command.startsWith('af') ? [{ offset: 8, name: 'main', size: 20, codexrefs: [call] }]
+    : command.startsWith('axtj') ? [call, pointer] : [];
+  for (const scope of ['auto', 'function'] as const) {
+    expect(queryXrefs(read, 8, scope).to.map(({ from, type }) => [from, type])).toEqual([[0x30, 'CALL'], [0x40, 'UNKNOWN']]);
+  }
+});
+
 it('names thousands of references without scanning the function list for each', () => {
   const count = 10_000;
   const functions = Array.from({ length: count }, (_, i) => ({ offset: 0x40 * i, size: 0x40, name: 'fn' + i }));
@@ -110,13 +120,14 @@ it('reads the instructions of many sites at once and says which ones it left out
     asked.push(command);
     if (command === 'omlj') return JSON.stringify([
       { from: 0x1000, to: 0x3000, perm: 'r-x', name: 'code' }, { from: 0x4000, to: 0x5000, perm: 'rw-', name: 'data' }]);
+    if (command === 'olj') return '[]';
     return command.replace('pdj 1 @@@= ', '').match(/\S+ \d+/g)!.map(place => JSON.stringify([{ opcode: 'read ' + place }]) + '\n').join('');
   };
   const refs = (count: number) => Array.from({ length: count }, (_, i) => ({ addr: 0x1000 + i, from: 0x1000 + i, type: 'CALL' }));
   const few = readXrefSites({ to: refs(40), from: [{ addr: 1, from: 0x2fff, type: 'CALL' }], source: 'instruction' }, run);
   expect(few.to.map(ref => ref.opcode)).toEqual(refs(40).map(ref => 'read 0x' + ref.from.toString(16) + ' 32'));
   expect(few.from[0].opcode).toBe('read 0x2fff 1');
-  expect(asked).toHaveLength(2);
+  expect(asked).toHaveLength(3);
   // data has no instruction, and an unmapped place no bytes.
   const outside = readXrefSites({ to: [0x4000, 0x9000].map(from => ({ addr: from, from, type: 'DATA' })), from: [], source: 'instruction' }, run);
   expect(outside.to.map(ref => [ref.opcode, ref.unread])).toEqual([[undefined, undefined], [undefined, undefined]]);

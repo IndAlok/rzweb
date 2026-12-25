@@ -215,6 +215,8 @@ export class Engines {
   // places given to accounts whose engine is about to start.
   private given = 0;
   private closed = false;
+  // accounts that are being deleted.
+  private readonly shut = new Set<string>();
   private readonly timer: NodeJS.Timeout;
 
   constructor(private readonly limits: EngineLimits, private readonly site: () => Pick<WorkerStart, 'address' | 'idleDays'>, private readonly engine: { dir: string; pin?: string }) {
@@ -270,6 +272,7 @@ export class Engines {
       this.given--;
     }
     if (this.closed) throw new ToolError('unavailable', 'The server is restarting. Try again in a minute.');
+    if (this.shut.has(id)) throw new ToolError('unavailable', 'This account is being deleted.');
     const { callSeconds: seconds, engineMemory } = this.limits;
     const engine = new Engine({ ...this.site(), space, seconds, engineMemory, memory: engineMemory + 2 ** 28 }, this.engine, visitor, steady, () => this.look());
     this.running.set(id, engine);
@@ -351,9 +354,19 @@ export class Engines {
     }
   }
 
-  // for an account that is deleted.
   async end(id: string) {
     await this.running.get(id)?.end();
+  }
+
+  // does something with the folder of an account while no engine works in it.
+  async without<T>(id: string, task: () => Promise<T>) {
+    this.shut.add(id);
+    try {
+      await this.end(id);
+      return await task();
+    } finally {
+      this.shut.delete(id);
+    }
   }
 
   // calls that run get some time to finish.

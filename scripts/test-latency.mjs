@@ -1,7 +1,7 @@
 // how fast the page answers, what it copies between page and worker, and what it stores.
 // run it with RZWEB_LATENCY_RUNS=20 and RZWEB_NATIVE, npm run test:offline
 import {
-  log, find, button, says, frame, painted, workers, page, expect, until, type, tab, ready, address, launch, add, show, home,
+  log, all, find, button, says, frame, painted, workers, page, expect, until, type, tab, ready, address, launch, add, show, home,
   analyzed, settled, view, functions, line, go, longFunction, prepare, problems,
 } from '/suite/page-kit.mjs';
 
@@ -221,6 +221,21 @@ const running = engine => [...engine.sent.values()].includes('startAnalysis');
 const finished = engine => until(() => engine.count('startAnalysis'), 'finished analysis', 1200000);
 const stored = async () => (await navigator.storage.estimate()).usage;
 
+// other files of the same size, once the engine is loaded: until the workspace stands, and until it shows code.
+async function openings(size, data) {
+  const [open, code] = [[], []];
+  for (let run = 0; run < runs; run++) {
+    await home();
+    const start = performance.now();
+    await launch(`next-${size}-${run}`, data);
+    open.push(performance.now() - start);
+    await shown(() => all('[role=grid][aria-label=Instructions] [role=row]').length > 5, 'code of the next file');
+    code.push(performance.now() - start);
+  }
+  await home();
+  return { 'openNext open': summary(open), 'openNext code': summary(code) };
+}
+
 try {
   await prepare();
   const inputs = await (await fetch('/benchmark/inputs')).json();
@@ -276,8 +291,9 @@ try {
     await finished(second);
     await settled(second);
     seen.length = 0;
-    await keep({ sizeMiB: size, bytes: size * 1024 * 1024, stats, traffic: bytes, storedBytes: await stored() - before }, size + ' MiB');
-    await home();
+    const storedBytes = await stored() - before;
+    Object.assign(stats, await openings(size, await binary(size)));
+    await keep({ sizeMiB: size, bytes: size * 1024 * 1024, stats, traffic: bytes, storedBytes }, size + ' MiB');
   }
   await keep(await graph(), 'graph');
   expect(!problems.length, problems.join(', '));

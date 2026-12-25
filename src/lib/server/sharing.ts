@@ -3,7 +3,7 @@ import { inflate } from '../../../mcp/src/containers/inflate';
 import { projectLimit } from '../../../mcp/src/projectBundle';
 import { previewProject } from '../../../mcp/src/projectExtras';
 import type { RizinInstance } from '../rizin/RizinInstance';
-import { ask, askJson, checkSize, ServerError, serverState } from './client';
+import { ask, askBytes, askJson, checkSize, ServerError, serverState } from './client';
 
 export const shareDays = [1, 7, 30] as const;
 
@@ -18,7 +18,10 @@ export interface MadeLink {
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 const bytesOf = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
-const aes = (secret: Uint8Array<ArrayBuffer>, use: KeyUsage) => crypto.subtle.importKey('raw', secret, 'AES-GCM', false, [use]);
+async function aes(secret: Uint8Array<ArrayBuffer>, use: KeyUsage) {
+  if (!('importKey' in crypto.subtle)) throw new ServerError('Shared projects are encrypted in the browser, which only a page with https can do.', 'unavailable');
+  return crypto.subtle.importKey('raw', secret, 'AES-GCM', false, [use]);
+}
 const ivSize = 12;
 
 // one byte that tells whether it is packed, the iv, and the encrypted project.
@@ -36,7 +39,8 @@ export async function openShared(data: Uint8Array<ArrayBuffer>, secret: Uint8Arr
   let plain: Uint8Array<ArrayBuffer>;
   try {
     plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: head }, await aes(secret, 'decrypt'), body));
-  } catch {
+  } catch (error) {
+    if (error instanceof ServerError) throw error;
     throw new ServerError('This link does not open its project. Copy the whole link again, up to its last letter.', 'invalid-project');
   }
   if (!head[0]) return plain;
@@ -81,9 +85,9 @@ export function readShareLink(hash: string) {
 
 export async function fetchShared({ id, secret }: { id?: string; secret?: Uint8Array<ArrayBuffer> }, signal?: AbortSignal) {
   if (!id || !secret) throw new ServerError('This link is not complete. Copy the whole link again, up to its last letter.', 'invalid-argument');
-  const response = await ask('/links/' + id, { signal });
-  const until = new Date(response.headers.get('expires') ?? NaN);
-  const data = await openShared(new Uint8Array(await response.arrayBuffer()), secret);
+  const { headers, data: sealed } = await askBytes('/links/' + id, { signal });
+  const until = new Date(headers.get('expires') ?? NaN);
+  const data = await openShared(sealed, secret);
   return { ...await previewProject(data), until, data };
 }
 

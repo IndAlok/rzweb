@@ -14,6 +14,7 @@ import {
   type FunctionLike,
 } from './analysisModel.js';
 import { address64 } from './location.js';
+import { reportsAt } from './nativeJson.js';
 import { stripAnsi } from './command.js';
 import { highlightColors, type HighlightColor } from './annotation.js';
 
@@ -281,7 +282,7 @@ interface Call {
   site?: Address;
 }
 
-function outgoingCalls(fn: FunctionLike): Call[] {
+export function outgoingCalls(fn: FunctionLike): Call[] {
   const calls: Call[] = [];
   for (const ref of fn.callrefs ?? []) {
     if (ref.type && !ref.type.toUpperCase().includes('CALL')) continue;
@@ -349,6 +350,17 @@ export function buildCallGraphFromFunctions(
   }
   const totals = { nodes: nodes.length, edges: edges.length };
   return limitEdges(cutGraph({ nodes, edges, truncated: false, totals, source: 'aflj' }, nodeCap), edgeCap);
+}
+
+// a call can lead to a place without a function, an import for example. rizin names it by its newest flag.
+export function nameCallTargets(graph: GraphElements, run: (command: string) => string): GraphElements {
+  const nodes = [...graph.nodes];
+  const unnamed = nodes.flatMap((node, i) => node.offset != null && node.label === requireAddress(node.offset) ? i : []);
+  reportsAt(run, 'fl.j', unnamed.map(i => nodes[i].label)).forEach((flags, i) => {
+    const name = flags[flags.length - 1]?.name;
+    if (name) nodes[unnamed[i]] = { ...nodes[unnamed[i]], label: String(name) };
+  });
+  return { ...graph, nodes };
 }
 
 // Precise ranges prevent the node before a gap from being highlighted.

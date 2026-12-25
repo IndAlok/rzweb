@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import type { Archive, Row, Step } from './containers/archive.js';
+import type { Archive, Step } from './containers/archive.js';
 import { formatOf } from './containers/formats.js';
 import { Levels } from './containers/levels.js';
 import { CHUNK } from './fileBytes.js';
@@ -52,6 +52,3 @@ export class Members {
     return archive;
   }
 }
-
-export const memberRow = ({ index, name, size, link, closed, kind }: Row) =>
-  ({ index, name, size, link, type: kind?.name, program: kind?.program, container: kind?.container ? true : undefined, closed: closed ?? kind?.damaged });

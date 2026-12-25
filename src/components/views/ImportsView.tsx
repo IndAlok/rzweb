@@ -36,9 +36,10 @@ export function ImportsView({ imports, relocations, rizin, revision, onLibrary, 
     title: 'Found in', value: ({ provider }) => provider ? provider.file.path + ' ' + provider.address
       : linked?.length ? versions && 'Not in a linked library' : linked && 'No linked library',
     render: ({ provider }, text) => provider
-      ? <button type="button" className="truncate underline underline-offset-2" onClick={() => onLibrary(provider)}>Open in {provider.file.path}</button> : text,
+      ? <button type="button" tabIndex={-1} className="truncate underline underline-offset-2" onClick={() => onLibrary(provider)}>Open in {provider.file.path}</button> : text,
   }], [linked, versions, onLibrary]);
   return <DataTable title="Imports" noun={['import', 'imports']} rows={rows} columns={shown} empty="This file imports nothing by name." {...controls}
+    menu={({ provider }) => provider ? [{ label: 'Open in ' + provider.file.path, run: () => onLibrary(provider) }] : []}
     tools={error || unversioned ? <span role="alert" className="text-danger">Could not read a linked library. {error || unversioned}</span>
       : linked && !linked.length && imports.length > 0 && <span className="text-ink-2">Link a library in Explorer, Libraries, to follow its imports.</span>} />;
 }

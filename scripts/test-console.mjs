@@ -329,6 +329,25 @@ check('an answer stays in view when the terminal gets taller at that moment', as
   }
 });
 
+check('a terminal that gets narrow and wide again keeps its text', async () => {
+  await workspace('alpha');
+  await pane('terminal');
+  await until(atPrompt, 'prompt');
+  submit('%v 0x51234+1');
+  await until(() => atPrompt() && screen().includes('0x51235'), 'the answer');
+  letters('af');
+  const box = find('.terminal-container');
+  const columns = () => find('.xterm-screen').clientWidth;
+  const usual = columns();
+  box.style.width = '50%';
+  await until(() => columns() < usual, 'fewer columns');
+  await until(() => screen().includes('0x51235') && screen().trimEnd().endsWith('af'), 'the text in a narrow terminal, not ' + screen());
+  box.style.width = '';
+  await until(() => columns() === usual, 'the old width');
+  await until(() => screen().includes('0x51235') && screen().trimEnd().endsWith('af'), 'the text in the wide terminal, not ' + screen());
+  key('c', { ctrlKey: true });
+});
+
 check('the find command of the menu searches the terminal and counts what it finds', async () => {
   const engine = await workspace('alpha');
   await view('Terminal');

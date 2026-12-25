@@ -5,7 +5,8 @@ export type Disposition = (typeof dispositions)[number];
 
 export interface RuntimeEvidence {
   suite: string;
-  fixture: string;
+  // a test of the page or the mcp server is named by its assertion instead.
+  fixture?: string;
   status: 'equal' | 'unavailable' | 'different';
   stage?: string;
   command?: string;
@@ -14,7 +15,10 @@ export interface RuntimeEvidence {
 
 export interface RuntimeItem {
   family: string;
-  interface: 'session' | 'distribution' | 'cli';
+  interface: 'session' | 'distribution' | 'cli' | 'mcp' | 'page';
+  owner?: string;
+  // the rizin version at which an item that is not verified has to be looked at again.
+  review?: string;
   status: Disposition;
   reason: string;
   lastPassingBuild?: string;
@@ -51,11 +55,11 @@ export function parseInventory(text: string, manifest: RuntimeManifest, build: s
   for (const [id, row] of Object.entries(report.items)) {
     if (
       !id.includes('/') || !row || !dispositions.includes(row.status) || typeof row.family !== 'string' ||
-      !row.family || !['session', 'distribution', 'cli'].includes(row.interface) ||
+      !row.family || !['session', 'distribution', 'cli', 'mcp', 'page'].includes(row.interface) ||
       typeof row.reason !== 'string' || !row.reason ||
       (row.checks !== undefined && (!Array.isArray(row.checks) || row.checks.some((check) =>
         !check || typeof check.suite !== 'string' || !['equal', 'unavailable', 'different'].includes(check.status) ||
-        !/^[a-f0-9]{64}$/.test(report.fixtures[check.fixture])
+        (check.fixture === undefined ? !check.assertion : !/^[a-f0-9]{64}$/.test(report.fixtures[check.fixture]))
       ))) ||
       (row.status === 'verified' && (row.lastPassingBuild !== build ||
         (row.interface !== 'distribution' && !row.checks?.length) ||

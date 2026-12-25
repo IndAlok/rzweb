@@ -101,10 +101,13 @@ const tabOf = tabState(() => ({ session: new TerminalSession(), history: createT
 
 const dim = (text: string) => `\x1b[90m${text}\x1b[0m`;
 
-function greeting({ analysis, currentFile }: RizinInstance) {
+// the terminal itself breaks a line in the middle of a word.
+const wrapped = (text: string, columns: number) => text.replace(new RegExp(`(.{1,${columns}})(?: |$)`, 'g'), '$1\n').trimEnd().split('\n');
+
+function greeting({ analysis, currentFile }: RizinInstance, columns: number) {
   const file = plainText(currentFile?.name || 'No file');
   const kind = engineWords(analysis?.info)?.filter(Boolean).join(', ');
-  return [file + (kind ? dim(', ' + kind) : ''), dim('afl lists functions, pdf shows one, ? explains commands, ?*~word finds one.'), ''];
+  return [file + (kind ? dim(', ' + kind) : ''), ...wrapped('afl lists functions, pdf shows one, ? explains commands, ?*~word finds one.', columns).map(dim), ''];
 }
 
 // chromium without a graphics card draws webgl with swiftshader, several times slower than plain rows.
@@ -141,15 +144,15 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
     const tab = useMemo(() => rizin && tabOf(rizin), [rizin]);
     const session = tab?.session;
 
-    const { terminalFontSize, terminalScrollback, terminalCursorBlink, terminalScreenReader, terminalHistory, codeFont } = useSettingsStore();
+    const { terminalFontSize, terminalScrollback, terminalScreenReader, terminalHistory, codeFont } = useSettingsStore();
     const reducedMotion = useReducedMotion();
     const options = useMemo(() => ({
-      cursorBlink: terminalCursorBlink && !reducedMotion,
+      cursorBlink: !reducedMotion,
       scrollback: terminalScrollback,
       fontSize: terminalFontSize,
       fontFamily: codeFontFamily(codeFont),
       screenReaderMode: terminalScreenReader,
-    }), [terminalCursorBlink, reducedMotion, terminalScrollback, terminalFontSize, terminalScreenReader, codeFont]);
+    }), [reducedMotion, terminalScrollback, terminalFontSize, terminalScreenReader, codeFont]);
     const { resolvedThemeId } = useTheme();
 
     const project = useTabStore((state) => state.tabs.find(({ file }) => file.tab === rizin?.currentFile?.tab)?.file);
@@ -289,7 +292,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
             restart: () => latest.current.onRestart?.(),
             changed,
           });
-          if (first) session.print(greeting(rizin));
+          if (first) session.print(greeting(rizin, opened.cols));
           opened.onData((data) => session.key(data));
           opened.onResize(() => session.draw());
         } else {
@@ -504,7 +507,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           </div>
         )}
         {screen}
-        <div role="group" aria-label="Terminal keys" className="relative z-10 hidden shrink-0 border-t border-rule bg-chrome [@media(hover:none)]:flex">
+        <div role="group" aria-label="Terminal keys" className="relative z-10 hidden shrink-0 border-t border-rule bg-chrome pointer-coarse:flex">
           {TOUCH_KEYS.map(([name, data, Icon]) => (
             // taking the focus would close the on-screen keyboard.
             <button key={name} type="button" aria-label={name} onMouseDown={(event) => event.preventDefault()} onClick={() => session?.key(data)}

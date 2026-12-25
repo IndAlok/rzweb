@@ -24,7 +24,7 @@ export function functionRows(functions: readonly RzFunction[], filter: string, o
     && (!term || fn.name.toLowerCase().includes(term) || formatAddressShort(fn.offset).includes(term)));
   if (order === 'name') return rows.sort((a, b) => a.name.localeCompare(b.name));
   if (order === 'size') return rows.sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
-  if (order === 'callers') return rows.sort((a, b) => (b.indegree ?? 0) - (a.indegree ?? 0));
+  if (order === 'callers') return rows.sort((a, b) => (b.calls ?? 0) - (a.calls ?? 0));
   return rows.sort((a, b) => byAddress(a.offset, b.offset));
 }
 

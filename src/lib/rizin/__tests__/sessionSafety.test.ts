@@ -1,4 +1,5 @@
 import { expect, vi } from 'vitest';
+import { plainSignature } from '../../../../mcp/src/analysisInspection';
 import { countText } from '../../../../mcp/src/passes';
 import { decodeExtras } from '../../../../mcp/src/projectExtras';
 import {
@@ -10,8 +11,9 @@ import type { CommandReport } from '../../../../mcp/src/command';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
 import type { RizinInstanceConfig, RizinWorkerEvent } from '../rizinProtocol';
 import type { RizinSession } from '../rizinSession';
+import type { RzFunction } from '../../../types/rizin';
 import { stripAnsi } from '../../utils/format';
-import { fixture, startSession, withEngine } from './engine';
+import { fixture, later, startSession, withEngine } from './engine';
 import { FileReaderSync, largeFile } from './fileReaderSync';
 
 const main = '0x401115';
@@ -129,6 +131,15 @@ withEngine.for([[1, 'idle'], [2, 'cancelled']] as const)(
     expect(context.job).toBe('idle');
     expect((await getRevision(context.currentRevisionId!))!.achievedDepth).toBe(1);
   });
+
+withEngine('counts the calls to a function without the jumps inside it', async ({ onTestFinished }) => {
+  const { session } = await open({}, 'debug-pie');
+  onTestFinished(() => session.close());
+  await session.startAnalysisJob();
+  const calls = Object.fromEntries((session.snapshotAnalysis()!.functions as RzFunction[]).map(fn => [fn.name, fn.calls]));
+  // rizin says 3 and 2 for them, axt finds two calls and none.
+  expect([calls['dbg.sum'], calls['dbg.main'], calls['sym.imp.printf']]).toEqual([2, 0, 1]);
+});
 
 withEngine('marks reports as stale after a byte edit', async ({ onTestFinished }) => {
   const { session, internals } = await open();
@@ -355,8 +366,10 @@ withEngine('reads the file reports again only when their source changed', async 
   onTestFinished(() => session.close());
   const { query } = internals.nativeApi;
   let scans = 0;
+  let hashed = 0;
   internals.nativeApi.query = (id, command, limit) => {
     if (command === 'izzj') scans++;
+    if (command === 'iTj') hashed++;
     return query(id, command, limit);
   };
   const listed = () => session.listStrings({ limit: 1000 }).items.length;
@@ -370,6 +383,8 @@ withEngine('reads the file reports again only when their source changed', async 
   session.setWriteMode(true);
   await engine(`wx 90 @ ${main}`);
   expect(scans).toBe(2);
+  // a second for each ten mebibytes, for one view.
+  expect(hashed).toBe(0);
 });
 
 withEngine('scans a large file for strings only on request', async ({ onTestFinished }) => {
@@ -431,7 +446,7 @@ withEngine('keeps names and signatures set by hand when the analysis is repeated
   const { session, engine } = await open({ contextId: id }, 'dwarf4');
   onTestFinished(() => session.close());
   await engine('aaa');
-  expect(await engine(`afs @ ${at}`)).toBe('int mine(char *hand);');
+  expect(plainSignature(await engine(`afs @ ${at}`))).toBe('int mine(char *hand);');
 });
 
 withEngine('unlocks a file without a recognised header', async ({ onTestFinished }) => {
@@ -710,7 +725,8 @@ withEngine('does not repeat a first stage that was stopped by hand', async ({ on
 withEngine('stops a terminal command and runs the next one', async ({ onTestFinished }) => {
   const { session } = await open({}, 'optimized');
   onTestFinished(() => session.close());
-  stopAfter(session, 500);
+  // rizin 0.10 asks far more often, and thousands of times before the first line.
+  stopAfter(session, later ? 50_000 : 500);
   const stopped = await session.executeCommandDetailed('pd 5000');
   expect(stopped).toMatchObject({ interrupted: true, error: 'Stopped before it finished.' });
   expect(stopped.output.split('\n').length).toBeGreaterThan(10);

@@ -50,4 +50,21 @@ if (!('reason' in AbortSignal.prototype)) {
 }
 add(AbortSignal.prototype, 'throwIfAborted', function (this: AbortSignal) { if (this.aborted) throw this.reason; });
 
+// idb asks the cursor for its request to wait for the next row. without it a loop ends after the first one.
+if (typeof IDBCursor !== 'undefined' && !('request' in IDBCursor.prototype)) {
+  const requests = new WeakMap<IDBCursor, IDBRequest>();
+  for (const { prototype } of [IDBObjectStore, IDBIndex]) for (const name of ['openCursor', 'openKeyCursor'] as const) {
+    const open = prototype[name] as (...args: unknown[]) => IDBRequest<IDBCursor | null>;
+    Object.defineProperty(prototype, name, {
+      configurable: true, writable: true,
+      value(...args: unknown[]) {
+        const request = open.apply(this, args);
+        request.addEventListener('success', () => { if (request.result) requests.set(request.result, request); });
+        return request;
+      },
+    });
+  }
+  Object.defineProperty(IDBCursor.prototype, 'request', { configurable: true, get() { return requests.get(this); } });
+}
+
 export {};
