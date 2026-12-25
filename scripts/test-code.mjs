@@ -693,7 +693,7 @@ for (const [name, type, last] of [['dwarf', 'Point', 'shape'], ['names', 'P<1u>'
   for (const link of links) {
     link.click();
     await until(() => members() === `x 4,y 4,${last} 4`, 'the members of the type');
-    find('[aria-label="Native type record"]').closest('[role=dialog]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    find('[aria-label="Native type record"]').closest('[role=dialog]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await until(() => !find('[aria-label="Native type record"]'), 'the closed type');
     expect(link.isConnected && inspector.isConnected, 'the inspector closed with the type');
   }

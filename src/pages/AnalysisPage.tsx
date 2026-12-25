@@ -226,6 +226,8 @@ export default function AnalysisPage() {
   const [, renew] = useReducer((count: number) => count + 1, 0);
   const { runs, during } = useRunning<'saving' | 'exporting' | 'snapshot' | 'locking'>();
   const { writeMode, changes, pendingSave, analyzing, fresh, size: loadedSize } = useEngineState(activeInstance, stateOf);
+  // the running analysis, or what is wrong with the last one, has to be readable in the status line.
+  const { noted } = useEngineState(activeInstance, rz => ({ noted: !!rz && (rz.job?.status === 'analyzing' || noteOf(rz, !!activeTab?.stopped) !== null) }));
   const savingProject = runs(activeInstance, 'saving');
   const exportingBinary = runs(activeInstance, 'exporting');
   const snapshotting = runs(activeInstance, 'snapshot');
@@ -1559,10 +1561,10 @@ export default function AnalysisPage() {
         </Sheet>
       </> : (
         <StatusLine>
-          {located && analysisReady && <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections} copy={on.copy} open={navigation.openCode} />}
+          {located && analysisReady && <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections} copy={on.copy} open={navigation.openCode} className={noted ? 'max-lg:hidden' : undefined} />}
           {located && analysisReady && activeInstance.hasApplyProject && <RangeChoice rizin={activeInstance} revision={analysisRevision} address={here} />}
           {bytePane ? <ByteStatus pane={bytePane} className="border-r border-rule px-3" /> : activeInstance && <Selected instance={activeInstance} />}
-          {activeInstance && <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={handleRunCommand} showLog={act.log} className={analyzing ? 'max-lg:hidden' : 'max-md:hidden'} />}
+          {activeInstance && <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={handleRunCommand} showLog={act.log} className={noted ? '[@media(max-width:1439.98px)]:hidden' : 'max-md:hidden'} />}
           {analysisState}
           {closedNotes && <StatusButton title="Show the closed notes" onClick={() => setReadNotes(new Set())}>{closedNotes}</StatusButton>}
           {!online && <StatusPart title="The page keeps working without a connection.">offline</StatusPart>}
