@@ -29,6 +29,7 @@ import { checkFileSize, wholeFileBytes } from '../../../mcp/src/fileBytes';
 import { projectName } from '../../../mcp/src/names';
 import { depths } from '../../../mcp/src/passes';
 import { stages } from '../../../mcp/src/stages';
+import { codeOf } from '../../../mcp/src/toolError';
 
 // brings the saved projects into view when they are offered, and the enter key takes the first.
 const seen = (button: HTMLButtonElement | null) => button?.focus();
@@ -62,6 +63,8 @@ interface Props {
   // what comes along from it.
   beginning?: Beginning;
   onOpen: (file: LoadedFile) => void;
+  // the file was taken away while it was saved. its project is in the library.
+  onLeft?: () => void;
   openButton?: RefObject<HTMLButtonElement | null>;
   // more buttons beside the main one of a dialog.
   children?: ReactNode;
@@ -71,7 +74,7 @@ interface Props {
   direct?: boolean;
 }
 
-export function OpenOptions({ file: picked, temporary, onTemporary, source, beginning, onOpen, openButton, children, frame, direct }: Props) {
+export function OpenOptions({ file: picked, temporary, onTemporary, source, beginning, onOpen, onLeft, openButton, children, frame, direct }: Props) {
   const usualDepth = useSettingsStore(({ noAnalysis, analysisDepth }) => noAnalysis ? 0 : analysisDepth);
   const tabs = useTabStore(state => state.tabs);
   const [chosenDepth, setDepth] = useState<number>();
@@ -184,7 +187,15 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
 
   const importing = useRef<AbortController>(undefined);
   const cancelled = () => !!importing.current?.signal.aborted;
-  useEffect(() => () => importing.current?.abort(), []);
+  const latest = useRef<File>(undefined);
+  useEffect(() => {
+    latest.current = picked;
+    return () => {
+      latest.current = undefined;
+      importing.current?.abort();
+    };
+  }, [picked]);
+  const left = () => latest.current !== picked;
 
   // a large file goes into the store while it is hashed.
   async function read<T>(file: File, add: (data: Uint8Array | StoredFile) => Promise<T>) {
@@ -236,6 +247,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
         return await (known ? add({ hash: known.artifactHash, size }) : read(file, add));
       } catch (error) {
         if (cancelled()) return undefined;
+        if (codeOf(error) === 'file-unavailable') throw error;
         if (!isStorageFull(error)) {
           setQuestion({ file, unsaved: reasonOf(error) });
           return undefined;
@@ -254,7 +266,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     setQuestion(current => current?.unsaved ? undefined : current);
     try {
       const opened = await work();
-      if (opened) onOpen(opened);
+      if (opened) (left() ? onLeft : onOpen)?.(opened);
       return !!opened;
     } catch (error) {
       toast.error(reasonOf(error));
@@ -301,7 +313,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     const loaded: LoadedFile[] = [];
     for (const row of chosen) {
       const taken = await members.take(row);
-      if (!taken) break;
+      if (!taken || left()) break;
       const { file, place, program } = taken;
       const choice = place?.arch && !program ? readDraft(draftOf(place), file.size) : {};
       // firmware text names no processor, so somebody has to.
@@ -314,6 +326,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       loaded.push(added);
     }
     const [first, ...others] = loaded;
+    if (left()) return first;
     others.slice(0, Math.max(0, free - 1)).forEach(other => useTabStore.getState().openTab(other));
     if (others.length >= free) toast.success(`${loaded.length} projects were added to the library. Up to ${limit} binaries can be open at once.`);
     return first;

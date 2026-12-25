@@ -1,7 +1,7 @@
 // what the page has to do in the oldest browsers as well. run it with
 // RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compat.mjs npm run test:offline, alone and with RZWEB_OLD=chrome87, firefox78 or safari14.
 import {
-  all, button, check, dismiss, expect, find, frame, give, home, listingName, longFunction, openSettings, page, pause, project, projectRow, run, saved, says, stroke, until, upload, view, workspace,
+  all, button, check, dismiss, expect, find, frame, give, home, listingName, log, longFunction, openSettings, page, pause, project, projectRow, run, saved, says, stroke, until, upload, view, workspace,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -188,6 +188,8 @@ check('a page that does not start says why', async () => {
 });
 
 check('an analysis in another window counts as running until that window is gone', async () => {
+  // webkit asks the server for the engine of a frame, not the offline worker.
+  await log('server online');
   await home();
   const other = Object.assign(document.createElement('iframe'), { src: '/', width: 1280, height: 800 });
   document.body.append(other);

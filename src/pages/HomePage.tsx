@@ -19,7 +19,7 @@ import { useHandedFile } from '@/hooks/useHandedFile';
 import { useShareLink } from '@/hooks/useShareLink';
 import type { RzwebContext } from '@/lib/context/types';
 import { whenIdle } from '@/lib/idle';
-import { hasArtifact, storageRefused } from '@/lib/rizin/contextStore';
+import { getContext, hasArtifact, storageRefused } from '@/lib/rizin/contextStore';
 import { reasonOf } from '@/lib/rizin/projectInfo';
 import { toast } from '@/lib/toast';
 import { downloadBytes } from '@/lib/utils/download';
@@ -62,7 +62,23 @@ export default function HomePage() {
     navigate('/analyze');
   }, [navigate, setCurrentFile]);
   const files = useProjectFiles({ onOpen: launch, onAdded: refresh });
-  useHandedFile(file => file.name.endsWith('.rzwebprj') ? void files.read(file) : setFile(file));
+
+  const given = useRef<File>(undefined);
+  // a project file or an export of the library is no binary, however it comes.
+  const take = async (next: File) => {
+    given.current = next;
+    try {
+      const holdsProjects = /\.rzwebprj$/i.test(next.name)
+        || /\.zip$/i.test(next.name) && await import('@/lib/rizin/library').then(({ isLibrary }) => isLibrary(next));
+      if (given.current !== next) return;
+      if (!holdsProjects) setFile(next);
+      else if (page.current.closed) toast.error(page.current.closed);
+      else void files.read(next);
+    } catch (error) {
+      toast.error(reasonOf(error));
+    }
+  };
+  useHandedFile(file => void take(file));
 
   const [sharedHash, closeShared] = useShareLink();
 
@@ -70,8 +86,10 @@ export default function HomePage() {
     if (opening) return;
     setOpening(project.id);
     try {
-      if (!await hasArtifact(project.artifactHash)) throw new Error('The original file of this project is no longer stored.');
-      launch(savedFile(project));
+      const saved = await getContext(project.id);
+      if (!saved) throw new Error('It was deleted in another window.');
+      if (!await hasArtifact(saved.artifactHash)) throw new Error('The original file of this project is no longer stored.');
+      launch(savedFile(saved));
     } catch (error) {
       toast.error('Unable to reopen that context. ' + reasonOf(error));
       refresh();
@@ -95,6 +113,7 @@ export default function HomePage() {
       launch(await openSample(temporary || await storageRefused(), noAnalysis ? 0 : analysisDepth));
     } catch (error) {
       toast.error('The sample could not be opened. ' + reasonOf(error));
+    } finally {
       setSampling(false);
     }
   };
@@ -127,7 +146,7 @@ export default function HomePage() {
   // a dialog that was open in the workspace is not one of this page.
   useEffect(() => () => { setSettingsDialogOpen(false); setShortcutsDialogOpen(false); }, [setSettingsDialogOpen, setShortcutsDialogOpen]);
 
-  if (next) return <FirstLoad name={currentFile?.name} size={currentFile?.size} phase="idle" cancel={() => { setCurrentFile(null); navigate('/'); }} />;
+  if (next) return <FirstLoad name={currentFile?.name} size={currentFile?.size} phase="idle" cancel={() => { setCurrentFile(null); navigate('/'); refresh(); }} />;
   return (
     <div className="app-height flex flex-col bg-sheet text-ink">
       <HomeBar menus={menus}><HomeSearch projects={projects ?? []} menus={menus} onOpen={project => void resume(project)} /></HomeBar>
@@ -139,12 +158,12 @@ export default function HomePage() {
                 <h1 id="open-title" className="text-2xl font-semibold">Open a binary</h1>
                 <p className="mt-1 max-w-[46ch] text-ink-2">RzWeb runs the Rizin engine inside this browser. Your files stay on this device.</p>
               </div>
-              <DropField input={picker} file={file} onFile={setFile} onClear={() => { setFile(null); setTimeout(() => chooser.current?.focus()); }} />
+              <DropField input={picker} file={file} onFile={next => void take(next)} onClear={() => { given.current = undefined; setFile(null); setTimeout(() => chooser.current?.focus()); }} />
             </div>
             <div className="grid grid-cols-1 content-start gap-4">
               {file ? (
                 <Suspense fallback={<Button className="justify-self-start" disabled>Analyze</Button>}>
-                  <OpenOptions direct file={file} temporary={temporary} onTemporary={setTemporary} onOpen={launch} />
+                  <OpenOptions direct file={file} temporary={temporary} onTemporary={setTemporary} onOpen={launch} onLeft={refresh} />
                 </Suspense>
               ) : <>
                 <div className="flex flex-wrap gap-2">
@@ -165,7 +184,7 @@ export default function HomePage() {
         <HomeFoot showOffline={() => setSettingsDialogOpen(true, 'io')} />
       </div>
       <Suspense fallback={null}>
-        {again && <OpenDialog {...again} onOpen={launch} close={() => setAgain(null)} />}
+        {again && <OpenDialog {...again} onOpen={launch} onLeft={refresh} close={() => setAgain(null)} />}
         {sharedHash && <SharedProject key={sharedHash} hash={sharedHash} onOpen={(bundle, from) => void files.open(bundle, from)} close={closeShared} />}
         {settingsOpen && <SettingsDialog project={null} close={() => setSettingsDialogOpen(false)} />}
         {shortcutsOpen && <ShortcutsDialog close={() => setShortcutsDialogOpen(false)} />}

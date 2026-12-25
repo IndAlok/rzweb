@@ -91,8 +91,7 @@ const phases = {
     const afterFailure = await state();
     assert(afterFailure.available.length === 1 && afterFailure.selected === initial.selected,
       'A corrupt update changed the active installation.');
-    // the app on the page may be trying once more.
-    await wait(async () => (await releaseCaches()).length === 1, 'removing the install cache of a failed update');
+    assert((await releaseCaches()).length === 1, 'A failed update left an install cache.');
     await command('disconnect');
     assert(await version() === earlier, 'Earlier release could not reopen offline.');
     await launch('earlier');

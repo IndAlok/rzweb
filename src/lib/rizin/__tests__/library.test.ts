@@ -62,6 +62,23 @@ it('restores an exported library with its originals, undo lists and workspaces, 
   expect(saved.editHistory?.edits[0].before).toEqual(original.slice(100, 101));
 });
 
+it('gives every project of an export back, also two of one file and name', async () => {
+  const data = Uint8Array.of(4, 4, 4, 4);
+  const same = { name: 'fw.bin', data };
+  const way = (arch: string) => ({ loader: 2, arch, bits: 32, bigEndian: false, base: '0x0' }) as never;
+  const projects = [
+    await createContext({ ...same, target: way('arm') }), await createContext({ ...same, target: way('mips') }),
+    await createContext({ ...same, rzdb: Uint8Array.of(3), notes: 'boot' }), await createContext({ ...same, rzdb: Uint8Array.of(3), notes: 'update' }),
+  ];
+  const { data: zip } = await exportLibrary(projects);
+  expect(await importLibrary(zip, 2)).toEqual({ added: 0, known: 4, skipped: [] });
+  // the first is still there, the others are not.
+  for (const { id } of projects.slice(1)) await deleteContext(id);
+  expect(await importLibrary(zip, 2)).toEqual({ added: 3, known: 1, skipped: [] });
+  const back = (await listContexts()).filter(({ name }) => name === 'fw.bin');
+  expect(back.map(({ target, notes }) => target?.arch ?? notes).sort()).toEqual(['arm', 'boot', 'mips', 'update']);
+});
+
 it('exports the healthy projects and names the damaged ones', async () => {
   const good = await createContext({ name: 'good', data: Uint8Array.of(5), rzdb: Uint8Array.of(6) });
   const bad = await createContext({ name: 'bad', data: Uint8Array.of(7), rzdb: Uint8Array.of(8) });
@@ -175,8 +192,9 @@ it('finds the saved copy of a project file', async () => {
   expect((await savedCopy(bundle))?.id).toBe(saved.id);
   // another name, database or image is another project.
   expect(await savedCopy({ ...bundle, name: 'twice' })).toBeUndefined();
-  const other = await createContext({ name: 'other', data, rzdb: Uint8Array.of(2) });
-  expect(await savedCopy({ ...await read(other), name: 'once' })).toBeUndefined();
+  for (const other of [{ rzdb: Uint8Array.of(2), image: FileBytes.of(Uint8Array.of(202, 9)) }, { rzdb: Uint8Array.of(1) }]) {
+    expect(await savedCopy({ ...await read(await createContext({ name: 'other', data, ...other })), name: 'once' })).toBeUndefined();
+  }
   await deleteContext(saved.id);
   expect(await savedCopy(bundle)).toBeUndefined();
 });
