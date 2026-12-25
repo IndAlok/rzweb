@@ -87,7 +87,6 @@ def picture(kind, profile, session, path):
         # it runs on a display of its own.
         return run(['scrot', '--overwrite', path], check=True, timeout=30)
     if kind == 'safari':
-        run(['screencapture', '-x', path.replace('.png', '-screen.png')], timeout=30)
         data = safari('GET', session + '/screenshot')
     elif kind == 'firefox':
         server = loads(Path(profile, 'WebDriverBiDiServer.json').read_text())

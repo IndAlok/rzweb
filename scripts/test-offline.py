@@ -284,9 +284,7 @@ IDBObjectStore.prototype.put = function(...args) {
         elif self.path == '/':
             asked.set()
             # Preserve the exact release index for the service worker.
-            watch = b"<script>\n(() => {\n  const say = text => { fetch('/log?' + encodeURIComponent('  ' + text + ' at ' + new Date().toISOString().slice(14, 23) + (top === self ? '' : ' in a frame'))); };\n  if (/*NOGL*/false) {\n    const { getContext } = HTMLCanvasElement.prototype;\n    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return /webgl/.test(kind) ? null : getContext.call(this, kind, ...rest); };\n  }\n  const watch = (kind, owner) => { for (const name of Object.getOwnPropertyNames(owner)) { const d = Object.getOwnPropertyDescriptor(owner, name); if (name === 'constructor' || typeof d.value !== 'function') continue; const before = d.value; Object.defineProperty(owner, name, { ...d, value: function (...args) { const from = performance.now(); try { return before.apply(this, args); } catch (error) { say('failed ' + kind + '.' + name + ' ' + error); throw error; } finally { const took = performance.now() - from; if (took > 300 || (name === 'getContext' && /webgl/.test(args[0]))) say(kind + '.' + name + ' ' + String(args[0]).slice(0, 40) + ' took ' + Math.round(took) + ' ms'); } } }); } };\n  for (const kind of ['HTMLCanvasElement', 'CanvasRenderingContext2D', 'WebGL2RenderingContext', 'OffscreenCanvas', 'OffscreenCanvasRenderingContext2D', 'GPU']) if (window[kind]) watch(kind, window[kind].prototype);\n  let last = performance.now();\n  setInterval(() => { const now = performance.now(); if (now - last > 1000) say('stood still ' + Math.round(now - last) + ' ms'); last = now; }, 100);\n})();\n</script>"
-            if environ.get('NOGL'): watch = watch.replace(b'/*NOGL*/false', b'true')
-            data = (root / 'index.html').read_bytes().replace(b'<head>', b'<head>' + watch, 1) + b'<script type="module">' + probe + b'</script>'
+            data = (root / 'index.html').read_bytes() + b'<script type="module">' + probe + b'</script>'
         else:
             super().do_GET()
             return
