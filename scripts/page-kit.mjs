@@ -8,7 +8,7 @@ export const log = message => fetch('/log?' + encodeURIComponent(message));
 export const find = selector => document.querySelector(selector);
 export const all = selector => [...document.querySelectorAll(selector)];
 export const button = (name, root = document) => [...root.querySelectorAll('button')]
-  .find(node => (node.textContent.trim() || node.getAttribute('aria-label')) === name && node.getClientRects().length && !node.disabled);
+  .find(node => (node.textContent.trim() || node.getAttribute('aria-label')) === name && node.getClientRects().length && !node.matches(':disabled, [aria-disabled=true]'));
 export const says = words => {
   // firefox leaves out new text of a dialog that has no layout yet.
   document.body.getBoundingClientRect();

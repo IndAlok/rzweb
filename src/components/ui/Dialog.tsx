@@ -69,6 +69,19 @@ export interface DialogPanelProps extends Omit<React.ComponentPropsWithoutRef<ty
   focusFirst?: React.RefObject<HTMLElement | null>;
 }
 
+// a control that gets disabled loses the focus, and the next tab key would lead to the page behind the dialog.
+function useKeysInside(panel: React.RefObject<HTMLElement | null>) {
+  React.useEffect(() => {
+    const stay = ({ key }: KeyboardEvent) => {
+      if (key !== 'Tab' || !document.activeElement?.matches('body, :disabled')) return;
+      const open = document.querySelectorAll('[role=dialog], [role=alertdialog]');
+      if (open[open.length - 1] === panel.current) panel.current?.focus();
+    };
+    document.addEventListener('keydown', stay, true);
+    return () => document.removeEventListener('keydown', stay, true);
+  }, [panel]);
+}
+
 // radix gives the keys to a dialog that opens above this one a moment after it is there.
 const closeAbove = (event: KeyboardEvent, panel: HTMLElement | null) => {
   const above = event.target instanceof Element && event.target.closest('[role=dialog], [role=alertdialog]');
@@ -80,6 +93,7 @@ const closeAbove = (event: KeyboardEvent, panel: HTMLElement | null) => {
 // the usual dialog. its title and its actions stay while the content between them scrolls. it fills a small screen, a narrow one stands at its lower edge.
 const DialogPanel = ({ title, text, width = 'md', tall, actions, submit, focusFirst, className, children, ...props }: DialogPanelProps) => {
   const panel = React.useRef<HTMLDivElement>(null);
+  useKeysInside(panel);
   const parts = <>
     <div className="shrink-0 pb-3 pl-5 pr-14 pt-4 short:py-2">
       <DialogTitle className="[overflow-wrap:anywhere]">{title}</DialogTitle>

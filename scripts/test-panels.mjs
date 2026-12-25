@@ -8,7 +8,7 @@ const one = (query, root = document) => root.querySelector(query);
 const all = (query, root = document) => [...root.querySelectorAll(query)];
 const shown = item => item.getClientRects().length > 0;
 const button = (name, root = document) => all('button', root).find(item =>
-  (item.textContent.trim() || item.getAttribute('aria-label')) === name && !item.disabled && shown(item));
+  (item.textContent.trim() || item.getAttribute('aria-label')) === name && !item.matches(':disabled, [aria-disabled=true]') && shown(item));
 const says = text => document.body.innerText.toLowerCase().includes(text.toLowerCase());
 
 function assert(value, problem) {

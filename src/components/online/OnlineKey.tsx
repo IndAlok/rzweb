@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Input } from '@/components/ui';
 import { confirmed } from '@/lib/ask';
 import { copyText } from '@/lib/copy';
@@ -11,14 +11,21 @@ import { newKey, readKey } from '../../../mcp/src/host/accountKey';
 // the key of the account, made here or brought along.
 export function OnlineKey() {
   const key = useOnlineStore(state => state.key);
-  const [before] = useState(key);
+  const before = useRef(key);
+  const next = useRef<HTMLButtonElement>(null);
   const [entered, setEntered] = useState('');
   const [problem, setProblem] = useState('');
   const [shown, setShown] = useState(false);
 
-  const keep = (next: string | null) => {
+  // the button that made or forgot the key is gone.
+  useEffect(() => {
+    if (key !== before.current) next.current?.focus();
+    before.current = key;
+  }, [key]);
+
+  const keep = (key: string | null) => {
     try {
-      useOnlineStore.getState().setKey(next);
+      useOnlineStore.getState().setKey(key);
       setEntered('');
       setProblem('');
       return true;
@@ -47,8 +54,7 @@ export function OnlineKey() {
       {shown && <p className="max-w-prose text-ink-2">Keep a copy in a safe place. Whoever has this key has your files, and nobody can give it back to you.</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" aria-pressed={shown} onClick={() => setShown(!shown)}>Show key</Button>
-        {/* the button that made the key is gone. */}
-        <Button type="button" size="sm" variant="outline" autoFocus={key !== before} onClick={() => void copyText(key, 'the key')}>Copy key</Button>
+        <Button ref={next} type="button" size="sm" variant="outline" onClick={() => void copyText(key, 'the key')}>Copy key</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => void forget()}>Forget key</Button>
       </div>
       {warning}
@@ -68,7 +74,7 @@ export function OnlineKey() {
           }} />
         <Button type="button" variant="outline" disabled={!entered.trim()} onClick={enter}>Use key</Button>
       </div>
-      <Button type="button" className="justify-self-start" variant="outline" onClick={() => { if (keep(newKey())) setShown(true); }}>Make a new key</Button>
+      <Button ref={next} type="button" className="justify-self-start" variant="outline" onClick={() => { if (keep(newKey())) setShown(true); }}>Make a new key</Button>
       {warning}
     </div>
   );

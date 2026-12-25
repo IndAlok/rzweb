@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { SettingRow } from '@/components/ui/SettingRow';
@@ -40,7 +41,10 @@ export function OnlineSettings() {
     return () => stop.abort();
   }, [look]);
 
-  const change = async (name: string, done: string, task: () => Promise<void>) => {
+  const change = async (from: HTMLElement, name: string, done: string, task: () => Promise<void>) => {
+    const panel = from.closest<HTMLElement>('[role=tabpanel]');
+    const row = from.closest('li');
+    const near = row?.nextElementSibling ?? row?.previousElementSibling;
     setBusy(name);
     try {
       await task();
@@ -49,20 +53,23 @@ export function OnlineSettings() {
       toast.error(reasonOf(error));
     }
     await look();
-    setBusy('');
+    flushSync(() => setBusy(''));
+    // the keyboard goes on with the next one, unless it went elsewhere in the meantime.
+    const gone = !from.isConnected || from.matches(':disabled');
+    if (gone && [from, document.body, panel?.closest('[role=dialog]')].includes(document.activeElement!)) (near?.isConnected ? near.querySelector('button') : panel)?.focus();
   };
-  const removeFile = async (name: string) => {
+  const removeFile = async (from: HTMLElement, name: string) => {
     if (await confirmed(`Delete ${name} on the online server?`, { accept: 'Delete', danger: true, text: 'Projects that were made from it there stay until you delete everything.' }))
-      await change(name, 'Deleted ' + name, () => deleteFile(key!, name));
+      await change(from, name, 'Deleted ' + name, () => deleteFile(key!, name));
   };
-  const removeAll = async () => {
+  const removeAll = async (from: HTMLElement) => {
     if (await confirmed('Delete everything on the online server?', {
       accept: 'Delete everything', danger: true, text: 'This deletes the files and projects of this key and signs out every connected app. It cannot be undone. What is saved in this browser stays.',
-    })) await change('all', 'Everything was deleted on the online server', () => deleteAccount(key!));
+    })) await change(from, 'all', 'Everything was deleted on the online server', () => deleteAccount(key!));
   };
-  const removeLink = async (link: MadeLink) => {
+  const removeLink = async (from: HTMLElement, link: MadeLink) => {
     if (await confirmed(`Delete the link to ${link.name}?`, { accept: 'Delete link', danger: true, text: 'Nobody can open it any more. Who opened it before keeps the project.' }))
-      await change(link.id, 'Link deleted', async () => {
+      await change(from, link.id, 'Link deleted', async () => {
         await endLink(link);
         useOnlineStore.getState().dropLink(link.id);
       });
@@ -92,10 +99,10 @@ export function OnlineSettings() {
           {!!list?.damaged && <p>Some files are damaged and cannot be opened any more.</p>}
           {!!list?.files.length && <ul className="mt-2 border-t border-rule">
             {list.files.map(({ name, size }) => (
-              <li key={name} className="flex items-center gap-3 border-b border-rule py-1 last:border-b-0">
-                <span translate="no" className="min-w-0 flex-1 [overflow-wrap:anywhere]">{name}</span>
+              <li key={name} className="flex flex-wrap items-center justify-end gap-x-3 border-b border-rule py-1 last:border-b-0">
+                <span translate="no" className="min-w-32 flex-1 [overflow-wrap:anywhere]">{name}</span>
                 <span className="shrink-0 font-mono text-xs text-ink-2">{formatSize(size)}</span>
-                <Button size="sm" variant="ghost" aria-label={'Delete ' + name} loading={busy === name} disabled={!!busy} onClick={() => void removeFile(name)}>Delete</Button>
+                <Button size="sm" variant="ghost" aria-label={'Delete ' + name} loading={busy === name} disabled={!!busy} onClick={event => void removeFile(event.currentTarget, name)}>Delete</Button>
               </li>
             ))}
           </ul>}
@@ -108,17 +115,17 @@ export function OnlineSettings() {
           </span>
         </section>
         <SettingRow label="Delete everything" hint="Files, projects and connected apps, at once.">
-          <Button size="sm" variant="destructive" loading={busy === 'all'} disabled={!!busy || !list?.kept_until} onClick={() => void removeAll()}>Delete everything</Button>
+          <Button size="sm" variant="destructive" loading={busy === 'all'} disabled={!!busy || !list?.kept_until} onClick={event => void removeAll(event.currentTarget)}>Delete everything</Button>
         </SettingRow>
       </>}
       {links.length > 0 && <section className="border-t border-rule py-2.5">
         <h3>Links made in this browser</h3>
         <ul className="mt-2 border-t border-rule">
           {links.map(link => (
-            <li key={link.id} className="flex items-center gap-3 border-b border-rule py-1 last:border-b-0">
-              <span translate="no" className="min-w-0 flex-1 [overflow-wrap:anywhere]">{link.name}</span>
+            <li key={link.id} className="flex flex-wrap items-center justify-end gap-x-3 border-b border-rule py-1 last:border-b-0">
+              <span translate="no" className="min-w-32 flex-1 [overflow-wrap:anywhere]">{link.name}</span>
               <span className="shrink-0 text-xs text-ink-2">ends {day(link.until)}</span>
-              <Button size="sm" variant="ghost" aria-label={'Delete the link to ' + link.name} loading={busy === link.id} disabled={!!busy} onClick={() => void removeLink(link)}>Delete</Button>
+              <Button size="sm" variant="ghost" aria-label={'Delete the link to ' + link.name} loading={busy === link.id} disabled={!!busy} onClick={event => void removeLink(event.currentTarget, link)}>Delete</Button>
             </li>
           ))}
         </ul>

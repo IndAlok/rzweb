@@ -4,7 +4,7 @@ import { answerQuestions, command, openView, projectChoice, projectRow } from '/
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const select = query => document.querySelector(query);
 const shown = () => document.body.innerText;
-const buttons = () => [...document.querySelectorAll('button')].filter(item => !item.disabled && item.getClientRects().length);
+const buttons = () => [...document.querySelectorAll('button')].filter(item => !item.matches(':disabled, [aria-disabled=true]') && item.getClientRects().length);
 const button = name => buttons().find(item => (item.textContent.trim() || item.getAttribute('aria-label')) === name || item.title === name);
 const check = (value, message) => { if (!value) throw new Error(message); };
 

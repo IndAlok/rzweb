@@ -276,7 +276,7 @@ check('opening can be cancelled while the workbench is on its way', async () => 
     const sample = () => button('Try a sample', inside);
     (await until(sample, 'the sample')).click();
     await until(() => cancelled, 'the screen that names the stages');
-    await until(() => sample() && !sample().disabled, 'the sample, ready to be opened again');
+    await until(() => sample() && !sample().matches(':disabled, [aria-disabled=true]'), 'the sample, ready to be opened again');
     await until(() => projectRow('harbour', inside), 'the project that was saved before');
   }, view => { view.requestIdleCallback = () => 0; view.cancelIdleCallback = () => {}; });
 });
@@ -569,6 +569,40 @@ check('the formats and processors can be searched', async () => {
   await until(() => titles() === total, 'everything again');
   press('Escape');
   await until(() => !find('[role=dialog]') && document.activeElement === button('Show all'), 'the page with its focus');
+});
+
+check('browser back never leads to a workbench without files', async () => {
+  await sized(1200, 800, async (inside, view) => {
+    const field = () => view.document.querySelector('[aria-label="File upload"]');
+    const stands = async (how, entry) => {
+      await until(() => field() && view.location.pathname === '/', 'the start page after ' + how);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const now = view.history.state.idx + ' at ' + view.location.pathname;
+      expect(field() && now === entry + ' at /', `after ${how} it is entry ${now}, not ${entry}`);
+    };
+    const moves = async way => {
+      const moved = new Promise(resolve => view.addEventListener('popstate', resolve, { once: true }));
+      view.history[way]();
+      await moved;
+    };
+    const entry = view.history.state.idx;
+    for (const name of ['closed again', 'closed once more']) {
+      const files = new view.DataTransfer();
+      files.items.add(new view.File([page.tiny, name], name));
+      field().files = files.files;
+      field().dispatchEvent(new view.Event('change', { bubbles: true }));
+      (await until(() => [...inside.querySelectorAll('button')].find(node => node.textContent.trim() === 'Analyze' && !node.disabled), 'the button')).click();
+      (await until(() => inside.querySelector(`[aria-label="Close ${name}"]`), 'the tab of ' + name)).click();
+      await stands('the last tab was closed', entry + 1);
+    }
+    await moves('back');
+    await stands('browser back', entry);
+    await moves('forward');
+    await stands('browser forward', entry + 1);
+    view.location.href = '/analyze';
+    await until(() => view.document !== inside, 'the next document');
+    await stands('the address of the workbench', 0);
+  });
 });
 
 await run('home');

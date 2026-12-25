@@ -7,7 +7,7 @@ const errors = [];
 const workers = new Set();
 const query = (selector, doc = document) => doc.querySelector(selector);
 const button = (label, doc = document) => [...doc.querySelectorAll('button')]
-  .find(node => (node.textContent.trim() || node.getAttribute('aria-label')) === label && !node.disabled);
+  .find(node => (node.textContent.trim() || node.getAttribute('aria-label')) === label && !node.matches(':disabled, [aria-disabled=true]'));
 const request = operation => new Promise((ok, fail) => {
   operation.onsuccess = () => ok(operation.result);
   operation.onerror = () => fail(operation.error);

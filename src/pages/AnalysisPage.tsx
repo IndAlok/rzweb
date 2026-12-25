@@ -9,6 +9,8 @@ import { LeaveDialog, type LeaveQuestion, type UnsavedTab } from '@/components/f
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { describeChanges, describeRequest, hasUnsavedWork, saveTogether } from '@/lib/rizin/closing';
 import { unsavedScript } from '@/stores/scriptPanel';
+import { prepareLayout } from '@/lib/graph/draw';
+import { whenIdle } from '@/lib/idle';
 import { emptyGraph } from '@/lib/rizin/graphs';
 import { leadsTo } from '@/lib/rizin/listing';
 import { locate, neighbour, noTrail, type Located } from '@/lib/rizin/navigation';
@@ -244,6 +246,9 @@ export default function AnalysisPage() {
   const drawerAsked = useRef(false);
   const instancesRef = useRef(new Map<string, TabRuntime>());
   const leavingRef = useRef(new Set<string>());
+
+  // so the first graph waits for no worker.
+  useEffect(() => whenIdle(prepareLayout), []);
 
   // the binary launched on the home page joins the tabs that are still open.
   useEffect(() => {

@@ -13,7 +13,7 @@ const until = async (f, name, timeoutMs = 60000) => {
   throw Error(name + ' timeout ' + document.body.innerText.slice(-650));
 };
 const named = (b, s) => (b.getAttribute('aria-label') ?? b.textContent).trim() === s;
-const btn = (s) => [...document.querySelectorAll('button')].find((b) => named(b, s) && !b.disabled);
+const btn = (s) => [...document.querySelectorAll('button')].find((b) => named(b, s) && !b.matches(':disabled, [aria-disabled=true]'));
 const sel = (s) => document.querySelector(s);
 const set = (e, v) => {
   Object.getOwnPropertyDescriptor(e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(e, v);
@@ -97,7 +97,7 @@ try {
   const visited = () => visitor.contentDocument?.body?.innerText ?? '';
   const inside = (s) => visitor.contentDocument?.querySelector(s);
   const press = (s) => [...(visitor.contentDocument?.querySelectorAll('button') ?? [])]
-    .find((b) => b.textContent.trim() === s && !b.disabled);
+    .find((b) => b.textContent.trim() === s && !b.matches(':disabled, [aria-disabled=true]'));
   const visitorUpload = await until(() => inside('[aria-label="File upload"]'), 'cached home page');
   inside('input[type=checkbox]').click();
   visitorUpload.files = fixtureFiles();

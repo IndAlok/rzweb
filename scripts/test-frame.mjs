@@ -1085,6 +1085,13 @@ check('a question takes the keyboard and gives it back', async () => {
   await until(() => first && !find('[data-question]'), 'the question of the settings');
   window.confirm = confirm;
   expect(first === 'Cancel', 'the enter key would take ' + first);
+  // a control that was disabled has no focus any more.
+  const reset = button('Reset preferences');
+  reset.focus();
+  reset.disabled = true;
+  press('Tab', document.body, { code: 'Tab' });
+  reset.disabled = false;
+  expect(document.activeElement === find('[role=dialog]'), 'the tab key leads out of the dialog');
   await dismiss();
   await until(() => document.activeElement === rows, 'the listing again');
 });

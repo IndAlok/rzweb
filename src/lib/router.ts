@@ -62,7 +62,10 @@ export function navigate(path: string) {
     turn++;
     return change({ next: undefined });
   }
-  const go = () => void enter(path, () => history.pushState({ idx: ++index }, '', base + path));
+  // a workbench that was left has no files, so the start page takes its place, and the next workbench the place of that one.
+  const go = () => void enter(path, () => path === '/' || history.state?.overHome
+    ? history.replaceState(history.state, '', base + path)
+    : history.pushState({ idx: ++index, overHome: true }, '', base + path));
   if (!hold(go)) go();
 }
 

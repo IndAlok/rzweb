@@ -4,7 +4,7 @@ import { answerQuestions, choice, command, details, goTo, openView, rowChoice } 
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const select = value => document.querySelector(value);
 const button = name => [...document.querySelectorAll('button')].find(item =>
-  (item.textContent.trim() || item.getAttribute('aria-label')) === name && !item.disabled && item.getClientRects().length > 0);
+  (item.textContent.trim() || item.getAttribute('aria-label')) === name && !item.matches(':disabled, [aria-disabled=true]') && item.getClientRects().length > 0);
 
 answerQuestions();
 

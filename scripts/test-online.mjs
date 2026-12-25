@@ -10,6 +10,13 @@ const server = 'http://127.0.0.1:8790';
 const dialog = () => find('[role=dialog]');
 const field = (name, root = document) => root.querySelector(`[aria-label="${name}"]`);
 const pressed = async (name, root) => (await until(() => button(name, root?.()) ?? field(name), 'button ' + name)).click();
+// like a person with a keyboard: the button has the focus when it is used.
+async function used(name, root) {
+  const node = await until(() => button(name, root?.()) ?? field(name), 'button ' + name);
+  node.focus();
+  node.click();
+}
+const focused = (node, what) => until(() => node() && document.activeElement === node(), 'focus on ' + what, 5000);
 const alerts = () => all('[role=alert]').map(node => node.textContent).join(' ');
 const titled = title => until(() => dialog()?.querySelector('h2')?.textContent === title && dialog(), title);
 const option = text => [...dialog().querySelectorAll('label')].find(label => label.textContent.startsWith(text)).querySelector('input');
@@ -119,9 +126,10 @@ check('a link that is damaged or deleted says what to do', async () => {
   expect(alerts().includes('Copy the whole link again'), 'it says ' + alerts());
   await pressed('Close', dialog);
   await openSettings('Online server');
-  await agreed(() => pressed('Delete the link to ended.bin', dialog));
+  await agreed(() => used('Delete the link to ended.bin', dialog));
   expect(asked[0].includes('Nobody can open it any more'), 'the question is ' + asked[0]);
   await until(() => !field('Delete the link to ended.bin'), 'a shorter list of links');
+  await focused(() => field('Delete the link to shared.bin') ?? find('[role=tabpanel][data-state=active]'), 'the next link');
   await dismiss();
   await followed(link);
   await titled('Could not open the link');
@@ -144,17 +152,25 @@ check('a key is made, a project is sent, and everything is deleted again', async
   await until(() => document.activeElement === button('Copy key'), 'focus on the copy button');
   await pressed('Send', dialog);
   await until(() => !dialog(), 'the sent project');
+  await fetch(server + '/files/zz.bin', { method: 'PUT', headers: { authorization: 'Bearer ' + key }, body: 'zz' });
   await openSettings('Online server');
   await until(() => field('Delete sent.bin.rzwebprj') && says('It answers.') && / of 256(\.0+)? MB used\. Everything is deleted on /.test(dialog().textContent), 'the file and the state');
   expect(!dialog().textContent.includes(key), 'the key is shown without being asked for');
-  await agreed(() => pressed('Delete sent.bin.rzwebprj', dialog));
+  const panel = () => find('[role=tabpanel][data-state=active]');
+  await agreed(() => used('Delete sent.bin.rzwebprj', dialog));
   await until(() => !field('Delete sent.bin.rzwebprj'), 'a shorter list of files');
-  await agreed(() => pressed('Delete everything', dialog));
+  await focused(() => field('Delete zz.bin'), 'the next file');
+  await agreed(() => used('Delete zz.bin', dialog));
+  await until(() => !field('Delete zz.bin'), 'an empty list of files');
+  await focused(panel, 'the page of the settings');
+  await agreed(() => used('Delete everything', dialog));
   await until(() => says('Nothing is stored yet.'), 'an empty account');
+  await focused(panel, 'the page of the settings');
   const left = await (await fetch(server + '/files', { headers: { authorization: 'Bearer ' + key } })).json();
   expect(!left.files.length && !left.used, 'the server still has ' + JSON.stringify(left));
-  await agreed(() => pressed('Forget key', dialog));
+  await agreed(() => used('Forget key', dialog));
   await until(() => button('Make a new key', dialog()) && !localStorage.getItem('rzweb-online').includes(key), 'a forgotten key');
+  await focused(() => button('Make a new key', dialog()), 'the button for a new key');
   await dismiss();
 });
 
@@ -165,8 +181,9 @@ check('without the server everything else works, and its parts say so', async ()
   const gone = 'The online server does not answer. Everything else works without it.';
   await runCommand('Share a link');
   await titled('Share a link to alone.bin');
-  await pressed('Make link', dialog);
+  await used('Make link', dialog);
   await until(() => alerts().includes(gone), 'the reason for the link');
+  await focused(() => button('Make link', dialog()), 'the button to try again');
   await pressed('Cancel', dialog);
   await runCommand('Analyze on the online server');
   await titled('Analyze on the online server?');

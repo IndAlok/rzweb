@@ -474,16 +474,16 @@ check('leaving with an engine that never answers', async () => {
   await until(() => !tab('alpha') && ready('beta'), 'the other tab');
   expect(engine.ended, 'the engine is still running');
   const places = [];
-  const push = window.history.pushState;
-  window.history.pushState = function (...args) {
+  const { pushState, replaceState } = window.history;
+  Object.assign(window.history, Object.fromEntries(Object.entries({ pushState, replaceState }).map(([name, act]) => [name, function (...args) {
     places.push(args[2]);
-    return push.apply(this, args);
-  };
+    return act.apply(this, args);
+  }])));
   find('[title="Back to Home"]').click();
   await until(upload, 'home page');
   engine.release();
   await pause(500);
-  window.history.pushState = push;
+  Object.assign(window.history, { pushState, replaceState });
   expect(places.length === 1, 'navigated ' + places.length + ' times');
   expect(asked.length === asks && !question(), 'asked again');
   await resume('alpha');
@@ -811,6 +811,8 @@ check('dialogs have names, close one at a time and give the focus back', async (
     }
   }
   if (nameless.length) wrong.push(nameless.length + ' settings without a name');
+  const stops = [...settings().querySelectorAll('[role=tab]')].filter(tab => tab.tabIndex === 0);
+  if (stops.length !== 1 || stops[0].dataset.state !== 'active') wrong.push('the tab key stops at ' + stops.map(tab => tab.textContent) + ' in the settings');
 
   // the page behind a dialog takes no keys.
   shortcut('k', 'KeyK');

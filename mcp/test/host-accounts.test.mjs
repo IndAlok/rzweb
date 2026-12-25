@@ -228,8 +228,13 @@ test('a link takes one file, also when two come at the same time', { skip }, asy
   broken.write('abc');
   await pause(300);
   broken.destroy();
-  await pause(300);
-  assert.equal((await fetch(second.link + '/three', { method: 'PUT', body: 'x' })).status, 201);
+  // the link is free as soon as the server sees that the sender is gone.
+  let status = 409;
+  for (let tries = 0; status === 409 && tries < 50; tries++) {
+    await pause(100);
+    status = (await fetch(second.link + '/three', { method: 'PUT', body: 'x' })).status;
+  }
+  assert.equal(status, 201);
 });
 
 test('one visitor cannot fill the memory with calls', { skip }, async t => {

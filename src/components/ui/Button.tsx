@@ -34,14 +34,17 @@ export interface ButtonProps
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, loading = false, children, disabled, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, loading = false, children, disabled, onClick, ...props }, ref) => {
     const Comp = asChild ? Slot : 'button';
     return (
       <Comp
         ref={ref}
-        className={cn(buttonVariants({ variant, size }), className)}
-        disabled={disabled || loading}
+        className={cn(buttonVariants({ variant, size }), loading && 'pointer-events-none border-rule bg-transparent text-ink-3', className)}
+        // a disabled one would lose the focus, and in a dialog the next tab key would lead to the page behind it.
+        disabled={disabled && !loading}
+        aria-disabled={loading || undefined}
         aria-busy={loading || undefined}
+        onClick={loading ? event => event.preventDefault() : onClick}
         {...props}
       >
         {loading ? <><span className="invisible inline-flex items-center gap-1.5">{children}</span><Busy className="absolute" /></> : children}
