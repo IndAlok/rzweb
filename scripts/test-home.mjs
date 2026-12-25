@@ -28,7 +28,7 @@ async function sized(width, height, use) {
 }
 
 check('the page has its words and its sponsor before any script runs, and robots may read all of it', async () => {
-  const sent = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html').querySelector('#root');
+  const sent = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html').querySelector('#root');
   expect(sent.querySelector('h1')?.textContent === 'Open a binary', 'the heading is ' + sent.querySelector('h1')?.textContent);
   expect(sponsor(sent).length === 1, 'the sponsor stands there ' + sponsor(sent).length + ' times');
   const robots = await (await fetch('/robots.txt')).text();
@@ -56,6 +56,7 @@ check('nothing is cut or pushed out of the page at any size, and the sponsor can
   }
   // words for a screen reader stay inside the part that scrolls.
   await sized(844, 390, async (inside, view) => {
+    await until(() => projectRow('tiny', inside), 'the library in a low window');
     const chosen = new view.DataTransfer();
     chosen.items.add(new view.File([page.tiny], 'tiny'));
     inside.body.dispatchEvent(Object.assign(new view.Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: chosen }));

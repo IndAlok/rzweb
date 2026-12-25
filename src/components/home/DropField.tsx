@@ -72,7 +72,7 @@ export function DropField({ input, file, onFile, onClear }: Props) {
         <span className="mt-3 flex items-baseline gap-3 pr-7">
           {file ? <>
             <span translate="no" className="min-w-0 flex-1 truncate font-mono font-semibold" title={projectName(file.name)}>{projectName(file.name)}</span>
-            <span className="shrink-0 font-mono text-xs text-ink-3">{formatSize(file.size)}</span>
+            <span translate="no" className="shrink-0 font-mono text-xs text-ink-3">{formatSize(file.size)}</span>
           </> : over ? <b className="font-semibold">Let it go to look inside</b> : <>
             <span className="pointer-coarse:hidden"><b className="font-semibold">Drop a file here</b><span className="text-ink-2">, or paste it</span></span>
             <b className="hidden font-semibold pointer-coarse:inline">Tap to choose a file</b>

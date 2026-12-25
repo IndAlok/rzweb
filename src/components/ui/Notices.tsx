@@ -89,10 +89,11 @@ export function LastMessage({ look }: { look: 'line' | 'box' | 'unseen' }) {
     {message?.busy && look === 'line' && <Busy />}
     <span ref={line} role="status" className={{
       line: 'min-w-0 truncate', unseen: 'sr-only',
-      box: 'absolute inset-x-0 bottom-full z-20 border-rule bg-raised px-3 [overflow-wrap:anywhere] [&:not(:empty)]:border-t [&:not(:empty)]:py-2',
+      // it goes by itself, so what lies below can be used meanwhile.
+      box: 'pointer-events-none absolute inset-x-0 bottom-full z-20 border-rule bg-raised px-3 [overflow-wrap:anywhere] [&:not(:empty)]:border-t [&:not(:empty)]:py-2',
     }[look]}>{message?.text}</span>
     {message && cut && look === 'line' && (
-      <span aria-hidden="true" data-whole="" className="absolute bottom-full left-0 z-20 max-w-[min(640px,100vw)] whitespace-normal border border-b-0 border-edge bg-raised px-3 py-1.5 text-ink [overflow-wrap:anywhere]">{message.text}</span>
+      <span aria-hidden="true" data-whole="" className="pointer-events-none absolute bottom-full left-0 z-20 max-w-[min(640px,100vw)] whitespace-normal border border-b-0 border-edge bg-raised px-3 py-1.5 text-ink [overflow-wrap:anywhere]">{message.text}</span>
     )}
   </>;
 }

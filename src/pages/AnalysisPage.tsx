@@ -460,6 +460,8 @@ export default function AnalysisPage() {
     setAnalysisOpen(false);
     setSearchOpen(false);
     setHistoryOpen(false);
+    setWithFiles(false);
+    setSourceAt(null);
     const tabId = currentFile.id;
     const file = currentFile;
     const loadingWorker = new AbortController();
@@ -1123,7 +1125,8 @@ export default function AnalysisPage() {
     closeTab: () => { if (activeTabId) void handleCloseTab(activeTabId); }, home: () => void handleGoHome(),
     replay: direction => void activeInstance?.replayEdit(direction).then(edit => {
       succeeded(activeInstance, direction === 'undo' ? 'Byte edit undone' : 'Byte edit restored');
-      if (edit && shown.current.instance === activeInstance) goToByte(edit.offset);
+      // an end that is gone again has no place, the last byte stands for it.
+      if (edit && shown.current.instance === activeInstance) goToByte(Math.max(0, Math.min(edit.offset, activeInstance.imageSize - 1)));
     }).catch(report),
     lock: () => void handleToggleWriteMode(), rename: () => void renameAt(here).catch(report), comment: () => void commentAt(here).catch(report),
     type: () => typeAt(here), copyAddress: () => void copyText(addressText), references: () => openReferences(), bytes: () => navigation.openHex(here),
@@ -1349,7 +1352,7 @@ export default function AnalysisPage() {
             onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" />
           : decompiled)}
         {companion === 'comparison' && <Suspense fallback={null}>
-          <div className="grid h-full grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-auto p-3"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
+          <div className="flex h-full flex-col gap-3 overflow-auto p-3 text-sm"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
         </Suspense>}
         {companion === 'hex' && (linkedOffset == null
           ? <p className="p-3 text-ink-2">The file does not hold this address. Inspect mapped bytes to read the memory there.</p>
@@ -1456,7 +1459,7 @@ export default function AnalysisPage() {
         <Sheet title="Status" open={statusOpen} close={closeStatus}>
           {located && analysisReady && <StatusRow name="Address">
             <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections}
-              copy={on.copy} open={address => { closeStatus(); navigation.openCode(address); }} className="h-11 border-0 px-0 font-mono" />
+              copy={on.copy} open={address => { closeStatus(); navigation.openCode(address); }} className="h-auto min-h-11 flex-wrap border-0 px-0 font-mono" />
           </StatusRow>}
           {located && analysisReady && activeInstance.hasApplyProject && <RangeChoice rizin={activeInstance} revision={analysisRevision} address={here} row />}
           {activeInstance && <Selected instance={activeInstance} row />}

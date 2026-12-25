@@ -101,6 +101,8 @@ const wrong = [];
 const seen = new Set();
 async function look(place) {
   await pause(200);
+  // the last message lies over the page for a moment.
+  await until(() => !each('[role=status]').some(node => getComputedStyle(node).position === 'absolute' && node.offsetWidth > 9 && node.textContent), 'the end of the message', 20000);
   for (const text of ['', ' with wide text']) {
     doc().documentElement.classList.toggle(wide, !!text);
     await pause(150);
@@ -144,7 +146,7 @@ const labels = menu => each(':scope > [role=menuitem]:not([aria-haspopup], [aria
 for (const [width, height] of [[320, 256], [640, 400]]) {
   const where = `${width} by ${height}: `;
 
-  check(where + 'the start page, its settings and the options of a file', async () => {
+  check(`${where}the start page, its settings and the options of a file`, async () => {
     Object.assign(frame.style, { width: width + 'px', height: height + 'px' });
     frame.src = '/?' + width;
     document.body.append(frame);
@@ -164,7 +166,7 @@ for (const [width, height] of [[320, 256], [640, 400]]) {
     await report();
   });
 
-  check(where + 'every view', async () => {
+  check(`${where}every view`, async () => {
     await press('Analyze');
     const listing = () => each('[role=tablist][aria-label=Views] [role=tab]').length && q('main [data-offset]');
     // the window before left a project of the same file.
@@ -185,7 +187,7 @@ for (const [width, height] of [[320, 256], [640, 400]]) {
     await report();
   });
 
-  check(where + 'the menus, what they open and the search', async () => {
+  check(`${where}the menus, what they open and the search`, async () => {
     const small = !!control('Main menu');
     const names = [];
     // a small screen shows one menu in the place of the other.

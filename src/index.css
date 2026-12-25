@@ -1,6 +1,8 @@
 @import './styles/fonts.css';
 @import './styles/themes.css';
 @import './styles/base.css';
+/* here, since a stylesheet that comes later is not asked for again when it did not load. */
+@import '@xterm/xterm/css/xterm.css';
 
 @tailwind base;
 @tailwind components;
@@ -499,7 +501,7 @@
 
 @layer utilities {
   .terminal-container {
-    @apply h-full w-full overflow-hidden;
+    @apply h-full w-full overflow-y-auto overflow-x-hidden;
   }
 
   .scrollbar-hidden {

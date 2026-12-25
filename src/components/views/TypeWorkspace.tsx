@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { asTyped } from '@/lib/asTyped';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
 import { joinHeaders, type HeaderFile } from '../../../mcp/src/headerText';
@@ -7,7 +8,8 @@ import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { readTable } from '@/lib/rizin/records';
 import { formatAddressShort, stripAnsi } from '@/lib/utils/format';
 import type { RizinInstance } from '@/lib/rizin';
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
+import { Button, Dialog, DialogPanel, Field, Input } from '@/components/ui';
+import { cn } from '@/lib/utils';
 import { downloadBytes } from '@/lib/utils/download';
 import { TypedAddressForm } from './TypedAddressForm';
 
@@ -22,10 +24,13 @@ interface Props {
 }
 
 type TypeInfo = Awaited<ReturnType<RizinInstance['inspectType']>>;
+// where it is said: next to what caused it.
+interface Problem { at: 'type' | 'headers' | 'source' | 'definition' | 'address' | 'name'; text: string }
 type Member = NonNullable<TypeInfo['layout']>[number];
 
 const place = ({ offset, bit }: Member) => offset === null ? '?' : bit === undefined ? offset : offset + ', bit ' + bit;
 const spelled = ({ record: { kind }, name }: TypeInfo) => (/^(?:struct|union|enum)$/.test(String(kind)) ? kind + ' ' : '') + name;
+const row = 'flex flex-wrap items-end gap-2 border-t border-rule pt-3';
 const extent = ({ size, bits }: Member) => bits === undefined ? size ?? '?' : bits + (bits === 1 ? ' bit' : ' bits');
 
 export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Props) {
@@ -37,25 +42,28 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
   const [headers, setHeaders] = useState<HeaderFile[]>([]);
   const [leftOut, setLeftOut] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [problem, setProblem] = useState<Problem>();
+  const picker = useRef<HTMLInputElement>(null);
   const [newName, setNewName] = useState('');
   const [definition, setDefinition] = useState<string>();
   const target = info?.target && namedType(info.target);
-  const editable = current?.category === 'type' && /^\w+$/.test(current.name) && rizin.hasApplyProject && rizin.hasHeaderImport;
+  const editType = current?.category === 'type' && rizin.hasApplyProject;
+  const editable = editType && /^\w+$/.test(current.name) && rizin.hasHeaderImport;
+  const failed = (at: Problem['at'], error: unknown) => setProblem({ at, text: error instanceof Error ? error.message : String(error) });
   useEffect(() => {
     if (!current) return;
     let active = true;
-    setError('');
+    setProblem(undefined);
     void rizin.inspectType(current.category, current.name).then(
       result => { if (active) setInfo(result); },
-      error => { if (active) setError(error instanceof Error ? error.message : String(error)); },
+      error => { if (active) failed('type', error); },
     );
     return () => { active = false; };
   }, [current, rizin]);
 
   // headers from several folders are opened one after the other.
   async function openHeaders(picked: File[]) {
-    setError('');
+    setProblem(undefined);
     try {
       const read = await Promise.all(picked.map(async file => {
         if (file.size > headerByteLimit) throw new Error('Choose headers up to 64 KiB.');
@@ -72,12 +80,12 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
       setSource(joined.source.replace(/(?:[ \t]*\n){3,}/g, '\n\n').trim() + '\n');
       setLeftOut(joined.leftOut);
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      failed('headers', error);
     }
   }
 
   async function edit(change: TypeEdit) {
-    setError('');
+    setProblem(undefined);
     try {
       setBusy(true);
       const receipt = await rizin.editType(change);
@@ -102,7 +110,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
       onEdit(change.kind === 'rename' ? { category: 'type', name: change.next }
         : change.kind === 'replace' ? { category: 'type', name: change.name } : undefined);
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      failed(({ import: 'source', replace: 'definition', rename: 'name', remove: 'type' } as const)[change.kind], error);
     } finally {
       setBusy(false);
     }
@@ -111,141 +119,167 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
     if (!current) return;
     const at = addressValue(location.trim());
     if (at == null) {
-      setError('Enter an exact decimal or hexadecimal address.');
+      failed('address', 'Enter an exact decimal or hexadecimal address.');
       return;
     }
     try {
       setBusy(true);
-      setError('');
+      setProblem(undefined);
       const next = await rizin.inspectType(current.category, current.name, at);
       const typed = readTable('avglj', await rizin.executeCommandDetailed('avglj')) as NonNullable<typeof kept>[];
       setKept(typed.find(({ addr }) => addr === next.address));
       setInfo(next);
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      failed('address', error);
     } finally {
       setBusy(false);
     }
   }
 
-  return (
-    <Dialog open onOpenChange={next => { if (!next && !busy) close(); }}>
-      <DialogContent className="max-h-[85dvh] w-[96vw] max-w-3xl overflow-auto">
-        <DialogHeader>
-          <DialogTitle>{current?.name ?? 'Import C declarations'}</DialogTitle>
-          <DialogDescription>{current ? 'From the active Rizin type database.' :
-            'Open headers or write C declarations. Review them before you add them to this project.'}</DialogDescription>
-        </DialogHeader>
-        {current ? <>
-          {!info && !error && <p role="status" className="text-sm">Reading types…</p>}
-          {info && <div className="min-w-0 space-y-2 text-sm">
-            {definition !== undefined ? <form className="space-y-2" onSubmit={event => {
-              event.preventDefault();
-              void edit({ kind: 'replace', name: current.name, source: definition });
-            }}>
-              <label className="block text-xs">Definition of {current.name} in C
-                <textarea required autoFocus rows={8} maxLength={headerByteLimit} disabled={busy}
-                  placeholder={'typedef unsigned int ' + current.name + ';'}
-                  className="mt-1 w-full rounded border bg-background p-2 font-mono"
-                  value={definition} onChange={event => setDefinition(event.target.value)} />
-              </label>
-              <Button type="submit" size="sm" disabled={busy || !definition.trim()}>{busy ? 'Saving…' : 'Save definition'}</Button>{' '}
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setDefinition(undefined)}>Cancel</Button>
-            </form> : <>
-              {info.declaration && <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs">
-                {stripAnsi(info.declaration)}
-              </pre>}
-              {editable && <Button size="sm" variant="outline" disabled={busy}
-                onClick={() => setDefinition(stripAnsi(info.declaration ?? '').trim())}>Edit definition</Button>}
-            </>}
-            {target && <p>Defined as <span className="font-mono">{info.target}</span>{' '}
-              <Button variant="outline" size="sm" className="max-w-full" title={target} disabled={busy} onClick={() => onEdit({ category: 'type', name: target })}>
-                <span className="truncate">Open {target}</span>
-              </Button>
-            </p>}
-            {info.layout ? <div className="max-h-52 overflow-auto rounded border p-2 text-xs">
-              <table aria-label="Native type record" className="w-full text-left">
-                <thead><tr><th scope="col">Offset</th><th scope="col">Size</th><th scope="col">Name</th><th scope="col">Type</th></tr></thead>
-                <tbody>{info.layout.map((member, i) => <tr key={i} className="border-t font-mono">
-                  <td className="py-1">{place(member)}</td><td>{extent(member)}</td><td>{member.name}</td><td>{member.type}</td>
-                </tr>)}</tbody>
-              </table>
-              <p className="pt-1 text-muted-foreground">Offsets and sizes in bytes, {info.offsets === 'debug information' ? 'from debug information' : 'placed with the usual alignment of this target'}.</p>
-            </div> : <pre aria-label="Native type record" className="max-h-52 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-xs">
-              {JSON.stringify(info.members ?? info.record, null, 2)}
-            </pre>}
-            {info.layout ? <p>{info.size ?? 'Unknown number of'} bytes, aligned to {info.align} · {String(info.record.kind)}</p>
-              : typeof info.record.size === 'number' && <p>{info.record.size} bits · {String(info.record.kind)}</p>}
-            {current.category === 'type' && <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
-              event.preventDefault();
-              void preview();
-            }}>
-              <label className="flex-1 text-xs">Preview at virtual address
-                <Input className="h-8 font-mono" value={location} onChange={event => setLocation(event.target.value)} disabled={busy} />
-              </label>
-              <Button variant="outline" size="sm" type="submit" disabled={busy}>Preview type</Button>
-            </form>}
-            {info.values ? <div className="max-h-48 overflow-auto rounded border p-2 text-xs">
-              <table aria-label="Mapped type values" className="w-full text-left font-mono">
-                <thead className="font-sans"><tr><th scope="col">Offset</th><th scope="col">Name</th><th scope="col">Value</th></tr></thead>
-                <tbody>{info.values.map((member, i) => <tr key={i} className="border-t">
-                  <td className="py-1">{place(member)}</td><td>{member.name}</td><td className="break-all">{member.value}</td>
-                </tr>)}</tbody>
-              </table>
-            </div> : info.overlay && <pre aria-label="Mapped type values" className="max-h-48 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs">
-              {stripAnsi(info.overlay)}
-            </pre>}
-            {info.address && rizin.hasApplyProject && <TypedAddressForm key={info.address + kept?.name + kept?.type}
-              rizin={rizin} address={info.address} type={spelled(info)} kept={kept} onEdit={() => void preview()} />}
-            <Button size="sm" variant="outline" onClick={() => downloadBytes(
-              new TextEncoder().encode(JSON.stringify(info, null, 2)), 'type-details.json')}>Export type details</Button>
-          </div>}
-          {current.category === 'type' && info && rizin.hasApplyProject && <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
-            event.preventDefault();
-            void edit({ kind: 'rename', name: current.name, next: newName.trim() });
-          }}>
-            <label className="flex-1 text-xs">New type name
-              <Input className="h-8" value={newName} onChange={event => setNewName(event.target.value)} required maxLength={120} disabled={busy} />
-            </label>
-            <Button type="submit" size="sm" variant="outline" disabled={busy}>Rename type</Button>
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={async () => {
-              if (await confirmed('Remove type ' + current.name + ' from this project?', { accept: 'Remove' })) void edit({ kind: 'remove', name: current.name });
-            }}>Remove type</Button>
-          </form>}
-        </> : <form onSubmit={event => {
-          event.preventDefault();
-          void edit({ kind: 'import', source });
-        }} className="space-y-2">
-          <label className="block text-xs">Open local headers, with the ones they include{' '}
-            <input type="file" multiple accept=".h,.hh,.hpp,.c,.txt,text/plain" disabled={busy} onChange={event => {
-              const picked = [...event.target.files ?? []];
-              event.target.value = '';
-              if (picked.length) void openHeaders(picked);
-            }} />
-          </label>
-          {headers.length > 0 && <p className="break-words text-xs">Opened {headers.map(({ name }) => name).join(', ')}{' '}
-            <button type="button" className="underline" disabled={busy} onClick={() => {
+  const alert = (at: Problem['at']) => problem?.at === at && <p role="alert" className="basis-full text-danger [overflow-wrap:anywhere]">{problem.text}</p>;
+  const onOpenChange = (next: boolean) => { if (!next && !busy) close(); };
+
+  if (!current) return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogPanel title="Import C declarations" text="Open headers or write C declarations. Review them before you add them to this project." width="lg"
+        className="grid content-start gap-3" submit={() => void edit({ kind: 'import', source })}
+        actions={<>
+          {!rizin.hasHeaderImport && <p className="mr-auto min-w-0 flex-1 text-xs text-ink-2 max-sm:basis-full">Install a runtime with checked C header import to use this action.</p>}
+          <Button type="button" variant="outline" disabled={busy} onClick={close}>Cancel</Button>
+          <Button type="submit" disabled={busy || !source.trim() || !rizin.hasHeaderImport}>{busy ? 'Importing…' : 'Import declarations'}</Button>
+        </>}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => picker.current!.click()}>Open headers</Button>
+          <input ref={picker} type="file" aria-label="Header files" multiple accept=".h,.hh,.hpp,.c,.txt,text/plain" disabled={busy} className="hidden" onChange={event => {
+            const picked = [...event.target.files ?? []];
+            event.target.value = '';
+            if (picked.length) void openHeaders(picked);
+          }} />
+          {headers.length > 0 ? <>
+            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">Opened {headers.map(({ name }) => name).join(', ')}</p>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
               setHeaders([]);
               setLeftOut([]);
               setSource('');
-              setError('');
-            }}>Start over</button>
+              setProblem(undefined);
+            }}>Start over</Button>
+          </> : <p className="min-w-0 flex-1 text-ink-2">Choose a header together with the ones it includes.</p>}
+          {alert('headers')}
+        </div>
+        {leftOut.length > 0 && <p className="text-ink-2 [overflow-wrap:anywhere]">
+          Without {leftOut.join(', ')}. Rizin has the usual types of system headers itself.
+        </p>}
+        <Field label="C declarations" problem={problem?.at === 'source' && problem.text}>
+          {props => <textarea {...props} {...asTyped} required rows={14} maxLength={headerByteLimit} disabled={busy} translate="no"
+            className="field w-full font-mono text-xs leading-5" value={source} onChange={event => setSource(event.target.value)} />}
+        </Field>
+      </DialogPanel>
+    </Dialog>
+  );
+
+  if (definition !== undefined) return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogPanel key="definition" title={<span translate="no" className="font-mono">{current.name}</span>} text="Types that use this one follow the new definition." width="lg"
+        submit={() => void edit({ kind: 'replace', name: current.name, source: definition })}
+        actions={<>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => {
+            setDefinition(undefined);
+            setProblem(undefined);
+          }}>Cancel</Button>
+          <Button type="submit" disabled={busy || !definition.trim()}>{busy ? 'Saving…' : 'Save definition'}</Button>
+        </>}>
+        <Field label={'Definition of ' + current.name + ' in C'} problem={problem?.text}>
+          {props => <textarea {...props} {...asTyped} required rows={14} maxLength={headerByteLimit} disabled={busy} translate="no"
+            placeholder={'typedef unsigned int ' + current.name + ';'}
+            className="field w-full font-mono text-xs leading-5" value={definition} onChange={event => setDefinition(event.target.value)} />}
+        </Field>
+      </DialogPanel>
+    </Dialog>
+  );
+
+  const block = 'scroll-edges max-h-64 overflow-auto low:max-h-none';
+  const cell = 'py-0.5 pr-4 align-top';
+  const heads = (names: string[]) => <thead><tr className="text-ink-2">{names.map(name => <th key={name} scope="col" className={cell + ' font-normal'}>{name}</th>)}</tr></thead>;
+  return (
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogPanel key="details" title={<span translate="no" className="font-mono">{current.name}</span>} text="From the active Rizin type database." width="lg"
+        className="space-y-3"
+        actions={info && <>
+          {editType && <Button variant="outline" className="mr-auto" disabled={busy} onClick={async () => {
+            if (await confirmed('Remove type ' + current.name + ' from this project?', { accept: 'Remove', danger: true })) void edit({ kind: 'remove', name: current.name });
+          }}>Remove type</Button>}
+          <Button variant="outline" onClick={() => downloadBytes(
+            new TextEncoder().encode(JSON.stringify(info, null, 2)), 'type-details.json')}>Export type details</Button>
+          {editable && <Button disabled={busy} onClick={() => {
+            setProblem(undefined);
+            setDefinition(stripAnsi(info.declaration ?? '').trim());
+          }}>Edit definition</Button>}
+        </>}>
+        {!info && !problem && <p role="status">Reading types…</p>}
+        {alert('type')}
+        {info && <>
+          {info.declaration && <pre translate="no" tabIndex={0} role="region" aria-label="Definition" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5 [overflow-wrap:anywhere]')}>
+            {stripAnsi(info.declaration).trim()}
+          </pre>}
+          {target && <p>Defined as <span translate="no" className="font-mono text-xs [overflow-wrap:anywhere]">{info.target}</span>{' '}
+            <Button variant="outline" size="sm" className="max-w-full" title={target} disabled={busy} onClick={() => onEdit({ category: 'type', name: target })}>
+              <span className="truncate">Open {target}</span>
+            </Button>
           </p>}
-          {leftOut.length > 0 && <p className="break-words text-xs text-muted-foreground">
-            Without {leftOut.join(', ')}. Rizin has the usual types of system headers itself.
-          </p>}
-          <label className="block text-xs">C declarations
-            <textarea required rows={12} maxLength={headerByteLimit} disabled={busy}
-              className="mt-1 w-full rounded border bg-background p-2 font-mono"
-              value={source} onChange={event => setSource(event.target.value)} />
-          </label>
-          <Button type="submit" disabled={busy || !source.trim() || !rizin.hasHeaderImport}>
-            {busy ? 'Importing…' : 'Import declarations'}
-          </Button>
-          {!rizin.hasHeaderImport && <p className="text-xs">Install a runtime with checked C header import to use this action.</p>}
-        </form>}
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      </DialogContent>
+          <div className="border-t border-rule pt-3">
+            {info.layout ? <>
+              <div tabIndex={0} role="region" aria-label="Fields" className={block}>
+                <table aria-label="Native type record" className="w-full text-left text-xs leading-5">
+                  {heads(['Offset', 'Size', 'Name', 'Type'])}
+                  <tbody translate="no" className="font-mono">{info.layout.map((member, i) => <tr key={i}>
+                    <td className={cell}>{place(member)}</td><td className={cell}>{extent(member)}</td>
+                    <td className={cell + ' [overflow-wrap:anywhere]'}>{member.name}</td><td className="py-0.5 align-top [overflow-wrap:anywhere]">{member.type}</td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+              <p className="pt-1.5">{info.size ?? 'Unknown number of'} bytes, aligned to {info.align} · {String(info.record.kind)}</p>
+              <p className="text-ink-2">Offsets and sizes in bytes, {info.offsets === 'debug information' ? 'from debug information' : 'placed with the usual alignment of this target'}.</p>
+            </> : <>
+              <pre aria-label="Native type record" translate="no" tabIndex={0} role="region" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5 [overflow-wrap:anywhere]')}>
+                {JSON.stringify(info.members ?? info.record, null, 2)}
+              </pre>
+              {typeof info.record.size === 'number' && <p className="pt-1.5">{info.record.size} bits · {String(info.record.kind)}</p>}
+            </>}
+          </div>
+          {current.category === 'type' && <form className={row} onSubmit={event => {
+            event.preventDefault();
+            void preview();
+          }}>
+            <Field label="Preview at virtual address" className="flex-1">
+              {props => <Input {...props} {...asTyped} aria-invalid={problem?.at === 'address' || undefined} className="font-mono" value={location} onChange={event => setLocation(event.target.value)} disabled={busy} />}
+            </Field>
+            <Button variant="outline" type="submit" disabled={busy}>Preview type</Button>
+            {alert('address')}
+          </form>}
+          {info.values ? <div tabIndex={0} role="region" aria-label="Values" className={block}>
+            <table aria-label="Mapped type values" className="w-full text-left text-xs leading-5">
+              {heads(['Offset', 'Name', 'Value'])}
+              <tbody translate="no" className="font-mono">{info.values.map((member, i) => <tr key={i}>
+                <td className={cell}>{place(member)}</td><td className={cell + ' [overflow-wrap:anywhere]'}>{member.name}</td><td className="break-all py-0.5 align-top">{member.value}</td>
+              </tr>)}</tbody>
+            </table>
+          </div> : info.overlay && <pre aria-label="Mapped type values" translate="no" tabIndex={0} role="region" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5')}>
+            {stripAnsi(info.overlay)}
+          </pre>}
+          {info.address && rizin.hasApplyProject && <TypedAddressForm key={info.address + kept?.name + kept?.type}
+            rizin={rizin} address={info.address} type={spelled(info)} kept={kept} onEdit={() => void preview()} />}
+          {editType && <form className={row} onSubmit={event => {
+            event.preventDefault();
+            void edit({ kind: 'rename', name: current.name, next: newName.trim() });
+          }}>
+            <Field label="New type name" className="flex-1">
+              {props => <Input {...props} {...asTyped} aria-invalid={problem?.at === 'name' || undefined} className="font-mono" value={newName} onChange={event => setNewName(event.target.value)} required maxLength={120} disabled={busy} />}
+            </Field>
+            <Button type="submit" variant="outline" disabled={busy}>Rename type</Button>
+            {alert('name')}
+          </form>}
+        </>}
+      </DialogPanel>
     </Dialog>
   );
 }

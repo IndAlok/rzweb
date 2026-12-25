@@ -11,12 +11,11 @@ reports=$(mktemp -d "${TMPDIR:-/tmp}/rzweb-reports.XXXXXXXX")
 reports=$(realpath "$reports")
 bash "$port/test-profile.sh" "$RZWEB_NATIVE" "$RZWEB_WASM_DIR" "$reports"
 export RZWEB_INVENTORY="$reports/inventory.json"
-# the clients open the packed samples: their tests hold addresses, and another compiler moves them.
-mkdir "$reports/samples"
-tar xJf .github/samples.tar.xz -C "$reports/samples"
-export RZWEB_CONTAINERS="$reports/samples/containers"
-export RZWEB_FIXTURES="$reports/samples/files"
+export RZWEB_CONTAINERS="$reports/containers"
+export RZWEB_FIXTURES="$reports/fixtures"
 export RZWEB_TEST_ELF="$RZWEB_FIXTURES/tiny"
+# only the tests of the clients read these.
+python3 "$port/programs.py" "$RZWEB_FIXTURES"
 # The debug build can emit tens of megabytes of diagnostics per suite.
 logged() {
     local log="$reports/$1.log"

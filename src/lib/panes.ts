@@ -2,7 +2,7 @@ const pane = '[data-pane]';
 const reachable = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
 
 const last = new WeakMap<Element, HTMLElement>();
-const visible = (element: HTMLElement) => element.getClientRects().length > 0;
+const visible = (element: HTMLElement) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
 
 const takes = (element: HTMLElement) => element.tabIndex >= 0 && visible(element);
 const rowsOf = (view: HTMLElement) => [...view.querySelectorAll<HTMLElement>('[role=grid], [role=listbox]')].find(takes);

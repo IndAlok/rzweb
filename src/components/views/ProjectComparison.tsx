@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
+import { Busy, Button, Check, Dialog, DialogPanel, Field, Input, Select } from '@/components/ui';
+import { asTyped } from '@/lib/asTyped';
 import { DataTable, type DataColumn } from '@/components/ui/DataTable';
 import { byteCount } from '../../../mcp/src/changeLog';
 import { describeSide } from '../../../mcp/src/comparedSide';
@@ -52,13 +53,9 @@ interface Props {
 export function ComparisonDialog({ close, seek, ...props }: Props & { close: () => void }) {
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent className="max-h-[91dvh] w-[97vw] max-w-6xl grid-cols-[minmax(0,1fr)] overflow-auto">
-        <DialogHeader>
-          <DialogTitle>Compare analysis</DialogTitle>
-          <DialogDescription>Compare this session with a saved revision or the original file of another project.</DialogDescription>
-        </DialogHeader>
+      <DialogPanel title="Compare analysis" text="Compare this session with a saved revision or the original file of another project." width="xl" className="flex flex-col gap-3">
         <ProjectComparison {...props} seek={address => { seek(address); close(); }} />
-      </DialogContent>
+      </DialogPanel>
     </Dialog>
   );
 }
@@ -182,57 +179,59 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
   }, [detail, filter]);
   return (
     <>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+      <form className="flex shrink-0 flex-wrap items-end gap-2" onSubmit={event => {
         event.preventDefault();
         void compare();
       }}>
-        <label className="min-w-0 flex-1 text-xs">Baseline project
-          <select className="block w-full rounded border bg-background p-1.5" value={project} disabled={busy}
+        <Field label="Baseline project" className="flex-[1_1_15rem]">
+          {props => <Select {...props} value={project} disabled={busy}
             onChange={event => { setProject(event.target.value); setRevisions([]); setRevision(''); changeBaseline(); }}>
             {contexts.map(row => <option key={row.id} value={row.id}>
               {row.name} · {row.id.slice(0, 6)}{row.id === id ? ' · This project' : ''}
             </option>)}
-          </select>
-        </label>
-        <label className="min-w-0 flex-1 text-xs">Baseline revision
-          <select className="block w-full rounded border bg-background p-1.5" value={revision} disabled={busy}
+          </Select>}
+        </Field>
+        <Field label="Baseline revision" className="flex-[1_1_15rem]">
+          {props => <Select {...props} value={revision} disabled={busy}
             onChange={event => { setRevision(event.target.value); changeBaseline(); }}>
             <option value="">Original file · No saved analysis</option>
             {revisions.map(row => <option key={row.id} value={row.id}>
               {row.reason} · {new Date(row.createdAt).toLocaleString()} · {row.change?.slice(0, 80) ?? row.id.slice(0, 6)}
             </option>)}
-          </select>
-        </label>
-        <Button type="submit" size="sm" disabled={busy || !contexts.length}>Compare</Button>
-        {busy && <Button type="button" size="sm" variant="outline" onClick={() => controller.current?.abort()}>Cancel comparison</Button>}
-        {openBeside && !busy && <Button type="button" size="sm" variant="outline" onClick={openBeside}>Open in second pane</Button>}
+          </Select>}
+        </Field>
+        <Button type="submit" disabled={busy || !contexts.length}>Compare</Button>
+        {busy && <Button type="button" variant="outline" onClick={() => controller.current?.abort()}>Cancel comparison</Button>}
+        {openBeside && !busy && <Button type="button" variant="outline" onClick={openBeside}>Open in second pane</Button>}
       </form>
-      {busy && <p role="status" className="text-xs">Reading baseline and current analysis…</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {report && <div className="space-y-2">
-        {comparison?.project.revision !== rizin.head &&
-          <p role="status" className="text-xs text-warning">This project changed after the comparison. Compare again to see it as it is now.</p>}
-        <p className="text-xs text-muted-foreground">Baseline · {describeSide(report.baseline, comparison!.baseline)}</p>
-        <p className="text-xs text-muted-foreground">This project · {describeSide(report.current, comparison!.project)}</p>
-        <p role="status" className="text-xs">{comparison!.summary}</p>
-        {comparison!.warnings.length > 0 && <ul aria-label="Before you read this comparison" className="space-y-1 text-xs text-warning">
-          {comparison!.warnings.map(text => <li key={text}>{text}</li>)}
-        </ul>}
-        <div className="flex flex-wrap gap-2 text-xs">
-          <label>Scope{' '}
-            <select value={domain} onChange={event => setDomain(event.target.value)} className="rounded border bg-background p-1">
-              <option value="">All records</option>
-              {report.reports.map(row => <option key={row.table} value={row.table}>{row.table}</option>)}
-            </select>
-          </label>
-          <label>Show{' '}
-            <select value={filter} onChange={event => setFilter(event.target.value)} className="rounded border bg-background p-1">
-              <option value="differences">Differences and moves</option><option value="all">Everything</option>
-              {['changed', 'moved', 'added', 'removed'].map(value => <option key={value}>{value}</option>)}
-            </select>
-          </label>
+      {busy && <p role="status" className="flex shrink-0 items-center gap-2"><Busy />Reading baseline and current analysis…</p>}
+      {error && <p role="alert" className="shrink-0 text-danger [overflow-wrap:anywhere]">{error}</p>}
+      {report && <>
+        <div className="grid shrink-0 gap-1 text-ink-2 [overflow-wrap:anywhere]">
+          {comparison?.project.revision !== rizin.head &&
+            <p role="status" className="font-semibold text-ink">This project changed after the comparison. Compare again to see it as it is now.</p>}
+          <p>Baseline · {describeSide(report.baseline, comparison!.baseline)}</p>
+          <p>This project · {describeSide(report.current, comparison!.project)}</p>
+          <p role="status" className="text-ink">{comparison!.summary}</p>
+          {comparison!.warnings.length > 0 && <ul aria-label="Before you read this comparison" className="grid list-disc gap-1 pl-4 text-ink">
+            {comparison!.warnings.map(text => <li key={text}>{text}</li>)}
+          </ul>}
         </div>
-        <div className="h-[41vh] min-h-44">
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Field label="Scope">
+            {props => <Select {...props} value={domain} onChange={event => setDomain(event.target.value)}>
+              <option value="">All records</option>
+              {report.reports.map(row => <option key={row.table} value={row.table}>{row.table[0].toUpperCase() + row.table.slice(1)}</option>)}
+            </Select>}
+          </Field>
+          <Field label="Show">
+            {props => <Select {...props} value={filter} onChange={event => setFilter(event.target.value)}>
+              <option value="differences">Differences and moves</option><option value="all">Everything</option>
+              {['Changed', 'Moved', 'Added', 'Removed'].map(name => <option key={name} value={name.toLowerCase()}>{name}</option>)}
+            </Select>}
+          </Field>
+        </div>
+        <div className="flex min-h-[max(18rem,41vh)] flex-1 flex-col border border-rule">
           <DataTable heading title={shown.table} noun={['difference', 'differences']} rows={visible} columns={differences} source={source} forExport={withoutCommentText}
             empty={scope && notCompared(scope) || (filter === 'all' ? 'Neither side has any.' : 'No differences of this kind.')}
             options={{ Scope: domain || 'All records', Show: filter }} leftOut={shown.leftOut}
@@ -247,30 +246,27 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
               ];
             }} />
         </div>
-        {others && <form aria-label="Compare with another function" className="flex flex-wrap items-end gap-2 text-xs"
+        {others && <form aria-label="Compare with another function" className="flex shrink-0 flex-wrap items-end gap-2"
           onSubmit={event => { event.preventDefault(); compareChosen(); }}>
-          <label className="flex-1">
-            Compare {(chosen!.current ?? chosen!.baseline)!.name} at {(chosen!.current ?? chosen!.baseline)!.address} with a function of {others.side === 'baseline' ? 'the baseline' : 'this project'}
-            <Input autoFocus list="other-functions" className="h-8 text-xs" placeholder="Name or address" value={partner} onChange={event => setPartner(event.target.value)} />
-          </label>
+          <Field className="flex-[1_1_15rem]" label={<>Compare {(chosen!.current ?? chosen!.baseline)!.name} at {(chosen!.current ?? chosen!.baseline)!.address} with a function of {others.side === 'baseline' ? 'the baseline' : 'this project'}</>}>
+            {props => <Input {...props} {...asTyped} autoFocus list="other-functions" className="font-mono" placeholder="Name or address" value={partner} onChange={event => setPartner(event.target.value)} />}
+          </Field>
           <datalist id="other-functions">
             {others.functions.filter(entry => (entry.name + ' ' + entry.address).includes(partner.trim())).slice(0, 100)
               .map(entry => <option key={entry.address} value={entry.address!}>{entry.name}</option>)}
           </datalist>
-          <Button type="submit" size="sm" disabled={busy || !partner.trim()}>Compare the two</Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => setChosen(null)}>Cancel</Button>
+          <Button type="submit" disabled={busy || !partner.trim()}>Compare the two</Button>
+          <Button type="button" variant="outline" onClick={() => setChosen(null)}>Cancel</Button>
         </form>}
-      </div>}
+      </>}
       {detail && <>
-        <p role="status" className="text-xs">Control flow blocks {detail.blocksEqual ? 'match' : 'differ'} · {detail.baseline} → {detail.current}</p>
+        <p role="status" className="shrink-0 [overflow-wrap:anywhere]">Control flow blocks {detail.blocksEqual ? 'match' : 'differ'} · {detail.baseline} → {detail.current}</p>
         {changed.blocks.length > 0 &&
-          <div className="h-56"><DataTable heading title="Block differences" noun={['block', 'blocks']} rows={changed.blocks} columns={blockColumns}
+          <div className="h-56 shrink-0 border border-rule"><DataTable heading title="Block differences" noun={['block', 'blocks']} rows={changed.blocks} columns={blockColumns}
             source={source} options={compared} /></div>}
-        <div className="h-64"><DataTable heading title="Instruction differences" noun={['instruction', 'instructions']} rows={changed.rows} columns={bytes ? withBytes : instructions}
+        <div className="h-72 shrink-0 border border-rule"><DataTable heading title="Instruction differences" noun={['instruction', 'instructions']} rows={changed.rows} columns={bytes ? withBytes : instructions}
           source={source} options={compared} forExport={bytes ? undefined : withoutBytes} leftOut={bytes ? undefined : ['instruction bytes']}
-          tools={<label className="flex items-center gap-1">
-            <input type="checkbox" checked={bytes} onChange={event => setBytes(event.target.checked)} /> Include bytes
-          </label>} /></div>
+          tools={<Check label="Include bytes" checked={bytes} onChange={event => setBytes(event.target.checked)} />} /></div>
       </>}
     </>
   );

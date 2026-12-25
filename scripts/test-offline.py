@@ -234,7 +234,8 @@ class Handler(SimpleHTTPRequestHandler):
                 result.update(host=platform.platform(), referenceFiles=bench_inputs, memory=benchmark_memory)
                 Path(environ['RZWEB_BENCH_RESULT']).write_text(json.dumps(result, indent=2) + '\n')
             if message.startswith('cached '):
-                offline = True
+                # without a worker that keeps the page its later parts come from here.
+                offline = not {'offline', 'secure'}.intersection(refused)
             elif message == 'server online':
                 offline = False
             # the page waits for the answer before it leaves the place.
@@ -302,7 +303,7 @@ IDBObjectStore.prototype.put = function(...args) {
             data = sample.read_bytes()
         elif self.path in ('/objects.a', '/high.elf', '/tiny.debug'):
             data = (sample.parent / self.path[1:]).read_bytes()
-        elif offline:
+        elif offline and self.path != '/robots.txt':
             self.send_error(503)
             return
         elif self.path == '/':

@@ -91,7 +91,7 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
   const addresses = useMemo(() => result?.addresses.map(at => at === null ? null : addressValue(at)) ?? [], [result]);
   const own = useMemo(() => new Set(addresses.filter(at => at !== null)), [addresses]);
   // a line of this function needs no question.
-  const { value: owner, error: lost } = useEngineData(rizin, shown && own.has(address) ? shown.start : address, revision, async (rz) => {
+  const { value: owner, error: lost } = useEngineData(rizin, (shown && own.has(address) ? shown.start : address) + ' ' + attempt, revision, async (rz) => {
     const at = shown && own.has(address) ? shown.start : address;
     const found = await rz.describeFunction(at);
     return { start: addressValue(found?.address) ?? at, name: found?.record.name };

@@ -39,8 +39,8 @@ export const CodeLine = memo(function CodeLine({ text, index, address, look, cur
       className={cn('absolute inset-x-0 overflow-hidden text-ellipsis whitespace-pre', current ? 'block-cursor' : picked || marked ? 'bg-line' : 'hover:bg-line', turnsLine(text) && 'turned')}
       style={{ top: index * rowHeight, height: rowHeight, paddingLeft: EDGE + 'ch' }}>
       <span role="rowheader" className="inline-block select-none text-right text-ink-3" style={{ width: numbers + 'ch', marginRight: '2ch' }}>{index + 1}</span>
-      {margin > 0 && <span role="gridcell" className={cn('inline-block overflow-hidden align-top [text-indent:-2ch]', picked && !current ? 'block-cursor' : 'text-ink-2')} style={{ width: margin - 2 + 'ch', marginRight: '2ch' }}>
-        {address !== null && <RowLink stop={current} to={address} data-open="" title={'Open instruction at ' + formatAddressShort(address)}><span className="text-ink-3">0x{zeros}</span>{digits}</RowLink>}
+      {margin > 0 && <span role="gridcell" className={cn('inline-block overflow-hidden align-top [text-indent:-2ch]', picked && !current ? 'block-cursor' : 'text-ink-2')} style={{ minWidth: margin - 2 + 'ch', marginRight: '2ch' }}>
+        {address !== null && <RowLink stop={current} to={address} data-open="" title={'Open instruction at ' + formatAddressShort(address)}><span aria-hidden="true" className="text-ink-3">0x{zeros}</span>{digits}</RowLink>}
       </span>}
       <span role="gridcell">
         {markFound(codeTokens(text, names), term).map(({ text: piece, hue, to, line, kind, found }, key) => {

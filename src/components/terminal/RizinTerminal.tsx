@@ -402,7 +402,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
     const catalog = completion ? rizin?.getCommandCatalog() : undefined;
 
     const screen = (
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-[60px] flex-1">
         <div ref={containerRef} translate="no" className="h-full w-full" onPasteCapture={event => {
           const text = event.clipboardData.getData('text/plain');
           if (!/[\r\n]/.test(text)) return;
@@ -504,7 +504,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           </div>
         )}
         {screen}
-        <div role="group" aria-label="Terminal keys" className="hidden shrink-0 border-t border-rule bg-chrome [@media(hover:none)]:flex">
+        <div role="group" aria-label="Terminal keys" className="relative z-10 hidden shrink-0 border-t border-rule bg-chrome [@media(hover:none)]:flex">
           {TOUCH_KEYS.map(([name, data, Icon]) => (
             // taking the focus would close the on-screen keyboard.
             <button key={name} type="button" aria-label={name} onMouseDown={(event) => event.preventDefault()} onClick={() => session?.key(data)}

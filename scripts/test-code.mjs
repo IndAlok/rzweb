@@ -2,8 +2,8 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-code.mjs npm run test:offline
 import {
   find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, view, named, open, line,
-  choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, callChain, longFunction, openPalette, offers, offer,
-  rowChoice, runCommand, mod, stroke, run,
+  choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, functions, callChain, longFunction, openPalette, offers, offer,
+  rowChoice, runCommand, mod, stroke, run, page,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -551,6 +551,27 @@ check('the decompiled lines are searched, followed and copied', async () => {
   await until(() => lines().length, 'the addresses again');
   lines().find(({ dataset }) => Number(dataset.to) === Number(start)).click();
   await until(() => address() === start && line(start), 'the instruction in the listing');
+});
+
+check('retry finds the function again after the question for it failed', async () => {
+  await workspace('chain', callChain(4));
+  await select('entry0');
+  await view(listingName());
+  await until(() => lines().length && decompiled().getAttribute('aria-busy') === 'false', 'the first function');
+  page.alter = (data, worker) => {
+    if (worker.sent.get(data.id) !== 'describeFunction') return;
+    delete data.result;
+    Object.assign(data, { ok: false, error: 'no answer about the function' });
+  };
+  const other = functions().find(node => Number(node.dataset.functionAddress) !== Number(address()));
+  try {
+    other.querySelector('[aria-label^="Open function "]').click();
+    await until(() => find('[role=alert]')?.textContent.includes('no answer about the function'), 'the reason');
+  } finally {
+    page.alter = null;
+  }
+  [...find('[role=alert]').querySelectorAll('button')].find(node => node.textContent === 'Retry').click();
+  await until(() => !says('no answer about the function') && Number(lines()[0]?.dataset.to) === Number(other.dataset.functionAddress), 'the other function', 15000);
 });
 
 check('the address box takes a name', async () => {

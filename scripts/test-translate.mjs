@@ -74,7 +74,7 @@ check('addresses, code, names and commands are not translated', async () => {
       if (code || /\b(first_step|entry0|sym\.|0x[0-9a-f]{5})|^words$/.test(data)) seen.add(`${where}: ${data.trim().slice(0, 40)}`);
     }
   };
-  for (const name of ['Disasm', 'Strings', 'Imports', 'Sections', 'Graph', 'Pseudo-disassembly', 'Exports', 'Flags', 'Xrefs', 'Scripts', 'Terminal']) {
+  for (const name of ['Disasm', 'Strings', 'Imports', 'Sections', 'Graph', 'Pseudo-disassembly', 'Exports', 'Flags', 'Xrefs', 'Info', 'Scripts', 'Terminal']) {
     await view(name);
     await pause(300);
     look(name);
