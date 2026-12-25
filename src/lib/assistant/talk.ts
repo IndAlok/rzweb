@@ -70,6 +70,11 @@ export function newTalk(listed: readonly ListedTool[], { model }: Setup): Talk {
   };
 }
 
+// what a person takes into the notes: questions and answers, without the steps between them.
+export const noteOf = ({ questions }: Talk) => questions.map(({ text, turns, to }) => [
+  `Question: ${text}`, ...turns.flatMap(turn => turn.role === 'assistant' && turn.text.trim() ? [turn.text.trim()] : []), `(${to.model}, not checked)`,
+].join('\n\n')).join('\n\n');
+
 const nothing: Usage = { input: 0, cached: 0, output: 0 };
 
 export const withQuestion = (talk: Talk, text: string, setup: Setup): Talk => ({ ...talk, questions: [...talk.questions, {

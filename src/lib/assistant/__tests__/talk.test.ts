@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ListedTool } from '../../rizin/toolHost';
-import { answer, newTalk, ROUNDS, settled, sumOf, withQuestion, type Talk } from '../talk';
+import { answer, newTalk, noteOf, ROUNDS, settled, sumOf, withQuestion, type Talk } from '../talk';
 import type { Setup } from '../types';
 import { anthropicRefused, anthropicText, chatText, plain, setup } from './streams';
 
@@ -156,4 +156,10 @@ it('takes a question that a closed page left as stopped, and adds up what was us
   talk.questions[0].steps = [{ state: 'done', time: 3 }, { state: 'running' }];
   expect(settled(talk).questions[0]).toMatchObject({ end: 'stopped', steps: [{ state: 'done' }, { state: 'stopped' }] });
   expect(sumOf([{ input: 1, cached: 0, output: 2 }, { input: 3, cached: 2, output: 4, cost: 0.1 }])).toEqual({ input: 4, cached: 2, output: 6, cost: 0.1 });
+});
+
+it('gives the notes the questions and answers without the steps', () => {
+  const asked = withQuestion(newTalk([], setup('openai')), 'What is it?', setup('openai'));
+  const talk: Talk = { ...asked, questions: [{ ...asked.questions[0], turns: [{ role: 'assistant', text: ' A tool. ', calls: [] }, { role: 'results', results: [{ id: '1', name: 'x', text: 'secret' }] }, { role: 'assistant', text: '', calls: [] }] }] };
+  expect(noteOf(talk)).toBe('Question: What is it?\n\nA tool.\n\n(model-a, not checked)');
 });

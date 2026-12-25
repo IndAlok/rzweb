@@ -15,7 +15,7 @@ const none: Notes = { error: '' };
 const useAll = create<Record<string, Notes | undefined>>()(() => ({}));
 const fields = new Map<string, number>();
 const written = new Map<string, string>();
-const saves = new Map<string, Promise<void>>();
+const saves = new Map<string, Promise<boolean>>();
 
 const put = (id: string, change: Partial<Notes>) => useAll.setState(all => ({ [id]: { ...none, ...all[id], ...change } }));
 const forget = (id: string) => { if (useAll.getState()[id]) useAll.setState({ [id]: undefined }); };
@@ -56,19 +56,23 @@ export function useNotes(id: string, temporary: boolean) {
     };
   }, [id, temporary]);
 
-  // every change is saved, one after another. a failed one is part of the next.
-  const change = (next: string) => {
+  // every change is saved, one after another. a failed one is part of the next. tells whether it is saved.
+  const change = (next: string): Promise<boolean> => {
     put(id, { text: next });
-    if (temporary) return;
+    if (temporary) return Promise.resolve(true);
     const told = (error: string) => { if (useAll.getState()[id]) put(id, { error }); };
-    saves.set(id, (saves.get(id) ?? Promise.resolve()).then(async () => {
+    const saving = (saves.get(id) ?? Promise.resolve()).then(async () => {
       await saveNotes(id, next, written.get(id) ?? '');
       written.set(id, next);
       told('');
+      return true;
     }).catch(failure => {
       told('The last change is not saved. ' + reason(failure));
       if (!fields.get(id)) toast.error('The notes are not saved. ' + reason(failure));
-    }));
+      return false;
+    });
+    saves.set(id, saving);
+    return saving;
   };
   return { text: temporary ? text ?? '' : text, error, change };
 }
