@@ -42,7 +42,7 @@ export function shortestPath(rows: ReturnType<typeof indexGraph>, start: string,
   return [];
 }
 
-// Group nodes by connectivity without changing the direction of path queries.
+// groups what is connected. the direction for paths stays.
 export function graphComponents(rows: ReturnType<typeof indexGraph>) {
   const membership = new Map<string, number>();
   const sizes: number[] = [];

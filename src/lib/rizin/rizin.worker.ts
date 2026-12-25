@@ -4,8 +4,6 @@ import { codeOf } from '../../../mcp/src/toolError';
 import { runtimeKey } from '../../../mcp/src/stages';
 import { download, verifiedRuntime } from './runtimeAssets';
 import { checkSessionExports, hasPatch, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
-// Web Worker that owns the single-threaded Rizin WASM module: native calls, FS,
-// JSON parsing, and persistence run here, driven by the RizinInstance facade.
 
 import { RizinSession } from './rizinSession';
 import { reasonOf } from './scripts';
@@ -24,15 +22,14 @@ import type {
   RizinWorkerEvent,
 } from './rizinProtocol';
 
-// Set VITE_WASM_BASE_URL to point the worker at a local or preview rzwasi
-// build (e.g. one that bundles the jsdec decompiler). Defaults to the hosted CDN.
+// VITE_WASM_BASE_URL names another build of rzwasi, for example one with jsdec.
 const WASM_BASE_URL =
   (import.meta.env.VITE_WASM_BASE_URL as string | undefined)?.replace(/\/+$/, '') ||
   'https://indalok.github.io/rzwasi';
 
 const FLUSH_THRESHOLD = 65536;
 
-// Minimal worker-global surface: the app's tsconfig uses the DOM lib, not WebWorker.
+// the app is compiled with the types of a page, not of a worker.
 interface WorkerScope {
   Module?: unknown;
   postMessage: (message: unknown) => void;
@@ -81,8 +78,7 @@ let rpcChain: Promise<void> = Promise.resolve();
 // marks a request as begun. true when the page wanted it to stop before that.
 const begin = (id: number) => stopFlag !== null && Atomics.exchange(stopFlag, id % stopFlag.length, -id) === id;
 
-// Buffers stdout/stderr and forwards flushed text to the session's print
-// handlers, which read `ctx.Module` lazily so they bind to the live session.
+// the handlers are read from ctx.Module on each flush, because the session sets them later.
 function createModuleConfig(): Record<string, unknown> {
   const stdoutDecoder = new TextDecoder();
   const stdoutBuffer: number[] = [];
@@ -207,10 +203,8 @@ async function loadRuntime(): Promise<void> {
   return startRuntime(runtime);
 }
 
-// Runs the Emscripten glue regardless of worker type. Classic workers (the
-// production build) use importScripts. Vite dev module workers cannot, so the
-// classic glue runs in global scope with importScripts shimmed so Emscripten
-// still detects a worker.
+// the build makes a classic worker, which has importScripts. the dev server makes a module worker, where the script runs in global scope and
+// an empty importScripts tells emscripten that it is a worker.
 function runGlue(script: Blob): Promise<void> {
   const classic = import.meta.env.PROD && !!ctx.importScripts;
   if (!classic) ctx.importScripts = () => {};
@@ -527,9 +521,7 @@ async function handleRequest(request: RizinRequest): Promise<void> {
 }
 
 ctx.addEventListener('message', event => {
-  // A dedicated worker only receives messages from the same-origin page that
-  // spawned it (origin is the empty string for those). Reject anything that
-  // arrives with a foreign origin as defense in depth.
+  // messages of the page that started the worker have an empty origin.
   if (event.origin && event.origin !== self.location.origin) return;
   const message = event.data;
   if (!message || typeof message !== 'object') return;

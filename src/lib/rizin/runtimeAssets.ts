@@ -60,7 +60,7 @@ export async function verifiedManifest(base: string, pin: string, request = fetc
   return { manifest: parseManifest(new TextDecoder().decode(raw)), raw };
 }
 
-// Settings can inspect pinned metadata without loading a second copy of the engine.
+// the settings read this without loading the engine once more.
 export async function runtimeReport(base: string, pin: string, evidence?: string, request = fetch) {
   const { manifest, raw } = await verifiedManifest(base, pin, request);
   if (!evidence) return { manifest, raw };
@@ -70,7 +70,7 @@ export async function runtimeReport(base: string, pin: string, evidence?: string
   return { manifest, raw, inventory: parseInventory(new TextDecoder().decode(report), manifest, pin), report };
 }
 
-// Verify the exact bytes that the worker will execute on first use and offline.
+// checks the bytes that the worker runs, on first use and offline.
 async function runtimeFrom(
   base: string, pin: string, request: typeof fetch, received?: (bytes: number, total: number) => void,
 ) {

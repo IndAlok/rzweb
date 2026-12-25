@@ -1,6 +1,5 @@
 import { useSettingsStore, type ActivePanel } from '@/stores';
 
-// Show the right modifier name for the host platform.
 export const isMac =
   typeof navigator !== 'undefined' &&
   /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');

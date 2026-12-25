@@ -126,7 +126,7 @@ export function inspectType(run: Command, category: TypeCategory, name: string, 
   if (category === 'convention') {
     if (input != null) throw new ToolError('invalid-argument', 'A calling convention has no memory layout.');
     const command = 'tccj';
-    // The selected-convention JSON mode in 0.9.1 emits an invalid array.
+    // the json of one chosen convention is no valid array.
     const record = readList(run, command).find(row => row.name === name);
     if (!record) throw new ToolError('not-found', 'Unknown calling convention.');
     return { category, name, command, record };

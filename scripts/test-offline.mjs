@@ -53,8 +53,7 @@ try {
   const workerUrl = urls.find(item => new URL(item.url).pathname.startsWith(base + 'assets/rizin.worker-')).url;
   const manifestUrl = urls.find(item => item.url.endsWith('/manifest.json'));
   const goodManifest = await cache.match(manifestUrl);
-  // This test owns a disposable browser profile. Restore the genuine manifest
-  // before the application starts its own worker.
+  // the profile is thrown away. the real manifest comes back before the app starts its worker.
   await cache.put(manifestUrl, new Response('{}', {headers: {'Content-Type':'application/json'}}));
   const probe = new Worker(workerUrl);
   try {
@@ -78,7 +77,7 @@ try {
   const sample = await (await fetch('/tiny')).blob();
   const savedName = 'größe 名前 🚲';
   const fixtureFiles = (name = 'tiny') => {
-    // The file picker clears its input. Some engines also clear the assigned FileList.
+    // the file picker clears its input, and some browsers clear the assigned list with it.
     const files = new DataTransfer();
     files.items.add(new File([sample], name));
     return files.files;
@@ -130,7 +129,7 @@ try {
   await log('archive member preview OK');
   (await until(() => btn('Analyze'), 'analyze')).click();
   await until(() => /(Downloading|Initializing) Rizin/.test(document.body.innerText), 'loading progress');
-  // Allow the full loader timeout on first compilation in a fresh profile.
+  // the first compilation in a fresh profile may take the whole time limit of the loader.
   const addr = await until(() => sel('[aria-label="Go to virtual address"]:enabled'), 'address', 90000);
   await command('Settings');
   (await until(() => btn('Runtime'), 'runtime settings')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
@@ -729,7 +728,7 @@ try {
   const libraryKeys = async () => JSON.stringify(await Promise.all(
     ['artifacts', 'contexts', 'revisions', 'analysisIndex'].map(store => read(db.transaction(store).objectStore(store).getAllKeys()))));
   const beforeImport = await libraryKeys();
-  // This is a structurally valid v1 bundle with a database that Rizin cannot restore.
+  // a well-formed v1 bundle with a database that rizin cannot restore.
   const u32 = n => {
     const result = new Uint8Array(4);
     new DataView(result.buffer).setUint32(0, n, true);

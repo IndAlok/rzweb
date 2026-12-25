@@ -24,8 +24,7 @@ import { pastedCommands } from './pastedCommands';
 import { SteadyFit } from './fit';
 import { TerminalSession } from './session';
 
-// Builds an xterm theme from the active CSS theme variables so the terminal
-// tracks whatever theme is selected.
+// the colours of the terminal come from the css variables of the theme.
 function readTerminalTheme(): ITheme {
   const c = cssVarHex;
   return {
@@ -216,8 +215,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         const container = containerRef.current;
         if (!container) return;
 
-        // Opening xterm into a 0x0 container makes its renderer compute
-        // undefined dimensions, wait for a layout before opening.
+        // xterm computes no sizes in an empty container, so it opens after the layout.
         if (container.clientWidth === 0 || container.clientHeight === 0) {
           setupFrame = requestAnimationFrame(setup);
           return;
@@ -270,7 +268,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           });
           opened.loadAddon(webglAddon);
         } catch {
-          // Ignore WebGL acceleration issues and keep the software renderer.
+          // the terminal draws without webgl.
           webglAddon = null;
         }
 
@@ -309,7 +307,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
             try {
               fitAddon.fit();
             } catch {
-              // Transient layout, ignore.
+              // the layout is not settled yet.
             }
           });
         };
@@ -326,8 +324,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         cancelAnimationFrame(setupFrame);
         cancelAnimationFrame(fitFrame);
         resizeObserver?.disconnect();
-        // xterm 5.5 queues an uncancellable Viewport.syncScrollArea timer
-        // during open. Let it finish before releasing its renderer.
+        // xterm 5.5 starts a timer on open that nothing can cancel. it ends before the renderer goes.
         const previous = term;
         if (previous) {
           session?.detach();
@@ -343,7 +340,6 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       };
     }, [rizin, session]);
 
-    // Repaint the terminal when the active theme changes.
     useEffect(() => {
       const term = terminalRef.current;
       if (!term || !terminalReady) return;
@@ -386,7 +382,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           try {
             fitAddonRef.current?.fit();
           } catch {
-            // Ignore fit errors while panels are settling.
+            // the panes are not settled yet.
           }
         }, 0);
       }

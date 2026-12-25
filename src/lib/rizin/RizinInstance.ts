@@ -764,7 +764,6 @@ export class RizinInstance {
     };
   }
 
-  // Fires after each state snapshot so the UI can track write-mode and dirty flags.
   onStateChanged(callback: () => void): () => void {
     this.stateCallbacks.push(callback);
     return () => {
@@ -787,7 +786,7 @@ export class RizinInstance {
     };
   }
 
-  // Only for disposable probes without durable state.
+  // only for probes that save nothing.
   discard(reason?: Error) {
     if (!this.temporary && this.file) throw new Error('Close saved contexts with close().');
     this.dispose(reason);
@@ -796,8 +795,7 @@ export class RizinInstance {
   close(): Promise<void> {
     if (this.closing) return this.closing;
     if (this.disposed) return Promise.resolve();
-    // The caller already flushed the revision or confirmed discard. A blocked
-    // worker cannot process a queued close, so bound the remaining teardown.
+    // the revision is saved or given up by now. a blocked worker never reads a queued close, so the wait has an end.
     const timer = setTimeout(() => this.dispose(new Error('Rizin shutdown timed out')), 15000);
     this.closing = this.send<'close'>({ id: ++this.nextId, method: 'close' })
       .then(() => undefined)
@@ -846,7 +844,7 @@ export class RizinInstance {
     // a cancel is answered out of turn.
     if (!entry.atOnce) this.answeredAt = performance.now();
     if (data.ok) {
-      // Refresh cached state before resolving so callers
+      // whoever waits for the answer finds the new state.
       try {
         this.applyState(data.state);
         entry.resolve(data.result);
@@ -970,7 +968,7 @@ export class RizinInstance {
     callbacks.forEach(cb => cb());
   }
 
-  // Only after an explicit discard decision. Do not run close(), which flushes.
+  // only after somebody chose to discard, because close() saves.
   abandon() {
     this.dispose(new Error('Rizin session was discarded.'));
   }

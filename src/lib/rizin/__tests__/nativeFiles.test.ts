@@ -382,9 +382,8 @@ parity(
       expect(restoredFunctions.find((f) => f.name === 'main')?.signature).toBe(
         direct.find((f) => f.name === 'main')?.signature,
       );
-      // The full resumed reports are compared with a native restore of the exact
-      // same checkpoint by rzwasi's session test. Loading a project can change
-      // subsequent inference, so also check an uninterrupted run separately.
+      // the session test of rzwasi compares the resumed reports with native. loading a project can change what later analysis finds, so a run
+      // without a break is checked too.
       await open(3);
       expect(session.isAnalysisComplete).toBe(true);
       // settings of the output say nothing about an analysis.

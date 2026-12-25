@@ -4,8 +4,7 @@ interface Asset {
   bytes: number;
   sha256: string;
 }
-// The digest covers parameter and result types as well as exported names.
-// Older distributions have no session declaration and use the legacy checks.
+// the digest covers the types of parameters and results too. older packages have no such declaration and get the older checks.
 export const sessionAbi = {
   version: 2,
   sha256: '1957551d8ebde3224c8ccf0d8c3df727b6063cd462afccf9474e388f06fd2625',
