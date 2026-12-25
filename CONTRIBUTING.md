@@ -16,6 +16,8 @@ src/
 
 The wasm module runs in `src/lib/rizin/rizin.worker.ts`. The main thread talks to it through a typed RPC facade so the UI does not block.
 
+[docs/design.md](docs/design.md) says what the interface is built on and how to add a view.
+
 ## Node
 
 20.19 or newer. The repo pins 22.12 in `.nvmrc` and `.node-version`. Ubuntu apt Node 18 will not start Vite. See the root README.

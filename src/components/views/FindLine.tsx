@@ -16,7 +16,7 @@ interface Props {
   className?: string;
 }
 
-const button = 'grid w-6 shrink-0 place-items-center text-ink-2 hover:bg-line hover:text-ink active:bg-rule disabled:text-ink-3 disabled:hover:bg-transparent focus-visible:-outline-offset-2 pointer-coarse:w-11';
+const button = 'grid w-6 shrink-0 place-items-center text-ink-2 hover:bg-line hover:text-ink active:bg-press disabled:text-ink-3 disabled:hover:bg-transparent focus-visible:-outline-offset-2 pointer-coarse:w-11';
 
 export function FindLine({ field, query, hits, hit, onChange, onStep, onLeave, className }: Props) {
   return (

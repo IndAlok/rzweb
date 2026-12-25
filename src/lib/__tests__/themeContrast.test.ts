@@ -43,6 +43,13 @@ describe.each(THEMES)('$id', ({ id, appearance }) => {
     expect(faint).toEqual([]);
   });
 
+  it('keeps the words of a pressed button readable', () => {
+    for (const ink of ['ink', 'ink-2']) expect(between(ink, 'press'), ink).toBeGreaterThanOrEqual(enough);
+    const sources = import.meta.glob<string>('../../components/**/*.tsx', { query: '?raw', import: 'default', eager: true });
+    expect(Object.keys(sources).length).toBeGreaterThan(50);
+    expect(Object.entries(sources).filter(([, code]) => /(active|hover):bg-(rule|edge)\b/.test(code)).map(([file]) => file)).toEqual([]);
+  });
+
   it('keeps the edges of fields and the focus visible', () => {
     for (const ground of grounds) {
       expect(between('edge', ground), 'edge on ' + ground).toBeGreaterThanOrEqual(3);

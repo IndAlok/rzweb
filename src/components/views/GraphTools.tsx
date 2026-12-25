@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import type { GraphScreen } from './GraphCanvas';
 
 export function GraphTool({ className, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" className={cn('grid h-control min-w-control place-items-center whitespace-nowrap px-2.5 text-ink-2 hover:bg-line hover:text-ink active:bg-rule aria-pressed:bg-line aria-pressed:text-ink focus-visible:-outline-offset-2', className)} {...props} />;
+  return <button type="button" className={cn('grid h-control min-w-control place-items-center whitespace-nowrap px-2.5 text-ink-2 hover:bg-line hover:text-ink active:bg-press aria-pressed:bg-line aria-pressed:text-ink focus-visible:-outline-offset-2', className)} {...props} />;
 }
 
 // how much of the graph is on screen.

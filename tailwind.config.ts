@@ -21,6 +21,7 @@ const config: Config = {
         chrome: color('chrome'),
         raised: color('raised'),
         line: color('line'),
+        press: color('press'),
         rule: color('rule'),
         edge: color('edge'),
         ink: { DEFAULT: color('ink'), 2: color('ink-2'), 3: color('ink-3') },
