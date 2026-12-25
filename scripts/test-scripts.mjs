@@ -256,10 +256,14 @@ check('unsaved script text is asked about on every way out', async () => {
 
 check('a restart of the engine keeps the text of the script that needed it', async () => {
   const engine = await workspace('alpha');
-  const endless = 'for (;;) {} // not saved yet';
+  const endless = "postMessage({ event: 'begun' }); for (;;) {} // not saved yet";
+  let begun = false;
+  engine.addEventListener('message', ({ data }) => { begun ||= data.event === 'begun'; });
   await load('endless.js', 'for (;;) {}');
   await write(endless);
   await press('Run');
+  // one that is stopped before it begins never runs.
+  await until(() => begun, 'the start of the script');
   // the script never looks for a stop.
   await until(() => button('Restart engine') || button('Stop')?.click(), 'the offer to restart');
   await press('Restart engine');

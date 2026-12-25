@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Button, Dialog, DialogPanel, Input, ScrollArea, Select, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import { useMedia } from '@/hooks/useMedia';
@@ -151,9 +151,9 @@ function OpenSettings({ project }: SettingsProps) {
 
   useEffect(() => { void getCachedVersions().then(setVersions); }, []);
 
-  const tabs = useRef<HTMLDivElement>(null);
+  const [tabs, setTabs] = useState<HTMLElement | null>(null);
   // a phone has no room for all of them.
-  useEffect(() => { tabs.current?.querySelector('[data-state=active]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [page, wide]);
+  useEffect(() => { tabs?.querySelector('[data-state=active]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [tabs, page, wide]);
 
   const removeOffline = async () => {
     if (!await confirmed('Remove the offline app and runtime from this site?', {
@@ -178,7 +178,7 @@ function OpenSettings({ project }: SettingsProps) {
           <div className="p-2 max-sm:px-5 sm:border-r sm:border-rule">
             <Input className="sm" type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={({ target }) => setQuery(target.value)} />
           </div>
-          <TabsList ref={tabs} aria-label="Settings" className="scrollbar-hidden h-auto overflow-x-auto border-rule max-sm:border-b max-sm:px-3 sm:flex-col sm:border-r sm:px-2 sm:pb-2">
+          <TabsList ref={setTabs} aria-label="Settings" className="scrollbar-hidden h-auto overflow-x-auto border-rule max-sm:border-b max-sm:px-3 sm:flex-col sm:border-r sm:px-2 sm:pb-2">
             {Object.entries(settingsPages).map(([id, name]) => (
               <TabsTrigger key={id} value={id} {...found && id === page && { tabIndex: 0 }} className="h-control sm:rounded sm:data-[state=active]:bg-ink sm:data-[state=active]:text-sheet sm:after:hidden">{name}</TabsTrigger>
             ))}

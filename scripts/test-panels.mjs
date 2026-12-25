@@ -980,6 +980,10 @@ try {
     const row = await until(() => one('[data-function-name$="main"]', doc), 'main in the second window');
     one('button', row).click();
     const lost = [];
+    const tabInView = when => {
+      const [list, tab] = ['[role=tablist]', '[role=tab][data-state=active]'].map(name => one('[role=dialog] ' + name, doc).getBoundingClientRect());
+      if (tab.left < list.left - 1 || tab.right > list.right + 1) lost.push(when + ': the open tab is out of sight');
+    };
     const room = all('span', row).find(node => node.textContent === row.dataset.functionName).clientWidth;
     if (room < 80) lost.push('a function name has ' + room + ' px');
     for (const view of ['Terminal', 'Disasm', 'Hex', 'Strings', 'Scripts', 'Explorer', 'Sections', 'Graph', 'Call Graph', 'Xrefs', 'Flags']) {
@@ -998,7 +1002,14 @@ try {
       lost.push(...hiddenControls(one('[role=dialog]', doc)).map(name => section + ': ' + name));
       const { scrollWidth, clientWidth } = one('[role=dialog] [role=tabpanel][data-state=active]', doc).parentElement;
       if (scrollWidth > clientWidth) lost.push(section + ': ' + (scrollWidth - clientWidth) + ' px are cut off');
+      tabInView(section);
     }
+    await press('Close', doc);
+    await until(() => !one('[role=dialog]', doc), 'closed settings');
+    await command('Engine report', doc);
+    await until(() => one('[role=dialog] [role=tab][data-state=active]', doc)?.textContent === 'Runtime', 'the report of the engine');
+    await sleep(300);
+    tabInView('Engine report');
     await press('Close', doc);
     await until(() => !one('[role=dialog]', doc), 'closed settings');
     for (const title of ['Search workspace', 'Run analysis', 'Compare analysis', 'Context history']) {

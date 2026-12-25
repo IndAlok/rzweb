@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: suites-${{ github.ref }}
+  group: suites-${{ github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
   engine:
     uses: ./.github/workflows/engine.yml
     with:
-      commit: a2867e19d4e4a20a6836253f1150cc35706740b9
+      commit: d7f4cdcf562149a7ad7c0f3a8dad092334df139e
 
   page:
     name: Offline page

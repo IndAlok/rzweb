@@ -111,9 +111,16 @@ check('a cancelled analysis says so at once and keeps the finished stages', asyn
   await until(() => bar()?.textContent.includes('Running aaa'), 'the second stage');
   expect(bar().textContent.includes(asks ? 'Cancel undoes the unfinished stage and keeps the finished ones.' : 'Cancel takes effect after the current stage.'),
     'the bar says ' + bar().textContent);
+  // a fast engine has stopped before the next look at the page.
+  const words = [];
+  const watch = new MutationObserver(() => {
+    if ([...bar()?.querySelectorAll('button') ?? []].some(node => node.textContent === 'Cancelling…' && node.disabled)) words.push(bar().textContent);
+  });
+  watch.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
   button('Cancel', bar()).click();
-  await until(() => [...bar()?.querySelectorAll('button') ?? []].some(node => node.textContent === 'Cancelling…' && node.disabled), 'the word about the cancel', 1000);
-  expect(bar().textContent.includes('Cancelling the analysis…'), 'the bar says ' + bar().textContent);
+  await until(() => words.length, 'the word about the cancel', 1000);
+  watch.disconnect();
+  expect(words[0].includes('Cancelling the analysis…'), 'the bar says ' + words[0]);
   await until(() => engine.count('startAnalysis'), 'the end of the analysis');
   if (!asks) return;
   await until(() => bar()?.textContent.includes('Analysis was stopped. The unfinished aaa was undone.'), 'what the cancel did');
