@@ -26,7 +26,7 @@ SWITCHES = {'policy': {'RZWEB_WITHOUT': 'policy'}, 'plain': {'RZWEB_WITHOUT': 'i
 SUITES = list(dict.fromkeys([*SWITCHES, *(path.stem[5:] for path in sorted((root / 'scripts').glob('test-*.mjs'))
                                          if f'RZWEB_SUITE=scripts/{path.name}' in path.read_text())]))
 # what a file with checks is meant for.
-PLACES = dict(online={'RZWEB_ONLINE': '1'}, restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'}, memory={'RZWEB_MEMORY_MAX': '2048M'})
+PLACES = dict(online={'RZWEB_ONLINE': '1'}, restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'}, memory={'RZWEB_MEMORY_MAX': '2048M'}, phone={'RZWEB_WINDOW': '390x844'})
 # a check can also stand behind a condition or in a loop.
 CHECK = re.compile(r"""\bcheck(?:Sample)?\((?!name, run\b)(?:(?:'[^']*', )?(?:'([^']+)'|`([^`]+)`|"([^"]+)")|)""")
 
@@ -38,8 +38,8 @@ def jobs(names):
     if not names and (not which('systemd-run') or run(['systemd-run', '--user', '--scope', '--quiet', 'true'], capture_output=True).returncode):
         print('left out memory: this system cannot limit the memory of a browser', flush=True)
         SUITES.remove('memory')
-    # webkit has no colours of the system here, and online needs a page that knows the address of its server.
-    for name in names or [name for name in SUITES if name != 'online' and (name != 'contrast' or options.browser in ('chromium', 'firefox'))]:
+    # webkit has no colours of the system here and no small window, and online needs a page that knows the address of its server.
+    for name in names or [name for name in SUITES if name != 'online' and (name not in ('contrast', 'phone') or options.browser in ('chromium', 'firefox'))]:
         name, _, part = name.partition(':')
         if name not in SUITES:
             raise SystemExit(f'no suite {name}, there are {" ".join(SUITES)}')
@@ -93,23 +93,24 @@ def start(job):
     return code == 0, name, part, count, passed, round(monotonic() - began), without + failed
 
 
-parser = ArgumentParser()
-parser.add_argument('browser', choices=['chromium', 'firefox', 'webkit', 'safari'])
-parser.add_argument('suites', nargs='*', help='all of them, or names like page or page:2/3')
-parser.add_argument('--share', default='1/1', help='k/n runs every n-th part, beginning with k')
-parser.add_argument('--at-once', type=int, default=1)
-parser.add_argument('--limit', type=int, default=900, help='seconds for a part')
-parser.add_argument('--logs', default='suite-logs')
-options = parser.parse_args()
-logs = Path(options.logs).resolve()
-logs.mkdir(parents=True, exist_ok=True)
-share, shares = map(int, options.share.split('/'))
-with ThreadPoolExecutor(options.at_once) as pool:
-    results = list(pool.map(start, list(jobs(options.suites))[share - 1::shares]))
-if environ.get('GITHUB_STEP_SUMMARY'):
-    with open(environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
-        print(f'| {options.browser} | checks | seconds | result |\n| --- | --- | --- | --- |', file=summary)
-        for good, name, part, count, passed, seconds, failed in results:
-            text = '<br>'.join(['pass'] * good + [line.replace('|', '\\|') for line in failed]) or 'no result'
-            print(f'| {name} {part}/{count} | {passed} | {seconds} | {text} |', file=summary)
-raise SystemExit(not all(good for good, *_ in results))
+if __name__ == '__main__':
+    parser = ArgumentParser()
+    parser.add_argument('browser', choices=['chromium', 'firefox', 'webkit', 'safari'])
+    parser.add_argument('suites', nargs='*', help='all of them, or names like page or page:2/3')
+    parser.add_argument('--share', default='1/1', help='k/n runs every n-th part, beginning with k')
+    parser.add_argument('--at-once', type=int, default=1)
+    parser.add_argument('--limit', type=int, default=900, help='seconds for a part')
+    parser.add_argument('--logs', default='suite-logs')
+    options = parser.parse_args()
+    logs = Path(options.logs).resolve()
+    logs.mkdir(parents=True, exist_ok=True)
+    share, shares = map(int, options.share.split('/'))
+    with ThreadPoolExecutor(options.at_once) as pool:
+        results = list(pool.map(start, list(jobs(options.suites))[share - 1::shares]))
+    if environ.get('GITHUB_STEP_SUMMARY'):
+        with open(environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+            print(f'| {options.browser} | checks | seconds | result |\n| --- | --- | --- | --- |', file=summary)
+            for good, name, part, count, passed, seconds, failed in results:
+                text = '<br>'.join(['pass'] * good + [line.replace('|', '\\|') for line in failed]) or 'no result'
+                print(f'| {name} {part}/{count} | {passed} | {seconds} | {text} |', file=summary)
+    raise SystemExit(not all(good for good, *_ in results))

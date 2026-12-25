@@ -28,6 +28,7 @@ const shape = z.strictObject({
     account_mb: count.default(256),
     file_mb: count.default(100),
     idle_days: count.default(14),
+    empty_idle_days: count.default(30),
     disk_reserve_mb: z.number().int().nonnegative().default(2048),
     engines: count.default(10),
     engines_mb: count.default(3000),
@@ -39,7 +40,7 @@ const shape = z.strictObject({
     call_wait_s: count.default(900),
     calls_per_account: count.default(8),
     line_s: count.default(45),
-    new_accounts_per_day: count.default(20),
+    new_accounts_per_day: count.default(5),
     connections: count.default(512),
     // programs that the page sends to be analyzed: at a time, in the line, of one visitor, and seconds without a sign of the page.
     jobs: count.default(2),
@@ -77,6 +78,7 @@ export function readConfig(file: string | undefined) {
     // the engine processes are let into real folders only, not through links.
     engine: { dir: realpathSync(found.dir), pin: found.pin },
     idleDays: limits.idle_days,
+    emptyDays: limits.empty_idle_days,
     accountsPerDay: limits.new_accounts_per_day,
     connections: limits.connections,
     jobs: { running: limits.jobs, waiting: limits.jobs_waiting, each: limits.jobs_per_visitor, kept: limits.job_kept_s },

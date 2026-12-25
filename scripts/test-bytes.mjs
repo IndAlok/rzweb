@@ -289,6 +289,19 @@ check('a value at the cursor is changed in the inspector, and in the view while 
   await until(() => shown(0x1010, 4) === hex(data.subarray(0x1010, 0x1014)), 'the original bytes');
 });
 
+check('the bytes never wait behind the marks of the whole file', async () => {
+  const engine = await opened();
+  await until(() => engine.done.includes('dataMarks'), 'the first marks');
+  await view('Disasm');
+  const before = engine.done.length;
+  await view('Hex');
+  const came = await until(() => {
+    const answers = engine.done.slice(before);
+    return answers.includes('dataMarks') && answers.includes('readFileSlice') && answers;
+  }, 'the bytes and their marks');
+  expect(came.indexOf('readFileSlice') < came.indexOf('dataMarks'), 'the answers came as ' + came);
+});
+
 check('data, texts and bookmarks of the listing are marked below their bytes, and names stand beside them', async () => {
   await opened('tables', await fixture('tables'));
   // str.north at 0x402012 with its zero, in a file that lies at 0x400000.

@@ -16,16 +16,18 @@ export interface SavedLibrary extends LinkedLibrary {
 // by content, so that a library is read once.
 const known = new Map<string, LibraryExports>();
 
+export async function libraryExports(library: Pick<RizinInstance, 'executeCommand'>) {
+  const answers = new Map<string, string>();
+  for (const command of ['iIj', 'isj', 'iVj']) answers.set(command, await library.executeCommand(command));
+  return readExports(command => answers.get(command)!);
+}
+
 async function exportsOf(rizin: RizinInstance, { path, sha256 }: ListedFile) {
   const earlier = known.get(sha256);
   if (earlier) return earlier;
   const data = await rizin.projectFile(sha256);
   if (!data) return null;
-  const found = await withReadOnlyFile({ name: path, data }, async probe => {
-    const answers = new Map<string, string>();
-    for (const command of ['iIj', 'isj', 'iVj']) answers.set(command, await probe.executeCommand(command));
-    return readExports(command => answers.get(command)!);
-  });
+  const found = await withReadOnlyFile({ name: path, data }, libraryExports);
   known.set(sha256, found);
   return found;
 }

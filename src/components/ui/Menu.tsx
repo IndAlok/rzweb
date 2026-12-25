@@ -260,12 +260,12 @@ function below(element: HTMLElement): Place {
   return { x, y, width, height: height + 2, side: 'below' };
 }
 
-// chrome 92, firefox 129 and safari 18.2 are the first whose click says what pressed. the others remember the press.
+// chrome 92, firefox 129 and safari 18.2 are the first whose click says what pressed, and on ios it says mouse for a finger.
 let pressed: string | undefined;
 function byMouse(event: MouseEvent) {
-  const type = (event.nativeEvent as globalThis.PointerEvent).pointerType ?? pressed;
+  const types = [pressed, (event.nativeEvent as globalThis.PointerEvent).pointerType].filter(type => type !== undefined);
   pressed = undefined;
-  return event.detail > 0 && type === 'mouse';
+  return event.detail > 0 && types.length > 0 && types.every(type => type === 'mouse');
 }
 
 // a button that opens a menu. the render function gets everything the button needs.

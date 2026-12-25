@@ -18,7 +18,7 @@ export class Accounts {
   private readonly secret: Buffer;
   private readonly seen = new Map<string, number>();
 
-  constructor(store: string, private readonly room: Omit<Space, 'folder' | 'key'>, readonly idleDays: number) {
+  constructor(store: string, private readonly room: Omit<Space, 'folder' | 'key'>, readonly idleDays: number, private readonly emptyDays: number) {
     mkdirSync(store, { recursive: true, mode: 0o700 });
     const root = realpathSync(store);
     this.folder = path.join(root, 'accounts');
@@ -45,7 +45,7 @@ export class Accounts {
   }
 
   async create(id: string) {
-    await fs.mkdir(path.join(this.home(id), 'files'), { recursive: true, mode: 0o700 });
+    await fs.mkdir(this.home(id), { recursive: true, mode: 0o700 });
     await this.use(id);
   }
 
@@ -64,12 +64,12 @@ export class Accounts {
     this.seen.set(id, now);
   }
 
-  async lastUse(id: string) {
-    return (await fs.stat(path.join(this.home(id), 'used')).catch(() => fs.stat(this.home(id)))).mtimeMs;
-  }
-
-  goesAt(lastUse: number) {
-    return lastUse + this.idleDays * 24 * hour;
+  // the first file makes the folder of the files. without it nothing is lost with the account.
+  async goesAt(id: string) {
+    const home = this.home(id);
+    const { mtimeMs } = await fs.stat(path.join(home, 'used')).catch(() => fs.stat(home));
+    const stored = await fs.access(path.join(home, 'files')).then(() => true, () => false);
+    return mtimeMs + (stored ? this.idleDays : Math.min(this.idleDays, this.emptyDays)) * 24 * hour;
   }
 
   // what may be done with the key itself. apps that signed in have their own rights.
@@ -107,8 +107,8 @@ export class Accounts {
     await Promise.all((await fs.readdir(this.removed)).map(name => fs.rm(path.join(this.removed, name), { recursive: true, force: true })));
     let deleted = 0;
     for (const id of await fs.readdir(this.folder)) {
-      const used = await this.lastUse(id).catch(() => now);
-      if (now >= this.goesAt(used)) {
+      const end = await this.goesAt(id).catch(() => Infinity);
+      if (now >= end) {
         if (await remove(id)) deleted++;
       } else await removeLeftovers(this.home(id), now - hour);
     }

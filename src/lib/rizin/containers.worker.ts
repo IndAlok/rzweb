@@ -10,7 +10,7 @@ import { sha256 } from './runtimeAssets';
 
 // how long it works before it looks for messages.
 const SLICE = 30;
-const PIECE = 8 << 20;
+const PIECE = 1 << 20;
 
 interface Job {
   id: number;
@@ -123,10 +123,21 @@ async function unpack(job: Job, archive: Archive, index: number, most: number) {
     while (await next());
     return content.stored.blob;
   }
-  // the browser moves a body to the disk when it is large. with one stream for all of it webkit crashes when the worker is stopped meanwhile.
-  const pieces: Blob[] = [];
-  for (let piece; (piece = await next());) pieces.push(await new Response(piece as Uint8Array<ArrayBuffer>).blob());
-  return new Blob(pieces);
+  let problem: unknown;
+  // the browser moves what comes out of a stream to the disk when it is large.
+  const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull(controller) {
+      try {
+        const piece = await next();
+        if (piece) controller.enqueue(piece as Uint8Array<ArrayBuffer>);
+        else controller.close();
+      } catch (error) {
+        problem = error;
+        controller.error(error);
+      }
+    },
+  });
+  return new Response(stream).blob().catch((error) => { throw problem ?? error; });
 }
 
 // links lead to what they stand for, which can come later in the list.

@@ -180,6 +180,14 @@ function clearMarks(run: Run, at: string, bytes = 0) {
   if (keys(allMarks(run)) !== keys(all.filter(mark => !starts(mark)))) throw new Error('Rizin did not remove exactly these marks.');
 }
 
+// data ends in front of an address that turned out to be code.
+export function endDataAt(run: Run, at: string) {
+  const first = BigInt(at);
+  const found = marksInRange(run, at, 1).filter(mark => mark.type === 'Cd');
+  for (const mark of found) if (startOf(mark) < first) setData(run, mark, first - startOf(mark));
+  removeAt(run, found.filter(mark => startOf(mark) === first));
+}
+
 // false when the marks are there already.
 export function editMarks(run: Run, at: string, edit: MarkEdit) {
   if (edit.kind === 'clear-data') {

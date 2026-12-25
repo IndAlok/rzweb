@@ -193,7 +193,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
     })) };
   const foundCommands = findCommandsNamed(menuCommands.filter(({ choice, menu }) => !choice || menu !== 'View'), text);
   const commandGroup: OfferGroup = { title: 'Commands', whole: foundCommands[0]?.label.toLowerCase() === typed,
-    offers: foundCommands.map(({ menu, label, keys, blocked, run }) => ({ id: `command-${menu}-${label}`, label, note: keys ?? menu, more: blocked, blocked, run: () => finish(run!) })) };
+    offers: foundCommands.map(({ menu, label, keys, hint, blocked, run }, i) => ({ id: `command-${i}-${menu}-${label}`, label, note: keys ?? hint ?? menu, more: blocked, blocked, run: () => finish(run!) })) };
   // what the page can do comes before a text of the file.
   const stringGroup: OfferGroup = { title: 'Strings', whole: found.strings[0]?.string.toLowerCase() === typed && !viewGroup.whole && !commandGroup.whole,
     offers: found.strings.map((text, i) => row(`str-${text.vaddr}-${i}`, text.string, text.vaddr!, () => props.onString(text.vaddr!))) };

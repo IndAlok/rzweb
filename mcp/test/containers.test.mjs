@@ -6,7 +6,7 @@ import { cp, mkdir, readdir, readFile, symlink, truncate, writeFile } from 'node
 import { join } from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
-import { workspace } from './client.mjs';
+import { later, workspace } from './client.mjs';
 
 const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR } = process.env;
 const skip = !RZWEB_WASM_DIR || !fixtures;
@@ -289,7 +289,8 @@ test('a file of every format opens as what it is, and a complete one is not call
     // a c64 program has no mark.
     if (name !== 'fixture.prg') assert.ok(known.has(detected.format), `${name}: ${detected.format}`);
   }
-  assert.equal(new Set(Object.values(found)).size, names.length);
+  // rizin 0.10 reads the objects of the c166 with the same loader as the other omf files.
+  assert.equal(new Set(Object.values(found)).size, names.length - (later ? 1 : 0));
   assert.deepEqual([found['sep.bin'], found['fixture.cart'], found['fixture.md'], found['modem.mdt'], found['fixture.prg']], ['sep64', 'elf', 'smd', 'mdt', null]);
 
   const cut = join(root, 'cut.dol');

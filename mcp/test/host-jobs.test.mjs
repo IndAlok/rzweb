@@ -107,8 +107,8 @@ test('the line shows a place, a stop frees it, and one network has a limit', { s
 
 test('time and memory have a limit that is told, and a page that is gone leaves nothing', { skip }, async t => {
   const { data } = await projectOf(t, sample);
-  const { data: large } = await projectOf(t, program(10000));
-  const slow = visitor(await startHost(t, limits({ call_cpu_s: 2 })));
+  const { data: large } = await projectOf(t, program(20000));
+  const slow = visitor(await startHost(t, limits({ call_cpu_s: 1 })));
   const { id } = await slow.send(large, { depth: 3 });
   const ended = await slow.end(id);
   if (ended.state === 'done') assert.ok(!ended.complete && ended.depth < 3);

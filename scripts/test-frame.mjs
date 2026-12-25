@@ -75,7 +75,7 @@ check('the inspector says what it could not read', async () => {
   await go('entry0');
   await view('Disasm');
   await until(() => part('Comment').includes('named .text'), 'the comment of rizin');
-  const failed = { readComment: 'no comment came', getXrefs: 'no references came' };
+  const failed = { readComment: 'no comment came', getXrefs: 'no references came', describeFunction: 'no function came' };
   page.alter = (data, worker) => {
     const words = failed[worker.sent.get(data.id)];
     if (words) Object.assign(data, { ok: false, error: words });
@@ -83,6 +83,9 @@ check('the inspector says what it could not read', async () => {
   await step('ArrowDown');
   await until(() => part('Comment').includes('no comment came') && part('References').includes('no references came'), 'what is missing, not ' + inspector().textContent);
   expect(!inspector().textContent.includes('Nothing written here.'), 'it says that there is no comment');
+  await workspace('short-chain', callChain(3));
+  await go('0x401010');
+  await until(() => part('Function').includes('no function came'), 'the function that is missing, not ' + inspector().textContent);
   page.alter = null;
 });
 
@@ -436,6 +439,24 @@ check('bookmarks and notes stand below the function list', async () => {
   await settled(engine);
 });
 
+check('two bookmarks with one name are two rows of the search', async () => {
+  await workspace('twins', await fixture('tables'));
+  for (const place of ['0x402010', 'main']) await bookmark(place, 'twin');
+  type(await openPalette(), 'twin');
+  const twins = () => offers().filter(row => row.dataset.value.startsWith('command-'));
+  await until(() => twins().length === 2, 'both among the commands');
+  expect(twins()[0].textContent !== twins()[1].textContent, 'nothing tells them apart: ' + twins()[0].textContent);
+  const at = () => offers().findIndex(row => row.getAttribute('aria-selected') === 'true');
+  const seen = [at()];
+  while (seen.length < offers().length) {
+    press('ArrowDown');
+    await until(() => at() !== seen.at(-1), 'the row after ' + seen);
+    seen.push(at());
+  }
+  expect(seen.join() === offers().map((_, i) => i).join(), 'the arrow key went through ' + seen);
+  await dismiss();
+});
+
 const second = () => find('section[aria-label="Second pane"]');
 const listing = root => root?.querySelector('[data-offset]') && root.querySelector('[role=grid]');
 const row = (root, at) => root.querySelector('[data-offset="' + BigInt(at) + '"]');
@@ -740,9 +761,11 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
   await settled(engine);
   await until(() => project('tables'), 'the project in the library');
   await inWindow('tables', async ({ size, q, each, press: tap }) => {
-    const fits = (what, wide) => {
-      const out = beyond(each, wide);
-      expect(!out.length && q('html').scrollWidth <= wide, what + ' at ' + wide + ' px: ' + q('html').scrollWidth + ' px wide, ' + out);
+    // a pane learns its new width when the page is drawn.
+    const fits = async (what, wide) => {
+      let out;
+      await until(() => !(out = beyond(each, wide)).length && q('html').scrollWidth <= wide, '', 3000)
+        .catch(() => { throw Error(what + ' at ' + wide + ' px: ' + q('html').scrollWidth + ' px wide, ' + out); });
     };
     const at = () => q('[aria-label="Go to virtual address"]').placeholder;
     const main = () => q('main').getAttribute('aria-label');
@@ -752,12 +775,12 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       const places = await until(() => q('nav[aria-label=Places]'), 'the places' + where);
       expect(places.textContent === 'CodeFunctionsDataTerminalMore', 'the places are ' + places.textContent);
       expect(!q('[role=menubar]') && !q('[role=contentinfo], footer') && !q('aside'), 'parts of the wide page' + where);
-      fits('the listing', wide);
+      await fits('the listing', wide);
 
       // the list of functions takes the place of the view, and a function brings the view back.
       tap('Functions');
       await until(() => q('aside[aria-label=Functions]'), 'the functions' + where);
-      fits('the functions', wide);
+      await fits('the functions', wide);
       expect(q('nav [aria-current]').textContent === 'Functions', 'the place is not marked');
       (await until(() => q('[aria-label^="Open function main "]'), 'main in the list' + where)).click();
       await until(() => !q('aside') && at() === '0x401106', 'the function' + where, 10000);
@@ -771,7 +794,7 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       await until(() => q('[role=tablist][aria-label=Views]').textContent === 'StringsImportsExportsSectionsFlagsExplorer', 'the tables' + where);
       tap('Strings');
       await until(() => main() === 'Strings', 'the strings');
-      fits('the strings', wide);
+      await fits('the strings', wide);
       tap('Imports');
       await until(() => main() === 'Imports', 'the imports');
       tap('Code');
@@ -789,23 +812,23 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       tap('Show inspector');
       await until(() => q('aside[aria-label=Inspector]'), 'the inspector' + where);
       expect(q('main [data-offset]').getClientRects().length, 'the inspector hides the listing');
-      fits('the inspector', wide);
+      await fits('the inspector', wide);
       tap('Close inspector');
       await until(() => !q('aside'), 'no inspector');
       tap('Status');
       const sheet = await until(() => q('[role=dialog]'), 'the state' + where);
       for (const word of ['Address', 'Command', 'read only', 'Bytes', 'Engine']) expect(sheet.textContent.includes(word), 'the state lacks ' + word + ': ' + sheet.textContent);
-      fits('the state', wide);
+      await fits('the state', wide);
       tap('Close');
       await until(() => !q('[role=dialog]'), 'no state');
 
       // the menus and the search.
       tap('Main menu');
       await until(() => q('[role=menu]'), 'the menus');
-      fits('the menus', wide);
+      await fits('the menus', wide);
       tap('View');
       await until(() => each('[role=menuitemradio]').length > 10, 'the views in the menu');
-      fits('a menu', wide);
+      await fits('a menu', wide);
       tap('Back');
       await until(() => !each('[role=menuitemradio]').length && q('[role=menu]'), 'the menus again');
       tap('Close');
@@ -827,7 +850,7 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       const box = await until(() => q('[aria-label="Go to virtual address"][aria-expanded=true]'), 'the search');
       type(box, 'entry0');
       await until(() => each('[role=search] [role=option]').some(node => node.textContent.startsWith('entry0')), 'the function in the search');
-      fits('the search', wide);
+      await fits('the search', wide);
       stroke(box, 'Enter');
       await until(() => at() === '0x401020', 'the entry point');
       tap('Previous address');
@@ -837,10 +860,10 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
     // without height for the lower bar every view and the functions are in the tabs.
     await size(640, 400);
     await until(() => !q('nav[aria-label=Places]') && q('[role=tablist][aria-label=Views]').children.length > 12, 'all views in the tabs');
-    fits('a low screen', 640);
+    await fits('a low screen', 640);
     tap('Show function list');
     await until(() => q('aside[aria-label=Functions]'), 'the functions on a low screen');
-    fits('its functions', 640);
+    await fits('its functions', 640);
     tap('Hide function list');
     await until(() => !q('aside'), 'no functions');
     tap('More for this row');
@@ -853,24 +876,24 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       const where = ' at ' + wide + ' px';
       await until(() => q('footer[aria-label=Status]') && q('button[aria-label="Main menu"]') && !q('nav[aria-label=Places]'), 'the wide page' + where);
       expect(!q('[aria-label="Place in the file"]').getClientRects().length, 'the band takes the height' + where);
-      fits('the page', wide);
+      await fits('the page', wide);
       tap('Show function list');
       await until(() => q('aside[aria-label=Functions]'), 'the functions' + where);
       // webkit has no :focus in a frame that is not in use.
       await until(() => q('#functions').contains(q('html').ownerDocument.activeElement), 'the keyboard in the list' + where, 5000);
-      fits('the list', wide);
+      await fits('the list', wide);
       q('[aria-label^="Open function entry0 "]').click();
       await until(() => !q('aside') && at() === '0x401020', 'the function' + where);
       tap('Show inspector');
       await until(() => q('aside[aria-label=Inspector]'), 'the inspector' + where);
-      fits('the inspector', wide);
+      await fits('the inspector', wide);
       q('main [data-offset="' + 0x401022 + '"]').click();
       await until(() => at() === '0x401022' && q('aside[aria-label=Inspector]').textContent.includes('0x401022'), 'the inspector follows beside the listing' + where);
       tap('Hide inspector');
       await until(() => !q('aside'), 'no inspector' + where);
       tap('Main menu');
       await until(() => each('[role=menuitem]').some(node => node.textContent === 'File'), 'the menus' + where);
-      fits('the menus', wide);
+      await fits('the menus', wide);
       stroke(q('[role=menu]'), 'Escape');
     }
   });
@@ -1198,6 +1221,28 @@ check('a project file and an export of the library are no binaries on the workbe
   await until(() => dialog().includes('empty.zip') && !dialog().includes('Opening project files'), 'the ways to open it')
     .catch(error => { throw Error(error.message + ', but ' + (dialog() || document.body.innerText.slice(-300))); });
   await dismiss();
+});
+
+check('a file that is pasted or dropped into the script editor stays there', async () => {
+  await workspace('tiny');
+  await view('Scripts');
+  const editor = await until(() => find('.cm-content'), 'the editor');
+  const files = (text, name) => {
+    const data = new DataTransfer();
+    data.items.add(new File([text], name));
+    return data;
+  };
+  // a copied table comes as words and as a picture.
+  const clipboardData = files('a picture', 'table.png');
+  clipboardData.setData('text/plain', '# the copied words');
+  editor.dispatchEvent(Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData }));
+  await until(() => editor.textContent.includes('# the copied words'), 'the pasted words');
+  const { left, top } = editor.getBoundingClientRect();
+  const drop = new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: left + 5, clientY: top + 5 });
+  editor.dispatchEvent(Object.assign(drop, { dataTransfer: files('# the dropped script', 'dropped.js') }));
+  await until(() => editor.textContent.includes('# the dropped script'), 'the text of the dropped file');
+  await pause(300);
+  expect(!find('[role=dialog]'), 'it is offered as a binary: ' + find('[role=dialog]')?.textContent.slice(0, 80));
 });
 
 check('a private file says so everywhere', async () => {

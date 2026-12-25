@@ -461,7 +461,8 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
   // the place in the frame says what is counted where the room is small.
   const brief = small && amount === `${numbers} ${nouns}`;
   const longestAmount = brief ? 2 * total.toLocaleString().length + 4 : Math.max(amount.length, 2 * total.toLocaleString().length + nouns.length + 5);
-  const exportedPart = incomplete && !pages.all ? `${here.length.toLocaleString()} of ${pages.total.toLocaleString()}` : part;
+  const exportedPart = [incomplete && !pages.all ? `${here.length.toLocaleString()} of ${pages.total.toLocaleString()}` : part,
+    state?.status === 'stale' && 'read before the last change'].filter(Boolean).join(', ') || undefined;
   // what is going on, or where the rows come from.
   const collecting = exporting && incomplete && pages.all;
   const note = reloading ? 'Reading this report again…' : loading ? state.message : collecting ? `Collecting all ${noun[1]}…` : readAll ? `Reading the other ${noun[1]}…` : undefined;
