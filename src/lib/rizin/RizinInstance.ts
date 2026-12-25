@@ -22,8 +22,8 @@ import { reads } from './closing';
 import type { ErrorCode } from '../../../mcp/src/toolError';
 import type { ToolAnswer } from '../../../mcp/src/reply';
 import { pageLock } from './jobLock';
-import { atOnce, type Aside, type Changed, type ListedTool } from './toolHost';
-import toolScript from './tools.worker.ts?worker&url';
+import { atOnce, type Aside, type Changed, type ListedTool, type ToolScript } from './toolHost';
+import toolPath from './tools.worker.ts?worker&url';
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage } from './scriptApi';
 import type { MapChanges, MapEdit } from '../../../mcp/src/fileMaps';
@@ -96,6 +96,22 @@ const STOP_SLOTS = 1024;
 export const PATIENCE = 3000;
 // an edit, a restore or a save is never left half done.
 const stoppable = new Set<RizinMethod>([...reads, 'startAnalysis', 'executeCommand', 'runScript', 'callTool', 'changeTool']);
+
+// the page reads the script, because in safari a worker does not get it from the offline copy.
+let toolFile: Promise<Blob> | undefined;
+async function loadToolScript(): Promise<ToolScript> {
+  if (!import.meta.env.PROD) return { path: toolPath };
+  toolFile ??= fetch(toolPath).then(answer => {
+    if (!answer.ok) throw new Error(`The server answered ${answer.status}.`);
+    return answer.blob();
+  });
+  try {
+    return { path: toolPath, file: await toolFile };
+  } catch (error) {
+    toolFile = undefined;
+    throw new Error(`Could not load the tools for this tab. Check the connection and try again. ${error instanceof Error ? error.message : error}`);
+  }
+}
 
 export class RizinInstance {
   private readonly worker: Worker;
@@ -681,21 +697,23 @@ export class RizinInstance {
 
   // what a client of the page can ask of this tab, with the names and schemas of the server.
   async listTools(): Promise<ListedTool[]> {
-    const { tools } = await this.send<'listTools'>({ id: ++this.nextId, method: 'listTools', script: toolScript });
+    const { tools } = await this.send<'listTools'>({ id: ++this.nextId, method: 'listTools', script: await loadToolScript() });
     for (const { name, effect } of tools) if (effect === 'reads') this.readingTools.add(name);
     return tools;
   }
 
-  callTool(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<ToolAnswer> {
+  async callTool(name: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<ToolAnswer> {
+    const script = await loadToolScript();
     return this.untilStopped(signal, id => {
-      const request = { id, script: toolScript, name, args, atOnce: atOnce.includes(name) };
+      const request = { id, script, name, args, atOnce: atOnce.includes(name) };
       return this.readingTools.has(name) ? this.send<'readTool'>({ ...request, method: 'readTool' }) : this.send<'callTool'>({ ...request, method: 'callTool' });
     });
   }
 
   // the changes of one question are taken back together, with undoScript. dry tells what would change and keeps nothing.
-  changeTool(name: string, args: Record<string, unknown>, { question, dry }: { question: string; dry?: boolean }, signal?: AbortSignal): Promise<Changed> {
-    return this.untilStopped(signal, id => this.send<'changeTool'>({ id, script: toolScript, name, args, question, dry, method: 'changeTool' }));
+  async changeTool(name: string, args: Record<string, unknown>, { question, dry }: { question: string; dry?: boolean }, signal?: AbortSignal): Promise<Changed> {
+    const script = await loadToolScript();
+    return this.untilStopped(signal, id => this.send<'changeTool'>({ id, script, name, args, question, dry, method: 'changeTool' }));
   }
 
   private async untilStopped<Result>(signal: AbortSignal | undefined, send: (id: number) => Promise<Result>): Promise<Result> {

@@ -172,6 +172,8 @@ test('a client over http works on a tab, which learns that the server was closed
   do message = await tab.read(); while (!('call' in message));
   await tab.say({ id: message.id, answer: { content: [{ type: 'text', text: 'from the tab' }] } });
   assert.equal((await answer).content[0].text, 'from the tab');
+  // windows ends a program without telling it.
+  if (process.platform === 'win32') return;
   server.kill('SIGTERM');
   do message = await tab.read(); while (message && !('bye' in message));
   assert.equal(message?.bye, 'The AI client was closed.');
