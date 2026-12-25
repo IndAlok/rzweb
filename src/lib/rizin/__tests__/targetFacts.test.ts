@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { describeProcessor, factRows, listProcessors, readFacts, resourceText, type TargetFacts } from '../../../../mcp/src/targetFacts';
 import type { RawTarget } from '../../../../mcp/src/target';
 import { containers, fixture, fixtures, parity, reference, runtime, startSession, withEngine } from './engine';
@@ -12,12 +10,11 @@ const names = ['a64be.o', 'a64.o', 'answer.class', 'armbe.o', 'arm.o', 'constant
 
 // the same questions to the release. ihj ends it on mach-o files, so only elf files are asked for it.
 function native(file: string, extra: string[], format: string | null, target?: RawTarget) {
-  const bytes = FileBytes.of(new Uint8Array(readFileSync(file)));
   const summary = JSON.stringify({ core: { format: format ?? 'any' }, bin: {} });
   const asked: string[] = [];
-  readFacts(command => { asked.push(command); return command === 'ij' ? summary : command.endsWith('j') ? '[]' : '0'; }, {}, bytes, target);
+  readFacts(command => { asked.push(command); return command === 'ij' ? summary : command.endsWith('j') ? '[]' : '0'; }, {}, target);
   const answers = new Map(reference(file, asked, extra).map((text, i) => [asked[i], text]));
-  return readFacts(command => answers.get(command)!, {}, bytes, target);
+  return readFacts(command => answers.get(command)!, {}, target);
 }
 
 parity('describes every file as the release does', async ({ onTestFinished }) => {
@@ -36,8 +33,7 @@ parity('describes every file as the release does', async ({ onTestFinished }) =>
   });
   expect(found.tiny.maps[1]).toEqual({ from: '0x400000', to: '0x4004a8', permissions: 'r--', name: 'fmap.LOAD0' });
   // no recognized format, no base and no entry.
-  expect(found['raw.bin']).toMatchObject({ format: null, machine: null, base: null, entries: [], mapCount: 1, look: { order: expect.any(String) } });
-  expect(found.tiny.look).toBeUndefined();
+  expect(found['raw.bin']).toMatchObject({ format: null, machine: null, base: null, entries: [], mapCount: 1 });
   expect(found['windows.obj'].base).toBeNull();
   expect(found['sparc.o'].resources.pseudocode).toBe(false);
   expect(resourceText(found['fixture.nes'].resources)).toBe('1 calling convention, no syscalls, 121 types, 500 prototypes, pseudocode, no decompiler');

@@ -25,8 +25,7 @@
       "properties": {
         "kind": { "enum": ["fork", "member", "import"] },
         "name": { "type": "string" },
-        "hash": { "type": "string" },
-        "path": { "type": "array", "items": { "type": "string" } }
+        "hash": { "type": "string" }
       }
     },
     "target": {
@@ -38,7 +37,6 @@
         "bits": { "type": "integer" },
         "bigEndian": { "type": "boolean" },
         "base": { "type": ["integer", "string"] },
-        "entry": { "type": ["integer", "string"] },
         "regions": {
           "type": "array",
           "items": {

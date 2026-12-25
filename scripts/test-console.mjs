@@ -16,8 +16,6 @@ HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
   return /swiftshader/i.test(context.getParameter(UNMASKED_RENDERER_WEBGL)) ? context : null;
 };
 const screen = () => all('.xterm-rows > div').map(row => row.textContent.replaceAll('\xa0', ' ').trimEnd()).join('\n');
-// a sentence goes on in the next row of a narrow terminal.
-const prints = text => screen().replace(/\s/g, '').includes(text.replace(/\s/g, ''));
 const terminalInput = () => find('.xterm-helper-textarea');
 const key = (name, options) => {
   const event = new KeyboardEvent('keydown', {
@@ -59,7 +57,7 @@ check('ctrl-c ends a long command, keeps the typed line and the session goes on'
   ctrlC();
   if (!asks) {
     await until(question, 'the question about a restart');
-    expect(prints('It can be ended only by restarting the engine.'), 'no reason\n' + screen());
+    expect(screen().includes('It can be ended only by restarting the engine.'), 'no reason\n' + screen());
     button('Keep waiting', question()).click();
     await until(() => !engine.sent.size, 'the end of the command', 120000);
     return ctrlC();
@@ -69,9 +67,9 @@ check('ctrl-c ends a long command, keeps the typed line and the session goes on'
   expect(result.durationMs < 3000, 'the command went on for ' + result.durationMs + ' ms');
   // on a big file the functions are read again for longer than this.
   await pause(3200);
-  expect(says('Stopping…') && !prints('is still running'), 'an ended command is called running\n' + screen());
+  expect(says('Stopping…') && !screen().includes('is still running'), 'an ended command is called running\n' + screen());
   engine.release();
-  await until(() => prints('Stopped before it finished.'), 'the word about the end');
+  await until(() => screen().includes('Stopped before it finished.'), 'the word about the end');
   await until(() => /\]> next$/.test(screen().trimEnd()), 'the typed line');
   expect(!question(), 'asked about a restart');
   ctrlC();
@@ -92,7 +90,7 @@ check('a command that waits behind the analysis is taken back and never runs', a
     button('Keep waiting', question()).click();
     return void await analyzed(engine);
   }
-  await until(() => prints('Stopped before it started.'), 'the word about the command', 2000);
+  await until(() => screen().includes('Stopped before it started.'), 'the word about the command', 2000);
   expect(engine.sent.size && !engine.count('startAnalysis'), 'the analysis had ended already');
   await analyzed(engine);
   await command(engine, 'CCu in_time @ entry0+1');
@@ -228,7 +226,7 @@ check('several pasted lines are shown first and run only when that is confirmed'
   expect(engine.count('executeCommand') === before && !engine.sent.size, 'a paste ran something');
   expect(find('[role=dialog]').contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON', 'enter would run the paste');
   button('Run 4 commands').click();
-  await until(() => prints('Not run: “%v 0x4440+4”'), 'the end after the mistake');
+  await until(() => screen().includes('Not run: “%v 0x4440+4”'), 'the end after the mistake');
   const shown = screen();
   expect(shown.includes('0x2222') && shown.includes('0x3333') && !shown.includes('0x4444'), 'the answers are wrong\n' + shown);
   expect(engine.count('executeCommand') === before + 3, 'other commands ran');
@@ -365,8 +363,8 @@ check('help finds a command by what it does and types it without running it', as
   await view('Disasm');
 });
 
-check('a setting of the engine is changed, refused, kept with the project and reset', async () => {
-  await workspace('alpha');
+check('a setting of the engine is changed, refused and reset for the open project', async () => {
+  const engine = await workspace('alpha');
   await pane('none');
   await select('main');
   const settings = async () => {
@@ -416,22 +414,7 @@ check('a setting of the engine is changed, refused, kept with the project and re
   button('Close').focus();
   await done();
   await until(() => says('asm.pcalign not changed') && says('asm.pcalign takes a whole number.'), 'the reason after the dialog was closed', 10000);
-
-  type(await settings(), 'asm.sub.reg');
-  (await until(() => control('asm.sub.reg'), 'the switch')).click();
-  await until(() => control('asm.sub.reg').checked, 'the switch turned on');
-  await done();
-  await until(() => listing().includes('push BP'), 'the registers by their roles');
-  await home();
-  const again = await workspace('alpha');
-  await select('main');
-  expect(listing().includes('push BP'), 'the project that is opened again shows\n' + listing().slice(0, 300));
-  await settings();
-  (await until(() => find('[aria-label="Reset asm.sub.reg"]'), 'the change on top')).click();
-  await until(() => !find('[aria-label="Reset asm.sub.reg"]'), 'the first value again');
-  await done();
-  await until(() => listing().includes('push rbp'), 'the registers by their names');
-  await settled(again);
+  await settled(engine);
 });
 
 run('console');

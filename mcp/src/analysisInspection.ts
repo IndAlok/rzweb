@@ -5,7 +5,6 @@ import { literal } from './command.js';
 import { editMarks, marksInRange, type DataMark, type MarkEdit } from './dataMarks.js';
 import { addBlock, blocksOf, countAnalysis, dropLostBlocks, everyBlock, findReferences, markNoReturn, moveEnd, ownersOf, rebuildFunctions, removeBlock,
   type NewBlock, type ProjectText } from './functionBlocks.js';
-import { hasCode, instructionEffects, registerProfile, type InstructionEffects } from './instructionEffects.js';
 import { mappedRange } from './mappedPage.js';
 import { list, parseNativeJson } from './nativeJson.js';
 import { editOperand, shownInstruction, type Hint, type OperandEdit } from './operandHints.js';
@@ -173,9 +172,7 @@ export function describeInstruction(run: Run, address: Address) {
   if (rows.length !== 1 || !row || addressValue(row.addr) !== addressValue(address) || typeof row.bytes !== 'string') {
     throw new Error('Rizin returned an unexpected instruction address or payload.');
   }
-  const effects: InstructionEffects | { missing: string } = instructionEffects(row, registerProfile(run))
-    ?? { missing: hasCode(run) ? 'Rizin has no model of this instruction.' : 'Not available for this architecture.' };
-  return { command, address: at, record: row, effects };
+  return { command, address: at, record: row };
 }
 
 // afsj loses the types of functions with debug information and saves a prototype while it reads.

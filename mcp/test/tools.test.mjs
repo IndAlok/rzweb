@@ -38,11 +38,9 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     assert.deepEqual(permissions, { editAnnotations: !!flags.length, rawCommands: !!flags.length });
     const inventory = await call('runtime_inventory', { query: 'aflj' }, process.env.RZWEB_INVENTORY ? undefined : 'unavailable');
     if (process.env.RZWEB_INVENTORY) assert.ok(inventory.items.length);
-    assert.ok((await call('list_formats', { filter: 'mips' })).processors.length);
 
     const { context_id } = await call('context_create', { path: sample });
     const on = { context_id };
-    assert.deepEqual((await call('propose_targets', on)).proposals, []);
     await call('analysis_start', { ...on, depth: 1 });
     assert.equal((await call('analysis_status', on)).live, true);
     assert.equal((await call('analysis_cancel', on)).requested, false);
@@ -88,7 +86,6 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     assert.ok((await call('call_graph', on)).edges.length);
     assert.ok((await call('decompile', { ...on, address: main })).engine);
     assert.equal((await call('describe_location', { ...on, address: main, kind: 'instruction' })).address, main);
-    assert.equal((await call('evaluate_instructions', { ...on, address: main, steps: 1 })).steps[0].address, main);
     await call('decode_overrides', { ...on, address: main });
     await call('list_flags', { ...on, query: 'main' });
     assert.ok((await call('export_table', { ...on, path: join(root, 'sections.csv'), table: 'iSj' })).rows);
@@ -97,7 +94,6 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     const magic = await call('search_file', { ...on, kind: 'hex', query: '7f454c46' });
     assert.deepEqual(magic.matches, [0]);
     assert.equal((await call('read_bytes', { ...on, space: 'file', address: '0', length: 4 })).hex, '7f454c46');
-    assert.ok((await call('list_members', { path: join(RZWEB_CONTAINERS, 'samples.a') })).total);
     const debug = await call('context_create', { path: join(RZWEB_CONTAINERS, 'shapes-stripped') });
     assert.ok((await call('debug_companion_records', { context_id: debug.context_id,
       path: join(RZWEB_CONTAINERS, 'shapes.debug') })).total);
@@ -138,16 +134,6 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
       // rizin can only replace a platform.
       for (const value of ['generic', '']) assert.equal((await call('edit_setting', { ...on, name: 'asm.platform', value })).value, value);
       assert.equal((await call('list_settings', { ...on, changed: true })).total, 1);
-
-      // the name that the setting gives ebp is found, also after the context was opened again.
-      const { address } = functions.find(row => row.name === 'entry0');
-      const named = async () => (await call('search_records', { ...on, domain: 'instructions', query: 'BP, BP', function_address: address })).total;
-      await call('edit_setting', { ...on, name: 'asm.syntax', value: 'intel' });
-      assert.equal(await named(), 0);
-      await call('edit_setting', { ...on, name: 'asm.sub.reg', value: 'true' });
-      assert.equal(await named(), 1);
-      await call('context_close', on);
-      assert.equal(await named(), 1);
     }
     const kept = await call('storage_report');
     assert.ok(kept.projects.some(row => row.context_id === fork.id && row.revisions));

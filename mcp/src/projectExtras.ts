@@ -1,6 +1,5 @@
 import { trimLog, type LogEntry } from './changeLog.js';
 import type { EditSnapshot } from './editHistory.js';
-import { isLayout, type TextLayout } from './containers/hexText.js';
 import { readElfDebugIdentity, type CompanionRecords } from './elfCompanion.js';
 import { checkFileSize, FileBytes } from './fileBytes.js';
 import { address64, addressValue } from './location.js';
@@ -20,8 +19,6 @@ export interface Workspace {
   debug?: CompanionRecords;
   // what each edit did.
   log?: LogEntry[];
-  // how the text was written that the file came from.
-  text?: TextLayout;
 }
 
 export interface ProjectExtras extends Workspace {
@@ -144,12 +141,12 @@ function validDebug(debug: any, original: FileBytes) {
 
 // project files come from other people, so nothing in them is taken as given.
 export function checkWorkspace(value: any, original: FileBytes): Workspace {
-  const { notes, tags, searches, bookmarks, debug, log, text: layout } = value ?? {};
+  const { notes, tags, searches, bookmarks, debug, log } = value ?? {};
   const list = (rows: unknown, check: (row: any) => boolean) => optional(rows, (items) => Array.isArray(items) && items.every(check));
   if (!optional(notes, (value) => typeof value === 'string' && value.length <= notesLimit) || !list(tags, text) ||
       !list(bookmarks, (mark) => text(mark?.name) && address64(mark.address) !== null) ||
       !list(searches, (item) => text(item?.name) && validQuery(item.query)) ||
       !list(log, (entry) => Number.isSafeInteger(entry?.at) && text(entry.text)) ||
-      !optional(debug, (records) => validDebug(records, original)) || !optional(layout, (value) => isLayout(value, original.size))) throw invalid();
-  return { notes, tags, searches, bookmarks, debug, log: log && trimLog(log), text: layout };
+      !optional(debug, (records) => validDebug(records, original))) throw invalid();
+  return { notes, tags, searches, bookmarks, debug, log: log && trimLog(log) };
 }

@@ -53,11 +53,11 @@ const calls = {
     example: 'return rz.capabilities().decompilers',
   },
   listFunctions: {
-    access: 'records', call: 'listFunctions(offset?, limit?, query?)', gives: 'A page with total, offset, limit and items. Each has name, address, size and nbb, the number of blocks. 100 items unless limit asks for more, or Infinity for all.',
+    access: 'records', call: 'listFunctions(offset?, limit?, query?)', gives: 'A page with total, offset, limit and items. Each has name, address, size and nbb, the number of blocks. 100 items unless limit asks for up to 1000.',
     example: "return rz.listFunctions(0, 5, 'main').items",
   },
   listStrings: {
-    access: 'records', call: 'listStrings(offset?, limit?, contains?)', gives: 'A page like that. Its items have addr, string and length. addr is null for text outside memory.',
+    access: 'records', call: 'listStrings(offset?, limit?, contains?)', gives: 'A page like that. Its items have addr, string and length.',
     example: 'return rz.listStrings(0, 5).items',
   },
   records: {

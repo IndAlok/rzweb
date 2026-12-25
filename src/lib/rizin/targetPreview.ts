@@ -30,11 +30,6 @@ export class TargetPreview {
     return engine.describeTarget({ data, target, loadBase });
   }
 
-  // for the file of the last description, when it has no header.
-  async propose() {
-    return (await this.ready()).proposeTargets();
-  }
-
   async listProcessors() {
     return (await this.ready()).listProcessors();
   }

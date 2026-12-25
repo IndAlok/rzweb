@@ -46,7 +46,7 @@ export const AnalysisState = memo(function AnalysisState({ instance, stopped, st
 
   const running = status === 'analyzing';
   const stuck = step === 'restart' && (!!slow || cancelling);
-  const restart = stuck ? ' Restarting the engine ends it now.' : '';
+  const restart = stuck ? ' Restarting the engine ends it now and opens the last save.' : '';
   const note = running ? {
       text: cancelling ? 'Cancelling the analysis…' : message,
       detail: (step === 'restart' ? 'Cancel takes effect after the current stage.'

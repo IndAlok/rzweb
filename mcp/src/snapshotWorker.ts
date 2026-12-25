@@ -7,12 +7,10 @@ import { packImage, unpackImage, type StoredImage } from './revisionImage.js';
 import type { RawTarget } from './target.js';
 import { WasmEngine } from './engine.js';
 import { captureFunctions, type FunctionEvidence, type UnreadFunction } from './functionComparison.js';
-import { evaluateInstructions, type EvaluatedCode, type StartState } from './instructionState.js';
 import type { ComparedTarget } from './comparedSide.js';
 import { exportedProject, type ExportedProject } from './exportManifest.js';
 import { captureAnalysis, compareAnalysis, readTarget, unreadCode, type AnalysisSnapshot } from './semanticComparison.js';
 import { readSettings } from './settings.js';
-import { codeOf, ToolError, type ErrorCode } from './toolError.js';
 
 interface SavedInput {
   // a large file is not copied. the worker opens it and changes it the same way.
@@ -26,7 +24,6 @@ interface SavedInput {
   // what the library knows about this side.
   facts?: Pick<ExportedProject, 'name' | 'revision' | 'depth'> & { hash: string; original: string };
   debug?: boolean;
-  start?: StartState;
 }
 
 interface SavedResult {
@@ -36,10 +33,9 @@ interface SavedResult {
   project?: ExportedProject;
   runtime?: string;
   debug?: CompanionRecords['reports'];
-  evaluated?: EvaluatedCode;
 }
 
-type Reply = { ok: true; value: SavedResult } | { ok: false; error: string; code: ErrorCode };
+type Reply = { ok: true; value: SavedResult } | { ok: false; error: string };
 
 export async function readSavedAnalysis({ data, ...input }: Omit<SavedInput, 'data'> & { data: FileBytes }, signal?: AbortSignal): Promise<SavedResult> {
   // Emscripten's classic Node loader caches the module. A worker gives the
@@ -52,11 +48,11 @@ export async function readSavedAnalysis({ data, ...input }: Omit<SavedInput, 'da
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await new Promise<SavedResult>((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('Rizin did not finish with the copy of the project in 90 seconds.')), 90000);
+      timer = setTimeout(() => reject(new Error('Baseline analysis timed out.')), 90000);
       signal?.addEventListener('abort', () => reject(new Error('Stopped.')), { once: true });
-      worker.once('message', (result: Reply) => result.ok ? resolve(result.value) : reject(new ToolError(result.code, result.error)));
+      worker.once('message', (result: Reply) => result.ok ? resolve(result.value) : reject(new Error(result.error)));
       worker.once('error', reject);
-      worker.once('exit', code => reject(new Error('The copy of the project ended early (' + code + ').')));
+      worker.once('exit', code => reject(new Error('Baseline worker exited before completing (' + code + ').')));
     });
   } finally {
     clearTimeout(timer);
@@ -76,7 +72,6 @@ if (parentPort && workerData?.data) {
     const run = (command: string) => engine.cmd(command);
     const value: SavedResult = {};
     if (input.debug) value.debug = readDebugRecords(run);
-    if (input.start) value.evaluated = evaluateInstructions(run, input.start);
     if (input.address != null) {
       value.functions = captureFunctions(run, [input.address]);
       value.target = readTarget(run, input.target);
@@ -89,7 +84,7 @@ if (parentPort && workerData?.data) {
     }
     result = { ok: true, value: { ...value, runtime: engine.runtimeKey } };
   } catch (error) {
-    result = { ok: false, error: error instanceof Error ? error.message : String(error), code: codeOf(error) };
+    result = { ok: false, error: error instanceof Error ? error.message : String(error) };
   } finally {
     engine.close();
   }

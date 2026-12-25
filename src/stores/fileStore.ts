@@ -16,16 +16,14 @@ export interface LoadedFile {
   size: number;
   loadedAt: number;
   temporary?: boolean;
-  // how the text looked that these bytes come from.
-  text?: import('../../mcp/src/containers/hexText').TextLayout;
   path?: string;
   artifactHash?: string;
   // AnalysisPage hands this to RizinInstance.open().
   projectData?: Uint8Array;
 }
 
-export const savedFile = ({ id, name, artifactHash, target, fileSize, text }: RzwebContext): LoadedFile =>
-  ({ id, name, artifactHash, target, text, size: fileSize, tab: {}, loadedAt: Date.now() });
+export const savedFile = ({ id, name, artifactHash, target, fileSize }: RzwebContext): LoadedFile =>
+  ({ id, name, artifactHash, target, size: fileSize, tab: {}, loadedAt: Date.now() });
 
 export interface RecentFile {
   name: string;

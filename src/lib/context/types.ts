@@ -25,8 +25,6 @@ export interface RzwebContext {
   tags?: string[];
   searches?: SavedQuery[];
   bookmarks?: { address: number | string; name: string }[];
-  // how the text was written that the file came from.
-  text?: import('../../../mcp/src/containers/hexText').TextLayout;
   seek?: string;
   // the edited file that was last downloaded.
   downloadedHash?: string;

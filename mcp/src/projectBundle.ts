@@ -1,4 +1,4 @@
-import { projectName, shownName } from './names.js';
+import { projectName } from './names.js';
 import { ToolError } from './toolError.js';
 import { validateTarget, type RawTarget } from './target.js';
 
@@ -134,33 +134,14 @@ export interface ProjectOrigin {
   kind: 'fork' | 'member' | 'import';
   name: string;
   hash?: string;
-  // the way to a member through the files that contain it.
-  path?: string[];
-}
-
-// a project file has room for one kilobyte of it. the end says most.
-export function originPath(names: string[]) {
-  const kept: string[] = [];
-  let left = 1024;
-  for (const name of [...names].reverse()) {
-    const bytes = new TextEncoder().encode(name);
-    if (bytes.length > left) {
-      kept.unshift('\u2026' + new TextDecoder().decode(bytes.subarray(bytes.length - left)).replace(/^\ufffd+/, ''));
-      break;
-    }
-    kept.unshift(name);
-    left -= bytes.length;
-  }
-  return kept;
 }
 
 export function checkOrigin(value: unknown): ProjectOrigin | undefined {
   if (value === undefined) return undefined;
-  const { kind, name, hash, path } = (value ?? {}) as ProjectOrigin;
+  const { kind, name, hash } = (value ?? {}) as ProjectOrigin;
   if (!['fork', 'member', 'import'].includes(kind) || typeof name !== 'string' ||
-      (hash !== undefined && !/^[a-f0-9]{64}$/.test(hash)) ||
-      (path !== undefined && !(Array.isArray(path) && path.length < 9 && path.every(step => typeof step === 'string')))) throw new Error('Invalid project origin.');
-  return { kind, name: projectName(name), hash, path: path && originPath(path.map(shownName)) };
+      (hash !== undefined && !/^[a-f0-9]{64}$/.test(hash))) throw new Error('Invalid project origin.');
+  return { kind, name: projectName(name), hash };
 }
 
 export interface ProjectMetadata {
@@ -187,7 +168,7 @@ export const isDepth = (value: unknown): value is number => Number.isInteger(val
 // v3 puts u32 length and the workspace data of projectExtras.ts in front of the v1 file.
 // v4 is like v3, maybe without workspace data, but its v1 file has a zero byte in place of the binary.
 const checksumSize = 32;
-const metadataLimit = 1 << 20;
+const metadataLimit = 4096;
 
 function checkMetadata(value: ProjectMetadata) {
   for (const field of ['originalHash', 'editedFrom', 'workingHash', 'databaseHash'] as const) {

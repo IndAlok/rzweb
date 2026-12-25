@@ -255,58 +255,6 @@ withEngine('describes every call of rz, and each example runs', async () => {
   }
 });
 
-parity('the calls that read answer as the release does', async () => {
-  const { session, engine } = await open();
-  await engine('aa');
-  const read = async (call: string) => JSON.parse((await session.runScriptAndRefresh(`return JSON.stringify(${call})`, 'js')).output);
-  const [functions, symbols, references, strings, code, bytes] = reference(resolve(fixtures!, 'tiny'),
-    ['aa;aflj', 'isj', 'axlj', 'izzj', `pdj 4 @ ${main}`, `pxj 16 @ ${main}`]).map(report => JSON.parse(report));
-  const at = (address: number) => '0x' + address.toString(16);
-  type Row = Record<string, never>;
-  expect((await read('rz.listFunctions()')).items.map(({ name, address, size, nbb }: Row) => [name, address, size, nbb]))
-    .toEqual(functions.map(({ name, offset, size, nbbs }: Row) => [name, at(offset), size, nbbs]));
-  // rizin gives text outside memory the highest address.
-  expect((await read('rz.listStrings()')).items)
-    .toEqual(strings.map(({ vaddr, string, length }: Row) => ({ addr: vaddr === 2 ** 64 ? null : vaddr, string, length })));
-  for (const [table, rows] of [['isj', symbols], ['axlj', references]]) {
-    expect((await read(`rz.records('${table}', 0, 1000)`)).items.map(({ record }: Row) => record), table).toEqual(rows);
-  }
-  expect((await read("rz.disassemble('main', 4)")).map(({ address, bytes, text }: Row) => [address, bytes, text]))
-    .toEqual(code.map(({ offset, bytes, disasm }: Row) => [at(offset), bytes, disasm]));
-  expect(await read("[...rz.bytes('main', 16)]")).toEqual(bytes);
-});
-
-withEngine('one call reads a whole list, whatever its length', async () => {
-  const session = await startSession();
-  onTestFinished(() => session.close());
-  const count = 1200;
-  const rows = Array.from({ length: count }, (_, i) => `\xc3name${String(i).padStart(6, '0')}\0${'\0'.repeat(4)}`);
-  const data = Uint8Array.from(rows.join(''), letter => letter.charCodeAt(0));
-  await session.open({ name: 'long', data, target: { arch: 'x86', bits: 64, bigEndian: false, base: '0x0' } }, { deferAnalysis: true, noAnalysis: true });
-  const { output, error } = await session.runScriptAndRefresh(`
-    rz.cmd('af @@s:0 ${count * 16} 16');
-    const calls = [limit => rz.listFunctions(0, limit), limit => rz.listStrings(0, limit, 'name'), limit => rz.records('flj', 0, limit, 'fcn.')];
-    return calls.map(call => [call().items.length, call(5000).items.length, call(Infinity).items.length].join()).join(';')`, 'js');
-  expect(error).toBeUndefined();
-  expect(output).toBe(Array(3).fill(`100,${count},${count}`).join(';'));
-});
-
-withEngine('a cut output says how to get all of it', async () => {
-  const { session } = await open({ maxOutputBytes: 1024 });
-  const advice = 'Raise the limit for command output in Settings and reopen the binary.';
-  const run = (source: string, language: Language = 'js') => session.runScriptAndRefresh(source, language);
-  expect((await run('return rz.cmd("pd 100")')).error).toContain(advice);
-  expect((await run('return rz.records("isj")')).error).toContain(advice);
-  const { output, error } = await run('pd 100', 'rz');
-  expect(output).toContain('0x');
-  expect(error).toBe('Script output truncated. ' + advice);
-  expect(() => session.scriptCall('records', ['isj'])).toThrow(advice);
-  expect(await run('const { truncated, output } = rz.result("pd 100"); return [truncated, output.length > 0].join()')).toEqual({ output: 'true,true' });
-  // a loop that never ends would fill the memory of the page.
-  const printed = await run('for (let i = 0; i < 5000; i++) console.log("x");');
-  expect(printed).toEqual({ output: Array(512).fill('x').join('\n'), error: 'The script was stopped. It printed more than 1 KB. ' + advice });
-});
-
 it('lists the same calls in the readme', () => {
   const rows = [...readme().matchAll(/^\| `(.+?)` \| (.+?) \| (\w+) \| `(.+)` \|$/gm)].map(([, call, gives, access, example]) => ({ call, gives, access, example }));
   expect(rows).toEqual(apiNames.map(name => ({ ...scriptApi[name] })));

@@ -68,9 +68,6 @@ export function findSettings(settings: EngineSetting[], text: string) {
   return settings.filter(({ name, description = '' }) => `${name} ${description}`.toLowerCase().includes(wanted));
 }
 
-// pdj and pdfj name registers as the last text listing did. this one makes them follow asm.sub.reg.
-export const textListing = 'pi 1';
-
 // an option can explain itself, like '0 = do not show flag'.
 export const optionValue = (option: string) => option.split(' = ')[0];
 
@@ -107,7 +104,8 @@ export function prepareSetting(run: Run, project: ProjectText, scope: SettingSco
     if (setting.type === 'integer' ? number(kept) !== number(value) : kept !== value) {
       throw new ToolError('invalid-argument', `Rizin does not take ${value ? `"${value}"` : 'an empty text'} for ${name}.${log && ' ' + log.split('\n')[0].replace(/^ERROR: /, '')}`);
     }
-    if (name === 'asm.sub.reg') run(textListing);
+    // pdj and pdfj take this one from the last text listing.
+    if (name === 'asm.sub.reg') run('pi 1');
     return { name, previous: setting.value, value: kept, changed: kept !== setting.value };
   };
 }

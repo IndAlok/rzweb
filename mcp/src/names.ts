@@ -12,6 +12,3 @@ export function cleanName(name: string): string {
 }
 
 export const projectName = (name: string) => cleanName(name) || 'unnamed';
-
-// the name of a file inside another one. what can't be seen or turns the direction of writing is made visible.
-export const shownName = (name: string) => name.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '\ufffd').slice(0, 4096) || '\ufffd';

@@ -4,7 +4,7 @@ import { commandBridge, guardCalls, requireComplete, type CheckedCommand, type C
 import { readRecord, writeRecord, type AnalysisRecord } from './analysisRecord.js';
 import { readBase, saveAtBase } from './loadBase.js';
 import { projectBase } from './revision.js';
-import { settingValues, textListing } from './settings.js';
+import { settingValues } from './settings.js';
 import { runtimeKey } from './stages.js';
 import { checkTypeDatabases, headerStatusPatch } from './typeWorkspace.js';
 import { dropChangedVariables } from './typedAddress.js';
@@ -249,7 +249,6 @@ export class WasmEngine {
     dropChangedVariables(command => this.cmd(command), rzdb);
     const applied = api.applyProject ? api.applyProject(id, this.projectPath) : api.loadProject(id, this.projectPath, 1);
     if (!applied) throw new ToolError('damaged-project', api.getLastError(id) || 'Rizin could not load this project.');
-    this.cmd(textListing);
     this.record = record;
   }
 

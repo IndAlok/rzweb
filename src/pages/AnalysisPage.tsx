@@ -1433,10 +1433,8 @@ export default function AnalysisPage() {
       </Suspense>}
 
       {inspector && activeInstance && <Suspense fallback={null}>
-        <ViewMemory value={keptViews(activeInstance)}>
-          <AnalysisInspector key={activeTabId} instance={activeInstance} open={inspector}
-            revision={analysisRevision} address={inspected.address ?? here} part={inspected.part} close={() => { setInspector(false); setInspected({}); }} />
-        </ViewMemory>
+        <AnalysisInspector key={activeTabId} instance={activeInstance} open={inspector}
+          revision={analysisRevision} address={inspected.address ?? here} part={inspected.part} close={() => { setInspector(false); setInspected({}); }} />
       </Suspense>}
 
       {declaring && activeInstance && <Suspense fallback={null}>

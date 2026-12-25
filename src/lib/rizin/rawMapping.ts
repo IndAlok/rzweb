@@ -1,6 +1,5 @@
 import { address64 } from '../../../mcp/src/location';
 import { parseLocation } from '@/lib/rizin/navigation';
-import type { Placement } from '../../../mcp/src/containers/container';
 import { targets, validateTarget, type RawTarget } from '../../../mcp/src/target';
 
 export interface RegionDraft {
@@ -14,7 +13,6 @@ export function rawMapping(
   base: string,
   rows: RegionDraft[],
   length: number,
-  entry = '',
 ) {
   function virtual(text: string, size: number) {
     const address = address64(text.trim());
@@ -30,7 +28,6 @@ export function rawMapping(
       size: parseLocation(size) ?? -1,
     }));
   }
-  if (entry.trim()) target.entry = virtual(entry, 0);
   validateTarget(target, length);
   return target;
 }
@@ -49,18 +46,16 @@ export interface OpeningDraft {
   // of a raw file.
   base: string;
   regions: RegionDraft[];
-  // empty when nobody knows where its code begins.
-  entry: string;
   // empty for the base that the file names.
   loadBase: string;
 }
 
 export const emptyDraft: OpeningDraft = {
-  loader: automatic, arch: '', cpu: '', bits: 0, bigEndian: false, base: '0x0', regions: [], entry: '', loadBase: '',
+  loader: automatic, arch: '', cpu: '', bits: 0, bigEndian: false, base: '0x0', regions: [], loadBase: '',
 };
 
 export function readDraft(draft: OpeningDraft, length: number, ownBase?: string | null): { target?: RawTarget; loadBase?: string } {
-  const { loader, arch, cpu, bits, bigEndian, base, regions, entry } = draft;
+  const { loader, arch, cpu, bits, bigEndian, base, regions } = draft;
   if (loader === automatic) {
     const text = draft.loadBase.trim();
     if (!text || !ownBase) return {};
@@ -70,17 +65,5 @@ export function readDraft(draft: OpeningDraft, length: number, ownBase?: string 
   }
   if (loader === otherProcessor && !(arch && bits)) throw new Error('Choose a processor.');
   const profile = loader === otherProcessor ? { arch, bits, bigEndian, ...(cpu && { cpu }) } : targets[loader];
-  return { target: rawMapping(profile, base, regions, length, entry) };
-}
-
-type Placed = Partial<Omit<Placement, 'base' | 'entry'>> & { base?: number | string; entry?: number | string };
-
-// what a container says about a file inside it, or a proposal. the processor can be missing.
-export function draftOf({ arch = '', bits = 0, bigEndian = false, cpu = '', base = 0, regions = [], entry }: Placed): OpeningDraft {
-  const hex = (value: number | string) => typeof value === 'string' ? value : '0x' + value.toString(16);
-  const common = targets.findIndex((target) => !cpu && target.arch === arch && target.bits === bits && target.bigEndian === bigEndian);
-  return {
-    loader: common < 0 ? otherProcessor : common, arch, cpu, bits, bigEndian, base: hex(base), entry: entry === undefined ? '' : hex(entry), loadBase: '',
-    regions: regions.map(({ offset, address, size }) => ({ offset: hex(offset), address: hex(address), size: hex(size) })),
-  };
+  return { target: rawMapping(profile, base, regions, length) };
 }

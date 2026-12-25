@@ -6,7 +6,7 @@ export const reads = new Set<RizinMethod>([
   'getFunctionDetails', 'getXrefs', 'getCallGraph', 'getDecompilation', 'getAutocomplete', 'readMemory', 'readFileSlice',
   'mappedPage', 'searchFileBytes', 'searchRecords', 'searchMapped', 'analysisSnapshot', 'describeInstruction', 'describeFunction',
   'describeAddress', 'readComment', 'describeDecodeOverrides', 'inspectType', 'listFunctions', 'listStrings', 'functionBriefing', 'compareRevision',
-  'exportProject', 'exportedProject', 'findings', 'exportBinary', 'copyProject', 'matchDebugFile', 'reloadReport', 'setWriteMode', 'settings', 'seek', 'scriptCall',
+  'exportProject', 'exportedProject', 'findings', 'exportBinary', 'matchDebugFile', 'reloadReport', 'setWriteMode', 'settings', 'seek', 'scriptCall',
 ]);
 
 type Session = Pick<RizinInstance, 'pendingSave' | 'saveIssue' | 'job' | 'waiting' | 'cancelAnalysis' | 'flush'>;

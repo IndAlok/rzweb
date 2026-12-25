@@ -116,20 +116,14 @@ export function visibleSpans(rows: unknown[]): Span[] {
   });
 }
 
-// whether every byte of the range lies in a map with this permission.
-export function isMapped(rows: unknown[], first: Address, bytes: number, permission: 'r' | 'w' | 'x') {
+// every byte of the range must lie in a map with this permission.
+export function requireMapped(rows: unknown[], first: Address, bytes: number, permission: 'r' | 'x') {
   const end = BigInt(first) + BigInt(bytes);
-  if (end > 0xffffffffffffffffn) return false;
   for (let at = BigInt(first); at < end;) {
     const found = visibleMapping(rows, String(at));
-    if (!found?.map.perm.includes(permission)) return false;
+    if (!found?.map.perm.includes(permission)) {
+      throw new ToolError('invalid-argument', 'The range must fit inside ' + (permission === 'x' ? 'executable' : 'readable') + ' mappings.');
+    }
     at = found.end;
-  }
-  return true;
-}
-
-export function requireMapped(rows: unknown[], first: Address, bytes: number, permission: 'r' | 'x') {
-  if (!isMapped(rows, first, bytes, permission)) {
-    throw new ToolError('invalid-argument', 'The range must fit inside ' + (permission === 'x' ? 'executable' : 'readable') + ' mappings.');
   }
 }

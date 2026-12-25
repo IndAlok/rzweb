@@ -217,8 +217,6 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       };
     case 'describeTarget':
       return active.describeTarget(request.question);
-    case 'proposeTargets':
-      return { proposals: active.proposeTargets() };
     case 'listProcessors':
       return { processors: await active.listProcessors() };
     case 'describeProcessor':
@@ -257,8 +255,6 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return { rows: active.findings(request.bookmarks) };
     case 'describeInstruction':
       return { info: active.describeInstruction(request.address) };
-    case 'evaluate':
-      return { result: active.evaluate(request.start) };
     case 'describeFunction':
       return { info: active.describeFunction(request.address) };
     case 'describeAddress':
@@ -324,9 +320,7 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'patchFile':
       return active.patchFile(request.offset, request.hex);
     case 'exportBinary':
-      return await active.exportBinary(request.text);
-    case 'copyProject':
-      return await active.copyProject();
+      return await active.exportBinary();
     case 'matchDebugFile':
       return active.matchDebugFile(request.data);
     case 'runScript':
@@ -353,11 +347,14 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'checkpoint':
       return { ok: await active.checkpoint() };
     case 'close':
+      say('worker: close begins');
       await active.close();
+      say('worker: close ends');
       return {};
   }
 }
 
+const say = (text: string) => { void fetch('/log?' + encodeURIComponent('  ' + text + ' at ' + Math.round(performance.timeOrigin + performance.now()) % 1000000)); };
 async function handleRequest(request: RizinRequest): Promise<void> {
   if (!session) {
     post({ id: request.id, ok: false, error: 'Rizin session is not ready' });
@@ -392,6 +389,7 @@ ctx.addEventListener('message', event => {
   if (event.origin && event.origin !== self.location.origin) return;
   const message = event.data;
   if (!message || typeof message !== 'object') return;
+  if (message.method === 'close') say('worker: close arrived');
   if ('control' in message) {
     if (message.control === 'init') init(message.runtime);
     else if (message.control === 'stopFlag') stopFlag = message.flag;

@@ -26,9 +26,6 @@ function headerLines(source: string) {
   return [...comments.matchAll(/^[^\S\n]*\/\/\s*@(\w+)(.*)$/gm)].map(([, key, value]) => [key, value.trim()]);
 }
 
-const higher = (key: keyof typeof limits, value: number) =>
-  value < limits[key].most ? ` Its line with @${key} can allow up to ${limits[key].most}.` : '';
-
 export const duration = (seconds: number) => seconds + (seconds === 1 ? ' second' : ' seconds');
 
 export const isExtension = (source: string) => headerLines(source).some(([key]) => key === 'extension');
@@ -112,7 +109,6 @@ interface Start {
   source: string;
   names: string[];
   apiVersion: number;
-  mostPrints: number;
 }
 
 // what the worker of an extension runs. it gets there as text, so it uses nothing from outside.
@@ -121,17 +117,12 @@ function sandbox() {
   for (let scope: object | null = self; scope; scope = Object.getPrototypeOf(scope)) {
     for (const name of ['caches', 'Worker']) Reflect.deleteProperty(scope, name);
   }
-  self.onmessage = async ({ data: { source, names, apiVersion, mostPrints }, ports: [port] }: MessageEvent<Start>) => {
+  self.onmessage = async ({ data: { source, names, apiVersion }, ports: [port] }: MessageEvent<Start>) => {
     const waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
     let last = 0;
     let idle = () => {};
     const turn = () => new Promise(done => setTimeout(done));
-    let prints = 0;
-    // a loop without an end sends faster than the page can read, so the page could not stop it in time.
-    const log = (...values: unknown[]) => {
-      if (++prints > mostPrints) throw new Error(`It printed more than ${mostPrints} times. Print several lines at once, or return them as a table or a file.`);
-      port.postMessage({ log: values });
-    };
+    const log = (...values: unknown[]) => port.postMessage({ log: values });
     const fail = (error: unknown) => port.postMessage({ error: error instanceof Error ? error.message : String(error) });
     const calls = names.map(name => [name, (...args: unknown[]) => new Promise((resolve, reject) => {
       port.postMessage({ id: ++last, name, args });
@@ -183,7 +174,6 @@ interface Host {
 }
 
 const MOST_CALLS = 1000;
-const MOST_PRINTS = 10000;
 const START_SECONDS = 30;
 
 // runs in a frame that has no origin, no network and no storage, and that is gone when this returns.
@@ -201,7 +191,7 @@ export async function runExtension(extension: Extension, source: string, { call,
   let open = 0;
   const count = (size: number) => {
     written += size;
-    if (written > megabytes * 2 ** 20) throw new Error(`The extension was stopped. Its output is larger than ${megabytes} MB.${higher('megabytes', megabytes)}`);
+    if (written > megabytes * 2 ** 20) throw new Error(`The extension was stopped. Its output is larger than ${megabytes} MB.`);
   };
   const answer = async (name: ApiName, args: unknown[]) => {
     const reason = apiNames.includes(name) ? refusal(extension, name) : `Extensions have no rz.${name}.`;
@@ -223,7 +213,7 @@ export async function runExtension(extension: Extension, source: string, { call,
       };
       const receive = ({ started, id, name, args, log: values, error, value }: Record<string, unknown>) => {
         if (started) {
-          if (!running) limit(seconds, `The extension was stopped. It ran longer than ${duration(seconds)}.${higher('seconds', seconds)}`);
+          if (!running) limit(seconds, `The extension was stopped. It ran longer than ${duration(seconds)}.`);
           running = true;
         } else if (Array.isArray(values)) {
           const text = values.map(value => show(value)).join(' ');
@@ -249,7 +239,7 @@ export async function runExtension(extension: Extension, source: string, { call,
       frame.sandbox.add('allow-scripts');
       frame.hidden = true;
       frame.srcdoc = frameSource;
-      const start: Start = { source, names: apiNames, apiVersion, mostPrints: MOST_PRINTS };
+      const start: Start = { source, names: apiNames, apiVersion };
       frame.onload = () => frame.contentWindow!.postMessage({ worker: `(${sandbox})()`, start }, '*', [port2]);
       document.body.append(frame);
     });

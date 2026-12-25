@@ -49,11 +49,16 @@ const STARTER_SCRIPTS: SavedScript[] = [
 // @kind panel
 // @access records
 
-const { items } = await rz.listFunctions(0, Infinity);
-items.sort((a, b) => b.size - a.size);
+const all = [];
+let page;
+do {
+  page = await rz.listFunctions(all.length, 1000);
+  all.push(...page.items);
+} while (all.length < page.total);
+all.sort((a, b) => b.size - a.size);
 return {
   columns: ['name', { title: 'address', kind: 'address' }, { title: 'size', kind: 'number' }, { title: 'blocks', kind: 'number' }],
-  rows: items.slice(0, 100).map(item => [item.name, item.address, item.size, item.nbb]),
+  rows: all.slice(0, 100).map(item => [item.name, item.address, item.size, item.nbb]),
 };`,
     updatedAt: 0,
   },
@@ -66,8 +71,12 @@ return {
 // @kind exporter
 // @access records
 
-const { items } = await rz.records('isj', 0, Infinity);
-const lines = items.map(({ address, record }) => (address ?? 'none') + ' ' + record.name);
+const lines = [];
+let page;
+do {
+  page = await rz.records('isj', lines.length, 1000);
+  for (const { address, record } of page.items) lines.push((address ?? 'none') + ' ' + record.name);
+} while (lines.length < page.total);
 return { name: 'symbols.txt', content: lines.join('\\n') };`,
     updatedAt: 0,
   },

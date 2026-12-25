@@ -45,16 +45,6 @@ export function formatField(key: string, value: unknown, bits = 64): string {
   return String(value);
 }
 
-// parts of so many lines each. together they are the text.
-export function textBlocks(text: string, lines: number): string[] {
-  const blocks: string[] = [];
-  for (let start = 0, end = 0; start < text.length; start = end) {
-    for (let line = 0; line < lines && end < text.length; line++) end = text.indexOf('\n', end) + 1 || text.length;
-    blocks.push(text.slice(start, end));
-  }
-  return blocks;
-}
-
 export { stripAnsi } from '../../../mcp/src/command';
 export { plainText } from '../../../mcp/src/names';
 

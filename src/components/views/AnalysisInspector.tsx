@@ -13,7 +13,6 @@ import { splitTypes, type TypeRow } from '@/lib/rizin/navigation';
 import { readTable } from '@/lib/rizin/records';
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
 import { downloadBytes } from '@/lib/utils/download';
-import { CodeEvaluation } from './CodeEvaluation';
 import { TypeWorkspace, type TypeSelection } from './TypeWorkspace';
 
 type FunctionInfo = Awaited<ReturnType<RizinInstance['describeFunction']>>;
@@ -68,27 +67,8 @@ function Declaration({ text, types, open }: { text: string; types: TypeRow[]; op
     : <button key={i} type="button" className="text-left text-primary hover:underline" title={'Open ' + part} onClick={() => open(part)}>{part}</button>);
 }
 
-function Effects({ effects }: Pick<NonNullable<InstructionInfo>, 'effects'>) {
-  if (!('reads' in effects)) return <p>Registers and memory: {effects.missing}</p>;
-  const { reads, writes, conditional, memory, stack, missing } = effects;
-  const rows = [
-    ['Registers read', reads.join(', ')],
-    ['Registers changed', writes.map(name => name + (conditional.includes(name) ? ' (under a condition)' : '')).join(', ')],
-    ['Memory', memory.map(kind => kind === 'read' ? 'read' : 'written').join(', ')],
-    ['Stack pointer', stack === null ? missing ? 'unknown' : 'depends on a value' : stack ? (stack > 0 ? '+' : '') + byteCount(stack) : 'unchanged'],
-  ];
-  return <div className="space-y-1">
-    <table aria-label="Effects" className="w-full text-left text-xs">
-      <tbody>{rows.map(([title, value]) => <tr key={title} className="border-t first:border-0">
-        <th scope="row" className="w-40 py-1 font-normal text-muted-foreground">{title}</th><td className="break-words font-mono">{value || 'none'}</td>
-      </tr>)}</tbody>
-    </table>
-    {missing && <p className="text-xs text-muted-foreground">{missing}</p>}
-  </div>;
-}
-
 export function AnalysisInspector({ instance, address, open, close, revision, part = 'instruction' }: Props) {
-  const [tab, setTab] = useState<'instruction' | 'function' | 'overrides' | 'evaluate'>(part);
+  const [tab, setTab] = useState<'instruction' | 'function' | 'overrides'>(part);
   const [instruction, setInstruction] = useState<InstructionInfo>();
   const [fn, setFunction] = useState<FunctionInfo>();
   const [error, setError] = useState('');
@@ -194,7 +174,7 @@ export function AnalysisInspector({ instance, address, open, close, revision, pa
       <DialogContent className="max-h-[85dvh] w-[96vw] max-w-3xl overflow-auto">
         <DialogHeader>
           <DialogTitle>Analysis at {formatAddressShort(address)}</DialogTitle>
-          <DialogDescription>Inspect the instruction, its overrides or the containing function, or run the code from here on test values.</DialogDescription>
+          <DialogDescription>Inspect the instruction, its overrides, or the containing function.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline"
@@ -203,14 +183,11 @@ export function AnalysisInspector({ instance, address, open, close, revision, pa
             aria-pressed={tab === 'function'} disabled={busy} onClick={() => setTab('function')}>Function</Button>
           <Button size="sm" variant="outline"
             aria-pressed={tab === 'overrides'} disabled={busy} onClick={() => setTab('overrides')}>Decode overrides</Button>
-          <Button size="sm" variant="outline"
-            aria-pressed={tab === 'evaluate'} disabled={busy} onClick={() => setTab('evaluate')}>Evaluate</Button>
-          {(tab === 'instruction' || tab === 'function') && info && <Button size="sm" variant="outline" onClick={() => downloadBytes(
+          {tab !== 'overrides' && info && <Button size="sm" variant="outline" onClick={() => downloadBytes(
             new TextEncoder().encode(JSON.stringify(info, null, 2)), tab + '-' + info.address + '.json')}>Export JSON</Button>}
         </div>
         {tab === 'overrides'
           ? <DecodeOverrides instance={instance} address={address} revision={revision} busy={busy} setBusy={setBusy} />
-          : tab === 'evaluate' ? <CodeEvaluation instance={instance} address={address} revision={revision} />
           : error ? <p role="alert" className="text-sm text-destructive">{error}</p> : info === undefined
             ? <p role="status" className="text-sm">Reading Rizin analysis…</p>
             : info === null && <p className="text-sm">No {tab} record at this address.</p>}
@@ -220,7 +197,6 @@ export function AnalysisInspector({ instance, address, open, close, revision, pa
             <p className="break-all text-xs text-muted-foreground">{String(op.bytes)} · {byteCount(Number(op.size))} · {String(op.type)}</p>
           </div>
           {op.description != null && <p>{String(op.description)}</p>}
-          <Effects effects={instruction.effects} />
           {[['Operands', op.opex], ['ESIL', op.esil], ['RzIL', op.rzil], ['Native instruction record', op]].map(([title, value]) =>
             <details key={String(title)} className="rounded border p-2" open={title === 'Operands'}>
               <summary className="cursor-pointer">{String(title)}</summary>
