@@ -347,7 +347,7 @@ check('a file without a header gets proposals, and nothing is chosen before one 
 
 // a small file for each format that the other suites do not open.
 const kinds = {
-  'answer.luac': 'luac', 'answer.pyc': 'pyc', 'bios.rom': 'bios', 'blink.avr': 'avr', 'boot.art': 'art', 'boot.img': 'bootimg', 'c166.obj': 'omf166',
+  'answer.luac': 'luac', 'answer.pyc': 'pyc', 'bios.rom': 'bios', 'blink.avr': 'avr', 'boot.art': 'art', 'boot.img': 'bootimg', 'c166.obj': 'omf',
   'c166.rom': 'c166', 'classes.dex': 'dex', 'default.xbe': 'xbe', 'dos.exe': 'mz', dyld_shared_cache_arm64: 'dyldcache', 'firm.bin': 'nin3ds',
   'fixture.bflt': 'bflt', 'fixture.cart': 'elf', 'fixture.cgc': 'cgc', 'fixture.dol': 'dol', 'fixture.ecoff': 'ecoff', 'fixture.gb': 'ningb',
   'fixture.gba': 'ningba', 'fixture.hunk': 'hunk', 'fixture.kex': 'menuet', 'fixture.lx': 'le', 'fixture.md': 'smd', 'fixture.nds': 'ninds',

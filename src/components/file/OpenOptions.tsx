@@ -286,7 +286,8 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
   useEffect(() => {
     if (!early || view === 'looking' || undecided) return;
     setEarly(undefined);
-    if (view === 'file') void open(early);
+    // the reason why it cannot open stands under the fields by now.
+    if (view === 'file' && !refusal) void open(early);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [early, view, undecided]);
 

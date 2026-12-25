@@ -473,9 +473,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       return readTable(table, engine.readReport(commandOf(table)), target);
     } catch (error) {
       if (error instanceof OutputTooLarge) throw error;
-      const reason = reasonOf(error);
-      const help = reason.includes('exceeds max region size') ? ' The file is larger than Rizin searches in one go. Raise the setting search.str.max_region_size with edit_setting and repeat the call.' : '';
-      throw new ToolError('unavailable', `Could not read the list "${tables[table]}".${help}`, reason);
+      throw new ToolError('unavailable', `Could not read the list "${tables[table]}".`, reasonOf(error));
     }
   };
   // an entry gets the exact address of its other end and the name of the function there.
