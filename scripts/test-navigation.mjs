@@ -851,6 +851,7 @@ check('the function list is one stop for the tab key, and the arrow keys move in
   key('PageUp');
   await until(() => Number(focused()) < 0x4013a0, 'a page up', () => ', but ' + focused());
   const place = focused();
+  await pause(100);
   list.scrollTop = 0;
   await until(() => row('0x401000') && focused() === place, 'the focus on a row out of sight', () => ', but at ' + focused() + ' and not ' + place + ', the list is at ' + list.scrollTop + ' with ' + functions().map(rowOf));
   key('Home');

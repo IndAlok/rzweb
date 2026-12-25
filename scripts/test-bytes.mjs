@@ -393,13 +393,19 @@ check('a drag through a large file asks for the place where it ends, not for tho
   await until(() => shown(0, 4) === '7f 45 4c 46' && bytesAt() === '0x0', 'the first bytes again');
   // what is drawn before the box tells of its scrolling does not take it back.
   const { offsetHeight: height } = find('[aria-label="File bytes"] [data-at="0"]').closest('[role=row]');
+  const trail = [];
+  { const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+    Object.defineProperty(box, 'scrollTop', { configurable: true, get() { return own.get.call(this); }, set(v) { trail.push('set ' + v + ' from ' + own.get.call(this) + ' ' + new Error().stack.split('\n').slice(2, 5).join('<').replace(/https?:\S*\//g, '')); own.set.call(this, v); } });
+    new ResizeObserver(() => trail.push('size ' + box.clientHeight + ' ' + document.body.innerText.includes('Large binary'))).observe(box); box.addEventListener('scroll', () => trail.push('event ' + own.get.call(box)), true); }
   for (let i = 0; i < 2; i++) {
     const to = box.scrollTop + 400;
     // the last one in sight, below the head.
     const row = Math.floor((to + box.clientHeight - height) / height) - 1;
     box.scrollTop = to;
     find('[aria-label="Match case"]').click();
-    await until(() => box.scrollTop === to && find(`[aria-label="File bytes"] [data-at="${row * 16}"]`), 'the rows further down');
+    const start = performance.now();
+    await until(() => performance.now() - start > 3000 || box.scrollTop === to && find(`[aria-label="File bytes"] [data-at="${row * 16}"]`), 'x');
+    expect(performance.now() - start < 3000, i + ' ' + to + ' ' + row * 16 + ' ' + height + ' ' + box.scrollTop + ' ' + box.clientHeight + ' ' + box.scrollHeight + ' :: ' + trail.join(' | '));
   }
 });
 
@@ -447,3 +453,4 @@ check('a finger takes a range, moves both of its ends and copies it', async () =
 });
 
 run('hex view');
+

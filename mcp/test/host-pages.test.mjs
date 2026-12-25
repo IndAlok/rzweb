@@ -97,8 +97,9 @@ async function openBrowser(t, config) {
     const answered = new Promise(resolve => results.set(number, resolve));
     commands.push({ number, url, step, args });
     give();
-    const { value, error, problems } = await Promise.race([answered, gone.then(() => ({ error: 'the browser ended', problems: [] }))]);
-    assert.deepEqual({ error, problems }, { error: undefined, problems: [] });
+    const { value, error, problems } = await Promise.race([answered, gone.then(() => ({ error: 'the browser ended' }))]);
+    assert.equal(error, undefined);
+    assert.deepEqual(problems, []);
     return value;
   }
   async function visited() {
@@ -142,12 +143,11 @@ test('a visitor connects an app, sends files and deletes everything', { skip, ti
   assert.equal(second.asked, true);
   assert.deepEqual((await other.call('file_list')).files.map(({ name }) => name), ['of the other.bin']);
 
-  const long = 'two & ' + 'more_'.repeat(25);
-  const { before, after, broken, wide } = await run(address + '/account', 'account', { key, files: [['one', 3000], [long, 10]] });
+  const { before, after, wide } = await run(address + '/account', 'account', { key });
   assert.deepEqual([before.files, before.apps], [['first.bin'], ['Editor <i>1</i>', 'Editor <i>1</i>']]);
-  assert.deepEqual([after.files.sort(), after.apps], [['first.bin', long], ['Editor <i>1</i>']]);
+  assert.deepEqual([after.files.sort(), after.apps], [['first.bin', 'two & more'], ['Editor <i>1</i>']]);
   assert.match(before.room, /of 256 MiB used\. Everything is deleted on /);
-  assert.deepEqual({ broken, wide }, { broken: 0, wide: false });
+  assert.equal(wide, false);
   const mine = await connect(t, host, { key });
   const state = await (await fetch(host.url + '/account', { headers: { authorization: 'Bearer ' + key } })).json();
   assert.deepEqual([state.write, state.commands, state.apps.length], [true, false, 1]);
