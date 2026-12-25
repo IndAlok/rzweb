@@ -1,11 +1,11 @@
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
-import { formatAddressShort } from '@/lib/utils/format';
+import { formatAddressShort, isLibrary } from '@/lib/utils/format';
 import type { RzFunction } from '@/types/rizin';
+
+export { isLibrary };
 
 export type FunctionOrder = 'address' | 'name' | 'size' | 'callers';
 export const functionOrders: Record<FunctionOrder, string> = { address: 'Address', name: 'Name', size: 'Largest first', callers: 'Most callers first' };
-
-export const isLibrary = (name: string) => /(^|\.)imp\./.test(name);
 
 // rizin puts the kind of a place in front of its name.
 const tones = [[/^(fcn|sym|dbg|method|main|entry\d*)(\.|$)/, 'text-func'], [/^str\./, 'text-text'], [/^(obj|data)\./, 'text-data']] as const;

@@ -72,9 +72,11 @@ import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane
 import { useProjectCard } from '@/hooks/useProjectCard';
 import { RizinTerminal, type RizinTerminalRef } from '@/components/terminal';
 import { lazyView } from '@/components/ui/lazyView';
-import { HexView, FunctionsView, StringsView, GraphView, CodeView, PinnedCode, ImportsView, ExportsView, SectionsView, HeaderInfoPanel, XrefsView, DecompilerView, FlagsView, CallGraphView, MappedView } from '@/components/views';
+import { HexView, FunctionsView, StringsView, CodeView, PinnedCode, ImportsView, ExportsView, SectionsView, HeaderInfoPanel, XrefsView, DecompilerView, FlagsView, MappedView } from '@/components/views';
 
 // Code-split the script editor so CodeMirror only loads when Scripts is opened.
+const GraphView = lazyView(() => import('@/components/views/GraphView').then(m => m.GraphView));
+const CallGraphView = lazyView(() => import('@/components/views/CallGraphView').then(m => m.CallGraphView));
 const WorkspaceSearch = lazyView(() => import('@/components/views/WorkspaceSearch').then(m => m.WorkspaceSearch));
 const ProjectComparison = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ProjectComparison));
 const ComparisonDialog = lazyView(() => import('@/components/views/ProjectComparison').then(m => m.ComparisonDialog));
@@ -311,7 +313,7 @@ export default function AnalysisPage() {
   const functionNames = useMemo(() => new Map(functions.map(({ offset, name }) => [addressValue(offset)!, name])), [functions]);
   const stringTexts = useMemo(() => stringsByAddress(strings), [strings]);
   const highlights = useEngineData(activeInstance, 'highlights', analysisRevision,
-    async rz => readHighlights(await rz.executeCommand('ecHj')), currentView === 'disasm' || companion === 'disasm').value;
+    async rz => readHighlights(await rz.executeCommand('ecHj')), [currentView, companion].some(view => view === 'disasm' || view === 'graph')).value;
 
   // what is on screen when slower work ends.
   const shown = useRef<Screen>(null!);
@@ -928,13 +930,8 @@ export default function AnalysisPage() {
   const placed = currentFile?.target || activeInstance?.loadBase
     ? 'The older format cannot store where this file was loaded.' : undefined;
 
-  const flowGraph = activeInstance && {
-    rizin: activeInstance, graph: code.graph.value ?? NO_GRAPH, owner: target?.address, currentAddress,
-    emptyHint: code.graph.error ?? code.problem, loading: code.loading || code.graph.loading,
-  };
-
   const onRow = useSteady({
-    menu: (address: Address, row: LineActions) => addressEntries(actionsAt(address), undefined, row),
+    menu: (address: Address, row?: LineActions) => addressEntries(actionsAt(address), undefined, row),
     onComment: handleSetComment, onHighlight: handleHighlight,
     onRead: (address: Address, length: number) => activeInstance!.readMemory(formatAddress(address), length),
     onRetry: () => setAnalysisRevision(v => v + 1),
@@ -945,6 +942,11 @@ export default function AnalysisPage() {
   const disassembly = <CodeView key={activeTabId} code={code} address={currentAddress} jump={seeks} {...rowActions}
     onSelect={navigation.select} onNavigate={navigation.openCode} onBeside={navigation.openBeside}
     onPage={navigation.openPage} onInspect={() => setInspector(true)} />;
+  const graphs = { ...rowActions, onListing: navigation.openCode, onBeside: navigation.openBeside };
+  const flowGraph = activeInstance && {
+    ...graphs, rizin: activeInstance, graph: code.graph.value ?? NO_GRAPH, owner: target?.address, name: fn?.name, currentAddress, onSelect: navigation.select,
+    problem: code.graph.error ?? code.problem, loading: code.loading || code.graph.loading,
+  };
   const help = activeInstance?.getCommandCatalog();
   const views = viewsOf(!!help && listingEngines(help).length > 0);
   const titleOf = (view: string) => views.find(({ id }) => id === view)?.title ?? 'Comparison';
@@ -1219,14 +1221,15 @@ export default function AnalysisPage() {
         baseAddress={hexLayout.base} totalSize={hexLayout.size} writeMode={writeMode} discard={discardChanges} />}
       {currentView === 'strings' && <StringsView key={activeTabId} strings={strings} {...tableControls}
         state={reports?.strings} onReload={async scan => activeInstance?.reloadReport('strings', scan)} onReferences={openReferences} />}
-      {currentView === 'graph' && flowGraph && <GraphView key={activeTabId} {...flowGraph} onSeek={address => navigation.seek(address, 'graph')} />}
+      {currentView === 'graph' && flowGraph && <Suspense fallback={<Opening>Loading the graph…</Opening>}><GraphView key={activeTabId} {...flowGraph} onSeek={address => navigation.seek(address, 'graph')} /></Suspense>}
       {currentView === 'xrefs' && activeInstance && <XrefsView rizin={activeInstance} revision={analysisRevision} address={currentAddress} onSeek={navigation.openCode} onBeside={navigation.openBeside} />}
       {currentView === 'explorer' && activeInstance && <Suspense fallback={<Opening>Loading Explorer…</Opening>}>
         <ExplorerView projectId={activeTabId!} currentAddress={currentAddress} inspect={setMappedAddress} key={activeTabId} rizin={activeInstance} revision={analysisRevision}
           wanted={activeTab?.explore} onWantedTaken={exploreTaken} onPhysical={navigation.openFile} onSeek={navigation.openCode} onHex={navigation.openHex} />
       </Suspense>}
       {currentView === 'flags' && activeInstance && <FlagsView key={activeTabId + viewFilter} rizin={activeInstance} revision={analysisRevision} filter={viewFilter} onSeek={navigation.openCode} onBeside={navigation.openBeside} />}
-      {currentView === 'callgraph' && activeInstance && <CallGraphView key={activeTabId} rizin={activeInstance} revision={analysisRevision} address={currentAddress} onSeek={navigation.openCode} />}
+      {currentView === 'callgraph' && activeInstance && <Suspense fallback={<Opening>Loading the graph…</Opening>}><CallGraphView key={activeTabId} {...graphs} rizin={activeInstance} revision={analysisRevision} address={currentAddress}
+        onSelect={(address, byKey) => navigation.seek(address, undefined, '', byKey)} onSeek={navigation.openCode} /></Suspense>}
       {currentView === 'scripts' && activeInstance && <Suspense fallback={<Opening>Loading the editor…</Opening>}>
         <ScriptsView key={activeTabId} rizin={activeInstance} sent={activeTab?.script} onSentConsumed={clearSentScript} onRestart={restartEngine} controls={tableControls} />
       </Suspense>}
@@ -1256,7 +1259,7 @@ export default function AnalysisPage() {
         place={readsCode && pinned ? formatAddress(pinned.address, 0) : undefined} />
       <div className="min-h-0 flex-1">
         {companion === 'terminal' && <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" onRestart={restartEngine} onOpenScript={on.openScript} />}
-        {companion === 'graph' && flowGraph && <GraphView key={activeTabId} {...flowGraph} onSeek={navigation.openCode} />}
+        {companion === 'graph' && flowGraph && <Suspense fallback={<Opening>Loading the graph…</Opening>}><GraphView key={activeTabId} {...flowGraph} onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" /></Suspense>}
         {companion === 'disasm' && (pinned
           ? <PinnedCode key={activeTabId} source={source} place={pinned} go={navigation.moveBeside} {...rowActions} onBeside={navigation.openCode} besideTitle="Open in main view" />
           : disassembly)}

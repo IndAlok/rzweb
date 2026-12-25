@@ -5,6 +5,7 @@ import {
   choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, callChain, longFunction, openPalette, offers, offer,
   rowChoice, runCommand, stroke, run,
 } from '/suite/page-kit.mjs';
+import { closeMenus } from '/suite/frame-kit.mjs';
 
 const link = (at, name) => linkIn(line(at), name);
 const press = async (at, name) => (await until(() => link(at, name), name + ' at ' + at)).click();
@@ -21,7 +22,7 @@ HTMLAnchorElement.prototype.click = async function () {
 };
 const exported = async (kind, name) => {
   files.delete(name);
-  (await until(() => button(kind), kind + ' export')).click();
+  await choice(() => button('Export'), kind);
   return until(() => files.get(name), name);
 };
 const model = async variant => JSON.parse(await exported('JSON', variant + '.json'));
@@ -30,7 +31,10 @@ const drawing = async variant => {
   const [nodes, edges] = ['rect', 'path'].map(shape => xml.querySelectorAll(shape).length - 1);
   return { nodes, edges, title: xml.querySelector('title').textContent, text: [...xml.querySelectorAll('text')].map(node => node.textContent).join('\n') };
 };
+const more = () => button('More for the graph');
 const row = name => all('[aria-label="Graph connections"] article').find(node => node.querySelector('button').textContent === name);
+// the diagram with everything in its place. it is laid out beside the page.
+const drawn = what => until(() => button('Map') ? find('[data-graph]').getAttribute('aria-busy') === 'false' : button('Diagram')?.click(), what);
 // the row alone says nothing, it can be on the page before.
 const reach = async at => {
   go(at);
@@ -39,7 +43,7 @@ const reach = async at => {
 const graphOf = async (at, name = 'Graph') => {
   await reach(at);
   await view(name);
-  await until(() => button('Map'), name + ' of ' + at);
+  await drawn(name + ' of ' + at);
 };
 
 check('labels and references of the listing lead somewhere', async () => {
@@ -131,21 +135,21 @@ check('a range marked as data shows as data', async () => {
 });
 
 check('a long function is drawn around the current instruction', async () => {
-  await workspace('long', longFunction(624));
-  const last = '0x' + (0x401000 + 624 * 22 + 3).toString(16);
+  await workspace('long', longFunction(1600));
+  const last = '0x' + (0x401000 + 1600 * 22 + 3).toString(16);
   await graphOf(last);
-  await until(() => says('Showing 200 of 1249 blocks'), 'how much is drawn');
+  await until(() => says('Showing 3000 of 3201 blocks'), 'how much is drawn');
   const { nodes, edges, title, text } = await drawing('cfg');
-  expect(nodes === 200 && text.includes(last) && !text.includes('0x401000'), nodes + ' blocks without the last one');
-  expect(title.includes('Showing 200 of 1249 blocks and ' + edges + ' of 1872 edges'), title);
+  expect(nodes === 3000 && text.includes(last) && !text.includes('0x401000'), nodes + ' blocks without the last one');
+  expect(title.includes('Showing 3000 of 3201 blocks and ' + edges + ' of 4800 edges'), title);
   const complete = await model('cfg');
-  expect(complete.nodes.length === 1249 && complete.edges.length === 1872 && !complete.truncated, 'a cut export');
+  expect(complete.nodes.length === 3201 && complete.edges.length === 4800 && !complete.truncated, 'a cut export');
   button('List and paths').click();
-  await until(() => says('1249 blocks · 1872 edges'), 'the whole list');
+  await until(() => says('3201 blocks, 4800 edges'), 'the whole list');
   type(find('[aria-label="Filter graph nodes"]'), last);
   await until(() => row(last), 'the last block in the list');
   await graphOf('0x401000');
-  await until(() => says('Showing 200 of 1249 blocks'), 'the first blocks');
+  await until(() => says('Showing 3000 of 3201 blocks'), 'the first blocks');
   expect((await drawing('cfg')).text.includes('0x401000'), 'the diagram stayed behind');
 });
 
@@ -155,12 +159,11 @@ check('the diagram follows the filter, the path and the block text', async () =>
   await graphOf(main);
   const whole = await drawing('cfg');
   expect(whole.nodes === 7 && whole.edges === 8 && whole.text.includes('push rbp'), 'graph of main: ' + whole.title);
-  const plain = all('label').find(node => node.textContent.includes('Block text')).querySelector('input');
-  plain.click();
-  await until(() => !plain.checked, 'no block text');
+  await choice(more, 'Block text');
+  await drawn('blocks without text');
   const bare = await drawing('cfg');
   expect(bare.nodes === 7 && bare.text.includes(main) && !bare.text.includes('push rbp'), 'the text stayed');
-  plain.click();
+  await choice(more, 'Block text');
 
   // the file holds what the status says, also when it is asked for at once.
   let early;
@@ -173,7 +176,7 @@ check('the diagram follows the filter, the path and the block text', async () =>
   type(find('[aria-label="Filter graph nodes"]'), 'nothing here');
   await until(() => says('Nothing matches this filter.'), 'an empty result');
   type(find('[aria-label="Filter graph nodes"]'), '');
-  await until(() => says('7 blocks · 8 edges'), 'all blocks');
+  await until(() => says('7 blocks, 8 edges'), 'all blocks');
 
   // the path from the first block to the one that returns.
   button('List and paths').click();
@@ -181,22 +184,29 @@ check('the diagram follows the filter, the path and the block text', async () =>
   await until(() => row(exit), 'the list');
   button('From here', row(entry)).click();
   (await until(() => button('To here', row(exit)), 'a destination')).click();
-  await until(() => says('· 2 edges'), 'the path');
-  button('Diagram').click();
+  await until(() => says(', 2 edges'), 'the path');
+  await drawn('the path as a diagram');
   const path = await drawing('cfg');
   expect(path.nodes === 3 && path.edges === 2, 'the path is drawn as ' + path.title);
 
   // the path belongs to this function.
-  const recent = () => find('[aria-label="Recent graph paths"]');
+  const recent = async () => {
+    more().click();
+    const menu = await until(() => find('[data-menu]'), 'the menu');
+    const item = [...menu.children].find(node => node.dataset.label === 'recent graph paths');
+    item?.click();
+    return item ? until(() => find('[aria-label="Recent graph paths"]')?.querySelectorAll('[role=menuitem]'), 'the paths') : closeMenus();
+  };
   const other = named('sum').dataset.functionAddress;
   await graphOf(other);
-  expect(!button('Clear path') && !recent(), 'a path of another function');
+  expect(!button('Clear path') && !await recent(), 'a path of another function');
   await graphOf(main);
-  expect(!button('Clear path') && recent().options.length === 2, 'the path is lost');
-  choose(recent(), '0');
-  await until(() => says('· 2 edges') && button('Clear path'), 'the path again');
+  const kept = await recent();
+  expect(!button('Clear path') && kept?.length === 1, 'the path is lost');
+  kept[0].click();
+  await until(() => says(', 2 edges') && button('Clear path'), 'the path again');
   button('Clear path').click();
-  await until(() => says('7 blocks · 8 edges'), 'the whole graph');
+  await until(() => says('7 blocks, 8 edges'), 'the whole graph');
 });
 
 check('a jump out of the function leads to a marked block', async () => {
@@ -221,11 +231,11 @@ async function tap(at) {
     return box[2] && box;
   }, at + ' in the map');
   const view = place(find('[aria-label="Graph overview"] > rect'));
-  const canvas = all('canvas').at(-1);
-  const area = canvas.getBoundingClientRect();
+  const diagram = find('[data-graph]');
+  const area = diagram.getBoundingClientRect();
   const [clientX, clientY] = [[area.left, area.width], [area.top, area.height]]
     .map(([from, length], axis) => from + (node[axis] + node[axis + 2] / 2 - view[axis]) / view[axis + 2] * length);
-  for (const kind of ['mousedown', 'mouseup']) canvas.dispatchEvent(new MouseEvent(kind, { clientX, clientY, bubbles: true, button: 0 }));
+  diagram.dispatchEvent(new MouseEvent('click', { clientX, clientY, bubbles: true, button: 0 }));
 }
 const pressFor = async (at, name) => {
   await tap(at);
@@ -242,19 +252,19 @@ check('a call graph keeps its functions while they are visited', async () => {
   await shows(['10', '20', '30'], 'the neighbours');
   if (!find('[aria-label="Graph overview"]')) button('Map').click();
   const seen = await until(() => Number(find('[aria-label="Graph overview"] > rect')?.getAttribute('width')), 'the map');
-  expect(seen >= all('canvas').at(-1).clientWidth - 1, 'three functions are drawn larger than their size');
+  expect(seen >= find('[data-graph]').clientWidth - 1, 'three functions are drawn larger than their size');
   await pressFor('0x401030', 'Expand neighbors');
   await shows(['10', '20', '30', '40'], 'one more');
   await pressFor('0x401040', 'Expand neighbors');
   await shows(['10', '20', '30', '40', '50'], 'two more');
 
   button('List and paths').click();
-  const caller = all('[aria-label="Graph connections"] article').find(node => node.textContent.includes('0x401030'));
+  const caller = await until(() => all('[aria-label="Graph connections"] article').find(node => node.textContent.includes('0x401030')), 'its row in the list');
   caller.querySelectorAll('details').forEach(node => { node.open = true; });
   (await until(() => button('Site 0x401030', caller), 'a call site')).click();
   await until(() => address() === '0x401030' && line('0x401030'), 'the call');
   await view('Call Graph');
-  await until(() => button('Map'), 'the call graph again');
+  await drawn('the call graph again');
   await shows(['10', '20', '30', '40', '50'], 'the same functions');
 
   // another function gets its own graph.
@@ -277,12 +287,13 @@ check('one component of a call graph is drawn alone', async () => {
   await graphOf('0x1139', 'Call Graph');
   button('Global (capped)').click();
   const parts = await until(() => find('[aria-label="Connected component"]'), 'components');
+  await drawn('the whole program');
   const whole = await drawing('call');
   choose(parts, '1');
   const size = Number(/\((\d+)\)/.exec(parts.selectedOptions[0].textContent)[1]);
   await until(() => says('Showing ' + size + ' of ' + whole.nodes + ' functions'), 'one component');
   const part = await drawing('call');
-  button('Map').click();
+  if (!find('[aria-label="Graph overview"]')) button('Map').click();
   await until(() => all('[aria-label="Graph overview"] g rect').length === size, 'the map of the component');
   expect(part.nodes === size && size < whole.nodes, part.nodes + ' of ' + size + ' functions are drawn');
 });
