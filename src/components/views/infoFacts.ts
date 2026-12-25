@@ -195,13 +195,15 @@ export function infoSheet(info: unknown, fileSize = 0, digests?: Fields | string
     ...size ? known({ size }, [['size', 'Size', bytes]]) : [],
     ...!missing(core.size) && core.size !== size ? known(core, [['size', 'Size in Rizin', bytes]]) : [],
   ];
+  // without a format rizin has only defaults for how the file was built.
+  const raw = bin.havecode === false && missing(bin.class) && missing(bin.bintype);
   const checksums = asFields(bin.checksums) ?? asFields(digests) ?? {};
   const groups: InfoGroup[] = [
     { title: 'File', facts: file },
-    { title: 'Format', facts: [...known(bin, format), ...others(bin, [format, build, processor, protections], bits, ['checksums', 'NX'])] },
-    { title: 'Build', facts: known(bin, build) },
+    { title: 'Format', facts: [...raw ? [{ name: 'Class', text: 'none, raw bytes' }] : [], ...known(bin, format), ...others(bin, [format, build, processor, protections], bits, ['checksums', 'NX'])] },
+    { title: 'Build', facts: raw ? [] : known(bin, build) },
     { title: 'Processor', facts: known(bin, processor) },
-    { title: 'Protections', facts: known(bin, protections) },
+    { title: 'Protections', facts: raw ? [] : known(bin, protections) },
     { title: 'Hashes', facts: typeof digests === 'string' ? [{ name: 'State', text: digests }] : [...known(checksums, hashes), ...others(checksums, [hashes], bits)] },
     { title: 'Opened in Rizin as', facts: [...known({ ...core, path: core.file === name ? undefined : core.file }, opened), ...others(core, [opened], bits, ['file', 'size', 'humansz'])] },
   ];

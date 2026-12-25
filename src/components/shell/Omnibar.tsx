@@ -189,11 +189,11 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   const shownViews = views.filter(view => viewMatches(text, view));
   const viewGroup: OfferGroup = { title: 'Views', whole: shownViews.some(({ title, alias }) => [title, alias].some(name => name?.toLowerCase() === typed)),
     offers: shownViews.map(({ id: view, title, alias, digit }) => ({
-      id: 'nav-' + view, label: title, note: digit ? keyText([ALT_KEY, String(digit)]) : alias, run: () => finish(() => props.onSelectView(view)),
+      id: 'nav-' + view, label: title, note: digit ? keyText([ALT_KEY, String(digit)]) : alias, keys: !!digit, run: () => finish(() => props.onSelectView(view)),
     })) };
   const foundCommands = findCommandsNamed(menuCommands.filter(({ choice, menu }) => !choice || menu !== 'View'), text);
   const commandGroup: OfferGroup = { title: 'Commands', whole: foundCommands[0]?.label.toLowerCase() === typed,
-    offers: foundCommands.map(({ menu, label, keys, hint, blocked, run }, i) => ({ id: `command-${i}-${menu}-${label}`, label, note: keys ?? hint ?? menu, more: blocked, blocked, run: () => finish(run!) })) };
+    offers: foundCommands.map(({ menu, label, keys, hint, blocked, run }, i) => ({ id: `command-${i}-${menu}-${label}`, label, note: keys ?? hint ?? menu, keys: !!keys, more: blocked, blocked, run: () => finish(run!) })) };
   // what the page can do comes before a text of the file.
   const stringGroup: OfferGroup = { title: 'Strings', whole: found.strings[0]?.string.toLowerCase() === typed && !viewGroup.whole && !commandGroup.whole,
     offers: found.strings.map((text, i) => row(`str-${text.vaddr}-${i}`, text.string, text.vaddr!, () => props.onString(text.vaddr!))) };
@@ -216,7 +216,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
       ...placeOnTop ? [placeGroup] : [],
       ...wholeFirst([functionGroup, ...nameGroups, stringGroup, viewGroup, commandGroup]),
       ...placeOnTop ? [] : [placeGroup],
-      { title: 'Everything in this project', offers: [{ id: 'workspace', label: `Search the workspace for ${text}`, note: keyText(KEYS.workspace), more: closed, blocked: closed, run: () => finish(() => props.onSearch(text)) }] },
+      { title: 'Everything in this project', offers: [{ id: 'workspace', label: `Search the workspace for ${text}`, note: keyText(KEYS.workspace), keys: true, more: closed, blocked: closed, run: () => finish(() => props.onSearch(text)) }] },
     ];
   const shown = groups.filter(({ offers }) => offers.length);
   const offers = shown.flatMap(group => group.offers);
@@ -339,7 +339,7 @@ const Hint = ({ sign, children }: { sign: string; children: ReactNode }) =>
   <span><span className="font-mono text-ink-2">{sign}</span> {children}</span>;
 
 function Row({ id, index, offer, active, mark, choose }: { id: string; index: number; offer: Offer; active: boolean; mark: () => void; choose: () => void }) {
-  const { label, note, more, code, blocked } = offer;
+  const { label, note, keys, more, code, blocked } = offer;
   return (
     <div id={id} role="option" data-value={offer.id} data-index={index} aria-selected={active} aria-disabled={blocked !== undefined || undefined} title={label.length > 40 ? label : undefined}
       className={cn('flex min-h-control cursor-default items-center gap-4 px-3', blocked !== undefined && 'text-ink-3', active && 'bg-ink text-sheet')}
@@ -348,7 +348,7 @@ function Row({ id, index, offer, active, mark, choose }: { id: string; index: nu
         <span translate={code ? 'no' : undefined} className={cn('block truncate', code && 'font-mono text-xs leading-5')}>{label}</span>
         {more && <span className={cn('block truncate pb-1 text-xs', !active && 'text-ink-2')}>{more}</span>}
       </span>
-      {note && <span translate="no" className={cn('max-w-[45%] shrink-0 truncate font-mono text-xs', !active && 'text-ink-3')}>{note}</span>}
+      {note && <span translate="no" className={cn('max-w-[45%] shrink-0 truncate font-mono text-xs', !active && 'text-ink-3', keys && 'pointer-coarse:hidden')}>{note}</span>}
     </div>
   );
 }

@@ -474,7 +474,7 @@ export default function AnalysisPage() {
       const message = tabById(id)?.file.temporary
         ? 'Reopening starts again with the original bytes. Private edits were in memory.'
         : 'Retry to open the last saved revision. Unsaved changes may have been lost.';
-      setError('Rizin worker stopped. ' + message + ' ' + activeInstance.failure.message);
+      setError('Rizin stopped. ' + message + ' ' + activeInstance.failure.message);
     });
 
     return () => {
@@ -893,7 +893,7 @@ export default function AnalysisPage() {
   }, [leave, closeTab]);
 
   const roomForTab = useCallback(() => {
-    if (atTabLimit) toast.error(`Up to ${maxTabs} binaries can be open at once.`);
+    if (atTabLimit) toast.error(`Up to ${maxTabs} binaries can be open at once. Close one first.`);
     return !atTabLimit;
   }, [atTabLimit, maxTabs]);
   const handleAddBinary = useCallback(() => { if (roomForTab()) addInputRef.current?.click(); }, [roomForTab]);

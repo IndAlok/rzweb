@@ -10,6 +10,8 @@ export interface Offer {
   label: string;
   // what it is or where it leads, at the right.
   note?: string;
+  // the note is a shortcut.
+  keys?: boolean;
   // a second line.
   more?: string;
   // names and addresses of the file.

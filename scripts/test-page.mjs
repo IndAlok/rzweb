@@ -687,6 +687,7 @@ check('home page: empty file, link name and recent files', async () => {
   await until(() => says('Header preview'), 'preview');
   await until(() => button('Analyze'), 'analyze button').then(node => node.click());
   await until(() => says('An empty file cannot be opened.'), 'the reason').catch(() => wrong.push('no reason for the empty file'));
+  if (find('[data-notice=error]')?.textContent.includes('empty file')) wrong.push('the reason stays when another file opens');
   if (await project('empty.bin')) wrong.push('the empty file became a project');
   await home();
   await launch('kept');

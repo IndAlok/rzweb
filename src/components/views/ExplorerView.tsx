@@ -66,6 +66,7 @@ const nothing: Partial<Record<Table, string>> = {
   aoda: 'Rizin has no instruction descriptions for this processor.',
   aclj: 'No records. Only a full analysis (aaa) recovers classes.',
   avglj: 'No records. Preview a type at an address to keep it there.',
+  CClj: 'No comments. To write one, point at an instruction in the disassembly and choose Comment.',
   ecHj: 'No highlights. To set one, point at an instruction in the disassembly and choose its color.',
   ahlj: 'No hints. To set one, inspect an instruction and open Decode overrides.',
   Cdlj: 'No data marks. To set one, inspect an address and open Decode overrides.',
