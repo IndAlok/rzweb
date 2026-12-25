@@ -161,13 +161,6 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
         step.clear()
         with Popen([*command, url + '?' + phase], env=environ | {'XDG_DATA_HOME': profile, 'XDG_CACHE_HOME': profile}) as browser:
             try:
-                if kind == 'safari':
-                    step.wait(4)
-                    try:
-                        said = run(['osascript', '-e', 'tell application "Safari" to get URL of tabs of windows'], capture_output=True, text=True, timeout=15)
-                        print('windows', phase, said.stdout.strip(), said.stderr.strip(), flush=True)
-                    except TimeoutExpired:
-                        print('windows: no answer', flush=True)
                 if not step.wait(300) or (result and not result.startswith('PASS ')):
                     raise SystemExit(f'offline upgrade failed in {phase}: {result}')
             finally:
