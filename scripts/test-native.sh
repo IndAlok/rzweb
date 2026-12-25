@@ -30,7 +30,10 @@ logged() {
 
 # the page's tests of the server start it.
 npm --prefix mcp run build
-logged web npm test | tee "$reports/web.txt"
+# the list of the findings is not in a public copy.
+without=()
+if [[ ! -d docs/port ]]; then without=(-- --exclude src/lib/__tests__/findings.test.ts); fi
+logged web npm test "${without[@]}" | tee "$reports/web.txt"
 logged mcp npm --prefix mcp test | tee "$reports/mcp.txt"
 # with an older engine there is everything that a test can ask for.
 if [[ -n ${RZWEB_OLDER_WASM_DIR:-} ]] && grep -aE '[1-9][0-9]* skipped|skipped [1-9]' "$reports"/{web,mcp}.txt; then
