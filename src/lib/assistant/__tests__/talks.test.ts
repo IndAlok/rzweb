@@ -2,9 +2,10 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useTabStore } from '@/stores/tabStore';
 import { deleteContext } from '../../rizin/contextStore';
+import { useAsking } from '../asking';
 import { saveTalk, talksOf } from '../kept';
 import { chooseProvider, setupOf, useSetup } from '../setupStore';
-import { ask, choose, goOn, openTalks, remove, stop, takeBack, useTalks, type Program } from '../talks';
+import { ask, choose, decide, goOn, openTalks, remove, stop, takeBack, useTalks, type Program } from '../talks';
 import { chatText, plain, setup } from './streams';
 
 const from = setup('openrouter');
@@ -176,4 +177,24 @@ it('follows another window that forgets a key, and gives a key to no other provi
   expect([...stored.values()].join()).not.toContain('key-123');
   await other({ provider: 'other', address: 'https://models.test/v1' });
   expect(useSetup.getState()).toMatchObject({ provider: 'other', key: '' });
+});
+
+it('tells the page while a proposal waits for the person', async () => {
+  const renaming = plain({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c', function: { name: 'rename', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] });
+  const changing: Program = { ...program, listTools: async () => [{ ...listed[0], name: 'rename', effect: 'changes' }],
+    changeTool: async () => ({ answer: { content: [{ type: 'text', text: '{}' }] }, change: { text: 'Rename' } }) };
+  const waits = () => useAsking.getState().p8;
+  await openTalks('p8', false);
+  fetched.mockImplementationOnce(async () => stream(renaming)).mockImplementation(async () => stream(chatText));
+  const running = ask('p8', 'one', from, changing, false);
+  await vi.waitFor(() => expect(waits()).toBe(true));
+  decide('p8', 'skip');
+  await running;
+  expect(waits()).toBeUndefined();
+  fetched.mockImplementationOnce(async () => stream(renaming));
+  const stopped = ask('p8', 'two', from, changing, false);
+  await vi.waitFor(() => expect(waits()).toBe(true));
+  stop('p8');
+  await stopped;
+  expect(waits()).toBeUndefined();
 });

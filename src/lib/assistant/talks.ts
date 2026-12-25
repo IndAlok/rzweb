@@ -3,6 +3,7 @@ import type { ToolAnswer } from '../../../mcp/src/reply';
 import { useTabStore } from '@/stores/tabStore';
 import type { Changed, ListedTool } from '../rizin/toolHost';
 import type { Pause } from './ask';
+import { useAsking } from './asking';
 import { readTalk, removeTalk, saveTalk, talksOf } from './kept';
 import { answer, goingOn, joined, newTalk, settled, withoutChanges, withQuestion, type Decision, type Need, type Talk } from './talk';
 import type { Setup } from './types';
@@ -65,7 +66,11 @@ const decision = (project: string, signal: AbortSignal) => new Promise<Decision>
   signal.throwIfAborted();
   signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   held.set(project, resolve);
-}).finally(() => held.delete(project));
+  useAsking.setState({ [project]: true });
+}).finally(() => {
+  held.delete(project);
+  useAsking.setState({ [project]: undefined });
+});
 
 // also tells the model with the next question.
 export function takeBack(project: string, id: string, at: number, program: Program, temporary: boolean): Promise<void> {

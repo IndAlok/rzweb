@@ -20,6 +20,9 @@ export const visibleLine = (line: string) => line.trim() && visibleText(line.rep
 // a message of several lines.
 export const visibleLines = (text: string) => text.split(/\r?\n/).map(visibleLine).join('\n');
 
+// a text that the person decides about. many empty lines would push its end out of sight.
+export const decidedText = (text: string) => visibleLines(text).replace(/\n{5,}/g, ({ length }) => `\n[${length - 1} empty lines]\n`);
+
 // letters that are read from right to left turn numbers and signs behind them around.
 export const turnsLine = (text: string) => /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/.test(text);
 

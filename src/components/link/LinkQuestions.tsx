@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { Button } from '@/components/ui';
 import { useFocusBack, useStill } from '@/hooks';
 import { allow, decide, useLinks, type LinkCall } from '@/lib/link/links';
-import { visibleLines, visibleText } from '@/lib/visibleText';
+import { decidedText, visibleText } from '@/lib/visibleText';
 
 function Question({ tab, client, call, others, file, inside }: { tab: string; client: string; call: LinkCall; others: number; file?: string; inside: boolean }) {
   const ready = useStill(call.id);
@@ -17,7 +17,7 @@ function Question({ tab, client, call, others, file, inside }: { tab: string; cl
         {given.length > 0 && <dl tabIndex={0} aria-label={'Asked of ' + call.name} className="mt-1 max-h-[24vh] overflow-y-auto font-mono text-xs">
           {given.map(([name, value]) => <div key={name} className="flex gap-3">
             <dt className="shrink-0 text-ink-2">{visibleText(name)}</dt>
-            <dd className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{visibleLines(typeof value === 'string' ? value : JSON.stringify(value, null, 1))}</dd>
+            <dd className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{decidedText(typeof value === 'string' ? value : JSON.stringify(value, null, 1))}</dd>
           </div>)}
         </dl>}
       </div>

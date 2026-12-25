@@ -39,6 +39,19 @@ test('a reading call runs at once, a change waits for the person', async () => {
   expect(callTool).toHaveBeenCalledTimes(3);
 });
 
+test('a question stays in the list, whatever is called after it', async () => {
+  const { tab, call, states, heard } = await linked();
+  call(1, 'rename');
+  for (let id = 2; id < 250; id++) {
+    call(id, 'list');
+    if (id % 50 === 0) await vi.waitFor(() => expect(states()).not.toContain('running'));
+  }
+  expect(states()).toHaveLength(200);
+  expect(states()[0]).toBe('asks');
+  decide(tab, 1, true);
+  await vi.waitFor(() => expect(heard).toContainEqual({ id: 1, answer: { content: [{ type: 'text', text: 'rename ran' }] } }));
+});
+
 test('changes that are allowed for the link do not allow commands', async () => {
   const { tab, call, states } = await linked();
   call(1, 'rename');

@@ -1,6 +1,6 @@
 // a conversation in the page, before and after a reload. the providers are played by the page itself.
 // this file runs a second time after it. run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-assistant.mjs npm run test:offline
-import { add, all, analyzed, announced, asked, button, check, choice, dialogTab, expect, find, launch, listing, log, named, history, openSettings, page, pause, project, readDownloads, request, resume, run, runCommand, show, store, type, choose, until, workers, workspace } from '/suite/page-kit.mjs';
+import { active, add, all, analyzed, announced, asked, button, check, choice, dialogTab, engines, expect, find, launch, listing, log, named, history, openSettings, page, pane, pause, project, readDownloads, ready, request, resume, run, runCommand, show, store, submit, type, choose, until, workers, workspace } from '/suite/page-kit.mjs';
 
 const reloaded = sessionStorage.getItem('reloaded') === '1';
 // providers that never leave the page: one speaks the chat dialect, the other that of anthropic.
@@ -195,6 +195,34 @@ check('a text in the program that gives orders changes nothing before a click', 
   expect(named('main') && !named('owned') && !find('[role=group][aria-label="Proposed change"]') && steps() === 'list_strings done, rename_function stopped', 'after the stop: ' + steps());
 });
 
+const waits = () => find('[data-waits]');
+check('a proposal that is out of sight says so in every tab, and goes to the engine that is there after a restart', async () => {
+  await fresh();
+  await ask('name it', naming('patient'), words('Named.'));
+  await proposal('patient');
+  expect(!waits(), 'the page points to what is on screen');
+  await add('beside');
+  await until(() => waits()?.textContent.includes('orders'), 'a word in the other tab');
+  button('Show', waits()).click();
+  await until(() => active('orders'), 'the tab of the proposal');
+  await proposal('patient');
+  await until(() => !waits(), 'the end of the word');
+  const engine = engines.get('orders');
+  await pane('terminal');
+  await until(() => waits() && !waits().textContent.includes('orders'), 'a word behind the terminal');
+  submit('2000000000s 0');
+  await runCommand('Restart engine');
+  (await until(() => button('Stop and reopen'), 'the question about the restart')).click();
+  await until(() => workers.at(-1) !== engine && ready('orders') && named('main'), 'the new engine');
+  button('Show', await until(waits, 'the proposal after the restart')).click();
+  await proposal('patient');
+  await press('Apply');
+  await until(() => named('patient') && !named('main'), 'the new name in the new engine');
+  await ended(1, 'done');
+  await press('Undo the change');
+  await until(() => named('main') && !named('patient'), 'the old name');
+});
+
 check('a proposal is applied or skipped, and the changes of a question are taken back together', async () => {
   await workspace('orders', await orders());
   await until(() => named('main'), 'functions');
@@ -280,6 +308,10 @@ check('a command waits until commands are allowed, and one that changes somethin
 
 check('anthropic gets the key of its own, and its tools run too', async () => {
   await fresh();
+  await ask('something else first', begun('Half of it'));
+  await until(() => view().textContent.includes('Half of it'), 'the first words');
+  button('Stop').click();
+  await ended(1, 'stopped');
   await openSettings('Assistant');
   choose(await until(() => find('#assistant-provider'), 'the settings'), 'anthropic');
   await until(() => !button('Read models'), 'the wait for a key');
@@ -288,10 +320,15 @@ check('anthropic gets the key of its own, and its tools run too', async () => {
   choose(await until(() => find('select#assistant-model'), 'the models'), 'pretend');
   find('[role=dialog] [aria-label="Close"]').click();
   await until(() => !find('[role=dialog]'), 'the closed settings');
+  // going on is the first question for the new host.
+  answers = [message('end_turn', { type: 'text', text: '' }, { type: 'text_delta', text: 'The rest.' })];
+  await press('Go on');
+  await ended(1, 'done');
+  const agreed = asked.map(text => JSON.stringify(text)).filter(text => text.includes('api.anthropic.com'));
+  expect(agreed.length === 1 && agreed[0].includes('answered in this conversation before'), 'what the new host gets is not said: ' + agreed);
   await ask('what is in it?', message('tool_use', { type: 'tool_use', id: 'toolu_1', name: 'list_functions', input: {} }, { type: 'input_json_delta', partial_json: '{}' }),
     message('end_turn', { type: 'text', text: '' }, { type: 'text_delta', text: 'A small program.' }));
-  await ended(1, 'done');
-  expect(asked.some(text => JSON.stringify(text).includes('api.anthropic.com')), 'the new host is not named');
+  await ended(2, 'done');
   expect(heard.at(-1).headers.get('authorization') === 'Bearer ' + KEY && JSON.stringify(heard.at(-1).messages).includes('tool_result'), 'the request lacks its key or the result');
   expect(/2,400 tokens read and 68 written/.test(view().textContent), 'the tokens: ' + view().textContent.slice(-200));
   await openSettings('Assistant');

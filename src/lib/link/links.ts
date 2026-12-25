@@ -42,6 +42,12 @@ interface Running {
   decide(id: number, yes: boolean): void;
 }
 const running = new Map<string, Running>();
+const isOpen = ({ state }: LinkCall) => state === 'asks' || state === 'running';
+// a call that waits for the person stays in the list, whatever comes after it.
+function kept(calls: LinkCall[]) {
+  let over = calls.length - KEPT;
+  return over > 0 ? calls.filter(call => isOpen(call) || over-- <= 0) : calls;
+}
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 const refused = (code: string, message: string): ToolAnswer => ({ content: [{ type: 'text', text: JSON.stringify({ code, message }, null, 2) }], isError: true });
 
@@ -80,7 +86,7 @@ export function serve(tab: string, wire: Wire, tools: ListedTool[], program: Too
       running.delete(tab);
       for (const { stop, decide } of open.values()) { stop.abort(); decide?.(false); }
       const { state } = useLinks.getState()[tab]!;
-      change(tab, ({ calls }) => ({ state: 'ended', reason, calls: calls.map(call => ['asks', 'running'].includes(call.state) ? { ...call, state: 'stopped' } : call) }));
+      change(tab, ({ calls }) => ({ state: 'ended', reason, calls: calls.map(call => isOpen(call) ? { ...call, state: 'stopped' } : call) }));
       if (state === 'opening') fail(new Error(reason));
     };
     // a sleeping computer lets a timer run late, so the clock decides.
@@ -102,7 +108,7 @@ export function serve(tab: string, wire: Wire, tools: ListedTool[], program: Too
       const asks = effect !== 'reads' && !atOnce.includes(name) && !useLinks.getState()[tab]!.allowed[effect];
       const call: { stop: AbortController; decide?: (yes: boolean) => void } = { stop };
       open.set(id, call);
-      change(tab, ({ calls }) => ({ calls: [...calls, { id, name, args, effect, state: asks ? 'asks' as const : 'running' as const }].slice(-KEPT) }));
+      change(tab, ({ calls }) => ({ calls: kept([...calls, { id, name, args, effect, state: asks ? 'asks' : 'running' }]) }));
       const reply = (state: LinkCall['state'], value: ToolAnswer, time?: number) => {
         update(id, { state, time, text: value.content.map(({ text }) => text).join('\n').slice(0, SHOWN) });
         if (!stop.signal.aborted) say({ id, answer: value });

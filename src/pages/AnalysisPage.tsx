@@ -13,7 +13,7 @@ import { prepareLayout } from '@/lib/graph/draw';
 import { whenIdle } from '@/lib/idle';
 import { emptyGraph } from '@/lib/rizin/graphs';
 import { leadsTo } from '@/lib/rizin/listing';
-import { locate, neighbour, noTrail, type Located } from '@/lib/rizin/navigation';
+import { locate, neighbour, noTrail, visit, type Located } from '@/lib/rizin/navigation';
 import { navigate, useBlocker } from '@/lib/router';
 import { useShownRow } from '@/lib/rowActions';
 import { LARGE, MEDIUM, ROOMY, ROOMY_SPLIT, SHORT, SMALL } from '@/lib/screens';
@@ -22,6 +22,7 @@ import { askText, confirmed } from '@/lib/ask';
 import { copyText } from '@/lib/copy';
 import type { InspectorPart } from '@/components/views/AnalysisInspector';
 import { besideFunction } from '@/components/views/functionRows';
+import { AssistantAsks } from '@/components/assistant/AssistantAsks';
 import { LinkQuestions } from '@/components/link/LinkQuestions';
 import { LinkState } from '@/components/link/LinkState';
 import { ActionBar } from '@/components/shell/ActionBar';
@@ -1183,14 +1184,23 @@ export default function AnalysisPage() {
     else mainRef.current?.closest('[data-work]')?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus();
   };
 
+  const openAssistant = (id: string) => {
+    const tab = tabById(id);
+    if (!tab) return;
+    const place = tab.trail.places[tab.trail.index];
+    if (!small) {
+      if ((id === activeTabId ? currentView : place.view) !== 'assistant') setCompanion(id, 'assistant');
+    } else if (id === activeTabId) navigation.openView('assistant');
+    else updateTab(id, { trail: visit(tab.trail, { ...place, view: 'assistant', filter: '' }) });
+    handleSwitchTab(id);
+  };
   // the question waits in the field, the person sends it.
   const askAbout = (address: Address) => {
     if (!activeTabId) return;
     const at = address64(address)!, fn = findFunctionAt(address, functions) as RzFunction | undefined;
     updateTab(activeTabId, { question: !fn ? `What is at ${at}?` : address64(fn.offset) === at ? `What does ${fn.name} at ${at} do?` : `What happens at ${at} in ${fn.name}?` });
     closeList();
-    if (small) navigation.openView('assistant');
-    else if (currentView !== 'assistant') setCompanion(activeTabId, 'assistant');
+    openAssistant(activeTabId);
   };
   // a function has a prototype and variables, other bytes are marked as data.
   const typeAt = (address: Address) => setInspector({ address, part: findFunctionAt(address, functions) ? 'function' : 'overrides' });
@@ -1265,7 +1275,7 @@ export default function AnalysisPage() {
   latest.current = page;
   const [menus] = useState(() => lastingMenus(() => latest.current));
   // what the parts around the views call.
-  // a restart puts another engine in the place of the one that the link began with.
+  // a restart puts another engine in the place of the one that a link or a question began with.
   const engineOf = (id: string) => {
     const entry = instancesRef.current.get(id);
     if (!entry?.ready || entry.instance.failure) throw new Error('This file is not open at the moment. Its engine is starting, or it has to be opened again in the page.');
@@ -1274,6 +1284,8 @@ export default function AnalysisPage() {
   const programOf = (id: string) => ({
     listTools: async () => engineOf(id).listTools(),
     callTool: async (...call: Parameters<RizinInstance['callTool']>) => engineOf(id).callTool(...call),
+    changeTool: async (...call: Parameters<RizinInstance['changeTool']>) => engineOf(id).changeTool(...call),
+    undoScript: async () => engineOf(id).undoScript(),
   });
 
   const on = useSteady({
@@ -1378,7 +1390,7 @@ export default function AnalysisPage() {
 
   const assistant = activeInstance && activeTabId && (
     <Suspense fallback={<Opening>Loading the assistant…</Opening>}>
-      <AssistantView key={activeTabId} project={activeTabId} temporary={activeInstance.temporary} program={activeInstance} undoQuestion={activeInstance.undoQuestion} functions={functions} sections={sections} offsetOf={links.offsetOf}
+      <AssistantView key={activeTabId} project={activeTabId} temporary={activeInstance.temporary} program={programOf(activeTabId)} undoQuestion={activeInstance.undoQuestion} functions={functions} sections={sections} offsetOf={links.offsetOf}
         open={navigation.openCode} settings={openAssistantSettings} question={activeTab?.question} onQuestionTaken={clearQuestion} />
     </Suspense>
   );
@@ -1551,6 +1563,7 @@ export default function AnalysisPage() {
         )}
       </div>
 
+      <AssistantAsks current={activeTabId} onScreen={currentView === 'assistant' || (showCompanion && companion === 'assistant') ? activeTabId : null} nameOf={nameOf} open={openAssistant} />
       <LinkQuestions current={activeTabId} nameOf={nameOf} />
       {small ? <>
         {row && !short && <ActionBar row={row} />}

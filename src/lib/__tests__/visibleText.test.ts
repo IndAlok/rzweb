@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cutText, placesOf, turnsLine, visibleLine, visibleLines, visibleParts, visibleText } from '../visibleText';
+import { cutText, decidedText, placesOf, turnsLine, visibleLine, visibleLines, visibleParts, visibleText } from '../visibleText';
 
 it.each([
   ['line\nbreak\ttab\r\0nul', String.raw`line\nbreak\ttab\r\0nul`],
@@ -36,4 +36,9 @@ it('cuts a text to its places, where a wide letter takes two', () => {
 
 it.each([['\u05e9\u05dc\u05d5\u05dd', true], ['\u0627\u0628', true], ['\u{1e900}', true], ['caf\u00e9 \u6f22 \u{1f600}', false]])('knows whether %j is read from right to left', (text, turned) => {
   expect(turnsLine(text)).toBe(turned);
+});
+
+it('counts the empty lines that would push the end of a question out of sight', () => {
+  expect(decidedText('pd 1' + '\n \t'.repeat(200) + '\nwx 90')).toBe('pd 1\n[200 empty lines]\nwx 90');
+  expect(decidedText('one\n\n\ntwo')).toBe('one\n\n\ntwo');
 });

@@ -5,7 +5,7 @@ import type { Places } from '@/lib/assistant/answerText';
 import type { Pause } from '@/lib/assistant/ask';
 import { ROUNDS, usedText, type Decision, type Need, type Question, type Step } from '@/lib/assistant/talk';
 import type { Address } from '@/lib/rizin/analysisModel';
-import { visibleLines, visibleText } from '@/lib/visibleText';
+import { decidedText, visibleText } from '@/lib/visibleText';
 import { AnswerText } from './AnswerText';
 import { ToolRow } from './ToolRow';
 
@@ -21,7 +21,7 @@ function Proposal({ step: { state, needs, change }, permission }: { step: Step; 
   if (!change) return null;
   const side = (label: string, text: string) => <div className="flex gap-2">
     <dt className="w-12 shrink-0 text-ink-2">{label}</dt>
-    <dd className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono [overflow-wrap:anywhere]">{text ? visibleLines(text) : <span className="font-sans text-ink-2">nothing</span>}</dd>
+    <dd className="max-h-40 min-w-0 overflow-auto whitespace-pre-wrap font-mono [overflow-wrap:anywhere]">{text ? decidedText(text) : <span className="font-sans text-ink-2">nothing</span>}</dd>
   </div>;
   return (
     <div role={asks ? 'group' : undefined} aria-label={asks ? 'Proposed change' : undefined} className="space-y-1 border-l-2 border-rule py-1 pl-3 text-xs">

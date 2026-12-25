@@ -80,18 +80,20 @@ export function AssistantView({ project, temporary, program, undoQuestion, funct
   const host = hostOf(setup.address);
   // a button that goes away gives the cursor to the conversation, not to nothing.
   const toLog = () => { if (document.activeElement !== field.current) log.current?.focus(); };
+  const agreed = async () => {
+    if (state.told.includes(host)) return true;
+    const agrees = await confirmed(`Send this question to ${host}?`, {
+      text: `Your question and what the tools return about the program go to ${host}: code, strings, names and comments, for example.${talk ? ' So does everything that was asked and answered in this conversation before.' : ''} The whole file is never sent.`, accept: 'Send',
+    });
+    if (agrees) useSetup.setState(({ told }) => ({ told: [...told, host] }));
+    return agrees;
+  };
   const send = async () => {
     const wanted = text.trim();
     if (!wanted || running || asking) return;
     setAsking(true);
     try {
-      if (!state.told.includes(host)) {
-        const agreed = await confirmed(`Send this question to ${host}?`, {
-          text: `Your question and what the tools return about the program go to ${host}: code, strings, names and comments, for example. The whole file is never sent.`, accept: 'Send',
-        });
-        if (!agreed) return;
-        useSetup.setState(({ told }) => ({ told: [...told, host] }));
-      }
+      if (!await agreed()) return;
       setText('');
       toLog();
       atEnd.current = true;
@@ -102,7 +104,17 @@ export function AssistantView({ project, temporary, program, undoQuestion, funct
     }
   };
   const halt = () => { stop(project); toLog(); };
-  const again = () => { toLog(); goOn(project, setup, program, temporary).catch(failed); };
+  const again = async () => {
+    if (asking) return;
+    setAsking(true);
+    try {
+      if (!await agreed()) return;
+      toLog();
+      goOn(project, setup, program, temporary).catch(failed);
+    } finally {
+      setAsking(false);
+    }
+  };
   const fresh = () => { choose(project); field.current?.focus(); };
   const drop = async () => {
     if (talk && await confirmed('Delete this conversation?', { text: 'It cannot be brought back.', accept: 'Delete', danger: true })) await remove(project, talk.id).catch(failed);
@@ -149,7 +161,7 @@ export function AssistantView({ project, temporary, program, undoQuestion, funct
           <QuestionLog key={at} question={asked} places={places} open={open} running={!!mine && asked === last} pause={mine && asked === last ? running.waiting : null}
             permission={mine && asked === last ? permission : undefined}
             takeBack={!running && undoQuestion === questionKey(talk, at) ? () => { toLog(); takeBack(project, talk.id, at, program, temporary).catch(failed); } : undefined}
-            again={asked === last && !running ? again : undefined} fresh={fresh} settings={settings} />
+            again={asked === last && !running ? () => void again() : undefined} fresh={fresh} settings={settings} />
         )) : list && <p className="p-3 text-ink-2">{temporary ? 'This tab is private. Its conversations end with it.' : 'Conversations stay with the project in this browser until you delete them. An export leaves them out, unless you add one to the project notes.'}</p>}
       </div>
       <p role="status" className="sr-only">{proposed ? 'A proposal waits for you.' : mine ? `${called(setup)} works on it.` : last?.end ? outcomes[last.end] : ''}</p>
