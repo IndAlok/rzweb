@@ -47,6 +47,8 @@ export interface RizinFile {
   name: string;
   // of a file without a saved project. a project reads its own from the store.
   data?: Uint8Array | Blob;
+  // what the user picked for a saved project.
+  picked?: Blob;
   // the page knows an open tab by this object.
   tab?: object;
   // of a private file. a saved project knows its own.

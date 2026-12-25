@@ -117,6 +117,7 @@ jobs:
           if [ $kind = safari ]; then exit; fi
           # the names of the functions exist for the plain amd64 packages only
           echo 'APT::Architecture-Variants "";' | sudo tee /etc/apt/apt.conf.d/99plain
+          sudo apt-get update > /dev/null
           sudo apt-get install -y ubuntu-dbgsym-keyring gdb > /dev/null
           . /etc/os-release
           printf 'Types: deb\nURIs: http://ddebs.ubuntu.com\nSuites: %s %s-updates\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-dbgsym-keyring.gpg\n' $VERSION_CODENAME $VERSION_CODENAME | sudo tee /etc/apt/sources.list.d/ddebs.sources

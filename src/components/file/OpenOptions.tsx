@@ -228,7 +228,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       const found = again ? [] : await listContextsForHash(hash);
       const wanted = placeText(choice);
       const same = found.find(context => placeText(context) === wanted);
-      if (resume && same) return savedFile(same);
+      if (resume && same) return savedFile(same, file);
       if (found.length && !resume) {
         setQuestion({ file, matches: found.sort((a, b) => Number(placeText(b) === wanted) - Number(placeText(a) === wanted) || b.updatedAt - a.updatedAt) });
         return undefined;
@@ -237,7 +237,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       return savedFile(await createContext({
         name: file.name, data, hash, analysisDepth, origin, text, ...choice,
         notes: source?.notes, tags: source?.tags, searches: source?.searches, editedFrom: source?.editedFrom, ...start,
-      }));
+      }), file);
     };
     // a file that is saved already needs room only for its new project.
     const needed = known ? 2 ** 20 : size;

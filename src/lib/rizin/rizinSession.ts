@@ -2757,7 +2757,7 @@ export class RizinSession {
     const contextId = config?.contextId;
     const context = contextId ? await getContext(contextId) : undefined;
     if (contextId && !context) throw new Error('This saved project no longer exists.');
-    const original = context ? await openOriginal(context.artifactHash) : await openBytes(file.data ?? new Uint8Array());
+    const original = context ? await openOriginal(context.artifactHash, file.picked) : await openBytes(file.data ?? new Uint8Array());
     if (!original) throw new Error('The original file of this project is no longer stored.');
     checkFileSize(original.size);
     this.file = file;

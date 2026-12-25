@@ -8,7 +8,7 @@ import { FileBytes, wholeFileBytes } from '../../../mcp/src/fileBytes';
 import { withoutWork, type ProjectFile } from '../../../mcp/src/projectFiles';
 import { projectName } from '../../../mcp/src/names';
 import { checkRevision, functionCount, projectBase, untouchedAnalysis, type RevisionOrigin } from '../../../mcp/src/revision';
-import { cardKey, getContext, getDB, listContexts, type ProjectCard, type StoredContext } from './contextList';
+import { cardKey, getContext, getDB, hasArtifact, listContexts, type ProjectCard, type StoredContext } from './contextList';
 import { heldOf } from './jobLock';
 import { address64 } from './mappedPage';
 import { atomicRemoval, atomicWrite, isStorageFull } from './transaction';
@@ -191,7 +191,12 @@ export async function getArtifact(hash: string): Promise<StoredArtifact | undefi
 }
 
 // the file that a project began with, the way a session reads it.
-export async function openOriginal(hash: string): Promise<FileBytes | undefined> {
+export async function openOriginal(hash: string, picked?: Blob): Promise<FileBytes | undefined> {
+  // the disk gives a small file sooner than the store. it can have changed there since it was picked.
+  if (picked && picked.size <= wholeFileBytes && await hasArtifact(hash)) {
+    const data = await picked.arrayBuffer().then(bytes => new Uint8Array(bytes), () => undefined);
+    if (data && await computeFileHash(data) === hash) return FileBytes.of(data);
+  }
   const artifact = await getArtifact(hash);
   return artifact && openBytes(artifact.data);
 }

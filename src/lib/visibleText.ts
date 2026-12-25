@@ -22,3 +22,21 @@ export const visibleLines = (text: string) => text.split(/\r?\n/).map(visibleLin
 
 // letters that are read from right to left turn numbers and signs behind them around.
 export const turnsLine = (text: string) => /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/.test(text);
+
+// letters that take two places in a font of fixed width.
+const wide = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/gu;
+
+export const placesOf = (text: string) => text.length + (/^[ -~]*$/.test(text) ? 0 : text.match(wide)?.length ?? 0);
+
+// the letters that fit into so many places.
+export function fitting(text: string, places: number) {
+  let end = 0;
+  for (const letter of text) {
+    places -= placesOf(letter);
+    if (places < 0) break;
+    end += letter.length;
+  }
+  return text.slice(0, end);
+}
+
+export const cutText = (text: string, most: number) => placesOf(text) > most ? fitting(text, most - 1) + '…' : text;

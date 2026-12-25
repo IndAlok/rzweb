@@ -10,6 +10,8 @@ export interface LoadedFile {
   name: string;
   // the bytes of a private file, or the picked file itself when it is large. a saved project is read from the store.
   data?: Uint8Array | File;
+  // what a saved project was just made from.
+  picked?: File;
   // what the panels remember for a tab belongs to this object. a restarted engine and a saved copy keep it.
   tab: object;
   size: number;
@@ -24,8 +26,8 @@ export interface LoadedFile {
   projectData?: Uint8Array;
 }
 
-export const savedFile = ({ id, name, artifactHash, target, loadBase, fileSize, text }: RzwebContext): LoadedFile =>
-  ({ id, name, artifactHash, target, loadBase, text, size: fileSize, tab: {}, loadedAt: Date.now() });
+export const savedFile = ({ id, name, artifactHash, target, loadBase, fileSize, text }: RzwebContext, picked?: File): LoadedFile =>
+  ({ id, name, picked, artifactHash, target, loadBase, text, size: fileSize, tab: {}, loadedAt: Date.now() });
 
 // earlier versions kept the names of the last files here. the library has all of them.
 try {

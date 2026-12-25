@@ -1286,6 +1286,23 @@ check('notes and notices stay until they are closed', async () => {
   await settled(engine);
 });
 
+check('undo gives a bookmark back to its own file', async () => {
+  await workspace('marked');
+  await add('read meanwhile');
+  await until(() => active('read meanwhile') && address(), 'the second file');
+  await show('marked');
+  await bookmark('main', 'start here');
+  find('[title="Remove bookmark"]').click();
+  await until(() => button('Undo'), 'the way back');
+  await show('read meanwhile');
+  fold(true);
+  button('Undo').click();
+  await until(async () => (await project('marked')).bookmarks?.some(({ name }) => name === 'start here'), 'the bookmark in its project');
+  expect(!names() && !(await project('read meanwhile')).bookmarks?.length, 'the file on screen has ' + names());
+  await show('marked');
+  await until(() => names() === 'start here', 'the bookmark in its list');
+});
+
 check('the keyboard stays on the tab of the view that it opens', async () => {
   await workspace('tables', await fixture('tables'));
   await view('Disasm');

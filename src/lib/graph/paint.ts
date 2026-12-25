@@ -1,5 +1,6 @@
 import type { Address } from '@/lib/rizin/analysisModel';
 import { tinted } from '@/lib/rizin/listing';
+import { cutText, placesOf } from '@/lib/visibleText';
 import type { Look } from './look';
 import { ABOVE_ROWS, NOT_TAKEN, PAD, type Picture, type Spot } from './picture';
 import type { Size, View } from './viewport';
@@ -140,7 +141,7 @@ export function paint(context: CanvasRenderingContext2D, scene: Scene) {
       const letters = Math.floor((w - 8 * ratio) / nameWidth);
       if (h < (NAME + 4) * ratio || letters < Math.min(text.length, 4)) continue;
       fill(current ? look.sheet : look.ink);
-      context.fillText(text.length > letters ? text.slice(0, letters - 1) + '…' : text, px + 4 * ratio, py + Math.min(h - 4 * ratio, (NAME + 3) * ratio));
+      context.fillText(cutText(text, letters), px + 4 * ratio, py + Math.min(h - 4 * ratio, (NAME + 3) * ratio));
       continue;
     }
 
@@ -167,7 +168,7 @@ export function paint(context: CanvasRenderingContext2D, scene: Scene) {
     }
     if (name) {
       fill(whole ? focused ? look.sheet : look.ink : current ? look.sheet : address ? i === entry ? look.ink : look.text['ink-2'] : look.text[hue ?? 'ink-2']);
-      context.fillText(name, address ? inner - PAD - name.length * metrics.character : PAD, base + (address ? 1 : 2));
+      context.fillText(name, address ? inner - PAD - placesOf(name) * metrics.character : PAD, base + (address ? 1 : 2));
     }
     const start = metrics.head + 1 + ABOVE_ROWS;
     const first = Math.max(0, Math.floor((-py / scale - start) / metrics.row));
