@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: suites-${{ github.run_id }}
+  group: suites-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -60,8 +60,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Safari"]') }}
+        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Chromium", "Firefox", "WebKit", "Edge on Windows", "Firefox on Windows", "Safari"]') }}
         share: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+        # without everything that the oldest versions lack.
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[]' || '[{"browser":"Chromium","old":"chrome87","share":"1/1"},{"browser":"Firefox","old":"firefox78","share":"1/1"},{"browser":"WebKit","old":"safari14","share":"1/1"}]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -119,3 +121,121 @@ jobs:
             suite-logs/*.png
           retention-days: 7
 
+  tests:
+    name: Tests with the engine ${{ matrix.share }}
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ['1/4', '2/4', '3/4', '4/4']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci
+      - name: Test
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older RZWEB_NATIVE=~/kit/native/bin/rizin
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny
+          npx vitest run --shard=${{ matrix.share }} 2> engine.log || { tail -40 engine.log; exit 1; }
+
+  server:
+    name: Local server on ${{ matrix.system }}, node ${{ matrix.node }}
+    needs: engine
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-26.04-arm", "windows-latest", "macos-latest"]') }}
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22"]' || '["20", "22", "24"]') }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - run: npm ci && npm run build
+      - name: Test, then once more as an installed package
+        run: |
+          mkdir ../suite-samples
+          tar -xf ../.github/samples.tar.xz -C ../suite-samples
+          samples=$(realpath ../suite-samples)
+          # a cache keeps its place relative to the checkout, on windows that is not the home folder.
+          kit=$(realpath "$GITHUB_WORKSPACE/../../../kit")
+          export RZWEB_WASM_DIR=$kit/engine RZWEB_OLDER_WASM_DIR=$kit/older
+          export RZWEB_FIXTURES=$samples/files RZWEB_CONTAINERS=$samples/containers RZWEB_TEST_ELF=$samples/files/tiny
+          if [ "$RUNNER_OS $RUNNER_ARCH" = 'Linux X64' ]; then export RZWEB_NATIVE=$kit/native/bin/rizin; fi
+          node --test test/*.test.mjs 2> engine.log || { tail -40 engine.log; exit 1; }
+          npm pack
+          mkdir ../away
+          cd ../away
+          npm init -y > /dev/null
+          npm install ../mcp/rzweb-mcp-*.tgz
+          RZWEB_MCP_SERVER=$PWD/node_modules/rzweb-mcp/dist/index.js node --test ../mcp/test/tools.test.mjs
+
+  native:
+    name: Both clients against the native release
+    if: github.event_name != 'pull_request'
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: IndAlok/rzwasi
+          ref: ${{ needs.engine.outputs.commit }}
+          path: rzwasi
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci && npm --prefix mcp ci
+      - name: Compare
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libllvm19 musl-tools
+          CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
+          export RZWASI_DIR=rzwasi RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older
+          TMPDIR=$RUNNER_TEMP npm run test:native
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: native-reports
+          path: |
+            ${{ runner.temp }}/rzweb-reports.*/*.json
+            ${{ runner.temp }}/rzweb-reports.*/*.jsonl
+            ${{ runner.temp }}/rzweb-reports.*/*.csv
+            ${{ runner.temp }}/rzweb-reports.*/*.log
+          retention-days: 7
