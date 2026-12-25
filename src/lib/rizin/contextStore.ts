@@ -1,3 +1,4 @@
+import { removeTalksOf } from '../assistant/kept';
 import type { IDBPObjectStore, IDBPTransaction } from 'idb';
 import type { SavedQuery } from '../../../mcp/src/workspaceSearch';
 import { readRecord } from '../../../mcp/src/analysisRecord';
@@ -421,6 +422,7 @@ export async function recordAnalysisStage(contextId: string, jobId: string, stag
 }
 
 export async function deleteContext(id: string): Promise<void> {
+  await removeTalksOf(id);
   const db = await getDB();
   return atomicRemoval(() => db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readwrite'), async tx => {
     const contexts = tx.objectStore('contexts');

@@ -388,7 +388,11 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
     const report = action === 'enum' ? 'tej' : 'tsj';
     void instance.executeCommandDetailed(report).then(answer => {
       if (current) setNames((readTable(report, answer) as { name: string }[]).map(({ name }) => name));
-    }).catch(() => { if (current) setNames([]); });
+    }).catch(failure => {
+      if (!current) return;
+      setNames([]);
+      setError('The names could not be read. ' + (failure instanceof Error ? failure.message : String(failure)));
+    });
     return () => { current = false; };
   }, [action, instance]);
 

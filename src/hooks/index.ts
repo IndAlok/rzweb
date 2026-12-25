@@ -35,3 +35,4 @@ export { useSourceLines, type SourceNotes } from './useSourceLines';
 export { useListing, type CodeSource, type Listing } from './useListing';
 export { useWiderThan } from './useWiderThan';
 export { useExtension, type ExtensionQuestion } from './useExtension';
+export { useFocusKept } from './useFocusKept';

@@ -24,6 +24,7 @@ interface FunctionsViewProps {
   onRename?: (offset: Address, name: string) => Promise<boolean | undefined>;
   onShowInHex?: (offset: Address) => void;
   onReferences?: (offset: Address) => void;
+  onAsk?: (offset: Address) => void;
   className?: string;
 }
 
@@ -77,7 +78,7 @@ const Row = memo(function Row({ fn, index, count, top, height, open, stop, addre
   );
 });
 
-export const FunctionsView = memo(function FunctionsView({ functions, tab, analyzing, selected, onSelect, onRename, onShowInHex, onReferences, className }: FunctionsViewProps) {
+export const FunctionsView = memo(function FunctionsView({ functions, tab, analyzing, selected, onSelect, onRename, onShowInHex, onReferences, onAsk, className }: FunctionsViewProps) {
   const place = tab && places.get(tab);
   const rowHeight = useRowHeight();
   const [filter, setFilter] = useState(place?.filter ?? '');
@@ -155,6 +156,7 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
     null,
     { label: 'References', keys: 'X', run: () => onReferences?.(offset) },
     { label: 'Show in hex', keys: 'H', run: () => onShowInHex?.(offset) },
+    { label: 'Ask about this', keys: 'A', run: () => onAsk?.(offset) },
   ];
   const openMenu = (event: MouseEvent<HTMLElement>, fn: RzFunction) => setMenu(contextMenuAt(event, fn.name, actions(fn)));
 
@@ -174,6 +176,7 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
     } else if (key === 'n' && onRename) setRenaming({ offset: fn.offset, value: fn.name });
     else if (key === 'x' && onReferences) onReferences(fn.offset);
     else if (key === 'h' && onShowInHex) onShowInHex(fn.offset);
+    else if (key === 'a' && onAsk) onAsk(fn.offset);
     else return;
     event.preventDefault();
     event.stopPropagation();

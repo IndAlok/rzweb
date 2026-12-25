@@ -106,13 +106,17 @@ async function receiveScript(req) {
 // a device can come back with the storage and the offline worker of an earlier run. a run starts without them.
 const clean = `<!doctype html><title>lab</title><script>
 (async () => {
+  let workers = [];
   try {
-    for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister();
+    workers = await navigator.serviceWorker.getRegistrations();
+    for (const worker of workers) await worker.unregister();
     for (const name of await caches.keys()) await caches.delete(name);
     localStorage.clear();
-    for (const { name } of await indexedDB.databases()) indexedDB.deleteDatabase(name);
+    for (const { name } of await indexedDB.databases()) {
+      await new Promise(resolve => { Object.assign(indexedDB.deleteDatabase(name), { onsuccess: resolve, onerror: resolve, onblocked: resolve }); });
+    }
   } catch (error) { console.warn(error); }
-  location.replace('/');
+  location.replace(workers.length && !location.search ? '?again' : '/');
 })();
 </script>`;
 

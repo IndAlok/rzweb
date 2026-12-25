@@ -320,19 +320,20 @@ function recoverVariables(run: Run, fn: FunctionInfo) {
   run('afva' + suffix);
   const recovered = describeFunction(run, fn.address);
   if (!recovered) throw new Error('Rizin did not return the analyzed function.');
-  for (const variable of fn.variables) {
-    const match = recovered.variables.find(entry => variableStorage(entry) === variableStorage(variable));
+  const rows = fn.variables.map(variable => ({ variable, match: recovered.variables.find(entry => variableStorage(entry) === variableStorage(variable)) }));
+  const found = recovered.variables.find(({ name }) => fn.variables.some(variable => variable.name === name && !rows.some(({ match }) => match?.name === name)));
+  if (found) throw new Error('Rizin finds a new variable named ' + found.name + '. Rename yours first.');
+  // names can have changed places, so each one is free before it is given again.
+  const other = (row: typeof rows[number]) => row.match && row.match.name !== row.variable.name;
+  rows.filter(other).forEach(({ match }, i) => run('afvn rzweb_' + i + ' ' + symbol(match!.name) + suffix));
+  rows.filter(other).forEach(({ variable }, i) => run('afvn ' + symbol(variable.name) + ' rzweb_' + i + suffix));
+  for (const { variable, match } of rows) {
     if (!match) {
       // rizin drops what the code never reads, such as an argument of the prototype.
       const { type, reg, stack } = variable.storage;
       if (type !== 'reg' && type !== 'stack') throw new Error('Rizin does not find the variable ' + variable.name + ' again, so nothing was changed.');
       run((type === 'reg' ? 'afvr ' + reg : 'afvs ' + stack) + ' ' + symbol(variable.name) + ' ' + variableType(variable.type, variable.name) + suffix);
       continue;
-    }
-    if (match.name !== variable.name) {
-      if (recovered.variables.some(entry => entry.name === variable.name))
-        throw new Error('Recovery produced a conflicting variable name.');
-      run('afvn ' + symbol(variable.name) + ' ' + symbol(match.name) + suffix);
     }
     if (canonicalType(match.type) !== canonicalType(variable.type)) {
       run('afvt ' + symbol(variable.name) + ' ' + variableType(variable.type, variable.name) + suffix);

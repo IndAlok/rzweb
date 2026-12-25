@@ -97,13 +97,14 @@ it('tells a browser that cannot run the engine what is missing, and stops there'
   const script = await readFile('public/start.js', 'utf8');
   // nothing may start before the check.
   expect(/<script[^>]*>/.exec(page)![0]).toBe('<script src="/start.js">');
-  const shown = (change: string) => {
+  const shown = (change: string, userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', touch = {}) => {
     const written: string[] = [];
-    runInNewContext(change + script, { window: { addEventListener() {} }, document: { write: (text: string) => written.push(text) }, WebAssembly, Uint8Array });
+    runInNewContext(change + script, { window: { addEventListener() {} }, document: { write: (text: string) => written.push(text), ...touch }, navigator: { userAgent }, WebAssembly, Uint8Array });
     return written.join('');
   };
   expect(shown('')).toBe('');
   for (const off of ['WebAssembly = undefined;', 'delete WebAssembly;']) expect(shown(off)).toMatch(/<p[^>]*>[^<.]*WebAssembly[^<.]*turned off[^<.]*\.<\/p><plaintext/);
   const older = ['String.prototype.replaceAll = undefined;', 'WebAssembly = { validate: () => false };', 'WebAssembly = String.prototype.replaceAll = undefined;'];
   for (const old of older) expect(shown(old)).toMatch(/<p[^>]*>[^<]*Chrome 87, Firefox 78, Safari 14\.1[^<]*\.<\/p><plaintext/);
+  expect(shown(older[0], 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_4 like Mac OS X)', { ontouchend: null })).toMatch(/<p[^>]*>This browser is too old for RzWeb: update this device to iOS 14\.5 or newer\.<\/p><plaintext/);
 });

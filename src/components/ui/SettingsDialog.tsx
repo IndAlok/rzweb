@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Button, Dialog, DialogPanel, Input, ScrollArea, Select, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import { useMedia } from '@/hooks/useMedia';
@@ -22,10 +22,13 @@ import { stages } from '../../../mcp/src/stages';
 import { EngineSettings } from './EngineSettings';
 import { ExtensionSettings } from './ExtensionSettings';
 import { InstallationSettings } from './InstallationSettings';
+import { lazyView } from './lazyView';
 import { LegacyCache } from './LegacyCache';
 import { RuntimeReport } from './RuntimeReport';
 import { ResetSetting, SettingRow } from './SettingRow';
 import { StorageLimits } from './StorageLimits';
+
+const AssistantSettings = lazyView(() => import('@/components/assistant/AssistantSettings').then(m => m.AssistantSettings));
 
 const Scope = ({ files = '', children = '' }: { files?: string; children?: string }) => (
   <p className="pb-2 text-ink-2">
@@ -286,6 +289,7 @@ function OpenSettings({ project }: SettingsProps) {
               <LegacyCache />
             </>)}
             {settingsPages.online && pane('online', <OnlineSettings />)}
+            {pane('assistant', <Suspense fallback={<p className="text-ink-2">Loading…</p>}><AssistantSettings /></Suspense>)}
             {pane('runtime', <RuntimeReport />)}
             {pane('engine', project ? <EngineSettings {...project} />
               : <p className="text-ink-2">Open a file to see the settings that Rizin uses for it.</p>)}

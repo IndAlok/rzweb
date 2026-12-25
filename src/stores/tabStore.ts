@@ -3,7 +3,7 @@ import { noTrail, type Trail } from '@/lib/rizin/navigation';
 import type { LoadedFile } from './fileStore';
 import type { ActivePanel } from './uiStore';
 
-export type Companion = 'none' | 'terminal' | 'hex' | 'graph' | 'disasm' | 'decompiler' | 'comparison';
+export type Companion = 'none' | 'terminal' | 'hex' | 'graph' | 'disasm' | 'decompiler' | 'assistant' | 'comparison';
 
 export interface AnalysisTab {
   companion?: Companion;
@@ -15,6 +15,8 @@ export interface AnalysisTab {
   command?: string;
   // typed like it, but not run.
   draft?: string;
+  // the beginning of a question for the assistant, until its field takes it.
+  question?: string;
   // text for the script editor, until that takes it.
   script?: string;
   // what the explorer shows next, until it takes it.

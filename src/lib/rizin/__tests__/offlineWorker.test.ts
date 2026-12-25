@@ -58,7 +58,7 @@ class OldResponse extends Response {}
 Object.defineProperty(OldResponse, 'json', { value: undefined });
 
 // one worker script of a release. several can share a storage, like the browser's.
-function worker(app: Site, caches: Storage, options: { server?: (path: string) => Response | Promise<Response>; quota?: number } = {}) {
+function worker(app: Site, caches: Storage, options: { server?: (path: string) => Response | Promise<Response>; quota?: number; estimate?: () => Promise<StorageEstimate> } = {}) {
   const handlers = new Map<string, (event: object) => void>();
   const requested: string[] = [];
   const claim = vi.fn();
@@ -68,7 +68,7 @@ function worker(app: Site, caches: Storage, options: { server?: (path: string) =
     setInterval, clearInterval,
     self: {
       clients: { claim }, skipWaiting, addEventListener: (name: string, run: (event: object) => void) => handlers.set(name, run),
-      navigator: { storage: { estimate: async () => ({ usage: caches.usage, quota: options.quota ?? Infinity }) } },
+      navigator: { storage: { estimate: options.estimate ?? (async () => ({ usage: caches.usage, quota: options.quota ?? Infinity })) } },
     },
     location: new URL(app.base + 'offline.js', origin),
     fetch: async (target: RequestInfo) => {
@@ -119,6 +119,13 @@ it('downloads nothing for a release that does not fit and keeps the one in use',
   await worker(second, caches, { quota: caches.usage + second.bytes }).send('install');
   expect(caches.names(second.release)).toEqual(files(second));
   expect(await offlineFailure()).toBeUndefined();
+});
+
+it('installs where a worker cannot ask for the free space', async () => {
+  const caches = new Storage();
+  const estimate = () => Promise.reject(new DOMException('The operation is not supported.', 'NotSupportedError'));
+  await worker(first, caches, { estimate }).send('install');
+  expect(caches.names(first.release)).toEqual(files(first));
 });
 
 it('downloads a release once when the browser refuses to store it', async () => {

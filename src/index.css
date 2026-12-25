@@ -181,7 +181,8 @@
 @layer components {
   /* the visible part of the window: without the bars of a phone, its keyboard and its rounded corners. */
   .app-height {
-    height: calc(100vh - var(--covered, 0px));
+    /* without dvh. safari counts its own bars into vh. */
+    height: calc(var(--window, 100vh) - var(--covered, 0px));
     height: calc(100dvh - var(--covered, 0px));
     padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) 0 env(safe-area-inset-left, 0);
   }

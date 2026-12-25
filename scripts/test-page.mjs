@@ -733,7 +733,7 @@ check('project storage names leftovers, debug files and known recoveries', async
 
 check('every view scrolls in one place, in the colours of the theme', async () => {
   const engine = await workspace('pie', await fixture('debug-pie'));
-  const titles = ['Disasm', 'Graph', listingName(), 'Hex', 'Strings', 'Imports', 'Exports', 'Sections', 'Flags', 'Explorer', 'Xrefs', 'Call Graph', 'Info', 'Terminal', 'Scripts'];
+  const titles = ['Disasm', 'Graph', listingName(), 'Hex', 'Strings', 'Imports', 'Exports', 'Sections', 'Flags', 'Explorer', 'Xrefs', 'Call Graph', 'Info', 'Assistant', 'Terminal', 'Scripts'];
   const wrong = [];
   for (const [theme, scheme] of [['Rizin Light', 'light'], ['Rizin Dark', 'dark']]) {
     await runCommand(theme);

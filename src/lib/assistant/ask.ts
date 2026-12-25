@@ -98,11 +98,14 @@ async function once(setup: Setup, conversation: Conversation, signal: AbortSigna
   return answer;
 }
 
+// the provider wants a pause: until when, and why.
+export interface Pause { until: number; problem: Problem }
+
 export interface Asking {
   signal: AbortSignal;
   show: Show;
-  // the provider wants a pause: until when, and why. null when it is over.
-  waiting(pause: { until: number; problem: Problem } | null): void;
+  // null when the pause is over.
+  waiting(pause: Pause | null): void;
 }
 
 // one answer of the model. asks again by itself as long as nothing of the answer was seen.

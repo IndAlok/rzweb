@@ -569,7 +569,7 @@ check('the function list keeps its width, and a reset brings back the first layo
 check('each view has one name in the tabs, the palette and the shortcuts', async () => {
   await tables();
   const titles = await views();
-  expect(titles.length === 15, titles.length + ' views');
+  expect(titles.length === 16, titles.length + ' views');
   const tabs = all('[role=tablist][aria-label=Views] [role=tab]').map(tab => tab.textContent.trim());
   const more = find('[aria-haspopup=menu][aria-controls], .tab[aria-haspopup=menu]');
   if (more) {

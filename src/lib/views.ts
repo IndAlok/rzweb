@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, ArrowUpRight, Braces, Code, Flag, Info, Layers, Layout, Network, Package, Quote, ScrollText, Share2, Terminal,
+  ArrowLeftRight, ArrowUpRight, Braces, Code, Flag, Info, Layers, Layout, MessageSquare, Network, Package, Quote, ScrollText, Share2, Terminal,
   type LucideIcon,
 } from 'lucide-react';
 import type { ActivePanel } from '@/stores';
@@ -31,6 +31,7 @@ const views: readonly View[] = [
   { id: 'exports', title: 'Exports', icon: ArrowUpRight, digit: 7 },
   { id: 'sections', title: 'Sections', icon: Layers, digit: 8 },
   { id: 'info', title: 'Info', icon: Info, digit: 9 },
+  { id: 'assistant', title: 'Assistant', icon: MessageSquare },
 ];
 
 // alt and a digit opens a program of chromeos.

@@ -299,7 +299,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
       </div>
       {open && (
         <div className="absolute right-0 top-full z-40 mt-1 flex max-h-[min(70vh,560px)] w-[min(600px,calc(100vw-16px))] flex-col rounded-lg border border-edge bg-raised text-ink shadow-md max-sm:static max-sm:mt-0 max-sm:max-h-none max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:shadow-none"
-          onPointerDown={event => { if (!(event.target as Element).closest('[role=region]')) event.preventDefault(); }}>
+          onMouseDown={event => { if (!(event.target as Element).closest('[role=region]')) event.preventDefault(); }}>
           {problem && <p role="alert" className="border-b border-rule px-3 py-2 text-danger">{problem}</p>}
           <div ref={list} id={id} role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
             {shown.map(({ title, offers: rows, rest }, n) => (

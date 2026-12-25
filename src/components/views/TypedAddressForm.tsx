@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useFocusKept } from '@/hooks';
 import { asTyped } from '@/lib/asTyped';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
@@ -19,6 +20,7 @@ export function TypedAddressForm({ rizin, address, type: proposed, kept, onEdit 
   const [name, setName] = useState(kept?.name ?? defaultName(address));
   const [type, setType] = useState(proposed);
   const [busy, setBusy] = useState(false);
+  useFocusKept(busy);
   const [error, setError] = useState('');
 
   async function edit(change: TypedAddressEdit) {

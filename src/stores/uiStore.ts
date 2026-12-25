@@ -17,7 +17,8 @@ export type ActivePanel =
   | 'imports'
   | 'exports'
   | 'sections'
-  | 'info';
+  | 'info'
+  | 'assistant';
 
 interface UIState {
   commandPaletteOpen: boolean;

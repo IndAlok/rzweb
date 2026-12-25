@@ -104,6 +104,7 @@ const FormatReader = lazyView(() => import('@/components/views/FormatReader').th
 const EngineLogDialog = lazyView(() => import('@/components/shell/EngineLogDialog').then(m => m.EngineLogDialog));
 const TypeWorkspace = lazyView(() => import('@/components/views/TypeWorkspace').then(m => m.TypeWorkspace));
 const ExplorerView = lazyView(() => import('@/components/views/ExplorerView').then(m => m.ExplorerView));
+const AssistantView = lazyView(() => import('@/components/assistant/AssistantView').then(m => m.AssistantView));
 const ScriptsView = lazyView(() => import('@/components/views/ScriptsView').then((m) => m.ScriptsView));
 import { Button, Dialog, DialogPanel, Sheet } from '@/components/ui';
 import { SettingsDialog } from '@/components/ui/SettingsDialog';
@@ -305,8 +306,8 @@ export default function AnalysisPage() {
   const companion = small ? 'none' : activeTab?.companion ?? 'none';
   const pane = activeTab?.pane;
   const pinned = pane?.places[pane.index];
-  // two terminals would be the same one.
-  const showCompanion = !!activeInstance && companion !== 'none' && !(companion === 'terminal' && currentView === 'terminal');
+  // two terminals would be the same one, and two assistants too.
+  const showCompanion = !!activeInstance && companion !== 'none' && !((companion === 'terminal' || companion === 'assistant') && currentView === companion);
   const imageSize = loadedSize ?? currentFile?.size ?? 0;
   const fileBytes = useFileBytes(currentFile);
   const rawTarget = Boolean(activeInstance?.currentFile?.target);
@@ -770,6 +771,9 @@ export default function AnalysisPage() {
     if (activeTabId) updateTab(activeTabId, { script: text });
     navigation.openView('scripts');
   };
+  const clearQuestion = useCallback(() => {
+    if (activeTabId) updateTab(activeTabId, { question: undefined });
+  }, [activeTabId, updateTab]);
   const clearSentScript = useCallback(() => {
     if (activeTabId) updateTab(activeTabId, { script: undefined });
   }, [activeTabId, updateTab]);
@@ -1171,6 +1175,15 @@ export default function AnalysisPage() {
     else mainRef.current?.closest('[data-work]')?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus();
   };
 
+  // the question waits in the field, the person sends it.
+  const askAbout = (address: Address) => {
+    if (!activeTabId) return;
+    const at = address64(address)!, fn = findFunctionAt(address, functions) as RzFunction | undefined;
+    updateTab(activeTabId, { question: !fn ? `What is at ${at}?` : address64(fn.offset) === at ? `What does ${fn.name} at ${at} do?` : `What happens at ${at} in ${fn.name}?` });
+    closeList();
+    if (small) navigation.openView('assistant');
+    else if (currentView !== 'assistant') setCompanion(activeTabId, 'assistant');
+  };
   // a function has a prototype and variables, other bytes are marked as data.
   const typeAt = (address: Address) => setInspector({ address, part: findFunctionAt(address, functions) ? 'function' : 'overrides' });
 
@@ -1186,7 +1199,7 @@ export default function AnalysisPage() {
     }).catch(report),
     lock: () => void handleToggleWriteMode(), rename: () => void renameAt(here).catch(report), comment: () => void commentAt(here).catch(report),
     type: () => typeAt(here), copyAddress: () => void copyText(addressText), references: () => openReferences(), bytes: () => navigation.openHex(here),
-    copyBytes: () => void copyBytes().catch(report), find: () => { if (mainRef.current) findIn(mainRef.current); }, hideHits: () => activeInstance?.markHits([]),
+    copyBytes: () => void copyBytes().catch(report), ask: () => askAbout(here), find: () => { if (mainRef.current) findIn(mainRef.current); }, hideHits: () => activeInstance?.markHits([]),
     view, splitWith: pane => { if (activeTabId) setCompanion(activeTabId, pane); }, toggle: togglePart,
     appearance: change => { if (change.theme) setTheme(change.theme); if (change.density) setDensity(change.density); }, resetLayout,
     column: name => {
@@ -1249,6 +1262,7 @@ export default function AnalysisPage() {
     openFunction: (chosen: RzFunction) => { closeList(); handleFunctionSelect(chosen); },
     openBytes: (address: Address) => { closeList(); navigation.openHex(address); },
     openReferences: (address: Address) => { closeList(); openReferences(address); },
+    ask: askAbout,
     closeOver: () => setOver(null),
     closeInspector: () => { if (parts.inspector) togglePart('inspector'); },
     moveByte: (offset: number, byKey: boolean) => { navigation.moveCursor(offset, byKey); renew(); },
@@ -1278,14 +1292,14 @@ export default function AnalysisPage() {
       act: {
         ...act, rename: () => void renameAt(address).catch(report), comment: () => void commentAt(address).catch(report),
         type: () => typeAt(address), decode: () => setInspector({ address, part: 'overrides' }), evaluate: () => setInspector({ address, part: 'evaluate' }), copyAddress: () => void copyText(at),
-        references: () => openReferences(address), bytes: () => navigation.openHex(address), bookmark: () => void toggleBookmark(address),
+        references: () => openReferences(address), bytes: () => navigation.openHex(address), bookmark: () => void toggleBookmark(address), ask: () => askAbout(address),
       },
     };
   };
 
   const codeKeys: Record<CodeCommand, () => void> = {
     goTo: () => openPalette(), references: () => openReferences(), rename: act.rename, comment: act.comment, type: act.type,
-    graph: () => turnTo('graph'), hex: act.bytes, decompiler: () => turnTo('decompiler'), back: () => navigation.step(-1),
+    graph: () => turnTo('graph'), hex: act.bytes, decompiler: () => turnTo('decompiler'), ask: act.ask, back: () => navigation.step(-1),
   };
   // the same in the second pane, which turns itself. a graph can not stay at an address of its own.
   const turnPane = (view: Companion) => { if (activeTabId) setCompanion(activeTabId, companion === view ? 'disasm' : view); };
@@ -1331,7 +1345,7 @@ export default function AnalysisPage() {
 
   const functionList = <div className="flex h-full min-h-0 flex-col">
     <FunctionsView className="min-h-0 flex-1" key={activeTabId} functions={functions} analyzing={analyzing} tab={currentFile?.tab} selected={fn ? target?.address : null}
-      onSelect={on.openFunction} onRename={handleRenameFunction} onShowInHex={on.openBytes} onReferences={on.openReferences} />
+      onSelect={on.openFunction} onRename={handleRenameFunction} onShowInHex={on.openBytes} onReferences={on.openReferences} onAsk={on.ask} />
     {activeTabId && activeInstance && <Marks id={activeTabId} marks={marks} current={markHere} temporary={activeInstance.temporary} open={marksOpen} onToggle={toggleMarks}
       onOpen={on.openMark} onShowInHex={on.openBytes} onRename={on.renameMark} onRemove={on.removeMark} copy={on.copy} />}
   </div>;
@@ -1342,6 +1356,13 @@ export default function AnalysisPage() {
       bits={Number((infoPayload?.binaryInfo as { bits?: number } | undefined)?.bits) || 64} mark={markHere?.name}
       open={navigation.openCode} copy={on.copy} edit={act.inspect} onComment={act.comment} onReferences={act.references} close={small ? on.closeOver : undefined} />
   ));
+
+  const assistant = activeInstance && activeTabId && (
+    <Suspense fallback={<Opening>Loading the assistant…</Opening>}>
+      <AssistantView key={activeTabId} project={activeTabId} temporary={activeInstance.temporary} program={activeInstance} functions={functions} sections={sections} offsetOf={links.offsetOf}
+        open={navigation.openCode} settings={openAssistantSettings} question={activeTab?.question} onQuestionTaken={clearQuestion} />
+    </Suspense>
+  );
 
   const mainView = (
     <main ref={mainRef} aria-label={titleOf(currentView)} data-pane="" tabIndex={-1} onFocus={() => setFront(false)} className="relative h-full bg-sheet outline-none">
@@ -1358,7 +1379,7 @@ export default function AnalysisPage() {
       {currentView === 'hex' && activeInstance && <HexView key={activeTabId} rizin={activeInstance} size={imageSize} writeMode={writeMode} discard={discardChanges}
         named={named} bigEndian={bigEndian} addressesOf={links.addressesOf} onCursor={on.moveByte} onCode={navigation.openCode} valuesBeside={parts.inspector ? on.closeInspector : undefined} />}
       {currentView === 'strings' && <StringsView key={activeTabId} strings={strings} {...tableControls}
-        state={reports?.strings} onReload={async scan => activeInstance?.reloadReport('strings', scan)} progress={activeInstance && <Reading instance={activeInstance} />} onReferences={openReferences} />}
+        state={reports?.strings} onReload={async scan => activeInstance?.reloadReport('strings', scan)} progress={activeInstance && <Reading instance={activeInstance} />} onReferences={openReferences} onAsk={on.ask} />}
       {currentView === 'graph' && flowGraph && <Suspense fallback={<Opening>Loading the graph…</Opening>}><GraphView key={activeTabId} {...flowGraph} onSeek={address => navigation.seek(address, 'graph')} /></Suspense>}
       {currentView === 'xrefs' && activeInstance && <XrefsView rizin={activeInstance} revision={analysisRevision} address={currentAddress} onSeek={navigation.openCode} onBeside={navigation.openBeside} />}
       {currentView === 'explorer' && activeInstance && <Suspense fallback={<Opening>Loading Explorer…</Opening>}>
@@ -1372,6 +1393,7 @@ export default function AnalysisPage() {
       {currentView === 'scripts' && activeInstance && <Suspense fallback={<Opening>Loading the editor…</Opening>}>
         <ScriptsView key={activeTabId} rizin={activeInstance} sent={activeTab?.script} onSentConsumed={clearSentScript} onRestart={restartEngine} controls={tableControls} />
       </Suspense>}
+      {currentView === 'assistant' && assistant}
       {currentView === 'imports' && activeInstance && <ImportsView key={activeTabId} imports={imports} relocations={infoPayload?.relocations} rizin={activeInstance} revision={analysisRevision}
         onLibrary={({ file, address }) => void openLibrary(file, address)} source={tableControls.source} state={reports?.imports} onReload={async () => activeInstance?.reloadReport('imports')} onNavigate={navigation.openCode} onBeside={navigation.openBeside} />}
       {currentView === 'exports' && <ExportsView key={activeTabId} exports={exports} state={reports?.exports} onReload={async () => activeInstance?.reloadReport('exports')} {...tableControls} />}
@@ -1409,6 +1431,7 @@ export default function AnalysisPage() {
             onFollow={address => navigation.moveBeside({ ...pinned, address, listing: { address } })}
             onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" />
           : decompiled)}
+        {companion === 'assistant' && assistant}
         {companion === 'comparison' && <Suspense fallback={null}>
           <div className="relative flex h-full flex-col gap-3 overflow-auto p-3 text-sm"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
         </Suspense>}
@@ -1646,4 +1669,5 @@ export default function AnalysisPage() {
   );
 }
 
+const openAssistantSettings = () => useUIStore.getState().setSettingsDialogOpen(true, 'assistant');
 const Opening = ({ children }: { children: string }) => <p className="p-3 text-ink-2">{children}</p>;

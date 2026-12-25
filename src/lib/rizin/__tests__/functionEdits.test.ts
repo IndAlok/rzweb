@@ -163,6 +163,11 @@ parity('takes the code after a call that never returns out of the caller', async
   expect(await session.editFunction('0x1043', { kind: 'no-return', value: false })).toMatchObject({ changed: true });
   expect(await shape(session, '0x1000')).toEqual(found);
   expect(await session.executeCommand('aflj')).toBe(before);
+
+  // afs alone takes the mark away.
+  await session.editFunction('0x1043', { kind: 'no-return', value: true });
+  expect(await session.editFunction('0x1043', { kind: 'prototype', name: 'leave', returns: 'void', parameters: [{ name: 'code', type: 'int' }] }))
+    .toMatchObject({ changed: true, function: { record: { noreturn: true } } });
 });
 
 parity('reads the code of a function that is created again', async () => {
@@ -390,4 +395,17 @@ withEngine('arguments that the code never reads stay when the variables are foun
     expect(found.function!.variables).toContainEqual({ name: 'names', type: expect.stringMatching(/^char \*/), arg: true, storage: place });
     session.close();
   }
+});
+
+withEngine('variables that changed names with each other keep them when they are found again', async () => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  await session.open({ name: 'stripped', data: fixture('stripped') }, { deferAnalysis: true, analysisDepth: 2 });
+  await session.startAnalysisJob();
+  const named = () => session.describeFunction('0x1139')!.variables.map(({ name, storage }) => [name, storage.reg ?? storage.stack]);
+  expect(named()).toEqual([['arg1', 'rdi'], ['var_ch', -12]]);
+  for (const [name, next] of [['arg1', 'kept'], ['var_ch', 'arg1'], ['kept', 'var_ch']])
+    await session.editFunction('0x1139', { kind: 'rename-variable', name, next });
+  await session.editFunction('0x1139', { kind: 'recover-variables' });
+  expect(named()).toEqual([['var_ch', 'rdi'], ['arg1', -12]]);
 });

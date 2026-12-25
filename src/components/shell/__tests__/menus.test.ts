@@ -94,7 +94,7 @@ it('gives no two commands of a menu the same name', () => {
 it('leaves out what a small screen has no room for', () => {
   const names = all({ small: true }).map(({ label }) => label);
   expect(all().filter(({ menu, label }) => menu === 'Second pane' || !names.includes(label)).map(({ label }) => label))
-    .toEqual(['Single pane', 'Disasm', 'Decompiler', 'Graph', 'Hex', 'Terminal', 'Comparison', 'Terminal drawer']);
+    .toEqual(['Single pane', 'Disasm', 'Decompiler', 'Graph', 'Hex', 'Terminal', 'Assistant', 'Comparison', 'Terminal drawer']);
   expect(all({ small: true }).filter(({ menu }) => menu === 'Second pane')).toEqual([]);
   for (const { title } of VIEWS) expect(names).toContain(title);
 });
@@ -116,7 +116,7 @@ it('adds what the row of a listing knows to the menu of its address', () => {
   });
   const labels = (change?: Partial<LineActions>) => addressEntries({ ...page(), act: { ...page().act, decode: vi.fn() } }, undefined, row(change)).map(entry => entry?.label ?? '');
   expect(labels()).toEqual(['Go to 0x2040', 'Open in second pane', 'References', 'Comment', '', 'Rename', 'Set type', 'Highlight', 'Bookmark address', '',
-    'Show in hex', 'Decode overrides', 'Evaluate from here', '', 'Copy address', 'Copy instruction', '', 'Inspector']);
+    'Show in hex', 'Decode overrides', 'Evaluate from here', 'Ask about this', '', 'Copy address', 'Copy instruction', '', 'Inspector']);
   // a phone has no second pane, and its bar shows the first three.
   expect(labels({ beside: undefined }).slice(0, 3)).toEqual(['Go to 0x2040', 'References', 'Comment']);
   expect(labels({ targets: [], select: { label: 'Select from 0x1000 to here' } })).toEqual(expect.arrayContaining(['Go to target', 'Select from 0x1000 to here']));

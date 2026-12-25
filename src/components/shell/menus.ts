@@ -60,7 +60,7 @@ export interface Page {
   act: {
     open: Act; openProject: Act; openAnotherWay: Act; saveProject: (format?: 'without-file' | 'legacy' | 'raw') => void; saveBinary: Act; saveText: Act;
     snapshot: Act; history: Act; closeTab: Act; home: Act;
-    replay: (direction: 'undo' | 'redo') => void; lock: Act; rename: Act; comment: Act; type: Act; copyAddress: Act; copyBytes: Act; find: Act; references: Act; bytes: Act;
+    replay: (direction: 'undo' | 'redo') => void; lock: Act; rename: Act; comment: Act; type: Act; copyAddress: Act; copyBytes: Act; ask: Act; find: Act; references: Act; bytes: Act;
     view: (id: ActivePanel) => void; splitWith: (pane: Companion) => void; toggle: (part: 'functions' | 'inspector' | 'drawer') => void;
     appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes' | 'source') => void; resetLayout: Act; hideHits: Act;
     step: (by: -1 | 1) => void; search: (text?: string) => void; goTo: (address: Bookmark['address']) => void; revisit: (index: number) => void;
@@ -76,10 +76,10 @@ const textForms = { ihex: 'Intel hex', srec: 'S-record', titxt: 'TI-TXT' };
 export const VIEW_GROUPS: readonly (readonly ActivePanel[])[] = [
   ['disasm', 'graph', 'decompiler', 'hex'],
   ['strings', 'imports', 'exports', 'sections', 'flags', 'explorer'],
-  ['xrefs', 'callgraph', 'info'],
+  ['xrefs', 'callgraph', 'info', 'assistant'],
   ['terminal', 'scripts'],
 ];
-export const PANES: readonly Exclude<Companion, 'none'>[] = ['disasm', 'decompiler', 'graph', 'hex', 'terminal', 'comparison'];
+export const PANES: readonly Exclude<Companion, 'none'>[] = ['disasm', 'decompiler', 'graph', 'hex', 'terminal', 'assistant', 'comparison'];
 
 // the second pane as a menu, also at the end of the view tabs.
 export const paneEntries = ({ act, views, pane, temporary }: Pick<Page, 'act' | 'views' | 'pane' | 'temporary'>): MenuEntry[] => [
@@ -207,6 +207,7 @@ export function menusOf(page: Page): BarMenu[] {
       item('Inspect mapped bytes', act.memory, closed, { code: 'hint', hint: page.address }),
       item('Types', act.typeList, closed),
       item('Read as a format', act.readFormat, closed),
+      item('Ask the assistant', act.ask, closed, { keys: keyText(KEYS.ask), code: 'hint', hint: page.address }),
       item('Calculate or assemble', () => act.search('='), closed),
       item('Write a script', () => act.view('scripts'), closed),
       line,
@@ -230,7 +231,7 @@ export const lastingMenus = (page: () => Page): BarMenu[] =>
 
 // what can be done at one address, the one on screen or that of a row.
 export interface AddressActions extends Pick<Page, 'address' | 'marked' | 'shown'> {
-  act: Pick<Page['act'], 'goTo' | 'references' | 'comment' | 'rename' | 'type' | 'bytes' | 'copyAddress' | 'bookmark' | 'toggle' | 'evaluate'> & { decode?: Act };
+  act: Pick<Page['act'], 'goTo' | 'references' | 'comment' | 'rename' | 'type' | 'bytes' | 'copyAddress' | 'bookmark' | 'toggle' | 'evaluate' | 'ask'> & { decode?: Act };
 }
 
 // what the row of a listing knows and does itself.
@@ -274,6 +275,7 @@ export function addressEntries({ act, address, marked, shown }: AddressActions, 
     { label: 'Show in hex', keys: row && keyText(KEYS.hex), run: act.bytes },
     ...act.decode ? [{ label: 'Decode overrides', run: act.decode }] : [],
     { label: 'Evaluate from here', run: act.evaluate },
+    { label: 'Ask about this', keys: row && keyText(KEYS.ask), run: act.ask },
     line,
     { label: 'Copy address', run: act.copyAddress, code: 'hint', hint: address },
     ...row ? [row.copy] : [],

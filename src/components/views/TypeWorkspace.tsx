@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useFocusKept } from '@/hooks';
 import { asTyped } from '@/lib/asTyped';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
@@ -43,6 +44,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
   const [headers, setHeaders] = useState<HeaderFile[]>([]);
   const [leftOut, setLeftOut] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  useFocusKept(busy);
   const [problem, setProblem] = useState<Problem>();
   const picker = useRef<HTMLInputElement>(null);
   const [newName, setNewName] = useState('');

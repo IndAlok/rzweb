@@ -103,9 +103,10 @@ export const KEYS = {
   graph: ['Space'],
   hex: ['H'],
   decompiler: ['D'],
+  ask: ['A'],
 } as const;
 
-const LETTERS: readonly (readonly string[])[] = [KEYS.goTo, KEYS.references, KEYS.rename, KEYS.comment, KEYS.type, KEYS.graph, KEYS.hex, KEYS.decompiler];
+const LETTERS: readonly (readonly string[])[] = [KEYS.goTo, KEYS.references, KEYS.rename, KEYS.comment, KEYS.type, KEYS.graph, KEYS.hex, KEYS.decompiler, KEYS.ask];
 const lettersOff = () => !useSettingsStore.getState().letterKeys;
 
 // empty for a key that is switched off.
@@ -130,7 +131,7 @@ export const GLOBAL_SHORTCUTS: readonly KeyShortcut[] = [
 ];
 
 const CODE_KEYS = {
-  g: 'goTo', x: 'references', n: 'rename', ';': 'comment', y: 'type', ' ': 'graph', h: 'hex', d: 'decompiler', Escape: 'back',
+  g: 'goTo', x: 'references', n: 'rename', ';': 'comment', y: 'type', ' ': 'graph', h: 'hex', d: 'decompiler', a: 'ask', Escape: 'back',
 } as const;
 export type CodeCommand = (typeof CODE_KEYS)[keyof typeof CODE_KEYS];
 const codeViews: readonly ActivePanel[] = ['disasm', 'graph', 'callgraph', 'decompiler'];
@@ -171,6 +172,7 @@ export const CODE_SHORTCUTS: readonly KeyShortcut[] = [
   { keys: KEYS.graph, description: 'Listing or graph' },
   { keys: KEYS.hex, description: 'Show in hex' },
   { keys: KEYS.decompiler, description: 'Decompiler' },
+  { keys: KEYS.ask, description: 'Ask the assistant about this address' },
 ];
 
 export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyShortcut[] }[] = [

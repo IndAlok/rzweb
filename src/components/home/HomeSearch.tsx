@@ -111,7 +111,7 @@ export function HomeSearch({ projects, menus, onOpen }: Props) {
         {open && <button type="button" aria-label="Close search" className="grid h-11 w-11 shrink-0 place-items-center text-ink-2 sm:hidden" onClick={close}><X size={18} strokeWidth={1.5} aria-hidden="true" /></button>}
       </div>
       {open && (
-        <div ref={list} id={id} role="listbox" aria-label="Results" onPointerDown={event => event.preventDefault()}
+        <div ref={list} id={id} role="listbox" aria-label="Results" onMouseDown={event => event.preventDefault()}
           className="absolute right-0 top-full z-40 mt-1 max-h-[min(70vh,560px)] w-[min(480px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-lg border border-edge bg-raised py-1 text-ink shadow-md max-sm:static max-sm:mt-0 max-sm:max-h-none max-sm:min-h-0 max-sm:w-full max-sm:flex-1 max-sm:rounded-none max-sm:border-x-0 max-sm:border-b-0 max-sm:shadow-none">
           {groups.map(({ title, offers: rows }, n) => (
             <div key={title} role="group" aria-labelledby={`${id}-group-${n}`}>

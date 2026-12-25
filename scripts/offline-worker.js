@@ -87,7 +87,8 @@ async function installRelease() {
       if (bytes && await sha256(bytes) === digest) needed -= bytes.byteLength;
       else missing.push(path);
     }
-    const { quota, usage } = (await self.navigator?.storage?.estimate?.()) ?? {};
+    // safari 17 has the function in a worker and refuses the call. the browser still refuses what does not fit.
+    const { quota, usage } = (await self.navigator?.storage?.estimate?.().catch(() => undefined)) ?? {};
     if (quota - usage < needed)
       throw new Error(`It needs ${megabytes(needed)} of site storage and this browser offers ${megabytes(Math.max(0, quota - usage))}.`);
     for (const path of missing) await store(path, await verifiedResponse(path, resources[path]));

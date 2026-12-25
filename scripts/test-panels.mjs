@@ -992,7 +992,7 @@ try {
       lost.push(...hiddenControls(doc.body).map(name => view + ': ' + name));
     }
     await command('Settings', doc);
-    for (const section of ['General', 'Terminal', 'Analysis', 'I/O & Storage', 'Runtime', 'Engine']) {
+    for (const section of ['General', 'Terminal', 'Analysis', 'I/O & Storage', 'Assistant', 'Runtime', 'Engine']) {
       openTab(await until(() => all('[role=dialog] [role=tab]', doc).find(tab => tab.textContent.trim() === section), section));
       await sleep(300);
       lost.push(...hiddenControls(one('[role=dialog]', doc)).map(name => section + ': ' + name));

@@ -185,8 +185,10 @@ check('headers that include each other are joined for a review and imported', as
   await until(() => joined().includes('struct a_shape { struct a_point at[4]; };'), 'the joined declarations, not ' + joined());
   expect(says('Opened shape.h, point.h') && says('Without <stddef.h> (shape.h:1).') && !find('[role=dialog] [role=alert]'), 'the form reads ' + dialog().innerText);
   type(field('C declarations', 'textarea'), joined() + '#if WORD_SIZE == 8\n#endif\n');
-  await press(dialog, 'Import declarations');
-  await until(() => says('RzWeb cannot work out #if WORD_SIZE == 8.'), 'what stands in the way');
+  field('C declarations', 'textarea').focus();
+  field('C declarations', 'textarea').form.requestSubmit();
+  await until(() => says('RzWeb cannot work out #if WORD_SIZE == 8.') && !field('C declarations', 'textarea').disabled, 'what stands in the way');
+  await until(() => document.activeElement === field('C declarations', 'textarea'), 'the focus in the text again');
   type(field('C declarations', 'textarea'), joined().replace(/#.*\n/g, ''));
   await press(dialog, 'Import declarations');
   await until(() => !dialog(), 'the import');

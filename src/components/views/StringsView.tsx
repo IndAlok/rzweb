@@ -13,6 +13,7 @@ interface StringsProps extends TableControls {
   imageSize: number;
   onReload: (scan?: StringScan) => Promise<unknown>;
   onReferences?: (address: Address) => void;
+  onAsk?: (address: Address) => void;
 }
 
 function ScanForm({ scan, busy, onScan }: { scan: StringScan; busy: boolean; onScan: (scan: StringScan) => void }) {
@@ -34,7 +35,7 @@ function ScanForm({ scan, busy, onScan }: { scan: StringScan; busy: boolean; onS
   </form>;
 }
 
-export function StringsView({ strings, imageSize, onReferences, state, onReload, ...controls }: StringsProps) {
+export function StringsView({ strings, imageSize, onReferences, onAsk, state, onReload, ...controls }: StringsProps) {
   const [wantedEncoding, setEncoding] = useKept('String encoding', '');
   const [minimum, setMinimum] = useKept('String length', '');
   const [reading, setReading] = useState(false);
@@ -78,6 +79,6 @@ export function StringsView({ strings, imageSize, onReferences, state, onReload,
     </div>}
     menu={row => {
       const address = tableAddress(row.vaddr);
-      return onReferences && address ? [{ label: 'References', run: () => onReferences(address) }] : [];
+      return address ? [...onReferences ? [{ label: 'References', run: () => onReferences(address) }] : [], ...onAsk ? [{ label: 'Ask about this', run: () => onAsk(address) }] : []] : [];
     }} {...controls} />;
 }

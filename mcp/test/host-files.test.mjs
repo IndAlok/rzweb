@@ -104,7 +104,7 @@ test('a changed, cut or swapped file is refused', async t => {
   await damaged(Buffer.concat([good.subarray(0, start), good.subarray(start + block, start + 2 * block), good.subarray(start, start + block), good.subarray(start + 2 * block)]));
   await writeFile(a, good);
   assert.throws(() => new SealedFile(a, randomBytes(32)), code('damaged-project'));
-  assert.equal((await files.about('a')).size, 200000);
+  assert.equal((await files.read('a')).size, 200000);
 });
 
 test('names never leave the folder', async t => {
@@ -225,10 +225,7 @@ test('a save that ends in the middle leaves the old file', async t => {
   async function* broken() { yield randomBytes(100000); throw new Error('the connection ended'); }
   await assert.rejects(files.put('notes', 300000, broken()), /connection ended/);
   for (const size of [100000, 300001]) await assert.rejects(files.put('notes', 300000, [randomBytes(size)]), /another size/);
-  const kept = await files.read('notes');
-  assert.ok(old.equals(kept.bytes()));
-  // windows deletes no folder with an open file.
-  kept.close();
+  assert.ok(old.equals((await files.read('notes')).bytes()));
   assert.equal((await everyFile(room.folder)).length, 1);
   // what a kill leaves is no file.
   await writeFile(await files.target('notes') + '.1234.tmp', 'x');

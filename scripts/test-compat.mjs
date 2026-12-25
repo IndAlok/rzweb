@@ -1,7 +1,7 @@
 // what the page has to do in the oldest browsers as well. run it with
 // RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compat.mjs npm run test:offline, alone and with RZWEB_OLD=chrome87, firefox78 or safari14.
 import {
-  all, button, check, dismiss, expect, find, frame, give, home, listingName, log, longFunction, openSettings, page, pause, project, projectRow, run, saved, says, stroke, until, upload, view, workspace,
+  all, button, check, dismiss, expect, find, frame, give, home, listingName, log, longFunction, offer, openPalette, openSettings, page, pause, project, projectRow, run, saved, says, shortcut, stroke, type, until, upload, view, workspace,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -40,6 +40,24 @@ check('a finger opens a menu where its click calls itself a mouse', async () => 
   }
 });
 
+// safari 26 takes the focus with this event, and a search without it closes before the click.
+check('a press on a result leaves the search open', async () => {
+  const pressed = async (box, text) => {
+    box.focus();
+    type(box, text);
+    const row = await until(() => offer(text), text + ' in the search');
+    return !row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  };
+  await home();
+  shortcut('k', 'KeyK');
+  const box = await until(() => find('[role=search] [role=combobox][aria-expanded=true]'), 'the search of the start page');
+  expect(await pressed(box, 'Settings'), 'the start page loses the focus');
+  stroke(box, 'Escape');
+  await workspace('compat');
+  expect(await pressed(await openPalette(), 'entry0'), 'the workspace loses the focus');
+  await dismiss();
+});
+
 check('the control with the keyboard is marked', async () => {
   await workspace('compat');
   document.activeElement.blur();
@@ -47,13 +65,26 @@ check('the control with the keyboard is marked', async () => {
   node.focus();
   await frame();
   const { outlineStyle, outlineWidth } = getComputedStyle(node);
-  expect(outlineStyle === 'solid' && parseFloat(outlineWidth) >= 2, `the outline is ${outlineStyle} ${outlineWidth}`);
+  // a browser cuts a line down to whole pixels of the screen.
+  expect(outlineStyle === 'solid' && parseFloat(outlineWidth) > 2 - 1 / devicePixelRatio, `the outline is ${outlineStyle} ${outlineWidth}`);
 });
 
 check('the page and its dialogs fill the window and no more', async () => {
   await workspace('compat');
+  // the runner for devices shows phones and tablets a wider page, which some measure wrongly.
+  const wide = document.querySelector('meta[name=viewport]');
+  const { content } = wide;
+  if (content === 'width=1280') {
+    wide.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+    await until(() => innerWidth <= screen.width, 'the width of the device');
+    await pause(500);
+  }
   const app = find('.app-height').getBoundingClientRect();
   expect(Math.abs(app.height - innerHeight) < 2 && document.documentElement.scrollHeight <= innerHeight, `the page is ${app.height} high in ${innerHeight}`);
+  if (wide.content !== content) {
+    wide.content = content;
+    await pause(500);
+  }
   await openSettings();
   await pause(300);
   const { top, bottom, height } = find('[role=dialog]').getBoundingClientRect();
@@ -109,7 +140,7 @@ check('keys of the views work on a keyboard with other letters', async () => {
   let copied;
   const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { copied = text; } } });
-  const mod = /mac/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+  const mod = /mac|iphone|ipad|ipod/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
   const keys = { a: ['\u0444', 'KeyA'], c: ['\u0441', 'KeyC'], f: ['\u0430', 'KeyF'] };
   const press = (node, letter) => {
     node.focus();
@@ -165,6 +196,8 @@ check('a small device is told when a file needs more memory than it has', async 
 });
 
 const notice = async (forget, sandbox, start) => {
+  // before chrome 110 such a frame asks the server, not the offline worker.
+  await log('server online');
   const frame = document.createElement('iframe');
   if (sandbox) frame.sandbox = sandbox;
   const page = await (await fetch('/index.html')).text();
@@ -175,7 +208,7 @@ const notice = async (forget, sandbox, start) => {
   const { contentDocument: inside, contentWindow } = frame;
   await pause(500);
   const loaded = contentWindow.performance.getEntriesByType('resource');
-  const seen = { text: inside.body.innerText.trim(), engine: loaded.some(({ name }) => name.includes('/runtime/')) };
+  const seen = { text: inside.body.innerText.trim(), engine: loaded.some(({ name }) => name.includes('/runtime/')), told: contentWindow.told };
   frame.remove();
   return seen;
 };
@@ -184,7 +217,8 @@ check('a browser that cannot run the engine is told what to use', async () => {
   const off = await notice('delete window.WebAssembly;');
   expect(/^RzWeb needs WebAssembly, which is turned off in this browser: .+\.$/.test(off.text), 'it says ' + off.text);
   const old = await notice('delete String.prototype.replaceAll;');
-  expect(/^This browser is too old for RzWeb: open it in Chrome 87, .+\.$/.test(old.text), 'it says ' + old.text);
+  const help = /Mac OS X/.test(navigator.userAgent) && 'ontouchend' in document ? 'update this device to iOS 14.5 or newer.' : 'open it in Chrome 87, ';
+  expect(old.text.startsWith('This browser is too old for RzWeb: ' + help) && old.text.endsWith('.'), 'it says ' + old.text);
   const early = await notice('WebAssembly.validate = () => false;');
   expect(/^This browser is too old for RzWeb: /.test(early.text), 'without a part of webassembly it says ' + early.text);
   // the browser may look ahead and fetch the scripts of the page, but nothing starts them.
@@ -194,8 +228,10 @@ check('a browser that cannot run the engine is told what to use', async () => {
 });
 
 check('a page that does not start says why', async () => {
-  const { text } = await notice('', '', '<script type="module">a ||<\/script>');
-  expect(/RzWeb could not start\. .*Firefox 78.* The browser says: .*syntax/i.test(text), 'it says ' + text);
+  const { text, told } = await notice('addEventListener("error", event => { window.told = event.message; }, true);', '', '<script type="module">a ||<\/script>');
+  // safari 15 and older report a broken module without a word about it.
+  const words = told ? /RzWeb could not start\. .*Firefox 78.* The browser says: .*syntax/i : /RzWeb could not start, because a part of it did not load\. Reload the page/;
+  expect(words.test(text), 'it says ' + text);
   const lost = await notice('', '', '<script type="module" src="/assets/lost.js"><\/script>');
   expect(lost.text.includes('RzWeb could not start, because a part of it did not load. Reload the page.'), 'without a file it says ' + lost.text);
 });
