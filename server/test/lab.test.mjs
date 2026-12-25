@@ -73,6 +73,19 @@ test('a device gets the build at the root, with the suite of its run', async () 
   assert.equal((await get('/assets/gone.js')).status, 404);
 });
 
+test('a run can ask for a page without isolation, the others keep it', async () => {
+  const lab = await open();
+  const isolated = await ready(lab);
+  assert.equal((await lab.ask('PUT', '/run/plain?plain', 'plain()')).status, 200);
+  const plain = await lab.enter('plain');
+  for (const target of ['/', '/assets/app.js', '/.lab/run.mjs', '/log?hello']) {
+    for (const header of ['cross-origin-opener-policy', 'cross-origin-embedder-policy']) {
+      assert.equal((await plain(target)).headers.get(header), null, target);
+      assert.ok((await isolated(target)).headers.get(header), target);
+    }
+  }
+});
+
 test('nobody gets in without the address, and nobody changes the lab without its key', async () => {
   const lab = await open();
   await ready(lab);

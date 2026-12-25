@@ -162,6 +162,10 @@ test('what cannot be opened says why', { skip }, async t => {
   assert.equal((await call('list_members', { path: locked })).items[0].closed, 'It is encrypted.');
   assert.match((await call('context_create', { path: locked, member: 0 }, true)).message, /secret can't be opened. It is encrypted/);
 
+  const nothing = join(root, 'nothing.gz');
+  await writeFile(nothing, zlib.gzipSync(''));
+  assert.match((await call('context_create', { path: nothing }, true)).message, /An empty file cannot be opened/);
+
   // a file that was cut off says so and still opens as raw bytes.
   await truncate(path, 4000);
   const damaged = await call('context_create', { path }, true);

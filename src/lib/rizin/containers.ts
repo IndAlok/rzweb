@@ -1,6 +1,7 @@
 import type { Archive, Row } from '../../../mcp/src/containers/archive';
 import type { Placement } from '../../../mcp/src/containers/container';
 import type { Kind } from '../../../mcp/src/containers/kind';
+import { endingOf } from '../../../mcp/src/names';
 import { originPath, type ProjectOrigin } from '../../../mcp/src/projectBundle';
 import { ToolError, type ErrorCode } from '../../../mcp/src/toolError';
 
@@ -142,8 +143,10 @@ export async function takeMember(reader: ContainerReader, { level, index, itself
     const label = name.replace(/[\\/]/g, '_').slice(0, 180);
     return { file: new File([blob], `${container.name} \u00b7 ${label} @ 0x${offset.toString(16)}`), name, origin: { kind: 'member', name: container.name, hash }, place, program };
   }
+  // rizin knows some files by the ending of their name alone.
+  const title = endingOf(name) ? name : single ? '' : packed ?? name;
   return {
-    file: new File([blob], container.name + (single ? '' : ' \u00b7 ' + (packed ?? name).replace(/^.*\//, ''))), name,
+    file: new File([blob], container.name + (title && ' \u00b7 ' + title.replace(/^.*\//, ''))), name,
     origin: { kind: 'member', name: container.name, hash, path: originPath([...trail, name]) }, place, program,
     packed: packed === undefined ? undefined : { name: packed, index },
   };

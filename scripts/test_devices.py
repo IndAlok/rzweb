@@ -27,7 +27,7 @@ class Service(ThreadingHTTPServer):
 
     def __init__(self, says, others=0):
         super().__init__(('127.0.0.1', 0), Handler)
-        self.says, self.others, self.open, self.most, self.fingers, self.count = says, others, {}, 0, [], 0
+        self.says, self.others, self.open, self.most, self.fingers, self.count, self.isolated = says, others, {}, 0, [], 0, {}
         Thread(target=self.serve_forever, daemon=True).start()
 
 
@@ -70,7 +70,8 @@ class Handler(BaseHTTPRequestHandler):
             address = urlsplit(body['url'])
             for text in self.server.says(self.server.open[name]):
                 # the cookie is only for https outside of this computer.
-                browser.open(f'{address.scheme}://{address.netloc}/log?{quote(text)}').read()
+                with browser.open(f'{address.scheme}://{address.netloc}/log?{quote(text)}') as answer:
+                    self.server.isolated[self.server.open[name]] = 'cross-origin-opener-policy' in answer.headers
         seen = json.dumps(dict(agent='pretended', title='', text=getattr(self.server, 'text', '')))
         self.reply(dict(value=seen if self.path.endswith('/sync') else None))
 
@@ -120,12 +121,21 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual({row['state'] for row in self.rows().values()}, {'passed'})
         self.assertEqual(len(self.rows()), 7)
         self.assertLessEqual(service.most, 5)
+        # one driver loses its session on an isolated page.
+        self.assertEqual([name for name, isolated in service.isolated.items() if not isolated], ['safari-15 compat'])
         self.assertEqual((self.out / 'logs/safari-14-compat.png').read_bytes(), b'picture')
         # nothing is left in the lab, and a second start has nothing to do.
         lab = devices.Lab(self.known['LAB_URL'], self.known['LAB_KEY'])
         self.assertEqual({key: lab.ask('GET', '')[key] for key in ('files', 'runs')}, dict(files={}, runs={}))
         service, code = self.run_with(lambda name: [], 'safari', '--parts', 'compat')
         self.assertEqual((service.count, bool(code)), (0, False))
+
+    @unittest.skipUnless((root / 'node_modules/.bin/esbuild').exists(), 'needs npm ci')
+    def test_the_oldest_browsers_can_read_every_part(self):
+        for kind, names in devices.PARTS.items():
+            for part in devices.parts([*names, 'sizes']):
+                with self.subTest(kind=kind, part=part):
+                    self.assertIn('import ', devices.script(part, kind)[0])
 
     def test_a_pass_needs_every_check(self):
         _, code = self.run_with(lambda name: ['ok a menu opens and closes with its button (1.0 s)', 'PASS compat'], 'edge', '--parts', 'compat')
@@ -139,6 +149,10 @@ class DeviceTests(unittest.TestCase):
         text = devices.table({('safari-14', 'compat'): dict(row, part='compat', state='passed'),
                               ('safari-14', 'page:1/3'): dict(row, part='page:1/3', state='no report', notes=['silent | for\n300 s'])})
         self.assertEqual(text.splitlines()[2:], ['| computer | macos big sur | safari 14.1.2 | abc | 2026-12-25 | 1 of 2: compat | page:1/3: no report, silent \\| for 300 s |'])
+
+    def test_the_table_names_a_page_without_isolation(self):
+        row = dict(agent='Version/15.6 Safari/605', build='abc', date='2026-12-25', notes=[], part='compat', state='passed', isolated=False)
+        self.assertIn('| safari 15.6, not isolated |', devices.table({('safari-15', 'compat'): row}))
 
     def test_a_page_without_a_word_is_tried_again_and_named(self):
         with patch.object(devices, 'SILENCE', 0):

@@ -53,6 +53,7 @@ describe('text that writes down memory', () => {
     ['records out of order', motorola([[0, 0, latin('name')], [2, 0x20000, data.slice(16, 40)], [1, 0x100, data.slice(0, 16)], [5, 2, []], [8, 0x20000, []]]), 'srec',
       { base: 0x100, entry: 0x20000, regions: [{ offset: 0, address: 0x100, size: 16 }, { offset: 16, address: 0x20000, size: 24 }] }, data.slice(0, 40)],
     ['ti-txt', ti([[0xf000, data.slice(0, 40)], [0xfffe, data.slice(40, 42)]]), 'titxt', { base: 0xf000, regions: [{ offset: 0, address: 0xf000, size: 40 }, { offset: 40, address: 0xfffe, size: 2 }] }, data.slice(0, 42)],
+    ['ti-txt with everything in one line', '@0200\n' + Array.from(data.slice(0, 256), (byte) => byte.toString(16).padStart(2, '0')).join(' ') + '\nq\n', 'titxt', { base: 0x200 }, data.slice(0, 256)],
     ['ti-txt with a space behind each byte', ti([[0x200, data.slice(0, 20)]], ' \r\n'), 'titxt', { base: 0x200 }, data.slice(0, 20)],
   ];
   it.each(cases)('%s', (_, text, format, place, bytes) => {

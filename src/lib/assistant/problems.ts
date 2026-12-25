@@ -82,6 +82,8 @@ export function problemFrom(setup: Setup, body: unknown, response?: Response): P
   if (status === 429 || status === 402) return new Problem('busy', `Too many questions at ${who}. ${next}`, { detail, wait, again });
   if ([502, 503, 504, 529].includes(status) || (status === 500 && !own))
     return new Problem('overloaded', `${who} cannot answer right now. ${wait === undefined ? next : `Try again in ${spoken(wait)}.`}`, { detail, wait, again });
+  if (status === 404 && setup.provider === 'other' && !setup.model.id)
+    return new Problem('model', `${setup.address} has no list of models. Check the address, most end with /v1, or type the name of the model.`, { detail });
   if (status === 404) return new Problem('model', !own || /model/i.test(text)
     ? `${who} does not know the model ${setup.model.name}. Choose another one in the assistant settings.`
     : `There is no model server at ${setup.address}. Check the address, most end with /v1.`, { detail });

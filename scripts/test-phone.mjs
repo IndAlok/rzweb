@@ -1,7 +1,7 @@
 // the page on a small screen that is worked with a finger. test-devices.py runs it on phones, where a real finger does the touching. run it with
 // RZWEB_WINDOW=390x844 RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-phone.mjs npm run test:offline
 import {
-  address, all, button, check, expect, find, fixture, give, insert, line, log, page, pause, project, projectRow, readTerminal, run, savedProject, screen, submit, type, until, upload, workers,
+  address, all, button, check, choose, expect, find, fixture, give, insert, line, log, page, pause, project, projectRow, readTerminal, run, savedProject, screen, submit, type, until, upload, workers,
 } from '/suite/page-kit.mjs';
 import { choice, menuItem } from '/suite/frame-kit.mjs';
 
@@ -225,6 +225,19 @@ check('menus, search and state open and close', async () => {
   fits('the state');
   await tap('Close');
   await until(() => !find('[role=dialog]'), 'no state');
+});
+
+check('the assistant and its settings fit', async () => {
+  (await menuItem('Ask the assistant')).click();
+  await touch(await until(() => shown('button').find(node => node.textContent.trim() === 'Set up a provider'), 'the view of the assistant'));
+  const provider = await until(() => find('#assistant-provider'), 'the settings of the assistant');
+  choose(provider, 'openrouter');
+  await until(() => find('a[href^="https://openrouter.ai/auth?"]') && find('#assistant-model-hint, [for=assistant-model]'), 'the rows of a provider');
+  fits('the settings of the assistant');
+  choose(provider, '');
+  await tap('Close');
+  await until(() => !find('[role=dialog]'), 'no settings');
+  fits('the assistant');
 });
 
 check('a project is removed from the start page', async () => {

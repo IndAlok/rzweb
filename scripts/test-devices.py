@@ -49,7 +49,8 @@ def mobile(browser, name, release, **more):
 
 
 def tablet(*args, **more):
-    return (*mobile(*args, **more)[:2], 'tablet')
+    # some show the desktop site and take no other width from the page. upright they have no room for the function list.
+    return (*mobile(*args, deviceOrientation='landscape', **more)[:2], 'tablet')
 
 
 # the smallest list that holds every generation of the engines and every system that people still use.
@@ -91,6 +92,8 @@ DEVICES = {
     'samsung-13': tablet('samsung', 'Samsung Galaxy Tab S9', '13.0'),
     'samsung-17': mobile('samsung', 'Samsung Galaxy S25', '17.0'),
 }
+# the driver of this browser loses its session on a page with the isolation headers.
+PLAIN = ['safari-15']
 # these need nothing but the page, the samples and a place for their words.
 PARTS = {
     'desktop': ['compat', 'workbench', 'offline', 'panels', 'page', 'code', 'data', 'library', 'console', 'navigation', 'frame', 'home', 'bytes', 'graphs'],
@@ -250,8 +253,7 @@ class Session:
 
 def readable(text):
     """a suite in words that the oldest browsers understand."""
-    # they know no await outside of a function, and it is always the last statement.
-    text = re.sub(r'^await run\(', 'run(', re.sub(r'\.at\(-(\d)\)', r'.slice(-\1)[0]', text), flags=re.M)
+    text = re.sub(r'\.at\(-(\d)\)', r'.slice(-\1)[0]', text)
     command = [root / 'node_modules/.bin/esbuild', '--loader=js', '--format=esm', '--target=' + OLDEST, '--log-level=error', '--charset=utf8']
     return run(command, input=text, capture_output=True, text=True, check=True).stdout
 
@@ -296,15 +298,21 @@ WIDE = "document.querySelector('meta[name=viewport]').content = 'width=1280';\n"
 TOUCHED = ['phone']
 
 
+def enclosed(text):
+    """a module without an await outside of a function, which they do not know. imports stay outside, and an error still reaches the page."""
+    imports = re.compile(r'^import\s[^;]*;', re.M)
+    return '\n'.join(imports.findall(text)) + '\n(async () => {\n' + imports.sub('', text) + '\n})().catch(error => setTimeout(() => { throw error; }));\n'
+
+
 def script(part, kind):
     """the module for a part, and the names of its checks."""
     name, _, share = part.partition(':')
     start = LISTEN if kind == 'desktop' else LISTEN + ("globalThis.fingers = 'free';\n" if name in TOUCHED else WIDE)
     if name in suites.SWITCHES:
-        return start + readable((root / f'scripts/test-{name}.mjs').read_text()), []
+        return start + readable(enclosed((root / f'scripts/test-{name}.mjs').read_text())), []
     names, text = suites.checks(name, *map(int, (share or '1/1').split('/')))
     # its imports stay the first statements.
-    return start + readable(text), names
+    return start + readable(enclosed(text)), names
 
 
 def parts(names):
@@ -381,8 +389,9 @@ class Runner:
                 start = monotonic()
                 try:
                     if DEVICES[device][2] == 'desktop':
-                        session.ask('POST', '/window/rect', {'x': 0, 'y': 0, 'width': 1300, 'height': 940})
-                    session.ask('POST', '/url', {'url': self.lab.ask('PUT', 'run/' + name, text.encode())['open']})
+                        # the edge of the window counts too, and the inspector needs 1280 px of page.
+                        session.ask('POST', '/window/rect', {'x': 0, 'y': 0, 'width': 1330, 'height': 960})
+                    session.ask('POST', '/url', {'url': self.lab.ask('PUT', f"run/{name}{'?plain' if device in PLAIN else ''}", text.encode())['open']})
                     result, reason = self.follow(name, session, lines, browser, LIMITS.get(part, LIMIT))
                 finally:
                     if not stopping.is_set():
@@ -433,9 +442,10 @@ def table(rows):
         # safari on a phone has the version of its system, and `latest` is only known to the browser.
         version = re.search({'safari': r'Version/([\d.]+)', 'samsung': r'SamsungBrowser/([\d.]+)', 'edge': r'Edg/(\d+)', 'firefox': r'Firefox/([\d.]+)'}.get(browser, r'Chrome/(\d+)'),
                             ' '.join(row['agent'] for row in mine))
+        shared = ', not isolated' if any(row.get('isolated') is False for row in mine) else ''
         good = [row['part'] for row in mine if row['state'] == 'passed']
         bad = [f"{row['part']}: {row['state']}, {(row['notes'] or [''])[-1]}".replace('|', '\\|').replace('\n', ' ')[:300] for row in mine if row['state'] != 'passed']
-        lines.append(f"| {options.get('deviceName', 'computer')} | {system} | {browser} {version[1] if version else ''} | {', '.join(sorted({row['build'] for row in mine}))} | "
+        lines.append(f"| {options.get('deviceName', 'computer')} | {system} | {browser} {version[1] if version else ''}{shared} | {', '.join(sorted({row['build'] for row in mine}))} | "
                      f"{max(row['date'] for row in mine)} | {len(good)} of {len(mine)}: {', '.join(good)} | {'<br>'.join(bad)} |")
     return '\n'.join(lines) + '\n'
 

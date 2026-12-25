@@ -174,7 +174,7 @@ for (const [width, height] of [[320, 256], [640, 400]]) {
     if (!listing()) await press('New context');
     await until(listing, 'the listing', 180000);
     await until(() => !/Running aa|analysis is running/i.test(doc().body.innerText), 'the end of the analysis', 180000);
-    for (const name of (await views(doc())).slice(0, 1)) {
+    for (const name of await views(doc())) {
       await view(name, doc());
       await until(() => q('main')?.getAttribute('aria-label') === name, name);
       // a new terminal moves its input to the cursor with the first prompt.
@@ -212,7 +212,7 @@ for (const [width, height] of [[320, 256], [640, 400]]) {
       const groups = each(':scope > [role^=menuitem]', menu).flatMap((node, at) => node.getAttribute('aria-haspopup') && !node.getAttribute('aria-disabled') ? [[at, nameOf(node)]] : []);
       for (const [at, name] of groups) await walk([...steps, at], place + ', ' + name);
     }
-    names.push('Address or name');
+    for (const at of heads().keys()) await walk([at], 'menu ' + nameOf(heads()[at]));
     closeMenus(doc());
     // what takes the file away, asks the system for one or saves one is no place to look at.
     const others = /^(Open another|Open project|Save|Export|Close|Back|Restart|Cancel|Reset|Licenses|Lock|Unlock|Read strings|Snapshot|Next|Previous|Start|Entry|Copy|Continue)/;
@@ -222,27 +222,6 @@ for (const [width, height] of [[320, 256], [640, 400]]) {
       if (blocked) continue;
       await runCommand(name, doc());
       const box = await until(boxNow, name, 2000).catch(() => undefined);
-      const state = async when => {
-        const list = q('[role=search] [role=listbox]');
-        const rows = [...list.querySelectorAll('[role=option]')];
-        await log(`state ${when}: list client ${list.clientWidth} offset ${list.offsetWidth} scroll ${list.scrollWidth} left ${list.scrollLeft} at ${Math.round(list.getBoundingClientRect().left)}, height ${list.clientHeight} of ${list.scrollHeight}, rows ${[...new Set(rows.map(row => row.offsetWidth + '/' + row.scrollWidth))]}`);
-        for (const node of list.querySelectorAll('*')) {
-          const r = node.getBoundingClientRect(), l = list.getBoundingClientRect();
-          if (r.right > l.left + list.clientWidth + 1) await log(`  beyond ${node.tagName} ${r.left} ${r.right} ${node.className.slice(0, 60)} ${node.textContent.slice(0, 40)}`);
-        }
-      };
-      if (!box) {
-        await pause(300);
-        await state('open');
-        const rows = [...q('[role=search] [role=listbox]').querySelectorAll('[role=option]')];
-        rows[0].scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-        await state('first row in the middle');
-        doc().documentElement.classList.add(wide); await pause(300); await state('wide text');
-        rows.at(-1).scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); await state('wide, last row');
-        doc().documentElement.classList.remove(wide); await pause(300); await state('normal text');
-        rows[0].scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); await state('normal, first row');
-        await log('NOTE keep');
-      }
       if (box) await tabsOf(box, name);
       else await look('after ' + name);
       await leave();
