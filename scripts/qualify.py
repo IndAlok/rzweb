@@ -54,7 +54,8 @@ def pair(engine, site):
 
 def browsers(chosen):
     """where the browsers are, by the names of the launcher."""
-    places = {'chromium': ('chromium', 'google-chrome', 'chromium-browser'), 'firefox': ('firefox', 'firefox-esr')}
+    # ubuntu gives the sandbox only to a browser of its packages, and chromium is not one of them.
+    places = {'chromium': ('google-chrome', 'chromium', 'chromium-browser'), 'firefox': ('firefox', 'firefox-esr')}
     found = {name: next(filter(None, map(which, names)), None) for name, names in places.items()}
     found['webkit'] = next(iter(glob('/usr/lib/*/webkit2gtk-4.1/MiniBrowser')), None)
     return found | dict(item.split('=', 1) for item in chosen)

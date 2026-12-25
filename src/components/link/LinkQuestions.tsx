@@ -37,7 +37,7 @@ export function LinkQuestions({ tab, current, nameOf }: { tab?: string; current?
     : link?.calls.flatMap(call => call.state === 'asks' ? [{ id, client: link.client?.name ?? 'The AI client', call }] : []) ?? []);
   const first = waiting[0];
   return (
-    <section aria-label="Question of the AI client" aria-live="polite" data-pane={first && !tab ? '' : undefined} className="shrink-0">
+    <section aria-label={first && 'Question of the AI client'} aria-live="polite" data-pane={first && !tab ? '' : undefined} className="shrink-0">
       {first && <div className={tab ? 'mb-4 border border-edge' : 'relative z-30 border-t border-edge bg-raised'}>
         <Question key={`${first.id} ${first.call.id}`} tab={first.id} client={first.client} call={first.call} others={waiting.length - 1} inside={!!tab}
           file={first.id === (tab ?? current) ? undefined : nameOf?.(first.id)} />

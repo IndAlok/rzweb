@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -79,4 +80,18 @@ test('the copy follows the pinned engine, in every encoding', async t => {
     assert.equal((await run()).code, 0);
   }
   for (const encoding of Object.keys(unpack)) assert.deepEqual(await kept(encoding), [...later].sort());
+});
+
+test('packing a small file takes little memory', async t => {
+  const home = await mkdtemp(path.join(tmpdir(), 'mirror-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(path.join(home, 'engine'));
+  await writeFile(path.join(home, 'engine/rizin.js'), 'runtime();'.repeat(1e4));
+  const peak = 'data:text/javascript,process.on("exit",()=>console.log("peak",process.resourceUsage().maxRSS>>10))';
+  for (const encoding of ['gzip', 'br', 'zstd']) {
+    const { stdout } = await promisify(execFile)(process.execPath,
+      ['--import', peak, path.join(root, 'server/mirror.mjs'), home, encoding, path.join(home, 'engine'), path.join(home, encoding)]);
+    const [, used] = stdout.match(/^peak (\d+)$/m);
+    assert.ok(Number(used) < 400, `${encoding} took ${used} MiB`);
+  }
 });

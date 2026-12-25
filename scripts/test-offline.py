@@ -517,6 +517,9 @@ if __name__ == '__main__':
             'safari': [*pictures.DRIVER],
         }
         command = profiles[kind]
+        if environ.get('RZWEB_WINDOWED') == '1' and kind != 'webkit':
+            # a screen reader needs a window.
+            command = [part for part in command if part != '--headless']
         if kind == 'webkit':
             # its option for this is newer than many systems.
             environ.update(XDG_DATA_HOME=tmp, XDG_CACHE_HOME=tmp, XDG_CONFIG_HOME=tmp)
@@ -525,6 +528,9 @@ if __name__ == '__main__':
             Path(tmp, 'gtk-3.0/gtk.css').write_text(f'notebook > stack {{ min-width: {width}px; min-height: {height}px }}\n')
         command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
         settings = {}
+        if environ.get('RZWEB_WINDOWED') == '1':
+            # the questions of a new firefox would stand before the page.
+            settings.update({'browser.preonboarding.enabled': False, 'termsofuse.bypassNotification': True, 'browser.aboutwelcome.enabled': False, 'datareporting.policy.dataSubmissionPolicyBypassNotification': True})
         if host == 'rzweb.test':
             if kind == 'firefox':
                 settings['network.dns.localDomains'] = host

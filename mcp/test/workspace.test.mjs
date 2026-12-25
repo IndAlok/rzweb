@@ -736,7 +736,7 @@ test('the save kept while tools only read equals a new one, an edit makes anothe
   const texts = () => lists.map(list => engine.readReport(list));
   const listed = texts();
   for (const tool of ['xrefs', 'decompile', 'function_briefing', 'function_graph', 'disasm']) {
-    await call(tool, { context_id, address });
+    await call(tool, { context_id, address, ...tool === 'disasm' && { count: 50 } });
     texts().forEach((report, i) => assert.equal(report, listed[i], tool + ' ' + lists[i]));
   }
   lists.forEach((list, i) => assert.equal(engine.commandResult(list, 'query').output, listed[i].output, list));

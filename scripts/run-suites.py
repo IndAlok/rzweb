@@ -86,7 +86,7 @@ def start(job):
         except TimeoutExpired:
             code = 'no end'
     lines = log.read_text(errors='replace').splitlines()
-    failed = [line[:300] for line in lines if line.startswith(('not ok', 'FAIL', 'Error', 'picture', 'no picture', 'no end', 'the browser'))]
+    failed = [line[:300] for line in lines if line.startswith(('not ok', 'FAIL', 'Error', 'picture', 'no picture', 'no end', 'the browser')) or ':FATAL:' in line]
     passed = sum(line.startswith('ok') for line in lines)
     without = [line[:300] for line in lines if line.startswith('left out')]
     if code == 0 and passed + len(without) < len(names):

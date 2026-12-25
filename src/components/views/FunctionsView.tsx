@@ -67,11 +67,11 @@ const Row = memo(function Row({ fn, index, count, top, height, open, stop, addre
     <li aria-posinset={index + 1} aria-setsize={count} data-function-address={address} data-function-name={name} data-selected={open || undefined}
       className={cn('absolute inset-x-0 flex items-center [contain:layout_style]', open ? 'bg-ink text-sheet' : 'hover:bg-line focus-within:bg-line')} style={{ top, height }}
       onContextMenu={event => on.menu(event, fn)}>
-      <button type="button" data-open="" tabIndex={stop ? 0 : -1} aria-pressed={open} aria-label={`Open function ${name} at ${address}`} title={name}
+      <button type="button" data-open="" tabIndex={stop ? 0 : -1} aria-pressed={open} aria-label={`Open function ${name} at ${address}`}
         className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-3 text-left focus-visible:-outline-offset-2"
         onFocus={() => on.use(offset)} onClick={() => on.open(fn)} onKeyDown={event => on.key(event, index)}>
         <span className={cn('shrink-0', !open && 'text-ink-3')} style={{ width: addressWidth }}>{address.slice(2)}</span>
-        <span className={cn('min-w-0 flex-1 truncate', !open && (isLibrary(name) ? 'text-lib' : 'text-ink'))}>{visibleText(name) || '<unnamed>'}</span>
+        <span title={name} className={cn('min-w-0 flex-1 truncate', !open && (isLibrary(name) ? 'text-lib' : 'text-ink'))}>{visibleText(name) || '<unnamed>'}</span>
       </button>
       <span className={cn('shrink-0 pl-2 pr-2.5 text-right tabular-nums [li:focus-within>&]:hidden [li:hover>&]:hidden pointer-coarse:!hidden', !open && 'text-ink-3')} style={{ width: sizeWidth }} title={formatSize(size ?? 0)}>{size ?? 0}</span>
       <button type="button" tabIndex={-1} aria-label={`More for ${name}`} title="More" onClick={event => on.menu(event, fn)}

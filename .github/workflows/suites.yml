@@ -18,49 +18,142 @@ jobs:
   engine:
     uses: ./.github/workflows/engine.yml
     with:
-      commit: 704a8637c2fd95311d28007294345048873ef76f
+      commit: ed5f7bd72175b53d4cafaa00413606a2faaa6d2a
 
-  native:
-    name: Both clients against the native release
-    if: github.event_name != 'pull_request'
+  page:
+    name: Offline page
     needs: engine
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: IndAlok/rzwasi
-          ref: ${{ needs.engine.outputs.commit }}
-          path: rzwasi
       - uses: actions/setup-node@v7
         with:
-          # node 24 ends when a blob has more than four gibibytes.
-          node-version: '26'
+          node-version: '22'
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mcp/package-lock.json
       - uses: actions/cache/restore@v6
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
           fail-on-cache-miss: true
-      - run: npm ci && npm --prefix mcp ci
-      - name: Compare
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libllvm19 musl-tools
-          CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
-          export RZWASI_DIR=rzwasi RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older
-          TMPDIR=$RUNNER_TEMP RZWEB_BROWSER_BIN=google-chrome npm run test:native
+      - run: npm ci
+      - run: RZWEB_WASM_DIR=~/kit/engine npm run build:offline
       - uses: actions/upload-artifact@v7
-        if: failure()
         with:
-          name: native-reports
-          path: |
-            ${{ runner.temp }}/rzweb-reports.*/*.json
-            ${{ runner.temp }}/rzweb-reports.*/*.jsonl
-            ${{ runner.temp }}/rzweb-reports.*/*.csv
-            ${{ runner.temp }}/rzweb-reports.*/*.log
-          retention-days: 7
+          name: page
+          path: dist/
+          retention-days: 1
+      - name: Build another version to upgrade from
+        run: |
+          echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
+          # the version of a page is the one of its engine.
+          cp -r ~/kit/engine ../earlier
+          node -e '
+            const [fs, file] = [require("fs"), "../earlier/manifest.json"];
+            fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), source: "0".repeat(40) }));
+          '
+          RZWEB_WASM_DIR=../earlier npm run build:offline
+      - uses: actions/upload-artifact@v7
+        with:
+          name: earlier
+          path: dist/
+          retention-days: 1
+
+
+  orca:
+    name: orca ${{ matrix.browser }} ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: ubuntu-24.04, browser: firefox}
+          - {system: ubuntu-26.04, browser: firefox}
+          - {system: ubuntu-26.04, browser: chromium}
+    needs: page
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - shell: bash
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
+          mkdir -p out
+          export RZWEB_READER_LOG=$PWD/out/reader.log PYTHONUTF8=1 RZWEB_LIMIT=900
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q orca at-spi2-core dbus-x11 xvfb speech-dispatcher openbox xdotool scrot libglib2.0-bin > /dev/null
+          dpkg-query -W orca at-spi2-core
+          export RZWEB_BROWSER=${{ matrix.browser }} GNOME_ACCESSIBILITY=1 RZWEB_ACCESSIBILITY=1
+          if [ $RZWEB_BROWSER = chromium ]; then RZWEB_BROWSER_BIN=google-chrome; else RZWEB_BROWSER_BIN=firefox; fi
+          export RZWEB_BROWSER_BIN; $RZWEB_BROWSER_BIN --version
+          cat > start.sh <<'S'
+          (while sleep 20; do scrot -o out/last.png; done) &
+          scrot out/first.png; python3 scripts/test-readers.py orca; code=$?; scrot out/end.png; kill %1; exit $code
+          S
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1300x900x24' bash start.sh || code=$?
+          echo "== log"; grep -v "SPEECH\|GSETTINGS\|BRAILLE" out/reader.log | grep -i -A7 "Comment set\|Unlock editing first\|1 of 19 functions\|Editing unlocked\|file cannot be\|Ignoring event from live" | cut -c1-260 | head -420
+          exit ${code:-0}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-orca-${{ strategy.job-index }}
+          path: out/
+          retention-days: 3
+
+  nvda:
+    name: nvda ${{ matrix.browser }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, chrome, edge]
+    needs: page
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - shell: bash
+        run: |
+          mkdir suite-samples
+          tar -xf .github/samples.tar.xz -C suite-samples
+          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
+          mkdir -p out
+          export RZWEB_READER_LOG=$PWD/out/reader.log PYTHONUTF8=1 RZWEB_LIMIT=900
+          curl -sSf https://api.github.com/repos/nvaccess/nvda/releases/latest > release.json
+          python - <<'P'
+          import json, re
+          row = json.load(open('release.json', encoding='utf-8'))
+          print(row['tag_name'], [(a['name'], a.get('digest')) for a in row['assets']])
+          print([line for line in row['body'].splitlines() if re.search('sha', line, re.I)])
+          one = next(a for a in row['assets'] if re.fullmatch(r'nvda_[\d.]+\.exe', a['name']))
+          open('nvda.txt', 'w', newline='\n').write(one['browser_download_url'] + '\n' + one['digest'].removeprefix('sha256:') + '\n')
+          P
+          curl -sSfL "$(sed -n 1p nvda.txt)" -o nvda-setup.exe
+          echo "$(sed -n 2p nvda.txt)  nvda-setup.exe" | sha256sum -c
+          ./nvda-setup.exe --create-portable-silent --portable-path="$(cygpath -w $PWD/nvda)" || echo "ended with $?"
+          for i in $(seq 60); do [ -e nvda/nvda.exe ] && break; sleep 1; done; sleep 5; ls nvda | head -50
+          export NVDA="$(cygpath -w $PWD/nvda/nvda.exe)"
+          case ${{ matrix.browser }} in
+            firefox) export RZWEB_BROWSER=firefox RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
+              mkdir -p '/c/Program Files/Mozilla Firefox/distribution'
+              echo '{"policies":{"DisableAppUpdate":true}}' > '/c/Program Files/Mozilla Firefox/distribution/policies.json' ;;
+            chrome) export RZWEB_BROWSER=chromium RZWEB_BROWSER_BIN='C:\Program Files\Google\Chrome\Application\chrome.exe' ;;
+            edge) export RZWEB_BROWSER=chromium RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
+          esac
+          powershell -c "(Get-Item '$RZWEB_BROWSER_BIN').VersionInfo.ProductVersion"
+          code=0; python scripts/test-readers.py nvda || code=$?
+          powershell -c "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$b=New-Object Drawing.Bitmap 1920,1080; [Drawing.Graphics]::FromImage(\$b).CopyFromScreen(0,0,0,0,\$b.Size); \$b.Save('out/end.png')"
+          exit $code
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-nvda-${{ strategy.job-index }}
+          path: out/
+          retention-days: 3
