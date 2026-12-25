@@ -1,7 +1,7 @@
 // drives the production ui like a user: files, tabs, views, terminal and projects.
 // a suite imports it from /suite/page-kit.mjs, adds checks and ends with run('its name').
-import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, mod, offers, openView as view, rowChoice, savedProject, stroke } from './frame-kit.mjs';
-export { blocked, choice, libraryChoice, menuItem, mod, offers, places, projectChoice, projectRow, rowChoice, stroke, views } from './frame-kit.mjs';
+import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, rowChoice, savedProject, stroke } from './frame-kit.mjs';
+export { blocked, choice, libraryChoice, menuItem, offers, places, projectChoice, projectRow, rowChoice, stroke, views } from './frame-kit.mjs';
 export { runCommand, view };
 
 export const log = message => fetch('/log?' + encodeURIComponent(message));
@@ -298,7 +298,11 @@ export async function listed(name) {
 }
 // a link of a row by what it is: call 0x1139, DATA from 0x4010.
 export const linkIn = (row, name) => row && [...row.querySelectorAll('[role=link]')].find(node => node.title === name || node.textContent === name);
-export const graph = () => find('[aria-label="Graph connections"]')?.textContent ?? '';
+// the text of a graph is in its list.
+export const graph = () => {
+  button('List and paths')?.click();
+  return find('[aria-label="Graph connections"]')?.textContent ?? '';
+};
 export const byteAtCursor = () => find('span.tabular-nums.bg-primary')?.textContent;
 
 export async function select(name) {
@@ -364,7 +368,7 @@ export async function openSettings(section) {
   if (section) await dialogTab(section);
 }
 export const shortcut = (key, code) =>
-  document.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, ...mod }));
+  document.dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true }));
 // the address field finds everything else as well.
 export const searching = () => field()?.getAttribute('aria-expanded') === 'true';
 export async function openPalette() {

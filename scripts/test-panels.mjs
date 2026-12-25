@@ -1,6 +1,6 @@
 // terminal, scripts, hex, search, palette, settings and tables of the production ui.
 // run it with RZWEB_SUITE=scripts/test-panels.mjs npm run test:offline
-import { answerQuestions, choice, command, functionList, goTo, mod, offers, openView } from '/suite/frame-kit.mjs';
+import { answerQuestions, choice, command, functionList, goTo, offers, openView } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -750,7 +750,7 @@ try {
   });
 
   const palette = async text => {
-    key(document.body, 'k', { ...mod, code: 'KeyK' });
+    key(document.body, 'k', { ctrlKey: true, code: 'KeyK' });
     const field = await until(() => address().ariaExpanded === 'true' && address(), 'open field');
     enter(field, text);
     await sleep(400);

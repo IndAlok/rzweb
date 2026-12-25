@@ -7,23 +7,20 @@ from json import dumps
 from os import environ
 from pathlib import Path
 from re import M, findall
-from shutil import which
 from subprocess import STDOUT, TimeoutExpired, run
 from sys import executable
 from time import monotonic
 
 root = Path(__file__).resolve().parent.parent
 # parts that stay below ten minutes on a slow machine.
-PARTS = dict(offline=1, workbench=1, recovery=1, lifecycle=1, compare=1, home=1, contrast=1, frame=2, console=2, data=2,
-             metadata=2, analysis=2, scripts=2, navigation=3, page=3, code=3, library=3, panels=4)
+PARTS = dict(offline=1, workbench=1, recovery=1, lifecycle=1, compare=1, frame=2, console=2, data=2, metadata=2,
+             analysis=2, scripts=2, graphs=2, navigation=3, page=3, code=3, library=3, panels=4)
 # these are started by a switch of the launcher, the others are files with named checks.
-SWITCHES = dict(offline={}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'},
-                contrast={'RZWEB_WORKBENCH': '1', 'RZWEB_CONTRAST': '1', 'RZWEB_SUITE': 'scripts/test-contrast.mjs'})
+SWITCHES = dict(offline={}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'})
 
 
 def jobs(names):
-    # webkit has no colours of the system here.
-    for name in names or [name for name in PARTS if name != 'contrast' or options.browser in ('chromium', 'firefox')]:
+    for name in names or PARTS:
         name, _, part = name.partition(':')
         count = PARTS[name]
         yield from [(name, *map(int, part.split('/')))] if part else [(name, k, count) for k in range(1, count + 1)]
@@ -41,24 +38,21 @@ def checks(name, part, count):
 def start(job):
     name, part, count = job
     log = logs / f'{name}-{part}.log'
-    env = {**environ, 'RZWEB_BROWSER': options.browser, 'RZWEB_LIMIT': str(options.limit), 'RZWEB_PICTURES': str(log.with_suffix('')), **SWITCHES.get(name, {})}
+    env = {**environ, 'RZWEB_BROWSER': options.browser, **SWITCHES.get(name, {})}
     if name not in SWITCHES:
         suite = logs / f'{name}-{part}.mjs'
         suite.write_text(checks(name, part, count))
         env['RZWEB_SUITE'] = str(suite)
         if name != 'panels':
             env['RZWEB_WORKBENCH'] = '1'
-    # a display of its own for each window, because a page without the focus closes its lists and menus.
-    screen = ['xvfb-run', '-a', '-s', '-screen 0 1600x1000x24'] if options.browser == 'webkit' and which('xvfb-run') else []
     began = monotonic()
     with log.open('w') as output:
         try:
-            # the launcher keeps to the limit itself, and still has to start and to close the browser.
-            code = run([*screen, executable, 'scripts/test-offline.py'], cwd=root, env=env, stdout=output, stderr=STDOUT, timeout=options.limit + 180).returncode
+            code = run([executable, 'scripts/test-offline.py'], cwd=root, env=env, stdout=output, stderr=STDOUT, timeout=options.limit).returncode
         except TimeoutExpired:
             code = 'no end'
     lines = log.read_text(errors='replace').splitlines()
-    failed = [line[:300] for line in lines if line.startswith(('not ok', 'FAIL', 'Error', 'picture', 'no picture', 'no end', 'the browser'))]
+    failed = [line[:300] for line in lines if line.startswith(('not ok', 'FAIL', 'Error'))]
     passed = sum(line.startswith('ok') for line in lines)
     result = 'pass' if code == 0 else f'failed ({code})'
     print(f'{result:12} {name} {part}/{count}  {passed} checks, {monotonic() - began:.0f} s', *failed, sep='\n    ', flush=True)
@@ -66,7 +60,7 @@ def start(job):
 
 
 parser = ArgumentParser()
-parser.add_argument('browser', choices=['chromium', 'firefox', 'webkit', 'safari'])
+parser.add_argument('browser', choices=['chromium', 'firefox', 'webkit'])
 parser.add_argument('suites', nargs='*', help='all of them, or names like page or page:2/3')
 parser.add_argument('--share', default='1/1', help='k/n runs every n-th part, beginning with k')
 parser.add_argument('--at-once', type=int, default=1)

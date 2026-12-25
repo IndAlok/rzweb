@@ -1,6 +1,6 @@
 import type { HighlightColor } from '../../../mcp/src/annotation';
 import { instructionRow } from '../../../mcp/src/mappedPage';
-import { stripAnsi } from '@/lib/utils';
+import { mixed, stripAnsi } from '@/lib/utils';
 import type { ActivePanel } from '@/stores/uiStore';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
 import { addAddress, addressValue, requireAddress, type Address } from './analysisModel';
@@ -95,6 +95,10 @@ function disassemblyLines(disasm: unknown): RzDisasmLine[] {
   });
 }
 
+// where an instruction leads: its jump, or the data that it uses.
+export const targetsOf = ({ jump, fail, refs }: RzDisasmLine) =>
+  [...new Set([jump, ...refs.map(({ addr }) => addr), fail])].filter((to): to is Address => to !== undefined);
+
 const tints: Record<HighlightColor, string> = {
   red: '#ef4444', green: '#22c55e', yellow: '#eab308', blue: '#3b82f6', magenta: '#d946ef', cyan: '#06b6d4',
 };
@@ -102,10 +106,7 @@ const tints: Record<HighlightColor, string> = {
 export const tintOf = (color: string) => tints[color as HighlightColor] ?? '#808080';
 
 // a background with a part of the colour. both are written as #rrggbb.
-export function tinted(background: string, color: string) {
-  const part = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
-  return '#' + [1, 3, 5].map(at => Math.round(part(background, at) * 0.7 + part(tintOf(color), at) * 0.3).toString(16).padStart(2, '0')).join('');
-}
+export const tinted = (background: string, color: string) => mixed(background, tintOf(color), 0.3);
 
 // the rows where the code of another function starts, or of none.
 export function functionChanges(lines: RzDisasmLine[]) {

@@ -100,9 +100,9 @@ check('open forms survive a refresh', async () => {
   const main = await select('main');
   await pane('terminal');
   await view('Flags');
-  type(await until(() => find('[aria-label="Filter Flags"]'), 'flags'), main);
-  await until(() => find('[aria-label="Flags records"]')?.textContent.includes(main), 'flag of main');
+  await until(() => find('[aria-label="Flags records"]')?.textContent.includes(main), 'flags');
   type(find('[aria-label="Flag or space name"]'), 'half_typed');
+  type(find('[aria-label="Filter Flags"]'), main);
   await command(engine, 'f+ follow_me @ ' + main);
   await until(() => find('[aria-label="Flags records"]').textContent.includes('follow_me'), 'new flag in the open view');
   expect(find('[aria-label="Flag or space name"]').value === 'half_typed', 'the flag form was cleared');
@@ -115,7 +115,7 @@ check('open forms survive a refresh', async () => {
   await command(engine, 'CC- @ ' + main);
   await view('Graph');
   (await until(() => button('Map'), 'graph')).click();
-  const mapped = () => until(() => find('[aria-label="Graph overview"] > rect')?.hasAttribute('width'), 'graph map');
+  const mapped = () => until(() => Number(find('[aria-label="Graph overview"] > rect')?.getAttribute('width')), 'graph map');
   await mapped();
   // the height follows the window, which a new notice can shorten.
   const frame = () => [...find('[aria-label="Graph overview"] > rect').attributes]
@@ -128,6 +128,7 @@ check('open forms survive a refresh', async () => {
   const { functionName, functionAddress } = functions().find(row => /inc$|^step_/.test(row.dataset.functionName)).dataset;
   await command(engine, 'afn seen_zoomed @ ' + functionAddress);
   await until(() => graph().includes('seen_zoomed'), 'new name in the graph');
+  button('Diagram').click();
   await mapped();
   expect(frame() === zoomed, 'the graph moved from ' + zoomed + ' to ' + frame());
   await command(engine, 'afn ' + functionName + ' @ ' + functionAddress);

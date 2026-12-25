@@ -182,8 +182,8 @@ try {
   (await until(() => btn('From here'), 'path start')).click();
   (await until(() => btn('To here'), 'path end')).click();
   await until(() => document.body.innerText.includes('0 edges'), 'self path');
-  btn('SVG').click();
-  btn('JSON').click();
+  await choice(() => btn('Export'), 'SVG');
+  await choice(() => btn('Export'), 'JSON');
   const svg = await until(() => downloads.get('cfg.svg'), 'SVG');
   const xml = new DOMParser().parseFromString(svg, 'image/svg+xml');
   const json = JSON.parse(await until(() => downloads.get('cfg.json'), 'graph JSON'));
@@ -228,7 +228,7 @@ try {
   (await until(() => btn('List and paths'), 'call graph')).click();
   await until(() => btn('Site ' + site), 'linked call graph site');
   btn('Global (capped)').click();
-  await until(() => btn('List and paths'), 'global graph');
+  await until(() => btn('Global (capped)').getAttribute('aria-pressed') === 'true' && btn('Export') && btn('Diagram'), 'global graph');
   await log('function and instruction scopes, linked site, references export and call graph OK');
   const listingTab = await until(() => btn('Pseudo-disassembly') || btn('Decompiler'), 'listing tab');
   const expectedEngine = listingTab.textContent.trim() === 'Decompiler' ? 'pdd' : 'pseudo';

@@ -30,6 +30,11 @@
     overscroll-behavior: none;
   }
 
+  /* webkit counts the text that a select cuts off as width of the page. */
+  select {
+    contain: paint;
+  }
+
   html,
   body,
   #root {

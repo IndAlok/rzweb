@@ -44,7 +44,7 @@ it('gives single letters a meaning in views of code only, and never while text i
   const pressed = (key: string, view: Parameters<typeof codeCommand>[1], target: object | null = { tagName: 'DIV', closest: () => null }, more = {}) =>
     codeCommand({ key, code: '', target: target as EventTarget | null, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, isComposing: false, ...more }, view);
   expect(pressed('x', 'disasm')).toBe('references');
-  expect(pressed(' ', 'graph')).toBe('graph');
+  expect([pressed(' ', 'graph'), pressed('n', 'callgraph')]).toEqual(['graph', 'rename']);
   expect(pressed('Escape', 'decompiler')).toBe('back');
   expect([pressed('g', 'hex'), pressed('x', 'hex'), pressed(' ', 'hex')]).toEqual(['goTo', null, null]);
   expect([pressed('x', 'strings'), pressed('g', 'terminal'), pressed('toString', 'disasm')]).toEqual([null, null, null]);

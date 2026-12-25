@@ -19,7 +19,7 @@ const rows = {
   coarse: { compact: 28, normal: 32, large: 36 },
 };
 
-const rowFor = (codeSize: number) => Math.ceil(codeSize * 1.4);
+export const rowFor = (codeSize: number) => Math.ceil(codeSize * 1.4);
 
 export function rowHeight(density: Density, codeSize: number, coarse: boolean): number {
   return Math.max(rows[coarse ? 'coarse' : 'fine'][density], rowFor(codeSize));
