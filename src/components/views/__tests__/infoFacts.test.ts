@@ -42,6 +42,12 @@ describe('infoSheet', () => {
     expect(infoSheet(null)).toBeNull();
     expect(group('Processor', { binaryInfo: { minopsz: 4, maxopsz: 4 } })).toEqual({ 'Instruction length': '4 bytes' });
   });
+  it('says why there are no hashes yet', () => {
+    const hashes = (digests: object | string) => infoSheet({ binaryInfo: {} }, 1, digests as string)!.groups.find(({ title }) => title === 'Hashes')?.facts;
+    expect(hashes('Reading the file\u2026')).toEqual([{ name: 'State', text: 'Reading the file\u2026' }]);
+    expect(hashes({ sha256: 'ab', xxhash: 'cd' })).toEqual([{ name: 'SHA-256', text: 'ab' }, { name: 'Xxhash', text: 'cd' }]);
+    expect(hashes({})).toBeUndefined();
+  });
   it('says both sizes only when rizin has another one', () => {
     expect(group('File', {}, 2048)).toEqual({ Name: 'a.elf', Size: '2,048 bytes', 'Size in Rizin': '1,500 bytes' });
   });

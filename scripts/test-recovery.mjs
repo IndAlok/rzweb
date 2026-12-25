@@ -115,7 +115,7 @@ try {
   const frame = document.createElement('iframe');
   frame.width = '1280';
   frame.height = '800';
-  frame.src = '/';
+  frame.src = location.pathname;
   document.body.appendChild(frame);
   const there = await wait(() => frame.contentDocument && savedProject('two-windows', frame.contentDocument), 'second library');
   const other = frame.contentDocument;

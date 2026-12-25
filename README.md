@@ -236,7 +236,8 @@ opening, reading, searching and exporting work in all of them, also when they co
 | what is refused | what happens | what the page says |
 | --- | --- | --- |
 | the isolation headers, shared memory | a long command or script ends with a restart of the engine, which opens the last save | the button and the terminal offer the restart |
-| scripts from memory, by the content policy | the engine loads from its address | nothing |
+| scripts from memory, by the [content policy](#content-policy) | the engine loads from its address, no JavaScript scripts and no extensions | this site does not allow them |
+| the right types of wasm and json files | nothing changes | nothing |
 | https | no offline use, a copy goes the old way | settings: not possible without https |
 | the database, for example in a private window | files and project files open in memory, exports work | this browser saves nothing for this site |
 | room for another project | the file opens in memory when you want | there is no room for it, with the way to free some |
@@ -294,11 +295,29 @@ earlier directories stay online, so a deployed site keeps its engine when a newe
 
 [the online server](docs/server.md) keeps a second copy with smaller downloads. the page asks it only when the first host fails or brings less than 2 mb in ten seconds, and checks the same digests. its address stands in `online.json`. without that file's host the page works as before.
 
-to serve the site below another path, add it to the build: `npm run build -- --base=/tools/rzweb/`. the offline build below only works at the origin root.
+to serve the site below another path, add it to the build: `npm run build -- --base=/tools/rzweb/`, or `npm run build:offline -- --base=/tools/rzweb/`, and put `dist/` into that folder. every path of one origin shares the saved projects and settings, the offline files are kept apart.
+
+### content policy
+
+nothing in RzWeb needs a content policy. a site that sets one needs at least this, written for a `_headers` file:
+
+```text
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' 'sha256-wPK9vsalHRPjxI6kCBl1fbgK62OwCrcksoNgW9iO4LY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'
+/assets/rizin.worker-*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self' blob:; object-src 'none'
+```
+
+- without `'unsafe-eval'` in the second line there are no JavaScript scripts. Rizin scripts still run.
+- without `'unsafe-eval'`, the `sha256` and `data:` in the first line there are no extensions.
+- a normal build loads the engine from another host: add that host to `connect-src` in both lines. an offline build asks no other host.
+
+`RZWEB_WITHOUT=policy` serves the offline build with these lines and fails when a browser reports anything against them.
 
 ## Local runtime and offline build
 
-Use a packaged [rzwasi](https://github.com/IndAlok/rzwasi) build with `manifest.json`. The offline build checks the sizes and SHA-256 digests of both runtime files and puts them under a versioned path in `dist/`. Serve that directory over local HTTP at the origin root. The server can run without internet access. A normal web build loads the [pinned engine](#engine-of-a-deployed-site) from its host.
+Use a packaged [rzwasi](https://github.com/IndAlok/rzwasi) build with `manifest.json`. The offline build checks the sizes and SHA-256 digests of both runtime files and puts them under a versioned path in `dist/`. Serve that directory over local HTTP. The server can run without internet access. A normal web build loads the [pinned engine](#engine-of-a-deployed-site) from its host.
 
 The offline worker verifies the packaged manifest against a digest embedded in the app and checks both runtime files before loading them. Export important projects separately. The browser may evict local storage.
 
@@ -416,7 +435,7 @@ License: LGPL-3.0
 
 ### Working offline
 
-Serve the offline build at the root of a dedicated origin on localhost or HTTPS. Use the COOP and COEP headers in `public/_headers` and a fallback to `index.html` for `/analyze`. The first visit installs a service worker that verifies and caches the app, worker, runtime and manifest. Keep the server available until installation finishes. Close all tabs on that origin to allow a newer worker to activate. Browser storage limits and eviction can remove offline data.
+Serve the offline build on localhost or HTTPS, best at the root of an origin of its own, or in the folder that it was built for. Use the COOP and COEP headers in `public/_headers` and a fallback to `index.html` for `/analyze`. The first visit installs a service worker that verifies and caches the app, worker, runtime and manifest. Keep the server available until installation finishes. Close all tabs on that origin to allow a newer worker to activate. Browser storage limits and eviction can remove offline data.
 
 On Linux x86-64 with Firefox, Python 3.9+ and a C compiler, run the following after building offline.
 
@@ -434,7 +453,7 @@ Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_
 the same suites take these switches:
 
 - `RZWEB_OLD=chrome87`, `firefox78` or `safari14` (with `RZWEB_BROWSER` as chromium, firefox or webkit) takes away what that version lacks before the page starts.
-- `RZWEB_WITHOUT=all`, or some of `isolation,scripts,secure,projects,room,settings,clipboard,webgl,offline,windows`, refuses these. `scripts/test-restricted.mjs` is the suite for it.
+- `RZWEB_WITHOUT=all`, or some of `isolation,types,policy,scripts,secure,projects,room,settings,clipboard,webgl,offline,windows`, refuses these. `scripts/test-restricted.mjs` is the suite for it.
 - `RZWEB_TRANSLATE=fonts` or `texts` translates the page while it works, the way chrome or the others do. `scripts/test-translate.mjs` checks that nothing gets lost and that names, addresses and commands stay as they are.
 - `RZWEB_WINDOW=390x844` starts with a window of that size.
 

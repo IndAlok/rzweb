@@ -1,12 +1,13 @@
+const base = new URL('./', document.currentScript.src);
 const status = document.getElementById('status');
 const releases = document.getElementById('releases');
 
 async function request(id) {
   const worker = navigator.serviceWorker?.controller;
-  if (!worker || worker.scriptURL !== new URL('/offline.js', location.href).href) {
+  if (!worker || worker.scriptURL !== new URL('offline.js', base).href) {
     throw new Error('No offline installation is active.');
   }
-  const response = await fetch('/.rzweb/offline-status', {
+  const response = await fetch(base + '.rzweb/offline-status', {
     mode: 'same-origin',
     cache: 'no-store',
     ...(id && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }),

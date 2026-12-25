@@ -355,8 +355,10 @@ withEngine('reads the file reports again only when their source changed', async 
   onTestFinished(() => session.close());
   const { query } = internals.nativeApi;
   let scans = 0;
+  let hashed = 0;
   internals.nativeApi.query = (id, command, limit) => {
     if (command === 'izzj') scans++;
+    if (command === 'iTj') hashed++;
     return query(id, command, limit);
   };
   const listed = () => session.listStrings({ limit: 1000 }).items.length;
@@ -370,6 +372,8 @@ withEngine('reads the file reports again only when their source changed', async 
   session.setWriteMode(true);
   await engine(`wx 90 @ ${main}`);
   expect(scans).toBe(2);
+  // a second for each ten mebibytes, for one view.
+  expect(hashed).toBe(0);
 });
 
 withEngine('scans a large file for strings only on request', async ({ onTestFinished }) => {

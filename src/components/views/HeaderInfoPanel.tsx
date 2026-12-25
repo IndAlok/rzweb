@@ -3,8 +3,10 @@ import { Button } from '@/components/ui';
 import { COPIED, CopyButton } from '@/components/ui/CopyButton';
 import { VisibleText } from '@/components/ui/VisibleText';
 import { ViewMemory } from '@/hooks';
+import { useEngineData } from '@/hooks/useEngineData';
 import { useStops } from '@/hooks/useStops';
 import { useWidth } from '@/hooks/useWidth';
+import type { RizinInstance } from '@/lib/rizin';
 import type { Table } from '@/lib/rizin/records';
 import { opensBeside } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
@@ -14,6 +16,8 @@ import { infoSheet, type InfoFact } from './infoFacts';
 import { InfoRecords } from './InfoRecords';
 
 interface HeaderInfoPanelProps extends Goes {
+  rizin: RizinInstance | null;
+  revision: number;
   info: unknown;
   fileSize?: number;
   sections?: readonly RzSection[];
@@ -63,11 +67,14 @@ function Facts({ facts, across, explained, onNavigate, onBeside }: Goes & { fact
 }
 
 // what rizin knows about the file itself, as a data sheet.
-export function HeaderInfoPanel({ info, fileSize, sections, onView, ...goes }: HeaderInfoPanelProps) {
+export function HeaderInfoPanel({ rizin, revision, info, fileSize, sections, onView, ...goes }: HeaderInfoPanelProps) {
   const box = useRef<HTMLDivElement>(null);
   const memory = useContext(ViewMemory);
   const inside = Math.min(MOST, useWidth(box)) - LEFT - RIGHT;
-  const sheet = useMemo(() => infoSheet(info, fileSize), [info, fileSize]);
+  // a second for each ten mebibytes, so nothing but this view asks for them.
+  const { value: hashes, error } = useEngineData(rizin, 'iTj', revision, engine => engine.readRecords('iTj'));
+  const sheet = useMemo(() => infoSheet(info, fileSize, hashes ? Object.fromEntries((hashes.items as { name: string; value: unknown }[]).map(({ name, value }) => [name, value])) : error ? 'Rizin could not calculate them. ' + error : 'Reading the file…'),
+    [info, fileSize, hashes, error]);
   const [explained, setExplained] = useState(false);
   const stops = useStops(box);
   const filled = !!sheet && inside > 0;

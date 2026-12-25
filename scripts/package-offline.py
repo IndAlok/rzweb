@@ -27,6 +27,8 @@ def release_resources(worker):
         raise ValueError('invalid resource declaration')
     encoded = line[len(prefix):-1]
     digest = sha256((encoded + source).encode('utf-8')).hexdigest()
+    if release.startswith(f'const release = "rzweb-offline-{digest}/'):
+        raise ValueError('this build is for a folder of a site. the package needs one without --base')
     if release != f'const release = "rzweb-offline-{digest}";':
         raise ValueError('inconsistent offline release identifier')
     resources = json.loads(encoded)
@@ -79,4 +81,4 @@ def package(target, root=root):
 
 
 if __name__ == '__main__':
-    package(Path(sys.argv[1]))
+    package(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else root)

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { build, runnerImport } from 'vite';
 import { checkSyntax } from './check-syntax.mjs';
 
@@ -10,6 +11,8 @@ const fromApp = async name => (await runnerImport(resolve('mcp/src', name))).mod
 const { parseManifest, versionText } = await fromApp('runtimeManifest.ts');
 const { parseInventory } = await fromApp('runtimeInventory.ts');
 
+const { base } = parseArgs({ options: { base: { type: 'string', default: '/' } } }).values;
+if (!/^\/([\w.~-]+\/)*$/.test(base)) throw new Error('Give --base as a path that begins and ends with a slash, like /tools/rzweb/.');
 const root = process.env.RZWEB_WASM_DIR;
 if (!root) throw new Error('Set RZWEB_WASM_DIR to a packaged rzwasi distribution.');
 const dist = resolve(process.env.RZWEB_DIST ?? 'dist');
@@ -47,21 +50,21 @@ const id = createHash('sha256')
   .update(process.env.VITE_RIZIN_INVENTORY_SHA256)
   .digest('hex').slice(0, 16);
 const directory = `runtime/${id}`;
-process.env.VITE_WASM_BASE_URL = '/' + directory;
+process.env.VITE_WASM_BASE_URL = base + directory;
 process.env.VITE_RIZIN_VERSION = `${versionText(manifest)} (${id})`;
 process.env.VITE_RZWEB_OFFLINE = '1';
 process.env.VITE_ONLINE_SERVER_URL ??= '';
 // the package leaves source maps out.
-await build({ build: { outDir: dist, emptyOutDir: true, sourcemap: false } });
+await build({ base, build: { outDir: dist, emptyOutDir: true, sourcemap: false } });
 await mkdir(resolve(dist, directory), { recursive: true });
 for (const [file, data] of assets) await writeFile(resolve(dist, directory, file), data);
 await writeFile(resolve(dist, directory, 'manifest.json'), manifestBytes);
 await writeFile(resolve(dist, 'VERSION'), process.env.VITE_RIZIN_VERSION);
 
-// A single worker owns the origin. The offline host supplies COOP and COEP.
+// a single worker owns this folder. The offline host supplies COOP and COEP.
 const html = await readFile(resolve(dist, 'index.html'), 'utf8');
-await writeFile(resolve(dist, 'index.html'), html.replace('<script src="/coi-serviceworker.min.js"></script>',
-  '<script defer src="/register-offline.js"></script>'));
+await writeFile(resolve(dist, 'index.html'), html.replace(`<script src="${base}coi-serviceworker.min.js"></script>`,
+  `<script defer src="${base}register-offline.js"></script>`));
 const installed = JSON.parse(await readFile(resolve(dist, 'manifest.webmanifest'), 'utf8'));
 await writeFile(resolve(dist, 'manifest.webmanifest'), JSON.stringify({ ...installed, name: 'RzWeb Offline' }));
 for (const name of ['register-offline.js', 'offline-recovery.html', 'offline-recovery.js']) {
@@ -71,15 +74,15 @@ const resources = {};
 let bytes = 0;
 for (const name of (await readdir(dist, { recursive: true })).sort()) {
   const path = name.replaceAll('\\', '/');
-  if (!/^(assets\/|runtime\/|index\.html$|VERSION$|licenses\.txt$|manifest\.webmanifest$|register-offline\.js$|offline-recovery\.(html|js)$|rizin-logo\.svg$|mark\.svg$|icon-\d+\.png$|theme\.js$)/.test(path)
+  if (!/^(assets\/|runtime\/|index\.html$|VERSION$|licenses\.txt$|manifest\.webmanifest$|register-offline\.js$|offline-recovery\.(html|js)$|rizin-logo\.svg$|mark\.svg$|icon-\d+\.png$|(theme|start)\.js$)/.test(path)
       || path.endsWith('.map') || path === directory) continue;
   const data = await readFile(resolve(dist, name));
-  resources['/' + path] = createHash('sha256').update(data).digest('hex');
+  resources[base + path] = createHash('sha256').update(data).digest('hex');
   bytes += data.length;
 }
 const worker = `const releaseBytes = ${bytes};\n${await readFile('public/share.js', 'utf8')}\n${await readFile('scripts/offline-worker.js', 'utf8')}`;
 const release = createHash('sha256').update(JSON.stringify(resources)).update(worker).digest('hex');
-await writeFile(resolve(dist, 'offline.js'), `const release = "rzweb-offline-${release}";
+await writeFile(resolve(dist, 'offline.js'), `const release = "rzweb-offline-${release}${base === '/' ? '' : base}";
 const resources = ${JSON.stringify(resources)};
 ${worker}`);
 await checkSyntax(dist, /^(?!assets\/).*\.(js|html)$/);

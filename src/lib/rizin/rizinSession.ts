@@ -2307,7 +2307,6 @@ export class RizinSession {
       { key: 'libraries', commands: ['ilj'], label: 'Libraries' },
       { key: 'mainAddress', commands: ['iMj'], label: 'Main address' },
       { key: 'segments', commands: ['iSSj'], label: 'Segments' },
-      { key: 'hashes', commands: ['iTj'], label: 'Hashes' },
       { key: 'versionInfo', commands: ['iVj'], label: 'Version info' },
       { key: 'relocations', commands: ['irj'], label: 'Relocations' },
       { key: 'maps', commands: ['omlj'], label: 'Mapped ranges' },

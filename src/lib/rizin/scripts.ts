@@ -1,3 +1,4 @@
+import { compiled } from '../compiled';
 import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotation';
 import {
   commandEffect, OutputTooLarge, requireComplete, statements, stripAnsi, type CommandEffect, type TimedCommand,
@@ -185,7 +186,7 @@ export class ScriptRunner {
     try {
       // the user typed this code or picked its file, and nothing remote gets here.
       const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<unknown>;
-      const fn = new AsyncFunction('rz', 'console', `"use strict";\n${source}`);
+      const fn = compiled(() => new AsyncFunction('rz', 'console', `"use strict";\n${source}`), 'JavaScript scripts');
       globalThis.addEventListener?.('error', this.failed);
       globalThis.addEventListener?.('unhandledrejection', this.failed);
       const halted = new Promise<never>((_, reject) => {

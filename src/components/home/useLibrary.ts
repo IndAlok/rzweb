@@ -31,12 +31,13 @@ export function useLibrary() {
   }, []);
 
   useEffect(refresh, [refresh]);
-  // the window that holds the storage can be closed at any time.
+  // the window that holds the storage or runs an analysis can be closed at any time.
+  const elsewhere = projects?.some(({ job }) => job === 'analyzing');
   useEffect(() => {
-    if (!problem || refused) return;
+    if (!problem && !elsewhere || refused) return;
     const timer = setInterval(() => { if (!requests.current) refresh(); }, 3000);
     return () => clearInterval(timer);
-  }, [problem, refused, refresh]);
+  }, [problem, elsewhere, refused, refresh]);
 
   // the projects that were saved before there were cards, or came from a file.
   useEffect(() => {

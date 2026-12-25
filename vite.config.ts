@@ -76,13 +76,15 @@ export function bundledLicenses() {
 }
 
 // the two fonts that the first page shows, so that no text is drawn twice.
+let base = '/';
 const preloadFonts: Plugin = {
   name: 'preload-fonts',
   apply: 'build',
+  configResolved: config => { base = config.base; },
   transformIndexHtml: {
     order: 'post',
     handler: (_, { bundle = {} }) => Object.keys(bundle).filter(name => /(national-park|jetbrains-mono)-400-[^/]*\.woff2$/.test(name)).map(name => ({
-      tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: '/' + name }, injectTo: 'head',
+      tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: base + name }, injectTo: 'head',
     })),
   },
 };

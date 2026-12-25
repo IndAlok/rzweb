@@ -70,7 +70,7 @@ window.Worker = class extends Worker {
   constructor(url, options) {
     super(url, options);
     // the engine that only looks at a file belongs to no tab.
-    if (!String(url).includes('rizin.worker-') || options?.name === 'preview') return;
+    if (!/rizin\.worker[-.]/.test(url) || options?.name === 'preview') return;
     this.sent = new Map();
     this.done = [];
     this.commands = [];
@@ -462,10 +462,12 @@ async function recover() {
 
 export async function prepare() {
   await until(upload, 'home page');
-  await navigator.serviceWorker?.ready;
-  await until(() => !navigator.serviceWorker || navigator.serviceWorker.controller, 'offline cache');
+  // the dev server and a place without service workers install nothing.
+  const installs = Boolean(navigator.serviceWorker && document.querySelector('script[src$="register-offline.js"]'));
+  if (installs && !page.uncontrolled) await until(() => navigator.serviceWorker.controller, 'offline cache');
   page.tiny = await (await fetch('/tiny')).blob();
-  await log('cached page fixtures');
+  // then the server has to stay.
+  await log(installs && !page.uncontrolled ? 'cached page fixtures' : 'page fixtures');
 }
 
 export async function run(title) {

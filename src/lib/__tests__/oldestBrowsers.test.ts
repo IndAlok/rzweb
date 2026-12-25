@@ -94,9 +94,9 @@ it('breaks long names where no line break fits', () => {
 
 it('tells a browser that cannot run the engine what is missing, and stops there', async () => {
   const page = await readFile('index.html', 'utf8');
-  const [, script] = /<script>([^]*?)<\/script>/.exec(page)!;
+  const script = await readFile('public/start.js', 'utf8');
   // nothing may start before the check.
-  expect(page.slice(0, page.indexOf(script)).match(/<script/g)).toHaveLength(1);
+  expect(/<script[^>]*>/.exec(page)![0]).toBe('<script src="/start.js">');
   const shown = (change: string) => {
     const written: string[] = [];
     runInNewContext(change + script, { window: { addEventListener() {} }, document: { write: (text: string) => written.push(text) }, WebAssembly, Uint8Array });

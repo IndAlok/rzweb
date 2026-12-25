@@ -1351,7 +1351,7 @@ export default function AnalysisPage() {
       {currentView === 'exports' && <ExportsView key={activeTabId} exports={exports} state={reports?.exports} onReload={async () => activeInstance?.reloadReport('exports')} {...tableControls} />}
       {currentView === 'sections' && <SectionsView key={activeTabId} sections={sections} {...tableControls}
         state={activeInstance?.currentFile?.target ? undefined : reports?.sections} onReload={async () => activeInstance?.reloadReport('sections')} />}
-      {currentView === 'info' && <HeaderInfoPanel key={activeTabId} info={infoPayload} fileSize={imageSize} sections={sections} onNavigate={navigation.openCode} onBeside={navigation.openBeside} onFile={navigation.openFile} onView={navigation.openView} />}
+      {currentView === 'info' && <HeaderInfoPanel key={activeTabId} rizin={activeInstance} revision={analysisRevision} info={infoPayload} fileSize={imageSize} sections={sections} onNavigate={navigation.openCode} onBeside={navigation.openBeside} onFile={navigation.openFile} onView={navigation.openView} />}
     </main>
   );
 
