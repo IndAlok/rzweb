@@ -108,9 +108,10 @@
   }
 }
 
+/* not visibility: every element below would get a new style twice. */
 @keyframes late {
   from {
-    visibility: hidden;
+    opacity: 0;
   }
 }
 

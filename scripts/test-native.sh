@@ -28,11 +28,7 @@ logged() {
     fi
 }
 
-# the page's tests of the server start it.
-npm --prefix mcp run build
-# two files of four gibibytes at once are too much for a machine with 16.
-logged web npm test -- --exclude '**/{largeFiles,zip}.test.ts' | tee "$reports/web.txt"
-logged large npm test -- --maxWorkers=1 largeFiles zip | tee -a "$reports/web.txt"
+logged web npm test | tee "$reports/web.txt"
 logged mcp npm --prefix mcp test | tee "$reports/mcp.txt"
 # with an older engine there is everything that a test can ask for.
 if [[ -n ${RZWEB_OLDER_WASM_DIR:-} ]] && grep -aE '[1-9][0-9]* skipped|skipped [1-9]' "$reports"/{web,mcp}.txt; then

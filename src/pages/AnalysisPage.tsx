@@ -204,6 +204,7 @@ export default function AnalysisPage() {
   // a tab that was just selected never sees the engine of the previous one.
   const activeInstance = attached && attached.id === activeTabId ? attached.instance : null;
   const [analysisReady, setAnalysisReady] = useState(false);
+  const [beginning, setBeginning] = useState<{ id: string; entry: TabRuntime } | null>(null);
   const [analysisRevision, setAnalysisRevision] = useState(0);
   const [alerts, setAlerts] = useState<RizinNotice[]>([]);
   const [searchOpen, setSearchOpen] = useState<boolean | WorkspaceQuery>(false);
@@ -370,6 +371,16 @@ export default function AnalysisPage() {
     void instance.startAnalysis().catch(error => reportFailure(instance, error));
   }, [reportFailure]);
 
+  // the engine answers nothing else while it analyzes, so the page shows its code first.
+  const listed = analysisReady && !code.loading;
+  useEffect(() => {
+    if (!beginning) return;
+    const { id, entry } = beginning;
+    if (activeInstance === entry.instance && !listed) return;
+    setBeginning(null);
+    if (instancesRef.current.get(id) === entry && !tabById(id)?.stopped) analyze(entry.instance);
+  }, [beginning, activeInstance, listed, analyze]);
+
   // each engine is followed as long as it runs, also behind another tab.
   const watch = useCallback((entry: TabRuntime) => {
     const { instance } = entry;
@@ -515,7 +526,7 @@ export default function AnalysisPage() {
           }).catch(() => undefined);
           // anything that was analyzed or edited before stays as it was saved.
           const fresh = rz.analysisState === 'new';
-          if (fresh && rz.analyzed.wanted && !tabById(tabId)?.stopped && instancesRef.current.get(tabId) === opened) analyze(rz);
+          if (fresh && rz.analyzed.wanted) setBeginning({ id: tabId, entry: opened });
           if (!cancelled) {
             toast.success(fresh ? 'Binary opened' : 'Restored context');
           }
@@ -1378,7 +1389,7 @@ export default function AnalysisPage() {
   const analysisState = <AnalysisState instance={activeInstance} stopped={!!activeTab?.stopped} strip={small} onStart={handleStartAnalysis} onCancel={handleCancelJob} onRestart={restartEngine} />;
   // on a small screen they are lists, which an action closes.
   const saveState = (leaveList?: () => void) => <SaveState changes={changes} pending={pendingSave && !currentFile?.temporary} history={currentFile?.temporary ? undefined : act.history}
-    text={currentFile?.temporary ? currentFile.data instanceof Blob ? 'private, read from the disk' : 'private, in memory only' : savedAt ? 'saved ' + new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+    text={currentFile?.temporary ? currentFile.data instanceof Blob ? 'private, read from disk' : 'private, in memory only' : savedAt ? 'saved ' + new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
     steps={{
       Bytes: { label: 'Save binary', run: act.saveBinary, blocked: exportingBinary ? 'The binary is being saved.' : undefined },
       ...currentFile?.temporary ? {} : { 'Analysis and notes': { label: 'Snapshot', run: act.snapshot, blocked: snapshotting ? 'The snapshot is being saved.' : undefined } },
