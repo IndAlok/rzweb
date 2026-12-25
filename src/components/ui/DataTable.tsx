@@ -493,7 +493,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
           </div>
           {/* there is room for the longest count, so that no tool moves while somebody types. */}
           <div className="flex min-w-0 items-baseline gap-x-3" style={{ flex: `${brief ? 0 : 1} 1 ${Math.ceil(longestAmount * 0.85)}ch` }}>
-            {amount && <span aria-hidden="true" className="tabular-nums">{brief ? numbers : amount}</span>}
+            {amount && <span className="tabular-nums">{brief ? <>{numbers}<span className="sr-only"> {nouns}</span></> : amount}</span>}
             {/* one line high: what does not fit beside the rest is not there at all. */}
             <span className={cn('flex h-5 min-w-0 flex-1 flex-wrap gap-x-3 overflow-hidden text-ink-2', amount && 'max-sm:hidden')} title={note ? undefined : origin}>
               {note ? <><span className="min-w-0 truncate">{note}</span>{(reloading || loading) && progress}</> : <>

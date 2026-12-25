@@ -286,10 +286,10 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
           onPointerDown={() => { if (!open) before.current = document.activeElement as HTMLElement | null; }}
           onClick={() => { if (!open) openPalette(); }}
           onChange={event => { if (!open) openPalette(event.target.value); else change(event.target.value); }} onKeyDown={onKeyDown} />
-        <span id={id + '-hint'} hidden>An address or a name, or &gt; and a Rizin command. ? finds commands.</span>
+        <span id={id + '-hint'} hidden>An address, a name, a name plus or minus a number, file: and an offset, or &gt; and a Rizin command. ? finds commands. = calculates, assembles and disassembles.</span>
         {!open && here && <span translate="no" className="min-w-0 flex-1 truncate font-mono text-xs" aria-hidden="true" title={here} onClick={() => input.current?.click()}>{here}</span>}
         {busy && <Busy className="mr-1 shrink-0" />}
-        {!open && <Kbd aria-hidden="true" keys={KEYS.search} className="max-lg:hidden" />}
+        {!open && <Kbd keys={KEYS.search} className="max-lg:hidden" />}
         {open
           ? <button type="button" aria-label="Close search" className="grid h-control w-control shrink-0 place-items-center rounded text-ink-2 hover:text-ink sm:hidden" onClick={() => finish(() => undefined)}><X size={16} strokeWidth={1.5} aria-hidden="true" /></button>
           : <button type="button" title={props.marked ? 'Remove bookmark' : 'Bookmark address'} aria-pressed={props.marked} disabled={!rizin}

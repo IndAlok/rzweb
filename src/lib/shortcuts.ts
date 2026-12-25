@@ -38,10 +38,6 @@ export function pageCommand(event: Stroke, mac = isMac): PageCommand | null {
 export const findKey = (event: Stroke, mac = isMac) => (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
   && !event.altKey && !event.shiftKey && latinKey(event) === 'f';
 
-// what a browser takes as undo or redo of typed text.
-export const undoKey = (event: Stroke, mac = isMac) => (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
-  && !event.altKey && (latinKey(event) === 'z' || (!mac && latinKey(event) === 'y'));
-
 // the digit of a view. it goes by the place, since the digits need shift on a french keyboard and option types signs on a mac.
 export function viewDigit({ code, ctrlKey, altKey, metaKey, shiftKey, target }: Omit<Stroke, 'key'> & Pick<KeyboardEvent, 'target'>): number | null {
   if (!altKey || ctrlKey || metaKey || shiftKey) return null;

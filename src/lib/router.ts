@@ -57,9 +57,6 @@ function hold(proceed: () => void) {
   return true;
 }
 
-// false for the page that the browser opened.
-export const arrived = () => turn > 1;
-
 export function navigate(path: string) {
   if (path === way.path) {
     turn++;

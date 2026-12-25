@@ -79,7 +79,7 @@ it('the tables of the online server list every setting with its default', () => 
   expect(keys.filter(name => !read('docs/server.md').includes('| `' + name + '` |'))).toEqual([]);
 });
 
-it.skipIf(!existsSync('docs/port'))('every proof of a finding and of the plan names a test that exists', () => {
+if (existsSync('docs/port')) it('every proof of a finding and of the plan names a test that exists', () => {
   const tests = ['src', 'mcp/test', 'scripts'].flatMap(place => readdirSync(place, { recursive: true }).map(String)
     .filter(name => /^test[-_].*\.(mjs|py)$|\.test\.(tsx?|mjs)$|^exchange\.mjs$/.test(name.split('/').at(-1)!)).map(name => join(place, name)));
   const missing: string[] = [];

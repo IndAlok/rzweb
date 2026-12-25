@@ -2,7 +2,7 @@ import { ChevronDown, Plus, X } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 import { MenuButton } from '@/components/ui';
 import { useOverflow } from '@/hooks';
-import { sameNames, tabPlace, tabTitle } from '@/lib/rizin/tabNames';
+import { sameNames, tabTitle } from '@/lib/rizin/tabNames';
 import { cn } from '@/lib/utils';
 import { tabName, type AnalysisTab } from '@/stores/tabStore';
 
@@ -39,7 +39,7 @@ export const FileTabs = memo(function FileTabs({ row, tabs, active, most, onSele
 
   return (
     <div className="flex min-w-0 items-end gap-0.5 md:ml-3">
-      <div ref={scroller} tabIndex={-1} className="scrollbar-hidden flex min-w-0 items-end gap-0.5 overflow-x-auto">
+      <div ref={scroller} className="scrollbar-hidden flex min-w-0 items-end gap-0.5 overflow-x-auto">
         <div ref={row} role="group" aria-label="Open binaries" className="flex items-end gap-0.5">
           {tabs.map((tab, index) => {
             const { id, file, copy, phase, trouble, unsaved } = tab;
@@ -47,7 +47,7 @@ export const FileTabs = memo(function FileTabs({ row, tabs, active, most, onSele
             return (
               <div key={id} translate="no" className={cn('group relative flex h-[30px] shrink-0 items-center rounded-t-lg border border-b-0 pl-3 pr-1 font-mono text-xs',
                 shown ? '-mb-px h-[31px] border-rule bg-sheet text-ink' : 'border-transparent text-ink-2 hover:text-ink')}>
-                <button type="button" title={tabTitle(file, tabName(tab))} aria-description={tabPlace(file)} aria-pressed={shown} className="flex h-full items-center gap-2 focus-visible:-outline-offset-2"
+                <button type="button" title={tabTitle(file, tabName(tab))} aria-pressed={shown} className="flex h-full items-center gap-2 focus-visible:-outline-offset-2"
                   onClick={() => onSelect(id)} onKeyDown={event => onKeyDown(event, index)}>
                   <span className="max-w-[168px] truncate">{file.name}</span>
                   {copy && <span className="-ml-1 text-ink-3">({copy})</span>}

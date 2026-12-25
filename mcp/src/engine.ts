@@ -147,7 +147,7 @@ export function distribution(dir: string, pin?: string) {
 const longLists = ['aflj', 'axlj', 'izzj'];
 const longestKept = 32 << 20;
 // what the tools run between two reads of these lists, and what cannot change them.
-const besideLists = /^(?:olj|\/Oj \d+|af[bx]j|CC\.|Cs?\.j|tf '[^'`\\]+'|e asm\.(?:pseudo|offset|bytes|lines|xrefs)=(?:true|false))$/;
+const besideLists = /^(?:olj|af[bx]j|CC\.|Cs?\.j|tf '[^'`\\]+'|e asm\.(?:pseudo|offset|bytes|lines|xrefs)=(?:true|false))$/;
 
 function keepsLists(command: string) {
   const read = command.replace(/ @(?:@@?=)? [\w ]+$/, '');

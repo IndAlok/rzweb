@@ -134,12 +134,6 @@ function transcript(term: Terminal) {
   return lines.join('\n').trimEnd() + '\n';
 }
 
-// xterm draws what it prints, so a screen reader gets it only in that mode.
-function describe({ textarea, options }: Terminal) {
-  if (options.screenReaderMode) textarea?.removeAttribute('aria-description');
-  else textarea?.setAttribute('aria-description', 'What the terminal prints is not read out. Turn on Screen reader mode under Terminal in the settings.');
-}
-
 export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
   ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, draft, onDraftConsumed, onRestart, onOpenScript, head }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -280,7 +274,6 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
 
         fitAddon.fit();
 
-        describe(opened);
         terminalRef.current = opened;
         fitAddonRef.current = fitAddon;
         searchAddonRef.current = searchAddon;
@@ -358,7 +351,6 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       const term = terminalRef.current;
       if (!term || !terminalReady) return;
       Object.assign(term.options, options);
-      describe(term);
       fitAddonRef.current?.fit();
       // what was drawn before the font arrived stays in the glyph cache.
       void document.fonts.load(`${options.fontSize}px ${options.fontFamily}`).then(() => {

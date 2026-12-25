@@ -220,11 +220,5 @@ chrome 87 and older on macos trust the certificates of the system, where the one
 ```sh
 systemctl disable --now rzweb rzweb-lab rzweb-mirror.timer rzweb-firewall nginx certbot.timer
 certbot delete --cert-name <host name>
-rm -rf /opt/rzweb /etc/rzweb /var/lib/rzweb* /usr/local/sbin/rzweb /etc/systemd/system/rzweb* /etc/systemd/system/nginx.service.d/rzweb.conf
-rm -f /etc/letsencrypt/renewal-hooks/deploy/rzweb /etc/apt/apt.conf.d/60rzweb /etc/needrestart/conf.d/rzweb.conf /etc/systemd/journald.conf.d/rzweb.conf
-systemctl daemon-reload
-for name in rzweb rzweb-lab rzweb-mirror; do userdel $name; done
-groupdel rzweb                    # nginx belonged to it, so it is still there
+rm -rf /opt/rzweb /etc/rzweb /var/lib/rzweb* /usr/local/sbin/rzweb /etc/systemd/system/rzweb* /etc/systemd/system/nginx.service.d
 ```
-
-the packages of ubuntu stay, among them nginx and certbot. their services are off after this.

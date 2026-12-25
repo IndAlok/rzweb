@@ -173,7 +173,7 @@ function OpenSettings({ project }: SettingsProps) {
   return (
     <Dialog open onOpenChange={setSettingsDialogOpen}>
       <DialogPanel title="Settings" width="lg" tall focusFirst={wanted} className="flex flex-col overflow-hidden px-0 pb-0 pt-0">
-        <Tabs value={found ? '' : page} onValueChange={id => show(id)} activationMode={found ? 'manual' : 'automatic'} orientation={wide ? 'vertical' : 'horizontal'}
+        <Tabs value={found ? '' : page} onValueChange={id => show(id)} orientation={wide ? 'vertical' : 'horizontal'}
           className="grid min-h-0 flex-1 border-t border-rule max-sm:grid-rows-[auto_auto_1fr] sm:grid-cols-[176px_1fr] sm:grid-rows-[auto_1fr]">
           <div className="p-2 max-sm:px-5 sm:border-r sm:border-rule">
             <Input className="sm" type="search" aria-label="Search settings" placeholder="Search" value={query} onChange={({ target }) => setQuery(target.value)} />
@@ -196,7 +196,7 @@ function OpenSettings({ project }: SettingsProps) {
               {project && <p className="border-t border-rule py-2 text-ink-2">Rizin has settings of its own. <Button variant="link" className="h-auto" onClick={() => show('engine')}>Open Engine</Button> to search them.</p>}
             </ScrollArea>
           )}
-          <ScrollArea tabIndex={-1} className={cn('min-h-0 sm:col-start-2 sm:row-span-2 sm:row-start-1', found && 'hidden')}>
+          <ScrollArea className={cn('min-h-0 sm:col-start-2 sm:row-span-2 sm:row-start-1', found && 'hidden')}>
             {pane('general', <>
               <Scope files=", for every file" />
               <ThemePicker />

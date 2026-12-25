@@ -18,8 +18,7 @@ const packers = {
   gzip: data => promisify(zlib.gzip)(data, { level: 9 }),
   br: data => promisify(zlib.brotliCompress)(data, { params: { [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }),
   // browsers refuse a window above 8 MiB.
-  // without the size zstd prepares for the largest file there is, with 700 MiB of memory.
-  zstd: data => promisify(zlib.zstdCompress)(data, { pledgedSrcSize: data.length, params: { [constants.ZSTD_c_compressionLevel]: 22, [constants.ZSTD_c_windowLog]: 23 } }),
+  zstd: data => promisify(zlib.zstdCompress)(data, { params: { [constants.ZSTD_c_compressionLevel]: 22, [constants.ZSTD_c_windowLog]: 23 } }),
 };
 const unpackers = { plain: packers.plain, gzip: promisify(zlib.gunzip), br: promisify(zlib.brotliDecompress), zstd: promisify(zlib.zstdDecompress) };
 
