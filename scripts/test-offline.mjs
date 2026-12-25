@@ -83,7 +83,7 @@ try {
   };
   // a part of the app that neither the cache nor the server can supply.
   const withhold = async (name) => {
-    const entry = urls.find(({ url }) => url.includes('/assets/' + name + '-'));
+    const entry = urls.find(({ url }) => url.includes('/assets/' + name + '-') && url.endsWith('.js'));
     const stored = await cache.match(entry);
     await cache.delete(entry);
     return () => cache.put(entry, stored);
@@ -102,7 +102,7 @@ try {
   visitorUpload.dispatchEvent(new visitor.contentWindow.Event('change', { bubbles: true }));
   (await until(() => press('Analyze'), 'analyze in the frame')).click();
   // it says what it opens until the part is given up.
-  await until(() => !inside('[aria-label="File upload"]') && visited().trim() && !visited().includes('Opening'), 'failed page');
+  await until(() => press('Reload'), 'failed page');
   if (!press('Reload') || !press('Go home') || !visited().includes('could not be opened'))
     throw Error('no way out of a page that did not load: ' + visited());
   await returnPage();
@@ -629,7 +629,7 @@ try {
   (await until(() => btn('Bookmark mapped address'), 'wide bookmark')).click();
   await until(() => btn('Remove bookmark'), 'stored exact address');
   (await until(() => btn('File offset 0x1001'), 'mapped offset')).click();
-  await until(() => document.body.innerText.includes('File 0x1001'), 'physical cursor');
+  await until(() => sel('[data-bytes]')?.textContent === '0x1001', 'physical cursor');
   if ((await bookmarks()).join() !== 'wide 0xffff800000001001') throw Error('bookmarks ' + await bookmarks());
   highLocation.click();
   (await until(() => offers().find((row) => row.textContent.startsWith('wide')), 'wide bookmark in the field')).click();

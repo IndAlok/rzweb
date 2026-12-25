@@ -1,4 +1,4 @@
-import { ArrowDownUp, Ellipsis } from 'lucide-react';
+import { ArrowDownUp } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { Button, ContextMenu, contextMenuAt, Input, MenuButton, type ContextMenuState, type MenuEntry } from '@/components/ui';
@@ -32,6 +32,11 @@ const SCROLLING = 1000;
 // row is the first one on the screen.
 const places = new WeakMap<object, { filter: string; row: number; order: FunctionOrder; shown?: Address | null }>();
 
+// one element where the icon has four: a page of the list is drawn in one step.
+const Dots = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.75" strokeLinecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+);
+
 interface RowProps {
   fn: RzFunction;
   index: number;
@@ -56,7 +61,7 @@ const Row = memo(function Row({ fn, index, count, top, height, open, stop, addre
   const address = formatAddressShort(offset);
   return (
     <li aria-posinset={index + 1} aria-setsize={count} data-function-address={address} data-function-name={name} data-selected={open || undefined}
-      className={cn('group absolute inset-x-0 flex items-center', open ? 'bg-ink text-sheet' : 'hover:bg-line focus-within:bg-line')} style={{ top, height }}
+      className={cn('absolute inset-x-0 flex items-center [contain:layout_style]', open ? 'bg-ink text-sheet' : 'hover:bg-line focus-within:bg-line')} style={{ top, height }}
       onContextMenu={event => on.menu(event, fn)}>
       <button type="button" data-open="" tabIndex={stop ? 0 : -1} aria-pressed={open} aria-label={`Open function ${name} at ${address}`} title={name}
         className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-3 text-left focus-visible:-outline-offset-2"
@@ -64,9 +69,9 @@ const Row = memo(function Row({ fn, index, count, top, height, open, stop, addre
         <span className={cn('shrink-0', !open && 'text-ink-3')} style={{ width: addressWidth }}>{address.slice(2)}</span>
         <span className={cn('min-w-0 flex-1 truncate', !open && (isLibrary(name) ? 'text-lib' : 'text-ink'))}>{plainText(name) || '<unnamed>'}</span>
       </button>
-      <span className={cn('shrink-0 pl-2 pr-2.5 text-right tabular-nums group-focus-within:hidden group-hover:hidden pointer-coarse:!hidden', !open && 'text-ink-3')} style={{ width: sizeWidth }} title={formatSize(size ?? 0)}>{size ?? 0}</span>
+      <span className={cn('shrink-0 pl-2 pr-2.5 text-right tabular-nums [li:focus-within>&]:hidden [li:hover>&]:hidden pointer-coarse:!hidden', !open && 'text-ink-3')} style={{ width: sizeWidth }} title={formatSize(size ?? 0)}>{size ?? 0}</span>
       <button type="button" tabIndex={-1} aria-label={`More for ${name}`} title="More" onClick={event => on.menu(event, fn)}
-        style={{ width: sizeWidth }} className="hidden h-full shrink-0 items-center justify-end pr-2.5 group-focus-within:flex group-hover:flex pointer-coarse:!flex"><Ellipsis size={14} strokeWidth={1.75} aria-hidden="true" /></button>
+        style={{ width: sizeWidth }} className="hidden h-full shrink-0 items-center justify-end pr-2.5 [li:focus-within>&]:flex [li:hover>&]:flex pointer-coarse:!flex"><Dots /></button>
     </li>
   );
 });

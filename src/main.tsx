@@ -11,6 +11,8 @@ import { watchInstall } from '@/lib/installed';
 import { watchKeys } from '@/lib/keys';
 import { watchTranslation } from '@/lib/translation';
 
+// one sheet for the whole page. a view whose own sheet did not load would open without it and say nothing.
+import '@xterm/xterm/css/xterm.css';
 import './index.css';
 
 // the router shows its own page for a route without one, so nothing would reach the boundary below.

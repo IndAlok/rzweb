@@ -836,6 +836,8 @@ check('the function list is one stop for the tab key, and the arrow keys move in
   await go('0x401010');
   await until(() => address() === '0x401010' && stops() === '0x401010', 'one stop at the open function', () => ', but ' + stops());
   row('0x401010').querySelector('button').focus();
+  // webkit brings what has the focus into view a moment later, and by then that must still be this row.
+  await pause(100);
   key('ArrowDown');
   await is('0x401020', 'the arrow down');
   expect(address() === '0x401010', 'an arrow key opens the function');

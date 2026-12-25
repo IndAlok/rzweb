@@ -1,5 +1,5 @@
 import { Copy, X } from 'lucide-react';
-import { memo, type ReactNode } from 'react';
+import { createContext, memo, useContext, type ReactNode } from 'react';
 import { Button } from '@/components/ui';
 import { useEngineData, useReferences, useSettled } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
@@ -34,21 +34,23 @@ const MOST = 8;
 // the cursor rests before the engine is asked.
 const REST = 140;
 
+const PartTitle = createContext('');
+
 function Part({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
     <section aria-label={title} className="border-b border-rule px-3.5 pb-3 pt-2.5 last:border-0">
       <div className="mb-1 flex h-5 items-center justify-between gap-2"><h3 className="font-semibold">{title}</h3>{action}</div>
-      {children}
+      <PartTitle.Provider value={title.toLowerCase()}>{children}</PartTitle.Provider>
     </section>
   );
 }
 
-function Fact({ name, value, copy, wide, children }: { name: string; value: string; copy: (text: string) => void; wide?: boolean; children?: ReactNode }) {
+function Fact({ name, label = name, value, copy, wide, children }: { name: string; label?: string; value: string; copy: (text: string) => void; wide?: boolean; children?: ReactNode }) {
   return (
     <div className={cn('group/fact flex min-h-5 items-start gap-x-2', wide && 'flex-wrap pb-1')}>
       <dt className={cn('text-ink-2', wide ? 'flex-1' : 'w-[92px] shrink-0')}>{name}</dt>
       <dd translate="no" className={cn('min-w-0 select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]', wide ? 'order-last basis-full' : 'flex-1')}>{children ?? value}</dd>
-      <button type="button" aria-label={`Copy ${name.toLowerCase()}`} title="Copy" onClick={() => copy(value)}
+      <button type="button" aria-label={`Copy ${useContext(PartTitle)} ${label.toLowerCase()}`} title="Copy" onClick={() => copy(value)}
         className="grid h-5 w-5 shrink-0 place-items-center rounded-sm text-ink-3 opacity-0 hover:bg-line hover:text-ink focus-visible:opacity-100 group-hover/fact:opacity-100 pointer-coarse:opacity-100">
         <Copy size={12} strokeWidth={1.5} aria-hidden="true" />
       </button>
@@ -154,7 +156,7 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
                 const { hex, decimal, signed, text: characters } = formsOf(value, bits);
                 const target = pointsInto(value, sections);
                 return (
-                  <Fact key={hex} name="Value" value={hex} copy={copy}>
+                  <Fact key={hex} name="Value" label={'value ' + hex} value={hex} copy={copy}>
                     {hex} <span className="text-ink-2">{signed ?? decimal}</span>{characters && <span className="text-text"> '{characters}'</span>}
                     {target !== null && <><br /><Target instance={instance} value={target} revision={revision} open={open} /></>}
                   </Fact>

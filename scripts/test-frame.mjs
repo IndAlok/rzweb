@@ -561,7 +561,8 @@ check('the help menu leads to the keys, the formats, the report and the licences
   }
   const { open } = window;
   const opened = [];
-  window.open = address => { opened.push(address); return null; };
+  // without a window the text is saved, and that dialog takes the keyboard away.
+  window.open = address => { opened.push(address); return window; };
   (await menuItem('Licenses')).click();
   window.open = open;
   expect(opened.join() === 'licenses.txt', 'the licences open ' + opened);
@@ -852,7 +853,7 @@ check('without room the lists lie over the view, and the lines above and below i
       expect(box('[aria-label="Place in the file"]').width > wide - 40, 'the band is not whole' + where);
       const place = q('nav[aria-label=Location]');
       expect(place.textContent.includes('.text') && place.textContent.includes('main') && place.scrollWidth <= place.clientWidth + 1, 'the place is ' + place.textContent + where);
-      expect(['read only', 'saved', 'Ready'].every(word => q('footer').textContent.includes(word)), 'the state is ' + q('footer').textContent + where);
+      await until(() => ['read only', 'saved', 'Ready'].every(word => q('footer').textContent.includes(word)), 'the state' + where, () => ', but ' + q('footer').textContent);
       const command = q('[aria-label="Command of this view"]') ?? q('[title="What Rizin ran for this view"]');
       expect(!!command?.getClientRects().length === wide >= 900, 'the command of the view is ' + (wide < 900 ? 'in the way' : 'missing') + where);
 

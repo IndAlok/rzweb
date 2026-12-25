@@ -5,7 +5,6 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
-import '@xterm/xterm/css/xterm.css';
 
 import { useSettingsStore, useSessionStore, useTabStore } from '@/stores';
 import { createTemporarySession, projectSession } from '@/stores/sessionStore';
