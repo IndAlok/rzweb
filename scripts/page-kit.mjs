@@ -231,7 +231,8 @@ export const saved = savedProject;
 export const question = () => find('[role=alertdialog]:not([data-question])');
 
 export async function entered(name) {
-  await until(() => ready(name), 'workspace for ' + name, 60000);
+  // from the dev server the page knows the address before it has loaded what starts the engine.
+  await until(() => ready(name) && workers.length, 'workspace for ' + name, 60000);
   engines.set(name, workers.at(-1));
   return engines.get(name);
 }

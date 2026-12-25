@@ -270,9 +270,9 @@ function OpenSettings({ project }: SettingsProps) {
                 <SettingRow label="Offline installation" hint={versions.join(', ')}>
                   <div className="flex flex-wrap justify-end gap-2">
                     {import.meta.env.VITE_RIZIN_MANIFEST_SHA256 && (
-                      <Button size="sm" variant="outline" className="h-auto min-h-control whitespace-normal" asChild><a href={import.meta.env.BASE_URL + 'offline-recovery.html'} target="_blank" rel="noopener">Offline recovery</a></Button>
+                      <Button size="sm" variant="outline" asChild><a href={import.meta.env.BASE_URL + 'offline-recovery.html'} target="_blank" rel="noopener">Offline recovery</a></Button>
                     )}
-                    <Button size="sm" variant="outline" className="h-auto min-h-control whitespace-normal" onClick={() => void removeOffline()}>Remove offline files</Button>
+                    <Button size="sm" variant="outline" onClick={() => void removeOffline()}>Remove offline files</Button>
                   </div>
                 </SettingRow>
               )}

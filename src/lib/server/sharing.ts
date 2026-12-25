@@ -18,10 +18,7 @@ export interface MadeLink {
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 const bytesOf = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
-async function aes(secret: Uint8Array<ArrayBuffer>, use: KeyUsage) {
-  if (!('importKey' in crypto.subtle)) throw new ServerError('Shared projects are encrypted in the browser, which only a page with https can do.', 'unavailable');
-  return crypto.subtle.importKey('raw', secret, 'AES-GCM', false, [use]);
-}
+const aes = (secret: Uint8Array<ArrayBuffer>, use: KeyUsage) => crypto.subtle.importKey('raw', secret, 'AES-GCM', false, [use]);
 const ivSize = 12;
 
 // one byte that tells whether it is packed, the iv, and the encrypted project.
@@ -39,8 +36,7 @@ export async function openShared(data: Uint8Array<ArrayBuffer>, secret: Uint8Arr
   let plain: Uint8Array<ArrayBuffer>;
   try {
     plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: head }, await aes(secret, 'decrypt'), body));
-  } catch (error) {
-    if (error instanceof ServerError) throw error;
+  } catch {
     throw new ServerError('This link does not open its project. Copy the whole link again, up to its last letter.', 'invalid-project');
   }
   if (!head[0]) return plain;

@@ -713,7 +713,7 @@ export async function restoreRevision(
   const rev = await getRevision(revisionId);
   if (!rev || rev.contextId !== contextId) return null;
   return commitRevision(contextId, rev.rzdb, 'restore', {
-    ...rev, loadBase: baseOf(ctx, rev), expectedHead: ctx.currentRevisionId, runtimeKey: rev.identity?.runtimeKey, changes: [restoreChange(rev)],
+    ...rev, expectedHead: ctx.currentRevisionId, runtimeKey: rev.identity?.runtimeKey, changes: [restoreChange(rev)],
     derivedFrom: { kind: 'restore', contextId, revisionId },
   });
 }
@@ -760,10 +760,6 @@ export async function getCurrentRzdb(contextId: string): Promise<Uint8Array | un
   return rev.rzdb;
 }
 
-// the base that a project has with one of its revisions.
-const baseOf = ({ target, loadBase, currentRevisionId }: RzwebContext, { id, rzdb }: ContextRevision) =>
-  target || id === currentRevisionId ? loadBase : projectBase(rzdb);
-
 // a null revision starts again from the original bytes.
 export async function forkContext(sourceId: string, name?: string, revisionId?: string | null): Promise<RzwebContext | null> {
   const source = await getContext(sourceId);
@@ -780,7 +776,7 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
     data: { hash: source.artifactHash, size: source.fileSize },
     analysisDepth: source.analysisDepth,
     target: source.target,
-    loadBase: head ? baseOf(source, head) : source.loadBase,
+    loadBase: !head || selected === source.currentRevisionId || source.target ? source.loadBase : projectBase(head.rzdb),
     source: sourceId,
     files: current ? withoutWork(readRecord(current).files) : source.files,
     work: revisionId === null ? undefined : source.work,

@@ -129,26 +129,6 @@ check('a new definition of a type reaches the types that use it', async () => {
   await removeType('tsj', 'inner');
 });
 
-check('a type with a name of 300 characters fits its dialogs', async () => {
-  await workspace('debug-pie', await fixture('debug-pie'));
-  const name = 'long_' + 'x'.repeat(295);
-  await importTypes(`struct ${name} { int a; };`);
-  const wide = [];
-  const look = where => {
-    for (const box of [dialog(), ...dialog().querySelectorAll('div')]) if (box.scrollWidth > box.clientWidth + 1 && box.clientWidth) wide.push(`${where}: ${box.scrollWidth - box.clientWidth} px are cut off`);
-  };
-  await openType('tsj', name);
-  look('details');
-  await press('Edit definition');
-  await until(() => field('Definition of ' + name, 'textarea'), 'the definition');
-  look('definition');
-  await press('Cancel');
-  await until(() => button('Edit definition', dialog()), 'the details again');
-  await dismiss();
-  expect(!wide.length, wide.join());
-  await removeType('tsj', name);
-});
-
 const hex = text => text.match(/../g).map(byte => parseInt(byte, 16));
 // 0x401000 calls 0x401028 and 0x401043, which exits. the code behind that call is unreachable.
 const calls = hex('554889e54883ec10897dfc8b7dfce81500000089c7e829000000554889e5eb02112274039090c3c3'

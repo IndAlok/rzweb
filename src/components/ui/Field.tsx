@@ -17,7 +17,7 @@ export function Field({ label, hint, problem, className, children }: FieldProps)
   return (
     <div className={cn('grid min-w-0 grid-cols-1 content-start gap-1', className)}>
       <label className="grid grid-cols-1 gap-1">
-        <span className="[overflow-wrap:anywhere]">{label}</span>
+        <span>{label}</span>
         {children({ 'aria-describedby': about || undefined, 'aria-invalid': problem ? true : undefined })}
       </label>
       {hint && <p id={id + 'hint'} className="text-xs text-ink-2 [overflow-wrap:anywhere]">{hint}</p>}

@@ -166,7 +166,7 @@ try {
   if (!/^Reopen the latest saved revision\? The changes in this window are lost\.$/.test(asked)) throw Error('asked ' + asked);
   if (!original()?.textContent.includes('other window edit')) throw Error('cancel discarded edits');
   window.confirm = message => message === asked;
-  button('Reload saved revision').click();
+  (await wait(() => button('Reload saved revision'), 'the conflict after the question')).click();
   await wait(() => !button('Reload saved revision') && document.body.innerText.includes('entry0'), 'reloaded head');
   const refreshed = await selectMain(document);
   await wait(() => refreshed()?.textContent.includes('second peer revision'), 'peer revision after reload');

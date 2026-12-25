@@ -9,7 +9,6 @@ import { deleteContext, forkContext, updateContext, type ProjectCard } from '@/l
 import { filterProjects, originalOf, parseTags, reasonOf } from '@/lib/rizin/projectInfo';
 import { toast } from '@/lib/toast';
 import { counted, formatSize } from '@/lib/utils/format';
-import { projectName } from '../../../mcp/src/names';
 import { useSettingsStore, type SortKey } from '@/stores/settingsStore';
 import { forgetProjectSession } from '@/stores/sessionStore';
 import { useTabStore } from '@/stores/tabStore';
@@ -65,13 +64,7 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
   };
   const rename = async (project: RzwebContext) => {
     const name = (await askText('Project name', { accept: 'Rename', value: project.name }))?.trim();
-    if (name) await change('Unable to rename project.', async () => {
-      await updateContext(project.id, { name });
-      // its tab may still be open.
-      const { tabs, replaceProject } = useTabStore.getState();
-      const tab = tabs.find(({ id }) => id === project.id);
-      if (tab) replaceProject(tab.id, { ...tab.file, name: projectName(name) });
-    });
+    if (name) await change('Unable to rename project.', () => updateContext(project.id, { name }));
   };
   const fork = (project: RzwebContext) => change('Unable to fork project.', async () => {
     if (!await forkContext(project.id)) throw new Error('The project or its original file is no longer stored.');

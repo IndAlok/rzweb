@@ -177,8 +177,6 @@ for (const [width, height] of [[320, 256], [640, 400]]) {
     for (const name of await views(doc())) {
       await view(name, doc());
       await until(() => q('main')?.getAttribute('aria-label') === name, name);
-      // a new terminal moves its input to the cursor with the first prompt.
-      if (name === 'Terminal') await until(() => q('.xterm-helper-textarea')?.style.left, 'its prompt');
       await pause(500);
       await look(name);
     }

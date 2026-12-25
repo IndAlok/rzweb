@@ -1,7 +1,6 @@
 import { useRef } from 'react';
 import { useQuestions, type Question } from '@/lib/ask';
 import { cn } from '@/lib/utils';
-import { visibleLines, visibleText } from '@/lib/visibleText';
 import { Button } from './Button';
 import { Dialog, DialogPanel } from './Dialog';
 
@@ -17,7 +16,7 @@ function Asked({ question: { title, text, accept, danger, field, answer } }: { q
   return (
     <Dialog open onOpenChange={open => { if (!open) answer(null); }}>
       {/* what cannot be taken back is not under the enter key */}
-      <DialogPanel data-question="" role={field ? 'dialog' : 'alertdialog'} width="sm" title={visibleText(title)} text={text && <span className="whitespace-pre-line">{visibleLines(text)}</span>}
+      <DialogPanel data-question="" role={field ? 'dialog' : 'alertdialog'} width="sm" title={title} text={text && <span className="whitespace-pre-line">{text}</span>}
         focusFirst={field ? input : danger ? no : yes} submit={submit} actions={<>
           <Button ref={no} type="button" variant="outline" onClick={() => answer(null)}>Cancel</Button>
           <Button ref={yes} type="submit" variant={danger ? 'destructive' : 'default'}>{accept}</Button>

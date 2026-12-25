@@ -11,7 +11,7 @@ import { newKey } from '../../../../mcp/src/host/accountKey';
 import { deleteAccount, deleteFile, keptDays, sendFile, serverFiles } from '../../server/account';
 import { analyzeOnline, type OnlineProgress } from '../../server/analysis';
 import { onlineServer, serverState } from '../../server/client';
-import { endLink, fetchShared, openShared, readShareLink, sealShared, shareProject } from '../../server/sharing';
+import { endLink, fetchShared, readShareLink, shareProject } from '../../server/sharing';
 import { createContext, getContext, listRevisionMeta, saveNotes } from '../contextStore';
 import { readProject } from '../projectBundle';
 import type { RizinInstance } from '../RizinInstance';
@@ -133,16 +133,6 @@ withServer('a stop deletes the program on the server, and nothing is sent to one
   await expect(analyzeOnline(other, { depth: 1 }, { signal: new AbortController().signal, onProgress: ({ state }) => states.push(state) }))
     .rejects.toThrow('Nothing was sent.');
   expect(states).toEqual([]);
-});
-
-it('a page without https says why it cannot share', async () => {
-  const secret = crypto.getRandomValues(new Uint8Array(32));
-  const sealed = new Uint8Array(await (await sealShared(new Blob(['project']), secret)).arrayBuffer());
-  expect(new TextDecoder().decode(await openShared(sealed, secret))).toBe('project');
-  const plainPage = vi.spyOn(crypto, 'subtle', 'get').mockReturnValue({} as SubtleCrypto);
-  onTestFinished(() => plainPage.mockRestore());
-  await expect(sealShared(new Blob(['project']), secret)).rejects.toThrow('only a page with https can do');
-  await expect(openShared(sealed, secret)).rejects.toThrow('only a page with https can do');
 });
 
 withServer('a link carries the names, comments and notes, and never the program', async () => {
