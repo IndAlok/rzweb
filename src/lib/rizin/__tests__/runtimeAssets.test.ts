@@ -89,11 +89,8 @@ it('asks the second place only when the first fails and checks its bytes too', a
 
 it('starts the second place when the first hardly moves, and the first complete engine ends the other', async () => {
   vi.useFakeTimers();
-  // the real one takes time that these timers do not know. an old phone needs a while for the module.
-  vi.stubGlobal('crypto', { subtle: { digest: async (_: string, data: ArrayBuffer) => {
-    if (data.byteLength > 1e6) await new Promise(done => setTimeout(done, 25_000));
-    return createHash('sha256').update(new Uint8Array(data)).digest();
-  } } });
+  // the real one takes time that these timers do not know.
+  vi.stubGlobal('crypto', { subtle: { digest: async (_: string, data: ArrayBuffer) => createHash('sha256').update(new Uint8Array(data)).digest() } });
   try {
     const big = { 'rizin.js': 'runtime', 'rizin.wasm': 'm'.repeat(12 * 2 ** 20) };
     const list = JSON.stringify({ ...JSON.parse(manifest), assets: Object.fromEntries(Object.entries(big)
@@ -140,13 +137,13 @@ it('starts the second place when the first hardly moves, and the first complete 
     expect(steady.calls.filter(({ place }) => place === '/second')).toEqual([]);
 
     const stalled = await load({ '/first': 10, '/second': 1000 });
-    expect(stalled.seconds).toBeLessThan(55);
+    expect(stalled.seconds).toBeLessThan(30);
     const [left] = stalled.calls.filter(({ place, name }) => place === '/first' && name === 'rizin.wasm');
     expect(left.signal?.aborted).toBe(true);
 
     // the second one is worse.
     const both = await load({ '/first': 170, '/second': 10 });
-    expect(both.seconds).toBeLessThan(105);
+    expect(both.seconds).toBeLessThan(80);
     expect(both.calls.some(({ place }) => place === '/second')).toBe(true);
   } finally {
     vi.useRealTimers();

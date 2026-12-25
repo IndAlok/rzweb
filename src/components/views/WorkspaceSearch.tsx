@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
-import { useReading } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { parseLocation } from '@/lib/rizin/navigation';
-import { formatAddressShort, formatPosition } from '@/lib/utils/format';
+import { formatAddressShort } from '@/lib/utils/format';
 import { getContext, saveSearch } from '@/lib/rizin/contextStore';
 import { recordDomains, type RecordDomain, type SavedQuery, type SearchHit, type SearchResult, type WorkspaceQuery } from '../../../mcp/src/workspaceSearch';
 import { automaticScanBytes } from '../../../mcp/src/stringScan';
@@ -68,7 +67,6 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
   const [busy, setBusy] = useState<'' | 'search' | 'export' | 'stopping'>('');
   const [result, setResult] = useState<Result>();
   const abort = useRef<AbortController | null>(null);
-  const reading = useReading(instance);
 
   useEffect(() => {
     let active = true;
@@ -328,7 +326,6 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
         {busy && <p role="status" className="text-sm">
           {busy === 'stopping' ? 'Waiting for Rizin to finish this report…' : busy === 'export' ? 'Collecting all matches…' : 'Searching…'}
         </p>}
-        {busy && reading && <p className="text-xs tabular-nums">{formatPosition(reading)}</p>}
         {result && <>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span role="status">{result.state === 'not-analyzed' ? result.message

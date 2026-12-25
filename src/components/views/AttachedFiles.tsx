@@ -6,7 +6,7 @@ import type { FilesChange, ListedFile, NewFile } from '@/lib/rizin/sessionFiles'
 import { downloadBytes } from '@/lib/utils/download';
 import { formatSize } from '@/lib/utils/format';
 import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
-import { wholeFileBytes } from '../../../mcp/src/fileBytes';
+import { maxBinaryBytes } from '../../../mcp/src/projectBundle';
 import { debugFile } from '../../../mcp/src/projectFiles';
 import { ChooseFiles } from './ChooseFiles';
 import { SourceChoice } from './SourceText';
@@ -15,7 +15,7 @@ const step = 50;
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 async function bytesOf(file: File) {
-  if (file.size > wholeFileBytes) throw new Error(`${file.name} is larger than 100 MiB. Open a library of that size as a project of its own and link it in the Libraries table.`);
+  if (file.size > maxBinaryBytes) throw new Error(`${file.name} is larger than 100 MiB. Choose files up to that size.`);
   return new Uint8Array(await file.arrayBuffer());
 }
 

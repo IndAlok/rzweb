@@ -1,4 +1,3 @@
-import { crc32 } from './containers/checksums.js';
 import { pdbPath, type DebugIdentity } from './debugMatch.js';
 import { hexOf, notesIn, openElf } from './elfNotes.js';
 import { FileBytes } from './fileBytes.js';
@@ -8,8 +7,21 @@ import { debugFile, type ProjectFile } from './projectFiles.js';
 import { cleanName } from './names.js';
 import { commandOf, parseRecords } from './records.js';
 import { ToolError } from './toolError.js';
+// ELF .gnu_debuglink uses an unsigned CRC32. The link and GNU build ID
+// describe the original file layout and are independent of Rizin's current seek.
+const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
+  let value = byte;
+  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
+  return value >>> 0;
+});
 
 export const companionByteLimit = 32 * 1024 * 1024;
+
+export function debuglinkChecksum(data: Uint8Array) {
+  let value = 0xffffffff;
+  for (const byte of data) value = (value >>> 8) ^ crcTable[(value ^ byte) & 0xff];
+  return (value ^ 0xffffffff) >>> 0;
+}
 
 function aligned(size: number) {
   return Math.ceil(size / 4) * 4;
@@ -104,7 +116,7 @@ export function matchElfCompanion(original: FileBytes, companion: Uint8Array) {
   if (binary.buildId && debug.buildId && binary.buildId !== debug.buildId) {
     throw new Error('The GNU build ID differs from the original binary.');
   }
-  const linked = binary.debugLink && crc32(companion) === binary.debugLink.crc;
+  const linked = binary.debugLink && debuglinkChecksum(companion) === binary.debugLink.crc;
   // a complete or compressed file of the same build has the build ID, but not the checksum of the linked file.
   if (!linked && !(binary.buildId && debug.buildId)) {
     throw new Error(binary.debugLink ? 'The GNU debug link checksum does not match.'

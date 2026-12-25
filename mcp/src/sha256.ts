@@ -15,91 +15,25 @@ for (let candidate = 2, found = 0; found < 64; candidate++) {
   constants[found++] = fraction(Math.cbrt(candidate));
 }
 
-// the memory of the module: the eight words of the state, then the blocks.
-const INPUT = 64;
-const ROOM = 2 ** 20;
-let compiled: WebAssembly.Module | undefined;
-
-// webassembly hashes two to four times as fast as javascript in the browsers. its one function, run(size), takes whole blocks.
-function assemble() {
-  const unsigned = (n: number): number[] => n < 128 ? [n] : [n & 127 | 128, ...unsigned(n >>> 7)];
-  const signed = (n: number): number[] => n >= -64 && n < 64 ? [n & 127] : [n & 127 | 128, ...signed(n >> 7)];
-  const [ADD, AND, OR, XOR, SHIFT, ROTATE] = [0x6a, 0x71, 0x72, 0x73, 0x76, 0x78];
-  const number = (n: number) => [0x41, ...signed(n)];
-  const get = (local: number) => [0x20, local];
-  const set = (local: number) => [0x21, local];
-  const setAndGet = (local: number) => [0x22, local];
-  const load = (offset: number) => [0x28, 2, ...unsigned(offset)];
-  const store = (offset: number) => [0x36, 2, ...unsigned(offset)];
-  const rotated = (local: number, by: number) => [...get(local), ...number(by), ROTATE];
-  const shifted = (local: number, by: number) => [...get(local), ...number(by), SHIFT];
-  const xor = (a: number[], b: number[], c: number[]) => [...a, ...b, XOR, ...c, XOR];
-
-  const [size, at, spare] = [0, 1, 2];
-  const register = (i: number) => 3 + (i & 7);
-  const word = (i: number) => 11 + (i & 15);
-  const each = (count: number, code: (i: number) => number[][]) => Array.from({ length: count }, (_, i) => code(i).flat()).flat();
-  const body = [
-    ...each(8, (i) => [number(0), load(i * 4), set(register(i))]),
-    0x03, 0x40,
-    // the words of a block are big-endian.
-    ...each(16, (i) => [
-      get(at), load(INPUT + i * 4), setAndGet(spare), number(8), [ROTATE], number(0xff00ff00 | 0), [AND],
-      rotated(spare, 24), number(0x00ff00ff), [AND, OR], set(word(i)),
-    ]),
-    ...each(64, (i) => {
-      const [a, b, c, d, e, f, g, h] = Array.from({ length: 8 }, (_, k) => register(k - i));
-      return [
-        ...(i < 16 ? [] : [
-          get(word(i)), get(word(i - 7)), [ADD],
-          xor(rotated(word(i - 15), 7), rotated(word(i - 15), 18), shifted(word(i - 15), 3)), [ADD],
-          xor(rotated(word(i - 2), 17), rotated(word(i - 2), 19), shifted(word(i - 2), 10)), [ADD], set(word(i)),
-        ]),
-        get(h), xor(rotated(e, 6), rotated(e, 11), rotated(e, 25)), [ADD],
-        get(g), get(e), get(f), get(g), [XOR, AND, XOR, ADD],
-        number(constants[i]), [ADD], get(word(i)), [ADD], setAndGet(h),
-        get(d), [ADD], set(d),
-        get(h), xor(rotated(a, 2), rotated(a, 13), rotated(a, 22)), [ADD],
-        get(a), get(b), [AND], get(c), get(a), get(b), [OR, AND, OR, ADD], set(h),
-      ];
-    }),
-    ...each(8, (i) => [number(0), get(register(i)), number(0), load(i * 4), [ADD], setAndGet(register(i)), store(i * 4)]),
-    // again while there are blocks.
-    ...get(at), ...number(64), ADD, ...setAndGet(at), ...get(size), 0x49, 0x0d, 0, 0x0b, 0x0b,
-  ];
-  const code = [1, 26, 0x7f, ...body];
-  const section = (id: number, bytes: number[]) => [id, ...unsigned(bytes.length), ...bytes];
-  return new Uint8Array([
-    0, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
-    ...section(1, [1, 0x60, 1, 0x7f, 0]), ...section(3, [1, 0]), ...section(5, [1, 0, 17]),
-    ...section(7, [2, 1, 0x6d, 2, 0, 1, 0x72, 0, 0]), ...section(10, [1, ...unsigned(code.length), ...code]),
-  ]);
-}
-
 export class Sha256 {
-  private readonly run: (size: number) => void;
-  private readonly state: Int32Array;
-  private readonly input: Uint8Array;
-  private waiting = 0;
+  private readonly state = start.slice();
+  private readonly words = new Int32Array(64);
+  private readonly rest = new Uint8Array(64);
   private size = 0;
 
-  constructor() {
-    const { m: memory, r: run } = new WebAssembly.Instance(compiled ??= new WebAssembly.Module(assemble())).exports;
-    this.run = run as (size: number) => void;
-    this.state = new Int32Array((memory as WebAssembly.Memory).buffer, 0, 8);
-    this.input = new Uint8Array((memory as WebAssembly.Memory).buffer, INPUT, ROOM);
-    this.state.set(start);
-  }
-
   update(bytes: Uint8Array) {
+    const waiting = this.size % 64;
     this.size += bytes.length;
-    for (let at = 0; at < bytes.length;) {
-      const piece = bytes.subarray(at, at + ROOM - this.waiting);
-      this.input.set(piece, this.waiting);
-      this.waiting += piece.length;
-      at += piece.length;
-      if (this.waiting === ROOM) this.blocks();
+    let at = 0;
+    if (waiting) {
+      at = Math.min(64 - waiting, bytes.length);
+      this.rest.set(bytes.subarray(0, at), waiting);
+      if (waiting + at < 64) return this;
+      this.blocks(this.rest, 0, 64);
     }
+    const whole = at + Math.floor((bytes.length - at) / 64) * 64;
+    this.blocks(bytes, at, whole);
+    this.rest.set(bytes.subarray(whole));
     return this;
   }
 
@@ -112,12 +46,51 @@ export class Sha256 {
     view.setUint32(end.length - 8, Math.floor(size / 2 ** 29));
     view.setUint32(end.length - 4, (size * 8) >>> 0);
     this.update(end);
-    if (this.waiting) this.blocks();
     return Array.from(this.state, (word) => (word >>> 0).toString(16).padStart(8, '0')).join('');
   }
 
-  private blocks() {
-    this.run(this.waiting);
-    this.waiting = 0;
+  // four rounds at a time: each one computes the next values of two registers instead of moving all eight.
+  private blocks(bytes: Uint8Array, from: number, to: number) {
+    const { words: w } = this;
+    const k = constants;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    let [h0, h1, h2, h3, h4, h5, h6, h7] = this.state;
+    for (let at = from; at < to; at += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getInt32(at + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const x = w[i - 15];
+        const y = w[i - 2];
+        w[i] = w[i - 16] + w[i - 7] + ((x >>> 7 | x << 25) ^ (x >>> 18 | x << 14) ^ x >>> 3) +
+          ((y >>> 17 | y << 15) ^ (y >>> 19 | y << 13) ^ y >>> 10);
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i += 4) {
+        h = h + ((e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7)) + (g ^ (e & (f ^ g))) + k[i] + w[i] | 0;
+        d = d + h | 0;
+        h = h + ((a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10)) + ((a & b) | (c & (a | b))) | 0;
+        g = g + ((d >>> 6 | d << 26) ^ (d >>> 11 | d << 21) ^ (d >>> 25 | d << 7)) + (f ^ (d & (e ^ f))) + k[i + 1] + w[i + 1] | 0;
+        c = c + g | 0;
+        g = g + ((h >>> 2 | h << 30) ^ (h >>> 13 | h << 19) ^ (h >>> 22 | h << 10)) + ((h & a) | (b & (h | a))) | 0;
+        f = f + ((c >>> 6 | c << 26) ^ (c >>> 11 | c << 21) ^ (c >>> 25 | c << 7)) + (e ^ (c & (d ^ e))) + k[i + 2] + w[i + 2] | 0;
+        b = b + f | 0;
+        f = f + ((g >>> 2 | g << 30) ^ (g >>> 13 | g << 19) ^ (g >>> 22 | g << 10)) + ((g & h) | (a & (g | h))) | 0;
+        e = e + ((b >>> 6 | b << 26) ^ (b >>> 11 | b << 21) ^ (b >>> 25 | b << 7)) + (d ^ (b & (c ^ d))) + k[i + 3] + w[i + 3] | 0;
+        a = a + e | 0;
+        e = e + ((f >>> 2 | f << 30) ^ (f >>> 13 | f << 19) ^ (f >>> 22 | f << 10)) + ((f & g) | (h & (f | g))) | 0;
+        let moved = a; a = e; e = moved;
+        moved = b; b = f; f = moved;
+        moved = c; c = g; g = moved;
+        moved = d; d = h; h = moved;
+      }
+      h0 = h0 + a | 0;
+      h1 = h1 + b | 0;
+      h2 = h2 + c | 0;
+      h3 = h3 + d | 0;
+      h4 = h4 + e | 0;
+      h5 = h5 + f | 0;
+      h6 = h6 + g | 0;
+      h7 = h7 + h | 0;
+    }
+    this.state.set([h0, h1, h2, h3, h4, h5, h6, h7]);
   }
 }

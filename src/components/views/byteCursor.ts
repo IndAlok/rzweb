@@ -25,11 +25,3 @@ export function stepCursor(key: string, at: number, { size, columns, page }: Byt
     default: return null;
   }
 }
-
-// what to load around the bytes in view. it starts with a row.
-export function bytesAround(from: number, to: number, size: number, columns: number) {
-  const length = Math.min(Math.max(columns * 256, 8192), 65536);
-  const start = Math.max(0, Math.min(Math.floor((from + to - length) / 2), size - length));
-  const row = start - start % columns;
-  return { start: row, length: Math.min(length + columns, size - row) };
-}

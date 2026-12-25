@@ -503,7 +503,7 @@ test('an oversized project file is refused before it is read', async t => {
   await writeFile(path, 'RZWEBPRJ');
   await truncate(path, 3 * 2 ** 30);
   const started = performance.now();
-  assert.match((await call('context_import', { path }, true)).detail, /MiB/);
+  assert.match((await call('context_import', { path }, true)).message, /MiB/);
   assert.ok(performance.now() - started < 1000);
   await mkdir(join(root, 'folder.rzwebprj'));
   await call('context_import', { path: join(root, 'folder.rzwebprj') }, true);

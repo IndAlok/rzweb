@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { diskSource } from './diskSource.js';
-import { fileGone, type ByteSource } from './fileBytes.js';
-import { atomicWrite, type FileContents } from './store.js';
+import type { ByteSource, FileBytes } from './fileBytes.js';
+import { atomicWrite } from './store.js';
 import { ToolError } from './toolError.js';
 
 export type OpenSource = ByteSource & { close(): void };
@@ -35,7 +35,7 @@ export interface ClientFiles {
   // fails for a name that cannot be written.
   target(name: string): Promise<string>;
   // looks at every name before it writes the first file.
-  save(contents: Record<string, FileContents>, replace: boolean): Promise<void>;
+  save(contents: Record<string, Uint8Array | FileBytes>, replace: boolean): Promise<void>;
 }
 
 // the folders that the owner of the server chose for its clients, links resolved.
@@ -82,8 +82,7 @@ export function diskFiles(folders?: string[]): ClientFiles {
       const place = await target(name);
       const stat = await fs.stat(place);
       if (!stat.isFile()) throw new ToolError('invalid-path', 'Choose a file.');
-      const file = path.basename(name);
-      return { place, name: file, size: stat.size, source: () => diskSource(place, () => fileGone(file)) };
+      return { place, name: path.basename(name), size: stat.size, source: () => diskSource(place) };
     },
     async save(contents, replace) {
       const taken = () => new ToolError('file-exists', 'That file exists. Choose another path or start with --allow-write.');

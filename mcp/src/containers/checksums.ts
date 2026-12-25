@@ -8,27 +8,28 @@ export interface Checksum {
 
 const little = (...words: number[]) => new Uint8Array(new Uint32Array(words).buffer);
 
-// eight tables, so that eight bytes take one step.
-const crcTables = new Int32Array(256 * 8);
+// one table for each of four bytes that are looked up together.
+const crcTables = Array.from({ length: 4 }, () => new Int32Array(256));
 for (let i = 0; i < 256; i++) {
   let value = i;
   for (let bit = 0; bit < 8; bit++) value = value & 1 ? value >>> 1 ^ 0xedb88320 : value >>> 1;
-  crcTables[i] = value;
+  crcTables[0][i] = value;
 }
-for (let i = 256; i < crcTables.length; i++) crcTables[i] = crcTables[i - 256] >>> 8 ^ crcTables[crcTables[i - 256] & 255];
+for (let i = 0; i < 256; i++) {
+  for (let t = 1; t < 4; t++) crcTables[t][i] = crcTables[t - 1][i] >>> 8 ^ crcTables[0][crcTables[t - 1][i] & 255];
+}
 
-// the checksum of zip, gzip, debug links and most others. the result goes back in for the next piece.
+// the checksum of zip, gzip and most others. the result goes back in for the next piece.
 export function crc32(bytes: Uint8Array, before = 0) {
-  const t = crcTables;
-  const whole = bytes.length - 7;
+  const [a, b, c, d] = crcTables;
+  const whole = bytes.length - 3;
   let crc = ~before;
   let i = 0;
-  for (; i < whole; i += 8) {
+  for (; i < whole; i += 4) {
     crc ^= bytes[i] | bytes[i + 1] << 8 | bytes[i + 2] << 16 | bytes[i + 3] << 24;
-    crc = t[1792 + (crc & 255)] ^ t[1536 + (crc >>> 8 & 255)] ^ t[1280 + (crc >>> 16 & 255)] ^ t[1024 + (crc >>> 24)] ^
-      t[768 + bytes[i + 4]] ^ t[512 + bytes[i + 5]] ^ t[256 + bytes[i + 6]] ^ t[bytes[i + 7]];
+    crc = d[crc & 255] ^ c[crc >>> 8 & 255] ^ b[crc >>> 16 & 255] ^ a[crc >>> 24];
   }
-  for (; i < bytes.length; i++) crc = crc >>> 8 ^ t[(crc ^ bytes[i]) & 255];
+  for (; i < bytes.length; i++) crc = crc >>> 8 ^ a[(crc ^ bytes[i]) & 255];
   return ~crc >>> 0;
 }
 

@@ -1,17 +1,14 @@
 // files above 100 mib. the library holds them as files, and a project only what was changed in them.
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { diskFiles } from '../dist/fileScope.js';
-import { atomicWrite, DiskContextStore } from '../dist/store.js';
+import { DiskContextStore } from '../dist/store.js';
 import { workspace } from './client.mjs';
-import { start } from './stdio.mjs';
 
 const skip = !process.env.RZWEB_WASM_DIR;
-const windows = !skip && (await fs.readFile(join(process.env.RZWEB_WASM_DIR, 'manifest.json'), 'utf8')).includes('limit-strings.patch');
 const MiB = 2 ** 20;
 const size = 101 * MiB + 77;
 // a call of a function at 64, another one in the last bytes.
@@ -79,107 +76,6 @@ test('a large file is copied into the library, edited, restored, copied and expo
   assert.deepEqual(await fs.readdir(join(root, 'artifacts')), []);
 });
 
-test('the project of a large file ends with that file, and opens in another library', { skip, timeout: 300000 }, async t => {
-  const { root, call } = await workspace(t, true, true);
-  const file = await largeFile(join(root, 'firmware.bin'));
-  const hash = await hashOf(file);
-  const { context_id } = await call('context_create', { path: file, target });
-  // a file beside a program is read whole. a library of that size has another way in.
-  assert.match(JSON.stringify(await call('attach_file', { context_id, path: file }, true)), /"too-large".*link_library/);
-  const bare = join(root, 'bare.rzwebprj');
-  await call('context_export_bundle', { context_id, path: bare, format: 'without-file' });
-  assert.ok((await fs.stat(bare)).size < MiB);
-  const at = size - 4096 * 3 - 10;
-  const changed = { space: 'file', address: '0x' + at.toString(16), length: 4 };
-  await call('command', { context_id, command: 'wx c0ffee11 @ 0x' + (0x10000000 + at).toString(16) });
-  await call('context_update', { context_id, notes: 'boot code' });
-  const path = join(root, 'firmware.rzwebprj');
-  await call('context_export_bundle', { context_id, path });
-  const start = (await fs.stat(path)).size - size;
-  assert.ok(start > 0 && start < MiB, String(start));
-  const project = await fs.readFile(path);
-  const original = await fs.readFile(file);
-  assert.equal(Buffer.compare(project.subarray(start), original), 0);
-  for (const format of ['without-file', 'legacy']) {
-    assert.equal((await call('context_export_bundle', { context_id, path: join(root, format + '.rzwebprj'), format }, true)).code, 'unsupported');
-  }
-
-  // the library has the file already.
-  const twin = await call('context_import', { path });
-  assert.deepEqual((await fs.readdir(join(root, 'artifacts'))).sort(), [hash, hash + '.json']);
-  assert.equal((await call('read_bytes', { ...twin, ...changed })).hex, 'c0ffee11');
-  await call('context_close', twin);
-
-  const other = await workspace(t, true, true);
-  assert.equal((await other.call('context_import', { path: bare }, true)).code, 'file-unavailable');
-  const damaged = join(root, 'damaged.rzwebprj');
-  const flipped = place => {
-    const bytes = Buffer.from(project);
-    bytes[place] ^= 1;
-    return bytes;
-  };
-  for (const [bytes, message] of [
-    [flipped(project.length - 1), 'The original file in the project does not match its hash.'],
-    [flipped(start - 100), 'Project checksum mismatch.'],
-    [project.subarray(0, -1), 'This project file is incomplete. Copy or download it again.'],
-    [project.subarray(0, 100), 'This project file is incomplete. Copy or download it again.'],
-  ]) {
-    await fs.writeFile(damaged, bytes);
-    assert.match((await other.call('context_import', { path: damaged }, true)).detail, new RegExp(message.replaceAll('.', '\\.')));
-  }
-  assert.deepEqual((await other.call('context_list', {})).items, []);
-  assert.deepEqual(await fs.readdir(join(other.root, 'artifacts')), []);
-
-  const copy = await other.call('context_import', { path });
-  assert.equal((await other.call('context_get', copy)).notes, 'boot code');
-  assert.equal((await other.call('read_bytes', { ...copy, ...changed })).hex, 'c0ffee11');
-  const out = join(other.root, 'firmware.patched.bin');
-  await other.call('context_export_bundle', { ...copy, path: out, format: 'binary' });
-  original.set([0xc0, 0xff, 0xee, 0x11], at);
-  assert.equal(Buffer.compare(await fs.readFile(out), original), 0);
-  // now the bare one finds its file.
-  const { context_id: third } = await other.call('context_import', { path: bare });
-  assert.equal((await other.call('read_bytes', { context_id: third, ...changed })).hex, '00000000');
-  assert.deepEqual((await fs.readdir(join(other.root, 'artifacts'))).sort(), [hash, hash + '.json']);
-});
-
-test('a long search says how far it is and can be stopped', { skip, timeout: 300000 }, async t => {
-  const { root, client, call } = await start(t, ['--allow-raw', '--allow-write']);
-  const path = join(root, 'blank.bin');
-  const count = 120 * MiB;
-  await fs.writeFile(path, '');
-  await fs.truncate(path, count);
-  const seen = [];
-  const run = (name, args, options) => client.callTool({ name, arguments: args }, undefined, { timeout: 300000, ...options });
-  const watched = async (name, args) => {
-    seen.length = 0;
-    const started = performance.now();
-    const reply = await run(name, args, { onprogress: step => { seen.push(step); } });
-    assert.ok(!reply.isError, reply.content[0].text);
-    assert.ok(seen.length, name + ' told nothing');
-    assert.ok(seen.every(({ progress, total }, i) => total === count && progress < total && progress > (seen[i - 1]?.progress ?? 0)), JSON.stringify(seen));
-    return performance.now() - started;
-  };
-  const stopped = async (name, args) => {
-    const whole = await watched(name, args);
-    const stop = new AbortController();
-    const started = performance.now();
-    await assert.rejects(run(name, args, { signal: stop.signal, onprogress: () => stop.abort() }));
-    await call('context_get', { context_id: args.context_id });
-    const waited = performance.now() - started;
-    assert.ok(waited < whole * 0.7, `${name}: ${waited} of ${whole} ms`);
-  };
-  const { context_id } = await call('context_create', { path, target });
-  for (const space of ['file', 'mapped']) await stopped('search_file', { context_id, query: 'c0ffee11', kind: 'hex', space });
-  // the engine reads the file itself here.
-  await watched('command', { context_id, command: '/xj c0ffee11' });
-  if (!windows) return t.diagnostic('this engine reads the whole file at once for its strings');
-  const noise = Buffer.concat([randomBytes(MiB / 2), Buffer.alloc(count / 20 - MiB / 2)]);
-  for (let i = 0; i < 20; i++) await fs.appendFile(join(root, 'noise.bin'), noise);
-  const noisy = await call('context_create', { path: join(root, 'noise.bin'), target });
-  await stopped('list_strings', { context_id: noisy.context_id, limit: 1 });
-});
-
 test('an import that is stopped or has no room leaves nothing in the library', { timeout: 120000 }, async t => {
   const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-import-'));
   t.after(() => fs.rm(root, { recursive: true }));
@@ -211,7 +107,7 @@ test('an import that is stopped or has no room leaves nothing in the library', {
   assert.equal((await imports(root)).length, 1);
 });
 
-test('a stored file is hashed again only after it was written, says how far it is, and a changed one is refused', { timeout: 120000 }, async t => {
+test('a stored file is hashed again only after it was written, and a changed one is refused', { timeout: 120000 }, async t => {
   const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-stored-'));
   t.after(() => fs.rm(root, { recursive: true }));
   const path = await largeFile(join(root, 'firmware.bin'));
@@ -219,52 +115,14 @@ test('a stored file is hashed again only after it was written, says how far it i
   const made = await store.importFile(path, { offset: 0, size }, async () => {}, data => store.createContext({ name: 'firmware', data }));
   const stored = join(root, 'artifacts', made.artifactHash);
   const again = new DiskContextStore(root);
-  const seen = [];
-  again.reading = async (done, total) => { seen.push([done, total]); };
   const { data } = await again.getArtifact(made.artifactHash);
   assert.equal(Buffer.from(data.slice(size - 14)).toString(), 'the last bytes');
-  assert.deepEqual(seen, []);
   // a library that was copied has new dates.
   await fs.utimes(stored, 1, 1);
   assert.ok(await again.getArtifact(made.artifactHash));
-  assert.ok(seen.length > 10);
-  assert.deepEqual(seen.at(-1), [size, size]);
   assert.equal(JSON.parse(await fs.readFile(stored + '.json', 'utf8')).modified, 1000);
   const file = await fs.open(stored, 'r+');
   await file.write(Buffer.from('x'), 0, 1, size - 14);
   await file.close();
-  const damaged = { code: 'damaged-project', message: 'The original file of this project was changed on disk.' };
-  await assert.rejects(again.getArtifact(made.artifactHash), damaged);
-  // a server that has it open still knows the size from before.
-  await fs.truncate(stored, size - 1);
-  await assert.rejects(store.getArtifact(made.artifactHash), damaged);
-});
-
-test('a file of the client that is cut while it is read is named', async t => {
-  const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-cut-'));
-  t.after(() => fs.rm(root, { recursive: true }));
-  const path = join(root, 'app.rzwebprj');
-  await fs.writeFile(path, 'RZWEBPRJ and more');
-  const source = (await diskFiles().open(path)).source();
-  t.after(() => source.close());
-  await fs.truncate(path, 8);
-  assert.throws(() => source.read(0, new Uint8Array(17)), {
-    code: 'file-unavailable', message: 'app.rzwebprj was changed, moved or deleted while it was open. Open it again.',
-  });
-});
-
-test('an export to a new place needs its room only once, and never replaces a file', async t => {
-  const root = await fs.mkdtemp(join(process.env.TMPDIR ?? '/tmp', 'rzweb-export-'));
-  t.after(() => fs.rm(root, { recursive: true }));
-  const copies = t.mock.method(fs, 'copyFile');
-  const place = join(root, 'out.bin');
-  await atomicWrite(place, Buffer.from('first'), false);
-  assert.equal(copies.mock.callCount(), 0);
-  // a disk without second names.
-  t.mock.method(fs, 'link', async () => { throw Object.assign(new Error('not permitted'), { code: 'EPERM' }); });
-  await atomicWrite(join(root, 'other.bin'), Buffer.from('second'), false);
-  await assert.rejects(atomicWrite(place, Buffer.from('third'), false), { code: 'EEXIST' });
-  t.mock.restoreAll();
-  await assert.rejects(atomicWrite(place, Buffer.from('third'), false), { code: 'EEXIST' });
-  assert.deepEqual(await Promise.all((await fs.readdir(root)).sort().map(name => fs.readFile(join(root, name), 'utf8'))), ['second', 'first']);
+  await assert.rejects(again.getArtifact(made.artifactHash), { code: 'damaged-project', message: 'The original file of this project was changed on disk.' });
 });

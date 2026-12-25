@@ -4,7 +4,6 @@ import type { RizinInstance } from '@/lib/rizin';
 import { analysisNote } from '@/lib/rizin/analysisNote';
 import { describeRequest } from '@/lib/rizin/closing';
 import { cn } from '@/lib/utils';
-import { formatPosition } from '@/lib/utils/format';
 
 interface AnalysisBarProps {
   instance: RizinInstance | null;
@@ -35,7 +34,6 @@ export function AnalysisBar({ instance, stopped, onStart, onCancel, onRestart }:
   }, [instance]);
 
   const running = job?.status === 'analyzing';
-  const reading = instance?.reading;
   const cancelling = !!instance?.cancelling;
   const step = instance?.stopStep() ?? 'restart';
   const stuck = step === 'restart' && (!!slow || cancelling);
@@ -45,7 +43,7 @@ export function AnalysisBar({ instance, stopped, onStart, onCancel, onRestart }:
       detail: (step === 'restart' ? 'Cancel takes effect after the current stage.'
         : 'Cancel undoes the unfinished stage and keeps the finished ones.') + restart,
     }
-    : slow ? { text: 'Rizin is still working on ' + slow + '.', detail: (reading ? formatPosition(reading) + ' read. ' : '') + 'Everything else in this tab waits for it.' + restart }
+    : slow ? { text: 'Rizin is still working on ' + slow + '.', detail: 'Everything else in this tab waits for it.' + restart }
     : instance && analysisNote({ state: instance.analysisState, analyzed: instance.analyzed, job, edited, stopped });
 
   return <>

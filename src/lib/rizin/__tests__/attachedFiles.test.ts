@@ -113,7 +113,7 @@ withDebug('exports the bytes of attached files on request and finds a missing on
   await session.projectFiles({ add: [{ path: 'shapes.debug', data: sample('shapes.debug') }, { path: 'a/notes.txt', data: notes }, { path: 'b/notes.txt', data: notes }] });
   const extras = async (attached: boolean) => {
     const bundle = (await readProject(await session.exportProject('bundle', attached)))!;
-    return decodeExtras(bundle, FileBytes.of(bundle.binary!));
+    return decodeExtras(bundle, FileBytes.of(bundle.binary));
   };
   expect((await extras(false)).attached).toBeUndefined();
   expect((await extras(true)).attached!.map(({ data }) => data)).toEqual([sample('shapes.debug'), notes]);

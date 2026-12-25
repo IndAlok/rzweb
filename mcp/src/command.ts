@@ -69,7 +69,7 @@ interface Module {
 }
 
 // an exception that leaves a native call skips the engine's cleanup, so refuse every later call.
-export function guardCalls(mod: Pick<Module, 'cwrap'> & { HEAPU8?: Uint8Array }, stopped: (error: Error) => void) {
+export function guardCalls(mod: Pick<Module, 'cwrap'>, stopped: (error: Error) => void) {
   const bind = mod.cwrap;
   let fault: Error | undefined;
   mod.cwrap = (name, result, args) => {
@@ -80,9 +80,7 @@ export function guardCalls(mod: Pick<Module, 'cwrap'> & { HEAPU8?: Uint8Array },
         return call(...values);
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        fault = new Error(reason === 'out of memory'
-          ? `Rizin used all of its ${(mod.HEAPU8!.length / 2 ** 30).toFixed(1)} GiB of memory and stopped. Reopen the last saved revision and analyze or list less at once.`
-          : 'Rizin stopped unexpectedly (' + reason + '). Reopen the last saved revision.');
+        fault = new Error('Rizin stopped unexpectedly (' + reason + '). Reopen the last saved revision.');
         stopped(fault);
         throw fault;
       }
@@ -120,7 +118,7 @@ export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_qu
   const getSize = mod.cwrap('rzweb_get_output_size', 'number', ['number']);
   return (id, command, limit) => {
     checkCommand(command);
-    const ptr = Number(checked(id, command, byteLimit(limit))) >>> 0;
+    const ptr = Number(checked(id, command, byteLimit(limit)));
     const status = statuses[Number(getStatus(id))];
     const size = Number(getSize(id));
     const count = Math.min(limit, size);

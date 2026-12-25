@@ -108,9 +108,9 @@ it.skipIf(!dir || !sample)('checks the persistent ABI with the two-function test
   const end = file.data.length - 1;
   expect(session.patchFile(end, 'ab').ok).toBe(true);
   expect((await downloaded(session))[end]).toBe(171);
-  expect((await readProject(await session.exportProject()))?.binary?.[end]).toBe(171);
+  expect((await readProject(await session.exportProject()))?.binary[end]).toBe(171);
   await expect(session.exportProject('without-file')).rejects.toThrow('This project has changed bytes');
-  expect((await readProject(await session.exportProject('legacy')))?.binary?.[end]).toBe(171);
+  expect((await readProject(await session.exportProject('legacy')))?.binary[end]).toBe(171);
   expect(await readProject(await session.exportProject('raw'))).toBeNull();
   expect(session.setWriteMode(false)).toBe(false);
   expect(session.patchFile(end, 'bb').ok).toBe(false);
@@ -192,7 +192,7 @@ it.skipIf(!dir || !sample)('isolates two raw targets and their annotations acros
     expect(await session.checkpoint()).toBe(true);
     const original = (await getCurrentRzdb(one.id))!;
     expect((await readProject(await session.exportProject()))?.metadata?.target).toEqual(one.target);
-    const bare = new Uint8Array(await (await session.exportProject('without-file') as Blob).arrayBuffer());
+    const bare = await session.exportProject('without-file');
     await expect(readProject(bare)).rejects.toThrow('Open raw.bin first');
     expect(Buffer.from(bare).includes(file.data.subarray(16, 32))).toBe(false);
     const found = await readProject(bare, async hash => (await getArtifact(hash))?.data as Uint8Array);

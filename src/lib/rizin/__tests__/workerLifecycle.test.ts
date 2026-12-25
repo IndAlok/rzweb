@@ -31,27 +31,6 @@ async function ready() {
   return { worker, instance };
 }
 
-it('knows how far the running request has read the file', async () => {
-  const { worker, instance } = await ready();
-  const told: unknown[] = [];
-  instance.onStateChanged(() => told.push(instance.reading));
-  const strings = instance.reloadReport('strings');
-  const flags = instance.settings();
-  expect(instance.reading).toBeNull();
-  reply(worker, { event: 'reading', done: 5, total: 9 });
-  expect(told).toEqual([{ done: 5, total: 9 }]);
-  const { calls } = (worker.postMessage as ReturnType<typeof vi.fn>).mock;
-  const id = (method: string) => calls.map(([message]) => message).find(message => message.method === method).id;
-  reply(worker, { id: id('reloadReport'), ok: false, error: 'no strings' });
-  await expect(strings).rejects.toThrow('no strings');
-  expect(instance.reading).toBeNull();
-  reply(worker, { id: id('settings'), ok: false, error: 'no settings' });
-  await expect(flags).rejects.toThrow();
-  // nothing runs any more.
-  reply(worker, { event: 'reading', done: 7, total: 9 });
-  expect(instance.reading).toBeNull();
-});
-
 it('stops startup immediately on navigation and releases the timer', async () => {
   vi.useFakeTimers();
   const controller = new AbortController();

@@ -1,6 +1,4 @@
-import { checkFileSize, FileBytes, wholeFileBytes } from './fileBytes.js';
 import { projectName, shownName } from './names.js';
-import { sha256 } from './sha256.js';
 import { ToolError } from './toolError.js';
 import { validateTarget, type RawTarget } from './target.js';
 
@@ -20,12 +18,10 @@ import { validateTarget, type RawTarget } from './target.js';
 // Rizin `.rzdb`), so callers can fall back to the legacy path.
 
 export const MAGIC = 'RZWEBPRJ';
-// what is in memory at once: a project with its file, or everything but the file of a large one.
-export const projectLimit = 3 * wholeFileBytes;
-const inMiB = (size: number) => Math.ceil(size / 2 ** 20) + ' MiB';
-function checkBinarySize(size: number) {
-  checkFileSize(size);
-  if (size > wholeFileBytes) throw new ToolError('too-large', `A project file of this version can hold a file of up to ${inMiB(wholeFileBytes)}.`);
+export const maxBinaryBytes = 100 * 1024 * 1024;
+export function checkBinarySize(size: number) {
+  if (!Number.isSafeInteger(size) || size <= 0) throw new ToolError('open-failed', 'An empty file cannot be opened.');
+  if (size > maxBinaryBytes) throw new ToolError('too-large', 'Maximum binary size is 100 MiB.');
 }
 const MAGIC_LEN = 8;
 const VERSION = 1; // legacy layout
@@ -35,10 +31,7 @@ export type ProjectFormat = 'bundle' | 'without-file' | 'legacy' | 'raw';
 
 export interface ProjectBundle {
   name: string;
-  // the file as it is now. a large one is not read: the project file ends with the one that was opened, or the library has it.
-  binary?: Uint8Array;
-  // of a project that was read from a blob.
-  original?: Blob;
+  binary: Uint8Array;
   rzdb: Uint8Array;
   metadata?: ProjectMetadata;
   // read with decodeExtras.
@@ -73,7 +66,7 @@ export function encodeProjectBundle(name: string, binary: Uint8Array, rzdb: Uint
   return joinBytes(legacyParts(name, binary, rzdb));
 }
 
-export function decodeProjectBundle(data: Uint8Array): ProjectBundle & { binary: Uint8Array } | null {
+export function decodeProjectBundle(data: Uint8Array): ProjectBundle | null {
   if (!data || data.byteLength < HEADER_MIN) {
     return null;
   }
@@ -193,15 +186,12 @@ export const isDepth = (value: unknown): value is number => Number.isInteger(val
 // v2: magic, version, u32 length and json provenance, the complete v1 file, sha-256 of everything before.
 // v3 puts u32 length and the workspace data of projectExtras.ts in front of the v1 file.
 // v4 is like v3, maybe without workspace data, but its v1 file has a zero byte in place of the binary.
-// v5 is for files above 100 mib: magic, version, u32 length and a v4 file with the changed blocks, then the file that was opened.
 const checksumSize = 32;
 const metadataLimit = 1 << 20;
-const LARGE = 5;
 
 function checkMetadata(value: ProjectMetadata) {
   for (const field of ['originalHash', 'editedFrom', 'workingHash', 'databaseHash'] as const) {
-    const valid = field === 'workingHash' ? /^(changed-blocks:)?[a-f0-9]{64}$/ : /^[a-f0-9]{64}$/;
-    if (value?.[field] !== undefined && !valid.test(value[field])) throw new Error('Invalid project hash.');
+    if (value?.[field] !== undefined && !/^[a-f0-9]{64}$/.test(value[field])) throw new Error('Invalid project hash.');
   }
   if (value?.runtimeKey !== undefined && !/^[a-f0-9]{64}:[a-f0-9]{64}$/.test(value.runtimeKey))
     throw new Error('Invalid project runtime identity.');
@@ -218,75 +208,45 @@ async function checksum(bytes: Uint8Array) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
 }
 
-async function seal(version: number, name: string, binary: Uint8Array, rzdb: Uint8Array, metadata: ProjectMetadata, extras: Uint8Array = new Uint8Array()) {
+async function payloadHashes(binary: Uint8Array, rzdb: Uint8Array) {
+  const hex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const [image, database] = await Promise.all([checksum(binary), checksum(rzdb)]);
+  return { workingHash: hex(image), databaseHash: hex(database) };
+}
+
+export async function writeProject(
+  name: string, binary: Uint8Array, rzdb: Uint8Array, metadata: ProjectMetadata, extras?: Uint8Array, withFile = true,
+) {
   checkMetadata(metadata);
-  const record = new TextEncoder().encode(JSON.stringify(metadata));
+  if (metadata.target) validateTarget(metadata.target, binary.length);
+  checkBinarySize(binary.length);
+  const hashes = await payloadHashes(binary, rzdb);
+  if (!withFile && metadata.originalHash !== hashes.workingHash) {
+    throw new ToolError('unsupported', 'This project has changed bytes, which are only complete with its file. Undo the changes or export it with the file.');
+  }
+  const record = new TextEncoder().encode(JSON.stringify({ ...metadata, ...hashes, ...(!withFile && { fileSize: binary.length }) }));
   if (record.length > metadataLimit) throw new Error('Project metadata is too large.');
   const output = joinBytes([
-    new TextEncoder().encode(MAGIC), Uint8Array.of(version), u32(record.length), record,
-    ...(version > 2 ? [u32(extras.length), extras] : []), ...legacyParts(name, binary, rzdb), new Uint8Array(checksumSize),
+    new TextEncoder().encode(MAGIC), Uint8Array.of(!withFile ? 4 : extras ? 3 : 2), u32(record.length), record,
+    ...(extras ? [u32(extras.length), extras] : withFile ? [] : [u32(0)]),
+    ...legacyParts(name, withFile ? binary : new Uint8Array(1), rzdb), new Uint8Array(checksumSize),
   ]);
   output.set(await checksum(output.subarray(0, -checksumSize)), output.length - checksumSize);
   return output;
 }
 
-const needsFile = () => new ToolError('unsupported',
-  'This project has changed bytes, which are only complete with its file. Undo the changes or export it with the file.');
-
-export async function writeProject(
-  name: string, binary: Uint8Array, rzdb: Uint8Array, metadata: ProjectMetadata, extras?: Uint8Array, withFile = true,
-) {
-  if (metadata.target) validateTarget(metadata.target, binary.length);
-  checkBinarySize(binary.length);
-  const [workingHash, databaseHash] = await Promise.all([sha256(binary), sha256(rzdb)]);
-  if (!withFile && metadata.originalHash !== workingHash) throw needsFile();
-  return seal(!withFile ? 4 : extras ? 3 : 2, name, withFile ? binary : new Uint8Array(1), rzdb,
-    { ...metadata, workingHash, databaseHash, ...(!withFile && { fileSize: binary.length }) }, extras);
-}
-
-// what comes before a large file in its project, or the whole project without the file.
-export async function writeLargeProject(name: string, rzdb: Uint8Array, metadata: ProjectMetadata, extras?: Uint8Array, withFile = true) {
-  if (!withFile && metadata.originalHash !== metadata.workingHash) throw needsFile();
-  const project = await seal(4, name, new Uint8Array(1), rzdb, { ...metadata, databaseHash: await sha256(rzdb) }, extras);
-  return withFile ? joinBytes([new TextEncoder().encode(MAGIC), Uint8Array.of(LARGE), u32(project.length), project]) : project;
-}
-
-const incomplete = () => new ToolError('invalid-project', 'This project file is incomplete. Copy or download it again.');
-
-// findFile looks for a file by its sha-256, for a project that was exported without it. of a large one it only gives the size.
-export async function readProject(
-  file: Uint8Array | FileBytes | Blob, findFile?: (hash: string) => Promise<Uint8Array | { size: number } | undefined>,
-): Promise<ProjectBundle | null> {
-  const size = file instanceof Uint8Array ? file.length : file.size;
-  const part = async (start: number, end: number) => file instanceof Uint8Array ? file.subarray(start, end)
-    : file instanceof FileBytes ? file.slice(start, end) : new Uint8Array(await file.slice(start, end).arrayBuffer());
-  const start = await part(0, HEADER_MIN);
-  if (!isProjectBundle(start)) return null;
-  const version = start[MAGIC_LEN];
-  if (version > LARGE) throw new Error('This project was saved by a newer version of RzWeb.');
-  if (version !== LARGE) {
-    if (size > projectLimit) throw new ToolError('too-large', `A project file of this version can have up to ${inMiB(projectLimit)}.`);
-    return readSmall(await part(0, size), findFile);
+// findFile looks for a file by its sha-256, for a project that was exported without it.
+export async function readProject(data: Uint8Array, findFile?: (hash: string) => Promise<Uint8Array | undefined>): Promise<ProjectBundle | null> {
+  if (!isProjectBundle(data)) return null;
+  if (data[MAGIC_LEN] === VERSION) {
+    const legacy = decodeProjectBundle(data);
+    if (!legacy) throw new Error('Invalid legacy project.');
+    checkBinarySize(legacy.binary.length);
+    return legacy;
   }
-  const end = start.length < HEADER_MIN ? Infinity : HEADER_MIN + new DataView(start.buffer, start.byteOffset).getUint32(MAGIC_LEN + 1, true);
-  if (end > size) throw incomplete();
-  if (end > projectLimit) throw new ToolError('too-large', `The analysis in this project file has ${inMiB(end)}. It can have up to ${inMiB(projectLimit)}.`);
-  const project = await readSealed(await part(HEADER_MIN, end));
-  if (project.version !== 4) throw new Error('Invalid project version.');
-  const { name, rzdb, metadata, extras } = project;
-  checkLarge(metadata);
-  if (metadata.fileSize !== size - end) throw incomplete();
-  return { name, rzdb, metadata, extras, original: file instanceof Blob ? file.slice(end) : undefined };
-}
-
-function checkLarge({ originalHash, workingHash, fileSize }: ProjectMetadata) {
-  if (!originalHash || !Number.isSafeInteger(fileSize) || (workingHash !== originalHash && !workingHash?.startsWith('changed-blocks:')))
-    throw new Error('Invalid project metadata.');
-}
-
-async function readSealed(data: Uint8Array) {
   const version = data[MAGIC_LEN];
-  if (!isProjectBundle(data) || version < 2 || version > 4) throw new Error('Invalid project version.');
+  if (version > 4) throw new Error('This project was saved by a newer version of RzWeb.');
+  if (version < 2) throw new Error('Invalid project version.');
   if (data.length < HEADER_MIN + checksumSize) throw new Error('Incomplete project header.');
   const view = new DataView(data.buffer, data.byteOffset, data.length);
   const length = view.getUint32(MAGIC_LEN + 1, true);
@@ -296,7 +256,7 @@ async function readSealed(data: Uint8Array) {
   const expected = data.subarray(-checksumSize);
   const digest = await checksum(data.subarray(0, -checksumSize));
   if (expected.some((v, i) => v !== digest[i])) throw new Error('Project checksum mismatch.');
-  const metadata: ProjectMetadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(HEADER_MIN, HEADER_MIN + length)));
+  const metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(HEADER_MIN, HEADER_MIN + length)));
   checkMetadata(metadata);
   metadata.origin = checkOrigin(metadata.origin);
   let extras: Uint8Array | undefined;
@@ -308,36 +268,21 @@ async function readSealed(data: Uint8Array) {
   }
   const bundle = decodeProjectBundle(data.subarray(body, end));
   if (!bundle) throw new Error('Invalid project contents.');
-  if (metadata.databaseHash && await sha256(bundle.rzdb) !== metadata.databaseHash) throw new Error('Project payload hashes differ.');
-  return { ...bundle, version, metadata, extras };
-}
-
-async function readSmall(data: Uint8Array, findFile: Parameters<typeof readProject>[1]): Promise<ProjectBundle> {
-  if (data[MAGIC_LEN] === VERSION) {
-    const legacy = decodeProjectBundle(data);
-    if (!legacy) throw new Error('Invalid legacy project.');
-    checkBinarySize(legacy.binary.length);
-    return legacy;
-  }
-  const { version, ...bundle } = await readSealed(data);
-  const { metadata } = bundle;
   if (version === 4) {
-    const { workingHash: hash, fileSize = 0 } = metadata;
+    const { workingHash: hash, fileSize = 0 } = metadata as ProjectMetadata;
     const file = hash && await findFile?.(hash);
     if (!file) {
       throw new ToolError('file-unavailable', 'This project was exported without its file. Open ' + bundle.name + ' first and import the project again. The file has '
         + fileSize.toLocaleString('en-US') + ' bytes and the SHA-256 ' + hash + '.');
     }
-    if (!(file instanceof Uint8Array)) {
-      checkLarge(metadata);
-      if (file.size !== fileSize) throw new Error('Project payload hashes differ.');
-      return { ...bundle, binary: undefined };
-    }
     bundle.binary = file;
   }
   checkBinarySize(bundle.binary.length);
-  if ((metadata.workingHash || metadata.databaseHash) && (!metadata.databaseHash || await sha256(bundle.binary) !== metadata.workingHash))
-    throw new Error('Project payload hashes differ.');
+  if (metadata.workingHash || metadata.databaseHash) {
+    const hashes = await payloadHashes(bundle.binary, bundle.rzdb);
+    if (metadata.workingHash !== hashes.workingHash || metadata.databaseHash !== hashes.databaseHash)
+      throw new Error('Project payload hashes differ.');
+  }
   if (metadata.target) validateTarget(metadata.target, bundle.binary.length);
-  return bundle;
+  return { ...bundle, metadata, extras };
 }

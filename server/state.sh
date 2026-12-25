@@ -10,7 +10,6 @@ bad=()
 row() { printf '%-13s %s\n' "$@"; }
 shown() { systemctl show --value --property "$2" "$1"; }
 mib() { [[ $1 =~ ^[0-9]+$ ]] && echo $(($1 / 1048576)) || echo '?'; }
-size() { du -shc "$@" 2> /dev/null | tail -1 | cut -f1; }
 
 row version "$(basename "$(readlink /opt/rzweb/current)") (before: $(basename "$(readlink /opt/rzweb/previous || echo none)")), node $($node --version)"
 
@@ -29,11 +28,7 @@ for unit in nginx rzweb rzweb-lab; do
   state=$(shown $unit ActiveState) pid=$(shown $unit MainPID) text=
   if [ "$state" = active ]; then
     text="since $(shown $unit ActiveEnterTimestamp), $(mib "$(shown $unit MemoryCurrent)") MiB now, $(mib "$(shown $unit MemoryPeak)") MiB at most, started again $(shown $unit NRestarts) times"
-    if [ $unit != nginx ]; then
-      less=$(rights "$pid")
-      [ -z "$less" ] || { text+=", $less"; bad+=("$unit runs $less"); }
-      grep -q " /var/lib/$unit [^ ]*noexec" "/proc/$pid/mountinfo" || text+=', without the ban on running its files (see docs/server.md)'
-    fi
+    [ $unit = nginx ] || { less=$(rights "$pid"); [ -z "$less" ] || { text+=", $less"; bad+=("$unit runs $less"); }; }
   elif [ $unit = rzweb-lab ]; then
     state=closed
   elif [ $unit = rzweb ] && [ ! -e /opt/rzweb/current/mcp/dist/host/index.js ]; then
@@ -55,7 +50,7 @@ read -r total free swap swapfree < <(awk '/^MemTotal/ {t=$2} /^MemAvailable/ {a=
 row memory "$free of $total MiB free, $swapfree of $swap MiB swap free, load $(cut -d' ' -f1-3 /proc/loadavg)"
 [ "$free" -ge 300 ] || bad+=("only $free MiB of memory are free")
 read -r size used share < <(df --output=size,used,pcent -BM / | tail -1 | tr -d 'M%')
-row disk "$used of $size MiB used: accounts $(size /var/lib/rzweb), engines $(size /var/lib/rzweb-mirror), lab $(size /var/lib/rzweb-lab), versions $(size /opt/rzweb), journal $(size /var/log/journal)"
+row disk "$used of $size MiB used: accounts $(du -shc /var/lib/rzweb 2>/dev/null | tail -1 | cut -f1), engines $(du -sh /var/lib/rzweb-mirror | cut -f1), lab $(du -sh /var/lib/rzweb-lab 2>/dev/null | cut -f1), versions $(du -sh /opt/rzweb | cut -f1), journal $(du -sh /var/log/journal 2>/dev/null | cut -f1)"
 [ "$share" -lt 85 ] || bad+=("the disk is $share % full")
 
 file=$(sed -n 's/^ *ssl_certificate \(.*\);/\1/p' /etc/rzweb/nginx.conf)
@@ -68,9 +63,8 @@ updated=$(stat -c %Y /var/lib/apt/periodic/unattended-upgrades-stamp 2>/dev/null
 row updates "last run $([ "$updated" = 0 ] && echo never || date -d "@$updated" '+%F %H:%M')"
 [ $(($(date +%s) - updated)) -lt 259200 ] || [ "$(cut -d. -f1 /proc/uptime)" -lt 259200 ] || bad+=('the daily security updates did not run for three days. see systemctl status apt-daily-upgrade.timer')
 
-engines=$(find /var/lib/rzweb-mirror/plain/engine -mindepth 1 -maxdepth 1 -printf '%f %TY-%Tm-%Td, ' 2>/dev/null) look=$(shown rzweb-mirror ExecMainExitTimestamp)
-row engines "${engines:-none, }last look ${look:-never}"
-[ "$(shown rzweb-mirror Result)" = success ] || bad+=("$(journalctl _SYSTEMD_UNIT=rzweb-mirror.service -n 1 -o cat)")
+row engines "$(find /var/lib/rzweb-mirror/plain/engine -mindepth 1 -maxdepth 1 -printf '%f %TY-%Tm-%Td, ' 2>/dev/null | sed 's/, $//'), last look $(shown rzweb-mirror ExecMainExitTimestamp)"
+[ "$(shown rzweb-mirror Result)" = success ] || bad+=("the copy of the engine failed: $(journalctl -u rzweb-mirror -n 1 -o cat)")
 
 doors=$(ss -Hltn | awk '{print $4}' | grep -vE '^(127\.|\[::1\])' | sed 's/.*://' | sort -un | paste -sd' ')
 row 'open ports' "$doors$(sshd -T 2>/dev/null | grep -qi '^passwordauthentication yes' && echo ', ssh takes passwords')"
@@ -78,8 +72,7 @@ nft list table inet rzweb > /dev/null 2>&1 || bad+=('the firewall is off. system
 
 errors=$(journalctl --since -24h --priority err --output short-iso --no-pager --quiet 2>/dev/null | tail -8)
 [ -z "$errors" ] || { echo; echo 'errors of the last 24 hours:'; echo "$errors"; }
-# a container can not mount everything, and nothing here needs those mounts.
-failed=$(systemctl list-units --failed --type service,socket,timer --plain --no-legend | awk '{print $1}' | paste -sd' ')
+failed=$(systemctl list-units --failed --plain --no-legend | awk '{print $1}' | paste -sd' ')
 [ -z "$failed" ] || bad+=("failed: $failed")
 while read -r line; do [ -z "$line" ] || bad+=("$line"); done < <($node /opt/rzweb/current/server/check.mjs "$NAME" "$CERTIFICATE")
 

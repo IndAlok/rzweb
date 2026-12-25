@@ -18,8 +18,6 @@ export interface TableControls {
   className?: string;
   state?: ReportState;
   onReload?: () => Promise<unknown>;
-  // how far the report is while it is read again.
-  progress?: ReactNode;
   onNavigate?: (address: string) => void;
   // opens an address in the second pane.
   onBeside?: (address: string) => void;
@@ -65,7 +63,7 @@ async function copyValue(text: string) {
   }
 }
 
-export function NativeTable<T>({ title, columns, rows, state, tools, actions, copy, target, filter = '', about = '', options, leftOut, empty = 'No records for this file.', source, render, forExport, loadAll, pageName, onReload, progress, onNavigate, onBeside, onFile, className }: TableProps<T>) {
+export function NativeTable<T>({ title, columns, rows, state, tools, actions, copy, target, filter = '', about = '', options, leftOut, empty = 'No records for this file.', source, render, forExport, loadAll, pageName, onReload, onNavigate, onBeside, onFile, className }: TableProps<T>) {
   // a table that is opened with a filter was asked for that, and not for how it was left.
   const kept = (part: string) => filter ? null : [title, about, part].join('/');
   const [query, setQuery] = useKept(kept('query'), filter);
@@ -177,7 +175,6 @@ export function NativeTable<T>({ title, columns, rows, state, tools, actions, co
       {state && state.status !== 'ready' && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/30 px-3 py-1.5">
           <p role="status">{reloading ? 'Reading this report again…' : state.message}</p>
-          {(reloading || state.status === 'loading') && progress}
           {onReload && state.status !== 'loading' && (
             <Button variant="outline" size="sm" disabled={reloading} onClick={() => void reload(onReload)}>Reload</Button>
           )}

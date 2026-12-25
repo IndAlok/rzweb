@@ -26,7 +26,6 @@ TasksMax=64
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 NoExecPaths=/var/lib/rzweb-lab /run /tmp /var/tmp
-InaccessiblePaths=-/run/rzweb
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict

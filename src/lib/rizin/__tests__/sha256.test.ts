@@ -2,8 +2,7 @@ import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { Sha256, sha256 } from '../../../../mcp/src/sha256';
 
-// more than the hash takes in at once.
-const data = Uint8Array.from({ length: 2 ** 20 + 300000 }, (_, i) => (i * 2654435761) >>> 13);
+const data = Uint8Array.from({ length: 300000 }, (_, i) => (i * 2654435761) >>> 13);
 const expected = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 it('hashes every length around the size of a block', () => {

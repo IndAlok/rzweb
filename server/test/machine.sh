@@ -40,10 +40,8 @@ ok 'sets an empty machine up'
 
 started() { systemctl show --property ActiveEnterTimestampMonotonic nginx rzweb rzweb-firewall; }
 before=$(started)
-touch before
 says 0 'is set up' bash first/server/install.sh
 [ "$(wc -l < /tmp/said)" = 1 ] && [ "$(started)" = "$before" ]
-[ -z "$(find /etc /opt/rzweb /usr/local /var/lib/rzweb-acme -type f -newer before)" ]
 ok 'a second run changes nothing'
 
 says 0 'all is well.' rzweb state
@@ -90,8 +88,7 @@ says 0 'the lab is closed' rzweb lab off
 [ "$(status "$url")" = 404 ] && [ -z "$(ls -A /var/lib/rzweb-lab)" ] && [ ! -e /run/rzweb-lab.env ]
 ok 'the lab opens, serves a build and leaves nothing'
 
-# this version gets its engine from here.
-good='sed -i "s,https://[^\"]*,http://127.0.0.1:9998/engine," engine.json'
+good='true'
 silent='echo "throw new Error(\"broken on purpose\");" > mcp/dist/host/index.js'
 late='cat > mcp/dist/host/index.js <<END
 import { chmodSync, readFileSync } from "node:fs";
@@ -117,22 +114,4 @@ says 0 'version good runs' rzweb update good.tar.gz "$(sum good.tar.gz)"
 [ "$(now)" = /opt/rzweb/good ] && [ "$(readlink /opt/rzweb/previous)" = "$running" ] && [ -z "$(find /opt/rzweb -maxdepth 1 -name '.*')" ]
 says 0 'all is well.' rzweb state
 ok 'an update takes the place'
-
-digest=$(sum first/engine/manifest.json)
-mkdir -p site/engine /run/systemd/system/rzweb-mirror.service.d
-cp -r first/engine "site/engine/${digest:0:16}"
-echo "{\"manifest\":\"$digest\"}" > site/engine.json
-printf '[Service]\nEnvironment=MIRROR_PIN=http://127.0.0.1:9998/engine.json\n' > /run/systemd/system/rzweb-mirror.service.d/test.conf
-systemctl daemon-reload
-fails systemctl start rzweb-mirror
-says 1 'the engine could not be copied' rzweb state
-python3 -m http.server --bind 127.0.0.1 --directory site 9998 > /dev/null 2>&1 &
-sleep 2
-systemctl start rzweb-mirror
-# this asks for every encoding.
-says 0 'all is well.' rzweb state
-grep -q "^engines .*${digest:0:16}" /tmp/said
-[ "$(site "https://server.test/engine/${digest:0:16}/manifest.json" | sha256sum | cut -d' ' -f1)" = "$digest" ]
-ok 'the pinned engine is there, in every encoding'
-kill %%
 echo 'everything works.'

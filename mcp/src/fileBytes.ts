@@ -16,12 +16,6 @@ export const fileGone = (name: string) =>
 
 // up to this size a file is held in memory and stored whole, the way the first releases did it.
 export const wholeFileBytes = 100 * 1024 * 1024;
-
-export interface FilePart {
-  offset: number;
-  size: number;
-}
-
 export function checkFileSize(size: number) {
   if (!size) throw new ToolError('open-failed', 'An empty file cannot be opened.');
 }

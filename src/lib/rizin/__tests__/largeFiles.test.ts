@@ -1,20 +1,52 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { writeRecord } from '../../../../mcp/src/analysisRecord';
 import {
   commitRevision, createContext, deleteContext, forkContext, getArtifact, getContext, getCurrentRzdb, getRevision, listContexts, listRevisionMeta,
   openOriginal, restoreRevision, storageReport, storePart,
 } from '../contextStore';
-import { importFile } from '../fileImport';
-import { largeFile } from './fileReaderSync';
-import { storedFiles, stubImportWorker } from './importWorker';
+import { importFile, readIn } from '../fileImport';
+import { FileReaderSync, largeFile } from './fileReaderSync';
 
 const MiB = 2 ** 20;
 const GiB = 2 ** 30;
 const bytes = (...values: number[]) => Uint8Array.from(values);
 
-beforeEach(stubImportWorker);
+// runs the work of the import worker beside the test.
+class ImportWorker {
+  onmessage?: (event: { data: unknown }) => void;
+  stopped = false;
+  postMessage({ file, id }: { file: File; id: string }) {
+    const answer = (data: unknown) => { if (!this.stopped) this.onmessage?.({ data }); };
+    readIn(file, id, (done) => answer({ done })).then((stored) => answer({ stored }), (error) => answer({ error }));
+  }
+  terminate() {
+    this.stopped = true;
+  }
+}
+// node has them from version 24 on.
+const held = new Set<string>();
+const locks = {
+  query: async () => ({ held: [...held].map((name) => ({ name })) }),
+  async request(name: string, work: () => Promise<unknown>) {
+    held.add(name);
+    try { return await work(); } finally { held.delete(name); }
+  },
+};
+beforeEach(() => {
+  if (!globalThis.navigator?.locks) vi.stubGlobal('navigator', { locks });
+  vi.stubGlobal('FileReaderSync', FileReaderSync);
+  vi.stubGlobal('Worker', ImportWorker);
+});
 afterEach(() => vi.unstubAllGlobals());
+
+async function keys() {
+  const { openDB } = await import('idb');
+  const db = await openDB('rzweb-contexts');
+  const found = await db.getAllKeys('artifacts');
+  db.close();
+  return found as string[];
+}
 
 const open = (file: File, name = file.name) => importFile(file, {}, (data) => createContext({ name, data, rzdb: bytes(1, 2, 3) }));
 
@@ -44,61 +76,34 @@ describe('a file that is too large for the memory', () => {
     for await (const part of file.stream()) hash.update(part);
     expect(ctx.artifactHash).toBe(hash.digest('hex'));
     await deleteContext(ctx.id);
-    expect(await storedFiles()).toEqual([]);
-  }, 180_000);
+    expect(await keys()).toEqual([]);
+  }, 60_000);
 
   it('is not stored a second time', async () => {
     const file = largeFile(102 * MiB);
     const first = await open(file);
-    const stored = await storedFiles();
+    const stored = await keys();
     const second = await open(largeFile(102 * MiB), 'same.img');
     expect(second.artifactHash).toBe(first.artifactHash);
-    expect(await storedFiles()).toEqual(stored);
+    expect(await keys()).toEqual(stored);
     await deleteContext(first.id);
-    expect(await storedFiles()).toEqual(stored);
+    expect(await keys()).toEqual(stored);
     await deleteContext(second.id);
-    expect(await storedFiles()).toEqual([]);
-  }, 180_000);
-
-  it('is read only once when another file of its size is stored', async () => {
-    const size = 101 * MiB;
-    const first = await open(largeFile(size));
-    const told: number[] = [];
-    const other = new File([largeFile(size).slice(0, -1), bytes(1)], 'other.img');
-    const second = await importFile(other, { onProgress: (done) => told.push(done / size) }, (data) => createContext({ name: 'other', data }));
-    expect(second.artifactHash).not.toBe(first.artifactHash);
-    expect(told.filter((part) => part === 1)).toHaveLength(1);
-    for (const { id } of [first, second]) await deleteContext(id);
-    expect(await storedFiles()).toEqual([]);
-  }, 180_000);
+    expect(await keys()).toEqual([]);
+  }, 60_000);
 
   it('leaves nothing behind when its import is stopped or refused', async () => {
     const stop = new AbortController();
     const file = largeFile(103 * MiB);
-    // the worker of this test cannot be killed, so it is stopped when it has nothing left to write.
-    const onProgress = (done: number) => { if (done === file.size) stop.abort(new Error('Cancelled')); };
-    await expect(importFile(file, { signal: stop.signal, onProgress }, (data) => createContext({ name: 'a', data }))).rejects.toThrow('Cancelled');
+    const stopped = importFile(file, { signal: stop.signal, onProgress: () => stop.abort(new Error('Cancelled')) }, (data) => createContext({ name: 'a', data }));
+    await expect(stopped).rejects.toThrow('Cancelled');
     const refused = importFile(file, {}, async () => { throw new Error('No project was made'); });
     await expect(refused).rejects.toThrow('No project was made');
     const changed = { name: 'gone.img', size: file.size, slice: (from: number, to: number) => from ? new Blob([]) : file.slice(from, to) } as File;
     await expect(open(changed)).rejects.toThrow('gone.img was changed, moved or deleted while it was open. Open it again.');
-    expect(await storedFiles()).toEqual([]);
+    expect(await keys()).toEqual([]);
     expect(await listContexts()).toEqual([]);
-  }, 180_000);
-
-  it('is refused at once by a private window that cannot store it', async () => {
-    const { put } = IDBObjectStore.prototype;
-    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, row, key) {
-      if (row.data instanceof Blob) throw new DOMException('BlobURLs are not yet supported.', 'DataCloneError');
-      return put.call(this, row, key);
-    });
-    onTestFinished(() => spy.mockRestore());
-    const onProgress = vi.fn();
-    await expect(importFile(largeFile(101 * MiB), { onProgress }, (data) => createContext({ name: 'a', data })))
-      .rejects.toThrow('This private window cannot store files above 100 MiB. Open it as a private workspace, or save it in a normal window.');
-    expect(onProgress).not.toHaveBeenCalled();
-    expect(await storedFiles()).toEqual([]);
-  }, 180_000);
+  }, 60_000);
 
   it('drops the parts of a window that was closed in the middle', async () => {
     const { openDB } = await import('idb');
@@ -107,7 +112,7 @@ describe('a file that is too large for the memory', () => {
     await db.put('artifacts', { hash: 'part:left:000000', data: new Blob([bytes(1)]) });
     db.close();
     expect((await storageReport()).unused).toEqual([]);
-    expect(await storedFiles()).toEqual([]);
+    expect(await keys()).toEqual([]);
   });
 
   it('keeps a library that another project links to when its own project is deleted', async () => {
@@ -119,8 +124,8 @@ describe('a file that is too large for the memory', () => {
     expect(await storageReport()).toMatchObject({ unused: [], originalBytes: size + 1 });
     expect((await getArtifact(sha256))!.data).toHaveProperty('size', size);
     await deleteContext(app.id);
-    expect(await storedFiles()).toEqual([]);
-  }, 180_000);
+    expect(await keys()).toEqual([]);
+  }, 60_000);
 
   it('keeps only what was changed in a revision, a fork and a restored state', async () => {
     const ctx = await stored(104 * MiB, 'edited');
@@ -152,8 +157,8 @@ describe('a file that is too large for the memory', () => {
     expect((await getContext(fork.id))!.fileSize).toBe(original.size);
     expect((await getArtifact(ctx.artifactHash))!.data).toHaveProperty('size', original.size);
     await deleteContext(fork.id);
-    expect(await storedFiles()).toEqual([]);
-  }, 180_000);
+    expect(await keys()).toEqual([]);
+  }, 60_000);
 
   // blobs of older node versions end at four gibibytes, those of browsers don't.
   it.skipIf(parseInt(process.versions.node) < 24)('goes above four gibibytes', async () => {
@@ -164,5 +169,5 @@ describe('a file that is too large for the memory', () => {
     const saved = await commitRevision(ctx.id, bytes(1), 'manual', { image, original });
     expect([...(await getRevision(saved!.id))!.image!.slice(size - 5)]).toEqual([0, 16, 0, 0, 9]);
     await deleteContext(ctx.id);
-  }, 180_000);
+  }, 60_000);
 });

@@ -4,7 +4,6 @@ import { Button } from '@/components/ui';
 import type { RizinInstance } from '@/lib/rizin';
 import { describeRequest } from '@/lib/rizin/closing';
 import { cn } from '@/lib/utils';
-import { formatPosition } from '@/lib/utils/format';
 import { useTabStore } from '@/stores';
 
 interface EngineStatusProps {
@@ -40,9 +39,8 @@ export function EngineStatus({ engines, missing, show, report }: EngineStatusPro
       const since = instance?.busySince;
       if (!instance || !ready || since == null || now - since < SHORT) return [];
       const stage = instance.job?.status === 'analyzing' ? ` (${instance.job.phase})` : '';
-      const { reading } = instance;
-      const text = [describeRequest(instance.waiting[0]) + stage, time(Math.round((now - since) / 1000)), ...reading ? [formatPosition(reading)] : []];
-      return [{ id, name: file.name, instance, text: text.join(' · ') }];
+      const text = describeRequest(instance.waiting[0]) + stage + ' · ' + time(Math.round((now - since) / 1000));
+      return [{ id, name: file.name, instance, text }];
     });
     setWork(last => last.length || next.length ? next : last);
   }, [engines]);

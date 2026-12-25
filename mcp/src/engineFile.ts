@@ -15,8 +15,6 @@ export interface EngineFiles {
 }
 
 const errno = { EIO: 29, ENODEV: 43, ENOSPC: 51 };
-// a command that read this much in order goes through the file.
-const STEADY = 16 << 20;
 
 // the file that the engine has open. it is read in pieces and never copied into the engine.
 export class EngineFile {
@@ -24,9 +22,6 @@ export class EngineFile {
   private failure: unknown;
   private changed: FileBytes | null = null;
   private readonly node: FileNode;
-  private passed = { from: 0, at: 0, end: 0 };
-  // is told where a command is that reads the file from one end to the other.
-  reading?: (at: number, size: number) => void;
 
   constructor(files: EngineFiles, path: string, private bytes: FileBytes) {
     files.writeFile(path, '');
@@ -53,10 +48,8 @@ export class EngineFile {
     };
     this.node.stream_ops = {
       ...this.node.stream_ops,
-      read: (_: unknown, heap: Int8Array, start: number, length: number, at: number) => attempt(() => {
-        this.follow(at, length);
-        return this.current.read(at, view(heap, start, length));
-      }),
+      read: (_: unknown, heap: Int8Array, start: number, length: number, at: number) =>
+        attempt(() => this.current.read(at, view(heap, start, length))),
       write: (_: unknown, heap: Int8Array, start: number, length: number, at: number) => attempt(() => {
         const file = this.change();
         if (at + length > file.size) file.resize(at + length);
@@ -74,14 +67,6 @@ export class EngineFile {
 
   private get current() {
     return this.changed ?? this.bytes;
-  }
-
-  private follow(at: number, length: number) {
-    const { passed } = this;
-    if (at < passed.at || at > passed.end) passed.from = at;
-    if (at > passed.at && at - passed.from >= STEADY) this.reading?.(at, this.current.size);
-    passed.at = at;
-    passed.end = at + length;
   }
 
   private change() {

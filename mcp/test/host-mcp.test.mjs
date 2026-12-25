@@ -39,7 +39,7 @@ test('an sdk client works on a file that was sent before', { skip }, async t => 
   assert.equal((await call('list_functions', { context_id: again.context_id })).items.length, (await call('list_functions', { context_id })).items.length);
   await call('context_create', { path: '/etc/passwd' }, 'invalid-path');
   await call('context_create', { path: '../../accounts' }, 'invalid-path');
-  await call('context_create', { path: 'missing' }, 'file-unavailable');
+  await call('context_create', { path: 'missing' }, 'not-found');
   assert.match((await call('no_such_tool', {}, true)).message, /not found/);
   assert.match((await call('context_create', { file: 'sample' }, true)).message, /-32602/);
   await call('set_comment', { context_id, address: '0x0', text: 'x' }, 'not-permitted');
