@@ -6,8 +6,18 @@ try {
 } catch (error) {
   console.warn('Site data is blocked', error);
 }
+// firefox stops an install after a minute without a message. one file on a slow line takes longer.
+const keepInstalling = ({ installing }) => {
+  const timer = installing && setInterval(() => {
+    if (installing.state === 'installing') installing.postMessage('go on');
+    else clearInterval(timer);
+  }, 10000);
+};
 if (!removed) {
-  navigator.serviceWorker?.register(pathname + 'offline.js').catch(error => console.error('Offline installation failed', error));
+  navigator.serviceWorker?.register(pathname + 'offline.js').then(registration => {
+    keepInstalling(registration);
+    registration.addEventListener('updatefound', () => keepInstalling(registration));
+  }).catch(error => console.error('Offline installation failed', error));
 }
 
 // a slow machine renders late. the app replaces this message if it still starts.

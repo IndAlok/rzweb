@@ -5,13 +5,19 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
 const taken: [object, string][] = [
   [globalThis, 'structuredClone'], [Object, 'hasOwn'], [Crypto.prototype, 'randomUUID'], [Crypto.prototype, 'subtle'],
-  [DataView.prototype, 'getBigUint64'], [DataView.prototype, 'getBigInt64'],
+  [DataView.prototype, 'getBigUint64'], [DataView.prototype, 'getBigInt64'], [DataView.prototype, 'setBigUint64'],
   [AbortSignal.prototype, 'reason'], [AbortSignal.prototype, 'throwIfAborted'], [AbortController.prototype, 'abort'],
 ];
 const natives = taken.map(([owner, name]) => Object.getOwnPropertyDescriptor(owner, name)!);
 const numbers = new DataView(Uint8Array.of(0x80, 1, 2, 3, 4, 5, 6, 0xf7, 0x7f, 0xff).buffer);
 const read = () => [true, false].flatMap(little => [0, 1, 2].flatMap(at => [numbers.getBigUint64(at, little), numbers.getBigInt64(at, little)]));
-const native = read();
+const write = () => [true, false].flatMap(little => [0n, 1n, -2n, 0x8001020304050607n, 1n << 64n].map(value => {
+  const view = new DataView(new ArrayBuffer(10));
+  view.setBigUint64(1, value, little);
+  expect(() => view.setBigUint64(3, 1n, little)).toThrow(RangeError);
+  return [...new Uint8Array(view.buffer)];
+}));
+const native = [read(), write()];
 
 beforeAll(async () => {
   for (const [owner, name] of taken.slice(0, -1)) Reflect.deleteProperty(owner, name);
@@ -24,8 +30,8 @@ beforeAll(async () => {
 });
 afterAll(() => taken.forEach(([owner, name], index) => Object.defineProperty(owner, name, natives[index])));
 
-it('reads 64-bit numbers like the browser', () => {
-  expect(read()).toEqual(native);
+it('reads and writes 64-bit numbers like the browser', () => {
+  expect([read(), write()]).toEqual(native);
 });
 
 it('makes ids that a store takes', () => {

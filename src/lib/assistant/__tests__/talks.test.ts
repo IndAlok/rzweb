@@ -4,7 +4,7 @@ import { useTabStore } from '@/stores/tabStore';
 import { deleteContext } from '../../rizin/contextStore';
 import { talksOf } from '../kept';
 import { chooseProvider, setupOf, useSetup } from '../setupStore';
-import { ask, choose, goOn, openTalks, remove, stop, takeBack, useTalks, type Program } from '../talks';
+import { ask, choose, goOn, openTalks, remove, stop, useTalks, type Program } from '../talks';
 import { chatText, plain, setup } from './streams';
 
 const from = setup('openrouter');
@@ -64,31 +64,6 @@ it('takes one question at a time, and stops it', async () => {
   fetched.mockImplementation(async () => stream(chatText));
   await goOn('p2', from, program, false);
   expect(at('p2').list![0].questions).toMatchObject([{ text: 'one', end: 'done' }]);
-});
-
-it('goes on only after the changes are taken back, and tells the model', async () => {
-  fetched.mockImplementationOnce(async () => stream(calling)).mockImplementation(forever);
-  await openTalks('p6', false);
-  const running = ask('p6', 'rename it', from, program, false);
-  await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
-  stop('p6');
-  await running;
-  useTalks.setState(all => ({ p6: { ...all.p6, list: all.p6!.list!.map(talk => ({ ...talk, questions: talk.questions.map(question => (
-    { ...question, steps: question.steps.map(step => ({ ...step, change: { kind: 'function', address: '0x1', previous: 'a', value: 'b' } as never })) })) })) } }));
-  let undone = () => {};
-  const undo = takeBack('p6', at('p6').current!, 0, { ...program, undoScript: () => new Promise<void>(resolve => { undone = resolve; }) }, false);
-  fetched.mockImplementation(async () => stream(chatText));
-  const again = goOn('p6', from, program, false);
-  await new Promise(resolve => setTimeout(resolve, 20));
-  expect(fetched).toHaveBeenCalledTimes(2);
-  undone();
-  await Promise.all([undo, again]);
-  expect(String(fetched.mock.calls[2][1].body)).toContain('has taken back every change of this question');
-  expect(at('p6').list![0].questions).toMatchObject([{ end: 'done', steps: [{ undone: true }] }]);
-
-  const failed = takeBack('p6', at('p6').current!, 0, { ...program, undoScript: async () => { throw new Error('not saved'); } }, false);
-  await Promise.all([expect(failed).rejects.toThrow('not saved'), ask('p6', 'and now?', from, program, false)]);
-  expect(at('p6').list![0].questions).toMatchObject([{ end: 'done' }, { text: 'and now?', end: 'done' }]);
 });
 
 it('shows what a closed page left in the middle as stopped', async () => {

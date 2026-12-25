@@ -11,7 +11,7 @@ import { RizinSession } from './rizinSession';
 import { reasonOf } from './scripts';
 import type { RizinModule } from './RizinLoader';
 import { ListSender } from './longLists';
-import type { Aside, AsideResult, StartTabTools, TabTools } from './toolHost';
+import type { Aside, AsideResult, StartTabTools, TabTools, ToolScript } from './toolHost';
 import type {
   LoadedBytes,
   LoadedRuntime,
@@ -207,26 +207,30 @@ async function loadRuntime(): Promise<void> {
 // production build) use importScripts. Vite dev module workers cannot, so the
 // classic glue runs in global scope with importScripts shimmed so Emscripten
 // still detects a worker.
-async function runGlue(script: Blob): Promise<void> {
-  if (import.meta.env.PROD && ctx.importScripts) {
+function runGlue(script: Blob): Promise<void> {
+  const classic = import.meta.env.PROD && !!ctx.importScripts;
+  if (!classic) ctx.importScripts = () => {};
+  return runScript(script, `${WASM_BASE_URL}/rizin.js`, classic);
+}
+
+async function runScript(script: Blob, path: string, classic = true): Promise<void> {
+  if (classic) {
     const url = URL.createObjectURL(script);
     try {
-      return ctx.importScripts(url);
+      return ctx.importScripts!(url);
     } catch (error) {
-      // the content policy of a site can refuse scripts from memory. an error of the glue itself is none of the browser.
+      // the content policy of a site can refuse scripts from memory. an error of the script itself is none of the browser.
       if (!(error instanceof DOMException)) throw error;
     } finally {
       URL.revokeObjectURL(url);
     }
-  } else {
-    ctx.importScripts = () => {};
   }
-  const glue = await script.text();
+  const text = await script.text();
   try {
-    (0, eval)(glue);
+    (0, eval)(text);
   } catch (error) {
     // the last way takes the file from the server once more, so it has to be the server of the app.
-    const file = new URL(`${WASM_BASE_URL}/rizin.js`, location.href);
+    const file = new URL(path, location.href);
     if (!(error instanceof EvalError) || file.origin !== location.origin) throw error;
     ctx.importScripts!(file.href);
   }
@@ -251,13 +255,13 @@ async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'm
 
 // the tools come with a script of their own, because most tabs never use them.
 let tools: TabTools | undefined;
-async function loadTools(active: RizinSession, script: string): Promise<TabTools> {
+async function loadTools(active: RizinSession, { path, file }: ToolScript): Promise<TabTools> {
   if (tools) return tools;
   try {
-    if (import.meta.env.PROD && ctx.importScripts) ctx.importScripts(script);
-    else await import(/* @vite-ignore */ script);
+    if (file) await runScript(file, path);
+    else await import(/* @vite-ignore */ path);
   } catch (error) {
-    throw new Error(`Could not load the tools for this tab. Check the connection and try again. ${error}`);
+    throw new Error(`Could not start the tools for this tab. Reload the page and try again. ${error}`);
   }
   return tools = ctx.startTabTools!(active.toolHost, { aside, canStop: stopFlag !== null });
 }

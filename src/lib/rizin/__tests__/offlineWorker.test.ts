@@ -257,11 +257,12 @@ function page(caches: Storage, active: ReturnType<typeof worker>, registered: { 
   const entries = new Map<string, string>();
   const state = (target: ReturnType<typeof worker>) => ({
     scriptURL: origin + '/offline.js',
-    postMessage: (data: unknown, [port]: { postMessage: (reply: unknown) => void }[]) => {
-      void target.send('message', { data, ports: [port] });
+    postMessage: (data: unknown, ports: { postMessage: (reply: unknown) => void }[] = []) => {
+      void target.send('message', { data, ports });
     },
   });
   const registration = {
+    addEventListener() {},
     active: state(active), waiting: registered.waiting && state(registered.waiting),
     update: async () => {}, unregister: async () => { current = undefined; },
   };
@@ -280,7 +281,7 @@ function page(caches: Storage, active: ReturnType<typeof worker>, registered: { 
   vi.stubGlobal('navigator', { serviceWorker: { register, getRegistrations: async () => current ? [current] : [] } });
   const visit = async () => {
     runInNewContext(readFileSync('scripts/register-offline.js', 'utf8'), {
-      navigator, localStorage, console, addEventListener() {}, URL, document: { currentScript: { src: origin + '/register-offline.js' } },
+      navigator, localStorage, console, addEventListener() {}, setInterval, clearInterval, URL, document: { currentScript: { src: origin + '/register-offline.js' } },
     });
     await register.mock.results.at(-1)?.value;
   };
@@ -335,6 +336,34 @@ it('waits for a slow install as long as its worker runs', async () => {
   arrive();
   expect(await failure).toBe('installed');
   expect(caches.names(first.release)).toEqual(files(first));
+});
+
+// firefox stops a worker a minute after its last message.
+it('keeps a worker awake while it installs', async () => {
+  vi.useFakeTimers();
+  const { visit } = page(new Storage(), await installed(first, new Storage()), { revived: true });
+  const installing = Object.assign(new EventTarget(), { state: 'installing', postMessage: vi.fn() });
+  const registration = Object.assign(new EventTarget(), { installing: null as typeof installing | null });
+  const { serviceWorker } = navigator;
+  vi.spyOn(serviceWorker, 'register').mockResolvedValue(registration as never);
+  Object.assign(serviceWorker, { getRegistration: async () => registration });
+  await visit();
+  await vi.advanceTimersByTimeAsync(60_000);
+  // a later update goes the same way as the first install.
+  registration.installing = installing;
+  registration.dispatchEvent(new Event('updatefound'));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(installing.postMessage.mock.calls.length).toBeGreaterThan(2);
+  const settings = offlineFailure();
+  installing.postMessage.mockClear();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(installing.postMessage.mock.calls.length).toBeGreaterThan(8);
+  installing.state = 'installed';
+  installing.dispatchEvent(new Event('statechange'));
+  await settings;
+  installing.postMessage.mockClear();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(installing.postMessage).not.toHaveBeenCalled();
 });
 
 it('installs the update that waited while the files were removed', async () => {
