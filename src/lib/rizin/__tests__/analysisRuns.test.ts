@@ -36,12 +36,12 @@ it('plans what is missing, and a pass brings what it needs', () => {
 it('keeps its record behind the project text and refuses a damaged one', () => {
   const text = (value: string) => new TextEncoder().encode('; rizin project\n/core\nraw=x\n' + value);
   const plain = text('');
-  expect(readRecord(plain)).toEqual({ removed: [], runs: {}, files: [] });
-  expect(writeRecord(plain, { removed: [], runs: {}, files: [] })).toBe(plain);
-  const record = { removed: ['0x401028'], runs: { aa: { at: 1, milliseconds: 5, functions: 2, references: 3, coverage: null } }, files: [] };
+  expect(readRecord(plain)).toEqual({ removed: [], runs: {} });
+  expect(writeRecord(plain, { removed: [], runs: {} })).toBe(plain);
+  const record = { removed: ['0x401028'], runs: { aa: { at: 1, milliseconds: 5, functions: 2, references: 3, coverage: null } } };
   expect(readRecord(writeRecord(plain, record))).toEqual(record);
   // a pass of a newer version is not in the list, and the rest still counts.
-  expect(readRecord(text('/rzweb\nanalysis={"removed":["0x10"],"runs":{"newer":{"functions":1}}}\n'))).toEqual({ removed: ['0x10'], runs: {}, files: [] });
+  expect(readRecord(text('/rzweb\nanalysis={"removed":["0x10"],"runs":{"newer":{"functions":1}}}\n'))).toEqual({ removed: ['0x10'], runs: {} });
   for (const damaged of ['', '{', '{}', '{"removed":["x"],"runs":{}}', '{"removed":[],"runs":{"aa":{"at":1}}}'])
     expect(() => readRecord(text('/rzweb\nanalysis=' + damaged + '\n'))).toThrow('The analysis record of this project is damaged.');
 });

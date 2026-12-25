@@ -288,15 +288,7 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'getDecompilation':
       return active.getDecompilation(request.address, request.engine);
     case 'exportProject':
-      return { data: await active.exportProject(request.format, request.attached) };
-    case 'projectFiles':
-      return { files: await active.projectFiles(request.change) };
-    case 'fileMaps':
-      return { maps: await active.fileMaps(request.change) };
-    case 'ownWork':
-      return active.ownWork(request.bookmarks);
-    case 'projectFile':
-      return { data: await active.projectFile(request.hash) };
+      return { data: await active.exportProject(request.format) };
     case 'importProject':
       await active.importProject(request.data, request.revisionId);
       return {
@@ -335,8 +327,6 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return await active.copyProject();
     case 'matchDebugFile':
       return active.matchDebugFile(request.data);
-    case 'debugNote':
-      return { note: active.debugNote() };
     case 'runScript':
       return active.runScriptAndRefresh(request.source, request.language);
     case 'scriptCall':

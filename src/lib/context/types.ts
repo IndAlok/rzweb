@@ -36,10 +36,6 @@ export interface RzwebContext {
   // the hash of the real original when the file was edited before import and came without it.
   editedFrom?: string;
   origin?: import('../../../mcp/src/projectBundle').ProjectOrigin;
-  // the files beside the program, until the first revision lists them.
-  files?: import('../../../mcp/src/projectFiles').ProjectFile[];
-  // notes of the project that this one was started from, until the first revision.
-  work?: import('../../../mcp/src/ownWork').OwnWork;
   fileSize: number;
   currentRevisionId: string | null;
   job: ContextJobStatus;

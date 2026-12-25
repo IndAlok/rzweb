@@ -7,10 +7,7 @@ import { diskSource, type DiskSource } from './diskSource.js';
 import { BLOCK, CHUNK, FileBytes, fileGone, wholeFileBytes, type ByteSource } from './fileBytes.js';
 import { imageHash, isLarge, packImage } from './revisionImage.js';
 import type { ProjectOrigin } from './projectBundle.js';
-import type { ProjectFile } from './projectFiles.js';
-import { decodeExtras, encodeExtras, type Workspace } from './projectExtras.js';
-import { readRecord } from './analysisRecord.js';
-import type { OwnWork } from './ownWork.js';
+import { decodeExtras, encodeExtras } from './projectExtras.js';
 import { extendLog, restoreChange, summarize, type LogEntry } from './changeLog.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
@@ -33,10 +30,6 @@ export interface StoredContext {
   // the original of a file that was already edited when it was imported without it.
   editedFrom?: string;
   origin?: ProjectOrigin;
-  // the files beside the program, until the first revision lists them.
-  files?: ProjectFile[];
-  // notes of the project that this one was started from, until the first revision.
-  work?: OwnWork;
   notes?: string;
   tags?: string[];
   pinned?: boolean;
@@ -64,15 +57,7 @@ export interface StoredRevisionMeta {
   reason: RevisionReason;
   // what was edited since the revision before.
   change?: string;
-  // the hashes of the attached files that it lists.
-  files?: string[];
   createdAt: number;
-}
-
-// a file beside the program that is stored together with the project.
-export interface AttachedFile {
-  name: string;
-  data: Uint8Array;
 }
 
 export interface StoredArtifactMeta {
@@ -114,7 +99,6 @@ type RevisionOptions = {
   loadBase?: string;
   // a line for each edit since the revision before.
   changes?: string[];
-  attached?: AttachedFile[];
 };
 
 interface HistoryRow {
@@ -125,16 +109,6 @@ interface HistoryRow {
 
 const extensions = ['.json', '.rzdb', '.image'];
 const automatic = (meta: StoredRevisionMeta) => !meta.pinned && meta.reason !== 'manual' && meta.reason !== 'open';
-
-function filesOf(rzdb: Uint8Array) {
-  try {
-    const { files } = readRecord(rzdb);
-    return files.length ? files.map(({ sha256 }) => sha256) : undefined;
-  } catch {
-    // a damaged state cannot be opened, so it needs no files.
-    return undefined;
-  }
-}
 
 export async function readWorking({ working, meta }: StoredRevision, original: FileBytes): Promise<WorkingBytes> {
   if (!working) return { image: original };
@@ -171,6 +145,15 @@ function missing(error: unknown) {
 async function readBytes(file: string) {
   const { buffer, byteOffset, length } = await fs.readFile(file);
   return new Uint8Array(buffer, byteOffset, length);
+}
+
+async function readIfPresent(file: string) {
+  try {
+    return await readBytes(file);
+  } catch (error) {
+    if (missing(error)) return undefined;
+    throw error;
+  }
 }
 
 const sizeOf = async (file: string) => (await fs.stat(file).catch(() => null))?.size ?? 0;
@@ -228,7 +211,7 @@ export class DiskContextStore {
   private readonly opened = new Map<string, DiskSource>();
   private readonly hashes = new WeakMap<ByteSource, string>();
 
-  constructor(protected readonly root = defaultRoot(), { autosaves = 10, budget }: StoreLimits = {}) {
+  constructor(private readonly root = defaultRoot(), { autosaves = 10, budget }: StoreLimits = {}) {
     if (!Number.isInteger(autosaves) || autosaves < 1 || autosaves > 100) throw new Error('Keep 1 to 100 autosaves.');
     if (budget !== undefined && !(Number.isSafeInteger(budget) && budget > 0)) throw new Error('Invalid storage limit.');
     this.autosaves = autosaves;
@@ -257,30 +240,8 @@ export class DiskContextStore {
     return createHash('sha256').update(data).digest('hex');
   }
 
-  protected artifactPath(hash: string) {
+  private artifactPath(hash: string) {
     return path.join(this.artifactsDir(), hash);
-  }
-
-  // how the files of the library lie on the disk.
-  protected read(file: string): Promise<Uint8Array> {
-    return readBytes(file);
-  }
-
-  protected write(file: string, data: string | Uint8Array | FileBytes): Promise<void> {
-    return atomicWrite(file, data);
-  }
-
-  private async readIfPresent(file: string) {
-    try {
-      return await this.read(file);
-    } catch (error) {
-      if (missing(error)) return undefined;
-      throw error;
-    }
-  }
-
-  private async record<T>(file: string) {
-    return JSON.parse(new TextDecoder().decode(await this.read(file))) as T;
   }
 
   // gives a file of the disk and its hash to a task that may make a project of it. a large one is copied into the
@@ -372,8 +333,8 @@ export class DiskContextStore {
       await fs.rename(source.path, file);
       meta.modified = (await fs.stat(file)).mtimeMs;
       this.opened.set(hash, Object.assign(source, { path: file }) as DiskSource);
-    } else await this.write(file, data);
-    await this.write(file + '.json', JSON.stringify(meta));
+    } else await atomicWrite(file, data);
+    await atomicWrite(file + '.json', JSON.stringify(meta));
     return meta;
   }
 
@@ -381,8 +342,8 @@ export class DiskContextStore {
     if (!/^[a-f0-9]{64}$/.test(hash)) return null;
     const file = this.artifactPath(hash);
     try {
-      const meta = await this.record<StoredArtifactMeta>(file + '.json');
-      const data = meta.fileSize > wholeFileBytes ? await this.openLarge(file, meta) : FileBytes.of(await this.read(file));
+      const meta = JSON.parse(await fs.readFile(file + '.json', 'utf8')) as StoredArtifactMeta;
+      const data = meta.fileSize > wholeFileBytes ? await this.openLarge(file, meta) : FileBytes.of(await readBytes(file));
       if (meta.hash !== hash || meta.fileSize !== data.size || (data.source.data && await this.hashBytes(data.source.data) !== hash))
         throw new ToolError('damaged-project', 'The original file of this project was changed on disk.');
       return { meta, data };
@@ -399,16 +360,12 @@ export class DiskContextStore {
       const digest = createHash('sha256');
       for await (const chunk of createReadStream(file, { highWaterMark: 1 << 20 })) digest.update(chunk as Uint8Array);
       if (digest.digest('hex') !== hash) throw new ToolError('damaged-project', 'The original file of this project was changed on disk.');
-      await this.write(file + '.json', JSON.stringify({ ...meta, modified: mtimeMs }));
+      await atomicWrite(file + '.json', JSON.stringify({ ...meta, modified: mtimeMs }));
     }
     const source = this.opened.get(hash) ?? diskSource(file);
     this.opened.set(hash, source);
     this.hashes.set(source, hash);
     return new FileBytes(source);
-  }
-
-  async hasArtifact(hash: string) {
-    return Promise.all(['', '.json'].map(ending => fs.access(this.artifactPath(hash) + ending))).then(() => true, () => false);
   }
 
   async createContext(params: {
@@ -424,9 +381,6 @@ export class DiskContextStore {
     id?: string;
     editedFrom?: string;
     origin?: ProjectOrigin;
-    files?: ProjectFile[];
-    work?: OwnWork;
-    attached?: AttachedFile[];
     notes?: string;
     // bookmarks and searches of the browser. they are handed back unchanged on export.
     extras?: Uint8Array;
@@ -449,8 +403,6 @@ export class DiskContextStore {
         loadBase: params.loadBase,
         editedFrom: params.editedFrom,
         origin: params.origin && { ...params.origin, name: projectName(params.origin.name) },
-        files: params.rzdb?.length ? undefined : params.files,
-        work: params.rzdb?.length ? undefined : params.work,
         notes: params.notes,
         fileSize: artifact.fileSize,
         currentRevisionId: null,
@@ -459,10 +411,9 @@ export class DiskContextStore {
         createdAt: now,
         updatedAt: now,
       };
-      if (params.extras) await this.write(this.extrasPath(ctx.id), params.extras);
+      if (params.extras) await atomicWrite(this.extrasPath(ctx.id), params.extras);
       if (params.log?.length) await this.writeLog(ctx.id, params.log);
       if (!params.rzdb?.length) {
-        for (const { name, data } of params.attached ?? []) await this.putArtifact(name, FileBytes.of(data));
         await this.writeContext(ctx);
         return ctx;
       }
@@ -477,23 +428,7 @@ export class DiskContextStore {
   }
 
   getExtras(id: string): Promise<Uint8Array | undefined> {
-    return this.readIfPresent(this.extrasPath(id));
-  }
-
-  async updateExtras(id: string, change: (workspace: Workspace) => Workspace) {
-    await serialize(this.root, async () => {
-      const ctx = await this.get(id);
-      const original = ctx && await this.getArtifact(ctx.artifactHash);
-      if (!original) throw new ToolError('not-found', 'Project no longer exists.');
-      const next = encodeExtras(change(await this.readExtras(id, original.data)), original.data);
-      if (next) await this.write(this.extrasPath(id), next);
-      else await fs.rm(this.extrasPath(id), { force: true });
-    });
-  }
-
-  async readExtras(id: string, original: FileBytes): Promise<Workspace> {
-    const extras = await this.getExtras(id);
-    return extras ? decodeExtras({ extras }, original) : {};
+    return readIfPresent(this.extrasPath(id));
   }
 
   private logPath(id: string) {
@@ -502,12 +437,12 @@ export class DiskContextStore {
 
   // what each edit did, the oldest first.
   async getLog(id: string): Promise<LogEntry[]> {
-    const saved = await this.readIfPresent(this.logPath(id));
+    const saved = await readIfPresent(this.logPath(id));
     return saved ? JSON.parse(new TextDecoder().decode(saved)) as LogEntry[] : [];
   }
 
   private writeLog(id: string, log: LogEntry[]) {
-    return this.write(this.logPath(id), JSON.stringify(log));
+    return atomicWrite(this.logPath(id), JSON.stringify(log));
   }
 
   async list() {
@@ -527,7 +462,8 @@ export class DiskContextStore {
   async get(id: string): Promise<StoredContext | null> {
     if (!validId(id)) return null;
     try {
-      const context = await this.record<StoredContext>(path.join(this.contextsDir(), `${id}.json`));
+      const raw = await fs.readFile(path.join(this.contextsDir(), `${id}.json`), 'utf8');
+      const context = JSON.parse(raw) as StoredContext;
       if (context.id !== id) throw new ToolError('damaged-project', 'Project identifier mismatch.');
       if (context.job === 'analyzing' && (!context.jobOwner || await stopped(context.jobOwner))) context.job = 'interrupted';
       return context;
@@ -566,34 +502,20 @@ export class DiskContextStore {
       const ctx = await this.get(id);
       if (!ctx) return;
       if (ctx.job === 'analyzing') throw new ToolError('busy', 'This project is being analyzed.');
-      const hashes = await this.filesOf(ctx);
       for (const { base } of await this.history(id)) await this.removeRevision(base);
       await fs.rm(path.join(this.revisionsDir(), id), { recursive: true, force: true });
       await fs.rm(path.join(this.contextsDir(), `${id}.json`), { force: true });
       await fs.rm(this.extrasPath(id), { force: true });
       await fs.rm(this.logPath(id), { force: true });
-      await this.dropUnneeded(hashes);
+      const { contexts, unreadable } = await this.list();
+      // an unreadable project may still need this file.
+      if (!unreadable.length && !contexts.some((item) => item.artifactHash === ctx.artifactHash)) {
+        this.opened.get(ctx.artifactHash)?.close();
+        this.opened.delete(ctx.artifactHash);
+        await fs.rm(this.artifactPath(ctx.artifactHash), { force: true });
+        await fs.rm(this.artifactPath(ctx.artifactHash + '.json'), { force: true });
+      }
     });
-  }
-
-  // the hashes of the program and of every attached file.
-  private async filesOf(ctx: StoredContext) {
-    const listed = (ctx.files ?? []).map(({ sha256 }) => sha256);
-    return [ctx.artifactHash, ...listed, ...(await this.history(ctx.id)).flatMap(({ meta }) => meta.files ?? [])];
-  }
-
-  private async dropUnneeded(hashes: string[]) {
-    if (!hashes.length) return;
-    const { contexts, unreadable } = await this.list();
-    // an unreadable project may still need them.
-    if (unreadable.length) return;
-    const needed = new Set((await Promise.all(contexts.map(ctx => this.filesOf(ctx)))).flat());
-    for (const hash of new Set(hashes)) {
-      if (needed.has(hash)) continue;
-      this.opened.get(hash)?.close();
-      this.opened.delete(hash);
-      for (const ending of ['', '.json']) await fs.rm(this.artifactPath(hash) + ending, { force: true });
-    }
   }
 
   async commitRevision(
@@ -631,7 +553,6 @@ export class DiskContextStore {
       achievedDepth: achievedDepth ?? ctx.achievedDepth ?? 0,
       reason,
       change: summarize(options.changes),
-      files: filesOf(database),
       createdAt: Math.max(Date.now(), ctx.updatedAt + 1),
       identity: {
         format: isLarge({ size: ctx.fileSize }, image ?? { size: 0 }) ? 3 : 2,
@@ -644,29 +565,27 @@ export class DiskContextStore {
     const base = path.join(this.revisionsDir(), contextId, meta.id);
     const log = options.changes?.length ? await this.getLog(contextId) : undefined;
     try {
-      for (const { name, data } of options.attached ?? []) await this.putArtifact(name, FileBytes.of(data));
       await fs.mkdir(path.dirname(base), { recursive: true });
-      await this.write(base + '.rzdb', database);
-      if (difference) await this.write(base + '.image', difference);
-      await this.write(base + '.json', JSON.stringify(meta));
+      await atomicWrite(base + '.rzdb', database);
+      if (difference) await atomicWrite(base + '.image', difference);
+      await atomicWrite(base + '.json', JSON.stringify(meta));
       if (log) await this.writeLog(contextId, extendLog(log, options.changes, meta.createdAt));
       const job = options.analysisJobId === undefined ? {} : {
         job: 'idle' as const, analysisJobId: undefined, jobOwner: undefined, jobStage: undefined,
       };
       await this.writeContext({
-        ...ctx, ...job, currentRevisionId: meta.id, analysisKey: meta.analysisKey, loadBase: options.loadBase, files: undefined, work: undefined,
+        ...ctx, ...job, currentRevisionId: meta.id, analysisKey: meta.analysisKey, loadBase: options.loadBase,
         achievedDepth: meta.achievedDepth, updatedAt: meta.createdAt,
       });
     } catch (error) {
       await this.removeRevision(base).catch(() => undefined);
       if (log) await this.writeLog(contextId, log).catch(() => undefined);
-      await this.dropUnneeded(options.attached?.length ? meta.files ?? [] : []).catch(() => undefined);
       throw error;
     }
     // Retention failures cannot undo a committed head. Manual snapshots are pinned.
     try {
       const old = await this.autosavesOf(contextId, meta.id);
-      await this.removeRevisions(old.slice(this.autosaves - Number(automatic(meta))));
+      for (const row of old.slice(this.autosaves - Number(automatic(meta)))) await this.removeRevision(row.base);
       if (this.budget !== undefined) await this.enforceBudget(this.budget);
     } catch (error) { console.warn('Revision cleanup deferred', error); }
     return meta;
@@ -687,18 +606,11 @@ export class DiskContextStore {
     const old: Array<HistoryRow> = [];
     for (const { id, currentRevisionId } of contexts) old.push(...await this.autosavesOf(id, currentRevisionId));
     old.sort((a, b) => a.meta.createdAt - b.meta.createdAt);
-    const surplus: Array<HistoryRow> = [];
-    for (const row of old) {
-      if (total <= budget) break;
-      total -= await this.revisionBytes(row.base);
-      surplus.push(row);
+    for (const { base } of old) {
+      if (total <= budget) return;
+      total -= await this.revisionBytes(base);
+      await this.removeRevision(base);
     }
-    await this.removeRevisions(surplus);
-  }
-
-  private async removeRevisions(rows: Array<HistoryRow>) {
-    for (const { base } of rows) await this.removeRevision(base);
-    await this.dropUnneeded(rows.flatMap(({ meta }) => meta.files ?? []));
   }
 
   private async revisionBytes(base: string) {
@@ -713,8 +625,7 @@ export class DiskContextStore {
   async usage() {
     const { contexts } = await this.list();
     let originals = 0;
-    const hashes = (await Promise.all(contexts.map(ctx => this.filesOf(ctx)))).flat();
-    for (const hash of new Set(hashes)) originals += await sizeOf(this.artifactPath(hash));
+    for (const hash of new Set(contexts.map(ctx => ctx.artifactHash))) originals += await sizeOf(this.artifactPath(hash));
     const projects = [];
     for (const { id, name, fileSize, pinned, archived, updatedAt } of contexts) {
       const rows = await this.history(id);
@@ -742,7 +653,7 @@ export class DiskContextStore {
       for (const name of names) {
         if (!name.endsWith('.json') || (folder === all && (this.shared.get(name) ?? contextId) !== contextId)) continue;
         try {
-          const meta = await this.record<StoredRevisionMeta>(path.join(folder, name));
+          const meta = JSON.parse(await fs.readFile(path.join(folder, name), 'utf8')) as StoredRevisionMeta;
           if (folder === all) this.shared.set(name, meta.contextId);
           if (meta.contextId === contextId && name === meta.id + '.json') rows.push({ meta, base: path.join(folder, meta.id) });
         } catch { /* ignore */ }
@@ -760,15 +671,13 @@ export class DiskContextStore {
     if (!ctx || !validId(id)) return null;
     for (const folder of [path.join(this.revisionsDir(), contextId), this.revisionsDir()]) {
       const base = path.join(folder, id);
-      const meta = await this.record<StoredRevisionMeta>(base + '.json').catch(error => {
-        if (missing(error)) return null;
-        throw error;
-      });
-      if (!meta) continue;
+      const record = await fs.readFile(base + '.json', 'utf8').catch(() => null);
+      if (record === null) continue;
+      const meta = JSON.parse(record) as StoredRevisionMeta;
       if (meta.id !== id || meta.contextId !== contextId) throw new ToolError('damaged-project', 'Revision owner mismatch.');
-      const rzdb = await this.readIfPresent(base + '.rzdb');
+      const rzdb = await readIfPresent(base + '.rzdb');
       if (!rzdb?.length) return null;
-      const working = await this.readIfPresent(base + '.image');
+      const working = await readIfPresent(base + '.image');
       const { workingHash = ctx.artifactHash, workingBytes = ctx.fileSize } = (working && meta.identity) ?? {};
       checkRevision(meta.identity, ctx.artifactHash, workingHash, await this.hashBytes(rzdb), workingBytes, rzdb.length);
       return { meta, rzdb, working };
@@ -793,7 +702,7 @@ export class DiskContextStore {
       const item = (await this.history(contextId)).find((row) => row.meta.id === revisionId);
       if (!item) throw new ToolError('not-found', 'Unknown project revision.');
       const updated = { ...item.meta, pinned };
-      await this.write(item.base + '.json', JSON.stringify(updated));
+      await atomicWrite(item.base + '.json', JSON.stringify(updated));
       return updated;
     });
   }
@@ -829,8 +738,6 @@ export class DiskContextStore {
       data: artifact.data,
       editedFrom: source.editedFrom,
       origin: { kind: 'fork', name: source.name },
-      files: source.files,
-      work: source.work,
       notes: source.notes,
       extras: await this.getExtras(sourceId),
       log: revision ? (await this.getLog(sourceId)).filter(({ at }) => at <= revision.meta.createdAt) : undefined,
@@ -848,7 +755,7 @@ export class DiskContextStore {
 
   private async writeContext(ctx: StoredContext): Promise<void> {
     await this.init();
-    await this.write(path.join(this.contextsDir(), `${ctx.id}.json`), JSON.stringify(ctx, null, 2));
+    await atomicWrite(path.join(this.contextsDir(), `${ctx.id}.json`), JSON.stringify(ctx, null, 2));
   }
 }
 

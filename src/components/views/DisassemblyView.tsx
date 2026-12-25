@@ -1,8 +1,6 @@
 import type { Address } from '@/lib/rizin/analysisModel';
 import { highlightColors } from '../../../mcp/src/annotation';
 import { functionChanges, rowAt, tintOf } from '@/lib/rizin/listing';
-import { linesShown, type SourceLine } from '../../../mcp/src/sourceLines';
-import type { SourceNotes } from '@/hooks';
 import { useCallback, useId, useRef, useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
@@ -34,8 +32,6 @@ export interface DisassemblyViewProps {
   onShowInHex?: (address: Address) => void;
   onXrefs?: (address: Address) => void;
   onFlags?: (address: Address) => void;
-  sourceLines?: SourceNotes;
-  onSource?: (at: SourceLine) => void;
   className?: string;
 }
 
@@ -49,7 +45,7 @@ const targetOf = (line?: RzDisasmLine) => line?.jump ?? line?.refs[0]?.addr;
 const narrow = '[@container(max-width:480px)]:hidden';
 
 export function DisassemblyView({
-  lines, address, jump, names, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onShowInHex, onXrefs, onFlags, sourceLines, onSource, className,
+  lines, address, jump, names, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onShowInHex, onXrefs, onFlags, className,
 }: DisassemblyViewProps) {
   const showLineNumbers = useSettingsStore((s) => s.showLineNumbers);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -59,11 +55,10 @@ export function DisassemblyView({
   const current = useMemo(() => rowAt(lines, address), [lines, address]);
   const edited = useMemo(() => lines.findIndex(line => line.offset === editing?.addr), [lines, editing?.addr]);
   const changes = useMemo(() => functionChanges(lines), [lines]);
-  const sources = useMemo(() => sourceLines?.starts && linesShown(lines.map(line => line.offset), sourceLines.starts), [lines, sourceLines?.starts]);
   const rows = useVirtualizer({
     count: lines.length,
     getScrollElement: () => scrollRef.current?.closest<HTMLElement>('[data-radix-scroll-area-viewport]') ?? null,
-    estimateSize: index => changes.has(index) || lines[index].flags.length || sources?.has(lines[index].offset) ? 44 : 24,
+    estimateSize: index => changes.has(index) || lines[index].flags.length ? 44 : 24,
     // a new function here would measure every row again.
     getItemKey: useCallback((index: number) => lines[index].offset, [lines]),
     overscan: 20,
@@ -152,7 +147,6 @@ export function DisassemblyView({
             const tint = color && tintOf(color) + '4d';
             const more = Math.max(0, line.refs.length - 16) + Math.max(0, line.xrefs.length - 3);
             const target = targetOf(line);
-            const written = sources?.get(line.offset);
             const act = (run: (event: MouseEvent) => void) => ({
               type: 'button' as const,
               tabIndex: index === current ? 0 : -1,
@@ -180,7 +174,7 @@ export function DisassemblyView({
                 )}
                 onClick={() => onSelect?.(line.offset, false)}
               >
-                {(owner !== undefined || labels.length > 0 || written) && (
+                {(owner !== undefined || labels.length > 0) && (
                   <div role="gridcell" id={listId + index + 'labels'} className="flex basis-full flex-wrap gap-x-4 text-xs">
                     {owner === null && <span className="text-muted-foreground">No function</span>}
                     {owner != null && <button {...act(() => onNavigate?.(owner))} title="Open this function"
@@ -189,8 +183,6 @@ export function DisassemblyView({
                     </button>}
                     {labels.map(label => <button key={label} {...act(() => onFlags?.(line.offset))} title="Show in Flags"
                       className="break-all text-left text-muted-foreground hover:underline">{label}:</button>)}
-                    {written && <button {...act(() => onSource?.(written))} title={'Show line ' + written.line + ' of ' + written.file}
-                      className="break-all text-left text-code-comment hover:underline">{sourceLines!.name(written.file)}:{written.line}</button>}
                   </div>
                 )}
                 {showLineNumbers && (

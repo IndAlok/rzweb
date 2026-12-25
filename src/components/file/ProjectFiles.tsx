@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Progress } from '@/components/ui';
 import type { RzwebContext } from '@/lib/rizin';
 import { hasArtifact } from '@/lib/rizin/contextStore';
-import { importLibrary, isLibraryExport, keepAttached, maxLibraryBytes, savedCopy, skippedText } from '@/lib/rizin/library';
+import { importLibrary, isLibraryExport, maxLibraryBytes, savedCopy, skippedText } from '@/lib/rizin/library';
 import type { ProjectBundle } from '@/lib/rizin/projectBundle';
 import { importProjectContext, openProject } from '@/lib/rizin/projectImport';
 import { useSettingsStore } from '@/stores';
@@ -49,8 +49,7 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
     onOpen(savedFile(await importProjectContext(bundle, usualDepth, stop, { origin: { kind: 'import', name: from } })));
   });
 
-  const openCopy = (copy: RzwebContext, bundle: ProjectBundle) => run('Opening ' + copy.name, async () => {
-    await keepAttached(bundle);
+  const openCopy = (copy: RzwebContext) => run('Opening ' + copy.name, async () => {
     if (!await hasArtifact(copy.artifactHash)) throw new Error('The original file of the saved project is missing.');
     onOpen(savedFile(copy));
   });
@@ -119,7 +118,7 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
           </DialogHeader>
           <DialogFooter className="gap-2 sm:space-x-0">
             <Button variant="outline" onClick={() => answer(() => add(question.bundle, question.from))}>Keep both</Button>
-            <Button onClick={() => answer(() => openCopy(question.copy, question.bundle))}>Open the saved one</Button>
+            <Button onClick={() => answer(() => openCopy(question.copy))}>Open the saved one</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>}

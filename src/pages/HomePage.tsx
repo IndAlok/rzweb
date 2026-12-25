@@ -164,7 +164,7 @@ export default function HomePage() {
               Browser-Based Reverse Engineering
             </p>
             <p className="mx-auto mt-2 max-w-md text-xs font-mono text-muted-foreground">
-              Analyze binaries in your browser. Files stay on this device.
+              Analyze binaries in your browser. Files stay on this device unless you use hosted MCP.
             </p>
           </div>
 

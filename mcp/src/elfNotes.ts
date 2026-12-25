@@ -1,6 +1,6 @@
 import type { FileBytes } from './fileBytes.js';
 
-export const isElf = (data: Uint8Array) => data.length > 4 && data[0] === 0x7f && data[1] === 69 && data[2] === 76 && data[3] === 70;
+const isElf = (data: Uint8Array) => data.length > 4 && data[0] === 0x7f && data[1] === 69 && data[2] === 76 && data[3] === 70;
 
 export const hexOf = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 

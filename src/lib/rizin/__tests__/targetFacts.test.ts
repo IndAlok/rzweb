@@ -73,7 +73,7 @@ withEngine('refuses a mapping that does not fit and still answers the next quest
   const target = { arch: 'mips', bits: 32, bigEndian: true, base: 0 };
   await expect(session.describeTarget({ target: { ...target, arch: 'nonsense' } })).rejects.toThrow('Unsupported raw target');
   await expect(session.describeTarget({ target: { ...target, cpu: 'nonsense' } })).rejects.toThrow('no cpu named nonsense');
-  await expect(session.describeTarget({ target: { ...target, regions: [{ offset: 0, address: 0, size: 4096 }] } })).rejects.toThrow('Region 1 ends at file offset 0x1000, but the file ends at 0x100');
+  await expect(session.describeTarget({ target: { ...target, regions: [{ offset: 0, address: 0, size: 4096 }] } })).rejects.toThrow('within the input');
   await expect(session.describeTarget({ data: new Uint8Array() })).rejects.toThrow('empty');
   expect((await session.describeTarget({ data: fixture('tiny') })).format).toBe('elf64');
   await expect(session.describeTarget({ loadBase: '0xffffffffffffff00' })).resolves.toBeDefined();

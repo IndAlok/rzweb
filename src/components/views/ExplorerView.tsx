@@ -1,23 +1,16 @@
-import { listContexts, rememberDebugCompanion } from '@/lib/rizin/contextStore';
-import { debugRecords } from '@/lib/rizin/debugCompanion';
-import type { ListedFile } from '@/lib/rizin/sessionFiles';
-import { moveRecords, type CompanionRecords } from '../../../mcp/src/elfCompanion';
-import { shortPaths } from '../../../mcp/src/sourceLines';
-import { AttachedFiles } from './AttachedFiles';
-import { LibraryLink } from './LibraryLink';
-import { MapRange, RangeActions, type OpenRange } from './MappedRanges';
-import { SourceText } from './SourceText';
+import { readDebugCompanion, rememberDebugCompanion } from '@/lib/rizin/contextStore';
+import { loadDebugCompanion, privateCompanions } from '@/lib/rizin/debugCompanion';
+import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
 import { TypeWorkspace, type TypeSelection } from './TypeWorkspace';
 import type { Address } from '@/lib/rizin/analysisModel';
-import { debugFile } from '../../../mcp/src/projectFiles';
 import {
-  commandOf, recordContent, selectRecords, sortedBy, type RecordSort, tables, tableSources, type Table, describe, offsetsIn, readTable,
+  recordContent, selectRecords, sortedBy, type RecordSort, tables, tableSources, type Table, describe, offsetsIn, readTable, sourceWindow,
 } from '@/lib/rizin/records';
 import { exportFormats, exportTable, type ExportFormat } from '../../../mcp/src/exportManifest';
 import { useEngineData, useKept } from '@/hooks';
 import { downloadBytes } from '@/lib/utils/download';
-import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Input } from '@/components/ui';
 import type { RizinInstance } from '@/lib/rizin';
 import { FindingsReport } from './FindingsReport';
@@ -25,7 +18,6 @@ import { RecordRow } from './RecordRow';
 import { TypedAddressForm } from './TypedAddressForm';
 
 const pageSize = 100;
-const noFiles: ListedFile[] = [];
 
 interface ExplorerProps {
   projectId: string;
@@ -36,9 +28,6 @@ interface ExplorerProps {
   onSeek: (address: Address) => void;
   onHex: (address: Address) => void;
   onPhysical: (offset: number) => void;
-  onOpen: (file: File) => void;
-  onLibrary: (file: ListedFile) => void;
-  onAnalyzeAgain: () => void;
 }
 
 const nothing: Partial<Record<Table, string>> = {
@@ -53,59 +42,40 @@ const nothing: Partial<Record<Table, string>> = {
   Cflj: 'No record marks. To set one, inspect an address and open Decode overrides.',
 };
 
-export function ExplorerView({
-  rizin, revision, projectId, currentAddress, inspect, onSeek, onHex, onPhysical, onOpen, onLibrary, onAnalyzeAgain,
-}: ExplorerProps) {
-  // undefined until it is known whether there are any.
-  const [companion, setCompanion] = useState<CompanionRecords | null>();
+export function ExplorerView({ rizin, revision, projectId, currentAddress, inspect, onSeek, onHex, onPhysical }: ExplorerProps) {
+  const [companion, setCompanion] = useState<CompanionRecords | null>(() => privateCompanions.get(rizin) ?? null);
   const [useCompanion, setUseCompanion] = useState(true);
+  const [attaching, setAttaching] = useState(false);
   const [companionError, setCompanionError] = useState('');
+  const companionRequest = useRef<AbortController | null>(null);
   const [typeSelection, setTypeSelection] = useState<TypeSelection>();
   const [table, setTable] = useKept<Table>('Explorer', 'tj');
   const [sort, setSort] = useKept<RecordSort>('Explorer/sort', 'native');
+  const [sources, setSources] = useState(new Map<string, string[]>());
   const [query, setQuery] = useKept('Explorer/query', '');
   const [page, setPage] = useKept('Explorer/page', 0);
   const [refresh, setRefresh] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [report, setReport] = useState(false);
 
-  const { value: known, error: unlisted } = useEngineData(rizin, 'files', revision, engine => engine.projectFiles());
-  const files = known ?? noFiles;
-  const ready = !!(known || unlisted);
-  const { value: projects = [] } = useEngineData(rizin, 'projects', revision, () => listContexts(), table === 'ilj' && !rizin.temporary);
-  const debug = debugFile(files);
-  const debugKey = debug && debug.sha256 + debug.stored;
-  const listed = useRef(files);
-  listed.current = files;
   useEffect(() => {
-    if (!ready) return;
-    const operation = new AbortController();
-    setCompanionError('');
-    debugRecords(rizin, projectId, listed.current, operation.signal).then(records => {
-      if (!operation.signal.aborted) setCompanion(records);
-    }, error => {
-      if (operation.signal.aborted) return;
-      setCompanion(null);
-      setCompanionError(error instanceof Error ? error.message : String(error));
-    });
-    return () => operation.abort();
-  }, [projectId, rizin, debugKey, ready]);
+    let active = true;
+    if (!rizin.temporary) void readDebugCompanion(projectId).then(result => {
+      if (active && result) setCompanion(result);
+    }).catch(error => { if (active) setCompanionError(String(error)); });
+    return () => { active = false; companionRequest.current?.abort(); };
+  }, [projectId, rizin]);
 
-  const { ownBase, loadBase } = rizin;
-  const inDebugFile = table === 'ixfj' || table === 'ixj' || table === 'isj';
-  const debugRows = useMemo(() => companion && useCompanion && inDebugFile
-    ? moveRecords(companion.reports[table], ownBase, loadBase) : undefined, [companion, useCompanion, inDebugFile, table, ownBase, loadBase]);
+  const debugRows = companion && useCompanion && (table === 'ixfj' || table === 'ixj' || table === 'isj')
+    ? companion.reports[table] : undefined;
   const { value: loaded, error } = useEngineData(rizin, debugRows ?? table, revision + refresh, async engine => {
-    const read = async (id: Table) => readTable(id, await engine.executeCommandDetailed(commandOf(id)), engine.currentFile?.target);
+    const read = async (id: Table) => readTable(id, await engine.executeCommandDetailed(id), engine.currentFile?.target);
     const [items, maps] = await Promise.all([debugRows ?? read(table), read('omlj')]);
     return { items, maps };
-  }, !inDebugFile || companion !== undefined);
+  });
   const rows = useMemo(() => {
     const offsetIn = offsetsIn(loaded?.maps ?? [], rizin.imageSize, !!rizin.currentFile?.target);
-    const described = (loaded?.items ?? []).map(item => describe(item, table, offsetIn));
-    if (table !== 'ixj') return described;
-    const names = shortPaths(described.flatMap(({ source }) => source ?? []));
-    return described.map(row => row.source ? { ...row, name: names.get(row.source) + ':' + row.line } : row);
+    return (loaded?.items ?? []).map(item => describe(item, table, offsetIn));
   }, [rizin, table, loaded]);
   const status = error ? `Could not load ${tables[table]}. Check engine support and the output limit.`
     : !loaded ? 'Loading…' : rows.length ? '' : nothing[table] ?? 'No records for this file.';
@@ -143,13 +113,47 @@ export function ExplorerView({
     }
   }
 
-  async function forgetRecords() {
+  async function attachDebug(file: File) {
+    companionRequest.current?.abort();
+    const operation = new AbortController();
+    companionRequest.current = operation;
+    setAttaching(true);
+    setCompanionError('');
     try {
-      await rememberDebugCompanion(projectId, rizin.fileHash, null);
+      const result = await loadDebugCompanion(rizin, file, operation.signal);
+      if (rizin.temporary) privateCompanions.set(rizin, result);
+      else await rememberDebugCompanion(projectId, rizin.fileHash, result);
+      operation.signal.throwIfAborted();
+      setCompanion(result);
+      setUseCompanion(true);
+      openTable('ixj');
+    } catch (error) {
+      if (!operation.signal.aborted) setCompanionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (companionRequest.current === operation) {
+        companionRequest.current = null;
+        if (!operation.signal.aborted) setAttaching(false);
+      }
+    }
+  }
+
+  async function detachDebug() {
+    setCompanionError('');
+    try {
+      if (rizin.temporary) privateCompanions.delete(rizin);
+      else await rememberDebugCompanion(projectId, rizin.fileHash, null);
       setCompanion(null);
     } catch (error) {
       setCompanionError(String(error));
     }
+  }
+
+  async function attach(path: string, file: File) {
+    if (file.size > 4 * 1024 * 1024) return toast.error('Choose a source file up to 4 MiB.');
+    try {
+      const lines = (await file.text()).split(/\r?\n/);
+      setSources(previous => new Map(previous).set(path, lines));
+    } catch { toast.error('Could not read source file.'); }
   }
 
   return (
@@ -172,9 +176,24 @@ export function ExplorerView({
         {(Object.keys(exportFormats) as ExportFormat[]).map(format => <Button key={format} variant="outline" size="sm"
           disabled={exporting || !filtered.length} onClick={() => void download(format)}>Export {exportFormats[format]}</Button>)}
       </div>
-      <AttachedFiles rizin={rizin} projectId={projectId} files={files} companion={companion ?? null} withRecords={useCompanion} onWithRecords={setUseCompanion}
-        onForget={() => void forgetRecords()} onOpen={onOpen} onAnalyzeAgain={onAnalyzeAgain} />
-      {companionError && <p role="alert" className="border-b px-3 py-1 text-destructive">{companionError}</p>}
+      {!rizin.currentFile?.target && <div className="flex flex-wrap items-center gap-2 border-b px-3 py-1">
+        <label>ELF debug companion{' '}
+          <input type="file" aria-label="ELF debug companion" disabled={attaching} onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            if (file) void attachDebug(file);
+            event.currentTarget.value = '';
+          }} />
+        </label>
+        {attaching && <span role="status">Checking identity and reading debug records…</span>}
+        {companion && <>
+          <span className="break-all" title={companion.identity.buildId ?? undefined}>
+            {companion.fileName} · Verified {companion.identity.source}
+          </span>
+          <label><input type="checkbox" checked={useCompanion} onChange={event => setUseCompanion(event.target.checked)} /> Show companion records</label>
+          <button className="underline" disabled={attaching} onClick={() => void detachDebug()}>Detach debug file</button>
+        </>}
+        {companionError && <p role="alert" className="basis-full text-destructive">{companionError}</p>}
+      </div>}
       <div className="flex items-center gap-2 border-b px-3 py-1">
         <span role="status" className="mr-auto text-muted-foreground">{status || (filtered.length
           ? `${start + 1}–${Math.min(start + pageSize, filtered.length)} of ${filtered.length}`
@@ -183,7 +202,6 @@ export function ExplorerView({
         <Button variant="ghost" size="sm" disabled={!start} onClick={() => setPage(start / pageSize - 1)}>Previous</Button>
         <Button variant="ghost" size="sm" disabled={start + pageSize >= filtered.length} onClick={() => setPage(start / pageSize + 1)}>Next</Button>
       </div>
-      {table === 'omlj' && rizin.hasApplyProject && <MapRange rizin={rizin} />}
       <div key={`${table}-${start}-${query}`} className="min-h-32 flex-1 overflow-auto font-mono">
         {shown.map(({ key, row }) => {
           const { name, detail, exact, source, line } = row;
@@ -196,10 +214,25 @@ export function ExplorerView({
               {table === 'avglj' && exact && rizin.hasApplyProject && <div className="p-3">
                 <TypedAddressForm key={name + detail} rizin={rizin} address={exact} type={detail} kept={{ name, type: detail }} />
               </div>}
-              {table === 'ilj' && rizin.hasApplyProject && <LibraryLink rizin={rizin} name={name} files={files} projects={projects} onOpen={onLibrary} />}
-              {table === 'omlj' && rizin.hasApplyProject && <RangeActions rizin={rizin} row={row.value as OpenRange} />}
               {source && line !== null && <div className="p-3">
-                <SourceText rizin={rizin} projectId={projectId} files={files} at={{ file: source, line }} radius={4} />
+                <label>Match local source to {source} for this view{' '}
+                  <input type="file" onChange={e => {
+                    const file = e.target.files?.[0];
+                    if (file) void attach(source, file);
+                    e.target.value = '';
+                  }} />
+                </label>
+                {sources.has(source) && <>
+                  <button className="underline" onClick={() => setSources(prev => {
+                    const next = new Map(prev);
+                    next.delete(source);
+                    return next;
+                  })}>Detach</button>
+                  {line < 1 || line > sources.get(source)!.length ? <p>Line outside the attached file.</p>
+                    : <pre className="overflow-auto">{sourceWindow(sources.get(source)!, line).map(row =>
+                      <div key={row.number} className={row.number === line ? 'bg-accent font-bold' : ''}>{row.number}  {row.content}</div>
+                    )}</pre>}
+                </>}
               </div>}
             </RecordRow>
           );

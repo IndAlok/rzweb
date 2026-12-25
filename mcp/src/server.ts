@@ -2,17 +2,9 @@ import { recordDomains, recordPageSize, type RecordDomain } from './workspaceSea
 import { findRecords } from './instructionSearch.js';
 import { searchMapped } from './mappedSearch.js';
 import { bytePattern, scanBytes, textEncodings, PAGE_HITS, type TextEncoding } from './fileSearch.js';
-import { debugNote, matchDebugFile, pdbPath } from './debugMatch.js';
-import { companionByteLimit, currentRecords, describeRecords, moveRecords } from './elfCompanion.js';
-import { debugPlace, roleOf } from './attachedFiles.js';
+import { companionByteLimit, matchElfCompanion } from './elfCompanion.js';
 import { readElfNotes } from './elfNotes.js';
 import { targetWarnings } from './comparedSide.js';
-import { editMaps, lostText } from './fileMaps.js';
-import { findProvider, libraryFile, type LibraryExports, type LinkedLibrary } from './libraries.js';
-import { lineAt, lineSamples, type LineSample } from './sourceLines.js';
-import { addFiles, afterWork, debugFile, fileRoles, projectPath, removeFile, type ProjectFile } from './projectFiles.js';
-import { hasWork, readRecord, takeRecord } from './analysisRecord.js';
-import { placeWork, startFrom, takeWork } from './ownWork.js';
 import { captureFunctions, compareFunctionEvidence } from './functionComparison.js';
 import {
   captureAnalysis, compareAnalysis, comparisonSummary, comparisonTables, comparisonWarnings, finishComparison, readTarget, unreadCode,
@@ -32,14 +24,13 @@ import { readFileLinks } from './fileLinks.js';
 import { describeAddress, locationPath } from './locationPath.js';
 import { fileOffsetOf, instructionPage, instructionRow, nextReadable, readableMapping } from './mappedPage.js';
 import {
-  commandOf, describe, readTable, recordContent, recordRow, rowsOf, selectFunctions, selectRecords, sortedBy, tables, tableSources, versionSummary, type RecordSort, type Table,
+  describe, readTable, recordContent, recordRow, rowsOf, selectFunctions, selectRecords, sortedBy, tables, tableSources, versionSummary, type RecordSort, type Table,
 } from './records.js';
 import { changedRanges } from './changes.js';
 import { editFlags, readFlags } from './flags.js';
 import { numberBases } from './operandHints.js';
 import { longestMinimum, stringEncodings, withScan } from './stringScan.js';
 import { highlightColors, prepareAnnotation, type AnnotationEdit } from './annotation.js';
-import { errorResult, failure, jsonResult, lineSize, replyLimit } from './reply.js';
 import { codeOf, ToolError, type ErrorCode } from './toolError.js';
 import { randomUUID } from 'node:crypto';
 import { functionListing, type DecompilerChoice } from './decompiler.js';
@@ -51,8 +42,8 @@ import { missingText, passes as analysisPasses, passIds, planSteps, type Step } 
 import { analysisKey, depthAfter, reusableDepth, stages } from './stages.js';
 import { projectBase, projectKey, type RevisionOrigin } from './revision.js';
 import {
-  analysisChange, annotationChange, bytesChange, commandChange, filesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
-  settingChange, typeChange, typedAddressChange, workChange,
+  analysisChange, annotationChange, bytesChange, commandChange, flagChange, functionChange, instructionChange, restoreChange,
+  settingChange, typeChange, typedAddressChange,
 } from './changeLog.js';
 import { findCommands, readCatalog } from './commandHelp.js';
 import { changedFirst, findSettings, prepareSetting, readSettings } from './settings.js';
@@ -63,13 +54,14 @@ import type { CallToolResult, ServerNotification, ServerRequest } from '@modelco
 import { EditHistory } from './editHistory.js';
 import { checkFileSize, FileBytes, wholeFileBytes } from './fileBytes.js';
 import { z } from 'zod';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { mostRegions, placedTarget, validateTarget, type RawTarget } from './target.js';
 import {
   encodeProjectBundle, isProjectBundle, originPath, readProject, writeProject, type ProjectBundle, type ProjectOrigin,
 } from './projectBundle.js';
 import { imageHash, isLarge, packImage } from './revisionImage.js';
-import { attachedTooLarge, decodeExtras, encodeExtras, notesLimit } from './projectExtras.js';
+import { decodeExtras, encodeExtras, notesLimit } from './projectExtras.js';
 import { memberRow, Members, type Drive } from './members.js';
 import type { Archive } from './containers/archive.js';
 import { grows, whole, type Placement } from './containers/container.js';
@@ -80,30 +72,45 @@ import { proposeTargets } from './raw/propose.js';
 import { lookAt } from './containers/look.js';
 import { checkProjectFile, fileLayout, savedHere } from './foreignProject.js';
 import {
-  DiskContextStore, readWorking, type AttachedFile,
+  atomicWrite, DiskContextStore, readWorking,
   type FilePart, type JobStatus, type RevisionReason, type StoredContext, type StoredRevision, type WorkingBytes,
 } from './store.js';
-import { WasmEngine, paginate, programPath } from './engine.js';
-import { wholeFile, type ClientFiles } from './fileScope.js';
+import { WasmEngine, paginate } from './engine.js';
+import { permittedPath } from './fileScope.js';
 import { cleanName } from './names.js';
 import { lookText, readFacts, type TargetFacts } from './targetFacts.js';
 import { ANALYZE_FUNCTION_PROMPT, FIND_VULNS_PROMPT, TRIAGE_PROMPT } from './prompts.js';
 
 const rawLocation = z.union([z.number().int().nonnegative(), z.string().regex(/^(?:0x[0-9a-f]{1,16}|[0-9]{1,20})$/i)]);
-const rawTarget = z.strictObject({
-  arch: z.string(), bits: z.number().int(), bigEndian: z.boolean(), cpu: z.string().optional(), base: rawLocation.optional(), entry: rawLocation.optional(),
-  regions: z.array(z.strictObject({ offset: z.number().int().nonnegative(), address: rawLocation, size: z.number().int().positive(), overlay: z.literal(true).optional() })).min(1).max(mostRegions).optional(),
-});
 const hexAddress = z.string().regex(/^(?:0x)?[0-9a-f]{1,16}$/i, 'Expected a hexadecimal uint64 address');
 const codeAddress = z.string().regex(/^0x[0-9a-f]{1,16}$/i);
 
-const sourceLimit = 4 * 2 ** 20;
-
 const hex = (address: string) => /^0x/i.test(address) ? address : '0x' + address;
-// a stored row without its lists of attached files and waiting notes. project_files and context_start_again tell about those.
-const brief = <Row extends object>(row: Row) => ({ ...row, files: undefined, work: undefined });
 // the binary, its original and the largest database a session can save.
 const projectLimit = 3 * wholeFileBytes;
+
+// stdio clients close the connection on a line of 10 mib.
+const replyLimit = 8 * 1024 * 1024;
+const lineSize = (text: string) => Buffer.byteLength(JSON.stringify(text));
+
+function jsonResult(value: unknown): CallToolResult {
+  const text = JSON.stringify(value, null, 2);
+  if (lineSize(text) > replyLimit) {
+    return errorResult('too-large', 'This reply is too large to send. Ask for fewer rows, or read it by page with search_records.');
+  }
+  return { content: [{ type: 'text', text }] };
+}
+
+function errorResult(code: ErrorCode, message: string, detail?: unknown): CallToolResult {
+  return { ...jsonResult({ code, message, detail }), isError: true };
+}
+
+function failure(error: unknown) {
+  if (error instanceof OutputTooLarge) {
+    return errorResult('too-large', 'Rizin\'s report is too large to read. Use describe_location for one address or search_file for text.', error.message);
+  }
+  return errorResult(codeOf(error), error instanceof Error ? error.message : String(error), error instanceof ToolError ? error.detail : undefined);
+}
 
 // a failed step keeps the code of its cause, such as a conflict or a full disk.
 function failedStep(step: ErrorCode, message: string, error: unknown) {
@@ -130,43 +137,18 @@ export interface StopSignal {
 
 const version = '1.0.0';
 
-// what a call may do. looked at again for every call.
-export interface Rights {
-  readonly write: boolean;
-  readonly raw: boolean;
-}
-
-// how the tools speak about files and rights.
-export interface Wording {
-  about: string;
-  source: string;
-  target: string;
-  // what a right is called, and how to get it.
-  right(name: keyof Rights): string;
-  grant(name: keyof Rights): string;
-}
-
-const localWording: Wording = {
-  about: 'This server opens no connection. What its tools return goes to the client, and with a hosted model on to its provider. '
-    + 'Hosted deployments should keep write and raw command tools off.',
-  source: 'a local file path',
-  target: 'a local path',
-  right: name => '--allow-' + name,
-  grant: name => 'Start with --allow-' + name + '.',
-};
-
 export interface ServerOptions {
   store: DiskContextStore;
   engine: WasmEngine;
-  rights: Rights;
-  files: ClientFiles;
-  transport?: 'local' | 'hosted';
-  wording?: Wording;
+  allowWrite: boolean;
+  allowRaw: boolean;
+  // where clients may read and write. undefined for everywhere.
+  files?: string[];
   stop?: StopSignal;
 }
 
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
-type Opened = Pick<StoredContext, 'id' | 'target' | 'loadBase' | 'artifactHash' | 'files' | 'work'>;
+type Opened = Pick<StoredContext, 'id' | 'target' | 'loadBase' | 'artifactHash'>;
 
 interface Live {
   head: string | null;
@@ -176,13 +158,14 @@ interface Live {
 }
 
 export function createRzwebMcpServer(options: ServerOptions): McpServer {
-  const { store, engine, rights, files, stop, transport = 'local', wording = localWording } = options;
+  const { store, engine, allowWrite, allowRaw, files, stop } = options;
   const server = new McpServer(
     { name: 'rzweb', version },
     {
       instructions:
         'RzWeb Context MCP. Open or create a context, then call analysis_start and wait. Read tools take context_id. '
-        + wording.about,
+        + 'This server opens no connection. What its tools return goes to the client, and with a hosted model on to its provider. '
+        + 'Hosted deployments should keep write and raw command tools off.',
     }
   );
 
@@ -212,6 +195,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     };
   }
 
+  const permissions = { write: allowWrite, raw: allowRaw };
   type Handler<Input> = (args: Input, extra: Extra) => Promise<CallToolResult>;
   // unknown arguments are refused, so that a mistyped one cannot change its meaning.
   // the last failures for a problem report, without anything about the files.
@@ -224,18 +208,18 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   function tool<Shape extends z.ZodRawShape>(
     name: string,
     { description, needs, changes = needs && 'adds', inputSchema }: {
-      description: string; needs?: keyof Rights; changes?: 'adds' | 'replaces' | 'nothing'; inputSchema?: Shape;
+      description: string; needs?: keyof typeof permissions; changes?: 'adds' | 'replaces' | 'nothing'; inputSchema?: Shape;
     },
     handler: Handler<z.output<z.ZodObject<Shape>>>,
   ) {
+    const off = needs && !permissions[needs] ? 'This tool is off. Start with --allow-' + needs + '.' : '';
     const guarded: Handler<z.output<z.ZodObject<Shape>>> = async (args, extra) => {
-      const answer = needs && !rights[needs] ? errorResult('not-permitted', 'This tool is off. ' + wording.grant(needs))
-        : await handler(args, extra).catch(failure);
+      const answer = off ? errorResult('not-permitted', off) : await handler(args, extra).catch(failure);
       note(name, answer);
       return answer;
     };
     server.registerTool(name, {
-      description: needs && !rights[needs] ? 'Disabled. Needs ' + wording.right(needs) + '. ' + description : description,
+      description: off ? 'Disabled. Needs --allow-' + needs + '. ' + description : description,
       inputSchema: z.strictObject(inputSchema ?? {} as Shape),
       annotations: { readOnlyHint: !changes || changes === 'nothing', destructiveHint: changes === 'replaces', openWorldHint: false },
     }, guarded as never);
@@ -260,24 +244,15 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     return ctx;
   };
 
-  // the debug file is read together with the program. added holds one that is not stored yet.
-  const openImage = async (ctx: Opened, image: FileBytes, rzdb?: Uint8Array | null, original = live?.original ?? image, added: { hash: string; data: Uint8Array }[] = []) => {
-    const listed = debugFile(rzdb?.length ? readRecord(rzdb).files : ctx.files ?? []);
-    const debug = listed && (added.find(({ hash }) => hash === listed.sha256)?.data ?? (await store.getArtifact(listed.sha256))?.data.whole());
-    let place;
-    try {
-      place = debug && !ctx.target ? debugPlace(original, debug, programPath(ctx.id, ctx.artifactHash)) : undefined;
-    } catch { /* debug_companion_records tells why it is not used */ }
-    await engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, hash: ctx.artifactHash, debugFile: place });
-    if (!rzdb?.length) engine.record = { ...engine.record, files: ctx.files ?? [], work: ctx.work };
-  };
+  const openImage = (ctx: Opened, image: FileBytes, rzdb?: Uint8Array | null) =>
+    engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, hash: ctx.artifactHash });
 
   const load = async (ctx: StoredContext, original: FileBytes, revision: StoredRevision | null) => {
     const { image, edits } = revision ? await readWorking(revision, original) : { image: original };
     const history = new EditHistory();
     history.restore(edits, image);
     live = null;
-    await openImage(ctx, image, revision?.rzdb, original);
+    await openImage(ctx, image, revision?.rzdb);
     live = { head: ctx.currentRevisionId, original, image, history };
   };
 
@@ -289,7 +264,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   const commit = async (
     id: string, rzdb: Uint8Array | null, reason: RevisionReason,
     { depth, key, ...options }: { depth?: number; key?: string; analysisJobId?: string; derivedFrom?: RevisionOrigin; runtimeKey?: string;
-      loadBase?: string; changes?: string[]; attached?: AttachedFile[] } = {},
+      loadBase?: string; changes?: string[] } = {},
   ) => {
     if (!live || !rzdb?.length) throw new Error('Rizin could not save the project.');
     const revision = await store.commitRevision(id, rzdb, reason, depth, key, {
@@ -346,7 +321,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   };
 
   const savedText = () => new TextDecoder().decode(engine.saveRzdb() ?? new Uint8Array());
-  const projectText = (ctx: Opened) => ({
+  const projectText = (ctx: StoredContext) => ({
     save: () => {
       const project = engine.saveRzdb();
       if (!project?.length) throw new Error('Rizin could not save the project.');
@@ -355,16 +330,14 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     load: (project: Uint8Array) => openImage(ctx, live!.image, project),
   });
 
-  const commitAnnotation = async <T extends object>(
-    ctx: StoredContext, apply: () => T | Promise<T>, describe: (receipt: T) => string, attached?: AttachedFile[],
-  ) => {
+  const commitAnnotation = async <T extends object>(ctx: StoredContext, apply: () => T | Promise<T>, describe: (receipt: T) => string) => {
     const id = ctx.id;
     const backup = engine.saveRzdb();
     if (!live || !backup?.length) return errorResult('edit-failed', 'Could not save rollback data.');
     try {
       const receipt = await apply();
       if ('changed' in receipt && receipt.changed === false) return jsonResult(receipt);
-      return jsonResult({ ...receipt, revision_id: (await commit(id, engine.saveRzdb(), 'edits', { changes: [describe(receipt)], attached })).id });
+      return jsonResult({ ...receipt, revision_id: (await commit(id, engine.saveRzdb(), 'edits', { changes: [describe(receipt)] })).id });
     } catch (error) {
       engine.close();
       await openImage(ctx, live.image, backup);
@@ -381,7 +354,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   const run = (command: string) => engine.cmd(command);
   const records = (table: Table, target?: RawTarget) => {
     try {
-      return readTable(table, engine.readReport(commandOf(table)), target);
+      return readTable(table, engine.readReport(table), target);
     } catch (error) {
       if (error instanceof OutputTooLarge) throw error;
       throw new ToolError('unavailable', 'Could not read ' + tables[table] + '.', String(error));
@@ -416,15 +389,27 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     return { ...project, savedBy: revision?.identity?.runtimeKey };
   };
 
-  const replacing = 'Replacing a file needs ' + wording.right('write') + '.';
+  // looks at every path before it writes the first file.
+  const saveFiles = async (contents: Record<string, Uint8Array | FileBytes>) => {
+    const taken = () => new ToolError('file-exists', 'That file exists. Choose another path or start with --allow-write.');
+    const places = await Promise.all(Object.entries(contents).map(async ([file, data]) => ({ target: await permittedPath(file, files), data })));
+    if (!allowWrite) for (const { target } of places) if (await fs.lstat(target).catch(() => null)) throw taken();
+    for (const { target, data } of places) {
+      await atomicWrite(target, data, allowWrite).catch(error => { throw error instanceof Error && 'code' in error && error.code === 'EEXIST' ? taken() : error; });
+    }
+  };
+
   // writes the files of an export into the folder of its path.
   const writeExport = async (outPath: string, found: Record<string, Uint8Array>) => {
     const contents = Object.fromEntries(Object.entries(found).map(([name, data]) => [path.join(path.dirname(outPath), name), data]));
-    await files.save(contents, rights.write);
+    await saveFiles(contents);
     return Object.keys(contents);
   };
 
-  const workspaceOf = (id: string) => store.readExtras(id, live!.original);
+  const workspaceOf = async (id: string) => {
+    const extras = await store.getExtras(id);
+    return extras && await decodeExtras({ extras }, live!.original);
+  };
 
   // the baseline of a comparison, as it is in the library.
   const savedSide = async (id: string, wanted?: string) => {
@@ -465,8 +450,8 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     },
     async ({ diagnostics }) => jsonResult({
       ...engine.profile(),
-      permissions: { editAnnotations: rights.write, rawCommands: rights.raw, files: files.folders },
-      transport,
+      permissions: { editAnnotations: allowWrite, rawCommands: allowRaw, files },
+      transport: 'local',
       cancellation: stop ? 'within-commands' : 'between-stages',
       diagnostics: diagnostics ? {
         server: version, node: process.version, system: process.platform + ' ' + process.arch,
@@ -534,7 +519,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const found = contexts.filter(ctx => Boolean(ctx.archived) === archived &&
         [ctx.name, ctx.artifactHash, ...ctx.tags ?? []].some(value => value.toLowerCase().includes(text)));
       found.sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
-      const listed = found.map(({ notes: _notes, ...ctx }) => brief(ctx));
+      const listed = found.map(({ notes: _notes, ...ctx }) => ctx);
       return jsonResult({ ...paginate(listed, offset, limit ?? 50), unreadable: unreadable.length ? unreadable : undefined });
     }
   );
@@ -555,7 +540,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       if (name === '') return errorResult('invalid-name', 'A project needs a name.');
       const tags = change.tags && [...new Set(change.tags.map(tag => tag.trim()).filter(Boolean))];
       const patch = Object.fromEntries(Object.entries({ ...change, name, tags }).filter(([, value]) => value !== undefined));
-      return jsonResult(brief(await store.update(context_id, patch)));
+      return jsonResult(await store.update(context_id, patch));
     }
   );
 
@@ -592,8 +577,8 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     },
     async ({ context_id, log_offset }) => {
       const ctx = await requireContext(context_id);
-      const revisions = (await store.listRevisions(context_id)).map(brief);
-      return jsonResult({ ...brief(ctx), revisions, log: paginate((await store.getLog(context_id)).reverse(), log_offset, 50) });
+      const revisions = await store.listRevisions(context_id);
+      return jsonResult({ ...ctx, revisions, log: paginate((await store.getLog(context_id)).reverse(), log_offset, 50) });
     }
   );
 
@@ -617,6 +602,11 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   const step = z.union([z.string().min(1).max(4096), z.number().int().nonnegative()]);
   const memberPath = z.union([step, z.array(step).max(8)]);
   const stepsOf = (member: z.output<typeof memberPath>) => Array.isArray(member) ? member : [member];
+  const chooseFile = async (chosen: string) => {
+    const filePath = await permittedPath(chosen, files);
+    if (!(await fs.stat(filePath)).isFile()) throw new ToolError('invalid-path', 'Choose a file.');
+    return filePath;
+  };
   const listMembers = async (archive: Archive, extra: Extra, { filter = '', programs_only = false, offset = 0, limit = 50 }) => {
     // what a file is shows in its first bytes. in a large archive this goes on with the next call.
     const until = Date.now() + 15_000;
@@ -644,7 +634,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       },
     },
     exclusive(async ({ path: chosen, member = [], ...options }, extra) => {
-      const archive = (await members.open(await files.open(chosen), stepsOf(member), drive(extra), true))!;
+      const archive = (await members.open(await chooseFile(chosen), stepsOf(member), drive(extra), true))!;
       if (archive.format === inside && !archive.members.length) return errorResult('unsupported', 'No files were found inside this one. context_create opens it as it is.');
       return jsonResult(await listMembers(archive, extra, options));
     }),
@@ -679,25 +669,25 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     'context_create',
     {
       changes: 'adds',
-      description: 'Create a context from ' + wording.source + '. A container, such as an archive, a package or a universal binary, answers with its members first. '
+      description: 'Create a context from a local file path. A container, such as an archive, a package or a universal binary, answers with its members first. '
         + 'Repeat the call with the index or the name of one, or with a list of them for files in files. An empty list opens the container itself. '
         + 'existing lists saved projects of the same file. detected tells what Rizin makes of the file: '
-        + 'its format, processor, base, entries, maps and the resources that exist for it. With a target or load_base, opened_as tells the same for the chosen way. '
-        + 'target_from takes the target of a saved project, such as the one of an earlier build.',
+        + 'its format, processor, base, entries, maps and the resources that exist for it. With a target or load_base, opened_as tells the same for the chosen way.',
       inputSchema: {
         path: z.string(), name: z.string().trim().min(1).max(255).optional(),
         analysis_depth: z.number().int().min(1).max(3).optional(),
         member: memberPath.optional(), allow_growth: z.boolean().optional(), load_base: hexAddress.optional(),
-        target: rawTarget.optional(), target_from: z.string().optional(),
+        target: z.strictObject({ arch: z.string(), bits: z.number().int(), bigEndian: z.boolean(), cpu: z.string().optional(), base: rawLocation.optional(),
+          entry: rawLocation.optional(),
+          regions: z.array(z.strictObject({offset: z.number().int().nonnegative(), address: rawLocation, size: z.number().int().positive()})).min(1).max(mostRegions).optional()
+        }).optional(),
       },
     },
-    exclusive(async ({ path: chosen, name, analysis_depth, target: given, target_from, member, allow_growth, load_base }, extra) => {
-      if (given && target_from !== undefined) return errorResult('invalid-argument', 'Give either target or target_from.');
-      const wanted = target_from === undefined ? given : (await requireContext(target_from)).target;
-      if (target_from !== undefined && !wanted) return errorResult('invalid-argument', 'This project was not opened with a target.');
-      const file = await files.open(chosen);
-      let from: FilePart = { offset: 0, size: file.size };
-      let title = file.name;
+    exclusive(async ({ path: chosen, name, analysis_depth, target: wanted, member, allow_growth, load_base }, extra) => {
+      const file = path.basename(chosen) || 'binary';
+      const filePath = await chooseFile(chosen);
+      let from: FilePart = { offset: 0, size: (await fs.stat(filePath)).size };
+      let title = file;
       let behind: string | undefined;
       let place: Placement | undefined;
       // it has a header of its own.
@@ -705,8 +695,8 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       let origin: ProjectOrigin | undefined;
       const steps = member === undefined ? undefined : stepsOf(member);
       // an empty list and a raw target stand for the file as it is, but not for text that writes down bytes.
-      if (steps?.length || !steps && (!wanted || (await members.format(file))?.text)) {
-        const archive = await members.open(file, steps?.slice(0, -1) ?? [], drive(extra), !!steps).catch(error => {
+      if (steps?.length || !steps && (!wanted || (await members.format(filePath))?.text)) {
+        const archive = await members.open(filePath, steps?.slice(0, -1) ?? [], drive(extra), !!steps).catch(error => {
           if (steps?.length || codeOf(error) !== 'open-failed') throw error;
           throw new ToolError('open-failed', error.message + ' An empty list as member opens the file as it is.');
         });
@@ -743,10 +733,10 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
           // libraries and universal files keep the record that they always had.
           if (['ar', 'macho'].includes(archive.format.id) && !archive.trail.length) {
             title += ' · ' + name.replace(/[\\/]/g, '_').slice(0, 180);
-            origin = { kind: 'member', name: file.name };
+            origin = { kind: 'member', name: file };
           } else {
             if (steps) title += ' · ' + name.replace(/^.*\//, '');
-            origin = { kind: 'member', name: file.name, hash: await members.hash(file, () => unwanted(extra)), path: originPath([...archive.trail, name]) };
+            origin = { kind: 'member', name: file, hash: await members.hash(filePath, () => unwanted(extra)), path: originPath([...archive.trail, name]) };
           }
         }
       }
@@ -768,7 +758,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
         told = done;
         await report(extra, done, from.size ?? 0, 'Reading the file');
       };
-      return store.importFile(file.place, from, step, async (data, hash) => {
+      return store.importFile(filePath, from, step, async (data, hash) => {
         const opened = { id: randomUUID(), target, loadBase, artifactHash: hash };
         type Facts = TargetFacts | { error: string };
         const describe = async (as: Opened): Promise<Facts> => {
@@ -814,16 +804,14 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   const importBundle = async (bundle: ProjectBundle, file: string) => {
     const { name, rzdb, metadata } = bundle;
     const image = FileBytes.of(bundle.binary);
-    const { original = image, edits, notes, log, attached = [], ...workspace } = await decodeExtras(bundle, image);
+    const { original = image, edits, notes, log, ...workspace } = await decodeExtras(bundle, image);
     const { target, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey } = metadata ?? {};
     const history = new EditHistory();
     history.restore(edits, image);
     const opened = { id: randomUUID(), target, artifactHash: await store.hashBytes(original.whole()) };
     live = null;
-    await openImage(opened, image, rzdb, original, attached);
-    const names = new Map(engine.record.files.map(({ sha256, path }) => [sha256, path]));
+    await openImage(opened, image, rzdb);
     const imported = await store.createContext({
-      attached: attached.map(({ hash, data }) => ({ name: names.get(hash)!, data })),
       id: opened.id, name, data: original, rzdb, target, analysisKey, achievedDepth, analysisDepth, runtimeKey, loadBase: engine.loadBase,
       notes, extras: encodeExtras(workspace, original), log, working: original !== image || edits ? { image, edits } : undefined,
       origin: metadata?.origin ?? { kind: 'import', name: file },
@@ -837,11 +825,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   const importDatabase = async (ctx: StoredContext, rzdb: Uint8Array) => {
     const run = (command: string) => engine.cmd(command);
     const own = savedHere(rzdb, ctx.artifactHash);
-    const record = takeRecord(rzdb, engine.record);
-    await openImage({ ...ctx, files: record.files, loadBase: ctx.target ? undefined : projectBase(rzdb) }, live!.image);
+    await openImage({ ...ctx, loadBase: ctx.target ? undefined : projectBase(rzdb) }, live!.image);
     const layout = own ? null : fileLayout(run);
     engine.applyProject(rzdb);
-    engine.record = record;
     if (layout) checkProjectFile(run, layout);
     return (await commit(ctx.id, engine.saveRzdb(), 'restore', { depth: 0, changes: ['Rizin project loaded from a file'] })).id;
   };
@@ -854,15 +840,17 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       inputSchema: { path: z.string(), context_id: z.string().optional() },
     },
     exclusive(async ({ path: chosen, context_id }) => {
-      const file = await files.open(chosen);
+      const filePath = await permittedPath(chosen, files);
+      const file = await fs.stat(filePath);
+      if (!file.isFile()) return errorResult('invalid-path', 'Choose a file.');
       if (file.size > projectLimit) return errorResult('too-large', `A project file can have up to ${projectLimit / 2 ** 20} MiB.`);
-      const data = wholeFile(file);
+      const data = new Uint8Array(await fs.readFile(filePath));
       const ctx = context_id === undefined ? undefined : await ensureLive(context_id);
       try {
         if (isProjectBundle(data)) {
           if (ctx) return errorResult('invalid-project', 'This file holds a complete project. Leave out context_id to import it as a new one.');
           const bundle = await readProject(data, async hash => (await store.getArtifact(hash))?.data.source.data);
-          return jsonResult({ context_id: await importBundle(bundle!, file.name) });
+          return jsonResult({ context_id: await importBundle(bundle!, path.basename(chosen)) });
         }
         if (!ctx) return errorResult('invalid-bundle', 'Not a .rzwebprj file. To load a .rzdb, pass the context_id of the project that has its file.');
         const revision_id = await importDatabase(ctx, data);
@@ -881,7 +869,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     exclusive(async ({ context_id }) => {
       await ensureLive(context_id);
       try {
-        return jsonResult(brief(await commit(context_id, engine.saveRzdb(), 'manual')));
+        return jsonResult(await commit(context_id, engine.saveRzdb(), 'manual'));
       } catch (error) {
         return failedStep('checkpoint-failed', 'Could not save the revision.', error);
       }
@@ -908,10 +896,10 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       try {
         await load(current, artifact.data, candidate);
         const { achievedDepth, analysisKey: key, identity } = candidate.meta;
-        return jsonResult(brief(await commit(context_id, candidate.rzdb, 'restore', {
+        return jsonResult(await commit(context_id, candidate.rzdb, 'restore', {
           depth: achievedDepth ?? 0, key, runtimeKey: identity?.runtimeKey, changes: [restoreChange(candidate.meta)],
           derivedFrom: { kind: 'restore', contextId: context_id, revisionId: revision_id },
-        })));
+        }));
       } catch (error) {
         // the next call opens the saved head again.
         engine.close();
@@ -929,56 +917,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     },
     exclusive(async ({ context_id, name, revision_id }) => {
       const fork = await store.fork(context_id, name, revision_id);
-      return fork ? jsonResult(brief(fork)) : errorResult('not-found', 'Missing context or artifact');
-    })
-  );
-
-  const placeOwnWork = async (ctx: Opened) => {
-    const { placed, waiting } = await placeWork(run, projectText(ctx), engine.record.work!, { base: engine.loadBase ?? engine.ownBase, target: ctx.target });
-    engine.record.work = waiting;
-    return placed ? workChange(placed, waiting?.items.length ?? 0) : '';
-  };
-
-  tool(
-    'context_start_again',
-    {
-      changes: 'adds',
-      description: 'Open the original file of a project once more as a new project: at another base with load_base, with another processor or other regions with target, which keeps the addresses when it names no base, '
-        + 'or as before, which lets the analysis use a debug file that was attached later. Attached files, notes and tags come along. '
-        + 'Comments, highlights, and function names and signatures that were set by hand move by their place in the file. waiting is how many of them analysis_start will place. '
-        + 'Byte edits, other changes and the history stay in the old project.',
-      inputSchema: { context_id: z.string(), name: z.string().trim().min(1).max(255).optional(), load_base: hexAddress.optional(), target: rawTarget.optional() },
-    },
-    exclusive(async ({ context_id, name, load_base, target: chosen }) => {
-      const ctx = await ensureLive(context_id);
-      const target = chosen ? placedTarget(chosen, ctx.target) : ctx.target;
-      if (target && load_base) return errorResult('invalid-base', 'A raw target has its own base. Give the target with other regions.');
-      const rzdb = engine.saveRzdb();
-      if (!live || !rzdb?.length) return errorResult('export-failed', 'Could not read the current project.');
-      const { ownBase, record: { files: listed, runs } } = engine;
-      const { original } = live;
-      const { bookmarks, tags, searches, text } = await store.readExtras(ctx.id, original);
-      const loadBase = load_base ? address64(hex(load_base))! : target ? undefined : engine.loadBase;
-      const start = startFrom(listed, takeWork(run, rzdb, { base: engine.loadBase ?? ownBase, target: ctx.target }, bookmarks, engine.record.work), { base: loadBase ?? ownBase, target });
-      const next = { id: randomUUID(), target, loadBase, artifactHash: ctx.artifactHash, files: start.files, work: start.work };
-      live = null;
-      try {
-        await openImage(next, original);
-      } catch (error) {
-        return failedStep('open-failed', '', error);
-      }
-      // without an analysis there is nothing to wait for.
-      const line = start.work && !Object.keys(runs).length ? await placeOwnWork(next) : '';
-      const { work } = engine.record;
-      const created = await store.createContext({
-        ...next, work, name: name ?? ctx.name + ' (again)', data: original, loadBase: engine.loadBase,
-        notes: ctx.notes, analysisDepth: ctx.analysisDepth, editedFrom: ctx.editedFrom, origin: { kind: 'fork', name: ctx.name },
-        extras: encodeExtras({ tags, searches, bookmarks: start.bookmarks, text }, original),
-        ...(line && { rzdb: engine.saveRzdb() ?? undefined, log: [{ at: Date.now(), text: line }] }),
-      });
-      live = { head: created.currentRevisionId, original, image: original, history: new EditHistory() };
-      const waiting = work?.items.length ?? 0;
-      return jsonResult({ context_id: created.id, placed: (start.work?.items.length ?? 0) - waiting, waiting });
+      return fork ? jsonResult(fork) : errorResult('not-found', 'Missing context or artifact');
     })
   );
 
@@ -990,7 +929,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       inputSchema: { context_id: z.string(), revision_id: z.string(), pinned: z.boolean() },
     },
     exclusive(async ({ context_id, revision_id, pinned }) => {
-      return jsonResult(brief(await store.pinRevision(context_id, revision_id, pinned)));
+      return jsonResult(await store.pinRevision(context_id, revision_id, pinned));
     })
   );
 
@@ -1017,24 +956,19 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   tool(
     'context_export_bundle',
     {
-      changes: rights.write ? 'replaces' : 'adds',
-      description: 'Write the project to ' + wording.target + '. bundle is a .rzwebprj file with the binary. without-file leaves the binary out, so that importing it '
-        + 'needs a context of the same file. legacy is a bundle for older RzWeb releases, without history of byte edits. raw is a .rzdb for Rizin. binary is the file itself with its changed bytes, and text writes them in the form of the Intel hex, S-record or TI-TXT file that they came from. ' + replacing
-        + ' A bundle always lists the attached files. attached puts their bytes in as well, up to 100 MiB, and missing_files names the ones that are not stored here.',
-      inputSchema: {
-        context_id: z.string(), path: z.string(), format: z.enum(['bundle', 'without-file', 'legacy', 'raw', 'binary', 'text']).optional(), attached: z.boolean().optional(),
-      },
+      changes: allowWrite ? 'replaces' : 'adds',
+      description: 'Write the project to a local path. bundle is a .rzwebprj file with the binary. without-file leaves the binary out, so that importing it '
+        + 'needs a context of the same file. legacy is a bundle for older RzWeb releases, without history of byte edits. raw is a .rzdb for Rizin. binary is the file itself with its changed bytes, and text writes them in the form of the Intel hex, S-record or TI-TXT file that they came from. Replacing a file needs --allow-write.',
+      inputSchema: { context_id: z.string(), path: z.string(), format: z.enum(['bundle', 'without-file', 'legacy', 'raw', 'binary', 'text']).optional() },
     },
-    exclusive(async ({ context_id, path: outPath, format = 'bundle', attached }) => {
-      if (attached && format !== 'bundle') return errorResult('invalid-argument', 'Only the bundle format holds attached files.');
+    exclusive(async ({ context_id, path: outPath, format = 'bundle' }) => {
       const [ending, pattern] = formats[format];
       if (!pattern.test(path.basename(outPath))) return errorResult('invalid-path', `The ${format} format needs a path that ends in ${ending}.`);
-      await files.target(outPath);
+      await permittedPath(outPath, files);
       const write = async (data: Uint8Array | FileBytes) => {
-        await files.save({ [outPath]: data }, rights.write);
-        return jsonResult({ path: outPath, missing_files });
+        await saveFiles({ [outPath]: data });
+        return jsonResult({ path: outPath });
       };
-      let missing_files: string[] | undefined;
       if (format === 'binary') return write((await currentBytes(context_id)).image);
       if (format === 'text') {
         const { ctx, original, image } = await currentBytes(context_id);
@@ -1054,21 +988,11 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       }
       const workspace = await workspaceOf(ctx.id);
       const withFile = format !== 'without-file';
-      const listed = engine.record.files;
-      const stored = attached ? await Promise.all([...new Set(listed.map(file => file.sha256))].map(hash => store.getArtifact(hash))) : [];
-      const bytes = stored.flatMap(artifact => {
-        if (artifact && isLarge(artifact.data)) throw attachedTooLarge(artifact.data.size);
-        return artifact ? { hash: artifact.meta.hash, data: artifact.data.whole() } : [];
-      });
-      if (attached) missing_files = listed.filter(file => !bytes.some(({ hash }) => hash === file.sha256)).map(file => file.path);
       const project = format === 'raw' ? rzdb : format === 'legacy' ? encodeProjectBundle(ctx.name, image.whole(), rzdb)
         : await writeProject(ctx.name, image.whole(), rzdb, {
           runtime: 'local-mcp', originalHash: ctx.artifactHash, editedFrom: ctx.editedFrom, origin: ctx.origin,
           runtimeKey: engine.runtimeKey, analysisKey: ctx.analysisKey, achievedDepth: ctx.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth, target: ctx.target,
-        }, encodeExtras({
-          ...workspace, debug: currentRecords(workspace.debug, listed), notes: ctx.notes, log: await store.getLog(ctx.id),
-          original, edits: withFile ? history.snapshot() : undefined, attached: bytes,
-        }, image), withFile);
+        }, encodeExtras({ ...workspace, notes: ctx.notes, log: await store.getLog(ctx.id), original, edits: withFile ? history.snapshot() : undefined }, image), withFile);
       return write(project);
     })
   );
@@ -1113,7 +1037,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
           await new Promise<void>(resolve => setImmediate(resolve));
           if (cancelled()) break;
           try {
-            const step = takeStep(run, id, engine.record.removed, range, engine.pdb);
+            const step = takeStep(run, id, engine.record.removed, range);
             if (!range) engine.record.runs[id] = step.result;
             const rzdb = engine.saveRzdb();
             if (!rzdb?.length) throw new Error('Rizin could not save the results.');
@@ -1128,13 +1052,8 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
           reached = Math.max(reached, stages.findIndex(stage => stage === id) + 1);
         }
         if (saved) {
-          const changes = [analysisChange(finished, range)];
-          if (!failure && engine.record.work) {
-            const line = await placeOwnWork(ctx);
-            if (line) changes.push(line);
-            saved = engine.saveRzdb() ?? saved;
-          }
-          await commit(context_id, saved, 'analysis', { depth: reached, key, loadBase, analysisJobId: failure ? undefined : jobId, changes });
+          await commit(context_id, saved, 'analysis',
+            { depth: reached, key, loadBase, analysisJobId: failure ? undefined : jobId, changes: [analysisChange(finished, range)] });
         }
         if (failure) {
           const reason = failure instanceof Error ? failure.message : String(failure);
@@ -1199,59 +1118,29 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     selectRecords(rowsOf(id => records(id, target), table, live!.image.size, !!target), query, order);
   const tableId = z.enum(Object.keys(tables) as [Table, ...Table[]]);
   const recordOrder = z.enum(['native', 'name', 'address', 'physical']).optional();
-  const linkOf = ({ path: library, sha256, projectId }: ProjectFile) => ({ library, sha256, project_id: projectId });
-
-  // the exports of each linked library, once for each content.
-  const knownExports = new Map<string, LibraryExports>();
-  const linkedLibraries = async (signal: AbortSignal) => {
-    const found: LinkedLibrary[] = [];
-    for (const row of records('ilj')) {
-      const file = libraryFile(engine.record.files, String(row));
-      if (!file) continue;
-      let known = knownExports.get(file.sha256);
-      if (!known) {
-        const stored = await store.getArtifact(file.sha256);
-        if (!stored) continue;
-        known = (await readSavedAnalysis({ data: stored.data, rzdb: null, exports: true }, signal)).exports!;
-        knownExports.set(file.sha256, known);
-      }
-      const project = file.projectId ? await store.get(file.projectId) : undefined;
-      found.push({ file, ...known, loadBase: project?.artifactHash === file.sha256 ? project.loadBase : undefined });
-    }
-    return found;
-  };
 
   tool(
     'list_records',
     {
       description: 'Read a paged Explorer table in native, name, virtual address or file offset order. source tells where its rows come from. '
-        + 'A class (icj, aclj) lists its bases, tables, methods and fields in members. A library (ilj) that link_library linked has it in linked, '
-        + 'and an import (iij) that a linked library exports has the project and the address there in found_in.',
+        + 'A class (icj, aclj) lists its bases, tables, methods and fields in members.',
       inputSchema: {
         context_id: z.string(), table: tableId, order: recordOrder, ...pageFields,
       },
     },
-    exclusive(async ({ context_id, table, query, order, offset, limit }, { signal }) => {
+    exclusive(async ({ context_id, table, query, order, offset, limit }) => {
       const { target } = await ensureLive(context_id);
-      const linked = table === 'iij' ? await linkedLibraries(signal) : [];
       const page = paginate(explorerRows(table, target, query, order), offset, limit ?? 50);
-      return jsonResult({ table, title: tables[table], source: tableSources[table], ...page, items: page.items.map(row => {
-        const file = table === 'ilj' ? libraryFile(engine.record.files, String(row.value)) : undefined;
-        const provider = linked.length ? findProvider(row.value as { name: string; libname?: string }, linked) : null;
-        return {
-          ...recordRow(row, table), ...(file && { linked: linkOf(file) }),
-          ...(provider && { found_in: { ...linkOf(provider.file), address: provider.address } }),
-        };
-      }) });
+      return jsonResult({ table, title: tables[table], source: tableSources[table], ...page, items: page.items.map(row => recordRow(row, table)) });
     })
   );
 
   tool(
     'export_table',
     {
-      changes: rights.write ? 'replaces' : 'adds',
-      description: 'Write the rows of list_records to ' + wording.target + ' that ends in .json, .csv or .md, together with the file, revision, analysis depth, settings and engine '
-        + 'they came from. For a CSV that is a second file, <path>.manifest.json. ' + replacing,
+      changes: allowWrite ? 'replaces' : 'adds',
+      description: 'Write the rows of list_records to a local path that ends in .json, .csv or .md, together with the file, revision, analysis depth, settings and engine '
+        + 'they came from. For a CSV that is a second file, <path>.manifest.json. Replacing a file needs --allow-write.',
       inputSchema: { context_id: z.string(), path: z.string(), table: tableId, query: pageFields.query, order: recordOrder },
     },
     exclusive(async ({ context_id, path: outPath, table, query, order }) => {
@@ -1267,10 +1156,10 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   tool(
     'export_report',
     {
-      changes: rights.write ? 'replaces' : 'adds',
+      changes: allowWrite ? 'replaces' : 'adds',
       description: 'The findings in a project: its notes and the comments, bookmarks and function names that people added, each with the function, section, file offset and '
         + 'instruction at its address, and the file, revision and engine they belong to. baseline_id adds the differences from that project. '
-        + 'A path that ends in .json, .csv or .md gets the report instead of the reply. ' + replacing,
+        + 'A path that ends in .json, .csv or .md gets the report instead of the reply. Replacing a file needs --allow-write.',
       inputSchema: { context_id: z.string(), path: z.string().optional(), baseline_id: z.string().optional(), baseline_revision: z.string().optional() },
     },
     exclusive(async ({ context_id, path: outPath, baseline_id, baseline_revision }, { signal }) => {
@@ -1279,7 +1168,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const ctx = await ensureLive(context_id);
       const saved = baseline_id === undefined ? undefined : await savedSide(baseline_id, baseline_revision);
       const rzdb = engine.saveRzdb() ?? new Uint8Array();
-      const rows = readFindings(run, rzdb, (await workspaceOf(ctx.id)).bookmarks ?? [], Boolean(ctx.target));
+      const rows = readFindings(run, rzdb, (await workspaceOf(ctx.id))?.bookmarks ?? [], Boolean(ctx.target));
       const project = await projectFacts(ctx);
       const compared = saved && await compareWith(saved, ctx, signal);
       const comparison = compared && comparisonPart({ project, baseline: compared.baseline, summary: compared.summary, warnings: compared.warnings }, compared.report.rows);
@@ -1617,206 +1506,32 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     }),
   );
 
-  const readChosen = async (chosen: string, limit = wholeFileBytes) => {
-    const file = await files.open(chosen);
-    if (file.size > limit) throw new ToolError('too-large', `Choose a file up to ${limit / 2 ** 20} MiB.`);
-    return wholeFile(file);
-  };
-
-  const readCompanion = async (data: Uint8Array, target?: RawTarget) => {
-    if (target) throw new ToolError('unsupported', 'Debug files require a program that was opened with its detected target.');
-    try {
-      const { original } = live!;
-      const match = matchDebugFile(original, data);
-      const { identity } = match;
-      const { debug } = await readSavedAnalysis({ rzdb: null, debug: identity, ...(pdbPath(identity)
-        ? { data: original, debugFile: debugPlace(original, data, '') } : { data: FileBytes.of(match.data) }) });
-      if (!debug) throw new Error('No debug records were returned.');
-      return { identity, reports: debug };
-    } catch (error) {
-      if (error instanceof ToolError) throw error;
-      throw new ToolError('invalid-debug-file', 'This debug file cannot be used.', String(error));
-    }
-  };
-
-  // the records of the attached debug file. they stay with the project when its bytes do not.
-  const attachedRecords = async (ctx: StoredContext) => {
-    const listed = debugFile(engine.record.files);
-    const saved = currentRecords((await store.readExtras(ctx.id, live!.original)).debug, engine.record.files);
-    if (saved) return saved;
-    if (!listed) throw new ToolError('not-found', 'This project has no debug file. Give the path of one, or attach it with attach_file.', debugNote(live!.original) ?? undefined);
-    const stored = await store.getArtifact(listed.sha256);
-    if (!stored) throw new ToolError('not-found', `The bytes of ${listed.path} are not stored here. Call attach_file with the file that has the SHA-256 ${listed.sha256}.`);
-    const { identity, reports } = await readCompanion(stored.data.whole(), ctx.target);
-    return describeRecords(listed, identity, reports);
-  };
-
-  // the line that the debug information gives for an address. its records stay when the debug file is missing.
-  let lines: { of: string; samples: LineSample[] } | undefined;
-  const sourceOf = async (ctx: StoredContext, address: string) => {
-    if (ctx.target) return null;
-    const { files: listed } = engine.record;
-    // the lines are the same as long as the program, its debug file and its base are.
-    const of = [ctx.id, debugFile(listed)?.sha256, engine.loadBase].join();
-    if (lines?.of !== of) {
-      const rows = records('ixj');
-      const saved = rows.length ? undefined : currentRecords((await store.readExtras(ctx.id, live!.original)).debug, listed);
-      lines = { of, samples: lineSamples(saved ? moveRecords(saved.reports.ixj, engine.ownBase, engine.loadBase) : rows) };
-    }
-    return lineAt(lines.samples, address);
-  };
-
-  const attachedText = async (source: string) => {
-    const file = engine.record.files.find(entry => entry.path === projectPath(source));
-    const stored = file && await store.getArtifact(file.sha256);
-    if (file && !stored) throw new ToolError('not-found', `The bytes of ${file.path} are not stored here. Call attach_file with the file that has the SHA-256 ${file.sha256}.`);
-    return stored ? { path: file!.path, data: stored.data.whole(), nameOnly: false } : null;
-  };
-
-  // looks for the longest end of the path below one folder.
-  const localText = async (root: string, source: string) => {
-    await files.target(root);
-    const parts = projectPath(source).split('/');
-    for (let skipped = 0; skipped < parts.length; skipped++) {
-      const chosen = path.join(root, ...parts.slice(skipped));
-      let data;
-      try {
-        data = await readChosen(chosen, sourceLimit);
-      } catch (error) {
-        if (error instanceof ToolError && error.code === 'too-large') throw error;
-        continue;
-      }
-      return { path: chosen, data, nameOnly: skipped === parts.length - 1 && parts.length > 1 };
-    }
-    return null;
-  };
-
   tool(
     'debug_companion_records',
     {
-      description: 'Read the source files (ixfj), source lines (ixj) or symbols (isj) of the debug file that is attached to the project, '
-        + 'or of the file at path. It must be of this very build: an ELF debug file with the build ID or debug link of the program, '
-        + 'a PDB with its GUID and age, which has symbols only, or the file in Contents/Resources/DWARF of a .dSYM folder with its UUID. The addresses are those of the project.',
+      description: 'Validate a local ELF debug companion and read its source or symbol records.',
       inputSchema: {
-        context_id: z.string(), path: z.string().optional(), table: z.enum(['ixfj', 'ixj', 'isj']).optional(),
+        context_id: z.string(), path: z.string(), table: z.enum(['ixfj', 'ixj', 'isj']).optional(),
         offset: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(100).optional(),
       },
     },
     exclusive(async ({ context_id, path: chosen, table = 'ixj', offset, limit }) => {
-      const ctx = await ensureLive(context_id);
-      const { reports, ...about } = chosen === undefined ? await attachedRecords(ctx)
-        : await readCompanion(await readChosen(chosen, companionByteLimit), ctx.target);
-      return jsonResult({ ...about, table, ...paginate(moveRecords(reports[table], engine.ownBase, engine.loadBase), offset, limit ?? 50) });
-    }),
-  );
-
-  tool(
-    'project_files',
-    {
-      description: 'The files that belong to a project beside its program: libraries, its debug file, sources and others. stored tells whether their bytes are here. '
-        + 'A missing one is found again by its SHA-256: call attach_file with that file.',
-      inputSchema: { context_id: z.string(), role: z.enum(fileRoles).optional(), ...pageFields },
-    },
-    exclusive(async ({ context_id, role, query = '', offset, limit }) => {
-      const ctx = await requireContext(context_id);
-      const open = live && engine.currentContextId === context_id && ctx.currentRevisionId === live.head;
-      const rzdb = open ? null : await store.getCurrentRzdb(context_id);
-      const listed = open ? engine.record.files : rzdb ? readRecord(rzdb).files : ctx.files ?? [];
-      const text = query.trim().toLowerCase();
-      const page = paginate(listed.filter(file => (!role || file.role === role) && (file.path.toLowerCase().includes(text) || file.sha256 === text)), offset, limit ?? 50);
-      return jsonResult({ ...page, items: await Promise.all(page.items.map(async file => ({ ...file, stored: await store.hasArtifact(file.sha256) }))) });
-    }),
-  );
-
-  // opens the project again with another list of files. rizin takes names and types of a debug file only into a program without any work.
-  const relist = async (ctx: StoredContext, next: ProjectFile[], added: { hash: string; data: Uint8Array }[]) => {
-    const before = engine.record.files;
-    engine.record.files = next;
-    if (debugFile(before)?.sha256 === debugFile(next)?.sha256) return;
-    const project = projectText(ctx).save();
-    const { loadBase, record: { runs, work, maps } } = engine;
-    const opened = { ...ctx, loadBase, files: before, work };
-    const seek = engine.cmd('s');
-    if (!Object.keys(runs).length) await openImage(opened, live!.image);
-    const untouched = !await hasWork(project, engine.saveRzdb());
-    await openImage({ ...opened, files: next }, live!.image, untouched ? null : project, live!.original, added);
-    engine.record.files = untouched ? next : afterWork(next);
-    if (untouched) {
-      engine.showMaps(maps);
-      engine.cmd('s ' + seek);
-    }
-  };
-
-  tool(
-    'attach_file',
-    {
-      description: 'Add the file at path to the files of a project. role says what it is, otherwise its content or a name that the program asks for does. '
-        + 'as is its path in the project, by default its name, and a file with that path is replaced. '
-        + 'A debug file must be of this very build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, '
-        + 'or the file of a .dSYM folder with its UUID. Its source lines are there at once, its names and types after analysis_start. '
-        + 'late in the answer means that the project had other work before. Then call context_start_again first and analyze the new project.',
-      needs: 'write',
-      inputSchema: { context_id: z.string(), path: z.string(), role: z.enum(fileRoles).optional(), as: z.string().max(1024).optional() },
-    },
-    exclusive(async ({ context_id, path: chosen, role, as }) => {
-      const ctx = await ensureLive(context_id);
-      const data = await readChosen(chosen);
-      const sha256 = await store.hashBytes(data);
-      const missing = engine.record.files.find(file => file.sha256 === sha256);
-      if (missing && !await store.hasArtifact(sha256)) {
-        await store.putArtifact(missing.path, FileBytes.of(data));
-        // the next call opens the project together with it.
-        if (missing.role === 'debug') engine.close();
-        return jsonResult({ file: missing, found_again: true });
+      const debugPath = await permittedPath(chosen, files);
+      const context = await requireContext(context_id);
+      if (context.target) return errorResult('unsupported', 'Debug companions require an ELF binary opened with its detected target.');
+      const artifact = await store.getArtifact(context.artifactHash);
+      if (!artifact) return errorResult('not-found', 'Missing original binary.');
+      const stat = await fs.stat(debugPath);
+      if (!stat.isFile() || stat.size > companionByteLimit) return errorResult('invalid-debug-file', 'Choose an ELF debug file up to 32 MiB.');
+      const data = await fs.readFile(debugPath);
+      try {
+        const identity = matchElfCompanion(artifact.data, data);
+        const result = await readSavedAnalysis({ data: FileBytes.of(data), rzdb: null, debug: true });
+        if (!result.debug) return errorResult('unavailable', 'No debug records were returned.');
+        return jsonResult({ identity, table, ...paginate(result.debug[table], offset, limit ?? 50) });
+      } catch (error) {
+        return errorResult('invalid-debug-file', 'The debug file could not be attached.', String(error));
       }
-      const name = projectPath(as ?? path.basename(chosen));
-      if (!name) return errorResult('invalid-path', 'A file needs a name in the project.');
-      const file: ProjectFile = { path: name, role: role ?? roleOf(name, data, live!.original, run, ctx.target), sha256, size: data.length, addedAt: Date.now() };
-      const records = file.role === 'debug' ? await readCompanion(data, ctx.target) : undefined;
-      return commitAnnotation(ctx, async () => {
-        await relist(ctx, addFiles(engine.record.files, [file]), [{ hash: sha256, data }]);
-        if (records) await store.updateExtras(ctx.id, workspace => ({ ...workspace, debug: describeRecords(file, records.identity, records.reports) }));
-        return { file: engine.record.files.find(entry => entry.path === name)! };
-      }, () => filesChange({ added: [file] }), [{ name, data }]);
-    }),
-  );
-
-  tool(
-    'link_library',
-    {
-      description: 'Say which saved project holds a library that this program needs, so that list_records can follow imports into it. library is a name of the ilj table. '
-        + 'The link is kept by the SHA-256 of the file in that project, never by its name. detach_file with the library removes it.',
-      needs: 'write',
-      inputSchema: { context_id: z.string(), library: z.string().min(1).max(1024), project_id: z.string() },
-    },
-    exclusive(async ({ context_id, library, project_id }) => {
-      const other = await requireContext(project_id);
-      const ctx = await ensureLive(context_id);
-      if (!records('ilj').includes(library)) return errorResult('not-found', `This program does not need a library ${library}. The ilj table of list_records has the names.`);
-      if (other.target) return errorResult('invalid-argument', 'That project maps raw bytes, so its file has no exports.');
-      const file: ProjectFile = { path: projectPath(library), role: 'library', sha256: other.artifactHash, size: other.fileSize, addedAt: Date.now(), projectId: other.id };
-      return commitAnnotation(ctx, () => {
-        engine.record.files = addFiles(engine.record.files, [file]);
-        return { file };
-      }, () => filesChange({ added: [file] }));
-    }),
-  );
-
-  tool(
-    'detach_file',
-    {
-      description: 'Remove a file from the files of a project by its path there. Earlier revisions still list it.',
-      needs: 'write',
-      inputSchema: { context_id: z.string(), path: z.string() },
-    },
-    exclusive(async ({ context_id, path: name }) => {
-      const ctx = await ensureLive(context_id);
-      const next = removeFile(engine.record.files, name);
-      const removed = engine.record.files.find(file => file.path === name)!;
-      return commitAnnotation(ctx, async () => {
-        await relist(ctx, next, []);
-        return { removed };
-      }, () => filesChange({ removed }));
     }),
   );
 
@@ -1870,48 +1585,20 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   tool(
     'describe_location',
     {
-      description: 'Read an instruction with its operands and what it does to registers, memory and the stack pointer, or metadata and variables for an analyzed function. source is the line that debug information gives for the address. '
+      description: 'Read an instruction with its operands and what it does to registers, memory and the stack pointer, or metadata and variables for an analyzed function. '
         + 'place names the section of an address, its function or else the closest flag, and the distance from there.',
       inputSchema: { context_id: z.string(), address: hexAddress, kind: z.enum(['instruction', 'function', 'place']) },
     },
     exclusive(async ({ context_id, address, kind }) => {
-      const ctx = await ensureLive(context_id);
+      const { target } = await ensureLive(context_id);
       const at = hex(address);
       if (kind === 'place') {
-        const links = readFileLinks(run, live!.image.size, Boolean(ctx.target));
+        const links = readFileLinks(run, live!.image.size, Boolean(target));
         const path = locationPath(at, describeAddress(run, at), links).map(part => ({ name: part.name, address: requireAddress(part.address) }));
         return jsonResult({ address: requireAddress(at), file_offset: address64(links.offsetOf(at)), path });
       }
       const info = kind === 'instruction' ? describeInstruction(run, at) : describeFunction(run, at);
-      if (!info) return errorResult('not-found', 'No ' + kind + ' record at ' + at);
-      const source = await sourceOf(ctx, at).catch(error => ({ error: error instanceof Error ? error.message : String(error) }));
-      return jsonResult({ ...info, source: source ?? undefined });
-    }),
-  );
-
-  tool(
-    'source_lines',
-    {
-      description: 'Read the text of the source line of an address and the lines around it. The debug information names the file. Its text comes from the file that is attached to the project '
-        + 'under this path, or with root from the file in this local folder whose path has the longest end in common. name_only means that no folder matched, only the name of the file.',
-      inputSchema: {
-        context_id: z.string(), address: hexAddress, root: z.string().optional(), radius: z.number().int().min(0).max(200).optional(),
-      },
-    },
-    exclusive(async ({ context_id, address, root, radius = 5 }) => {
-      const ctx = await ensureLive(context_id);
-      const at = await sourceOf(ctx, hex(address));
-      if (!at) return errorResult('not-found', 'The debug information has no source line for ' + hex(address) + '.');
-      const found = root === undefined ? await attachedText(at.file) : await localText(root, at.file);
-      if (!found) {
-        return errorResult('not-found', root === undefined ? `The text of ${at.file} is not in the project. Give the folder that holds it as root, or attach it with attach_file and this path as as.`
-          : `Below this folder is no file that ends like ${at.file}.`, `${at.file}:${at.line}`);
-      }
-      const lines = new TextDecoder().decode(found.data).split(/\r?\n/);
-      if (at.line > lines.length) return errorResult('not-found', `This text has ${lines.length} lines, but the debug information names line ${at.line}. It is from another version.`, found.path);
-      const first = Math.max(1, at.line - radius);
-      return jsonResult({ ...at, path: found.path, name_only: found.nameOnly || undefined,
-        lines: lines.slice(first - 1, at.line + radius).map((text, i) => ({ line: first + i, text })) });
+      return info ? jsonResult(info) : errorResult('not-found', 'No ' + kind + ' record at ' + at);
     }),
   );
 
@@ -2001,26 +1688,6 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     exclusive(async ({ context_id, address, change }) => {
       const context = await ensureLive(context_id);
       return commitAnnotation(context, () => editTypedAddress(run, savedText, hex(address), change), typedAddressChange);
-    }),
-  );
-
-  tool(
-    'edit_mapping',
-    {
-      description: 'Change which bytes of the file lie at an address. add maps a range of the file, also over others, such as one more memory bank. show puts a range on top of the others at its addresses, '
-        + 'and remove takes one away. id is map in the omlj table of list_records. The last row there is on top, and covered tells which rows are hidden. '
-        + 'Functions, comments and names belong to an address, not to the range that is shown there.',
-      needs: 'write',
-      inputSchema: { context_id: z.string(), change: z.discriminatedUnion('kind', [
-        z.strictObject({ kind: z.literal('add'), offset: z.number().int().nonnegative(), address: hexAddress, size: z.number().int().positive() }),
-        z.strictObject({ kind: z.literal('show'), id: z.number().int() }),
-        z.strictObject({ kind: z.literal('remove'), id: z.number().int() }),
-      ]) },
-    },
-    exclusive(async ({ context_id, change }) => {
-      const context = await ensureLive(context_id);
-      const edit = change.kind === 'add' ? { ...change, address: hex(change.address) } : change;
-      return commitAnnotation(context, () => editMaps(run, edit, live!.image.size), ({ map }) => mapChange(edit, map));
     }),
   );
 
@@ -2218,9 +1885,8 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   tool(
     'command',
     {
-      changes: rights.write ? 'replaces' : 'nothing',
-      description: 'Raw Rizin command. ' + (rights.write ? 'Its changes are saved, changed bytes too.'
-        : 'What it changes is dropped. Keeping changes needs ' + wording.right('write') + '.'),
+      changes: allowWrite ? 'replaces' : 'nothing',
+      description: 'Raw Rizin command. ' + (allowWrite ? 'Its changes are saved, changed bytes too.' : 'What it changes is dropped. Keeping changes needs --allow-write.'),
       needs: 'raw',
       inputSchema: { context_id: z.string(), command: z.string() },
     },
@@ -2228,10 +1894,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const ctx = await ensureLive(context_id);
       const effect = commandEffect(command);
       const projectNow = async () => projectKey(engine.saveRzdb() ?? new Uint8Array());
-      const before = rights.write || effect === 'none' ? undefined : await projectNow();
+      const before = allowWrite || effect === 'none' ? undefined : await projectNow();
       const removed = watchRemovals(run, command, engine.record.removed);
-      const { lostMaps } = engine;
-      const { report, image } = effect === 'file' && rights.write ? engine.editFile(command, live!.image)
+      const { report, image } = effect === 'file' && allowWrite ? engine.editFile(command, live!.image)
         : { report: engine.commandResult(command), image: undefined };
       if (report.interrupted) throw new Error('Stopped.');
       engine.record.removed = removed();
@@ -2240,11 +1905,11 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       if (before && (engine.followBase() || await projectNow() !== before)) {
         // the next call opens the saved head again.
         engine.close();
-        failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs ' + wording.right('write') + '.' };
-      } else if (!rights.write && writesBytes(command)) {
-        failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
+        failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs --allow-write.' };
+      } else if (!allowWrite && writesBytes(command)) {
+        failed = { code: 'not-permitted', message: 'Changing bytes needs --allow-write.' };
       } else if (report.error) failed = { code: 'command-failed', message: report.error };
-      if (rights.write && commandEffect(command, report) !== 'none') {
+      if (allowWrite && commandEffect(command, report) !== 'none') {
         // another call may replace the live core, so save an edit right away.
         try {
           revision_id = await saveCommand(ctx, command, report, image);
@@ -2256,10 +1921,9 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const { interrupted: _, error: __, log, ...rest } = fitOutput(report);
       if (rest.truncated) failed ??= { code: 'too-large', message: 'The output was cut, because it does not fit one reply.' };
       if (rest.invalidUtf8) failed ??= { code: 'command-failed', message: 'The output is not valid UTF-8.' };
-      const lost = engine.lostMaps.filter(at => !lostMaps.includes(at));
       // the saved project that opens next has its own.
       const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
-      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, note: lost.length ? lostText(lost) : undefined, seek, revision_id }), isError: Boolean(failed) };
+      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, seek, revision_id }), isError: Boolean(failed) };
     })
   );
 

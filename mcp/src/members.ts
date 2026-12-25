@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { Archive, Row, Step } from './containers/archive.js';
 import { formatOf } from './containers/formats.js';
 import { Levels } from './containers/levels.js';
-import { CHUNK } from './fileBytes.js';
-import type { ClientFile, OpenSource } from './fileScope.js';
+import { diskSource, type DiskSource } from './diskSource.js';
 import { ToolError } from './toolError.js';
 
 // takes a step of long work again and again until it is done. it stops by throwing.
@@ -12,46 +13,45 @@ export type Drive = <T>(work: Generator<undefined, T, void>, name: string) => Pr
 
 // the files inside a file. the one that was asked for last stays open, so that a client can go through its pages.
 export class Members {
-  private known?: { key: string; source: OpenSource; levels: Levels; hash?: string };
+  private known?: { key: string; source: DiskSource; levels: Levels; hash?: string };
 
   close() {
     this.known?.source.close();
     this.known = undefined;
   }
 
-  async hash(file: ClientFile, stopped: () => boolean) {
-    const known = await this.read(file);
-    if (known.hash) return known.hash;
-    const { source } = known;
+  // the hash of the file that was opened last.
+  async hash(file: string, stopped: () => boolean) {
+    const { known } = this;
+    if (known?.hash) return known.hash;
     const hash = createHash('sha256');
-    const chunk = new Uint8Array(CHUNK);
-    for (let at = 0; at < source.size; at += CHUNK) {
+    for await (const chunk of createReadStream(file, { highWaterMark: 1 << 20 })) {
       if (stopped()) throw new ToolError('cancelled', 'Stopped.');
-      const part = chunk.subarray(0, source.size - at);
-      source.read(at, part);
-      hash.update(part);
+      hash.update(chunk as Uint8Array);
     }
-    return known.hash = hash.digest('hex');
+    const digest = hash.digest('hex');
+    if (known) known.hash = digest;
+    return digest;
   }
 
-  private async read(file: ClientFile) {
-    const { size, mtimeMs } = await fs.stat(file.place);
-    const key = JSON.stringify([file.place, size, mtimeMs]);
+  private async read(file: string) {
+    const { size, mtimeMs } = await fs.stat(file);
+    const key = JSON.stringify([file, size, mtimeMs]);
     if (this.known?.key !== key) {
       this.close();
-      const source = file.source();
-      this.known = { key, source, levels: new Levels(source, file.name) };
+      const source = diskSource(file);
+      this.known = { key, source, levels: new Levels(source, path.basename(file)) };
     }
     return this.known!;
   }
 
-  async format(file: ClientFile) {
+  async format(file: string) {
     return formatOf((await this.read(file)).source);
   }
 
   // undefined when the file is no container. each step enters a file in the one before.
   // with `search`, or steps into it, known files are looked for in any other.
-  async open(file: ClientFile, steps: Step[], drive: Drive, search?: boolean): Promise<Archive | undefined> {
+  async open(file: string, steps: Step[], drive: Drive, search?: boolean): Promise<Archive | undefined> {
     const archive = await drive((await this.read(file)).levels.at(steps, search), 'Unpacking the file');
     if (archive) await drive(archive.list(), 'Reading the list of files');
     return archive;

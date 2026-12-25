@@ -401,27 +401,6 @@ try {
   if (btn('Export history')) document.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true }));
   await until(() => !btn('Export history'), 'history closed');
   await log('revision hashes and protection OK');
-  const give = (input, file) => {
-    const chosen = new DataTransfer();
-    chosen.items.add(file);
-    input.files = chosen.files;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  };
-  // of this page or of one in a frame.
-  const beside = (page = document) => page.querySelector('[aria-label="Files of this project"]')?.innerText ?? '';
-  const sourceRow = (page = document) => [...page.querySelectorAll('details summary')].find(el => el.textContent.includes('fixture.c:1'));
-  const sourceShown = (page = document) => sourceRow(page)?.parentElement.textContent.includes('static int inc');
-  const attachSource = () => give(sel('[aria-label^="Source text of "]'),
-    new File(['static int inc(int x){return x+1;} int main(void){return inc(2);}'], 'fixture.c'));
-  await switchPanel('Explorer');
-  changeChoice(await until(() => sel('[aria-label="Record type"]'), 'Explorer'), 'ixj');
-  give(await until(() => sel('[aria-label="Debug file"]'), 'debug file input'), new File([await (await fetch('/tiny.debug')).blob()], 'tiny.debug'));
-  await until(() => beside().includes('Verified GNU build ID'), 'attached debug file');
-  (await until(sourceRow, 'source mapping')).click();
-  await until(() => sel('[aria-label^="Source text of "]'), 'source input');
-  attachSource();
-  await until(() => sourceShown() && beside().includes('2 files beside the program'), 'attached source');
-  await log('debug file and source text OK');
   sel('[title="Save project"]').click();
   const exported = await until(() => projectFiles.get(savedName + '.rzwebprj'), 'saved project download');
   const header = new Uint8Array(await exported.slice(0, 9).arrayBuffer());
@@ -503,14 +482,21 @@ try {
   await until(() => sel('[aria-label="Flag space"]')?.value === '*' && !sel('[aria-label="Flag space"] option[value="notes"]'), 'remove space');
   await log('scoped flags, aliases, zero and deletion OK');
   await switchPanel('Explorer');
-  changeChoice(await until(() => sel('[aria-label="Record type"]'), 'Explorer'), 'ixj');
-  (await until(sourceRow, 'source mapping of the fork')).click();
-  await until(sourceShown, 'source text of the fork');
-  sel('[aria-label^="Remove "][aria-label$="fixture.c"]').click();
-  await until(() => !sourceShown() && sel('[aria-label^="Source text of "]:not(:disabled)'), 'detached source');
-  attachSource();
-  await until(sourceShown, 'source attached again');
-  await log('source lines and files of a fork OK');
+  const records = await until(() => sel('[aria-label="Record type"]'), 'Explorer');
+  records.value = 'ixj';
+  records.dispatchEvent(new Event('change', { bubbles: true }));
+  const source = await until(() => [...document.querySelectorAll('details summary')].find(el =>
+    el.textContent.includes('fixture.c:1')), 'source mapping');
+  source.click();
+  const companion = source.parentElement.querySelector('input[type=file]');
+  const sourceFiles = new DataTransfer();
+  sourceFiles.items.add(new File(['static int inc(int x){return x+1;} int main(void){return inc(2);}'], 'fixture.c'));
+  companion.files = sourceFiles.files;
+  companion.dispatchEvent(new Event('change', { bubbles: true }));
+  await until(() => source.parentElement.textContent.includes('static int inc'), 'attached source');
+  btn('Detach').click();
+  await until(() => !source.parentElement.textContent.includes('static int inc'), 'detached source');
+  await log('source lines and local file matching OK');
 
   sel('[title="Back to Home"]').click();
   const rawInput = await until(() => sel('[aria-label="File upload"]'), 'home for raw');
@@ -796,19 +782,8 @@ try {
   const restart = document.createElement('iframe');
   restart.src = '/';
   document.body.append(restart);
-  const cold = (s) => restart.contentDocument?.querySelector(s);
-  await until(() => cold('[aria-label="File upload"]'), 'offline start after installing again');
+  await until(() => restart.contentDocument?.querySelector('[aria-label="File upload"]'), 'offline start after installing again');
   await log('removal lasts until the user installs again OK');
-  (await until(() => cold('[aria-label="Organize ' + savedName + ' (fork)"]'), 'fork after the restart')).parentElement.querySelector('button').click();
-  const explorer = await until(() => [...restart.contentDocument.querySelectorAll('button')].find(b => b.textContent.trim() === 'Explorer'), 'fork without a network', 90000);
-  explorer.dispatchEvent(new restart.contentWindow.MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  const table = await until(() => cold('[aria-label="Record type"]'), 'Explorer after the restart');
-  table.value = 'ixj';
-  table.dispatchEvent(new restart.contentWindow.Event('change', { bubbles: true }));
-  await until(() => beside(restart.contentDocument).includes('2 files beside the program'), 'files after the restart');
-  (await until(() => sourceRow(restart.contentDocument), 'source mapping after the restart')).click();
-  await until(() => sourceShown(restart.contentDocument), 'source text after the restart');
-  await log('files of a project after an offline restart OK');
   await log('PASS raw target, linked panes, project comparison, storage and durable edits');
 } catch (e) {
   await log('FAIL ' + e);

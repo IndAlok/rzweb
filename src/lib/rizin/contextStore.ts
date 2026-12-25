@@ -1,11 +1,9 @@
-import type { IDBPObjectStore, IDBPTransaction } from 'idb';
+import type { IDBPObjectStore } from 'idb';
 import type { SavedQuery } from '../../../mcp/src/workspaceSearch';
-import { readRecord } from '../../../mcp/src/analysisRecord';
-import type { AttachedBytes, Workspace } from '../../../mcp/src/projectExtras';
+import type { Workspace } from '../../../mcp/src/projectExtras';
 import { extendLog, restoreChange, summarize, type LogEntry } from '../../../mcp/src/changeLog';
 import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
 import { FileBytes, wholeFileBytes } from '../../../mcp/src/fileBytes';
-import { withoutWork, type ProjectFile } from '../../../mcp/src/projectFiles';
 import { projectName } from '../../../mcp/src/names';
 import { checkRevision, projectBase, untouchedAnalysis, type RevisionOrigin } from '../../../mcp/src/revision';
 import { address64 } from './mappedPage';
@@ -29,59 +27,12 @@ export interface StorageLimits {
 const LIMITS = 'limits';
 const defaultLimits: StorageLimits = { autosaves: 10, bytes: null };
 
-interface FileUse {
-  hash: string;
-  size: number;
-}
-
-export type RevisionMeta = Omit<ContextRevision, 'rzdb' | 'image' | 'stored' | 'editHistory'> & {
-  payloadBytes: number;
-  // the attached files that it lists.
-  files?: FileUse[];
-};
+export type RevisionMeta = Omit<ContextRevision, 'rzdb' | 'image' | 'stored' | 'editHistory'> & { payloadBytes: number };
 type StoredRevision = Omit<ContextRevision, 'image' | 'stored'> & { image?: StoredImage };
 
 function revisionMeta(rev: StoredRevision): RevisionMeta {
   const { id, contextId, parentId, reason, change, createdAt, achievedDepth, identity, pinned } = rev;
-  return {
-    id, contextId, parentId, reason, change, createdAt, achievedDepth, identity, pinned, payloadBytes: revisionSize(rev), files: filesOf(rev.rzdb),
-  };
-}
-
-const usesOf = (files: ProjectFile[] = []): FileUse[] => files.map(({ sha256, size }) => ({ hash: sha256, size }));
-
-function filesOf(rzdb: Uint8Array) {
-  try {
-    const { files } = readRecord(rzdb);
-    return files.length ? usesOf(files) : undefined;
-  } catch {
-    // a damaged state cannot be opened, so it needs no files.
-    return undefined;
-  }
-}
-
-type Transaction<Mode extends IDBTransactionMode> = IDBPTransaction<unknown, string[], Mode>;
-
-// the attached files of the projects with all their snapshots.
-async function attachedTo<Mode extends IDBTransactionMode>(contexts: StoredContext[], tx: Transaction<Mode>) {
-  const uses = await Promise.all(contexts.map(async ({ id, files, currentRevisionId }) => {
-    const index = await tx.objectStore('analysisIndex').get(id);
-    const history = currentHistory(index, currentRevisionId) ? index.history : await scanHistory(tx.objectStore('revisions'), id);
-    return [...usesOf(files), ...history.flatMap(row => row.files ?? [])];
-  }));
-  return uses.flat();
-}
-
-async function neededFiles<Mode extends IDBTransactionMode>(tx: Transaction<Mode>): Promise<FileUse[]> {
-  const contexts = await tx.objectStore('contexts').getAll() as StoredContext[];
-  return [...contexts.map(({ artifactHash, fileSize }) => ({ hash: artifactHash, size: fileSize })), ...await attachedTo(contexts, tx)];
-}
-
-async function dropUnneeded(tx: Transaction<'readwrite'>, files: Partial<FileUse>[]) {
-  if (!files.length) return;
-  const needed = new Set((await neededFiles(tx)).map(({ hash }) => hash));
-  const sizes = new Map(files.map(({ hash, size }) => [hash!, size]));
-  for (const [hash, size] of sizes) if (!needed.has(hash)) await removeArtifact(tx.objectStore('artifacts'), hash, size);
+  return { id, contextId, parentId, reason, change, createdAt, achievedDepth, identity, pinned, payloadBytes: revisionSize(rev) };
 }
 
 const logKey = (id: string) => 'log:' + id;
@@ -183,9 +134,9 @@ export async function removeStrayParts() {
   const keys = await db.getAllKeys('artifacts', partKeys());
   if (!keys.length) return;
   const held = new Set((await navigator.locks.query()).held?.map((lock) => lock.name));
-  const tx = db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts']);
+  const large = ((await db.getAll('contexts')) as StoredContext[]).filter(({ fileSize }) => fileSize > wholeFileBytes);
   const used = new Set<string>();
-  for (const { hash, size } of await neededFiles(tx)) if (size > wholeFileBytes) used.add((await tx.objectStore('artifacts').get(hash))?.parts);
+  for (const { artifactHash } of large) used.add((await db.get('artifacts', artifactHash))?.parts);
   for (const id of new Set(keys.map((key) => String(key).split(':')[1])))
     if (!used.has(id) && !held.has(partLock(id))) await atomicRemoval(() => db.transaction('artifacts', 'readwrite'), tx => tx.store.delete(partKeys(id)));
 }
@@ -227,12 +178,10 @@ type RevisionDetails = {
   changes?: string[];
 };
 
-type NewContext = RevisionDetails & Workspace & Pick<RzwebContext, 'pinned' | 'archived' | 'editedFrom' | 'loadBase' | 'origin' | 'files' | 'work'> & {
+type NewContext = RevisionDetails & Workspace & Pick<RzwebContext, 'pinned' | 'archived' | 'editedFrom' | 'loadBase' | 'origin'> & {
   target?: RzwebContext['target'];
   name: string;
   data: Uint8Array | StoredFile;
-  // the bytes of attached files.
-  attached?: AttachedBytes[];
   analysisDepth?: number;
   rzdb?: Uint8Array;
   image?: FileBytes;
@@ -267,8 +216,6 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
   if (image && !packed) packed = packImage(hash, params.original ?? await openBytes(data instanceof Uint8Array ? data : kept!.data), image);
   const workingHash = await imageHash(hash, packed, image);
   const now = Date.now();
-  const listed = params.rzdb?.length ? readRecord(params.rzdb).files : params.files ?? [];
-  const paths = new Map(listed.map(({ sha256, path }) => [sha256, path]));
   const id = params.id ?? crypto.randomUUID();
   const context: StoredContext = {
     id,
@@ -290,8 +237,6 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
     bookmarks: params.bookmarks,
     text: params.text,
     seek: params.seek,
-    files: params.rzdb?.length ? undefined : params.files,
-    work: params.rzdb?.length ? undefined : params.work,
     createdAt: now,
     updatedAt: now,
   };
@@ -329,7 +274,6 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
       if (!record) throw new Error('The original file of this project is no longer stored.');
       await artifacts.put({ hash, ...record, fileName: params.name, fileSize: size });
     }
-    for (const { hash, data } of params.attached ?? []) await artifacts.put({ hash, data, fileName: paths.get(hash) ?? '', fileSize: data.length });
     if (params.rzdb?.length && databaseHash) {
       context.currentRevisionId = crypto.randomUUID();
       const initial: StoredRevision = {
@@ -433,14 +377,15 @@ export async function deleteContext(id: string): Promise<void> {
   const db = await getDB();
   return atomicRemoval(() => db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readwrite'), async tx => {
     const contexts = tx.objectStore('contexts');
-    const index = tx.objectStore('analysisIndex');
-    const ctx: StoredContext | undefined = await contexts.get(id);
-    const attached = ctx ? await attachedTo([ctx], tx) : [];
+    const ctx = await contexts.get(id);
     const revisions = tx.objectStore('revisions');
     for (const key of await revisions.index('contextId').getAllKeys(id)) await revisions.delete(key);
-    for (const key of [id, 'debug:' + id, logKey(id)]) await index.delete(key);
+    await tx.objectStore('analysisIndex').delete(id);
+    await tx.objectStore('analysisIndex').delete('debug:' + id);
+    await tx.objectStore('analysisIndex').delete(logKey(id));
     await contexts.delete(id);
-    if (ctx) await dropUnneeded(tx, [{ hash: ctx.artifactHash, size: ctx.fileSize }, ...attached]);
+    if (ctx && !(await contexts.index('artifactHash').count(ctx.artifactHash)))
+      await removeArtifact(tx.objectStore('artifacts'), ctx.artifactHash, ctx.fileSize);
   });
 }
 
@@ -465,8 +410,6 @@ export async function commitRevision(
     // the bytes are those of the expected head, so its stored copy can be reused.
     sameImage?: boolean;
     loadBase?: string;
-    // the bytes of files that were attached since the expected head.
-    attached?: StoredArtifact[];
   } = {},
 ): Promise<ContextRevision | null> {
   if (!rzdb?.length) return null;
@@ -489,7 +432,7 @@ export async function commitRevision(
     computeFileHash(database), kept?.workingHash ?? imageHash(context.artifactHash, packed, image),
   ]);
   const workingBytes = kept?.workingBytes ?? image?.size ?? context.fileSize;
-  return atomicWrite(() => db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readwrite'), async tx => {
+  return atomicWrite(() => db.transaction(['contexts', 'revisions', 'analysisIndex'], 'readwrite'), async tx => {
     const contexts = tx.objectStore('contexts');
     const revisions = tx.objectStore('revisions');
     const ctx = await contexts.get(contextId);
@@ -521,9 +464,8 @@ export async function commitRevision(
     const stored: StoredRevision = { ...revision, image: packed };
     await revisions.add(stored);
     const job = options.analysisJobId === undefined || options.jobContinues ? {} : { job: 'idle', analysisJobId: undefined, jobDetail: undefined };
-    for (const file of options.attached ?? []) await tx.objectStore('artifacts').put(file);
     await contexts.put({
-      ...ctx, ...job, loadBase: options.loadBase, files: undefined, work: undefined, currentRevisionId: revision.id, updatedAt: revision.createdAt,
+      ...ctx, ...job, loadBase: options.loadBase, currentRevisionId: revision.id, updatedAt: revision.createdAt,
     });
     const metadata = tx.objectStore('analysisIndex');
     if (options.changes?.length) {
@@ -538,17 +480,14 @@ export async function commitRevision(
     const initial = initialRevision(history);
     const exempt = lasting(history);
     const retained: RevisionMeta[] = [];
-    const released = usesOf(ctx.files);
     for (const item of history) {
       if (!reclaimable(item, null, initial) || exempt.includes(item.id) || ++automatic <= autosaves || item.id === revision.id) {
         retained.push(item);
       } else {
         await revisions.delete(item.id);
-        released.push(...item.files ?? []);
       }
     }
     await metadata.put({ contextId, history: retained });
-    await dropUnneeded(tx, released);
     return revision;
   });
 }
@@ -627,7 +566,7 @@ export async function pinRevision(contextId: string, revisionId: string, pinned:
 
 export async function deleteRevision(contextId: string, revisionId: string) {
   const db = await getDB();
-  await atomicRemoval(() => db.transaction(['revisions', 'contexts', 'analysisIndex', 'artifacts'], 'readwrite'), async (tx, only) => {
+  await atomicRemoval(() => db.transaction(['revisions', 'contexts', 'analysisIndex'], 'readwrite'), async (tx, only) => {
     const ctx = await tx.objectStore('contexts').get(contextId);
     const revisions = tx.objectStore('revisions');
     const row: StoredRevision | undefined = await revisions.get(revisionId);
@@ -642,7 +581,6 @@ export async function deleteRevision(contextId: string, revisionId: string) {
       entry.history = entry.history.filter((item: RevisionMeta) => item.id !== revisionId);
       await index.put(entry);
     }
-    await dropUnneeded(tx, filesOf(row.rzdb) ?? []);
   });
 }
 
@@ -712,7 +650,6 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
   if (selected && (!head || head.contextId !== sourceId)) {
     throw new Error('Cannot fork a missing or mismatched project revision.');
   }
-  const current = !head && source.currentRevisionId ? await getProjectData(source.currentRevisionId) : undefined;
   return createContext({
     name: name ?? `${source.name} (fork)`,
     data: { hash: source.artifactHash, size: source.fileSize },
@@ -720,8 +657,6 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
     target: source.target,
     loadBase: !head || selected === source.currentRevisionId || source.target ? source.loadBase : projectBase(head.rzdb),
     source: sourceId,
-    files: current ? withoutWork(readRecord(current).files) : source.files,
-    work: revisionId === null ? undefined : source.work,
     rzdb: head?.rzdb,
     image: head?.image,
     stored: head?.stored,
@@ -791,13 +726,12 @@ export async function storageReport() {
   const db = await getDB();
   // Read all heads and their lightweight history indexes at the same point
   // in time. Only old records without sizes need a one-time payload scan.
-  const tx = db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readonly');
+  const tx = db.transaction(['contexts', 'analysisIndex', 'artifacts'], 'readonly');
   const contexts = await tx.objectStore('contexts').getAll() as StoredContext[];
   const index = tx.objectStore('analysisIndex');
   const histories = await Promise.all(contexts.map(ctx => index.get(ctx.id)));
   const debug = await Promise.all(contexts.map(ctx => index.get('debug:' + ctx.id)));
-  const attached = new Map((await attachedTo(contexts, tx)).map(({ hash, size }) => [hash, size]));
-  const used = new Set([...contexts.map(ctx => ctx.artifactHash), ...attached.keys()]);
+  const used = new Set(contexts.map(ctx => ctx.artifactHash));
   // an earlier build stored the file before its project, so a closed tab could leave a file behind.
   const unused = [];
   for (const key of await tx.objectStore('artifacts').getAllKeys()) {
@@ -830,9 +764,8 @@ export async function storageReport() {
       reclaim: candidates.reduce((sum, row) => sum + row.payloadBytes, 0),
     });
   }
-  for (const hash of originals.keys()) attached.delete(hash);
   const originalBytes = Array.from(originals.values()).reduce((sum, entry) => sum + entry.bytes, 0) +
-    Array.from(attached.values()).reduce((sum, size) => sum + size, 0) + unused.reduce((sum, entry) => sum + entry.fileSize, 0);
+    unused.reduce((sum, entry) => sum + entry.fileSize, 0);
   const totalBytes = projects.reduce((sum, project) => sum + project.bytes, originalBytes);
   return {
     originalBytes, totalBytes, unused,
@@ -842,9 +775,9 @@ export async function storageReport() {
 
 export async function removeUnusedOriginal(hash: string) {
   const db = await getDB();
-  return atomicRemoval(() => db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readwrite'), async tx => {
-    await dropUnneeded(tx, [{ hash }]);
-    if (await tx.objectStore('artifacts').getKey(hash)) throw new Error('A project uses this file now.');
+  return atomicRemoval(() => db.transaction(['contexts', 'artifacts'], 'readwrite'), async tx => {
+    if (await tx.objectStore('contexts').index('artifactHash').count(hash)) throw new Error('A project uses this file now.');
+    await removeArtifact(tx.objectStore('artifacts'), hash);
   });
 }
 
@@ -879,10 +812,9 @@ export function planStorageCleanup(report: StorageReport, budget: number, asked 
 export async function applyStorageCleanup(groups: TrimGroup[]) {
   if (!groups.length) return 0;
   const db = await getDB();
-  return atomicRemoval(() => db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readwrite'), async (tx, only) => {
+  return atomicRemoval(() => db.transaction(['contexts', 'revisions', 'analysisIndex'], 'readwrite'), async (tx, only) => {
     const revisions = tx.objectStore('revisions');
     const index = tx.objectStore('analysisIndex');
-    const released: FileUse[] = [];
     const changed = () => new Error('Project changed. Refresh storage before removing revisions.');
     let removed = 0;
     for (const { contextId, head, ids } of groups) {
@@ -899,13 +831,11 @@ export async function applyStorageCleanup(groups: TrimGroup[]) {
         const row = await revisions.get(id) as StoredRevision | undefined;
         if (!row || row.contextId !== contextId || !reclaimable(revisionMeta(row), head, initial)) throw changed();
         await revisions.delete(id);
-        released.push(...filesOf(row.rzdb) ?? []);
         removed++;
       }
       if (only) await index.delete(contextId);
       else await index.put({ contextId, history: retained });
     }
-    await dropUnneeded(tx, released);
     return removed;
   });
 }

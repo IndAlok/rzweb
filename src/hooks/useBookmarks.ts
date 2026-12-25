@@ -9,20 +9,16 @@ export type Bookmark = { name: string; address: Address };
 const none: Bookmark[] = [];
 // a private project is never stored.
 const temporary = new WeakMap<RizinInstance, Bookmark[]>();
-const inMemory = (instance: RizinInstance) => temporary.get(instance) ?? instance.currentFile?.start?.bookmarks ?? none;
 
-export async function readBookmarks(id: string, instance: RizinInstance): Promise<Bookmark[]> {
-  return instance.temporary ? inMemory(instance) : (await getContext(id))?.bookmarks ?? none;
-}
-
-export function useBookmarks(id: string | null, instance: RizinInstance | null, revision: number) {
+export function useBookmarks(id: string | null, instance: RizinInstance | null) {
   const [known, setKnown] = useState<{ instance: RizinInstance; marks: Bookmark[] }>();
   useEffect(() => {
     if (!id || !instance) return;
     let active = true;
-    readBookmarks(id, instance).then(marks => { if (active) setKnown({ instance, marks }); }, error => toast.error(String(error)));
+    const read = instance.temporary ? Promise.resolve(temporary.get(instance)) : getContext(id).then(context => context?.bookmarks);
+    read.then(marks => { if (active) setKnown({ instance, marks: marks ?? none }); }, error => toast.error(String(error)));
     return () => { active = false; };
-  }, [id, instance, revision]);
+  }, [id, instance]);
   const marks = known?.instance === instance ? known.marks : none;
 
   // no name takes the bookmark away.
@@ -30,7 +26,7 @@ export function useBookmarks(id: string | null, instance: RizinInstance | null, 
     if (!id || !instance) return;
     let next: Bookmark[];
     if (instance.temporary) {
-      const others = inMemory(instance).filter(mark => address64(mark.address) !== address64(address));
+      const others = (temporary.get(instance) ?? none).filter(mark => address64(mark.address) !== address64(address));
       next = name ? [...others, { name, address }] : others;
       temporary.set(instance, next);
     } else next = await toggleBookmark(id, address, name);

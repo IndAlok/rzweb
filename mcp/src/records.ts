@@ -20,9 +20,6 @@ export const tables = {
 };
 export type Table = keyof typeof tables;
 
-// rizin leaves the folders of source files out by default, so two with the same name look like one.
-export const commandOf = (table: Table) => table === 'ixj' ? 'ixj @e:asm.debuginfo.abspath=true' : table;
-
 const fromFile = 'Read from the file';
 const fromTypes = 'Rizin type database, debug information and your own types';
 const setLater = 'Set by Rizin when it opened and analyzed the file, or by you';
@@ -51,15 +48,11 @@ export function placeStrings<Row extends object>(rows: Row[], target?: RawTarget
   return rows.map(row => ({ ...row, vaddr: 'paddr' in row && typeof row.paddr === 'number' ? rawAddress(target, row.paddr) : null }));
 }
 
-// the offset in the file, for the maps that read it, and whether others lie over a map.
+// the offset in the file, for the maps that read it.
 function placeMaps(rows: Record<string, unknown>[], raw: boolean) {
-  const maps = rows.map(mappingOf);
-  const visible = maps.map(() => 0n);
-  for (const { height, start, end } of visibleSpans(rows)) visible[height] += end - start;
-  return rows.map((row, i) => {
-    const map = maps[i];
-    const covered = map && visible[i] < BigInt(map.to) - BigInt(map.from) ? visible[i] ? 'partly' : 'all' : undefined;
-    return { ...row, paddr: map && addressValue(fileOffsetOf({ map, rows, at: BigInt(map.from) }, raw)), covered };
+  return rows.map(row => {
+    const map = mappingOf(row);
+    return { ...row, paddr: map && addressValue(fileOffsetOf({ map, rows, at: BigInt(map.from) }, raw)) };
   });
 }
 

@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { chosenFolders } from './fileScope.js';
-import { serveInThread, type ThreadOptions } from './engineThread.js';
+import { serveInThread } from './engineThread.js';
 
 function flag(name: string): boolean {
   return process.argv.includes(name);
@@ -42,20 +42,18 @@ function isLoopback(url: string): boolean {
 }
 
 async function main(): Promise<void> {
-  const rights = {
-    write: flag('--allow-write') || process.env.RZWEB_ALLOW_WRITE === '1',
-    raw: flag('--allow-raw') || process.env.RZWEB_ALLOW_RAW === '1',
-  };
+  const allowWrite = flag('--allow-write') || process.env.RZWEB_ALLOW_WRITE === '1';
+  const allowRaw = flag('--allow-raw') || process.env.RZWEB_ALLOW_RAW === '1';
   const port = httpPort();
   const megabytes = count('--storage-budget', 2 ** 32);
   const limits = { autosaves: count('--keep-revisions', 100), budget: megabytes && megabytes * 2 ** 20 };
   const named = process.argv.flatMap((arg, i, all) => arg === '--files' ? [all[i + 1]] : []);
   const files = await chosenFolders(named.length ? named : process.env.RZWEB_FILES?.split(path.delimiter).filter(Boolean) ?? []);
-  const options: ThreadOptions = { rights, files, limits };
+  const options = { allowWrite, allowRaw, files, limits };
 
   if (port !== null) {
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() });
-    await serveInThread(transport, { options });
+    await serveInThread(transport, options);
     const http = createServer(async (req, res) => {
       const { host, origin } = req.headers;
       // a website can reach this port through the user's browser, so both names must be local.
@@ -74,7 +72,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  await serveInThread(new StdioServerTransport(), { options });
+  await serveInThread(new StdioServerTransport(), options);
 }
 
 main().catch((error) => {

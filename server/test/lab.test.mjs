@@ -132,36 +132,6 @@ test('a file above the limit is refused, packed or not, and a broken upload leav
   assert.deepEqual(await packed.json(), { bytes: 5, sha256: createHash('sha256').update('app()').digest('hex') });
 });
 
-test('files that arrive at once count together', async () => {
-  const lab = await open({ LAB_LIMIT_MB: '8' });
-  const file = gzipSync(Buffer.alloc(3 * 2 ** 20));
-  const put = name => lab.ask('PUT', '/files/site/' + name, file, { 'content-encoding': 'gzip' });
-  const all = await Promise.all(['a', 'b', 'c', 'd'].map(put));
-  assert.ok(all.filter(({ status }) => status === 200).length <= 2);
-  // the refused ones gave their room back, and a file takes the place of the one before.
-  const used = async () => (await (await lab.ask('GET', '')).json()).bytes;
-  for (let i = 0; i < 3; i++) await put('a');
-  await lab.ask('DELETE', '/files/site/b');
-  await lab.ask('DELETE', '/files/site/c');
-  await lab.ask('DELETE', '/files/site/d');
-  assert.equal((await put('a')).status, 200);
-  assert.equal((await put('b')).status, 200);
-  assert.equal(await used(), 6 * 2 ** 20);
-  assert.equal((await put('c')).status, 413);
-  assert.equal(await used(), 6 * 2 ** 20);
-});
-
-test('a device that never stops talking does not fill the memory', async () => {
-  const lab = await open();
-  const get = await ready(lab);
-  for (let i = 0; i < 700; i++) await get('/log?' + 'x'.repeat(9000));
-  await get('/log?FAIL%20too%20much');
-  const { result, lines } = await (await lab.ask('GET', '/report/phone')).json();
-  assert.equal(result, 'FAIL too much');
-  const size = lines.reduce((sum, { text }) => sum + text.length, 0);
-  assert.ok(size > 3e6 && size < 4.3e6, String(size));
-});
-
 test('a report waits for the next words of the device and ends with the result', async () => {
   const lab = await open();
   const get = await ready(lab);

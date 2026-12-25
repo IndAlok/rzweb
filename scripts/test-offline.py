@@ -232,8 +232,10 @@ IDBObjectStore.prototype.put = function(...args) {
             return
         elif self.path == '/tiny':
             data = sample.read_bytes()
-        elif self.path in ('/objects.a', '/high.elf', '/tiny.debug'):
-            data = (sample.parent / self.path[1:]).read_bytes()
+        elif self.path == '/objects.a':
+            data = (sample.parent / 'objects.a').read_bytes()
+        elif self.path == '/high.elf':
+            data = (sample.parent / 'high.elf').read_bytes()
         elif offline:
             self.send_error(503)
             return
@@ -262,7 +264,6 @@ if __name__ == '__main__':
              '-x', 'c', '-', '-o', sample.parent / 'high.elf'],
             input=b'int main(void) { return 42; }', check=True)
         run(['ar', 'rcSD', sample.parent / 'objects.a', sample], check=True)
-        run(['objcopy', '--only-keep-debug', sample, sample.parent / 'tiny.debug'], check=True)
         bench_inputs = {}
         if measured:
             sizes = environ.get('RZWEB_BENCH_SIZES', '1,10,50,100' if bench else '1,10,50').split(',')

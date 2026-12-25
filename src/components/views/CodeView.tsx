@@ -12,7 +12,6 @@ interface CodeViewProps extends Omit<DisassemblyViewProps, 'lines'> {
 
 // a function or a page of instructions, with the way to the next page.
 export function CodeView({ code: { fn, whole, reading, lines, report, problem, loading }, onPage, onInspect, ...rows }: CodeViewProps) {
-  const { sourceLines } = rows;
   const inspect = onInspect && <button className="underline" onClick={onInspect}>Inspect selection</button>;
   if (lines.length > 0) return (
     <div className="flex h-full flex-col">
@@ -22,11 +21,9 @@ export function CodeView({ code: { fn, whole, reading, lines, report, problem, l
         <button className="underline" onClick={() => onPage(rows.address)}>Linear from selection</button>
         {([['Previous 64', whole?.previous], ['Next 64', whole?.next]] as const).map(([name, start]) => start != null &&
           <button key={name} className="underline" onClick={() => onPage(start)}>{name}</button>)}
-        {sourceLines && <label><input type="checkbox" checked={sourceLines.on} onChange={event => sourceLines.setOn(event.target.checked)} /> Source lines</label>}
         {reading && <span className="ml-auto text-muted-foreground">{whole ? 'Updating…' : 'Loading the rest…'}</span>}
       </div>
       {problem && <p role="status" className="border-b bg-muted/30 px-3 py-2 text-xs">{problem}</p>}
-      {sourceLines?.problem && <p role="status" className="border-b bg-muted/30 px-3 py-2 text-xs">{sourceLines.problem}</p>}
       <div className="min-h-0 flex-1"><DisassemblyView lines={lines} {...rows} /></div>
     </div>
   );

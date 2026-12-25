@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-library.mjs npm run test:offline
 // RZWEB_SITE_LIMIT=200 gives firefox so few megabytes that the last check can really fill them.
 import {
-  page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, tabs, ready, address, upload, saved,
+  page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, ready, address, upload, saved,
   entered, launch, resume, home, settled, analyzed, functions, named, view, line, select, comment, unlock, submit, history, dismiss,
   request, store, workspace, longFunction, run,
 } from '/suite/page-kit.mjs';
@@ -124,7 +124,7 @@ check('a library opens at a chosen base and again at another one', async () => {
   type(field('Base address'), '0x900000');
   await until(() => fact('Base address')[2] === '0x900000', 'the other base');
   await pressed('Analyze', dialog());
-  await until(() => tabs('moved').length === 2, 'a second tab');
+  await until(() => all('button[aria-pressed][title="moved"]').length === 2, 'a second tab');
   await analyzed(workers.at(-1));
   await until(() => named('main') && main() === at + 0x400000n, 'main at the other base');
   const rows = (await library()).filter(row => row.name === 'moved');

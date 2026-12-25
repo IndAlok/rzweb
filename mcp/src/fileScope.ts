@@ -1,42 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { diskSource } from './diskSource.js';
-import type { ByteSource, FileBytes } from './fileBytes.js';
-import { atomicWrite } from './store.js';
 import { ToolError } from './toolError.js';
-
-export type OpenSource = ByteSource & { close(): void };
-
-// a file that a client named.
-export interface ClientFile {
-  // where the library takes it from.
-  readonly place: string;
-  readonly name: string;
-  readonly size: number;
-  source(): OpenSource;
-}
-
-export function wholeFile(file: ClientFile) {
-  const source = file.source();
-  try {
-    const data = new Uint8Array(source.size);
-    source.read(0, data);
-    return data;
-  } finally {
-    source.close();
-  }
-}
-
-// the files that clients name in their calls.
-export interface ClientFiles {
-  // the folders they are in, when only some may be used.
-  readonly folders?: string[];
-  open(name: string): Promise<ClientFile>;
-  // fails for a name that cannot be written.
-  target(name: string): Promise<string>;
-  // looks at every name before it writes the first file.
-  save(contents: Record<string, Uint8Array | FileBytes>, replace: boolean): Promise<void>;
-}
 
 // the folders that the owner of the server chose for its clients, links resolved.
 export async function chosenFolders(folders: (string | undefined)[]): Promise<string[] | undefined> {
@@ -66,31 +30,9 @@ const holds = (folder: string, file: string) => {
 };
 
 // the path to use for a file that a client named.
-async function permittedPath(file: string, folders?: string[]): Promise<string> {
+export async function permittedPath(file: string, folders?: string[]): Promise<string> {
   if (!folders) return file;
   const target = await resolved(path.resolve(file));
   if (folders.some(folder => holds(folder, target))) return target;
   throw new ToolError('not-permitted', 'This server only uses files in ' + folders.join(' and ') + '.');
-}
-
-export function diskFiles(folders?: string[]): ClientFiles {
-  const target = (name: string) => permittedPath(name, folders);
-  return {
-    folders,
-    target,
-    async open(name) {
-      const place = await target(name);
-      const stat = await fs.stat(place);
-      if (!stat.isFile()) throw new ToolError('invalid-path', 'Choose a file.');
-      return { place, name: path.basename(name), size: stat.size, source: () => diskSource(place) };
-    },
-    async save(contents, replace) {
-      const taken = () => new ToolError('file-exists', 'That file exists. Choose another path or start with --allow-write.');
-      const places = await Promise.all(Object.entries(contents).map(async ([name, data]) => ({ file: await target(name), data })));
-      if (!replace) for (const { file } of places) if (await fs.lstat(file).catch(() => null)) throw taken();
-      for (const { file, data } of places) {
-        await atomicWrite(file, data, replace).catch(error => { throw error instanceof Error && 'code' in error && error.code === 'EEXIST' ? taken() : error; });
-      }
-    },
-  };
 }
