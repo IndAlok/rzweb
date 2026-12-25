@@ -5,9 +5,7 @@ import { useCloseRequest } from '@/hooks/useCloseRequest';
 import { cn } from '@/lib/utils';
 
 const Dialog = DialogPrimitive.Root;
-const DialogTrigger = DialogPrimitive.Trigger;
 const DialogPortal = DialogPrimitive.Portal;
-const DialogClose = DialogPrimitive.Close;
 
 // radix gives the focus back to a trigger, and these dialogs have none.
 function useDialogFocus(first?: React.RefObject<HTMLElement | null>) {
@@ -41,46 +39,6 @@ function CloseButton() {
   );
 }
 
-const DialogContent = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
-    overlayClassName?: string;
-    // gets the focus instead of the first control.
-    focusFirst?: React.RefObject<HTMLElement | null>;
-  }
->(({ className, overlayClassName, focusFirst, children, ...props }, ref) => (
-  <DialogPortal>
-    <DialogPrimitive.Overlay
-      className={cn('fixed inset-0 z-40 grid grid-cols-1 overflow-y-auto bg-black/50 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in sm:p-6', overlayClassName)}>
-      <DialogPrimitive.Content
-        ref={ref}
-        {...useDialogFocus(focusFirst)}
-        className={cn(
-          // margins in the middle leave the start of a dialog in reach that is larger than the window.
-          'relative m-auto grid w-full max-w-lg grid-cols-1 gap-4 border-edge bg-raised p-5 text-ink shadow-lg outline-none',
-          'max-sm:min-h-full max-sm:max-w-none max-sm:content-start sm:rounded-lg sm:border',
-          className
-        )}
-        {...props}
-      >
-        {children}
-        <CloseButton />
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Overlay>
-  </DialogPortal>
-));
-DialogContent.displayName = DialogPrimitive.Content.displayName;
-
-const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('grid gap-1 pr-8', className)} {...props} />
-);
-DialogHeader.displayName = 'DialogHeader';
-
-const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('flex flex-wrap justify-end gap-2', className)} {...props} />
-);
-DialogFooter.displayName = 'DialogFooter';
-
 const DialogTitle = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Title>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
@@ -92,18 +50,6 @@ const DialogTitle = React.forwardRef<
   />
 ));
 DialogTitle.displayName = DialogPrimitive.Title.displayName;
-
-const DialogDescription = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description
-    ref={ref}
-    className={cn('max-w-prose text-sm text-ink-2', className)}
-    {...props}
-  />
-));
-DialogDescription.displayName = DialogPrimitive.Description.displayName;
 
 const widths = { sm: 'sm:max-w-md', md: 'sm:max-w-xl', lg: 'sm:max-w-3xl', xl: 'sm:max-w-6xl' };
 
@@ -156,12 +102,4 @@ const DialogPanel = ({ title, text, width = 'md', tall, actions, submit, focusFi
 export {
   Dialog,
   DialogPanel,
-  DialogPortal,
-  DialogClose,
-  DialogTrigger,
-  DialogContent,
-  DialogHeader,
-  DialogFooter,
-  DialogTitle,
-  DialogDescription,
 };

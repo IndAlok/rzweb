@@ -1,6 +1,7 @@
 import { askText } from '@/lib/ask';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input } from '@/components/ui';
+import { Busy, Button, Check, Dialog, DialogPanel, Field, Input, Select } from '@/components/ui';
+import { asTyped } from '@/lib/asTyped';
 import { DataTable, type DataColumn } from '@/components/ui/DataTable';
 import { usePages } from '@/hooks/usePages';
 import { useReading } from '@/hooks';
@@ -70,6 +71,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'' | 'search' | 'stopping'>('');
   const [result, setResult] = useState<Result>();
+  const field = useRef<HTMLInputElement>(null);
   const abort = useRef<AbortController | null>(null);
   const reading = useReading(instance);
 
@@ -226,116 +228,109 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
 
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent className="max-h-[90dvh] w-[96vw] max-w-5xl grid-cols-[minmax(0,1fr)] overflow-auto">
-        <DialogHeader>
-          <DialogTitle>Search workspace</DialogTitle>
-          <DialogDescription>Search names, strings, references and instructions, the bytes of the file, or memory as Rizin maps it.</DialogDescription>
-        </DialogHeader>
-        <form className="flex flex-wrap items-end gap-2 text-xs" onSubmit={event => {
+      <DialogPanel title="Search workspace" text="Search names, strings, references and instructions, the bytes of the file, or memory as Rizin maps it."
+        width="xl" tall={!!busy || !!result} focusFirst={field} className="flex flex-col gap-3">
+        <form className="grid shrink-0 gap-3" onSubmit={event => {
           event.preventDefault();
           void run();
         }}>
-          <label>Search in
-            <select className="block rounded border bg-background p-1.5" value={scope}
-              onChange={event => {
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label="Search in" className="max-sm:basis-full">
+              {props => <Select {...props} value={scope} onChange={event => {
                 const next = event.target.value as typeof scope;
                 setScope(next);
                 if (next === 'bytes' && kind === 'regex') setKind('string');
               }}>
-              {Object.keys(recordDomains).map(key => <option key={key}>{key}</option>)}
-              <option value="bytes">File bytes</option><option value="mapped">Mapped bytes</option>
-            </select>
-          </label>
-          <label className="min-w-36 flex-1">Search query
-            <Input maxLength={4096} required className="h-8 font-mono" value={query} onChange={event => setQuery(event.target.value)} />
-          </label>
-          <label>{scope === 'bytes' ? 'Start file offset' : 'Start virtual address'}
-            <Input className="h-8 w-36 font-mono" value={start} onChange={event => setStart(event.target.value)} />
-          </label>
-          <label>{scope === 'bytes' ? 'End file offset (exclusive)' : 'End virtual address (exclusive)'}
-            <Input className="h-8 w-36 font-mono" value={end} onChange={event => setEnd(event.target.value)} />
-          </label>
-          {scope === 'instructions' && <label>Functions
-            <select className="block rounded border bg-background p-1.5" value={Number(oneFunction)}
-              onChange={event => setOneFunction(event.target.value === '1')}>
-              <option value={0}>All functions</option><option value={1}>One function</option>
-            </select>
-          </label>}
-          {scope === 'instructions' && oneFunction && <label>Function start
-            <Input required className="h-8 w-40 font-mono" value={func} onChange={event => setFunc(event.target.value)} />
-          </label>}
-          {bytes ? <>
-            <label>Format
-              <select className="block rounded border bg-background p-1.5" value={kind} onChange={event => {
-                const next = event.target.value as ByteQuery['kind'];
-                setKind(next);
-                setWidth(next === 'float' ? 32 : 4);
-              }}>
-                <option value="hex">Masked hex</option><option value="string">Encoded text</option>
-                <option value="int">Integer</option><option value="float">Float</option>
-                {scope === 'mapped' && <option value="regex">Regular expression</option>}
-              </select>
-            </label>
-            {(kind === 'string' || kind === 'regex') && <label>Encoding
-              <select className="block rounded border bg-background p-1.5" value={encoding}
-                onChange={event => setEncoding(event.target.value as TextEncoding)}>
-                {Object.entries(textEncodings).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-              </select>
-            </label>}
-            {(kind === 'int' || kind === 'float') && <>
-              <label>Width
-                <select className="block rounded border bg-background p-1.5" value={width} onChange={event => setWidth(Number(event.target.value))}>
+                {Object.keys(recordDomains).map(key => <option key={key} value={key}>{key[0].toUpperCase() + key.slice(1)}</option>)}
+                <option value="bytes">File bytes</option><option value="mapped">Mapped bytes</option>
+              </Select>}
+            </Field>
+            <Field label="Search query" className="min-w-36 flex-1">
+              {props => <Input ref={field} {...props} {...asTyped} maxLength={4096} required className="font-mono" value={query} onChange={event => setQuery(event.target.value)} />}
+            </Field>
+            <Button type="submit" disabled={!!busy}>Find</Button>
+            {busy && <Button type="button" variant="outline" disabled={busy === 'stopping'} onClick={() => {
+              abort.current?.abort();
+              setBusy('stopping');
+            }}>Cancel search</Button>}
+          </div>
+          <div className="grid items-end gap-2 max-sm:grid-cols-2 sm:[grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
+            {bytes && <>
+              <Field label="Format">
+                {props => <Select {...props} value={kind} onChange={event => {
+                  const next = event.target.value as ByteQuery['kind'];
+                  setKind(next);
+                  setWidth(next === 'float' ? 32 : 4);
+                }}>
+                  <option value="hex">Masked hex</option><option value="string">Encoded text</option>
+                  <option value="int">Integer</option><option value="float">Float</option>
+                  {scope === 'mapped' && <option value="regex">Regular expression</option>}
+                </Select>}
+              </Field>
+              {(kind === 'string' || kind === 'regex') && <Field label="Encoding">
+                {props => <Select {...props} value={encoding} onChange={event => setEncoding(event.target.value as TextEncoding)}>
+                  {Object.entries(textEncodings).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                </Select>}
+              </Field>}
+              {(kind === 'int' || kind === 'float') && <Field label="Width">
+                {props => <Select {...props} value={width} onChange={event => setWidth(Number(event.target.value))}>
                   {(kind === 'int' ? [1, 2, 4, 8] : [32, 64]).map(n =>
                     <option key={n} value={n}>{kind === 'int' ? 8 * n : n} bits</option>)}
-                </select>
-              </label>
-              <label><input type="checkbox" checked={bigEndian} onChange={event => setBigEndian(event.target.checked)} /> Big endian</label>
+                </Select>}
+              </Field>}
+              <Field label="Alignment">
+                {props => <Input {...props} type="number" min={1} value={alignment} onChange={event => setAlignment(Number(event.target.value))} />}
+              </Field>
             </>}
-            <label>Alignment
-              <Input type="number" min={1} className="h-8 w-20" value={alignment} onChange={event => setAlignment(Number(event.target.value))} />
-            </label>
-          </> : <label><input type="checkbox" checked={exact} onChange={event => setExact(event.target.checked)} /> Exact match</label>}
-          {scope === 'strings' && instance.imageSize > automaticScanBytes && <label>
-            <input type="checkbox" checked={whole} onChange={event => setWhole(event.target.checked)} /> Scan the whole file
-          </label>}
-          {(!bytes || kind === 'string' || kind === 'regex') && <label>
-            <input type="checkbox" checked={matchCase} onChange={event => setMatchCase(event.target.checked)} />
-            {' '}{bytes && kind === 'string' ? 'Match ASCII letter case' : 'Match case'}
-          </label>}
-          <label><input type="checkbox" checked={reverse} onChange={event => setReverse(event.target.checked)} /> Reverse order</label>
-          <Button size="sm" type="submit" disabled={!!busy}>Find</Button>
-          {busy && <Button size="sm" type="button" variant="outline" disabled={busy === 'stopping'} onClick={() => {
-            abort.current?.abort();
-            setBusy('stopping');
-          }}>Cancel search</Button>}
+            {scope === 'instructions' && <Field label="Functions">
+              {props => <Select {...props} value={Number(oneFunction)} onChange={event => setOneFunction(event.target.value === '1')}>
+                <option value={0}>All functions</option><option value={1}>One function</option>
+              </Select>}
+            </Field>}
+            {scope === 'instructions' && oneFunction && <Field label="Function start">
+              {props => <Input {...props} {...asTyped} required className="font-mono" value={func} onChange={event => setFunc(event.target.value)} />}
+            </Field>}
+            <Field label={scope === 'bytes' ? 'Start file offset' : 'Start virtual address'}>
+              {props => <Input {...props} {...asTyped} className="font-mono" value={start} onChange={event => setStart(event.target.value)} />}
+            </Field>
+            <Field label={scope === 'bytes' ? 'End file offset (exclusive)' : 'End virtual address (exclusive)'}>
+              {props => <Input {...props} {...asTyped} className="font-mono" value={end} onChange={event => setEnd(event.target.value)} />}
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            {!bytes && <Check label="Exact match" checked={exact} onChange={event => setExact(event.target.checked)} />}
+            {bytes && (kind === 'int' || kind === 'float') && <Check label="Big endian" checked={bigEndian} onChange={event => setBigEndian(event.target.checked)} />}
+            {scope === 'strings' && instance.imageSize > automaticScanBytes && <Check label="Scan the whole file" checked={whole} onChange={event => setWhole(event.target.checked)} />}
+            {(!bytes || kind === 'string' || kind === 'regex') && <Check label={bytes && kind === 'string' ? 'Match ASCII letter case' : 'Match case'}
+              checked={matchCase} onChange={event => setMatchCase(event.target.checked)} />}
+            <Check label="Reverse order" checked={reverse} onChange={event => setReverse(event.target.checked)} />
+          </div>
         </form>
-        <div className="flex flex-wrap items-end gap-2 text-xs">
-          {saved.length > 0 && <>
-            <label>Saved searches{' '}
-              <select value={savedName} className="rounded border bg-background p-1" onChange={event => fill(event.target.value)}>
-                <option value="">Choose a search</option>
-                {saved.map(item => <option key={item.name}>{item.name}</option>)}
-              </select>
-            </label>
-            {savedName && <Button size="sm" variant="outline" onClick={() => void remember(savedName, null)}>Remove search</Button>}
-          </>}
-          {result && <Button size="sm" variant="outline" onClick={async () => {
-            const name = (await askText('Save search as', { value: savedName || query.trim().slice(0, 60), most: 80 }))?.trim();
-            if (name) void remember(name, result.query);
-          }}>Save search</Button>}
-        </div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {busy && <p role="status" className="text-sm">
-          {busy === 'stopping' ? 'Waiting for Rizin to finish this report…' : 'Searching…'}
+        {saved.length > 0 && <div className="flex shrink-0 flex-wrap items-end gap-2">
+          <Field label="Saved searches" className="min-w-36 max-w-full">
+            {props => <Select {...props} value={savedName} onChange={event => fill(event.target.value)}>
+              <option value="">Choose a search</option>
+              {saved.map(item => <option key={item.name}>{item.name}</option>)}
+            </Select>}
+          </Field>
+          {savedName && <Button variant="outline" onClick={() => void remember(savedName, null)}>Remove search</Button>}
+        </div>}
+        {error && <p role="alert" className="shrink-0 text-danger [overflow-wrap:anywhere]">{error}</p>}
+        {busy && <p role="status" className="flex shrink-0 items-center gap-2">
+          <Busy />{busy === 'stopping' ? 'Waiting for Rizin to finish this report…' : 'Searching…'}
         </p>}
         {busy && reading && <p className="text-xs tabular-nums">{formatPosition(reading)}</p>}
         {result && <>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <span role="status">{result.state === 'not-analyzed' ? result.message
               : `${result.total.toLocaleString()} ${result.total === 1 ? 'match' : 'matches'}` + (result.message ? '. ' + result.message : ' across the search range')}</span>
             {result.next && !busy && <Button size="sm" variant="outline" onClick={() => void searchRest(result)}>Search the rest</Button>}
+            <Button size="sm" variant="outline" onClick={async () => {
+              const name = (await askText('Save search as', { value: savedName || query.trim().slice(0, 60), most: 80 }))?.trim();
+              if (name) void remember(name, result.query);
+            }}>Save search</Button>
           </div>
-          <div className="h-[42vh] min-h-44">
+          <div className="flex min-h-64 flex-1 flex-col border border-rule">
             <DataTable heading title="Workspace matches" noun={['match', 'matches']} rows={rows} columns={result.functions ? inFunctions : columns}
               source={async () => ({ project: await instance.exportedProject() })} options={{ ...asked(result.query), result: result.message }}
               part={result.state === 'partial' ? 'partial' : undefined}
@@ -345,7 +340,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
               }} />
           </div>
         </>}
-      </DialogContent>
+      </DialogPanel>
     </Dialog>
   );
 }
