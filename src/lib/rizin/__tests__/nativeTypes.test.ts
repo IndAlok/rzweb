@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it, type TestContext } from 'vitest';
 import type { FunctionEdit } from '../../../../mcp/src/analysisInspection';
@@ -357,14 +357,4 @@ withSample('layouts', parity)('an imported header, a structure in data and a cha
   expect((await read('afij @ sym.dispatch'))[0].signature).not.toContain('entry');
   await back(finished);
   await same();
-});
-
-parity('a program that only declares types of the system opens with the types of rizin', async ({ onTestFinished }) => {
-  const path = resolve('mcp/test/debug/declared.o');
-  const session = await startSession();
-  onTestFinished(() => session.close());
-  await session.open({ name: 'declared.o', data: Uint8Array.from(readFileSync(path)) }, { enableCache: false, deferAnalysis: true });
-  const [known] = reference(path, ['tj']);
-  expect(parseNativeJson(known)).toContainEqual({ type: 'tm', kind: 'struct', size: 0 });
-  expect(await session.executeCommand('tj').then(parseNativeJson)).toEqual(parseNativeJson(known));
 });

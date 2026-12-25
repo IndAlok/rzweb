@@ -2,10 +2,12 @@
 // run it with RZWEB_LATENCY_RUNS=20 and RZWEB_NATIVE, npm run test:offline
 import {
   log, all, find, button, says, frame, painted, workers, page, expect, until, type, tab, ready, address, launch, add, show, home,
-  analyzed, settled, view, functions, line, go, longFunction, prepare, problems,
+  analyzed, settled, view, functions, line, go, longFunction, prepare, problems, openPalette, searching, offers, stroke, readTerminal, screen,
 } from '/suite/page-kit.mjs';
+import { field } from '/suite/frame-kit.mjs';
 
 const runs = globalThis.latencyRuns;
+readTerminal();
 // a frame of a graph that is moved takes 33 ms at most.
 const budgets = { feedback: 100, again: 200, frame: 34 };
 
@@ -79,6 +81,9 @@ function visible() {
     return box.bottom > top + 1 && box.top < bottom - 1;
   });
 }
+const terminalInput = () => find('.xterm-helper-textarea');
+const lastLine = () => screen().trimEnd().split('\n').pop();
+const served = async () => Number(await (await fetch('/benchmark/served')).text());
 const press = row => row.querySelector('[aria-label^="Open function "]').click();
 const seen = [];
 
@@ -152,6 +157,33 @@ const actions = {
     type(field, '');
     await shown(() => functions().some(row => !row.dataset.functionName.includes(words)), 'whole list');
   },
+  async palette(times, run) {
+    let start = performance.now();
+    const opened = openPalette();
+    await shown(() => searching() && offers().length, 'palette');
+    times.feedback = performance.now() - start;
+    const words = 'work' + (run % 9 + 1);
+    start = performance.now();
+    type(await opened, words);
+    await shown(() => offers().some(row => row.textContent.includes(words)), 'offers for ' + words);
+    times.again = performance.now() - start;
+    stroke(field(), 'Escape');
+    await until(() => !searching(), 'closed palette');
+  },
+  async terminalKey(times) {
+    if (!terminalInput()) {
+      (await until(() => find('[aria-label="Show terminal drawer"]:enabled'), 'the button of the drawer')).click();
+      await until(() => terminalInput() && lastLine().endsWith('>'), 'the prompt');
+    }
+    const key = (name, keyCode) => terminalInput().dispatchEvent(new KeyboardEvent('keydown', { key: name, keyCode, bubbles: true, cancelable: true }));
+    const before = lastLine();
+    const start = performance.now();
+    key('p', 80);
+    await shown(() => lastLine() === before + (before.endsWith('>') ? ' p' : 'p'), 'the letter in the terminal');
+    times.feedback = performance.now() - start;
+    key('Backspace', 8);
+    await until(() => lastLine() === before, 'the empty prompt');
+  },
 };
 
 async function repeat(names, count, prefix = '', more = () => true) {
@@ -171,10 +203,11 @@ async function repeat(names, count, prefix = '', more = () => true) {
 async function weighed(names) {
   const bytes = {};
   for (const name of names) {
+    const [fetched, kept] = [await served(), await stored()];
     traffic = { sent: { values: 0, buffers: 0 }, received: { values: 0, buffers: 0 } };
     await actions[name]({}, 0);
     await settled(workers.at(-1));
-    bytes[name] = traffic;
+    bytes[name] = { ...traffic, fetched: await served() - fetched, stored: await stored() - kept };
     traffic = null;
   }
   return bytes;
@@ -263,7 +296,7 @@ try {
     still = watch();
     await until(() => functions().length || !running(engine), 'first functions', 600000);
     // the engine of this file is busy: only the page itself can answer.
-    if (running(engine)) Object.assign(stats, await repeat(['scrollList', 'filterList'], runs, 'same file busy: ', () => running(engine)));
+    if (running(engine)) Object.assign(stats, await repeat(['scrollList', 'filterList', 'palette'], runs, 'same file busy: ', () => running(engine)));
     await finished(engine);
     stats['analysis longest gap'] = summary([still()]);
     await settled(engine);

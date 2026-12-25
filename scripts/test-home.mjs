@@ -147,7 +147,9 @@ check('nothing is cut or pushed out of the page at any size, and the sponsor can
   // words for a screen reader stay inside the part that scrolls.
   await sized(844, 390, async (inside, view) => {
     await until(() => projectRow('tiny', inside), 'the library in a low window');
-    inside.body.dispatchEvent(Object.assign(new view.Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: files([page.tiny, 'tiny']) }));
+    const chosen = new view.DataTransfer();
+    chosen.items.add(new view.File([page.tiny], 'tiny'));
+    inside.body.dispatchEvent(Object.assign(new view.Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: chosen }));
     await until(() => inside.querySelector('[aria-label="File facts"]')?.textContent.includes('0x'), 'the options in a low window');
     const { scrollHeight } = inside.documentElement;
     expect(scrollHeight <= 390, `the page itself scrolls, ${scrollHeight} px in 390`);

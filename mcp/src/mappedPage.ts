@@ -276,15 +276,11 @@ export function instructionRow(op: Record<string, unknown>) {
   };
 }
 
-export interface OpenFile { fd: number; uri: string; size: number }
-
-// where the open file holds this address, null for memory that the loader fills. files are the rows of olj.
-export function fileOffsetOf({ map, rows, at }: Pick<Range, 'map' | 'rows' | 'at'>, files: OpenFile[], rawTarget = false) {
+// where the open file holds this address. a map without a file is filled by the loader.
+export function fileOffsetOf({ map, rows, at }: Pick<Range, 'map' | 'rows' | 'at'>, rawTarget = false) {
   // the loader leaves the map of the whole file unnamed. that file has the lowest descriptor.
   const ofFile = rawTarget || map.name.startsWith('fmap.') ||
-    (!map.name && map.fd === Math.min(...rows.map((row) => Number(row.fd)))) ||
-    // it fills in addresses in a copy of the file, the first one here. the copy of a part has other offsets.
-    files.some(({ fd, uri, size }) => fd === map.fd && size === files[0].size && /^vfile:.*\/patched$/.test(uri));
+    (!map.name && map.fd === Math.min(...rows.map((row) => Number(row.fd))));
   return map.delta && ofFile ? address64(String(BigInt(map.delta) + at - BigInt(map.from))) : null;
 }
 
@@ -323,7 +319,7 @@ export function mappedPage(input: string, command: ReadCommand, rawTarget = fals
     instructions,
     previous: before ? address64(String(at - (before < 128n ? before : 128n))) : null,
     next: remaining > 128n ? address64(String(at + 128n)) : continues ? address64(following) : null,
-    fileOffset: fileOffsetOf(range, arrayReport('olj', command), rawTarget),
+    fileOffset: fileOffsetOf(range, rawTarget),
   };
 }
 

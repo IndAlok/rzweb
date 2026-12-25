@@ -162,7 +162,7 @@ async function manage(req, res, [kind, ...rest], query) {
   if (req.method === 'PUT' && kind === 'run') {
     if (!/^[\w-]{1,64}$/.test(name)) throw new Refused(400, 'A name has up to 64 letters, digits, - and _.');
     if (!runs.has(name) && runs.size >= limits.runs) throw new Refused(413, `The lab takes ${limits.runs} runs. Delete one.`);
-    runs.set(name, { script: await receiveScript(req), plain: query.has('plain'), lines: [], size: 0, result: null, seen: null, offline: false, late: '', waits: false, news: new EventEmitter() });
+    runs.set(name, { script: await receiveScript(req), plain: query.has('plain'), lines: [], size: 0, result: null, seen: null, offline: false, news: new EventEmitter() });
     return answer(res, 200, { open: `${address}/lab/${secret}/run/${name}` });
   }
   if (!known?.has(name)) throw new Refused(404, 'There is nothing with this name.');
@@ -190,11 +190,6 @@ function record(run, search) {
   if (run.size <= limits.report) run.lines.push(line);
   if (text.startsWith('cached ')) run.offline = true;
   if (text === 'server online') run.offline = false;
-  if (text.startsWith('hold ')) Object.assign(run, { late: `assets/${text.slice(5)}-`, waits: true });
-  if (text === 'let go') {
-    run.waits = false;
-    run.news.emit('go');
-  }
   if (/^(PASS|FAIL)/.test(text)) run.result = text;
   run.news.emit('line');
 }
@@ -209,10 +204,8 @@ async function serve(run, req, res, name, search) {
     return res.writeHead(200, { ...headersOf(run), 'content-type': types.js, 'cache-control': 'no-store' }).end(run.script);
   }
   let found = 'test/' + name;
-  const late = run.late && name.startsWith(run.late);
-  if (late && run.waits) await once(run.news, 'go', { signal: AbortSignal.timeout(limits.wait * 1000) }).catch(() => {});
   if (!files.has(found)) {
-    if (run.offline && !late) throw new Refused(503, 'The run is offline.');
+    if (run.offline) throw new Refused(503, 'The run is offline.');
     found = 'site/' + name;
   }
   // the site answers unknown addresses with its page.

@@ -3,7 +3,7 @@ import { allMarks } from '../../../mcp/src/dataMarks';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import { findRecords } from '../../../mcp/src/instructionSearch';
 import { searchMapped, type MappedSearch } from '../../../mcp/src/mappedSearch';
-import { baseOf, commandOf, placeRelocations, readTable, selectFunctions, type Table } from '../../../mcp/src/records';
+import { commandOf, readTable, selectFunctions, type Table } from '../../../mcp/src/records';
 import { captureFunctions } from '../../../mcp/src/functionComparison';
 import { captureAnalysis } from '../../../mcp/src/semanticComparison';
 import { exportedProject, type ExportedProject } from '../../../mcp/src/exportManifest';
@@ -39,7 +39,7 @@ import { functionListing, listingEngines, type DecompilerChoice } from '../../..
 import { formatSize } from '../utils/format';
 import { completionLine, scalarBoundary } from './terminalText';
 import { commandBridge, commandEffect, OutputTooLarge, requireComplete, textWindow, writesBytes, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
-import { address64, instructionPage, mappedPage, readableMapping, withMarkedData, type OpenFile } from './mappedPage';
+import { address64, instructionPage, mappedPage, readableMapping, withMarkedData } from './mappedPage';
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
 import { scanBytes, stopper, type Progress, type SearchOptions } from './fileSearch';
@@ -3283,10 +3283,8 @@ export class RizinSession {
   }
 
   async readRecords(table: Table) {
-    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id)), this.file?.target,
-      id === 'omlj' ? parseNativeJson(await this.executeCommand('olj')) as OpenFile[] : undefined);
-    const items = await read(table);
-    return { items: table === 'irj' ? placeRelocations(items, baseOf(await read('iIj'))) : items, maps: await read('omlj') };
+    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id)), this.file?.target);
+    return { items: await read(table), maps: await read('omlj') };
   }
 
   findings(bookmarks: { address: Address; name: string }[]) {

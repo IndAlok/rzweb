@@ -204,23 +204,6 @@ test('a run can be offline for the build, never for its suite', async () => {
   assert.equal((await get('/assets/app.js')).status, 200);
 });
 
-test('a run can hold back one file of the build, which then comes also while the rest is offline', async () => {
-  const lab = await open();
-  const get = await ready(lab);
-  await lab.ask('PUT', '/files/site/assets/Page-1a.js', 'page()');
-  await get('/log?cached%203%20assets');
-  assert.equal((await get('/assets/Page-1a.js')).status, 503);
-  await get('/log?hold%20Page');
-  let came = false;
-  const held = get('/assets/Page-1a.js').then(answer => { came = true; return answer; });
-  assert.equal((await get('/assets/app.js')).status, 503);
-  await new Promise(resolve => setTimeout(resolve, 300));
-  assert.equal(came, false);
-  await get('/log?let%20go');
-  assert.equal(await (await held).text(), 'page()');
-  assert.equal((await get('/assets/Page-1a.js')).status, 200);
-});
-
 test('the lab ends at its time and keeps nothing', async () => {
   const lab = await open({ LAB_UNTIL: String(Date.now() / 1000 + 3) });
   await ready(lab);

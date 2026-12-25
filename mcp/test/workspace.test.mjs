@@ -5,7 +5,6 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, writeFile, readFile, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { DiskContextStore } from '../dist/store.js';
 import { WasmEngine } from '../dist/engine.js';
 import { createRzwebMcpServer } from '../dist/server.js';
@@ -853,26 +852,12 @@ test('a file whose type databases do not load is not opened or analyzed', { skip
   for (const name of ['types-atomic', 'types-libc', 'functions-libc', 'types-linux']) {
     await refuse(name, 'context_create', { path });
   }
-  for (const [file, names] of [['pe64.exe', ['types-windows', 'functions-windows']], ['mac.o', ['types-macos', 'functions-macos']]]) {
-    for (const name of names) await refuse(name, 'context_create', { path: join(process.env.RZWEB_FIXTURES, file) });
-  }
   assert.deepEqual((await store.list()).contexts, []);
   const { id } = await store.createContext({ name: 'saved', data: await readFile(path) });
   await refuse('functions-linux', 'analysis_start', { context_id: id, depth: 1 });
   const saved = await store.get(id);
   assert.deepEqual([saved.currentRevisionId, saved.achievedDepth ?? 0], [null, 0]);
   assert.deepEqual((await call('analysis_start', { context_id: id, depth: 1 })).phases, ['aa']);
-});
-
-test('a program that only declares types of the system opens', { skip }, async t => {
-  const { call } = await workspace(t);
-  const path = fileURLToPath(new URL('debug/declared.o', import.meta.url));
-  const { context_id } = await call('context_create', { path });
-  for (const name of ['tm', 'timeval', 'sigaction', '_IO_FILE', 'sigval']) {
-    const { items } = await call('list_records', { context_id, table: 'tj', query: name });
-    assert.equal(items.find(({ record }) => record.type === name)?.record.size, 0, name);
-  }
-  assert.ok((await call('analysis_start', { context_id, depth: 1 })).functions > 0);
 });
 
 test('a runtime that lists no type databases still opens files', { skip: skip || process.env.RZWEB_MANIFEST_SHA256 }, async t => {

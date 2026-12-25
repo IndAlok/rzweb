@@ -62,7 +62,7 @@ for (const file of ['tiny', 'pe64.exe', 'arm.o', 'libexample.so']) {
     const functions = await all('list_functions');
     const at = (functions.find(row => row.name === 'main') ?? functions.find(row => row.nbb > 1) ?? functions[0]).address;
     const names = Object.keys(tables);
-    const answers = native(file, [...names, 'olj', 'aflj', 'aoj 1 @ ' + at, 'afij @ ' + at, 'axtj @ ' + at, 'pdj 12 @! 4096 @ ' + at]);
+    const answers = native(file, [...names, 'aflj', 'aoj 1 @ ' + at, 'afij @ ' + at, 'axtj @ ' + at, 'pdj 12 @! 4096 @ ' + at]);
     const [pseudo] = Object.values(native(file, ['pdf @ ' + at], ['asm.pseudo=true', 'asm.bytes=false', 'asm.lines=false', 'asm.xrefs=false']));
     const listing = (await call('decompile', { ...on, address: at, selected: 'pseudo' })).code;
     const words = text => text.split('\n').map(line => line.replace(/^\s*0x[0-9a-f]+\s*/, '').trim()).filter(Boolean);
@@ -74,7 +74,7 @@ for (const file of ['tiny', 'pe64.exe', 'arm.o', 'libexample.so']) {
     const report = command => parseNativeJson(answers[command].trim() || '[]');
     let rows = 0;
     for (const table of names) {
-      const want = answers[table].trim() || table !== 'iMj' ? parseRecords(table, answers[table], undefined, report('olj')) : [];
+      const want = answers[table].trim() || table !== 'iMj' ? parseRecords(table, answers[table]) : [];
       const have = (await all('list_records', { table })).map(row => row.record);
       // the server adds the slots to an import.
       if (table === 'iij') for (const record of have) delete record.relocations;

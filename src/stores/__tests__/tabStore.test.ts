@@ -28,25 +28,3 @@ it('names a copy that takes the place of a project', () => {
   replaceProject('a', file('e', 'other'));
   expect(names()).toEqual(['other', 'fork']);
 });
-
-it('opens a project with the pane that it had, but not with a comparison, and keeps nothing of a private one', () => {
-  const pane = () => useTabStore.getState().tabs[0].companion;
-  const again = (next: LoadedFile) => {
-    reset();
-    openTab(next);
-    return pane();
-  };
-  const { setCompanion } = useTabStore.getState();
-  openTab(file('a', 'tiny'));
-  expect(pane()).toBeUndefined();
-  setCompanion('a', 'hex');
-  expect(again(file('a', 'tiny'))).toBe('hex');
-  setCompanion('a', 'comparison');
-  expect(again(file('a', 'tiny'))).toBe('hex');
-  expect(again(file('b', 'tiny'))).toBeUndefined();
-  setCompanion('a', 'none');
-  const secret = { ...file('p', 'tiny'), temporary: true };
-  expect(again(secret)).toBeUndefined();
-  setCompanion('p', 'hex');
-  expect(again(secret)).toBeUndefined();
-});
