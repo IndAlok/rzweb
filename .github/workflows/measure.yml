@@ -5,12 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       runs:
-        default: '2'
+        default: '20'
       rounds:
-        default: '1'
-  push:
-    branches: ['indalok/**']
-    paths: [.github/workflows/measure.yml]
+        default: '2'
 
 permissions:
   contents: read
@@ -24,7 +21,6 @@ env:
 jobs:
   pin:
     name: Which engine
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     outputs:
       commit: ${{ steps.pin.outputs.commit }}
