@@ -1,6 +1,6 @@
 import type { RzwebContext } from '@/lib/context/types';
 import { FILLS, KINDS, type BandKind } from '@/lib/band';
-import type { ProjectCard } from '@/lib/rizin/contextStore';
+import type { ProjectCard } from '@/lib/rizin/contextList';
 import { originText, placeText } from '@/lib/rizin/projectInfo';
 import { counted, plainText } from '@/lib/utils/format';
 import type { LibrarySort } from '@/stores/settingsStore';

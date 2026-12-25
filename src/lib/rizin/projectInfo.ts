@@ -1,7 +1,6 @@
 import type { RzwebContext } from '../context/types';
 import { address64 } from '../../../mcp/src/location';
 import { targetLabel } from '../../../mcp/src/target';
-import { getArtifact } from './contextStore';
 
 export function filterProjects(contexts: RzwebContext[], query: string, archived: boolean, more: (context: RzwebContext) => string = () => '') {
   const terms = query.trim().toLowerCase().split(/\s+/);
@@ -44,6 +43,7 @@ export function originText({ origin, editedFrom }: Pick<RzwebContext, 'origin' |
 
 // the bytes that a project began with, to open them again.
 export async function originalOf(ctx: RzwebContext) {
+  const { getArtifact } = await import('./contextStore');
   const artifact = await getArtifact(ctx.artifactHash);
   if (!artifact) throw new Error('The original file of this project is no longer stored.');
   return new File([artifact.data as BlobPart], ctx.name);

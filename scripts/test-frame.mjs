@@ -197,6 +197,8 @@ check('the search works while a file opens, and gives the keyboard back', async 
   await until(() => active('second') && engine !== first, 'the second file');
   engine.hold('open');
   expect(!searching(), 'the search is open for the next file');
+  shortcut('s', 'KeyS');
+  await until(() => says('The file is still opening.'), 'why nothing is saved');
   // a view and a command are there, and a place waits for the file.
   type(await openPalette(), 'strings');
   await until(() => chosen()?.startsWith('Strings'), 'the view');
@@ -1065,6 +1067,16 @@ check('a question of a slow engine stays with the file it was asked for', async 
     await pause(300);
   }
   expect(!questions.length, 'over another file: ' + questions.join(', '));
+
+  await show('asked first');
+  await settled(engine);
+  engine.hold();
+  for (let i = 0; i < 3; i++) await runCommand('Comment');
+  engine.release();
+  await until(() => questions.length, 'the question');
+  await settled(engine);
+  await pause(300);
+  expect(questions.length === 1, 'someone who tried again is asked ' + questions.length + ' times');
 });
 
 check('a file that is dropped on the workbench opens in a tab of its own', async () => {

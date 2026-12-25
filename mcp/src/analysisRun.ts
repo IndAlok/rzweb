@@ -9,10 +9,9 @@ type Run = (command: string) => string;
 type Range = NonNullable<AnalysisPlan['range']>;
 
 export function requireRange(run: Run, { from, to }: Range) {
-  const first = requireAddress(from);
-  const size = BigInt(requireAddress(to)) - BigInt(first);
+  const size = BigInt(to) - BigInt(from);
   if (size < 1n) throw new ToolError('invalid-argument', 'The range must end after its start.');
-  requireMapped(parseNativeJson(run('omlj')) as unknown[], first, Number(size), 'x');
+  requireMapped(parseNativeJson(run('omlj')) as unknown[], address64(from)!, Number(size), 'x');
 }
 
 const block = 4096n;

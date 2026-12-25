@@ -38,6 +38,30 @@ test('code is read by page before any analysis', { skip }, async t => {
   await call('disasm', { context_id, address: '0xdead0000', count: 4 }, true);
 });
 
+test('a file that was cut inside its code lists its bytes and what rizin prints behind them', { skip }, async t => {
+  const { call, root } = await workspace(t, true);
+  const plain = '@e:asm.tabs=0,' + ['offset', 'bytes', 'lines', 'xrefs', 'flags', 'comments', 'functions'].map(name => `asm.${name}=false`).join();
+  // the end of the file is behind a call, between two instructions and inside of one.
+  for (const length of [4161, 4352, 4342]) {
+    const path = join(root, `cut-${length}`);
+    await writeFile(path, (await readFile(join(fixtures, 'tiny'))).subarray(0, length));
+    const { context_id } = await call('context_create', { path });
+    const listed = native(path, `pdJ 90 @! 304 @ 0x401020 ${plain}`).map(({ offset, text }) => [hex(offset), text.trim()]);
+    const { rows, next } = await call('disasm', { context_id, address: '0x401020', count: 80 });
+    assert.deepEqual(rows.map(({ address, text }) => [address, text]), listed.slice(0, 80));
+    assert.equal(next, listed[80][0]);
+    assert.ok(rows.every(({ address, bytes }, i) => BigInt(address) + BigInt(bytes.length / 2) === BigInt(rows[i + 1]?.address ?? next)));
+    const end = 0x400000 + length;
+    const cut = await call('read_bytes', { context_id, space: 'mapped', address: hex(end - 16), length: 64 });
+    assert.deepEqual([cut.length, cut.stored, cut.next], [16, true, hex(end)]);
+    const behind = await call('read_bytes', { context_id, space: 'mapped', address: hex(end), length: 2 });
+    assert.deepEqual([behind.hex, behind.file_offset, behind.stored], ['ffff', null, false]);
+    await call('analysis_start', { context_id, depth: 1 });
+    const { from } = await call('xrefs', { context_id, address: '0x40103b' });
+    assert.match(from[0].opcode, /^call /);
+  }
+});
+
 test('a string is one row, and so is a range that the project marks as data', { skip }, async t => {
   const { call } = await workspace(t, true);
   const { context_id } = await call('context_create', { path: join(fixtures, 'tables') });

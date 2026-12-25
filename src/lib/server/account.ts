@@ -3,7 +3,7 @@ import { ask, askJson, checkSize } from './client';
 export interface ServerFile {
   name: string;
   size: number;
-  changed: string;
+  changed: number;
 }
 
 export interface AccountState {
@@ -20,7 +20,7 @@ export const keptDays = 14;
 const place = (name: string) => '/files/' + encodeURIComponent(name);
 
 export const serverFiles = (key: string, signal?: AbortSignal) =>
-  askJson<AccountState & { files: ServerFile[]; damaged: string[] }>('/files', { key, signal });
+  askJson<AccountState & { files: ServerFile[]; damaged: number }>('/files', { key, signal });
 
 export async function sendFile(key: string, name: string, data: Blob, signal?: AbortSignal) {
   const { file_limit: limit } = await serverFiles(key, signal);

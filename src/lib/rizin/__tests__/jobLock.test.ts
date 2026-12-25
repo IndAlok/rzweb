@@ -8,8 +8,11 @@ afterEach(() => vi.unstubAllGlobals());
 for (const kind of ['with', 'without']) (kind === 'with' && !navigator.locks ? it.skip : it)(`knows which jobs still run ${kind} web locks`, async () => {
   if (kind === 'without') vi.stubGlobal('navigator', {});
   let finish = () => {};
-  const job = holdJob('first', () => new Promise<string>(resolve => { finish = () => resolve('done'); }));
-  await expect.poll(() => runningJobs(['first', 'never'])).toEqual(new Set(['first']));
+  let job!: Promise<string>;
+  await new Promise<void>(held => {
+    job = holdJob('first', () => new Promise(resolve => { finish = () => resolve('done'); held(); }));
+  });
+  expect(await runningJobs(['first', 'never'])).toEqual(new Set(['first']));
   // a second look does not disturb the job.
   expect(await runningJobs(['first'])).toEqual(new Set(['first']));
   finish();

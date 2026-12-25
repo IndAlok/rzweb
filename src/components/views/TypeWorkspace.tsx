@@ -10,6 +10,7 @@ import { formatAddressShort, stripAnsi } from '@/lib/utils/format';
 import type { RizinInstance } from '@/lib/rizin';
 import { Button, Dialog, DialogPanel, Field, Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { visibleText } from '@/lib/visibleText';
 import { downloadBytes } from '@/lib/utils/download';
 import { TypedAddressForm } from './TypedAddressForm';
 
@@ -156,7 +157,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
             if (picked.length) void openHeaders(picked);
           }} />
           {headers.length > 0 ? <>
-            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">Opened {headers.map(({ name }) => name).join(', ')}</p>
+            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">Opened {headers.map(({ name }) => visibleText(name)).join(', ')}</p>
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
               setHeaders([]);
               setLeftOut([]);
@@ -179,7 +180,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
 
   if (definition !== undefined) return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogPanel key="definition" title={<span translate="no" className="font-mono">{current.name}</span>} text="Types that use this one follow the new definition." width="lg"
+      <DialogPanel key="definition" title={<span translate="no" className="font-mono">{visibleText(current.name)}</span>} text="Types that use this one follow the new definition." width="lg"
         submit={() => void edit({ kind: 'replace', name: current.name, source: definition })}
         actions={<>
           <Button type="button" variant="outline" disabled={busy} onClick={() => {
@@ -202,7 +203,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
   const heads = (names: string[]) => <thead><tr className="text-ink-2">{names.map(name => <th key={name} scope="col" className={cell + ' font-normal'}>{name}</th>)}</tr></thead>;
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogPanel key="details" title={<span translate="no" className="font-mono">{current.name}</span>} text="From the active Rizin type database." width="lg"
+      <DialogPanel key="details" title={<span translate="no" className="font-mono">{visibleText(current.name)}</span>} text="From the active Rizin type database." width="lg"
         className="space-y-3"
         actions={info && <>
           {editType && <Button variant="outline" className="mr-auto" disabled={busy} onClick={async () => {

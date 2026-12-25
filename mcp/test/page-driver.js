@@ -120,7 +120,7 @@ const steps = {
     await press('Delete everything');
     await press('Yes, delete it');
     await tell('Everything is deleted.');
-    return shown(id('all'));
+    return { account: shown(id('all')), form: shown(id('who')), question: !id('sure').hidden };
   },
 };
 

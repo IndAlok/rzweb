@@ -3,12 +3,12 @@ import { move } from './move.js';
 import { currentProcess, stopped, withLibraryLock, type ProcessOwner } from './libraryLock.js';
 import { projectName } from './names.js';
 import { checkRevision, projectBase, untouchedAnalysis, type RevisionIdentity, type RevisionOrigin } from './revision.js';
-import type { EditSnapshot } from './editHistory.js';
 import { diskSource, fileDamaged, type DiskSource } from './diskSource.js';
 import { BLOCK, CHUNK, FileBytes, fileGone, wholeFileBytes, type ByteSource, type FilePart } from './fileBytes.js';
 import { imageHash, isLarge, packImage } from './revisionImage.js';
 import type { ProjectOrigin } from './projectBundle.js';
 import type { ProjectFile } from './projectFiles.js';
+import { readWorking, type WorkingBytes } from './workingBytes.js';
 import { decodeExtras, encodeExtras, type Workspace } from './projectExtras.js';
 import { readRecord } from './analysisRecord.js';
 import type { OwnWork } from './ownWork.js';
@@ -96,11 +96,6 @@ export interface StoreLimits {
   budget?: number;
 }
 
-export interface WorkingBytes {
-  image: FileBytes;
-  edits?: EditSnapshot;
-}
-
 export interface StoredRevision {
   meta: StoredRevisionMeta;
   rzdb: Uint8Array;
@@ -137,15 +132,6 @@ function filesOf(rzdb: Uint8Array) {
     // a damaged state cannot be opened, so it needs no files.
     return undefined;
   }
-}
-
-export async function readWorking({ working, meta }: StoredRevision, original: FileBytes): Promise<WorkingBytes> {
-  if (!working) return { image: original };
-  const { originalHash: workingHash, workingHash: originalHash } = meta.identity ?? {};
-  const { original: image = original, edits } = await decodeExtras({
-    extras: working, metadata: { runtime: '', achievedDepth: 0, originalHash, workingHash },
-  }, original);
-  return { image, edits };
 }
 
 function validId(id: string) {

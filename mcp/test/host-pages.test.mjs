@@ -142,7 +142,7 @@ test('a visitor connects an app, sends files and deletes everything', { skip, ti
   const mine = await connect(t, host, { key });
   const state = await (await fetch(host.url + '/account', { headers: { authorization: 'Bearer ' + key } })).json();
   assert.deepEqual([state.write, state.commands, state.apps.length], [true, false, 1]);
-  assert.equal(await run(address + '/account', 'everything', { key }), false);
+  assert.deepEqual(await run(address + '/account', 'everything', { key }), { account: false, form: true, question: false });
   assert.deepEqual((await mine.call('file_list')).files, []);
 });
 

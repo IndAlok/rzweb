@@ -5,10 +5,12 @@ import { Button, MenuButton, type MenuEntry } from '@/components/ui';
 import { lazyView } from '@/components/ui/lazyView';
 import { askText, confirmed } from '@/lib/ask';
 import type { RzwebContext } from '@/lib/context/types';
-import { deleteContext, forkContext, updateContext, type ProjectCard } from '@/lib/rizin/contextStore';
+import type { ProjectCard } from '@/lib/rizin/contextList';
+import type { updateContext } from '@/lib/rizin/contextStore';
 import { filterProjects, originalOf, parseTags, reasonOf } from '@/lib/rizin/projectInfo';
 import { toast } from '@/lib/toast';
 import { counted, formatSize } from '@/lib/utils/format';
+import { projectName } from '../../../mcp/src/names';
 import { useSettingsStore, type SortKey } from '@/stores/settingsStore';
 import { forgetProjectSession } from '@/stores/sessionStore';
 import { useTabStore } from '@/stores/tabStore';
@@ -16,6 +18,8 @@ import { SOURCE } from './homeMenus';
 import { ProjectTable } from './ProjectTable';
 import { formatOf, sortProjects } from './projectText';
 
+const store = () => import('@/lib/rizin/contextStore');
+const update = async (...change: Parameters<typeof updateContext>) => (await store()).updateContext(...change);
 const ProjectDialog = lazyView(() => import('./ProjectDialog').then(m => m.ProjectDialog));
 
 const SAMPLE_SOURCE = SOURCE + '/blob/main/samples/harbour.c';
@@ -64,19 +68,25 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
   };
   const rename = async (project: RzwebContext) => {
     const name = (await askText('Project name', { accept: 'Rename', value: project.name }))?.trim();
-    if (name) await change('Unable to rename project.', () => updateContext(project.id, { name }));
+    if (name) await change('Unable to rename project.', async () => {
+      await update(project.id, { name });
+      // its tab may still be open.
+      const { tabs, replaceProject } = useTabStore.getState();
+      const tab = tabs.find(({ id }) => id === project.id);
+      if (tab) replaceProject(tab.id, { ...tab.file, name: projectName(name) });
+    });
   };
   const fork = (project: RzwebContext) => change('Unable to fork project.', async () => {
-    if (!await forkContext(project.id)) throw new Error('The project or its original file is no longer stored.');
+    if (!await (await store()).forkContext(project.id)) throw new Error('The project or its original file is no longer stored.');
   });
   const editTags = async ({ id, tags }: RzwebContext) => {
     const text = await askText('Tags separated by commas', { value: tags?.join(', ') ?? '' });
-    if (text !== null) await change('', () => updateContext(id, { tags: parseTags(text) }));
+    if (text !== null) await change('', () => update(id, { tags: parseTags(text) }));
   };
   const remove = async ({ id }: RzwebContext) => {
     if (!await confirmed('Delete this context and its snapshots?', { accept: 'Delete', danger: true, text: 'The binary stays if another context still uses it.' })) return;
     await change('Unable to delete that context.', async () => {
-      await deleteContext(id);
+      await (await store()).deleteContext(id);
       forgetProjectSession(id);
       useTabStore.getState().closeTab(id);
     });
@@ -85,14 +95,14 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
     { label: 'Open', keys: 'Enter', run: () => onOpen(project) },
     { label: 'Open in another way', run: () => void originalOf(project).then(file => onAgain({ file, source: project }), error => toast.error(reasonOf(error))) },
     null,
-    { label: project.pinned ? 'Unpin' : 'Pin', run: () => void change('', () => updateContext(project.id, { pinned: !project.pinned })) },
+    { label: project.pinned ? 'Unpin' : 'Pin', run: () => void change('', () => update(project.id, { pinned: !project.pinned })) },
     { label: 'Rename', run: () => void rename(project) },
     { label: 'Edit tags', run: () => void editTags(project) },
     { label: 'Notes and history', run: () => setLooking(project) },
     null,
     { label: 'Fork', run: () => void fork(project) },
     { label: 'Export', run: () => onExport([project]), blocked: exporting ? 'Another export is running.' : undefined },
-    { label: project.archived ? 'Unarchive' : 'Archive', run: () => void change('', () => updateContext(project.id, { archived: !project.archived })) },
+    { label: project.archived ? 'Unarchive' : 'Archive', run: () => void change('', () => update(project.id, { archived: !project.archived })) },
     null,
     { label: 'Delete context', run: () => void remove(project), danger: true },
   ];

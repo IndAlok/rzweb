@@ -5,6 +5,7 @@ import { mkdtemp, readdir, readFile, rm, statfs } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import test from 'node:test';
 import { SharedProjects } from '../dist/host/shared.js';
 import { startHost } from './host.mjs';
@@ -28,7 +29,9 @@ test('a shared project comes back as it was sent, until it ends', async t => {
   const data = randomBytes(100_000);
   const { id, remove, until } = await shared.add(1, data.length, once(data));
   assert.ok(Math.abs(Date.parse(until) - Date.now() - day) < 5000);
-  assert.ok(data.equals((await shared.read(id)).data));
+  const read = await shared.read(id);
+  assert.equal(read.size, data.length);
+  assert.ok(data.equals(await buffer(read.data)));
   const [name] = await files();
   const stored = await readFile(join(store, 'links', name));
   for (const secret of [id, remove]) assert.ok(!name.includes(secret) && !stored.includes(secret));
@@ -63,6 +66,27 @@ test('size, days, room and a half project are checked, and nothing is left of wh
   const { bavail, bsize } = await statfs(store);
   const { shared: full } = await room(t, { reserve: bavail * bsize * 2 });
   await assert.rejects(full.add(1, 1, once(Buffer.alloc(1))), code('storage-full'));
+});
+
+test('visitors that take a project slowly do not fill the memory', { skip: skip || process.platform !== 'linux' }, async t => {
+  const host = await startHost(t);
+  const data = randomBytes(20 * MiB);
+  const { id } = await (await fetch(host.url + '/links?days=1', { method: 'POST', body: data })).json();
+  const memory = async () => Number(/^RssAnon:\s+(\d+)/m.exec(await readFile(`/proc/${host.child.pid}/status`, 'utf8'))[1]) / 1024;
+  const before = await memory();
+  const open = await Promise.all(Array.from({ length: 30 }, () => new Promise((resolve, reject) => {
+    const asked = request(`${host.url}/links/${id}`, response => resolve({ asked, response }));
+    asked.on('error', reject).end();
+  })));
+  await pause(1000);
+  const grown = await memory() - before;
+  assert.ok(grown < 150, `${Math.round(grown)} MiB more`);
+  // one of them goes on after all, the others leave.
+  const [{ response }, ...others] = open;
+  for (const { asked } of others) asked.on('error', () => {}).destroy();
+  assert.equal(response.headers['content-length'], String(data.length));
+  assert.ok(data.equals(await buffer(response)));
+  assert.ok(!host.log.some(line => line.includes('failed')), host.log.join());
 });
 
 test('a page makes, opens and deletes a link', { skip }, async t => {

@@ -1,5 +1,5 @@
 import type { AnalysisPlan } from '../../../mcp/src/passes';
-import { ask, askJson, checkSize, ServerError, serverState } from './client';
+import { ask, askBytes, askJson, checkSize, ServerError, serverState } from './client';
 
 export interface OnlineResult {
   state: 'done';
@@ -9,12 +9,14 @@ export interface OnlineResult {
   functions: number;
   references: number;
   coverage?: number;
+  // the server has said that nothing of it is left there.
+  deleted: boolean;
 }
 
 export type OnlineProgress = { state: 'sending'; size: number } | { state: 'waiting'; place: number }
   | { state: 'running'; message: string; progress: number } | { state: 'silent' };
 
-type Answer = Exclude<OnlineProgress, { state: 'sending' | 'silent' }> | OnlineResult | { state: 'failed'; code: string; message: string };
+type Answer = Exclude<OnlineProgress, { state: 'sending' | 'silent' }> | Omit<OnlineResult, 'deleted'> | { state: 'failed'; code: string; message: string };
 
 interface Options {
   signal: AbortSignal;
@@ -32,15 +34,20 @@ const pause = (signal: AbortSignal) => new Promise<void>(done => {
 
 async function finished(path: string, { signal, onProgress }: Options) {
   let heard = Date.now();
+  let tries = 5;
   for (;;) {
     try {
       const answer = await askJson<Answer>(path, { signal });
       heard = Date.now();
       if (answer.state === 'failed') throw new ServerError(answer.message, answer.code);
-      if (answer.state === 'done') return answer;
+      if (answer.state === 'done') {
+        tries--;
+        const { data } = await askBytes(path + '/result', { signal }).finally(() => { heard = Date.now(); });
+        return { ...answer, project: data };
+      }
       onProgress(answer);
     } catch (error) {
-      if (!(error instanceof ServerError) || error.code !== 'unavailable' || Date.now() - heard > silence) throw error;
+      if (!(error instanceof ServerError) || error.code !== 'unavailable' || !tries || Date.now() - heard > silence) throw error;
       onProgress({ state: 'silent' });
     }
     await pause(signal);
@@ -68,14 +75,16 @@ export async function analyzeOnline(
   onProgress({ state: 'sending', size: data.size });
   const { id } = await askJson<{ id: string }>('/jobs?plan=' + encodeURIComponent(JSON.stringify(plan)), { method: 'POST', body: data, signal });
   const path = '/jobs/' + id;
+  let deleted = false;
+  let result: Omit<OnlineResult, 'deleted'>;
   try {
-    const result = await finished(path, options);
-    const project = new Uint8Array(await (await ask(path + '/result', { signal })).arrayBuffer());
+    const { project, ...found } = await finished(path, options);
     signal.throwIfAborted();
-    await instance.takeAnalysis(project, result.depth, plan.depth ?? result.depth);
-    return result;
+    await instance.takeAnalysis(project, found.depth, plan.depth ?? found.depth);
+    result = found;
   } finally {
-    // without this answer the server deletes both by itself when nobody asks for them any more.
-    await ask(path, { method: 'DELETE', keepalive: true }).catch(() => {});
+    // without this the server deletes both by itself when nobody asks for them any more.
+    deleted = await ask(path, { method: 'DELETE', keepalive: true }).then(() => true, () => false);
   }
+  return { ...result, deleted };
 }

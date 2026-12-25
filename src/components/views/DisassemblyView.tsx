@@ -70,7 +70,7 @@ const nothingTyped = () => createStore<ReadonlyMap<Address, string>>(() => new M
 const same = (address: Address) => address;
 
 export function DisassemblyView(props: DisassemblyViewProps) {
-  const { lines, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags, keepAs, sourceLines, onSource } = props;
+  const { lines: read, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags, keepAs, sourceLines, onSource } = props;
   const showAddress = useSettingsStore(state => state.showLineNumbers);
   const showBytes = useSettingsStore(state => state.showBytes);
   const rowHeight = useRowHeight();
@@ -82,6 +82,10 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   const [store] = useKept(keepAs, useState(nothingTyped)[0]);
   const typed = useStore(store);
   const [saving, setSaving] = useState(false);
+  // a long function takes a while to read again, and until then the row shows what was saved.
+  const [saved, setSaved] = useState<{ read: RzDisasmLine[]; at: Address; text: string } | null>(null);
+  const lines = useMemo(() => saved?.read !== read ? read
+    : read.map(line => line.offset === saved.at ? { ...line, comment: saved.text || undefined } : line), [read, saved]);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
   const rows = useMemo(() => listingRows(lines, functions, sourceLines), [lines, functions, sourceLines]);
@@ -156,11 +160,15 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     });
     if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
   };
+  const newest = useRef(read);
+  useLayoutEffect(() => { newest.current = read; }, [read]);
   const submitComment = async (at: Address, text: string) => {
     if (saving) return;
     setSaving(true);
     try {
-      if (await onComment(at, text)) closeEditor(at);
+      if (!await onComment(at, text)) return;
+      setSaved({ read: newest.current, at, text });
+      closeEditor(at);
     } finally {
       setSaving(false);
     }
