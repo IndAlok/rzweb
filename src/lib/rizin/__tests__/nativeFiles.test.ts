@@ -44,8 +44,9 @@ parity(
     const raw = { arch: 'arm', bits: 32, bigEndian: false, base: 0x4000 };
     const atZero: Record<string, string[]> = {};
     const slots: Record<string, number[]> = {};
+    const lookups: Record<string, number[]> = {};
     for (const name of ['debug-pie', 'tiny', 'elf32', 'zero.elf', 'libexample.so', 'arm.o', 'pe64.exe', 'records-pe64.exe',
-      'imports.exe', 'mac.o', 'win32.obj', 'raw.bin']) {
+      'imports.exe', 'mac.o', 'win32.obj', 'mips.o', 'ppc.o', 'constant.wasm', 'raw.bin']) {
       const file = resolve(name === 'imports.exe' ? dir : fixtures!, name);
       const target = name === 'raw.bin' ? raw : undefined;
       // native 0.9.1 frees the header fields of mac.o twice when it closes the file.
@@ -69,6 +70,7 @@ parity(
       for (const row of imports) {
         for (const at of row.relocations) expect.soft(flagged('reloc.' + row.name.replace(/_+$/, ''), at), row.name + ' ' + at).toBe(1);
       }
+      lookups[name] = [found.aslj.length, found.arpj.length, found.aoda.length];
       if (name === 'debug-pie') {
         expect(found.ixj.length).toBeGreaterThan(0);
         expect(found.iVj.map(row => row.name + ' ' + row.detail)).toContain('GLIBC_2.34 libc.so.6');
@@ -87,6 +89,10 @@ parity(
     });
     expect(slots).toEqual({
       'debug-pie': [1, 1, 1, 1, 1, 1], tiny: [1, 1], 'libexample.so': [1, 1, 1, 1], 'arm.o': [2], 'imports.exe': [0, 0],
+    });
+    // a target without system calls or descriptions has empty tables.
+    expect(lookups).toMatchObject({
+      tiny: [363, 149, 1411], 'arm.o': [44, 115, 162], 'mips.o': [44, 74, 252], 'ppc.o': [0, 244, 1343], 'constant.wasm': [0, 3, 0],
     });
   },
 );

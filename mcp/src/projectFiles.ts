@@ -1,7 +1,8 @@
 import { cleanName } from './names.js';
+import { checkPackInfo, type PackInfo } from './referenceData.js';
 import { ToolError } from './toolError.js';
 
-export const fileRoles = ['library', 'debug', 'source', 'other'] as const;
+export const fileRoles = ['library', 'debug', 'source', 'data', 'other'] as const;
 export type FileRole = typeof fileRoles[number];
 
 // a file beside the program of a project. its bytes are stored once, under their hash.
@@ -15,6 +16,10 @@ export interface ProjectFile {
   projectId?: string;
   // of a debug file that came after other work. an analysis takes its names and types only in a new project.
   late?: true;
+  // of reference data that came as a pack.
+  pack?: PackInfo;
+  // how many places the signatures of the file matched.
+  matched?: number;
 }
 
 const fileLimit = 2000;
@@ -39,14 +44,16 @@ export function checkFiles(value: unknown): ProjectFile[] {
   const files = value as ProjectFile[];
   if (!Array.isArray(files) || files.length > fileLimit) throw new Error('Invalid list of files.');
   const paths = new Set<string>();
-  return files.map(({ path, role, sha256, size, addedAt, projectId, late }) => {
+  return files.map(({ path, role, sha256, size, addedAt, projectId, late, pack, matched }) => {
     if (typeof path !== 'string' || !path || path.length > pathLimit || path !== projectPath(path) || paths.has(path) || !isHash(sha256) ||
-        !isCount(size) || !isCount(addedAt) || (projectId !== undefined && typeof projectId !== 'string') || (late !== undefined && late !== true)) {
+        !isCount(size) || !isCount(addedAt) || (projectId !== undefined && typeof projectId !== 'string') || (late !== undefined && late !== true) ||
+        (matched !== undefined && !isCount(matched))) {
       throw new Error('Invalid file entry.');
     }
     paths.add(path);
     // a newer version can know more roles.
-    return { path, role: fileRoles.includes(role) ? role : 'other', sha256, size, addedAt, ...(projectId !== undefined && { projectId }), ...(late && { late }) };
+    return { path, role: fileRoles.includes(role) ? role : 'other', sha256, size, addedAt, ...(projectId !== undefined && { projectId }), ...(late && { late }),
+      ...(pack !== undefined && { pack: checkPackInfo(pack) }), ...(matched !== undefined && { matched }) };
   });
 }
 

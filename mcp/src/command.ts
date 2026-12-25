@@ -147,7 +147,7 @@ const reads = [
   /^%[a-hj-zA-Z=$ ]/,
   /^(?:\?|e [\w.]+|(?:afij?|f|fs|C|CC|echo|clear|ls|pwd)(?: @ ?\S+)?)$/,
   /^s(?:[a-z.+*-]? |[a-z.+*-]?$|h[jr]?$|\+\+|--|pad\b|f\.$)/,
-  /^(?:t[suetf]?|tcc|oml|fl|fsl|C[Cdfs]l|ahl|acl|avgl|ecH)j$/,
+  /^(?:t[suetf]?|tcc|oml|fl|fsl|C[Cdfs]l|ahl|acl|avgl|ecH|asl|arp)j$|^aoda$/,
 ];
 // emulation maps its own memory, and bin or string options change the reports.
 const analysis = /^(?:a(?!e|ae|afe)|[Cftmsbk]|e (?!bin\.|str\.))/;

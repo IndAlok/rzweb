@@ -12,6 +12,7 @@ export interface RizinModule {
     readFile: (path: string, opts?: { encoding?: string }) => Uint8Array | string;
     mkdir: (path: string) => void;
     unlink: (path: string) => void;
+    rmdir: (path: string) => void;
     readdir: (path: string) => string[];
     init: (
       stdin: (() => number | null) | null,

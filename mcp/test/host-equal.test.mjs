@@ -12,14 +12,17 @@ const skip = !RZWEB_WASM_DIR || !sample || !RZWEB_FIXTURES;
 const main = '0x401106';
 const unknown = '00000000-0000-4000-8000-000000000000';
 
-// ids, times and durations are new in every run, and with them the hash of a saved state. an id keeps its number, so that what belongs together is compared too.
+// ids, times and durations are new in every run, and with them the hash and the size of a saved state, which holds their digits. an id keeps its number, so that what belongs together is compared too.
 function reader(root) {
   const ids = [unknown];
   return text => text.replaceAll(root + '/', '')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/g, id => 'id ' + (ids.includes(id) ? ids.indexOf(id) : ids.push(id) - 1))
     .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z/g, 'time').replace(/\b1[789]\d{11}(\.\d+)?\b/g, '"time"')
-    .replace(/("milliseconds"|"databaseHash"): [\w."]+/g, '$1: 0');
+    .replace(/("milliseconds"|"databaseHash"|"databaseBytes"): [\w."]+/g, '$1: 0').replace(/\bTook [^"\\]*? s\./g, 'Took time.');
 }
+// a saved state holds how many milliseconds each stage took: its size differs by the digits of these numbers.
+const digits = 32;
+const sizes = text => [...text.matchAll(/"databaseBytes": (\d+)/g)].map(([, size]) => Number(size));
 
 const at = { address: main };
 // name, arguments, and what later steps need of the answer. `file` stands for a place where a file can be written.
@@ -59,6 +62,8 @@ const steps = [
   // files beside the program.
   ['project_files'], ['attach_file', known => ({ path: known.file('noise'), as: 'lib/noise', role: 'other' })], ['project_files'],
   ['link_library', known => ({ library: 'libc.so.6', project_id: known.second })], ['list_records', { table: 'ilj' }], ['list_records', { table: 'iij' }],
+  ['attach_file', known => ({ path: known.file('own.pat') })], ['apply_signatures', { path: 'own.pat' }], ['read_format'],
+  ['read_format', { source: 'elf64', name: 'elf_header', address: '0x400000' }],
   ['detach_file', { path: 'lib/noise' }], ['edit_mapping', { change: { kind: 'add', offset: 0, address: '0x10000000', size: 64 } }], ['list_records', { table: 'omlj' }],
   ['context_start_again', { load_base: '0x500000', name: 'moved' }],
   ['context_create', known => ({ context_id: undefined, path: known.file('shapes') }), ({ context_id }, known) => { known.shapes = context_id; }],
@@ -89,7 +94,7 @@ test('every tool answers what the local server answers', { skip, timeout: 900_00
   const program = await readFile(sample);
   const noise = Buffer.from(Array.from({ length: 4096 }, (_, at) => at * 7919 >> 3 & 255));
   const files = { sample: program, 'sample.gz': gzipSync(program), 'cut.gz': gzipSync(program).subarray(0, 3000), empty: Buffer.alloc(0), noise,
-    shapes: await readFile(join(RZWEB_FIXTURES, 'dwarf4')), 'shapes.c': Buffer.from('one\ntwo\nthree\nfour\nfive\nsix\nseven\n') };
+    shapes: await readFile(join(RZWEB_FIXTURES, 'dwarf4')), 'own.pat': Buffer.from('4883EC084883C408C3' + '.'.repeat(46) + ' 00 0000 0009 :0000 _fini \n'), 'shapes.c': Buffer.from('one\ntwo\nthree\nfour\nfive\nsix\nseven\n') };
   for (const [name, data] of Object.entries(files)) {
     await writeFile(join(local.root, name), data);
     assert.equal((await hosted.send(name, data)).status, 201);
@@ -113,11 +118,13 @@ test('every tool answers what the local server answers', { skip, timeout: 900_00
       const { file, ...input } = typeof given === 'function' ? given(known) : given ?? {};
       const { isError, content } = await client.callTool({ name, arguments: { context_id: known.context_id, ...input } }, undefined, { timeout: 300_000 });
       if (typeof then === 'function' && !isError) then(JSON.parse(content[0].text), known);
-      return { isError: Boolean(isError), text: content.map(part => clean(part.text)).join('\n') };
+      return { isError: Boolean(isError), text: content.map(part => clean(part.text)).join('\n'), sizes: content.flatMap(part => sizes(part.text)) };
     }));
     const what = name + ' ' + (typeof given === 'function' ? given : JSON.stringify(given));
     if (answers.some(({ isError }) => isError !== refused.includes(step))) different.push(`${what} is not expected to answer ${answers.map(({ text }) => text.slice(0, 300)).join(' and ')}`);
     compare(what, ...answers.map(({ text }) => text));
+    const [here, there] = answers.map(answer => answer.sizes);
+    if (here.some((size, at) => Math.abs(size - there[at]) > digits)) different.push(`${what} has saved states of ${here} and ${there} bytes`);
     if (typeof then === 'string' && !answers[0].isError) compare(then, ...await Promise.all(sides.map(async ({ read, clean }) => clean((await read(then)).toString('latin1')))));
   }
   assert.equal(different.length, 0, different.join('\n'));

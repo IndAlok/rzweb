@@ -3,7 +3,7 @@ export const errorCodes = [
   'busy', 'cancelled', 'checkpoint-failed', 'command-failed', 'conflict', 'damaged-project', 'edit-failed', 'export-failed', 'failed', 'file-exists',
   'file-unavailable', 'import-failed', 'invalid-annotation', 'invalid-argument', 'invalid-base', 'invalid-bundle', 'invalid-comparison',
   'invalid-debug-file',
-  'invalid-name', 'invalid-path', 'invalid-pattern', 'invalid-project', 'library-locked', 'name-mismatch', 'no-runtime', 'not-found',
+  'invalid-name', 'invalid-pack', 'invalid-path', 'invalid-pattern', 'invalid-project', 'library-locked', 'name-mismatch', 'no-runtime', 'not-found',
   'not-permitted', 'open-failed', 'over-limit', 'park-failed', 'restore-failed', 'runtime-mismatch', 'storage-full', 'too-large', 'type-in-use',
   'unavailable', 'unsupported',
 ] as const;

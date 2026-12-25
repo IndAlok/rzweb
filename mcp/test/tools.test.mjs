@@ -25,6 +25,7 @@ const editTools = main => ({
   edit_function_analysis: { address: main, change: { kind: 'convention', name: 'ms' } },
   edit_decode_overrides: { address: main, change: { kind: 'size', bytes: 2 } },
   attach_file: { path: sample, as: 'copy' },
+  apply_signatures: { path: 'own.pat' },
   link_library: { library: 'libc.so.6' },
   detach_file: { path: 'copy' },
   edit_mapping: { change: { kind: 'add', offset: 0, address: '0x10000000', size: 16 } },
@@ -109,6 +110,8 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     await call('source_lines', { ...on, address: main }, 'not-found');
     assert.notEqual((await call('context_start_again', on)).context_id, context_id);
 
+    assert.equal((await call('read_format', { ...on, source: 'elf64', name: 'elf_header', address: '0x400000' })).size, 64);
+
     const revision_id = (await call('context_checkpoint', on)).id;
     const fork = await call('context_fork', on);
     assert.equal((await call('compare_contexts', { ...on, baseline_id: fork.id })).total ?? 0, 0);
@@ -119,6 +122,11 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     await call('context_restore_revision', { ...on, revision_id });
 
     const before = (await call('context_get', on)).currentRevisionId;
+    if (flags.length) {
+      const pattern = join(root, 'own.pat');
+      await writeFile(pattern, '4883EC084883C408C3' + '.'.repeat(46) + ' 00 0000 0009 :0000 _fini \n');
+      await call('attach_file', { ...on, path: pattern });
+    }
     for (const [name, args] of Object.entries(editTools(main))) {
       const input = { ...on, ...args, ...(name === 'context_pin_revision' && { revision_id }), ...(name === 'link_library' && { project_id: context_id }) };
       if (!flags.length) await call(name, input, 'not-permitted');

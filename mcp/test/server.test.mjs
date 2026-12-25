@@ -14,7 +14,7 @@ test('a client learns what each tool may change', { skip }, async t => {
     const { client } = await start(t, flags, noReport);
     const tools = Object.fromEntries((await client.listTools()).tools.map(tool => [tool.name, tool]));
     const names = pick => Object.keys(tools).filter(name => pick(tools[name])).sort();
-    const edits = ['attach_file', 'context_delete', 'context_pin_revision', 'context_update', 'detach_file', 'edit_decode_overrides', 'edit_flag',
+    const edits = ['apply_signatures', 'attach_file', 'context_delete', 'context_pin_revision', 'context_update', 'detach_file', 'edit_decode_overrides', 'edit_flag',
       'edit_function_analysis', 'edit_mapping', 'edit_setting', 'edit_type', 'edit_typed_address', 'link_library', 'rename_function', 'set_comment', 'set_highlight'];
     assert.deepEqual(names(tool => tool.description.startsWith('Disabled')),
       flags.length === 2 ? [] : flags.length ? ['command'] : ['command', ...edits].sort());

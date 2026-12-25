@@ -21,6 +21,8 @@ import { exportedProject, exportFormats, exportTable, type ExportFormat } from '
 import { comparisonPart, findingColumns, findingsTable, readFindings } from './report.js';
 import { tableContent } from './tableContent.js';
 import { evaluated, mostSteps } from './instructionState.js';
+import { readReferenceData } from './referenceData.js';
+import { applySignatures, type SignatureReceipt } from './signatures.js';
 import { readSavedAnalysis } from './snapshotWorker.js';
 import { editTypes, inspectType, listNames, type TypeReceipt } from './typeWorkspace.js';
 import { editTypedAddress } from './typedAddress.js';
@@ -51,7 +53,7 @@ import { missingText, passes as analysisPasses, passIds, planSteps, type Step } 
 import { analysisKey, depthAfter, reusableDepth, stages } from './stages.js';
 import { projectBase, projectKey, type RevisionOrigin } from './revision.js';
 import {
-  analysisChange, annotationChange, bytesChange, commandChange, filesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
+  analysisChange, annotationChange, bytesChange, commandChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
   settingChange, typeChange, typedAddressChange, workChange,
 } from './changeLog.js';
 import { findCommands, readCatalog } from './commandHelp.js';
@@ -1778,6 +1780,13 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     }),
   );
 
+  // the content of reference data that a project lists, checked again.
+  const readData = async ({ path: name, sha256 }: ProjectFile) => {
+    const stored = await store.getArtifact(sha256);
+    if (!stored) throw new ToolError('not-found', `The bytes of ${name} are not stored here. Call attach_file with the file that has the SHA-256 ${sha256}.`);
+    return readReferenceData(name, stored.data.whole(), engine.profile().version);
+  };
+
   // opens the project again with another list of files. rizin takes names and types of a debug file only into a program without any work.
   const relist = async (ctx: StoredContext, next: ProjectFile[], added: { hash: string; data: Uint8Array }[]) => {
     const before = engine.record.files;
@@ -1804,6 +1813,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
         + 'as is its path in the project, by default its name, and a file with that path is replaced. '
         + 'A debug file must be of this very build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, '
         + 'or the file of a .dSYM folder with its UUID. Its source lines are there at once, its names and types after analysis_start. '
+        + 'Reference data is a signature file (.sig, .pat) for apply_signatures, a file with format descriptions for read_format, or a pack with a manifest that holds many of them. '
         + 'late in the answer means that the project had other work before. Then call context_start_again first and analyze the new project.',
       needs: 'write',
       inputSchema: { context_id: z.string(), path: z.string(), role: z.enum(fileRoles).optional(), as: z.string().max(1024).optional() },
@@ -1822,12 +1832,42 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       const name = projectPath(as ?? path.basename(chosen));
       if (!name) return errorResult('invalid-path', 'A file needs a name in the project.');
       const file: ProjectFile = { path: name, role: role ?? roleOf(name, data, live!.original, run, ctx.target), sha256, size: data.length, addedAt: Date.now() };
+      if (file.role === 'data') {
+        const { pack } = await readReferenceData(name, data, engine.profile().version);
+        if (pack) file.pack = pack;
+      }
       const records = file.role === 'debug' ? await readCompanion(data, ctx.target) : undefined;
       return commitAnnotation(ctx, async () => {
         await relist(ctx, addFiles(engine.record.files, [file]), [{ hash: sha256, data }]);
         if (records) await store.updateExtras(ctx.id, workspace => ({ ...workspace, debug: describeRecords(file, records.identity, records.reports) }));
         return { file: engine.record.files.find(entry => entry.path === name)! };
       }, () => filesChange({ added: [file] }), [{ name, data }]);
+    }),
+  );
+
+  tool(
+    'apply_signatures',
+    {
+      description: 'Name functions by their code, with a signature file or pack that attach_file added. Takes an analyzed project. '
+        + 'Names from you or from symbols stay. The result is one revision, so context_restore_revision takes all of it back. '
+        + 'list_functions with the query flirt. lists every function that was named.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), path: z.string().min(1).max(1024) },
+    },
+    exclusive(async ({ context_id, path: name }) => {
+      const ctx = await ensureLive(context_id);
+      const file = engine.record.files.find(entry => entry.path === name && entry.role === 'data');
+      if (!file) return errorResult('not-found', `This project has no reference data ${name}. Add it with attach_file.`);
+      const data = await readData(file);
+      let receipt!: SignatureReceipt;
+      return commitAnnotation(ctx, () => {
+        receipt = engine.withFiles(data.signatures, folder => applySignatures(run, command => engine.readReport(command).log ?? '', data, folder, Boolean(ctx.target)));
+        const matched = receipt.matches.length;
+        if (matched) {
+          engine.record.files = engine.record.files.map(entry => entry === file ? { ...file, matched: (file.matched ?? 0) + matched } : entry);
+        }
+        return { ...receipt, path: name, matched, matches: receipt.matches.slice(0, 100) };
+      }, () => signaturesChange(name, receipt));
     }),
   );
 
@@ -2004,6 +2044,29 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       await ensureLive(context_id);
       const at = address && (/^0x/i.test(address) ? address : '0x' + address);
       return jsonResult(inspectType(cmd => engine.cmd(cmd), category, name, at, savedText));
+    }),
+  );
+
+  tool(
+    'read_format',
+    {
+      description: 'Read a header or another record field by field with a format description of Rizin or of the project, such as elf_header of elf64 at the start of an ELF file. '
+        + 'Without a name it lists the sources and their formats. A name that several sources have needs the source. The project stays as it is.',
+      inputSchema: {
+        context_id: z.string(), source: z.string().max(1100).optional(), name: z.string().max(200).optional(), address: hexAddress.optional(),
+      },
+    },
+    exclusive(async ({ context_id, source, name, address }, { signal }) => {
+      const { target, loadBase } = await ensureLive(context_id);
+      const attached = engine.record.files.filter(({ role }) => role === 'data');
+      const own = (await Promise.all(attached.map(async file => (await readData(file)).formats
+        .map(format => ({ ...format, path: format.path === file.path ? file.path : file.path + '/' + format.path }))))).flat();
+      const { format } = await readSavedAnalysis({
+        data: live!.image, rzdb: null, target, loadBase: engine.loadBase ?? loadBase,
+        format: { own, maps: engine.record.maps, source, name, address: address && hex(address) },
+      }, signal);
+      if (!format) throw new Error('No format was returned.');
+      return jsonResult(Array.isArray(format) ? { sources: format } : format);
     }),
   );
 

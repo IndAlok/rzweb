@@ -44,6 +44,8 @@ interface ExplorerProps {
 const nothing: Partial<Record<Table, string>> = {
   tj: 'No records. Check the target and the installed Rizin databases.',
   tccj: 'No records. Check the target and the installed Rizin databases.',
+  aslj: 'Rizin has no system calls for this target.',
+  aoda: 'Rizin has no instruction descriptions for this processor.',
   aclj: 'No records. Only a full analysis (aaa) recovers classes.',
   avglj: 'No records. Preview a type at an address to keep it there.',
   ecHj: 'No highlights. To set one, point at an instruction in the disassembly and choose its color.',

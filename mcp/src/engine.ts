@@ -2,7 +2,7 @@ import { engineFolder } from './engineFolder.js';
 import { ToolError } from './toolError.js';
 import { commandBridge, guardCalls, requireComplete, type CheckedCommand, type CommandReport } from './command.js';
 import { emptyRecord, hasWork, readRecord, writeRecord } from './analysisRecord.js';
-import { stageFile, type StagedFile } from './attachedFiles.js';
+import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
 import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } from './fileMaps.js';
 import { readBase, saveAtBase } from './loadBase.js';
@@ -12,6 +12,7 @@ import { runtimeKey } from './stages.js';
 import { checkTypeDatabases, headerStatusPatch } from './typeWorkspace.js';
 import { dropChangedVariables } from './typedAddress.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { installedData, type DataFile } from './referenceData.js';
 import { parseInventory } from './runtimeInventory.js';
 import { checkAsset, checkSessionExports, parseManifest, runtimeFiles } from './runtimeManifest.js';
 import { EngineFile, type EngineFiles } from './engineFile.js';
@@ -46,6 +47,7 @@ interface EmscriptenModule {
     readFile: (path: string, opts?: { encoding?: string }) => Uint8Array | string;
     mkdir: (path: string) => void;
     unlink: (path: string) => void;
+    rmdir: (path: string) => void;
   };
   cwrap: (name: string, returnType: string, argTypes: string[]) => (...args: unknown[]) => unknown;
   onRuntimeInitialized?: () => void;
@@ -110,7 +112,7 @@ export class WasmEngine {
     return {
       installed: true, loaded: Boolean(this.module), pinned, build,
       version: manifest.version, source: manifest.source, variant: manifest.variant,
-      sessionAbi: manifest.sessionAbi?.version, databases: manifest.databases?.length,
+      sessionAbi: manifest.sessionAbi?.version, databases: manifest.databases?.length, data: installedData(manifest.databases),
       hasHeaderImport: Boolean(manifest.provenance?.inputs[headerStatusPatch]),
       functions: manifest.sessionAbi?.functions, toolchain: manifest.provenance?.compiler,
       inventoryConfigured: Boolean(filename), inventory,
@@ -321,6 +323,11 @@ export class WasmEngine {
     } finally {
       this.module.FS.unlink(path);
     }
+  }
+
+  withFiles<Result>(files: readonly DataFile[], use: (folder: string) => Result): Result {
+    if (!this.module) throw new Error('No live context.');
+    return withFiles(this.module.FS, files, use);
   }
 
   cmd(command: string): string {

@@ -7,6 +7,7 @@ import { requireAddress, type Address } from './location.js';
 import { operandText } from './operandHints.js';
 import { stepsText, withDelta, type AnalysisPlan, type Step } from './passes.js';
 import type { FileRole, ProjectFile } from './projectFiles.js';
+import type { SignatureReceipt } from './signatures.js';
 import type { SettingReceipt } from './settings.js';
 import type { TypedAddressReceipt } from './typedAddress.js';
 import { listNames, type TypeEdit, type TypeReceipt } from './typeWorkspace.js';
@@ -108,7 +109,7 @@ export function typeChange(edit: TypeEdit, receipt: TypeReceipt) {
   }
 }
 
-const roleNames: Record<FileRole, string> = { library: 'Library', debug: 'Debug file', source: 'Source file', other: 'File' };
+const roleNames: Record<FileRole, string> = { library: 'Library', debug: 'Debug file', source: 'Source file', data: 'Reference data', other: 'File' };
 
 export function filesChange({ added = [], removed }: { added?: ProjectFile[]; removed?: ProjectFile }) {
   if (removed) return `${roleNames[removed.role]} ${removed.path} removed from the project`;
@@ -117,6 +118,9 @@ export function filesChange({ added = [], removed }: { added?: ProjectFile[]; re
   return `${added.length.toLocaleString('en')} files attached: ${added.slice(0, 3).map(({ path }) => path).join(', ')}` +
     (more > 0 ? ` and ${more.toLocaleString('en')} more` : '');
 }
+
+export const signaturesChange = (path: string, { matches, merged }: SignatureReceipt) =>
+  `Signatures of ${path} applied: ${matches.length.toLocaleString('en')} matched` + (merged ? `, ${merged.toLocaleString('en')} functions became part of one` : '');
 
 export const typedAddressChange = ({ before, after }: TypedAddressReceipt) =>
   after ? `Type at ${after.address}: ${after.type} ${after.name}` : `Type ${before!.name} removed at ${before!.address}`;
