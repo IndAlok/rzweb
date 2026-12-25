@@ -269,7 +269,7 @@ There is one cookie: it tells the upload page that this browser belongs to your 
 <h2>Who runs this server</h2>
 <p>${operator ? html`${operator.name}. ${machine?.name && `The machine belongs to ${machine.name}.`}` : 'Whoever set it up has not entered a name yet.'}</p>
 <h2>Report abuse</h2>
-<p>${operator ? html`Write to ${contact(operator.contact)}.` : 'Ask the person who gave you this address.'} The operator cannot look into an account or a shared project, only delete it. For a shared project send its link without what comes after the last dot. That is the key.</p>`,
+<p>${operator ? html`Write to ${contact(operator.contact)}.` : 'Ask the person who gave you this address.'} The operator cannot look into an account or a shared project, only delete it. For a shared project send the whole link.</p>`,
     });
   }
 }

@@ -68,10 +68,13 @@ async function openBrowser(t, config) {
   host = await startHost(t, { address: front.address, ...config });
   const profile = await mkdtemp(join(tmpdir(), 'rzweb-browser-'));
   const args = {
-    firefox: ['--headless', '--no-remote', '--profile', profile], webkit: ['--profile-dir=' + profile],
+    firefox: ['--headless', '--no-remote', '--profile', profile], webkit: [],
     chromium: ['--headless', '--no-first-run', '--user-data-dir=' + profile],
   }[kind];
-  const browser = spawn(program, [...args, front.address + '/suite/start'], { stdio: 'ignore' });
+  const browser = spawn(program, [...args, front.address + '/suite/start'], {
+    // webkit has no option for its profile on many systems.
+    stdio: 'ignore', env: { ...process.env, XDG_DATA_HOME: profile, XDG_CACHE_HOME: profile, XDG_CONFIG_HOME: profile },
+  });
   const gone = once(browser, 'exit');
   t.after(async () => {
     browser.kill();
@@ -142,7 +145,7 @@ test('a visitor connects an app, sends files and deletes everything', { skip, ti
   const mine = await connect(t, host, { key });
   const state = await (await fetch(host.url + '/account', { headers: { authorization: 'Bearer ' + key } })).json();
   assert.deepEqual([state.write, state.commands, state.apps.length], [true, false, 1]);
-  assert.deepEqual(await run(address + '/account', 'everything', { key }), { account: false, form: true, question: false });
+  assert.equal(await run(address + '/account', 'everything', { key }), false);
   assert.deepEqual((await mine.call('file_list')).files, []);
 });
 

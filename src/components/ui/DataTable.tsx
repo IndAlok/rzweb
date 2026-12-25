@@ -484,7 +484,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
     <section className={cn('flex h-full min-h-0 flex-col bg-sheet text-sm', className)} aria-label={title} onKeyDown={onFind}>
       <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 border-b border-rule px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          {heading && <h3 className="font-semibold max-sm:w-full">{title}</h3>}
+          {heading && <h3 className="font-semibold">{title}</h3>}
           <div className="relative max-w-[280px] flex-[1_1_168px] max-sm:max-w-none max-sm:basis-24">
             <Input ref={field} className="sm pr-7 pointer-coarse:pr-10" value={query} aria-label={filterName} placeholder={small ? 'Filter' : 'Filter columns or address'}
               {...asTyped} enterKeyHint="go" onChange={event => setQuery(event.target.value)} onKeyDown={onFieldKey} />

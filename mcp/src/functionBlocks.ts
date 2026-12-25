@@ -42,12 +42,9 @@ function rows<Row>(run: Run, command: string): Row[] {
 }
 
 export function countAnalysis(run: Run): Counts {
-  const { fcns, xrefs } = parseNativeJson(run('aaij')) as Record<'fcns' | 'xrefs', number>;
-  // the percentage of rizin counts data as code that has a function.
-  const code = rows<{ from: Address; to: Address; perm: string }>(run, 'omlj').filter(map => map.perm.includes('x'))
-    .reduce((sum, map) => sum + Number(BigInt(map.to) - BigInt(map.from)), 0);
-  // code that two functions share counts twice.
-  return { functions: fcns, references: xrefs, coverage: code ? Math.min(Math.floor(100 * Number(run('afl+')) / code), 100) : null };
+  const { fcns, xrefs, percent, codesz } = parseNativeJson(run('aaij')) as Record<'fcns' | 'xrefs' | 'percent' | 'codesz', number>;
+  // code that two functions share counts twice in rizin.
+  return { functions: fcns, references: xrefs, coverage: codesz ? Math.min(percent, 100) : null };
 }
 
 const hex = (at: bigint) => '0x' + at.toString(16);

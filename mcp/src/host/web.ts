@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { isIP } from 'node:net';
-import { pipeline } from 'node:stream/promises';
 import { codeOf, ToolError, type ErrorCode } from '../toolError.js';
 
 const statuses: Partial<Record<ErrorCode, number>> = {
@@ -19,17 +18,11 @@ export function send(res: ServerResponse, status: number, body: string | Uint8Ar
   res.writeHead(status, { 'cache-control': 'no-store', 'content-type': type, ...headers }).end(body);
 }
 
+export const sendBytes = (res: ServerResponse, data: Uint8Array, headers?: Record<string, string>) =>
+  send(res, 200, data, 'application/octet-stream', { 'x-content-type-options': 'nosniff', ...headers });
+
 export const sendJson = (res: ServerResponse, status: number, value: object, headers?: Record<string, string>) =>
   send(res, status, JSON.stringify(value), 'application/json', headers);
-
-// reads on only as fast as the visitor takes it, so that a slow one keeps no more than a piece in memory.
-export async function sendStream(res: ServerResponse, content: Iterable<Uint8Array> | NodeJS.ReadableStream, headers: Record<string, string | number>, change?: NodeJS.ReadWriteStream) {
-  res.writeHead(200, { 'cache-control': 'no-store', 'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', ...headers });
-  await (change ? pipeline(content, change, res) : pipeline(content, res)).catch((error: NodeJS.ErrnoException) => {
-    // the visitor left.
-    if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE') throw error;
-  });
-}
 
 // true for an error that is no surprise.
 export function sendError(res: ServerResponse, error: unknown): boolean {
@@ -102,7 +95,6 @@ export async function* arriving(req: IncomingMessage, slowest = 8 * 1024, patien
 // who is asking, kept in memory only and only to count. the owner of an ipv6 address has all 2^64 of its network.
 export class Visitors {
   private counts = new Map<string, { count: number; until: number }>();
-  private readonly held = new Map<string, number>();
 
   constructor(private readonly header: string | undefined) {}
 
@@ -116,32 +108,13 @@ export class Visitors {
     return [...groups, ...Array<string>(Math.max(0, missing)).fill('0'), ...(tail ?? '').split(':')].slice(0, 4).map(group => group.replace(/^0+(?=.)/, '') || '0').join(':');
   }
 
-  // counts one more and tells whether it is still within the limit. one customer can have the 65536 networks of a /48, which get as much as four.
+  // counts one more and tells whether it is still within the limit.
   allow(req: IncomingMessage, what: string, most: number, seconds: number): boolean {
-    const network = this.of(req);
-    return this.count(`${what} ${network}`, most, seconds)
-      && (!network.includes(':') || this.count(`${what} ${network.split(':').slice(0, 3).join(':')}`, most * 4, seconds));
-  }
-
-  private count(name: string, most: number, seconds: number): boolean {
     const now = Date.now();
+    const name = what + ' ' + this.of(req);
     let row = this.counts.get(name);
     if (!row || row.until <= now) this.counts.set(name, row = { count: 0, until: now + seconds * 1000 });
     return ++row.count <= most;
-  }
-
-  // counts the bytes of a request until it is answered. false when this visitor has too many here already.
-  hold(req: IncomingMessage, res: ServerResponse, size: number, most: number): boolean {
-    const name = this.of(req);
-    const held = (this.held.get(name) ?? 0) + size;
-    if (held > most) return false;
-    this.held.set(name, held);
-    res.once('close', () => {
-      const left = this.held.get(name)! - size;
-      if (left) this.held.set(name, left);
-      else this.held.delete(name);
-    });
-    return true;
   }
 
   forget(now = Date.now()) {

@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import type { Space } from './space.js';
-import type { Caller } from './tools.js';
 
 export interface Link {
   kind: 'upload' | 'download';
@@ -10,10 +9,6 @@ export interface Link {
   // the name of the file. an upload without one takes that of the file that is sent.
   name?: string;
   until: number;
-  // whether the file may take the place of another one with its name.
-  replaces: boolean;
-  // a file is on its way.
-  taken?: boolean;
   // the file that came through an upload link.
   received?: { name: string; size: number };
 }
@@ -26,11 +21,11 @@ export class Links {
   private readonly rows = new Map<string, Link>();
   private readonly waiting = new Map<string, Set<() => void>>();
 
-  create(kind: Link['kind'], { id: account, space }: Pick<Caller, 'id' | 'space'>, name?: string, replaces = false): Link {
+  create(kind: Link['kind'], account: string, space: Space, name?: string): Link {
     this.clean();
     const own = [...this.rows.values()].filter(row => row.account === account);
     for (const { token } of own.slice(0, Math.max(0, own.length - perAccount + 1))) this.rows.delete(token);
-    const link = { kind, token: randomBytes(24).toString('base64url'), account, space, name, replaces, until: Date.now() + linkMinutes * 60_000 };
+    const link = { kind, token: randomBytes(24).toString('base64url'), account, space, name, until: Date.now() + linkMinutes * 60_000 };
     this.rows.set(link.token, link);
     return link;
   }

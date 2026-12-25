@@ -69,13 +69,11 @@ export const announced = phrase => spoken.filter(({ words, before }) => words.in
 window.Worker = class extends Worker {
   constructor(url, options) {
     super(url, options);
-    // the engine that only looks at a file belongs to no tab.
-    if (!/rizin\.worker[-.]/.test(url) || options?.name === 'preview') return;
-    this.sent = new Map();
-    this.done = [];
-    this.commands = [];
-    workers.push(this);
+    if (!/rizin\.worker[-.]/.test(url)) return;
+    // the engine that only looks at a file belongs to no tab, until it opens one.
+    if (options?.name !== 'preview') this.watch();
     this.addEventListener('message', event => {
+      if (!this.sent) return;
       const { data } = event;
       if (!event.released) {
         page.alter?.(data, this);
@@ -95,7 +93,14 @@ window.Worker = class extends Worker {
       this.sent.delete(data.id);
     });
   }
+  watch() {
+    this.sent = new Map();
+    this.done = [];
+    this.commands = [];
+    workers.push(this);
+  }
   postMessage(message, ...rest) {
+    if (!this.sent && message.method === 'open') this.watch();
     if (this.sent && message.method) this.sent.set(message.id, message.method);
     if (this.sent && message.command) this.commands.push(message.command);
     return super.postMessage(message, ...rest);

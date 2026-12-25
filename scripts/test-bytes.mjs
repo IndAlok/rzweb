@@ -392,8 +392,11 @@ check('a drag through a large file asks for the place where it ends, not for tho
   await press('Home', { ctrlKey: true });
   await until(() => shown(0, 4) === '7f 45 4c 46' && bytesAt() === '0x0', 'the first bytes again');
   // what is drawn before the box tells of its scrolling does not take it back.
-  for (const row of [60, 80]) {
+  const { offsetHeight: height } = find('[aria-label="File bytes"] [data-at="0"]').closest('[role=row]');
+  for (let i = 0; i < 2; i++) {
     const to = box.scrollTop + 400;
+    // the last one in sight, below the head.
+    const row = Math.floor((to + box.clientHeight - height) / height) - 1;
     box.scrollTop = to;
     find('[aria-label="Match case"]').click();
     await until(() => box.scrollTop === to && find(`[aria-label="File bytes"] [data-at="${row * 16}"]`), 'the rows further down');

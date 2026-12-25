@@ -123,8 +123,6 @@ part('keep-all').onclick = () => {
 part('delete-all').onclick = event => run(event.currentTarget as HTMLButtonElement, async () => {
   await ask('/account', { key, method: 'DELETE' });
   key = '';
-  part('all').hidden = sure.hidden = true;
-  part('who').hidden = false;
-  part('key').focus();
+  part('all').hidden = true;
   say('Everything is deleted. The key opens an empty account if you use it again.');
 });

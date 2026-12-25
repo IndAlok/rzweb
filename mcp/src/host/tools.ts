@@ -17,8 +17,6 @@ export interface Caller {
   id: string;
   space: Space;
   rights: Rights;
-  // came with the key itself, not with the sign-in of an app.
-  withKey: boolean;
   // the network that the call comes from.
   visitor: string;
 }
@@ -60,17 +58,16 @@ export async function accountState({ accounts }: Host, { id, space }: Pick<Calle
   };
 }
 
-export async function downloadLink({ address, links }: Host, caller: Pick<Caller, 'id' | 'space'>, name: string) {
-  await new AccountFiles(caller.space).about(name);
-  return `${address}/files/link/${links.create('download', caller, name).token}`;
+export async function downloadLink({ address, links }: Host, { id, space }: Pick<Caller, 'id' | 'space'>, name: string) {
+  await new AccountFiles(space).about(name);
+  return `${address}/files/link/${links.create('download', id, space, name).token}`;
 }
 
-export async function deleteAccount({ accounts, engines, links }: Pick<Host, 'accounts' | 'engines' | 'links'>, id: string) {
+export async function deleteAccount({ accounts, engines, links }: Host, id: string) {
   links.forget(id);
-  return engines.without(id, () => accounts.remove(id));
+  await engines.end(id);
+  return accounts.remove(id);
 }
-
-const replaces = ({ withKey, rights }: Caller) => withKey || rights.write;
 
 // all tools for all accounts. those of the local server run in the engine process of the account, the others here.
 export class HostTools {
@@ -115,7 +112,7 @@ export class HostTools {
 
   async call(caller: Caller, name: string, input: Record<string, unknown> | undefined, options: HostCallOptions): Promise<CallToolResult | Question> {
     const { client, tools } = await this.catalog(caller.rights);
-    if (!tools.some(tool => tool.name === name) || this.own.has(name)) {
+        if (!tools.some(tool => tool.name === name) || this.own.has(name)) {
       const call = { caller, options, question: undefined as Question | undefined };
       const result = await this.calls.run(call, () => client.callTool({ name, arguments: input }, undefined, { signal: options.signal, timeout: 600_000 }));
       return call.question ?? result as CallToolResult;
@@ -148,8 +145,6 @@ export class HostTools {
       }) as never);
     };
     const name = z.string().min(1).max(1000);
-    const { grant } = hostedWording(host.address, host.accounts.idleDays);
-    const refuse = () => errorResult('not-permitted', 'An app that may only read deletes nothing. ' + grant('write'));
 
     add('file_list', 'The files of this account that other tools take as path: sent with an upload link or written by an export. Also tells how much room is left and when everything is deleted.',
       {}, { readOnlyHint: true }, async (_, { caller, files }) => {
@@ -171,7 +166,7 @@ export class HostTools {
             : errorResult('not-found', 'No file has arrived yet. The link still works. file_list shows the file as soon as it is there.');
         }
         await options.begin();
-        const { token } = host.links.create('upload', caller, name, replaces(caller));
+        const { token } = host.links.create('upload', caller.id, caller.space, name);
         const link = `${host.address}/files/link/${token}`;
         const limit = mebibytes(caller.space.fileLimit);
         if (opensLinks) {
@@ -189,15 +184,13 @@ export class HostTools {
         return jsonResult({ link: await downloadLink(host, caller, name), name, size, minutes: linkMinutes });
       });
 
-    add('file_delete', 'Delete one file of this account. Projects made from it keep their own copy.', { name }, { destructiveHint: true }, async ({ name }, { caller, files }) => {
-      if (!replaces(caller)) return refuse();
+    add('file_delete', 'Delete one file of this account. Projects made from it keep their own copy.', { name }, { destructiveHint: true }, async ({ name }, { files }) => {
       await files.remove(name);
       return jsonResult({ ok: true });
     });
 
     add('account_delete', 'Delete everything of this account from the server at once: files, projects, revisions and the sign-ins of all apps. Nothing can be brought back. Ask the user first.',
       { confirm: z.literal('delete everything') }, { destructiveHint: true }, async (_, { caller }) => {
-        if (!replaces(caller)) return refuse();
         await deleteAccount(host, caller.id);
         return jsonResult({ ok: true, deleted: 'everything' });
       });

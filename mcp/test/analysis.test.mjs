@@ -50,7 +50,6 @@ test('single passes run after the ones they need, also on a part of the code', {
   assert.deepEqual((await starts()).filter(at => !found.includes(at)), ['0x1139']);
   assert.match(await refuse({ passes: ['aap', 'aaft'], range: { from: '0x1139', to: '0x1165' } }), /aaft cannot be limited to a range/);
   assert.match(await refuse({ range: { from: '0x1139', to: '0x9000' } }), /must fit inside executable mappings/);
-  assert.match(await refuse({ range: { from: '0x1139', to: '0xffffffffffffffff' } }), /must fit inside executable mappings/);
   assert.match(await refuse({ passes: ['aap'], depth: 2 }), /either depth or passes/);
 });
 

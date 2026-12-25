@@ -824,27 +824,6 @@ try {
     assert(dialog.textContent.includes('Keyboard shortcuts'), 'it opened ' + dialog.textContent.slice(0, 20));
   });
 
-  await check('a list that begins with a filter leaves the keyboard of a phone down', async () => {
-    const { matchMedia } = window;
-    const begins = async name => {
-      await command(name);
-      const dialog = await until(() => one('[role=dialog]'), name);
-      await until(() => dialog.contains(document.activeElement), 'the focus in ' + name);
-      const field = document.activeElement.matches('input');
-      await press('Close', dialog);
-      await until(() => !one('[role=dialog]'), 'closed ' + name);
-      return field;
-    };
-    try {
-      for (const touch of [true, false]) {
-        window.matchMedia = query => query === '(pointer: coarse)' ? Object.assign(new EventTarget(), { matches: touch, media: query }) : matchMedia.call(window, query);
-        for (const name of ['Engine log', 'Settings', 'Keyboard shortcuts']) assert(await begins(name) !== touch, `${name} begins ${touch ? 'in its field on a phone' : 'outside its field'}`);
-      }
-    } finally {
-      window.matchMedia = matchMedia;
-    }
-  });
-
   await check('old cached analyses are named before they are deleted', async () => {
     const db = await oldCache();
     await record(db, 'analyses', cached(await digest(tiny), 'tiny', tiny.length));

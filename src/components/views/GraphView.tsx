@@ -264,15 +264,14 @@ export function GraphView({
   const empty = !graph.nodes.length;
   const picked = calls && !phone && spot ? picture!.blocks[spot.block].node : null;
   const waiting = empty ? calls ? 'Loading call graph' : 'Loading graph' : picture || list ? 'updating' : 'arranging';
-  const unread = empty ? 'The graph is still loading.' : undefined;
   const busy = loading || (!empty && !list && !picture && wanted.blocks.length > 0);
   return (
     <div ref={root} className="flex h-full flex-col bg-sheet">
       <GraphHead lead={modes ?? (name && <span title={visibleText(name)} translate="no" className="min-w-0 truncate font-mono text-xs leading-[inherit]">{visibleText(name)}</span>)}
         calls={calls} share={<>{!empty && !shown.truncated && share}{busy && <span className="late">{!empty && !shown.truncated && ', '}{waiting}</span>}</>} query={query} onQuery={setQuery}
         sizes={sizes} group={choice.group} onGroup={group => choose({ group, start: undefined, end: undefined })}
-        list={list} bare={empty && !loading} blocked={laid.failed ? 'The diagram is unavailable.' : undefined} onList={() => setList(!list)} onCollapse={onCollapse && (() => act(onCollapse))}
-        exports={[{ label: 'JSON', run: saveJson, blocked: unread }, { label: 'SVG', run: saveSvg, blocked: unread ?? (laid.failed ? 'There is no diagram.' : undefined) }]}
+        list={list} bare={empty} blocked={laid.failed ? 'The diagram is unavailable.' : undefined} onList={() => setList(!list)} onCollapse={onCollapse && (() => act(onCollapse))}
+        exports={[{ label: 'JSON', run: saveJson }, { label: 'SVG', run: saveSvg, blocked: laid.failed ? 'There is no diagram.' : undefined }]}
         more={[
           ...calls ? [] : [{ label: 'Block text', checked: text, run: () => setText(!text) }],
           ...recent.length ? [{ label: 'Recent graph paths', items: () => recent.map(({ label, start, end }) => ({ label, run: () => choose({ group: '', start, end }) })) }] : [],

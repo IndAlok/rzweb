@@ -507,7 +507,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           </div>
         )}
         {screen}
-        <div role="group" aria-label="Terminal keys" className="relative z-10 hidden shrink-0 border-t border-rule bg-chrome pointer-coarse:flex">
+        <div role="group" aria-label="Terminal keys" className="relative z-10 hidden shrink-0 border-t border-rule bg-chrome [@media(hover:none)]:flex">
           {TOUCH_KEYS.map(([name, data, Icon]) => (
             // taking the focus would close the on-screen keyboard.
             <button key={name} type="button" aria-label={name} onMouseDown={(event) => event.preventDefault()} onClick={() => session?.key(data)}

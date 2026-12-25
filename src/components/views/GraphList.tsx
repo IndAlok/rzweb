@@ -36,7 +36,6 @@ export function GraphList({ box, nodes, rows, current, picking, onStart, onEnd, 
   const [range, setRange] = useState({ first: 0, end: PAGE });
   // the current block is always among the shown ones.
   if (at >= 0 && (at < range.first || at >= range.end)) setRange({ first: Math.max(0, at - PAGE / 2), end: at + PAGE / 2 });
-  else if (range.first && range.first >= nodes.length) setRange({ first: 0, end: PAGE });
   useEffect(() => { box.current!.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' }); }, [box, current]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
