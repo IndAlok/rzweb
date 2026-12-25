@@ -151,7 +151,6 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
         sessionQueries.set(instance, next);
         setSaved(next);
       } else setSaved(await saveSearch(id, name, value));
-      setError('');
       setSavedName(value ? name : '');
     } catch (error) {
       setError(reasonOf(error));

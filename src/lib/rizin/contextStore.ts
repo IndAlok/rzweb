@@ -215,8 +215,6 @@ type NewContext = RevisionDetails & Workspace & Pick<RzwebContext, 'pinned' | 'a
   target?: RzwebContext['target'];
   name: string;
   data: Uint8Array | StoredFile;
-  // of the data, when somebody knows it already.
-  hash?: string;
   // the bytes of attached files.
   attached?: AttachedBytes[];
   analysisDepth?: number;
@@ -241,7 +239,7 @@ export function createContext(params: NewContext): Promise<RzwebContext> {
 async function insertContext(params: NewContext, recoveryKey?: string): Promise<RzwebContext> {
   const { data, image } = params;
   const [hash, databaseHash] = await Promise.all([
-    params.hash ?? (data instanceof Uint8Array ? computeFileHash(data) : data.hash),
+    data instanceof Uint8Array ? computeFileHash(data) : data.hash,
     params.rzdb && computeFileHash(params.rzdb),
   ]);
   const size = data instanceof Uint8Array ? data.length : data.size;

@@ -72,7 +72,6 @@ export function withSpace<T>(run: Run, space: string, action: () => T): T {
     return action();
   } finally {
     run('fss-');
-    // eslint-disable-next-line no-unsafe-finally -- a space that stays changed matters more than the first error.
     if (current(spaces(run)) !== current(list)) throw new Error('Could not restore the previous flag space.');
   }
 }

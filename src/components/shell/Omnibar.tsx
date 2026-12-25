@@ -14,8 +14,7 @@ import { copyText } from '@/lib/copy';
 import { runInTurns } from '@/lib/idle';
 import { ALT_KEY, composes, KEYS, keyText } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
-import { formatAddressShort } from '@/lib/utils/format';
-import { visibleText } from '@/lib/visibleText';
+import { formatAddressShort, plainText } from '@/lib/utils/format';
 import type { View } from '@/lib/views';
 import { useUIStore, type ActivePanel } from '@/stores';
 import type { RzExport, RzFunction, RzImport, RzSection, RzString } from '@/types/rizin';
@@ -175,7 +174,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   };
 
   const row = (id: string, name: string, at: Address, run: () => void): Offer =>
-    ({ id, label: visibleText(name) || '<unnamed>', note: formatAddressShort(at), code: true, run: () => finish(run) });
+    ({ id, label: plainText(name) || '<unnamed>', note: formatAddressShort(at), code: true, run: () => finish(run) });
   const typed = found.text.toLowerCase();
   const whole = (name?: string) => name !== undefined && isWhole(typed, name);
   const placeGroup: OfferGroup = { title: 'Go to', offers: [
@@ -208,7 +207,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
       id: 'line-' + title + name, label: written, note: name, code: true, run: () => finish(() => void copyText(written)),
     })) }))
     : !text ? [
-      { title: 'Recent locations', offers: recent.slice(0, MOST_RECENT).map(({ index, name, where }) => ({ id: 'recent-' + index, label: visibleText(name), note: where, code: true, run: () => finish(() => props.revisit(index)) })) },
+      { title: 'Recent locations', offers: recent.slice(0, MOST_RECENT).map(({ index, name, where }) => ({ id: 'recent-' + index, label: plainText(name), note: where, code: true, run: () => finish(() => props.revisit(index)) })) },
       { title: 'Bookmarks', offers: marks.map(({ name, address: at }, i) => row('Bookmarks-' + i, name, at, () => props.open({ address: at }))) },
       viewGroup,
     ]

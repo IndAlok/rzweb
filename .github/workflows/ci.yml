@@ -51,7 +51,7 @@ jobs:
         if: matrix.node == '22'
         run: |
           python3 -m unittest scripts/test_*.py
-          node --test scripts/compare-benchmark.test.mjs
+          node --test scripts/*.test.mjs
 
       - name: Build
         run: npm run build

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import type { Archive, Step } from './containers/archive.js';
+import type { Archive, Row, Step } from './containers/archive.js';
 import { formatOf } from './containers/formats.js';
 import { Levels } from './containers/levels.js';
 import { CHUNK } from './fileBytes.js';

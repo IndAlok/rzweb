@@ -58,7 +58,7 @@ export function MappedView({ instance, start, close, showFile, bookmark }: {
   const origin = page && offset !== null && offset >= instance.imageSize ? 'the file ends before this address' : page && Object.entries(origins).find(([prefix]) => page.map.name.startsWith(prefix))?.[1];
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogPanel width="lg" title="Mapped bytes" text={<>Virtual address <span translate="no" className="font-mono text-ink">{address}</span>. Moving around here does not move the workspace.</>}
+      <DialogPanel width="lg" title="Mapped bytes" text={<>Virtual address <span translate="no" className="font-mono text-ink">{address}</span>. The workspace stays where it is.</>}
         focusFirst={field} className="grid content-start gap-3">
         <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
           event.preventDefault();

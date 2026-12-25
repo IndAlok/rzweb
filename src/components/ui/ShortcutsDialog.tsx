@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Dialog, DialogPanel, Input, Kbd } from '@/components/ui';
-import { CODE_SHORTCUTS, GLOBAL_SHORTCUTS, keyText, PANEL_SHORTCUTS, TABLE_SHORTCUTS, ALT_KEY } from '@/lib/shortcuts';
+import { GLOBAL_SHORTCUTS, keyText, PANEL_SHORTCUTS, TABLE_SHORTCUTS, ALT_KEY } from '@/lib/shortcuts';
 import { VIEWS } from '@/lib/views';
 import { useUIStore } from '@/stores';
 
@@ -9,7 +9,6 @@ const allGroups = [
   { title: 'General', items: GLOBAL_SHORTCUTS },
   { title: 'Views', items: viewShortcuts },
   { title: 'Tables', items: TABLE_SHORTCUTS },
-  { title: 'Code views', items: CODE_SHORTCUTS },
   ...PANEL_SHORTCUTS.map(({ view, items }) => ({ title: VIEWS.find(({ id }) => id === view)!.title, items })),
 ];
 

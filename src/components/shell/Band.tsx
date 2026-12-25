@@ -7,8 +7,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { SHORT } from '@/lib/screens';
 import { cn } from '@/lib/utils';
-import { formatAddressShort } from '@/lib/utils/format';
-import { visibleText } from '@/lib/visibleText';
+import { formatAddressShort, plainText } from '@/lib/utils/format';
 import type { RzFunction, RzSection, RzString } from '@/types/rizin';
 import { functionAt, functionOrder, sectionAt, sectionLabels, sliderStep, type FunctionOrder } from './bandView';
 
@@ -157,7 +156,7 @@ export const Band = memo(function Band({ tab, instance, address, revision, bytes
     return [
       known === null ? 'file:0x' + value.toString(16) : formatAddressShort(known), sectionAt(sections, value)?.name, functionAt(order, known)?.name,
       marks.find(mark => mark.offset === value)?.name, edited.includes(value) && 'changed', referring.includes(value) && 'refers to the cursor', hits.includes(value) && 'found',
-    ].flatMap(part => part ? visibleText(part) : []).join('  ');
+    ].flatMap(part => part ? plainText(part) : []).join('  ');
   };
 
   // wheel listeners of react are passive, and the page must not zoom or scroll here.

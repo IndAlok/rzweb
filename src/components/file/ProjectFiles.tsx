@@ -20,10 +20,6 @@ interface Options {
   onDatabase?: (data: Uint8Array) => Promise<void>;
 }
 
-// a project file or an export of the library is no binary, however it comes.
-export const holdsProjects = async (file: File) => /\.rzwebprj$/i.test(file.name)
-  || /\.zip$/i.test(file.name) && await import('@/lib/rizin/library').then(({ isLibrary }) => isLibrary(file));
-
 // the file input, its questions and its progress. the page only places the button that calls choose.
 export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
   const usualDepth = useSettingsStore(({ noAnalysis, analysisDepth }) => noAnalysis ? 0 : analysisDepth);

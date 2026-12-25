@@ -16,7 +16,7 @@ from urllib.parse import unquote
 app = Path(environ.get('RZWEB_OFFLINE_TEST_DIST', Path(__file__).resolve().parent.parent / 'dist')).resolve()
 earlier = Path(environ['RZWEB_OFFLINE_UPGRADE_FROM']).resolve()
 staging = earlier
-broken = stalled = offline = retired = False
+broken = stalled = offline = False
 requested = []
 result = None
 step = Event()
@@ -50,7 +50,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        global staging, broken, stalled, offline, retired, result
+        global staging, broken, stalled, offline, result
         path, _, query = self.path.partition('?')
         if path == test_path:
             self.response('text/html', ('<!doctype html><title>Offline upgrade test</title>'
@@ -67,8 +67,6 @@ class Handler(SimpleHTTPRequestHandler):
             elif name in ('stall', 'connect'):
                 offline, broken, stalled = False, False, name == 'stall'
                 requested.clear()
-            elif name == 'retire':
-                offline, retired = False, True
             elif name.startswith('RESTART '):
                 # a browser that starts must not begin the next update by itself.
                 offline = True
@@ -83,11 +81,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.response('application/octet-stream', sample.read_bytes())
         elif offline:
             self.send_error(503)
-        elif retired and path == '/offline.js':
-            self.response('text/javascript', Path(__file__).with_name('remove-offline.js').read_bytes())
-        elif retired and path == '/register-offline.js':
-            # a build without offline use registers nothing.
-            self.response('text/javascript', b'')
         elif path == '/index.html':
             # static hosts with clean urls do this.
             self.send_response(301)
@@ -110,7 +103,7 @@ class Transition(SimpleHTTPRequestHandler):
     def do_GET(self):
         # Leaving the controlled origin lets the waiting worker activate.
         data = ('<!doctype html><title>Activating offline update</title>'
-                f'<meta http-equiv="refresh" content="3; url={escape(url)}?{"removed" if retired else "activate"}">').encode()
+                f'<meta http-equiv="refresh" content="3; url={escape(url)}?activate">').encode()
         self.send_response(200)
         self.send_header('Content-Type', 'text/html')
         self.send_header('Content-Length', str(len(data)))

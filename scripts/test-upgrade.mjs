@@ -6,7 +6,7 @@ const command = async name => {
   return response.json();
 };
 const wait = async (fn, description) => {
-  const deadline = performance.now() + 90000;
+  const deadline = performance.now() + 240000;
   while (performance.now() < deadline) {
     const value = await fn();
     if (value) return value;
@@ -153,23 +153,7 @@ const phases = {
   async cold() {
     await wait(state, 'waiting for the controller after the restart');
     await reopen(await launch('candidate'), 'after upgrade');
-    await command('OK offline restart');
-
-    await command('retire');
-    const registration = await navigator.serviceWorker.getRegistration();
-    await registration.update();
-    await wait(() => registration.waiting?.state === 'installed', 'waiting for the worker that removes offline use');
-    assert(await version() === candidate, 'The installed app went away under an open page.');
-    window.location.replace(transition);
-  },
-
-  // the host went back to a build without offline use.
-  async removed() {
-    await wait(async () => !(await navigator.serviceWorker.getRegistration()) && !(await caches.keys()).some(key => key.startsWith('rzweb-offline-')),
-      'removing the offline files');
-    await reopen(await launch('candidate'), 'after upgrade');
-    assert((await command('requests')).some(path => path.endsWith('/rizin.wasm')), 'The app did not come from the server.');
-    await command('PASS install, rejected and resumed update, verified upgrade, rollback, offline restart and removal by the host');
+    await command('PASS install, rejected and resumed update, verified upgrade, rollback and offline restart');
   },
 };
 

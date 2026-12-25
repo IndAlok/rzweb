@@ -201,26 +201,6 @@ it('keeps an app below a path apart from the one at the root', async () => {
   expect((await caches.keys()).filter(name => name.includes('control'))).toEqual([control, control + '/tools/rzweb/']);
 });
 
-it('leaves nothing but another app when a host takes offline use away', async () => {
-  const [app, below] = [site('1.0'), site('1.0', '/tools/')];
-  const storage = new Storage();
-  for (const each of [app, below]) {
-    const installed = worker(each, storage);
-    await installed.send('install');
-    await installed.send('activate');
-  }
-  await storage.open('other');
-  const unregister = vi.fn(async () => true);
-  let activate: (event: object) => void;
-  runInNewContext(readFileSync('scripts/remove-offline.js', 'utf8'), {
-    caches: storage, URL, location: new URL('/offline.js', origin),
-    self: { registration: { unregister }, addEventListener: (name: string, run: typeof activate) => { if (name === 'activate') activate = run; } },
-  });
-  await new Promise((resolve, reject) => activate({ waitUntil: (work: Promise<void>) => work.then(resolve, reject) }));
-  expect(unregister).toHaveBeenCalledOnce();
-  expect((await storage.keys()).sort()).toEqual(['other', below.release, control + '/tools/'].sort());
-});
-
 it('replaces a damaged file when the engine asks past the cache', async () => {
   const caches = new Storage();
   const active = await installed(first, caches);

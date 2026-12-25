@@ -136,13 +136,6 @@ the server opens no connection. everything a tool returns goes to your client, a
 
 a failed call has `isError` set and answers with a `code`, a `message` and sometimes a `detail`. [schema.json](schema.json) lists the codes. an argument that a tool does not know is refused before it runs, as `MCP error -32602` in plain text.
 
-| message | cause and what to do |
-| --- | --- |
-| `There is no engine.` | Run `npm run engine`, or set `RZWEB_WASM_DIR`. |
-| `The installed engine is not recorded correctly.` | Run `npm run engine` again. |
-| `The project library is locked by` | Another server saves at the moment. If none runs, delete the folder in the message and retry. |
-| `Unknown context_id` | The project was deleted, or the client uses another `RZWEB_CONTEXT_DIR`. `context_list` shows what is there. |
-
 `runtime_info` with `diagnostics: true` returns versions, limits and the last twenty failures as tool and code, without names, paths or addresses.
 
 ## Tools

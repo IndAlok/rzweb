@@ -63,7 +63,7 @@ import { commandEffect, OutputTooLarge, textWindow, writesBytes, type CommandRep
 import { EditHistory } from './editHistory.js';
 import { checkFileSize, FileBytes, readWhole, wholeFileBytes } from './fileBytes.js';
 import { z } from 'zod';
-import { mostRegions, placedTarget, type RawTarget } from './target.js';
+import { mostRegions, placedTarget, validateTarget, type RawTarget } from './target.js';
 import {
   encodeProjectBundle, isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin,
 } from './projectBundle.js';

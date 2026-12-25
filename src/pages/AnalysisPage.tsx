@@ -53,13 +53,12 @@ import { readHighlights, type AnnotationEdit } from '../../mcp/src/annotation';
 import type { WorkspaceQuery } from '../../mcp/src/workspaceSearch';
 import type { AnalysisPlan } from '../../mcp/src/passes';
 import { OpenDialog } from '@/components/file/OpenDialog';
-import { holdsProjects, useProjectFiles } from '@/components/file/ProjectFiles';
+import { useProjectFiles } from '@/components/file/ProjectFiles';
 import { Reading } from '@/components/file/Reading';
 import { useWork } from '@/components/file/Work';
 import { ProjectNotes } from '@/components/file/ProjectNotes';
 import { RevisionHistory } from '@/components/file/RevisionHistory';
 import type { ProjectFormat } from '@/lib/rizin/projectBundle';
-import { reasonOf } from '@/lib/rizin/projectInfo';
 import { address64 } from '@/lib/rizin/mappedPage';
 import { stringsByAddress } from '@/lib/rizin/operands';
 import { fileLinks } from '../../mcp/src/fileLinks';
@@ -880,25 +879,17 @@ export default function AnalysisPage() {
     return !atTabLimit;
   }, [atTabLimit, maxTabs]);
   const handleAddBinary = useCallback(() => { if (roomForTab()) addInputRef.current?.click(); }, [roomForTab]);
-  const given = useRef<File>(undefined);
-  const take = async (file: File) => {
-    given.current = file;
-    try {
-      const projects = await holdsProjects(file);
-      if (given.current !== file) return;
-      if (projects) void projectFiles.read(file);
-      else if (roomForTab()) setOpening({ file });
-    } catch (error) {
-      toast.error(reasonOf(error));
-    }
+  const take = (file: File) => {
+    if (/\.rzwebprj$/i.test(file.name)) void projectFiles.read(file);
+    else if (roomForTab()) setOpening({ file });
   };
   // a browser would leave the page and every open tab for it.
-  useFileTaking(file => void take(file));
+  useFileTaking(take);
 
   const handleAddFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (file) void take(file);
+    if (file) take(file);
   };
 
   const openAnotherWay = async () => {

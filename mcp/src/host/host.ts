@@ -13,7 +13,7 @@ import type { Config } from './config.js';
 import { Engines } from './engines.js';
 import { Grants, type App } from './grants.js';
 import { Jobs, readPlan } from './jobs.js';
-import { Links } from './links.js';
+import { Links, type Link } from './links.js';
 import { McpEndpoint } from './mcp.js';
 import { Pages } from './pages.js';
 import { SharedProjects } from './shared.js';

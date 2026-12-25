@@ -104,7 +104,6 @@ function pseudoListing(run: Run, target: string): FunctionListing {
     for (const command of restore.reverse()) {
       try { run(command); } catch { failed.push(command.slice(2).split('=')[0]); }
     }
-    // eslint-disable-next-line no-unsafe-finally -- a setting that stays changed matters more than the first error.
     if (failed.length) throw new Error('Could not restore Rizin settings ' + failed.join(', '));
   }
 }
