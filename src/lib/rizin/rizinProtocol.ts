@@ -180,6 +180,8 @@ export interface RizinStateSnapshot {
   loadBase: string | null;
   ownBase: string | null;
   imageSize: number;
+  // another number whenever the file has other bytes.
+  imageRevision: number;
   writeMode: boolean;
   edits: Record<EditDirection, boolean>;
   canUndoScript: boolean;

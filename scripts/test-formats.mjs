@@ -372,6 +372,19 @@ check('a file of every format is recognized before it opens, and none is called 
   expect(!wrong.length, wrong.join('; '));
 });
 
+check('a packed file that is known by the ending of its name is recognized', async () => {
+  await home();
+  const modem = await packed(await bytesOf(await fixture('modem.mdt')), 'gzip');
+  const kind = () => field('File facts')?.querySelector('tbody td').textContent.split(', ')[0];
+  await pick(modem, 'modem.mdt.gz');
+  await until(() => kind() === 'mdt', 'the format of the packed file');
+  await dismiss();
+  await pick(await zip({ 'fw/modem.mdt.gz': modem, 'read.me': text('a modem') }), 'modem.zip');
+  await rowChoice(() => row('fw/modem.mdt.gz'), 'Open with options');
+  await until(() => kind() === 'mdt', 'the format of the packed file in an archive');
+  await dismiss();
+});
+
 check('a damaged archive says so and still opens as raw bytes', async () => {
   await home();
   await pick((await samples()).slice(0, 4000), 'cut.zip');

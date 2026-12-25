@@ -641,7 +641,9 @@ try {
   changeChoice([...document.querySelectorAll('select')].find(select => select.textContent.includes('Skip automatic')), '1');
   (await until(() => btn('Analyze'), 'high open with basic analysis')).click();
   const highLocation = await until(() => sel('[aria-label="Go to virtual address"]:enabled'), 'high seek');
-  if (!sel('[aria-label="Mapped virtual address"]')) await command('Inspect mapped bytes');
+  await until(() => sel('[data-offset="18446603336221200384"]'), 'high listing');
+  if (sel('[role=dialog]')) throw Error('a dialog covers the listing');
+  await command('Inspect mapped bytes');
   const startHigh = await until(() => sel('[aria-label="Mapped virtual address"]'), 'mapped bytes');
   set(startHigh, '18446603336221200385');
   startHigh.form.requestSubmit();
@@ -655,9 +657,8 @@ try {
   highLocation.click();
   (await until(() => offers().find((row) => row.textContent.startsWith('wide')), 'wide bookmark in the field')).click();
   await until(() => highLocation.placeholder === '0xffff800000001001', 'wide bookmark recall');
+  if (sel('[role=dialog]')) throw Error('a dialog covers the bookmark');
   await log('64-bit mapped navigation and bookmarks OK');
-  btn('Close').click();
-  await until(() => !sel('[aria-label="Mapped virtual address"]'), 'dismiss mapped view');
   const highEntry = await until(() => sel('[data-function-address="0xffff800000001000"]'), 'high function');
   highEntry.querySelector('[aria-label^="Open function "]').click();
   await switchPanel('Disasm');
@@ -701,6 +702,8 @@ try {
   wideDepth.dispatchEvent(new Event('change', { bubbles: true }));
   (await until(() => btn('Open'), 'wide raw open')).click();
   (await until(() => btn('New context'), 'independent interpretation of the same bytes')).click();
+  await until(() => sel('[aria-label="Go to virtual address"]:enabled')?.placeholder === '0xffff800000001001', 'wide raw start');
+  await command('Inspect mapped bytes');
   const wideRawAddr = await until(() => sel('[aria-label="Mapped virtual address"]'), 'wide mapping');
   set(wideRawAddr, '0xffff800000002002');
   wideRawAddr.form.requestSubmit();

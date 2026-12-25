@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -106,4 +106,24 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
   await fetchEngine(newer);
   assert.equal((await (await serve()).call('runtime_info')).build, newer);
   assert.deepEqual(await kept(), [digest, newer, third].map(name => name.slice(0, 16)).concat('current.json').sort());
+});
+
+test('an engine that cannot start is named, and the server goes on', { skip: !RZWEB_WASM_DIR || !sample, timeout: 60000 }, async t => {
+  // a folder without a manifest is not compared with one.
+  const dir = await mkdtemp(join(tmpdir(), 'rzweb-engine-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const parts = ['rizin.js', 'rizin.wasm'];
+  const place = part => copyFile(join(RZWEB_WASM_DIR, part), join(dir, part));
+  await Promise.all(parts.map(place));
+  const { call } = await start(t, [], { RZWEB_WASM_DIR: dir, RZWEB_INVENTORY: '' });
+  for (const part of parts) {
+    const whole = await readFile(join(dir, part));
+    await writeFile(join(dir, part), whole.subarray(0, whole.length / 2));
+    for (let time = 0; time < 2; time++) {
+      const { message } = await call('context_create', { path: sample }, 'no-runtime');
+      assert.ok(message.includes(dir) && /does not start .*Install the engine again/.test(message), message);
+    }
+    await place(part);
+  }
+  await call('context_create', { path: sample });
 });

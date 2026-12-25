@@ -233,6 +233,7 @@ it('takes the models from the list of the provider', async () => {
 
 it('signs in at openrouter without a pasted key', async () => {
   const signal = new AbortController().signal, begun = await beginSignIn('https://rzweb.example/signed-in', 5);
+  expect(new URL(begun.url).searchParams.get('state')).toBe(begun.state);
   const query = new URL(begun.url).searchParams;
   expect(query.get('code_challenge')).toBe(createHash('sha256').update(begun.verifier).digest('base64url'));
   expect([query.get('callback_url'), query.get('code_challenge_method'), query.get('limit')]).toEqual(['https://rzweb.example/signed-in', 'S256', '5']);

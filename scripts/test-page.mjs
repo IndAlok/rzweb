@@ -125,13 +125,15 @@ check('open forms survive a refresh', async () => {
   find('[title="Zoom in"]').click();
   await until(() => frame() !== fitted, 'zoomed graph');
   await pause(200);
-  const zoomed = frame();
+  // a zoomed graph rarely stands on a whole pixel.
+  const place = () => ['x', 'y', 'width'].map(name => Number(find('[aria-label="Graph overview"] > rect').getAttribute(name)).toFixed(2)).join();
+  const zoomed = place();
   const { functionName, functionAddress } = functions().find(row => /inc$|^step_/.test(row.dataset.functionName)).dataset;
   await command(engine, 'afn seen_zoomed @ ' + functionAddress);
   await until(() => graph().includes('seen_zoomed'), 'new name in the graph');
   button('Diagram').click();
   await mapped();
-  expect(frame() === zoomed, 'the graph moved from ' + zoomed + ' to ' + frame());
+  expect(place() === zoomed, 'the graph moved from ' + zoomed + ' to ' + place());
   await command(engine, 'afn ' + functionName + ' @ ' + functionAddress);
 });
 
@@ -289,7 +291,7 @@ check('each tab keeps its own input, view, commands and lock', async () => {
 
 check('each tab keeps the filter and the place of its function list', async () => {
   await workspace('alpha');
-  await add('pie', callChain(60));
+  await add('pie', callChain(300));
   await analyzed(await entered('pie'));
   const search = () => find('[aria-label="Search functions"]');
   const list = () => functions()[0].closest('[role=list]').parentElement;
@@ -738,7 +740,7 @@ check('every view scrolls in one place, in the colours of the theme', async () =
   for (const [theme, scheme] of [['Rizin Light', 'light'], ['Rizin Dark', 'dark']]) {
     await runCommand(theme);
     // firefox has color-scheme since 96.
-    if (globalThis.old !== 'firefox78') await until(() => getComputedStyle(find('main')).colorScheme === scheme, scheme + ' controls').catch(error => wrong.push(error.message));
+    if (globalThis.old !== 'firefox78' && 'colorScheme' in document.body.style) await until(() => getComputedStyle(find('main')).colorScheme === scheme, scheme + ' controls').catch(error => wrong.push(error.message));
   }
   for (const name of titles) {
     await view(name);
@@ -778,7 +780,7 @@ check('dialogs have names, close one at a time and give the focus back', async (
   const wrong = [];
   const field = find('[aria-label="Search functions"]');
   const escape = () => document.activeElement
-    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
   const settings = () => all('[role=dialog][data-state=open]').find(node => node.querySelector('[role=tab]'));
   const openSettings = () => {
     shortcut(',', 'Comma');

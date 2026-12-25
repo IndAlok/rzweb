@@ -205,7 +205,7 @@ it closes by itself after that time and after a restart. whoever has `LAB_KEY` c
 | `GET /` with the key | what is there: digests of the files, results of the runs, the end |
 | `PUT /files/site/<path>`, `DELETE ...` with the key | one file of the build (`dist/`). the body is the file, `content-encoding: gzip` is understood |
 | `PUT /files/test/<path>`, `DELETE ...` with the key | suites and samples, served from the root of the address |
-| `PUT /run/<name>` with the key | the module that a run loads into the page. answers with the address to `open` |
+| `PUT /run/<name>` with the key | the module that a run loads into the page. answers with the address to `open`. `/run/<name>?plain` serves this run without the isolation headers |
 | `GET /run/<name>` | what a device opens. it forgets what the page stored there before and leads to `/` |
 | `GET /report/<name>?after=<line>&wait=<seconds>` with the key | new lines of the run and its result, `PASS ...` or `FAIL ...` |
 

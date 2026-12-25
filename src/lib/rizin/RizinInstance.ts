@@ -134,6 +134,7 @@ export class RizinInstance {
   // where the last search found something, as offsets in the file.
   hits: readonly number[] = [];
   edits = { undo: false, redo: false };
+  imageRevision = 0;
   canUndoScript = false;
   private _isDirty = false;
   private _changes = { bytes: false, analysis: false, download: false };
@@ -897,6 +898,9 @@ export class RizinInstance {
     this.pendingSave = state.pendingSave ?? false;
     this.currentAddress = state.currentAddress;
     this.imageSize = state.imageSize;
+    // what was found in other bytes may not be there any more.
+    if (state.imageRevision !== this.imageRevision) this.hits = [];
+    this.imageRevision = state.imageRevision;
     this.loadBase = state.loadBase;
     this.ownBase = state.ownBase;
     this._cacheHit = state.cacheHit;

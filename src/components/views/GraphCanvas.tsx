@@ -63,7 +63,8 @@ function anchored(old: Picture, next: Picture, view: View, room: Room, spot: Spo
     .find(block => places.has(nameOf(old, block)) && inSight(block));
   if (near === undefined) return firstView(next, room, blockBox(next, spot?.block ?? 0));
   const [before, now] = [blockBox(old, near), blockBox(next, places.get(nameOf(old, near))!)];
-  return held({ zoom: view.zoom, x: Math.round(view.x + (before.left - now.left) * view.zoom), y: Math.round(view.y + (before.top - now.top) * view.zoom) }, next, room);
+  const by = (from: number, to: number) => Math.round((from - to) * view.zoom);
+  return held({ zoom: view.zoom, x: view.x + by(before.left, now.left), y: view.y + by(before.top, now.top) }, next, room);
 }
 
 // a graph that is drawn, moved and read with mouse, keyboard and fingers. all of it is also in the list.

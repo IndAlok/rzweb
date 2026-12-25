@@ -68,6 +68,7 @@ jobs:
       matrix:
         include:
           - { browser: Safari, share: 1/2 }
+          - { browser: Edge on Windows, share: 2/2 }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -111,7 +112,7 @@ jobs:
           export RZWEB_BROWSER_BIN
           printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
           # safari has one window for its driver.
-          "${start[@]}" scripts/run-suites.py $kind ${{ matrix.old && 'compat workbench code data library console recovery' }} zoom --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300 || bad=1; cat suite-logs/zoom-1.log; exit ${bad:-0}
+          "${start[@]}" scripts/run-suites.py $kind ${{ matrix.old && 'compat workbench code data library console recovery' }} zoom --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
       - uses: actions/download-artifact@v8
         if: ${{ !cancelled() && matrix.share == '1/6' }}
         with:

@@ -852,6 +852,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const loadBase = load_base && address64(hex(load_base))!;
       if (target && loadBase) return errorResult('invalid-base', 'A raw target has its own base.');
       return store.importFile(file.place, from, reading(extra, from.size ?? 0), async (data, hash) => {
+        // only unpacking told the size of some.
+        checkFileSize(data.size);
         const opened = { id: crypto.randomUUID(), ending, target, loadBase, artifactHash: hash };
         type Facts = TargetFacts | { error: string };
         const describe = async (as: Opened): Promise<Facts> => {
