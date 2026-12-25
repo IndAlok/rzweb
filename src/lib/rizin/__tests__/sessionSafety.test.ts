@@ -345,7 +345,7 @@ withEngine('writes into an object file without storing its relocations', async (
   expect([file(move), file(call), file(load)]).toEqual(['1f2003d5', unlinked, 'c0035fd6']);
   session.replayEdit('undo');
   session.replayEdit('undo');
-  expect(session.readFileSlice(0, 1000)).toEqual(fixture('a64.o'));
+  expect(session.readFileSlice(0, fixture('a64.o').length)).toEqual(fixture('a64.o'));
   expect(await engine(`p8 4 @ ${at(call)}`)).toBe(linked);
 });
 

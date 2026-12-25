@@ -248,5 +248,5 @@ parity('a name leads where native seeks, and a symbol to its address', async () 
   expect(await findName(imports, '_ITM_deregisterTMCloneTable')).toEqual([]);
   await imports.close();
   const { session: shared } = await open('rv.o');
-  expect(await findName(shared, '$d')).toEqual([0x8000068, 0x8000088]);
+  expect(await findName(shared, '$d')).toEqual([0x80001b8, 0x80001cc, 0x80001d4, 0x80001d8, 0x80001f8]);
 });

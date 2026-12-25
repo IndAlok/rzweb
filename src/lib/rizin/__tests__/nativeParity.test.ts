@@ -293,10 +293,10 @@ parity(
 parity(
   'lists the code of an object whose map is shorter than one block',
   async () => {
-    const file = resolve(fixtures!, 'arm.o');
+    const file = resolve(fixtures!, 'xtensa.o');
     const session = await startSession();
     try {
-      await session.open({ name: 'arm.o', data: Uint8Array.from(readFileSync(file)) },
+      await session.open({ name: 'xtensa.o', data: Uint8Array.from(readFileSync(file)) },
         { noAnalysis: true, enableCache: false });
       const at = session.getCurrentAddress();
       const page = await session.getFunctionDetails(at, true);

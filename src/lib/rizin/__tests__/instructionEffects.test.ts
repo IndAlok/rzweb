@@ -29,8 +29,10 @@ parity('names what every instruction does on the official machine', async () => 
     expect(found.length, name).toBeGreaterThan(3);
 
     const flags = [...registers.values()].filter(({ size }) => size === 1).map(flag => flag.name);
+    // a store is only reported where its address can be used.
+    const wide = [...registers.values()].filter(({ size }) => size === registers.get(sp!)!.size);
     const answers = reference(resolve(fixtures!, name), found.flatMap(({ at }) => [0, 1].flatMap(bit => [
-      `s ${at};aezi;${flags.map(flag => `ar ${flag}=${bit}`).join(';')};ar ${sp}=0x3000`, 'aezsej 1', 'ar ' + sp,
+      `s ${at};aezi;${wide.map(({ name }) => `ar ${name}=0x3000`).join(';')};ar ${programCounter}=${at};${flags.map(flag => `ar ${flag}=${bit}`).join(';')}`, 'aezsej 1', 'ar ' + sp,
     ])), ['-e', 'io.cache=true', '-e', 'rzil.step.events.read=true']);
     found.forEach(({ text, effects }, i) => {
       const seen = { reads: new Set<string>(), memory: new Set<string>() };
