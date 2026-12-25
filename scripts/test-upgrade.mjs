@@ -6,7 +6,7 @@ const command = async name => {
   return response.json();
 };
 const wait = async (fn, description) => {
-  const deadline = performance.now() + 240000;
+  const deadline = performance.now() + 90000;
   while (performance.now() < deadline) {
     const value = await fn();
     if (value) return value;

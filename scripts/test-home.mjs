@@ -50,6 +50,59 @@ check('the engine is loaded once, from the moment that a person looks for a file
   }
 });
 
+check('a large file is hashed once, and the page goes on meanwhile', async () => {
+  const large = new Blob([page.tiny, new Uint8Array(9 * 2 ** 20)]);
+  const { digest } = SubtleCrypto.prototype;
+  const { postMessage } = Worker.prototype;
+  let [longest, hashes] = [0, 0];
+  SubtleCrypto.prototype.digest = function (name, data) {
+    longest = Math.max(longest, data.byteLength);
+    return digest.call(this, name, data);
+  };
+  Worker.prototype.postMessage = function (message, ...rest) {
+    if (message?.kind === 'hash') hashes++;
+    return postMessage.call(this, message, ...rest);
+  };
+  try {
+    await home();
+    give(upload(), large, 'large file');
+    (await until(() => button('Analyze'), 'the button')).click();
+    await entered('large file');
+  } finally {
+    SubtleCrypto.prototype.digest = digest;
+    Worker.prototype.postMessage = postMessage;
+  }
+  expect(hashes === 1 && longest < 2 ** 20, `${hashes} hashes in a worker, and one of ${longest} bytes on the page`);
+  const { artifactHash } = await project('large file');
+  const wanted = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await large.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  expect(artifactHash === wanted, 'the project says ' + artifactHash);
+});
+
+check('an opening can be left while the workbench still loads', async () => {
+  await sized(1200, 800, async (inside, view) => {
+    const named = label => [...inside.querySelectorAll('button')].find(node => node.textContent.trim() === label && !node.disabled);
+    const entries = view.history.length;
+    let left = false;
+    // the file for the workbench can be here within a few milliseconds.
+    new view.MutationObserver(() => {
+      if (left || !named('Cancel opening')) return;
+      left = true;
+      named('Cancel opening').click();
+    }).observe(inside.body, { childList: true, subtree: true });
+    const field = await until(() => inside.querySelector('[aria-label="File upload"]'), 'the file field');
+    const files = new view.DataTransfer();
+    files.items.add(new view.File([page.tiny, 'left early'], 'left early'));
+    field.files = files.files;
+    field.dispatchEvent(new view.Event('change', { bubbles: true }));
+    (await until(() => named('Analyze'), 'the button')).click();
+    await until(() => left && inside.querySelector('[aria-label="File upload"]'), 'the start page again');
+    await until(() => view.performance.getEntriesByType('resource').some(({ name }) => /AnalysisPage-.*js$/.test(name)), 'the code of the workbench');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(view.location.pathname === '/' && inside.querySelector('[aria-label="File upload"]'), 'it stands at ' + view.location.pathname);
+    expect(view.history.length === entries, 'the browser has one more page to go back to');
+  });
+});
+
 check('the page has its words and its sponsor before any script runs, and robots may read all of it', async () => {
   const sent = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html').querySelector('#root');
   expect(sent.querySelector('h1')?.textContent === 'Open a binary', 'the heading is ' + sent.querySelector('h1')?.textContent);
