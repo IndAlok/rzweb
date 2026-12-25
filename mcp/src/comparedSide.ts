@@ -1,5 +1,5 @@
 import { address64 } from './location.js';
-import { depths, type Runs } from './passes.js';
+import { depths } from './passes.js';
 import { stages } from './stages.js';
 import { targetLabel, type RawRegion, type RawTarget } from './target.js';
 
@@ -18,18 +18,10 @@ export interface ComparedTarget {
 
 export interface ComparedSide {
   depth: number;
-  // the depth of an analysis that later changes made invalid, or 0 for functions without a known one. what it found is still there.
-  outdated?: number;
   // the build of the engine that saved it.
   savedBy?: string;
   sha256?: string;
   changedBlocks?: string;
-}
-
-export function outdatedDepth(run: (command: string) => string, depth: number, runs: Runs) {
-  if (depth) return undefined;
-  const reached = Math.max(0, ...stages.map((stage, i) => runs[stage] ? i + 1 : 0));
-  return reached || (Number(run('aflc')) > 0 ? 0 : undefined);
 }
 
 // a file whose format rizin detected has a header. info is what rizin says about it.
@@ -56,11 +48,8 @@ export function sideLabel(target: ComparedTarget) {
 
 export const depthLabel = (depth: number) => depth && stages[depth - 1] ? depths[stages[depth - 1]].name + ' (' + stages[depth - 1] + ')' : 'no analysis';
 
-const analysisLabel = ({ depth, outdated }: ComparedSide) =>
-  outdated === undefined ? depthLabel(depth) : outdated ? 'outdated ' + depthLabel(outdated) : 'functions without a complete analysis';
-
-export const describeSide = (target: ComparedTarget | undefined, { depth, outdated, savedBy }: ComparedSide) =>
-  [target && sideLabel(target), analysisLabel({ depth, outdated }), savedBy && 'engine build ' + savedBy.slice(savedBy.indexOf(':') + 1).slice(0, 8)].filter(Boolean).join(', ');
+export const describeSide = (target: ComparedTarget | undefined, { depth, savedBy }: ComparedSide) =>
+  [target && sideLabel(target), depthLabel(depth), savedBy && 'engine build ' + savedBy.slice(savedBy.indexOf(':') + 1).slice(0, 8)].filter(Boolean).join(', ');
 
 export const sameProcessor = (a?: ComparedTarget, b?: ComparedTarget) =>
   !a || !b || (a.arch === b.arch && a.bits === b.bits && a.endian === b.endian);
@@ -87,16 +76,8 @@ export function targetWarnings(a?: ComparedTarget, b?: ComparedTarget) {
 
 export function sideWarnings(a: ComparedSide, b: ComparedSide) {
   const warnings: string[] = [];
-  const reached = ({ depth, outdated = depth }: ComparedSide) => outdated;
-  // nothing is known about the depth of functions without a complete analysis.
-  if (reached(a) !== reached(b) && a.outdated !== 0 && b.outdated !== 0) {
-    warnings.push(differ('analysis depths', 'has', depthLabel(reached(a)), depthLabel(reached(b)), 'What only the deeper one finds is listed as a difference.'));
-  }
-  for (const [name, { outdated }, wayOut] of [['The baseline', a, ''], ['This project', b, ' Analyze it again to compare its present state.']] as const) {
-    if (outdated) {
-      warnings.push(`${name} was edited, moved to another base address or opened with another engine build after its analysis, ${depthLabel(outdated)}. `
-        + 'What that analysis found is compared.' + wayOut);
-    } else if (outdated === 0 && a.outdated !== b.outdated) warnings.push(`${name} has functions, but no complete analysis of its present bytes. The functions it has are compared.` + wayOut);
+  if (a.depth !== b.depth) {
+    warnings.push(differ('analysis depths', 'has', depthLabel(a.depth), depthLabel(b.depth), 'What only the deeper one finds is listed as a difference.'));
   }
   if (a.savedBy && b.savedBy && a.savedBy !== b.savedBy) {
     warnings.push('The two sides were saved by different builds of the engine, so some differences can come from the analysis and not from the file.');

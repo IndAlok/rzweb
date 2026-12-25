@@ -32,7 +32,6 @@ import { GraphCanvas, type GraphScreen, type Left } from './GraphCanvas';
 import { GraphHead } from './GraphHead';
 import { GraphList, NodeLink } from './GraphList';
 import { GraphOverview } from './GraphOverview';
-import { GraphRemarks } from './GraphRemarks';
 import { GraphTool, GraphTools } from './GraphTools';
 import { highlightEntries } from './highlightEntries';
 import { useListingCursor } from './useListingCursor';
@@ -164,7 +163,7 @@ export function GraphView({
   });
   const saveJson = () => {
     const { nodes, edges, truncated, totals } = list || !picture ? part : picture.part;
-    downloadBytes(encoded(JSON.stringify({ variant, truncated, totals, unresolved: graph.unresolved, outside: graph.outside, nodes, edges }, null, 2)), variant + '.json');
+    downloadBytes(encoded(JSON.stringify({ variant, truncated, totals, nodes, edges }, null, 2)), variant + '.json');
   };
 
   const nodeAt = (address: Address) => graphSelection(graph.nodes, address);
@@ -285,7 +284,6 @@ export function GraphView({
           {share + (graph.truncated ? '. Paths only include these.' : (current ? ', nearest to the current address' : '') + '. The list has all of them.')}
         </p>
       )}
-      <GraphRemarks graph={graph} names={names} onOpen={onListing} />
       {from && (
         <div className="max-h-40 shrink-0 overflow-auto border-b border-rule px-3 py-1.5">
           From <NodeLink node={from} onSeek={follow} />

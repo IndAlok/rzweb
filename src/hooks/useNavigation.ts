@@ -163,7 +163,7 @@ function navigation(
       const last = open.trail.places[open.trail.index];
       const engine = addressValue(rizin.getCurrentAddress()) ?? last?.address ?? 0;
       let place: Place = last ?? {
-        view: firstView(useSettingsStore.getState().firstView, rizin.analysis?.info as Record<string, unknown> | null, !!rizin.currentFile?.target), address: engine, listing: { address: engine }, offset: links.offsetOf(engine) ?? 0, filter: '',
+        view: firstView(useSettingsStore.getState().firstView, rizin.analysis?.info as Record<string, unknown> | null, !!rizin.currentFile?.target), address: engine, listing: { address: engine, linear: true }, offset: links.offsetOf(engine) ?? 0, filter: '',
       };
       if (!restarted && addressValue(place.address) !== addressValue(engine)) {
         place = { ...place, address: engine, listing: { address: engine }, offset: links.offsetOf(engine) ?? place.offset };

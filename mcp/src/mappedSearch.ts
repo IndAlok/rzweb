@@ -3,7 +3,7 @@ import { literal, OutputTooLarge } from './command.js';
 import { FileBytes } from './fileBytes.js';
 import { bytePattern, decodeText, PAGE_HITS, scanBytes, stopper, unitBytes, type ByteQuery, type Progress } from './fileSearch.js';
 import { requireAddress, visibleSpans, type Address, type Span } from './location.js';
-import { fileOffsetOf, type OpenFile } from './mappedPage.js';
+import { fileOffsetOf } from './mappedPage.js';
 import { parseNativeJson } from './nativeJson.js';
 import type { SearchResult } from './workspaceSearch.js';
 
@@ -223,7 +223,6 @@ export async function searchMapped(
   const to = search.end == null ? 1n << 64n : BigInt(requireAddress(search.end));
   if (from >= to) throw new ToolError('invalid-argument', 'End address must follow start address.');
   const rows = parseNativeJson(read('omlj').output) as Record<string, unknown>[];
-  const files = parseNativeJson(read('olj').output) as OpenFile[];
   const spans = visibleSpans(rows).filter(({ map }) => map.perm.includes('r'));
   const ranges = readableRanges(spans, from, to);
   if (!ranges.length) throw new ToolError('invalid-argument', 'No readable memory is mapped in this range.');
@@ -232,7 +231,7 @@ export async function searchMapped(
   let span = spans[0];
   const hits = matches.slice(search.pattern.kind === 'regex' ? page * PAGE_HITS : 0).map(({ at, label }) => {
     if (at < span.start || at >= span.end) span = spans.find(({ start, end }) => at >= start && at < end)!;
-    const offset = fileOffsetOf({ map: span.map, rows, at }, files, rawTarget);
+    const offset = fileOffsetOf({ map: span.map, rows, at }, rawTarget);
     return { label, kind: 'bytes', source: 'Mapped memory', address: hex(at), offset: offset === null ? undefined : Number(offset) };
   });
   return { total, page, pageSize: PAGE_HITS, hits, state: message ? 'partial' : 'complete', message, next };

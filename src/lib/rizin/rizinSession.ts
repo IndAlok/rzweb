@@ -3,7 +3,7 @@ import { allMarks } from '../../../mcp/src/dataMarks';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import { findRecords } from '../../../mcp/src/instructionSearch';
 import { searchMapped, type MappedSearch } from '../../../mcp/src/mappedSearch';
-import { baseOf, commandOf, placeRelocations, readTable, selectFunctions, type Table } from '../../../mcp/src/records';
+import { commandOf, readTable, selectFunctions, type Table } from '../../../mcp/src/records';
 import { captureFunctions } from '../../../mcp/src/functionComparison';
 import { captureAnalysis } from '../../../mcp/src/semanticComparison';
 import { exportedProject, type ExportedProject } from '../../../mcp/src/exportManifest';
@@ -38,8 +38,8 @@ import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotat
 import { functionListing, listingEngines, type DecompilerChoice } from '../../../mcp/src/decompiler';
 import { formatSize } from '../utils/format';
 import { completionLine, scalarBoundary } from './terminalText';
-import { commandBridge, commandEffect, OutputTooLarge, requireComplete, textWindow, writesBytes, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
-import { address64, instructionPage, mappedPage, readableMapping, withMarkedData, type OpenFile } from './mappedPage';
+import { commandBridge, commandEffect, onlyComments, OutputTooLarge, requireComplete, textWindow, writesBytes, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
+import { address64, instructionPage, mappedPage, readableMapping, withMarkedData } from './mappedPage';
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
 import { scanBytes, stopper, type Progress, type SearchOptions } from './fileSearch';
@@ -84,7 +84,7 @@ import type {
 import { packProject } from '../../../mcp/src/projectExtras';
 import { encodeProjectBundle, type ProjectFormat } from './projectBundle';
 import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
-import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, outgoingCalls, withOutsideCalls, withSwitchDefaults, withUnresolvedJumps } from './graphs';
+import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, outgoingCalls, withSwitchDefaults } from './graphs';
 import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
 import { assembleFunctionBriefing, mapFunctionSummary } from '../context/briefing';
 import { filterByQuery, paginate } from '../context/pagination';
@@ -151,6 +151,8 @@ interface RefreshPlan {
   refreshExports: boolean;
   refreshSections: boolean;
   refreshInfo: boolean;
+  // the function list is still right, only what was read of single functions is old.
+  sameFunctions?: boolean;
 }
 
 interface RuntimeConfig {
@@ -2431,7 +2433,7 @@ export class RizinSession {
     const graph = read('agf json', 'Function graph') ?? read('agf json_disasm', 'Function graph');
     if (!hasUsableGraphPayload(graph)) return {};
     const blocks = read('afbj', 'Basic blocks');
-    return { graph, blocks: Array.isArray(blocks) ? withUnresolvedJumps(this.readPlain, withSwitchDefaults(this.readPlain, blocks)) : undefined };
+    return { graph, blocks: Array.isArray(blocks) ? withSwitchDefaults(this.readPlain, blocks) : undefined };
   }
 
   // where the next command runs.
@@ -2500,7 +2502,7 @@ export class RizinSession {
       changed = true;
     }
 
-    if (plan.refreshFunctions) {
+    if (plan.refreshFunctions && !plan.sameFunctions) {
       const functionCommands = this.hasNativeSession()
         ? reportCommands.functions[0]
         : [`${this.getConfiguredAnalysisCommand()};aflj`];
@@ -3119,6 +3121,7 @@ export class RizinSession {
         } else if (prefixedAnalysis) {
           refreshPlan.markAnalysisComplete = true;
         }
+        refreshPlan.sameFunctions = effect === 'analysis' && onlyComments(originalCmd);
         await this.refreshAnalysisData(refreshPlan);
         const changed = this.hasNativeSession() ? effect !== 'none' : refreshPlan.markAnalysisComplete;
         if (changed) {
@@ -3200,8 +3203,7 @@ export class RizinSession {
 
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
     address = functionAt(command => parseNativeJson(this.readView(command)), address)?.offset ?? address;
-    const fromAflj = withOutsideCalls(nameCallTargets(buildCallGraphFromFunctions(functions, address, { mode, expanded }), this.readPlain),
-      functions, this.readPlain, { mode, open: [address, ...expanded] });
+    const fromAflj = nameCallTargets(buildCallGraphFromFunctions(functions, address, { mode, expanded }), this.readPlain);
     // agc knows callees only.
     if (fromAflj.nodes.length > 0 || mode === 'global' || mode === 'callers') {
       return fromAflj;
@@ -3277,17 +3279,15 @@ export class RizinSession {
     if (!file || !image) throw new Error('Open a file before exporting its records.');
     const project = exportedProject(this.settingCommand, {
       name: contextId && (await getContext(contextId))?.name || file.name, size: image.size, hash: await this.hashOf(image), original: this._fileHash, target: file.target, revision: head, dirty: !!contextId && !stored,
-      depth: this.achievedDepth, runs: this.record.runs, settings: this.settings(), engine: { version: profile?.version, build },
+      depth: this.achievedDepth, settings: this.settings(), engine: { version: profile?.version, build },
     });
     const revision = contextId && head ? (await listRevisionMeta(contextId)).find(row => row.id === head) : undefined;
     return { ...project, savedBy: revision?.identity?.runtimeKey };
   }
 
   async readRecords(table: Table) {
-    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id)), this.file?.target,
-      id === 'omlj' ? parseNativeJson(await this.executeCommand('olj')) as OpenFile[] : undefined);
-    const items = await read(table);
-    return { items: table === 'irj' ? placeRelocations(items, baseOf(await read('iIj'))) : items, maps: await read('omlj') };
+    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id)), this.file?.target);
+    return { items: await read(table), maps: await read('omlj') };
   }
 
   findings(bookmarks: { address: Address; name: string }[]) {

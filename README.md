@@ -123,7 +123,7 @@ The available loaders depend on the Rizin build. The local runtime uses x86-64 a
 3. The worker mounts the file. Analysis runs as a job on that tab. On a program of 158 KB, `aa` took 0.1 seconds and covered 13% of the code, `aaa` 0.6 seconds and 79%, `aaaa` 0.5 more seconds and 94%. **Run analysis** shows the time and counts of the last runs. Names, comments and marks survive another run, and removed functions stay away.
 4. Snapshot or export `RZWEBPRJ` when you want a copy. History applies an older `.rzdb` onto the open file.
 
-The browser workspace saves projects in IndexedDB. Back up important work before clearing browser storage.
+The browser workspace saves projects in IndexedDB. Hosted MCP is a separate service. Back up important work before clearing browser storage.
 
 **Save project** downloads a `.rzwebprj` containing the current binary image, native project, runtime label, completed analysis depth and a SHA-256 checksum. Edited files also carry their original bytes and undo history, and every project its notes, tags, bookmarks, saved searches, attached debug records and list of edits. Older revisions stay in the browser. The checksum detects corruption. It does not authenticate the author. **Project history** also offers v1 export for older RzWeb clients and native `.rzdb` export for use with the matching binary. **Export without file** leaves the binary out, to share names, notes and analysis but not the program. It opens where the same file is in the library, and names that file where it is not. A project with changed bytes needs its file. Older bundles with a `.rzdb` extension still open. A native project saved here opens only with the file it was saved from. One saved elsewhere has no file identity, so verify the binary before applying it.
 
@@ -435,13 +435,26 @@ with `RZWEB_NATIVE` set, the benchmark opens, analyzes, saves and reopens genera
 RZWEB_BENCH_RUNS=20 RZWEB_BENCH_RESULT=benchmark.json npm run test:offline
 ```
 
-`node scripts/compare-benchmark.mjs before.json benchmark.json` lists every median, p95 and memory peak that grew by more than 10 %. it refuses results of another machine or browser and leaves out measures with fewer than 20 runs.
+`node scripts/compare-benchmark.mjs before.json benchmark.json` lists every median, p95 and memory peak that grew by more than 10 %. it refuses results of another machine or browser and leaves out measures with fewer than 20 runs. give it a second pair of files for another round, and only what grew in both is listed.
 
 `RZWEB_LATENCY_RUNS=20` measures the page instead: opening a function, going back to it, switching views and files, scrolling and filtering, also while this or another file is analyzed. it warns when the first feedback takes more than 100 ms or something shown before takes more than 200 ms. the result also has the bytes copied between page and worker and the storage used. `RZWEB_BENCH_RESULT=page.json` keeps it for `compare-benchmark.mjs`. a release is compared with the one before it, both measured on the same quiet machine.
 
 `RZWEB_TAB_CYCLES=50` opens and closes a file 50 times. it fails when a worker or a request is left over, or when the browser uses 25 % more memory after the last cycle than after the tenth.
 
+`RZWEB_KEEP_WORKERS=1` leaves the workers of closed files running, which shows that the memory limit catches them.
+
 `RZWEB_BENCH_SIZES=1,10` limits the sizes. all of them use firefox unless `RZWEB_BROWSER` says `chromium` or `webkit`.
+
+[measure.yml](.github/workflows/measure.yml) does all of this for a release. start it by hand in the actions of the repository. it builds the published site and this one, measures both in turns on the same machine for each browser and size, and prints the tables with commit, digest, machine and day in its last job. on one computer `scripts/measure.py` does the same for one browser:
+
+```sh
+export RZWEB_BROWSER_BIN=/usr/bin/chromium RZWEB_BENCH_PROGRAMS=programs
+RZWEB_NATIVE=/path/to/rizin python3 scripts/measure.py programs programs
+python3 scripts/measure.py run chromium compare --before /path/to/published/dist --after dist
+python3 scripts/measure.py run chromium page --after dist
+python3 scripts/measure.py run chromium files --after dist
+python3 scripts/measure.py tables measurements
+```
 
 ## When something fails
 
@@ -526,8 +539,6 @@ the same suites take these switches:
 
 `python3 scripts/test-screen-reader.py` opens a file in webkit and works the page through the accessibility bus of linux, as a screen reader does. it runs on a display and a bus of its own. with `--orca` the screen reader itself runs beside it without a voice, and what it says is checked and printed. it needs `broadwayd`, `dbus-run-session`, webkitgtk 4.1, the python bindings of gtk 3 and at-spi, and the fixture variables of the workbench suite.
 
-`python3 scripts/test-readers.py orca` and `python scripts/test-readers.py nvda` go through the offline build in `dist` with nothing but the keyboard, while orca or nvda runs in the browser of `RZWEB_BROWSER` and `RZWEB_BROWSER_BIN`. what the reader says after each key is printed. orca needs `xdotool`, `openbox` and a display and bus of its own, nvda the path of its portable copy in `NVDA`. the job `readers` in `.github/workflows/suites.yml` shows both. [what works with which reader](docs/support.md#screen-readers).
-
 ### installed app
 
 chrome, edge and other chromium browsers can install the page. it then has a window and an icon of its own, stands under **Open with** for programs, libraries and `.rzwebprj` files, and every file opens in its own window. on android it is in the share menu. safari puts it on the home screen or into the dock (macos 14). nothing in the app needs this. only the offline build also starts without its server.
@@ -535,7 +546,7 @@ chrome, edge and other chromium browsers can install the page. it then has a win
 ### Projects and navigation
 
 - **Project storage** counts each original once and reports revision payload sizes, including archived projects. Removing older automatic revisions keeps the current head, original and manual snapshots. Export important work first. A project keeps ten autosaves and the last analysis before the first change. Settings changes that number and can limit the size of all projects together. **Go back to an earlier RzWeb** exports the library in the format that older releases read.
-- In raw mode, choose **Split mapping** to set separate virtual addresses for up to 4,096 regions. The first starts at file offset zero. File offsets must increase, and neither file ranges nor virtual ranges may overlap. An **Overlay**, such as a memory bank, may do both, and the last one in the list is on top. Gaps stay unmapped. Enter decimal numbers or prefixed hexadecimal values such as `0x4000`. **Use mapping from** takes the processor of a saved project and the regions as they are mapped there now.
+- In raw mode, choose **Split mapping** to set separate virtual addresses for up to 4,096 regions. The first starts at file offset zero. File offsets must increase, and neither file ranges nor virtual ranges may overlap. An **Overlay**, such as a memory bank, may do both, and the last one in the list is on top. Gaps stay unmapped. Enter decimal numbers or prefixed hexadecimal values such as `0x4000`. **Use mapping from** takes the processor and the regions of a saved project.
 - where several ranges of the file lie at one address, the footer names the one on top and switches to another. Explorer, **Mapped ranges**, maps one more range or removes one. each change is a revision.
 
 - Before a file opens, the form shows what Rizin makes of it: format, processor, base address, entry point, mapped range and the types, calling conventions and decompilers there are. Choose another base, processor or raw mapping there. **Open in another way** in the library does the same with the file of a saved project. From an open project it also takes along the comments, bookmarks, highlights and function names that you set, to the same place in the file. Each project keeps its analysis depth. Settings has the one for new files.

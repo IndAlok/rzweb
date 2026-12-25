@@ -176,24 +176,6 @@ test('signatures name functions like native, in one revision that can be taken b
   assert.ok(sig.length);
 });
 
-test('names of a debug file give way to signatures like in native, and the answer counts them', { skip: skip || !process.env.RZWEB_CONTAINERS, timeout }, async t => {
-  const { call, root } = await workspace(t, true);
-  const debug = join(process.env.RZWEB_CONTAINERS, 'shapes.debug');
-  const program = join(process.env.RZWEB_CONTAINERS, 'shapes-stripped');
-  const on = { context_id: (await call('context_create', { path: program })).context_id };
-  await call('attach_file', { ...on, path: debug });
-  await call('analysis_start', { ...on, depth: 2 });
-  const before = (await call('list_functions', { ...on, query: 'dbg.', limit: 500 })).items;
-  assert.ok(before.length);
-  const { address, size } = before.find(row => row.name === 'dbg.area');
-  const code = (await call('read_bytes', { ...on, space: 'mapped', address, length: size })).hex.replaceAll(' ', '');
-  const pattern = join(root, 'own.pat');
-  await writeFile(pattern, `${code.slice(0, 64).toUpperCase()} 00 0000 ${size.toString(16).padStart(4, '0').toUpperCase()} :0000 area_of_library\n---\n`);
-  await call('attach_file', { ...on, path: pattern });
-  const { replaced, matches } = await call('apply_signatures', { ...on, path: 'own.pat' });
-  assert.deepEqual([replaced, matches.map(row => [row.name, row.previous])], [1, [['flirt.area_of_library', 'dbg.area']]]);
-});
-
 test('a pack is checked against its manifest and applies what fits the file', { skip, timeout }, async t => {
   const { call, root } = await workspace(t, true);
   const [sig] = await signatures(root);

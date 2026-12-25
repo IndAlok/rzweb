@@ -293,14 +293,6 @@ Element.prototype.checkVisibility ??= function ({ checkOpacity } = {}) {
   for (let node = this; checkOpacity && node; node = node.parentElement) if (getComputedStyle(node).opacity === '0') return false;
   return true;
 };
-// a drop that a script makes has no type for its files in firefox 78, one of a person has it.
-{
-  const { get } = Object.getOwnPropertyDescriptor(DataTransfer.prototype, 'types');
-  Object.defineProperty(DataTransfer.prototype, 'types', { configurable: true, get() {
-    const types = get.call(this);
-    return this.files.length && !Array.from(types).includes('Files') ? [...types, 'Files'] : types;
-  } });
-}
 {
   const tell = text => fetch('/log?' + encodeURIComponent(text.slice(0, 600))).catch(() => {});
   const { error } = console;

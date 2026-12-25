@@ -112,13 +112,6 @@ it('warns when the sides were read or analyzed in different ways', () => {
   expect(warnings([2, 2], ['one', 'one'])).toEqual([]);
   expect(warnings([1, 2])).toEqual(['The analysis depths differ. The baseline has Basic (aa) and this project has Full (aaa). What only the deeper one finds is listed as a difference.']);
   expect(warnings([0, 3])).toEqual(['The analysis depths differ. The baseline has no analysis and this project has Deep (aaaa). What only the deeper one finds is listed as a difference.']);
-  const one = finish(side(x86), side(x86));
-  const later = 'This project was edited, moved to another base address or opened with another engine build after its analysis, Full (aaa). What that analysis found is compared. Analyze it again to compare its present state.';
-  expect(comparisonWarnings(one, { depth: 2 }, { depth: 0, outdated: 2 })).toEqual([later]);
-  expect(comparisonWarnings(one, { depth: 1 }, { depth: 0, outdated: 2 }))
-    .toEqual(['The analysis depths differ. The baseline has Basic (aa) and this project has Full (aaa). What only the deeper one finds is listed as a difference.', later]);
-  expect(comparisonWarnings(one, { depth: 0, outdated: 0 }, { depth: 2 }))
-    .toEqual(['The baseline has functions, but no complete analysis of its present bytes. The functions it has are compared.']);
   expect(warnings([2, 2], ['one', 'two'])).toEqual(['The two sides were saved by different builds of the engine, so some differences can come from the analysis and not from the file.']);
 
   const settings: Record<string, string> = { 'e asm.arch': 'x86', 'e asm.bits': '64', 'e cfg.bigendian': 'false' };
@@ -242,7 +235,7 @@ it('follows references by the function they start in', () => {
   const main = (at: number) => fn(at, 'a', { name: 'main', minbound: at, maxbound: at + 0x20 });
   const helper = (at: number) => fn(at, 'b', { minbound: at, maxbound: at + 0x10 });
   const side = (at: number, references: [from: number, to: number, type: string, name?: string][], more: object = {}) => snapshot([main(at), helper(at + 0x40)],
-    { base: at, references: references.map(([from, to, type, name]) => ({ from: at + from, to: at + to, type, names: name ? [{ name, size: 1 }] : undefined })), ...more });
+    { base: at, references: references.map(([from, to, type, name]) => ({ from: at + from, to: at + to, type, name })), ...more });
   const before = side(0x1000, [[4, 0x40, 'CALL'], [8, 0x18, 'CODE'], [12, 0x200, 'DATA', 'str.old'], [0x44, 0x300, 'DATA']]);
   expect(shown(before, before, 'references')).toEqual([]);
   // the same code at another address.
@@ -265,25 +258,6 @@ it('follows references by the function they start in', () => {
     'moved | CODE main+0x8 \u2192 main+0x18 | CODE main+0xc \u2192 main+0x1c', 'moved | DATA main+0xc \u2192 str.old | DATA main+0x10 \u2192 str.old',
     'added | CALL main+0x8 \u2192 sym.new',
   ]);
-});
-
-it('knows the target of a reference by its address, whichever of its names comes first', () => {
-  type Names = Record<string, number>;
-  const side = (at: number, ...targets: [to: number, names: Names][]) => snapshot([fn(at, 'a', { name: 'main', minbound: at, maxbound: at + 0x20 })],
-    { base: at, code: String(at), references: targets.map(([to, names], i) => ({ from: at + i * 4, to, type: 'DATA',
-      names: Object.entries(names).map(([name, size]) => ({ name, size })) })) });
-  const found = (before: Names, ...after: [number, Names][]) =>
-    shown(side(0x1000, ...after.map((): [number, Names] => [0x4000, before])), side(0x2000, ...after), 'references').map(row => row.replaceAll('DATA main', ''));
-  const before = { used: 4, 'obj.used': 4 };
-  expect(found(before, [0x5000, { 'obj.used': 4, used: 4 }])).toEqual(['moved |  \u2192 obj.used |  \u2192 obj.used']);
-  expect(found(before, [0x5000, { used: 4, mine: 1 }])).toEqual(['moved |  \u2192 obj.used |  \u2192 mine']);
-  // the start of a section is a name that the next variable can have too.
-  const first = { 'obj.counter': 4, 'loc.__bss_start': 0 };
-  expect(found(first, [0x5000, { 'obj.other': 4, 'loc.__bss_start': 0 }], [0x5010, { 'obj.counter': 4 }], [0x5020, { 'obj.other': 4 }])).toEqual([
-    'moved | +0x4 \u2192 obj.counter | +0x4 \u2192 obj.counter', 'changed |  \u2192 obj.counter |  \u2192 obj.other | target',
-    'changed | +0x8 \u2192 obj.counter | +0x8 \u2192 obj.other | target',
-  ]);
-  expect(found(first, [0x5000, { 'loc.__bss_start': 0 }])).toEqual(['moved |  \u2192 obj.counter |  \u2192 loc.__bss_start']);
 });
 
 it('names flags, hints, marks and global variables that differ', () => {
@@ -327,17 +301,6 @@ it('separates moved operands from changed instructions', () => {
     .toEqual(['unchanged', 'moved', 'changed', 'address changed', 'encoding changed']);
   const constant = (value: string, name: string) => evidence([['mov eax, ' + value, value.slice(2), ['value', name, false]]]);
   expect(compared(constant('0x2010', '.rodata+0x10'), constant('0x2010', '.text+0xfc0'))).toEqual(['unchanged']);
-});
-
-it('knows a variable by any of its names', () => {
-  const read = (...names: string[]) => {
-    const code = evidence([['mov eax, [0x4000]', String(names.length), ['pointer', names[0]]]]);
-    code.instructions[0].targets.pointer!.names = names.map(name => ({ name, size: 4 }));
-    return code;
-  };
-  expect(compared(read('obj.used'), read('obj.used', 'used', 'mine'))).toEqual(['moved']);
-  expect(compared(read('obj.used', 'used'), read('mine', 'used', 'third'))).toEqual(['moved']);
-  expect(compared(read('obj.used'), read('obj.other', 'mine'))).toEqual(['changed']);
 });
 
 it('keeps branches paired after an insertion', () => {

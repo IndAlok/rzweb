@@ -1,6 +1,5 @@
-import { mapFile, type MapChanges } from './fileMaps.js';
+import { mapFile } from './fileMaps.js';
 import { addAddress, address64, compareAddresses } from './location.js';
-import { ToolError } from './toolError.js';
 // raw input has no loader. its target belongs to the project, never to the file.
 // these are the common ones. the engine knows more and refuses what it does not know.
 export const targets = [
@@ -31,25 +30,6 @@ export function placedTarget(
   { base, ...chosen }: Omit<RawTarget, 'base'> & { base?: RawTarget['base'] }, place?: Pick<RawTarget, 'base' | 'regions' | 'entry'>,
 ): RawTarget {
   return base === undefined ? { regions: place?.regions, entry: place?.entry, ...chosen, base: place?.base ?? 0 } : { ...chosen, base };
-}
-
-// the mapping that a project has now, for a file of another size. ranges that were added or put on top come as overlays.
-export function presentTarget(target: RawTarget, { front, removed }: MapChanges, fileSize: number, size: number): RawTarget {
-  const keyOf = ({ offset, address, size }: RawRegion) => [offset, address64(address), size].join(' ');
-  const changed = new Set([...front, ...removed].map(keyOf));
-  const whole = { offset: 0, address: target.base, size: fileSize };
-  const opened: RawRegion[] = target.regions ?? [whole];
-  const now = [...opened.filter(region => !changed.has(keyOf(region))), ...front.map(({ offset, address, size }): RawRegion => ({ offset, address, size, overlay: true }))];
-  const covers = (a: RawRegion, b: RawRegion) =>
-    BigInt(a.address) < BigInt(b.address) + BigInt(b.size) && BigInt(b.address) < BigInt(a.address) + BigInt(a.size);
-  const lowest = now.findIndex((region, i) => !region.offset && !now.slice(0, i).some(other => covers(other, region)));
-  if (lowest < 0) {
-    throw new ToolError('invalid-argument', 'The mapping of this project was changed and no longer begins with the start of the file, so it cannot be taken. Enter the regions yourself.');
-  }
-  const { overlay: _overlay, ...first } = now[lowest];
-  const rest = now.filter((_, i) => i !== lowest);
-  if (!target.regions && keyOf(first) === keyOf(whole)) first.size = size;
-  return { ...target, base: first.address, regions: [first, ...now[lowest] === opened[0] ? rest : rest.map(region => ({ ...region, overlay: true as const }))] };
 }
 
 // numbers keep the range check of abi v1. strings carry any 64-bit base, also when the end crosses the safe range.

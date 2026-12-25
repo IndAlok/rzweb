@@ -362,7 +362,7 @@ async function listed(name) {
   return until(() => card(name), name + ' in the library');
 }
 // what failed is a notice, what worked is said in the line at the lower edge.
-const told = () => [...notices(), find('footer [aria-live]')].map(node => node?.innerText.replace(/\s+/g, ' ')).join('\n');
+const told = () => [...notices(), find('footer [role=status]')].map(node => node?.innerText.replace(/\s+/g, ' ')).join('\n');
 const revisions = () => store('revisions', 'readonly', rows => request(rows.getAll()));
 async function autosaves(count) {
   const main = await select('main');
@@ -534,13 +534,6 @@ check('a project names where it came from', async () => {
   await home();
   await search('states');
   await until(() => says('Imported from backup.rzwebprj'), 'the origin of the import');
-  const before = (await library()).length;
-  for (const [name, data, reason] of [['empty.rzwebprj', '', 'empty.rzwebprj is empty'], ['noise.rzdb', new Uint8Array(400).fill(0x9c), 'noise.rzdb is no project'],
-    ['program', await fixture('tiny'), 'program is no project'], ['own.rzdb', '/\ntype=rizin rz-db project\nversion=29\n', 'A raw Rizin project needs its binary']]) {
-    give(input(), new Blob([data]), name);
-    await until(() => says(reason), 'the reason for ' + name);
-  }
-  expect((await library()).length === before, 'a file that is no project was added');
 });
 
 check('one member of an archive opens from the workspace, saved or private', async () => {

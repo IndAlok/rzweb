@@ -58,7 +58,7 @@ function openTab(tab) {
 const panel = (name, root = document) => openView(name, root);
 
 // a message that goes by itself stands over the page for a moment.
-const passing = root => all('[aria-live].bottom-full, [data-whole]', root).some(node => node.textContent);
+const passing = root => all('[role=status].bottom-full, [data-whole]', root).some(node => node.textContent);
 async function closeToasts(root = document) {
   await until(() => {
     for (const item of all('[data-notice] [aria-label="Close message"]', root)) item.click();
@@ -529,15 +529,6 @@ try {
     await terminal();
     await change();
     await until(() => one('.xterm-accessibility')?.textContent.includes(']>'), 'readable rows');
-    // the keys were said when they were pressed.
-    const spoken = () => one('.xterm-accessibility .live-region').textContent;
-    await terminal();
-    for (const letter of 'echo') key(input(), letter);
-    await until(() => lastRow().endsWith('> echo'), 'typed letters');
-    await sleep(400);
-    assert(!spoken(), 'the typed letters are read out again: ' + spoken());
-    key(input(), 'c', { ctrlKey: true });
-    await until(atPrompt, 'prompt');
     await change();
     await until(() => !one('.xterm-accessibility'), 'mode off');
   });

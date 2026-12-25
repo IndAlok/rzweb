@@ -1,31 +1,45 @@
-name: Suites
+name: Measure
 
-# the page in every browser and the tests that need the engine. a pull request runs what one system answers.
+# this build and the published site in turns on one machine, for each browser and size. the last job prints the tables.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-
-concurrency:
-  group: suites-${{ github.run_id }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  RUNS: ${{ inputs.runs || '20' }}
+  ROUNDS: ${{ inputs.rounds || '2' }}
+  # the version of the published site, as in ci.yml.
+  PUBLISHED: 0341d7f5350f1955f0dea1ce0c8c2e21f701b33a
+
 jobs:
+  pin:
+    name: Which engine
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.pin.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: pin
+        run: echo commit=704a8637c2fd95311d28007294345048873ef76f >> "$GITHUB_OUTPUT"
+
   engine:
+    needs: pin
     uses: ./.github/workflows/engine.yml
     with:
-      commit: 704a8637c2fd95311d28007294345048873ef76f
+      commit: ${{ needs.pin.outputs.commit }}
 
-  page:
-    name: Offline page
+  builds:
+    name: Both builds
     needs: engine
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PUBLISHED }}
+          path: published
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -35,98 +49,100 @@ jobs:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
           fail-on-cache-miss: true
-      - run: npm ci
-      - run: RZWEB_WASM_DIR=~/kit/engine npm run build:offline
-      - uses: actions/upload-artifact@v7
-        with:
-          name: page
-          path: dist/
-          retention-days: 1
-      - name: Build another version to upgrade from
+      - name: Build
         run: |
-          echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
-          # the version of a page is the one of its engine.
-          cp -r ~/kit/engine ../earlier
-          node -e '
-            const [fs, file] = [require("fs"), "../earlier/manifest.json"];
-            fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), source: "0".repeat(40) }));
-          '
-          RZWEB_WASM_DIR=../earlier npm run build:offline
+          (cd published && npm ci && VITE_WASM_BASE_URL=/engine npm run build && cp -r ~/kit/older dist/engine)
+          npm ci
+          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
+          mkdir builds
+          mv published/dist builds/before
+          mv dist builds/after
+          RZWEB_NATIVE=~/kit/native/bin/rizin python3 scripts/measure.py programs builds/programs
       - uses: actions/upload-artifact@v7
         with:
-          name: earlier
-          path: dist/
+          name: builds
+          path: builds/
           retention-days: 1
 
-  readers:
-    name: ${{ matrix.reader }} with ${{ matrix.browser }} on ${{ matrix.system }}
-    if: github.event_name != 'pull_request'
-    needs: page
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 25
+  measure:
+    name: ${{ matrix.browser }} ${{ matrix.part }} ${{ matrix.sizes }}
+    needs: builds
+    runs-on: ${{ matrix.browser == 'safari' && 'macos-15-intel' || matrix.browser == 'edge' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
+        browser: [chromium, firefox, webkit, edge, safari]
+        part: [compare]
+        sizes: [1, 10, 50, 100]
         include:
-          - {system: ubuntu-24.04, reader: orca, browser: firefox}
-          - {system: ubuntu-26.04, reader: orca, browser: firefox}
-          - {system: ubuntu-26.04, reader: orca, browser: chrome}
-          - {system: windows-latest, reader: nvda, browser: firefox}
-          - {system: windows-latest, reader: nvda, browser: chrome}
-          - {system: windows-latest, reader: nvda, browser: edge}
-    env:
-      PYTHONUTF8: 1
-      RZWEB_BROWSER: ${{ matrix.browser == 'firefox' && 'firefox' || 'chromium' }}
-      RZWEB_LIMIT: 900
-      RZWEB_READER_LOG: reader.log
+          - { browser: chromium, part: page }
+          - { browser: firefox, part: page }
+          - { browser: webkit, part: page }
+          - { browser: edge, part: page }
+          - { browser: safari, part: page }
+          - { browser: chromium, part: files less leak }
+          - { browser: firefox, part: files less leak }
+          - { browser: webkit, part: files less leak }
+          - { browser: edge, part: files }
+          - { browser: safari, part: files }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: page
-          path: dist
-      - name: Unpack the samples
-        shell: bash
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          echo "RZWEB_FIXTURES=$PWD/suite-samples/files" >> $GITHUB_ENV
-          echo "RZWEB_CONTAINERS=$PWD/suite-samples/containers" >> $GITHUB_ENV
-      - name: Orca
-        if: matrix.reader == 'orca'
-        env:
-          RZWEB_BROWSER_BIN: ${{ matrix.browser == 'firefox' && 'firefox' || 'google-chrome' }}
-          GNOME_ACCESSIBILITY: 1
-          RZWEB_ACCESSIBILITY: 1
+          name: builds
+          path: builds
+      - name: Let the test read the memory of a browser and limit it
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y orca at-spi2-core dbus-x11 xvfb speech-dispatcher openbox xdotool libglib2.0-bin
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1300x900x24' python3 scripts/test-readers.py orca
-      - name: NVDA
-        if: matrix.reader == 'nvda'
+          sudo apt-get install -y python3-psutil ${{ matrix.browser == 'webkit' && 'libwebkit2gtk-4.1-0 xvfb fonts-dejavu-core' || '' }}
+          sudo setcap cap_sys_ptrace+ep "$(readlink -f /usr/bin/python3)"
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Measure
         shell: bash
         env:
-          VERSION: 2026.3.3
-          SHA256: 30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e
+          PYTHONUTF8: 1
+          PYTHONUNBUFFERED: 1
         run: |
-          curl -sSfL https://github.com/nvaccess/nvda/releases/download/release-$VERSION/nvda_$VERSION.exe -o nvda-setup.exe
-          echo "$SHA256  nvda-setup.exe" | sha256sum -c
-          ./nvda-setup.exe --create-portable-silent --portable-path="$(cygpath -w $PWD/nvda)" || echo "ended with $?"
-          for i in $(seq 60); do [ -e nvda/nvda.exe ] && break; sleep 1; done; sleep 5
-          export NVDA="$(cygpath -w $PWD/nvda/nvda.exe)"
-          case ${{ matrix.browser }} in
-            firefox) export RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
-              # no update in the middle of a run.
-              mkdir -p '/c/Program Files/Mozilla Firefox/distribution'
-              echo '{"policies":{"DisableAppUpdate":true}}' > '/c/Program Files/Mozilla Firefox/distribution/policies.json' ;;
-            chrome) export RZWEB_BROWSER_BIN='C:\Program Files\Google\Chrome\Application\chrome.exe' ;;
-            edge) export RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
+          start=(/usr/bin/python3) kind=${{ matrix.browser }}
+          case $kind in
+            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
+            firefox) RZWEB_BROWSER_BIN=firefox ;;
+            webkit) start=(xvfb-run -a /usr/bin/python3) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+            edge)
+              kind=chromium start=(python) RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+              python -m pip install psutil ;;
+            safari)
+              start=(python3) RZWEB_BROWSER_BIN=safaridriver
+              sudo safaridriver --enable ;;
           esac
-          python scripts/test-readers.py nvda
+          export RZWEB_BROWSER_BIN RZWEB_BENCH_PROGRAMS=$PWD/builds/programs
+          code=0
+          for part in ${{ matrix.part }}; do
+            "${start[@]}" scripts/measure.py run $kind $part --label ${{ matrix.browser }} --runs $RUNS --rounds $ROUNDS \
+              --before builds/before --before-commit $PUBLISHED --after builds/after --after-commit $GITHUB_SHA \
+              ${{ matrix.sizes && format('--sizes {0}', matrix.sizes) || '' }} || code=1
+          done
+          exit $code
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: logs-${{ matrix.reader }}-${{ matrix.browser }}-${{ matrix.system }}
-          path: reader.log
-          retention-days: 7
+          name: logs-measured-${{ strategy.job-index }}
+          path: measurements/
 
+  tables:
+    name: Tables
+    needs: measure
+    if: ${{ !cancelled() && needs.measure.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: logs-measured-*
+          path: measurements
+      - shell: bash
+        run: python3 scripts/measure.py tables measurements | tee -a "$GITHUB_STEP_SUMMARY"

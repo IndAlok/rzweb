@@ -54,7 +54,7 @@ export async function compareProject(current: RizinInstance, source: ComparisonS
     const [a, b] = await Promise.all([instance.analysisSnapshot(unread.baseline), current.analysisSnapshot(unread.current)]);
     requireSame(project, b);
     const report = finishComparison(found, a.functions ?? [], b.functions ?? []);
-    const baseline: ExportedProject = { ...await instance.exportedProject(), ...side, ...(side.depth && { outdated: undefined }) };
+    const baseline: ExportedProject = { ...await instance.exportedProject(), ...side };
     return { report, source: { contextId: source.contextId, revisionId: source.revisionId }, project, baseline,
       summary: comparisonSummary(report), warnings: comparisonWarnings(report, baseline, project) };
   });

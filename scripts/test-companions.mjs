@@ -51,10 +51,6 @@ check('files stay with a project, and a debug file has to belong to the program'
   await until(() => beside()?.innerText.includes('No files beside the program'), 'the empty list');
   give(field('Debug file'), await fixture('other.debug'), 'other.debug');
   await until(() => beside().innerText.includes('build ID differs'), 'the refused debug file');
-  give(field('Add files'), await fixture('other.debug'), 'other.debug');
-  await until(() => beside().innerText.includes('other.debug is not used as a debug file. The GNU build ID differs'), 'the reason for the other role');
-  find('[aria-label="Remove other.debug"]').click();
-  await until(() => beside().innerText.includes('No files beside the program'), 'the empty list again');
   give(field('Debug file'), await fixture('shapes.debug'), 'shapes.debug');
   await opened('shapes.c:5');
   give(field('Add files'), new Blob(Array(101).fill(new Uint8Array(2 ** 20))), 'huge.bin');
@@ -276,9 +272,6 @@ check('memory banks at one address are switched, kept and used for the next imag
   const added = await opened('0xa000');
   await pressed('Remove range', added);
   await until(() => rows().length === 3, 'the removed range');
-  for (const [name, value] of [['File offset', '0xf0'], ['Address', '0xa000'], ['Length', '0x10']]) type(field(name, form), value);
-  await pressed('Map range');
-  await until(() => rows().length === 4, 'the range once more');
 
   // the next image of the same board.
   for (const [name, size] of [['short', 0x90], ['next', 256]]) {
@@ -286,15 +279,13 @@ check('memory banks at one address are switched, kept and used for the next imag
     give(await until(upload, 'home page'), new Blob([banks.slice(0, size).reverse()]), name);
     const from = await until(() => field('Use mapping from'), 'projects with a mapping');
     choose(from, [...from.options].find(option => option.textContent.startsWith('banks, ')).value);
-    await until(() => field('Raw base address')?.value === '0x1000' && field('Region 4 is an overlay')?.checked, 'the copied regions');
-    const copied = [1, 2, 3, 4].map(i => field(`Region ${i} offset`).value).join(' ');
-    expect(copied === '0x0 0x80 0x40 0xf0', 'the regions are ' + copied);
-    if (name === 'short') await until(() => says('Region 2 ends at file offset 0xc0, but the file ends at 0x90') && !button('Analyze'), 'the region that does not fit');
+    await until(() => field('Region 3 is an overlay')?.checked && field('Raw base address').value === '0x1000', 'the copied regions');
+    if (name === 'short') await until(() => says('Region 3 ends at file offset 0xc0, but the file ends at 0x90') && !button('Analyze'), 'the region that does not fit');
   }
   await pressed('Analyze');
   await settled(await entered('next'));
-  await go('0x9000');
-  await until(() => field('File range at this address')?.selectedOptions[0].textContent.startsWith('0x40 to 0x80'), 'the same bank on top');
+  const [first, second] = await Promise.all(['banks', 'next'].map(project));
+  expect(JSON.stringify(first.target) === JSON.stringify(second.target), 'the mappings differ');
 });
 
 check('a project moves to another base with its notes, and tabs with one name are told apart', async () => {

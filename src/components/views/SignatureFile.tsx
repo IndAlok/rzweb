@@ -11,9 +11,9 @@ import type { Attaching } from './useAttaching';
 const step = 100;
 const count = (number: number, noun: string, many = noun + 's') => `${number.toLocaleString('en')} ${number === 1 ? noun : many}`;
 
-function outcome({ changed, matches, merged, replaced, targets }: SignatureReceipt, before: boolean) {
+function outcome({ changed, matches, merged, targets }: SignatureReceipt, before: boolean) {
   if (!changed) return `${before ? 'Nothing new' : 'Nothing'} matched.${targets ? ` This pack has signatures for ${targets.join(', ')}.` : ''}`;
-  return `${count(matches.length, 'function')} matched.${merged ? ` ${count(merged, 'function')} became part of a longer one.` : ''}${replaced ? ` ${count(replaced, 'name')} of the debug file ${replaced === 1 ? 'was' : 'were'} replaced, as Rizin does it. Undo brings ${replaced === 1 ? 'it' : 'them'} back.` : ''}`;
+  return `${count(matches.length, 'function')} matched.${merged ? ` ${count(merged, 'function')} became part of a longer one.` : ''}`;
 }
 
 // what a signature file or a pack is, and what it named.

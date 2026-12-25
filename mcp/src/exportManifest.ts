@@ -1,5 +1,4 @@
-import { describeSide, outdatedDepth, type ComparedTarget } from './comparedSide.js';
-import type { Runs } from './passes.js';
+import { describeSide, type ComparedTarget } from './comparedSide.js';
 import { hashFields } from './revisionImage.js';
 import { readTarget } from './semanticComparison.js';
 import type { EngineSetting } from './settings.js';
@@ -20,8 +19,6 @@ export interface ExportedProject {
   revision: string | null;
   unsaved?: true;
   depth: number;
-  // of an analysis that later changes made invalid.
-  outdated?: number;
   // settings of rizin that are not as the file was opened.
   settings?: Record<string, string>;
   engine: { version?: string; build?: string };
@@ -64,12 +61,11 @@ export interface ExportedTable {
 // a path of this computer says nothing to a reader elsewhere.
 const settingValue = (value: string) => /[\\/]/.test(value) ? '(local path)' : value;
 
-export function exportedProject(run: (command: string) => string, { hash, original, dirty, settings, target, runs, ...facts }:
+export function exportedProject(run: (command: string) => string, { hash, original, dirty, settings, target, ...facts }:
   Pick<ExportedProject, 'name' | 'size' | 'revision' | 'depth' | 'engine'> &
-  { hash: string; original: string; dirty: boolean; settings: EngineSetting[]; target?: RawTarget; runs: Runs }): ExportedProject {
-  const outdated = outdatedDepth(run, facts.depth, runs);
+  { hash: string; original: string; dirty: boolean; settings: EngineSetting[]; target?: RawTarget }): ExportedProject {
   const changed = settings.flatMap(({ name, value, opened }): [string, string][] => opened === undefined ? [] : [[name, settingValue(value)]]);
-  return { ...facts, ...(outdated !== undefined && { outdated }), ...hashFields(hash), ...(original && hash !== original && { original }), ...(dirty && { unsaved: true }),
+  return { ...facts, ...hashFields(hash), ...(original && hash !== original && { original }), ...(dirty && { unsaved: true }),
     ...(changed.length && { settings: Object.fromEntries(changed) }), target: readTarget(run, target) };
 }
 
@@ -109,11 +105,11 @@ export const csvTable = (titles: string[], cells: (string | null)[][]) =>
 const buildName = (key: string) => key.slice(key.indexOf(':') + 1);
 
 export function projectLines(title: string, project: ExportedProject) {
-  const { name, size, sha256: hash, changedBlocks, original, revision, unsaved, depth, outdated, settings, engine, savedBy, target } = project;
+  const { name, size, sha256: hash, changedBlocks, original, revision, unsaved, depth, settings, engine, savedBy, target } = project;
   return [
     '- ' + title + ': ' + code(name) + ', ' + count(size) + ' bytes' + (hash ? ', SHA-256 ' + hash : ''),
     ...(original ? ['- The bytes were changed. SHA-256 of the original file ' + original + (changedBlocks ? ', of the changed blocks ' + changedBlocks : '')] : []),
-    '- Read as: ' + describeSide(target, { depth, outdated }),
+    '- Read as: ' + describeSide(target, { depth }),
     '- Revision: ' + (revision ?? 'none') + (unsaved ? ', with later changes that are not saved' : ''),
     ...(settings ? ['- Settings: ' + Object.entries(settings).map(([name, value]) => code(name + '=' + value)).join(', ')] : []),
     '- Engine: Rizin' + (engine.version ? ' ' + engine.version : '') + (engine.build ? ', build ' + buildName(engine.build) : '')

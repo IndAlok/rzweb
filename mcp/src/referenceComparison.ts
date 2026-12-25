@@ -1,4 +1,3 @@
-import { byRank, shareName, type FlagName } from './flagNames.js';
 import { align } from './functionComparison.js';
 import { address64 } from './location.js';
 import type { AnalysisDifference, Entry } from './semanticComparison.js';
@@ -6,8 +5,7 @@ import type { AnalysisDifference, Entry } from './semanticComparison.js';
 type Row = Record<string, unknown>;
 
 export interface ReferenceSide {
-  // with the names of the flags where each one leads.
-  references: (Row & { names?: FlagName[] })[];
+  references: Row[];
   functions: Row[];
   // the start of each function that both sides have, with a number that they share.
   pairs: Map<string, number>;
@@ -33,40 +31,14 @@ const signed = (n: bigint) => (n < 0n ? '-0x' : '+0x') + (n < 0n ? -n : n).toStr
 // a name that repeats an address says nothing about the contents. words such as added have no digit.
 const plain = (name: string) => !/(?:^|[._])(?:0x|(?=[a-f]*\d))[0-9a-f]{4,16}(?:\.\d+)?$/i.test(name);
 
-type Targets = Map<string, { id: string; text: string }>;
-
-// addresses of two sides that share a name are one target, whatever other names they have.
-function namedTargets(sides: ReferenceSide[]): Targets[] {
-  const named = sides.map(({ references }) => {
-    const targets = new Map<string, FlagName[]>();
-    for (const { to, names = [] } of references) {
-      const at = address64(to);
-      const own = !at || targets.has(at) ? [] : names.filter(({ name }) => plain(name)).sort(byRank);
-      if (own.length) targets.set(at!, own);
-    }
-    return targets;
-  });
-  const parent = new Map<string, string>();
-  const root = (id: string): string => parent.has(id) ? root(parent.get(id)!) : id;
-  const places = new Map([...named[1]].flatMap(([at, names]) => names.map(({ name }) => [name, at])));
-  for (const [at, names] of named[0]) for (const { name } of names) {
-    const other = places.get(name);
-    if (!other || !shareName(names, named[1].get(other)!)) continue;
-    const [a, b] = [root('baseline ' + at), root('current ' + other)];
-    if (a !== b) parent.set(a, b);
-  }
-  return named.map((targets, i) => new Map([...targets].map(([at, [{ name }]]) =>
-    [at, { id: 'target ' + root((i ? 'current ' : 'baseline ') + at), text: name }])));
-}
-
-function placeReader({ functions, pairs, relative }: ReferenceSide, side: string, targets: Targets) {
+function placeReader({ functions, pairs, relative }: ReferenceSide, side: string) {
   const ranges = functions.flatMap(row => {
     const [start, first, end] = [row.offset, row.minbound, row.maxbound].map(address64);
     return start && first && end ? [{ start, first: BigInt(first), end: BigInt(end), name: String(row.name) }] : [];
   }).sort((a, b) => a.first < b.first ? -1 : a.first > b.first ? 1 : 0);
   const ends: bigint[] = [];
   for (const { end } of ranges) ends.push(ends.length && ends[ends.length - 1] > end ? ends[ends.length - 1] : end);
-  return (address: string, names?: FlagName[]): Place => {
+  return (address: string, name?: unknown): Place => {
     const at = BigInt(address);
     let low = 0;
     for (let high = ranges.length; low < high;) {
@@ -82,20 +54,21 @@ function placeReader({ functions, pairs, relative }: ReferenceSide, side: string
       const pair = pairs.get(start);
       return { id: (pair === undefined ? side + start : 'function ' + pair) + signed(offset), text: own + (offset ? signed(offset) : ''), fn: start };
     }
-    const position = relative(address) ?? address;
-    return targets.get(address) ?? { id: position, text: names?.length ? [...names].sort(byRank)[0].name : position };
+    const position = relative(address);
+    return typeof name === 'string' ? { id: plain(name) ? 'name ' + name : position ?? address, text: name }
+      : { id: position ?? address, text: position ?? address };
   };
 }
 
-function read(source: ReferenceSide, side: string, named: Targets): Reference[] {
-  const place = placeReader(source, side, named);
+function read(source: ReferenceSide, side: string): Reference[] {
+  const place = placeReader(source, side);
   const targets = new Map<string, Place>();
   return source.references.flatMap(row => {
     const [from, to] = [address64(row.from), address64(row.to)];
     if (!from || !to) return [];
     const type = String(row.type);
     const first = place(from);
-    const last = targets.get(to) ?? place(to, row.names);
+    const last = targets.get(to) ?? place(to, row.name);
     targets.set(to, last);
     return [{ from: first, to: last, type, at: BigInt(from), pair: first.fn === undefined ? undefined : source.pairs.get(first.fn),
       entry: { name: `${type} ${first.text} \u2192 ${last.text}`, address: from, relative: null, data: { type, to } } }];
@@ -105,9 +78,8 @@ function read(source: ReferenceSide, side: string, named: Targets): Reference[] 
 // references have no name of their own. they belong together when they lead from the same place in the same function to the same target.
 export function compareReferences(baseline: ReferenceSide, current: ReferenceSide, sameCode: boolean, sameCpu: boolean): AnalysisDifference[] {
   const rows: AnalysisDifference[] = [];
-  const named = namedTargets([baseline, current]);
-  let left = read(baseline, 'baseline ', named[0]);
-  let right = read(current, 'current ', named[1]);
+  let left = read(baseline, 'baseline ');
+  let right = read(current, 'current ');
   const pair = (a: Reference, b: Reference, matchedBy: AnalysisDifference['matchedBy'], changes: string[] = []) => {
     const same = a.entry.address === b.entry.address && a.entry.data.to === b.entry.data.to;
     rows.push({ table: 'references', status: changes.length ? 'changed' : same ? 'unchanged' : 'moved', baseline: a.entry, current: b.entry,
@@ -138,8 +110,7 @@ export function compareReferences(baseline: ReferenceSide, current: ReferenceSid
   const differences = (a: Reference, b: Reference) => [...(a.type === b.type ? [] : ['type']), ...(a.to.id === b.to.id ? [] : ['target'])];
 
   match('position', row => [row.type, row.from.id, row.to.id].join(' '));
-  // in another build something else can have taken the same addresses.
-  match('address', row => [row.type, sameCode ? row.entry.address : row.from.id, row.entry.data.to].join(' '));
+  match('address', row => [row.type, row.entry.address, row.entry.data.to].join(' '));
   // new code in a function shifts what follows, so there they keep their order rather than their place.
   if (!sameCode) {
     const inOrder = (rows: Reference[]) => {
@@ -168,7 +139,7 @@ export function compareReferences(baseline: ReferenceSide, current: ReferenceSid
   }
   if (sameCpu) {
     match('position', row => row.from.id, differences);
-    if (sameCode) match('address', row => row.entry.address!, differences);
+    match('address', row => row.entry.address!, differences);
   }
   for (const row of left) rows.push({ table: 'references', status: 'removed', baseline: row.entry });
   for (const row of right) rows.push({ table: 'references', status: 'added', current: row.entry });

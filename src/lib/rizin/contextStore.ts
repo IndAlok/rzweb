@@ -2,7 +2,6 @@ import { removeTalksOf } from '../assistant/kept';
 import type { IDBPObjectStore, IDBPTransaction } from 'idb';
 import type { SavedQuery } from '../../../mcp/src/workspaceSearch';
 import { readRecord } from '../../../mcp/src/analysisRecord';
-import { presentTarget, type RawTarget } from '../../../mcp/src/target';
 import type { AttachedBytes, Workspace } from '../../../mcp/src/projectExtras';
 import { extendLog, restoreChange, summarize, type LogEntry } from '../../../mcp/src/changeLog';
 import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
@@ -663,15 +662,6 @@ export async function restoreRevision(
 export async function getProjectData(revisionId: string): Promise<Uint8Array | undefined> {
   const db = await getDB();
   return (await db.get('revisions', revisionId))?.rzdb;
-}
-
-// the target of a project with its ranges as they are mapped now, for a file of that size.
-export async function mappingNow(contextId: string, size: number): Promise<RawTarget> {
-  const ctx = await getContext(contextId);
-  if (!ctx?.target) throw new Error('This project is no longer stored.');
-  const saved = ctx.currentRevisionId ? await getProjectData(ctx.currentRevisionId) : undefined;
-  const maps = saved?.length ? readRecord(saved).maps : undefined;
-  return maps ? presentTarget(ctx.target, maps, ctx.fileSize, size) : ctx.target;
 }
 
 // its bytes share what they can with the original that the caller has open.

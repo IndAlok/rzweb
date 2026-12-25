@@ -58,28 +58,6 @@ test('a function that somebody renamed is no difference in the ones that call it
   assert.deepEqual([rows, blocksEqual, warnings], [[], true, []]);
 });
 
-test('more names for a variable are no difference in what leads to it, before and after the project is opened again', { skip }, async t => {
-  const { call, open, compare } = await comparing(t, true);
-  const [old, next] = [await open(sample('globals'), { depth: 2 }), await open(sample('globals'), { depth: 2 })];
-  const { items } = await compare(old, next, { table: 'references', include_unchanged: true });
-  const { address, data: { to } } = items.map(row => row.current).find(row => row.name.startsWith('DATA') && row.name.includes(' obj.'));
-  const names = Array.from({ length: 12 }, (_, i) => 'a' + i + '_name');
-  await call('command', { context_id: next, command: names.map(name => 'f+ ' + name + ' 4 @ ' + to).join(';') });
-  const read = async () => {
-    const report = await compare(old, next);
-    assert.deepEqual(lines(report, 'references'), [], address);
-    const { items: rows } = await compare(old, next, { baseline_address: at('main'), current_address: at('main') });
-    assert.deepEqual(rows, []);
-    return report.items;
-  };
-  const { items: functions } = await compare(old, next, { table: 'functions', include_unchanged: true });
-  const at = name => functions.find(row => plain(row.current?.name) === name).current.address;
-  const before = await read();
-  assert.equal(before.length, names.length);
-  await call('context_close', { context_id: next });
-  assert.deepEqual(await read(), before);
-});
-
 test('finds the same code in a raw image that was mapped somewhere else', { skip }, async t => {
   const { call, open, compare } = await comparing(t, true);
   const words = (size, ...list) => Buffer.concat(list.map(word => {
@@ -142,24 +120,6 @@ test('warns before it compares other processors or another depth', { skip }, asy
   const { warnings, summary } = await compare(tiny, deeper);
   assert.deepEqual(warnings, ['The analysis depths differ. The baseline has Basic (aa) and this project has Full (aaa). What only the deeper one finds is listed as a difference.']);
   assert.notEqual(summary, 'No differences.');
-});
-
-test('a project that was edited after its analysis still has one', { skip }, async t => {
-  const { call, open, compare } = await comparing(t, true);
-  const [old, next] = [await open('old', { data: before(), depth: 2 }), await open('next', { data: before(), depth: 2 })];
-  const { address } = (await compare(old, next, { table: 'functions', include_unchanged: true })).items.find(row => plain(row.current?.name) === 'pick').current;
-  await call('command', { context_id: next, command: 'wx 90 @ ' + address });
-  const { warnings, items } = await compare(old, next);
-  assert.deepEqual(warnings, ['This project was edited, moved to another base address or opened with another engine build after its analysis, Full (aaa). '
-    + 'What that analysis found is compared. Analyze it again to compare its present state.']);
-  assert.ok(items.some(row => plain(row.current?.name) === 'pick' && row.status === 'changed'));
-  assert.match((await compare(next, old)).warnings.join(), /^The baseline was edited, .* Full \(aaa\)\. What that analysis found is compared\.$/);
-
-  // the command leaves no record of its own.
-  const typed = await open('typed', { data: before() });
-  await call('command', { context_id: typed, command: 'aa' });
-  await call('command', { context_id: typed, command: 'wx 90 @ ' + address });
-  assert.match((await compare(old, typed)).warnings.join(), /^This project has functions, but no complete analysis of its present bytes\./);
 });
 
 test('leaves functions that share a name to the reader', { skip }, async t => {

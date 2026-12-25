@@ -15,8 +15,7 @@ import {
 } from './analysisModel.js';
 import { address64 } from './location.js';
 import { flagsAt } from './flags.js';
-import { OutputTooLarge, stripAnsi } from './command.js';
-import { parseNativeJson, reportsAt } from './nativeJson.js';
+import { stripAnsi } from './command.js';
 import { highlightColors, type HighlightColor } from './annotation.js';
 
 export interface GraphNode {
@@ -46,12 +45,6 @@ export interface GraphElements {
   // the size of the whole graph when only a part is shown.
   totals: { nodes: number; edges: number };
   source: CallGraphSource | 'agf';
-  // jumps to a computed address that rizin did not follow, so that blocks can be missing behind them.
-  unresolved?: Address[];
-  // calls in code that belongs to no function. they are no edges of the graph.
-  outside?: { from: Address; to: Address }[];
-  // why outside is missing.
-  uncounted?: string;
 }
 
 export function emptyGraph(source: GraphElements['source'] = 'empty'): GraphElements {
@@ -66,8 +59,6 @@ export interface BasicBlock {
   jump?: Address;
   fail?: Address;
   switch_op?: { addr?: Address; cases?: { jump?: Address; value?: number | string }[]; default?: Address };
-  // the jump at its end, when rizin does not know where that leads.
-  unresolved?: Address;
 }
 
 // where execution can continue behind a block. each case target gets one entry.
@@ -97,28 +88,6 @@ export function withSwitchDefaults(run: (command: string) => string, blocks: Bas
     // an unknown flag reads as zero.
     const target = at && addressValue(run('%v case.default.' + at).trim());
     return target ? { ...block, switch_op: { ...switch_op, default: target } } : block;
-  });
-}
-
-interface Step {
-  offset: Address;
-  type?: string;
-  ptr?: Address;
-}
-
-// a jump through the slot of an import leads to that import, and rizin says so.
-export function withUnresolvedJumps(run: (command: string) => string, blocks: BasicBlock[]): BasicBlock[] {
-  const ends = blocks.filter(block => block.addr != null && block.size && !blockExits(block).length);
-  const jumps = reportsAt(run, 'pDj', ends.map(({ addr, size }) => requireAddress(addr) + ' ' + size), true)
-    // a delay slot can stand behind the jump.
-    .map(steps => (steps as unknown as Step[]).slice(-2).find(({ type = '' }) => /^(?:u|r|i|ir|m)c?jmp$/.test(type)));
-  const slots = jumps.filter(jump => jump?.ptr != null);
-  const imports = new Set(flagsAt(run, slots.map(jump => requireAddress(jump!.ptr)))
-    .flatMap((flags, i) => flags.some(({ name }) => /^(?:reloc|sym\.imp)\./.test(String(name))) ? [slots[i]] : []));
-  const found = new Map(ends.map((block, i) => [block, jumps[i]]));
-  return blocks.map(block => {
-    const jump = found.get(block);
-    return jump && !imports.has(jump) ? { ...block, unresolved: jump.offset } : block;
   });
 }
 
@@ -232,9 +201,7 @@ export function buildCfgElements(graph: unknown, cap = CFG_BLOCK_CAP, details: B
     }
   });
 
-  const unresolved = details.flatMap(block => block?.unresolved ?? []);
-  const whole: GraphElements = { nodes, edges, truncated: false, totals: { nodes: nodes.length, edges: edges.length }, source: 'agf',
-    ...(unresolved.length && { unresolved }) };
+  const whole: GraphElements = { nodes, edges, truncated: false, totals: { nodes: nodes.length, edges: edges.length }, source: 'agf' };
   return cutGraph(whole, cap, graphSelection(nodes, start)?.id);
 }
 
@@ -383,34 +350,6 @@ export function buildCallGraphFromFunctions(
   }
   const totals = { nodes: nodes.length, edges: edges.length };
   return limitEdges(cutGraph({ nodes, edges, truncated: false, totals, source: 'aflj' }, nodeCap), edgeCap);
-}
-
-// calls that lead to the open functions of a graph or stand between their blocks, in code that belongs to no function.
-export function withOutsideCalls(
-  graph: GraphElements, functions: FunctionLike[], run: (command: string) => string,
-  { mode = 'neighborhood', open }: { mode?: CallGraphMode; open: Address[] },
-): GraphElements {
-  if (!graph.nodes.length) return graph;
-  let references: { from: Address; to: Address; type: string }[];
-  try {
-    references = parseNativeJson(run('axlj').trim() || '[]') as typeof references;
-  } catch (error) {
-    if (!(error instanceof OutputTooLarge)) throw error;
-    return { ...graph, uncounted: 'Calls in code outside of functions were not looked for, because the list of all references is larger than the output limit.' };
-  }
-  const own = new Set(functions.flatMap(outgoingCalls).map(({ site, target }) => site + ' ' + target));
-  const starts = new Set(open.map(addressValue));
-  const ranges = functions.filter(fn => starts.has(addressValue(fn.offset)))
-    .flatMap(({ minbound, maxbound }) => minbound == null || maxbound == null ? [] : [[BigInt(minbound), BigInt(maxbound)]]);
-  const outside = references.flatMap(({ from, to, type }) => {
-    const [site, target] = [addressValue(from), addressValue(to)];
-    if (type !== 'CALL' || site == null || target == null || own.has(site + ' ' + target)) return [];
-    const at = BigInt(site);
-    const beside = mode === 'global' || (mode !== 'callees' && starts.has(target)) ||
-      (mode !== 'callers' && ranges.some(([first, end]) => at >= first && at < end));
-    return beside ? [{ from: site, to: target }] : [];
-  });
-  return outside.length ? { ...graph, outside } : graph;
 }
 
 // a call can lead to a place without a function, an import for example. rizin names it by its newest flag.

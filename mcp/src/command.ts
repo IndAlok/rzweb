@@ -175,6 +175,9 @@ export function writesBytes(source: string): boolean {
   return statements(source).some(command => /^(?:w(?!hich|[cm]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b)/.test(command));
 }
 
+// a comment changes no list of the reports.
+export const onlyComments = (source: string) => statements(source).every(command => command.startsWith('CC'));
+
 export function commandEffect(command: string, report?: Pick<CommandReport, 'status' | 'error'>): CommandEffect {
   if (/[`"\\|>]|\$\(|@@/.test(command)) return 'file';
   const parts = command.split(/[;\r\n]/).map(part => part.replace(/~.*/, '').trim()).filter(Boolean);
