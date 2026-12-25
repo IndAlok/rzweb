@@ -75,27 +75,6 @@ function loadGlue(load: () => EmscriptenModule) {
   }
 }
 
-// an engine that cannot start rejects a promise that only the glue holds.
-async function started(live: EmscriptenModule) {
-  let failed!: (reason: unknown) => void;
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    await new Promise<void>((resolve, reject) => {
-      failed = reject;
-      process.on('unhandledRejection', failed);
-      timer = setTimeout(() => reject(new Error('no answer for 60 seconds')), 60_000);
-      const previous = live.onRuntimeInitialized;
-      live.onRuntimeInitialized = () => {
-        previous?.();
-        resolve();
-      };
-    });
-  } finally {
-    clearTimeout(timer);
-    process.off('unhandledRejection', failed);
-  }
-}
-
 export interface OpenOptions {
   rzdb?: Uint8Array | null;
   target?: RawTarget;
@@ -206,13 +185,21 @@ export class WasmEngine {
       }
     }
     const require = createRequire(jsPath);
-    let live: EmscriptenModule;
-    try {
-      live = loadGlue(() => require(jsPath) as EmscriptenModule);
-      if (!live.calledRun) await started(live);
-    } catch (error) {
-      delete require.cache[require.resolve(jsPath)];
-      throw new ToolError('no-runtime', `The engine in ${dir} does not start (${error}). Install the engine again.`);
+    const live = loadGlue(() => require(jsPath) as EmscriptenModule);
+    if (!live.calledRun) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('rizin.wasm init timed out')), 60_000);
+        const previous = live.onRuntimeInitialized;
+        live.onRuntimeInitialized = () => {
+          clearTimeout(timer);
+          previous?.();
+          resolve();
+        };
+        if (live.calledRun) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
     }
 
     const exported = live as unknown as Record<string, unknown>;

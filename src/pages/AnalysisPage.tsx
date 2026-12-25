@@ -226,8 +226,6 @@ export default function AnalysisPage() {
   const [, renew] = useReducer((count: number) => count + 1, 0);
   const { runs, during } = useRunning<'saving' | 'exporting' | 'snapshot' | 'locking'>();
   const { writeMode, changes, pendingSave, analyzing, fresh, size: loadedSize } = useEngineState(activeInstance, stateOf);
-  // the running analysis, or what is wrong with the last one, has to be readable in the status line.
-  const { noted } = useEngineState(activeInstance, rz => ({ noted: !!rz && (rz.job?.status === 'analyzing' || noteOf(rz, !!activeTab?.stopped) !== null) }));
   const savingProject = runs(activeInstance, 'saving');
   const exportingBinary = runs(activeInstance, 'exporting');
   const snapshotting = runs(activeInstance, 'snapshot');
@@ -379,6 +377,7 @@ export default function AnalysisPage() {
   const openPlace = useCallback((place: Located) => {
     if ('shared' in place) return setSearchOpen({ mode: 'records', search: { domain: 'symbols', query: place.shared, exact: true, caseSensitive: true } });
     navigation.open(place);
+    if (typeof place.address === 'string') setMappedAddress(address64(place.address));
   }, [navigation]);
 
   const analyze = useCallback((instance: RizinInstance) => {
@@ -574,8 +573,11 @@ export default function AnalysisPage() {
       setAnalysisRevision(v => v + 1);
       setSessionReady(true);
 
+      const fresh = !tabById(tabId)?.trail.places.length;
       navigation.arrive(rz, linksOf(rz.analysis?.info as Record<string, unknown> | null, rz.imageSize, Boolean(rz.currentFile?.target)), !entry.shown);
       entry.shown = true;
+      const entrypoint = address64(rz.getCurrentAddress());
+      if (fresh && typeof addressValue(entrypoint) === 'string') setMappedAddress(entrypoint);
     };
 
     void attach();
@@ -1557,10 +1559,10 @@ export default function AnalysisPage() {
         </Sheet>
       </> : (
         <StatusLine>
-          {located && analysisReady && <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections} copy={on.copy} open={navigation.openCode} className={noted ? 'max-lg:hidden' : undefined} />}
+          {located && analysisReady && <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections} copy={on.copy} open={navigation.openCode} />}
           {located && analysisReady && activeInstance.hasApplyProject && <RangeChoice rizin={activeInstance} revision={analysisRevision} address={here} />}
           {bytePane ? <ByteStatus pane={bytePane} className="border-r border-rule px-3" /> : activeInstance && <Selected instance={activeInstance} />}
-          {activeInstance && <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={handleRunCommand} showLog={act.log} className={noted ? '[@media(max-width:1439.98px)]:hidden' : 'max-md:hidden'} />}
+          {activeInstance && <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={handleRunCommand} showLog={act.log} className={analyzing ? 'max-lg:hidden' : 'max-md:hidden'} />}
           {analysisState}
           {closedNotes && <StatusButton title="Show the closed notes" onClick={() => setReadNotes(new Set())}>{closedNotes}</StatusButton>}
           {!online && <StatusPart title="The page keeps working without a connection.">offline</StatusPart>}

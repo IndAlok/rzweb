@@ -97,8 +97,6 @@ export function useByteSearch(rizin: RizinInstance, name: string | null, show: (
       })), 'matches.json');
     },
   });
-  // other bytes, whoever changed them, have other matches.
-  useEffect(() => act.reset(), [rizin.imageRevision, act]);
   return useMemo(() => ({ query, matches, done, act }), [query, matches, done, act]);
 }
 

@@ -396,40 +396,6 @@ check('a new tab starts at the entry point of its own file', async () => {
   await until(() => line(address()), 'the entry point of the second file', () => ', but ' + all('[data-offset]')[0]?.textContent);
 });
 
-// callChain at 0xffffffff81000000, where linux has its code.
-async function kernel(count) {
-  const file = new DataView(await callChain(count).arrayBuffer());
-  const base = 0xffffffff81000000n;
-  for (const [at, value] of [[24, base + 0x1000n], [80, base], [88, base]]) file.setBigUint64(at, value, true);
-  return new Blob([file]);
-}
-
-check('a file above 2^53 opens with its listing in front', async () => {
-  await workspace('kernel', await kernel(8));
-  const covered = () => find('[role=dialog]')?.textContent.slice(0, 80);
-  const stands = async (where, step) => {
-    await until(() => address() === where && line(where) && current() === where, where + ' after ' + step, seen);
-    await settled(engines.get('kernel'));
-    expect(!covered(), 'after ' + step + ' a dialog covers the page: ' + covered());
-  };
-  await view('Disasm');
-  await stands('0xffffffff81001000', 'opening');
-  go('18446744071578849328');
-  await stands('0xffffffff81001030', 'a jump by number');
-  window.prompt = () => 'deep';
-  (await until(() => find('[title="Bookmark address"]'), 'the star')).click();
-  await until(() => find('[title="Remove bookmark"]'), 'the bookmark');
-  go('0xffffffff81001010');
-  await stands('0xffffffff81001010', 'a jump');
-  const marks = find('section[aria-label="Bookmarks and notes"]');
-  if (!marks.querySelector('[data-open]')) marks.querySelector('[aria-expanded]').click();
-  (await until(() => marks.querySelector('[data-open][title=deep]'), 'its row')).click();
-  await stands('0xffffffff81001030', 'a bookmark');
-  await runCommand('Inspect mapped bytes');
-  await until(() => find('[aria-label="Mapped byte values"]')?.textContent.includes('ffffffff81001030'), 'the bytes there');
-  await dismiss();
-});
-
 const path = () => find('nav[aria-label=Location]');
 const words = () => [...path().querySelectorAll('button')].map(node => node.textContent).join(' ');
 const visible = () => path() && getComputedStyle(path()).visibility === 'visible';

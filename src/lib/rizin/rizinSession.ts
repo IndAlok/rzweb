@@ -493,7 +493,7 @@ export class RizinSession {
   private readonly edits = new EditHistory();
   // the image that was last handed out as a download.
   private downloaded: FileBytes | null = null;
-  private compared: { image: FileBytes | null; downloaded: FileBytes | null; changed: boolean; pending: boolean; revision: number } | null = null;
+  private compared: { image: FileBytes | null; downloaded: FileBytes | null; changed: boolean; pending: boolean } | null = null;
   private snapshotKey: string | null = null;
   // the state that left for an analysis elsewhere.
   private sent?: { project: string; image: FileBytes };
@@ -1623,8 +1623,7 @@ export class RizinSession {
     const { fileImage: image, downloaded } = this;
     if (this.compared?.image !== image || this.compared.downloaded !== downloaded) {
       const changed = !!image && !!this.original && !image.same(this.original);
-      const revision = (this.compared?.revision ?? 0) + (this.compared?.image === image ? 0 : 1);
-      this.compared = { image, downloaded, changed, pending: changed && !(downloaded && image.same(downloaded)), revision };
+      this.compared = { image, downloaded, changed, pending: changed && !(downloaded && image.same(downloaded)) };
     }
     return this.compared;
   }
@@ -1857,7 +1856,6 @@ export class RizinSession {
       loadBase: this.loadBase ?? null,
       ownBase: this.ownBase ?? null,
       imageSize: this.imageSize,
-      imageRevision: this.imageState.revision,
       writeMode: this.writeMode,
       edits: this.edits.state,
       canUndoScript: !!this.scriptUndo,

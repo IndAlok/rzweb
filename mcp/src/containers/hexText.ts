@@ -371,7 +371,7 @@ export function isLayout(value: any, fileSize: number): value is TextLayout {
     }
     const [kind, address, size, times] = item;
     const highest = form === 'ihex' ? 65535 : form === 'srec' ? 256 ** (kind + 1) - 1 : 2 ** 32 - 1;
-    return item.length === 4 && count(size, 1, form === 'titxt' ? longest : 255) && count(times, 1, 2 ** 32) && (form === 'ihex' || (form === 'srec' ? count(kind, 1, 3) : kind === 0)) &&
+    return item.length === 4 && count(size, 1, 255) && count(times, 1, 2 ** 32) && (form === 'ihex' || (form === 'srec' ? count(kind, 1, 3) : kind === 0)) &&
       count(address - (form === 'ihex' ? kind : 0) + size * (times - 1), 0, highest) && count(address, form === 'ihex' ? kind : 0, 2 ** 32);
   };
   try {
@@ -404,7 +404,7 @@ const format = (form: Form, name: string, endings: string[], mark: RegExp): Form
   wraps: true,
   text: true,
   matches(head) {
-    if (!mark.test(latin(head))) return false;
+    if (!mark.test(latin(head.subarray(0, 600)))) return false;
     try {
       const line = head.subarray(0, (head.indexOf(10) + 1 || head.length));
       return !!decode(form, line);

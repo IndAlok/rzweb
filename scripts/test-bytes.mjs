@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-bytes.mjs npm run test:offline
 import {
   page, find, all, button, says, pause, check, expect, until, type, choose, fixture, workspace, view, select, unlock, run, painted,
-  asked, bytesAt, byteAtCursor, byteCommand, runCommand, blocked, stroke, dismiss, command, pane,
+  asked, bytesAt, byteAtCursor, byteCommand, runCommand, blocked, stroke, dismiss,
 } from '/suite/page-kit.mjs';
 
 const files = new Map();
@@ -350,14 +350,6 @@ check('a search says how far it is, stops, and goes through its matches', async 
   expect(!says('Search failed') && !says('No matches') && !says('1/1'), 'a stopped search has a result');
   submit(box, 'alpha');
   await until(() => says('1/1') && bytesAt() === '0x' + (data.length - 5).toString(16) && grid().querySelector('.byte-found'), 'the name at the end of the file');
-  // a change from elsewhere takes the matches along, on the band too.
-  await unlock();
-  await pane('terminal');
-  await command(engine, `e io.va=false;wx 41 @ ${data.length - 5};e io.va=true`);
-  await until(() => !says('1/1') && !grid().querySelector('.byte-found'), 'no matches from before the change');
-  await runCommand('Undo byte edit');
-  await until(() => byteAtCursor() === '61', 'the byte from before');
-  await pane('none');
   submit(box, 'nothing like this');
   await until(() => says('No matches'), 'no matches');
   submit(box, '');

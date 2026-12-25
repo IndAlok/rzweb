@@ -124,6 +124,7 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
     try {
       const result = await rizin.patchFile(offset, hex);
       if (!result.ok) throw new Error(result.error ?? 'Write failed');
+      search.act.reset();
       return true;
     } catch (error) {
       blocks.renew(size);
@@ -153,18 +154,21 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
 
   const showAgain = () => {
     typed.cancel();
+    search.act.reset();
     select(at(Math.min(latest.current.cursor, rizin.imageSize - 1)));
     jumped();
   };
   const replay = async (direction: 'undo' | 'redo') => {
     try {
       const { offset } = await rizin.replayEdit(direction);
+      search.act.reset();
       select(at(Math.min(offset, rizin.imageSize - 1)));
       jumped();
     } catch (error) { toast.error(reasonOf(error)); }
   };
   const remove = async () => {
     if (!await removeBytes(rizin, size, from, to)) return;
+    search.act.reset();
     select(at(Math.min(from, rizin.imageSize - 1)));
     jumped();
   };
@@ -320,6 +324,7 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
       <HexTools search={search} size={size} wide={wide} more={on.entries} values={showValues || !!valuesBeside} onValues={on.values} />
       {writable && form === 'resize' && <ResizeForm rizin={rizin} size={size} close={closeForm} done={showAgain} />}
       {writable && (form === 'fill' || form === 'insert') && <PatternForm key={form} kind={form} rizin={rizin} size={size} from={from} to={to} close={closeForm} done={(start, end) => {
+        search.act.reset();
         select(selecting(start, end));
         jumped();
       }} />}

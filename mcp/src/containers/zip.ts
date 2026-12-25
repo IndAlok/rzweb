@@ -65,7 +65,7 @@ function directory(source: ByteSource) {
     }
     const start = end - length - at;
     // a comment can hold the same four bytes.
-    if (start < 0 || !count && start || length < count * 46 || length && !sameText(bytesOf(source, start + at, 4), 'PK\x01\x02')) continue;
+    if (start < 0 || length < count * 46 || length && !sameText(bytesOf(source, start + at, 4), 'PK\x01\x02')) continue;
     return { count, start, from: start + at, to: end };
   }
   return undefined;

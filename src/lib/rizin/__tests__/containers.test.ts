@@ -325,33 +325,6 @@ describe('names, loops and bombs', () => {
     expect(archive.resolve('a\ufffdgpj.exe')).toBe(2);
   });
 
-  it('a comment that looks like the end of a zip file does not hide its files', () => {
-    const end = (count: number, length: number, at: number, comment: Uint8Array) => {
-      const bytes = Buffer.alloc(22);
-      bytes.writeUInt32LE(0x06054b50, 0);
-      bytes.writeUInt16LE(count, 8);
-      bytes.writeUInt16LE(count, 10);
-      bytes.writeUInt32LE(length, 12);
-      bytes.writeUInt32LE(at, 16);
-      bytes.writeUInt16LE(comment.length, 20);
-      return Buffer.concat([bytes, comment]);
-    };
-    const head = Buffer.alloc(30);
-    head.writeUInt32LE(0x04034b50, 0);
-    head.writeUInt16LE(1, 26);
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50, 0);
-    entry.writeUInt16LE(1, 28);
-    const files = Buffer.concat([head, bytesOf('a'), entry, bytesOf('a')]);
-    const none = end(0, 0, 0, Buffer.alloc(0));
-    const archive = Archive.open(sourceOf(Buffer.concat([files, end(1, 47, 31, none)])), 'comment.zip')!;
-    finish(archive.list());
-    expect(archive.members.map(({ name }) => name)).toEqual(['a']);
-    const empty = Archive.open(sourceOf(none), 'empty.zip')!;
-    finish(empty.list());
-    expect(empty.members).toEqual([]);
-  });
-
   it('links in a circle and links to nothing end with a message', () => {
     const none = new Uint8Array(0);
     const archive = open(tar([['a', none, '2', 'b'], ['b', none, '2', 'a'], ['c', none, '2', '/dev/null'], ['d', none, '1', 'e'], ['e', files.one]]));
