@@ -6,7 +6,6 @@ from os import environ
 from pathlib import Path
 import re
 from subprocess import DEVNULL, Popen, TimeoutExpired, run
-from sys import platform
 import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -147,12 +146,6 @@ with (TemporaryDirectory(ignore_cleanup_errors=True) as profile, TemporaryDirect
                 # half way through an update nothing gets a chance to finish.
                 if kind == 'safari':
                     run(['pkill', '-KILL' if phase == 'install' else '-TERM', '-x', 'Safari'])
-                elif platform == 'win32':
-                    # firefox.exe starts another one and ends, so the browser is found by its profile.
-                    run(['powershell', '-NoProfile', '-Command',
-                         "$all = Get-CimInstance Win32_Process -Filter \"Name != 'powershell.exe'\" | "
-                         f"Where-Object CommandLine -like '*{Path(profile).name}*' | ForEach-Object {{ Get-Process -Id $_.ProcessId -ErrorAction Ignore }}; "
-                         "$all | Stop-Process -Force; $all | Wait-Process -Timeout 10 -ErrorAction Ignore"], check=True)
                 else:
                     (browser.kill if phase == 'install' else browser.terminate)()
                 try:

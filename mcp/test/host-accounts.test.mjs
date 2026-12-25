@@ -84,8 +84,7 @@ test('nothing on the disk can be read without the key', { skip }, async t => {
     for (const text of [words, 'secret plans', 'sample program', key, key.slice(4, 30), 'sym.', 'ELF']) assert.ok(!data.includes(text) && !file.includes(text), `${text} in ${file}`);
     assert.ok(!data.includes(context_id), file);
     assert.ok(!data.includes(code), file);
-    // windows has no such modes.
-    if (process.platform !== 'win32') assert.equal((await stat(file)).mode & 0o077, 0, file);
+    assert.equal((await stat(file)).mode & 0o077, 0, file);
   }
   // the key of somebody else finds an empty account.
   const other = await connect(t, host);

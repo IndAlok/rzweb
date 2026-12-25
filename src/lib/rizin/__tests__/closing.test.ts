@@ -30,6 +30,7 @@ it('names what is changed, saved and downloaded one by one', () => {
     'Bytes: edited, not downloaded yet', 'Analysis and notes: changed since the last snapshot', 'Project: not saved yet',
   ]);
   expect(text({ bytes: true })[0]).toBe('Bytes: edited and downloaded');
+  expect(text({ bytes: true, download: true })[0]).toBe('Bytes: edited, not downloaded yet');
   expect(text({}, false, true)).toEqual(['Bytes: as in the original file', 'Analysis and notes: only in memory']);
 });
 
