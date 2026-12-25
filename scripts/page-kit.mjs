@@ -468,11 +468,22 @@ async function recover() {
   page.answer = false;
 }
 
+// what the worker noted, how far it is, or why the browser refuses it.
+async function uncached() {
+  const base = new URL('./', document.querySelector('script[src$="register-offline.js"]').src).pathname;
+  const noted = await (await caches.match(base + '.rzweb/offline-failure'))?.json();
+  const found = await navigator.serviceWorker.getRegistration();
+  const step = found && ['installing', 'waiting', 'active'].find(step => found[step]);
+  return noted?.message ?? step
+    ?? navigator.serviceWorker.register(base + 'offline.js').then(() => 'the first registration was lost', error => error.message);
+}
+
 export async function prepare() {
   await until(upload, 'home page');
   // the dev server and a place without service workers install nothing.
   const installs = Boolean(navigator.serviceWorker && document.querySelector('script[src$="register-offline.js"]'));
-  if (installs && !page.uncontrolled) await until(() => navigator.serviceWorker.controller, 'offline cache');
+  if (installs && !page.uncontrolled) await until(() => navigator.serviceWorker.controller, 'offline cache')
+    .catch(async error => { throw Error(error.message + ': ' + await uncached()); });
   page.tiny = await (await fetch('/tiny')).blob();
   // then the server has to stay.
   await log(installs && !page.uncontrolled ? 'cached page fixtures' : 'page fixtures');
