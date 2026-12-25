@@ -1405,7 +1405,7 @@ export default function AnalysisPage() {
         <StatusLine>
           {located && analysisReady && <Location key={'path:' + activeTabId} instance={activeInstance} address={here} revision={analysisRevision} links={links} sections={sections} copy={on.copy} open={navigation.openCode} />}
           {bytePane ? <ByteStatus pane={bytePane} className="border-r border-rule px-3" /> : activeInstance && <Selected instance={activeInstance} />}
-          {activeInstance && <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={handleRunCommand} showLog={act.log} />}
+          {activeInstance && <CommandChip instance={activeInstance} view={currentView} copy={on.copy} run={handleRunCommand} showLog={act.log} className={analyzing ? 'max-lg:hidden' : 'max-md:hidden'} />}
           {analysisState}
           {closedNotes && <StatusButton title="Show the closed notes" onClick={() => setReadNotes(new Set())}>{closedNotes}</StatusButton>}
           {!online && <StatusPart title="The page keeps working without a connection.">offline</StatusPart>}

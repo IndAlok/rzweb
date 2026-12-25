@@ -114,11 +114,11 @@
 
 @keyframes busy-line {
   from {
-    background-position: 200% 0;
+    transform: translateX(-24px);
   }
 
   to {
-    background-position: 0 0;
+    transform: translateX(100%);
   }
 }
 
@@ -422,7 +422,14 @@
 
   /* a dash that runs along a line while the length of the work is not known. */
   .busy-line {
-    background: linear-gradient(90deg, rgb(var(--ink-2)) 24px, transparent 0) 0 0 / 200% 100% no-repeat;
+    overflow: hidden;
+  }
+
+  .busy-line::before {
+    content: '';
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, rgb(var(--ink-2)) 24px, transparent 0);
     animation: busy-line 1.6s linear infinite;
   }
 

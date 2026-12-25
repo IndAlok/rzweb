@@ -19,7 +19,7 @@ export function ShortcutsDialog() {
     <Dialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen}>
       <DialogContent aria-describedby={undefined} className="max-w-3xl grid-rows-[auto_1fr] gap-0 p-0 [--head:22px] max-sm:h-dvh sm:max-h-[min(92vh,680px)]">
         <DialogHeader className="border-b border-rule px-5 py-3">
-          <DialogTitle>Keyboard Shortcuts</DialogTitle>
+          <DialogTitle>Keyboard shortcuts</DialogTitle>
         </DialogHeader>
         <ScrollArea tabIndex={0} role="region" aria-label="All shortcuts" className="min-h-0 gap-8 p-5 focus-visible:-outline-offset-2 sm:columns-2">
           {groups.map(group => (

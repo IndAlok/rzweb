@@ -364,7 +364,7 @@ try {
     await sleep(500);
     const text = await transcript();
     assert(!copied.length, 'the name wrote to the clipboard: ' + copied);
-    assert(!document.title.includes('stolen'), 'the name changed the title');
+    assert(document.title === 'tiny]52;c;c3RvbGVu]0;stolen - RzWeb', 'the title is ' + document.title);
     assert(text.includes('File: tiny]52;c;c3RvbGVu]0;stolen.elf'), 'hidden characters in ' + text.split('\n').find(line => line.includes('File')));
   });
 

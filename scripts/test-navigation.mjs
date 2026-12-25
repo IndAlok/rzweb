@@ -584,7 +584,7 @@ check('each view has one name in the tabs, the palette and the shortcuts', async
     await until(() => !searching() && shown() === title, title + ' from the palette', seen);
   }
   press('/', 'Slash', { ctrlKey: true });
-  await until(() => says('Keyboard Shortcuts'), 'shortcuts');
+  await until(() => says('Keyboard shortcuts'), 'shortcuts');
   const group = all('[role=dialog] section').find(part => part.querySelector('h3').textContent === 'Views');
   const digits = [...group.querySelectorAll('dt')].map(node => node.textContent.replace('Go to ', ''));
   expect(digits.length === 9 && digits.every(title => titles.includes(title)), 'the shortcuts name ' + digits);
@@ -850,7 +850,7 @@ check('the function list is one stop for the tab key, and the arrow keys move in
   await until(() => Number(focused()) < 0x4013a0, 'a page up', () => ', but ' + focused());
   const place = focused();
   list.scrollTop = 0;
-  await until(() => row('0x401000') && focused() === place, 'the focus on a row out of sight', () => ', but ' + document.activeElement.outerHTML.slice(0, 90));
+  await until(() => row('0x401000') && focused() === place, 'the focus on a row out of sight', () => ', but at ' + focused() + ' and not ' + place + ', the list is at ' + list.scrollTop + ' with ' + functions().map(rowOf));
   key('Home');
   await is('0x401000', 'the home key');
   key('ArrowDown');
@@ -946,7 +946,7 @@ check('a screen reader gets a role and a name for everything it can reach', asyn
   }
   look('palette', (await openPalette()).closest('[role=search]'));
   await dismiss();
-  expect(!wrong.length, wrong.length + ' flaws\n' + [...new Set(wrong)].slice(0, 40).join('\n'));
+  expect(!wrong.length, wrong.length + ' flaws: ' + [...new Set(wrong)].slice(0, 40).join(' | '));
 });
 
 await run('navigation');

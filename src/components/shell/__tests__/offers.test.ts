@@ -12,6 +12,8 @@ it('finds commands by their words, the start of a name first', () => {
   expect(named('save')).toEqual(['Save project', 'Save binary']);
   expect(named('binary save')).toEqual(['Save binary']);
   expect(named('shortcut')).toEqual(['Keyboard shortcuts']);
+  const settings: NamedCommand[] = ['Shortcuts of a single letter', 'Shortcut'].map(label => ({ ...command('Settings, General', label), setting: true }));
+  expect(findCommandsNamed([...settings, ...commands], 'shortcut').map(({ label }) => label)).toEqual(['Shortcut', 'Keyboard shortcuts', 'Shortcuts of a single letter']);
   expect(named('reset layout')).toEqual(['Reset layout']);
   expect(named('theme')).toEqual(['Nord']);
   expect(named('  ')).toEqual([]);

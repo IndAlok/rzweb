@@ -73,7 +73,7 @@ const fact = name => [...inspector()?.querySelectorAll('dt') ?? []].find(node =>
 const partOf = () => find('[role=dialog] [aria-pressed=true]')?.textContent;
 
 check('the inspector says what an instruction does, and the menu of its row runs the code from there', async () => {
-  const engine = await workspace('chain', callChain(3));
+  const engine = await workspace('short-chain', callChain(3));
   await go('0x401010');
   await view('Disasm');
   await settled(engine);
@@ -81,8 +81,10 @@ check('the inspector says what an instruction does, and the menu of its row runs
   await until(() => line('0x401010') && facts() === 'rsp; rsp, rip, memory; -8 bytes', 'what a call does');
   (await until(() => line('0x401015'), 'the return')).click();
   await until(() => facts() === 'rsp, memory; rsp, rip; +8 bytes', 'what a return does');
-  (await until(() => line('0x401016'), 'the trap behind it')).click();
-  await until(() => fact('Kind') === 'trap' && !fact('Stack pointer'), 'an instruction that leaves the stack alone');
+  await go('0x401016');
+  await until(() => line('0x401016') && fact('Kind') === 'trap' && !fact('Stack pointer'), 'an instruction that leaves the stack alone');
+  await go('0x401010');
+  (await until(() => line('0x401015'), 'the function again')).click();
   // the row counts, not the cursor.
   await rowChoice(() => line('0x401010'), 'Evaluate from here');
   await until(() => partOf() === 'Evaluate' && document.activeElement.textContent === 'Evaluate', 'the form for test values');
@@ -93,6 +95,7 @@ check('the inspector says what an instruction does, and the menu of its row runs
   await rowChoice(() => line('0x401010'), 'Set type');
   await until(() => partOf() === 'Function', 'the types of a function');
   await dismiss();
+  await go('0x401016');
   await rowChoice(() => line('0x401016'), 'Set type');
   await until(() => partOf() === 'Decode overrides', 'the marks of data outside of a function');
   await dismiss();
@@ -330,7 +333,7 @@ check('shortcuts follow the letters of the keyboard', async () => {
   // the key of the slash types a dash in german, which makes the page smaller.
   expect(!pressed('-', 'Slash', { ctrlKey: true }) && !dialog(), 'the browser lost its zoom');
   expect(pressed('/', 'Digit7', { ctrlKey: true, shiftKey: true }), 'the slash with shift does nothing');
-  await until(() => says('Keyboard Shortcuts'), 'the shortcuts');
+  await until(() => says('Keyboard shortcuts'), 'the shortcuts');
   // the page behind a dialog stays as it is.
   const shown = () => find('[role=tablist][aria-label=Views] [aria-selected=true]')?.textContent;
   const before = shown();
@@ -443,7 +446,8 @@ check('keys, menus and the inspector follow the pane with the keyboard', async (
   await until(() => inspected() === '0x119e', 'the main view again');
 
   // without room its head has one button for the rest, and still one to close it.
-  expect(second().querySelector('[title="Back in this pane"]'), 'the head lacks its steps');
+  press('End', splitter('Resize second pane'));
+  await until(() => second().querySelector('[title="Back in this pane"]'), 'the steps of a wide head');
   press('Home', splitter('Resize second pane'));
   const more = await until(() => second().querySelector('[title="More for this pane"]'), 'the button for the rest');
   const end = second().getBoundingClientRect().right;
@@ -562,6 +566,11 @@ check('the help menu leads to the keys, the formats, the report and the licences
   expect(opened.join() === 'licenses.txt', 'the licences open ' + opened);
 });
 
+// firefox has no pointer to hold for an event that is made here.
+const capture = Element.prototype.setPointerCapture;
+Element.prototype.setPointerCapture = function (id) {
+  if (window.chrome || id !== mouse) capture.call(this, id);
+};
 const cursorOf = () => Number(find('[aria-label="Place in the file"]').getAttribute('aria-valuenow'));
 
 check('the band leads into the file, and every view moves it', async () => {
@@ -799,7 +808,8 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       fits('the page', wide);
       tap('Show function list');
       await until(() => q('aside[aria-label=Functions]'), 'the functions' + where);
-      expect(q('#functions').contains(q(':focus')), 'the list has not got the keyboard' + where);
+      // webkit has no :focus in a frame that is not in use.
+      await until(() => q('#functions').contains(q('html').ownerDocument.activeElement), 'the keyboard in the list' + where, 5000);
       fits('the list', wide);
       q('[aria-label^="Open function entry0 "]').click();
       await until(() => !q('aside') && at() === '0x401020', 'the function' + where);
@@ -842,6 +852,8 @@ check('without room the lists lie over the view, and the lines above and below i
       const place = q('nav[aria-label=Location]');
       expect(place.textContent.includes('.text') && place.textContent.includes('main') && place.scrollWidth <= place.clientWidth + 1, 'the place is ' + place.textContent + where);
       expect(['read only', 'saved', 'Ready'].every(word => q('footer').textContent.includes(word)), 'the state is ' + q('footer').textContent + where);
+      const command = q('[aria-label="Command of this view"]') ?? q('[title="What Rizin ran for this view"]');
+      expect(!!command?.getClientRects().length === wide >= 900, 'the command of the view is ' + (wide < 900 ? 'in the way' : 'missing') + where);
 
       // the inspector lies over the view and follows it.
       const before = box('main').width;

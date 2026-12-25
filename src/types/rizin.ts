@@ -56,37 +56,11 @@ export interface RzFunction {
   signature: string;
   minbound: Address;
   maxbound: Address;
-  callrefs: RzCallRef[];
-  datarefs: Address[];
-  codexrefs: RzCodeXref[];
-  dataxrefs: Address[];
   indegree: number;
   outdegree: number;
   nlocals: number;
   nargs: number;
-  bpvars: RzVariable[];
-  spvars: RzVariable[];
-  regvars: RzVariable[];
   difftype: string;
-}
-
-export interface RzCallRef {
-  addr: Address;
-  type: string;
-  at: Address;
-}
-
-export interface RzCodeXref {
-  addr: Address;
-  type: string;
-  at: Address;
-}
-
-export interface RzVariable {
-  name: string;
-  kind: string;
-  type: string;
-  ref: { base: string; offset: number };
 }
 
 export interface RzSection {

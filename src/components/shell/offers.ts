@@ -37,18 +37,18 @@ const MOST_PLACES = 20;
 // one or two letters match nearly every string.
 export const LEAST_TEXT = 3;
 
-// the commands of the menus that have all words of the query, those that start with it first.
+// the commands that have all words of the query, those that start with it first. a setting comes after the menus, unless it is named in full.
 export function findCommandsNamed(commands: readonly NamedCommand[], query: string): NamedCommand[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  const rank = ({ menu, label }: NamedCommand) => {
+  const rank = ({ menu, label, setting }: NamedCommand) => {
     const name = label.toLowerCase();
     if (name === words.join(' ')) return 0;
-    if (name.startsWith(words.join(' '))) return 1;
-    if (words.every(word => name.includes(word))) return 2;
-    return words.every(word => `${menu} ${label}`.toLowerCase().includes(word)) ? 3 : 4;
+    if (name.startsWith(words.join(' '))) return setting ? 3 : 1;
+    if (words.every(word => name.includes(word))) return setting ? 4 : 2;
+    return words.every(word => `${menu} ${label}`.toLowerCase().includes(word)) ? 5 : 6;
   };
-  return [0, 1, 2, 3].flatMap(wanted => commands.filter(command => rank(command) === wanted)).slice(0, MOST_COMMANDS);
+  return [0, 1, 2, 3, 4, 5].flatMap(wanted => commands.filter(command => rank(command) === wanted)).slice(0, MOST_COMMANDS);
 }
 
 export const viewMatches = (query: string, { title, alias }: { title: string; alias?: string }) =>

@@ -192,7 +192,7 @@ export const offers = (doc = document) => [...doc.querySelectorAll('[role=search
 
 // the bookmarks and recent places that the field shows before anything is typed.
 export async function places(kind, doc = document) {
-  field(doc).click();
+  (await soon(() => field(doc)?.matches(':enabled') && field(doc), 'search field')).click();
   await soon(() => offers(doc).length, 'offers');
   const rows = offers(doc).filter(row => row.dataset.value.startsWith(kind)).map(row => [...row.children].map(part => part.textContent).join(' '));
   stroke(field(doc), 'Escape');

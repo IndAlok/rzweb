@@ -324,6 +324,14 @@ function extractDisasmOps(value: unknown): Record<string, unknown>[] {
   return [];
 }
 
+const UNLISTED = new Set(['callrefs', 'datarefs', 'codexrefs', 'dataxrefs', 'bpvars', 'spvars', 'regvars']);
+
+function listedFunction(row: unknown) {
+  const listed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row as object)) if (!UNLISTED.has(key)) listed[key] = value;
+  return listed;
+}
+
 function hasUsableDisasmPayload(value: unknown): boolean {
   return extractDisasmOps(value).length > 0;
 }
@@ -421,6 +429,7 @@ export class RizinSession {
   private workDir = '/work';
   private analysisData: AnalysisData | null = null;
   private sentStrings?: unknown[];
+  private listed?: { from: unknown[]; rows: unknown[] };
   private reportsRead: { image: FileBytes | null; source: string } | null = null;
   private filePath = '';
   private analysisCompleted = false;
@@ -1719,7 +1728,14 @@ export class RizinSession {
     const known = strings === this.sentStrings;
     this.sentStrings = strings;
     if (!this.analysisData) return null;
-    return { ...rest as Omit<AnalysisData, 'strings'>, functionDetails: {}, ...!known && { strings } };
+    return { ...rest as Omit<AnalysisData, 'strings'>, functions: this.listedFunctions(), functionDetails: {}, ...!known && { strings } };
+  }
+
+  // without references and variables, which are most of a row. the page asks for those of one function.
+  private listedFunctions() {
+    const from = this.analysisData!.functions;
+    if (this.listed?.from !== from) this.listed = { from, rows: from.map(listedFunction) };
+    return this.listed.rows;
   }
 
   private emitNotice(notice: Omit<RizinNotice, 'id'>): void {
@@ -2137,10 +2153,10 @@ export class RizinSession {
   private loadInfoIntoAnalysis(): DataLoadResult {
     if (!this.analysisData) return { loaded: false, truncated: false };
 
-    const infoRecord =
-      this.analysisData.info && typeof this.analysisData.info === 'object' && !Array.isArray(this.analysisData.info)
-        ? this.analysisData.info as Record<string, unknown>
-        : {};
+    const before = this.analysisData.info as Record<string, unknown> | null;
+    // the page gets again only what is another object.
+    const kept = (key: string, value: unknown) => before && JSON.stringify(before[key]) === JSON.stringify(value) ? before[key] : value;
+    const infoRecord = { ...before };
 
     let loaded = false;
     let truncated = false;
@@ -2166,14 +2182,14 @@ export class RizinSession {
       truncated = truncated || sectionTruncated;
 
       if (value !== null) {
-        infoRecord[section.key] = value;
+        infoRecord[section.key] = kept(section.key, value);
         loaded = true;
       }
     }
-    infoRecord.notes = this.fileImage && !this.file?.target ? readElfNotes(this.fileImage) : null;
+    infoRecord.notes = kept('notes', this.fileImage && !this.file?.target ? readElfNotes(this.fileImage) : null);
 
     if (loaded) {
-      this.analysisData.info = infoRecord;
+      if (!before || Object.keys(infoRecord).some(key => infoRecord[key] !== before[key])) this.analysisData.info = infoRecord;
       return { loaded: true, truncated };
     }
 

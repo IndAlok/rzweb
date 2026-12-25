@@ -101,7 +101,8 @@ try {
   visitorUpload.files = fixtureFiles();
   visitorUpload.dispatchEvent(new visitor.contentWindow.Event('change', { bubbles: true }));
   (await until(() => press('Analyze'), 'analyze in the frame')).click();
-  await until(() => !inside('[aria-label="File upload"]') && visited().trim(), 'failed page');
+  // it says what it opens until the part is given up.
+  await until(() => !inside('[aria-label="File upload"]') && visited().trim() && !visited().includes('Opening'), 'failed page');
   if (!press('Reload') || !press('Go home') || !visited().includes('could not be opened'))
     throw Error('no way out of a page that did not load: ' + visited());
   await returnPage();

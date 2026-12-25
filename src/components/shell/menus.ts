@@ -274,6 +274,8 @@ export function addressEntries({ act, address, marked, shown }: AddressActions, 
 export interface NamedCommand extends MenuItem {
   // the menu it is in.
   menu: string;
+  // it leads to a row of the settings.
+  setting?: boolean;
 }
 
 // every command of the menus once, for the search field.
@@ -291,4 +293,4 @@ export function commandsOf(menus: readonly BarMenu[]): NamedCommand[] {
 }
 
 export const settingCommands = (open: Page['act']['settings']): NamedCommand[] =>
-  allSettings.map(({ id, label, page }) => ({ label, menu: `Settings, ${settingsPages[page]}`, run: () => open(page, id) }));
+  allSettings.map(({ id, label, page }) => ({ label, menu: `Settings, ${settingsPages[page]}`, setting: true, run: () => open(page, id) }));

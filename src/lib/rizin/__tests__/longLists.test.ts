@@ -43,6 +43,19 @@ it('does not send a list of the analysis again that has not changed', () => {
   expect(sent).toEqual([4, 2, 0]);
 });
 
+it('does not send the facts of the file again that have not changed', () => {
+  const { pass, sent } = wire();
+  const analysis = { functions: [], strings: [], info: { overview: { bits: 64 }, relocations: rows(2500), entries: rows(1) } };
+  const first = pass({ event: 'analysisChanged', analysis }).analysis;
+  const answered = pass({ id: 1, result: { analysis } }).result.analysis;
+  expect(answered.info).toBe(first.info);
+  const info = { ...analysis.info, entries: rows(2) };
+  const next = pass({ event: 'analysisChanged', analysis: { ...analysis, info } }).analysis;
+  expect(next.info).toEqual(info);
+  expect([next.info.relocations === first.info.relocations, next.info.overview === first.info.overview]).toEqual([true, true]);
+  expect(sent).toEqual([2, 0, 0]);
+});
+
 it('leaves bytes and other objects as they are', () => {
   const data = new Uint8Array(5000);
   const { parts, message } = new ListSender().cut({ id: 1, result: { data } });

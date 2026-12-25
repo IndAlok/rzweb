@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { applyAppearance, codeFontFamily, codeSizes, densities, rowHeight, type Appearance } from '../appearance';
 import { THEMES } from '../themes';
+import tailwind from '../../../tailwind.config';
 
 const read = (path: string) => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
 
@@ -78,4 +79,11 @@ it('never lets the name of a font end the declaration', () => {
   expect(codeFontFamily(' Iosevka Term ')).toMatch(/^"Iosevka Term", 'JetBrains Mono'/);
   expect(codeFontFamily('x"; } body { color: red')).toMatch(/^"x\s+body\s+color: red", /);
   expect(codeFontFamily('  ')).toMatch(/^'JetBrains Mono'/);
+});
+
+it('animates only what the browser moves without drawing the page again', () => {
+  const inside = [...read('src/index.css').matchAll(/@keyframes [\w-]+ \{\n(.*?)\n\}/gs)].flatMap(([, frames]) => [...frames.matchAll(/^\s+([\w-]+):/gm)].map(([, name]) => name));
+  const shared = Object.values(tailwind.theme!.extend!.keyframes as Record<string, Record<string, object>>).flatMap(frames => Object.values(frames).flatMap(Object.keys));
+  expect(new Set(inside)).toEqual(new Set(['opacity', 'visibility', 'transform']));
+  expect(new Set(shared)).toEqual(new Set(['opacity', 'transform']));
 });
