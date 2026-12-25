@@ -302,7 +302,7 @@ export async function explorer(kind, query = '') {
   await view('Explorer');
   const title = (await recordType(kind)).getAttribute('aria-label');
   type(find('[aria-label="Filter records"]'), query);
-  const first = () => all(`[aria-label="${title}"] tbody [aria-rowindex]`).find(row => row.textContent.toLowerCase().includes(query.toLowerCase()));
+  const first = () => all(`[aria-label="${title}"] tbody [aria-rowindex="2"]`).find(row => row.textContent.toLowerCase().includes(query.toLowerCase()));
   if (query) await until(first, kind + ' records for ' + query);
   return first;
 }
