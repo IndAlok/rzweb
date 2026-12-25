@@ -3,7 +3,7 @@ import { DataTable, type DataColumn, type TableControls } from '@/components/ui/
 import type { RzImport } from '@/types/rizin';
 import { useEngineData } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
-import { linkedLibraries, symbolVersions, type SavedLibrary } from '@/lib/rizin/linkedLibraries';
+import { linkedLibraries, type SavedLibrary } from '@/lib/rizin/linkedLibraries';
 import { linkImports } from '@/lib/rizin/records';
 import { findProvider, type Provider } from '../../../mcp/src/libraries';
 
@@ -29,16 +29,15 @@ interface Props extends TableControls {
 
 export function ImportsView({ imports, relocations, rizin, revision, onLibrary, ...controls }: Props) {
   const { value: linked, error } = useEngineData<SavedLibrary[]>(rizin, 'linked libraries', revision, linkedLibraries, !rizin.currentFile?.target);
-  const { value: versions, error: unversioned } = useEngineData(rizin, 'symbol versions', 0, symbolVersions, !!linked?.length);
   const rows = useMemo(() => linkImports(imports, Array.isArray(relocations) ? relocations : [])
-    .map((row): Row => ({ ...row, provider: linked && versions && findProvider(row, linked, versions) })), [imports, relocations, linked, versions]);
+    .map((row): Row => ({ ...row, provider: linked && findProvider(row, linked) })), [imports, relocations, linked]);
   const shown = useMemo((): DataColumn<Row>[] => [...columns, {
     title: 'Found in', value: ({ provider }) => provider ? provider.file.path + ' ' + provider.address
-      : linked?.length ? versions && 'Not in a linked library' : linked && 'No linked library',
+      : linked?.length ? 'Not in a linked library' : linked && 'No linked library',
     render: ({ provider }, text) => provider
       ? <button type="button" className="truncate underline underline-offset-2" onClick={() => onLibrary(provider)}>Open in {provider.file.path}</button> : text,
-  }], [linked, versions, onLibrary]);
+  }], [linked, onLibrary]);
   return <DataTable title="Imports" noun={['import', 'imports']} rows={rows} columns={shown} empty="This file imports nothing by name." {...controls}
-    tools={error || unversioned ? <span role="alert" className="text-danger">Could not read a linked library. {error || unversioned}</span>
+    tools={error ? <span role="alert" className="text-danger">Could not read a linked library. {error}</span>
       : linked && !linked.length && imports.length > 0 && <span className="text-ink-2">Link a library in Explorer, Libraries, to follow its imports.</span>} />;
 }

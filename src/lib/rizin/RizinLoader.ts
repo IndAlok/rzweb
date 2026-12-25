@@ -38,17 +38,20 @@ export function destroyRizinWorker(worker: Worker | null | undefined): void {
   worker?.terminate();
 }
 
-interface StartOptions {
-  onProgress?: ProgressCallback;
-  signal?: AbortSignal;
-  // shown by the developer tools of the browser.
-  name?: string;
-}
-
 // what the first worker loaded, for those after it.
 let runtime: LoadedRuntime | undefined;
 
-function startWorker({ onProgress, signal, name }: StartOptions): Promise<Worker> {
+export async function createRizinWorker(
+  options: {
+    onProgress?: ProgressCallback;
+    signal?: AbortSignal;
+    // shown by the developer tools of the browser.
+    name?: string;
+  } = {}
+): Promise<Worker> {
+  const { onProgress, signal, name } = options;
+  signal?.throwIfAborted();
+
   return new Promise<Worker>((resolve, reject) => {
     const w = new RizinWorker({ name });
     let timer: ReturnType<typeof setTimeout>;
@@ -91,7 +94,6 @@ function startWorker({ onProgress, signal, name }: StartOptions): Promise<Worker
         else report(data.phase, data.loaded);
       } else if (data.event === 'runtime') {
         runtime = data.runtime;
-        first?.share();
       } else if (data.event === 'ready') {
         cleanup();
         resolve(w);
@@ -116,85 +118,6 @@ function startWorker({ onProgress, signal, name }: StartOptions): Promise<Worker
       fail(error);
     }
   });
-}
-
-// the start that loads the engine. whoever asks meanwhile waits for it.
-interface FirstStart {
-  name?: string;
-  worker: Promise<Worker>;
-  // before the worker is ready the others can already start from the same code.
-  loaded: Promise<unknown>;
-  share: () => void;
-  waiting: Set<ProgressCallback>;
-  news: Parameters<ProgressCallback>;
-  end: () => void;
-  timer?: ReturnType<typeof setTimeout>;
-}
-let first: FirstStart | undefined;
-
-// how long the load goes on that nobody waits for. the page of a file asks right after its dialog has closed.
-const KEPT = 3000;
-
-function loadFirst(name?: string): FirstStart {
-  const stop = new AbortController();
-  const waiting: FirstStart['waiting'] = new Set();
-  const news: FirstStart['news'] = ['initializing'];
-  let share = () => {};
-  const shared = new Promise<void>(resolve => { share = resolve; });
-  const worker = startWorker({
-    name, signal: stop.signal,
-    onProgress: (phase, loaded) => {
-      news.splice(0, 2, phase, loaded);
-      waiting.forEach(tell => tell(phase, loaded));
-    },
-  });
-  const start: FirstStart = {
-    name, worker, loaded: Promise.race([worker, shared]), share, waiting, news,
-    end: () => {
-      clearTimeout(start.timer);
-      if (first === start) first = undefined;
-      stop.abort();
-      worker.then(destroyRizinWorker, () => undefined);
-    },
-  };
-  worker.then(() => { if (!waiting.size) start.end(); }, start.end);
-  start.loaded.catch(() => undefined);
-  return start;
-}
-
-// loads the engine before a person has chosen the file that needs it.
-export function prepareEngine(): void {
-  if (!runtime) first ??= loadFirst('preview');
-}
-
-export async function createRizinWorker(options: StartOptions = {}): Promise<Worker> {
-  const { onProgress, signal, name } = options;
-  signal?.throwIfAborted();
-  if (runtime) return startWorker(options);
-  const start = first ??= loadFirst(name);
-  const own = start.name === name;
-  const tell: ProgressCallback = (phase, loaded) => onProgress?.(phase, loaded);
-  let leave = () => {};
-  clearTimeout(start.timer);
-  start.waiting.add(tell);
-  try {
-    tell(...start.news);
-    await new Promise<unknown>((resolve, reject) => {
-      leave = () => reject(signal!.reason);
-      signal?.addEventListener('abort', leave);
-      (own ? start.worker : start.loaded).then(resolve, reject);
-    });
-    // an engine that is not pinned cannot be shared.
-    if (first === start && (own || !runtime)) {
-      first = undefined;
-      return start.worker;
-    }
-  } finally {
-    signal?.removeEventListener('abort', leave);
-    start.waiting.delete(tell);
-    if (first === start && !start.waiting.size) start.timer = setTimeout(start.end, KEPT);
-  }
-  return createRizinWorker(options);
 }
 
 export async function loadRizinModule(

@@ -2,9 +2,8 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-large.mjs npm run test:offline
 // RZWEB_LARGE_MIB chooses their size.
 import {
-  page, find, all, button, says, check, expect, until as wait, type, choose, give, project, address, ready, upload, entered, resume, home,
-  settled, analyzed, functions, view, line, unlock, history, dismiss, request, store, go, callChain, saved, run, byteCommand, bytesAt, runCommand,
-  projectState, projectChoice, libraryChoice, searching,
+  page, find, all, button, says, workers, check, expect, until as wait, type, choose, give, project, address, ready, upload, entered, resume, home,
+  settled, analyzed, functions, view, line, unlock, history, dismiss, request, store, go, callChain, saved, run, byteCommand,
 } from '/suite/page-kit.mjs';
 
 const MiB = 2 ** 20;
@@ -47,15 +46,9 @@ async function download(name) {
   blobs.clear();
   return file;
 }
-// a file on the disk outlives its project. webkit ends a blob together with the record that it came from.
-async function onDisk(name) {
-  const disk = await caches.open('downloads');
-  await disk.put('/downloads/' + name, new Response(await download(name)));
-  return (await disk.match('/downloads/' + name)).blob();
-}
 // the downloaded file against the one that was opened, with [offset, byte] of each edit.
 async function downloaded(name, edits) {
-  await runCommand('Save binary');
+  field('Save binary').click();
   const file = await download(name);
   expect(file.size === size, name + ' has ' + file.size + ' bytes');
   for (let index = 0; index <= count; index++) {
@@ -68,18 +61,17 @@ async function downloaded(name, edits) {
 
 const field = (name, root = document) => root.querySelector('[aria-label="' + name + '"]');
 const pressed = async (name, root) => (await until(() => button(name, root), 'button ' + name)).click();
+const states = () => field('Save binary')?.title.split('\n').slice(1) ?? [];
 const grid = () => find('[role=grid][aria-label="File bytes"]');
 const cursor = () => grid()?.getAttribute('aria-activedescendant') ?? '';
 const place = () => Number(/\d+$/.exec(cursor())?.[0]);
-// the cursor has no cell while it is out of sight.
-const byte = offset => document.getElementById(grid()?.querySelector('[role=gridcell][id]')?.id.replace(/\d+$/, offset))?.textContent;
+const byte = offset => document.getElementById(cursor().replace(/\d+$/, offset))?.textContent;
 const key = (name, target, more) => target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...more }));
 const records = () => store('artifacts', 'readonly', rows => request(rows.getAllKeys()));
 
 async function at(offset) {
   go('file:0x' + offset.toString(16));
-  await until(() => !searching() && place() === offset && /^[0-9a-f]{2}$/.test(byte(offset)), 'the byte 0x' + offset.toString(16));
-  grid().focus();
+  await until(() => place() === offset && /^[0-9a-f]{2}$/.test(byte(offset)), 'the byte 0x' + offset.toString(16));
   return byte(offset);
 }
 // types one byte after the other.
@@ -95,9 +87,9 @@ async function write(offset, values) {
   }
 }
 async function snapshot() {
-  await until(() => projectState()[2] === 'Project: saved', 'the autosave');
-  await runCommand('Snapshot this context');
-  await until(() => projectState()[1]?.endsWith('as in the last snapshot') && projectState()[2] === 'Project: saved', 'the snapshot');
+  await until(() => states()[2] === 'Project: saved', 'the autosave');
+  find('[title="Snapshot this context"]').click();
+  await until(() => states()[1]?.endsWith('as in the last snapshot') && states()[2] === 'Project: saved', 'the snapshot');
 }
 async function offered(name, data = large) {
   await home();
@@ -106,7 +98,7 @@ async function offered(name, data = large) {
 }
 const box = (name, kind = 'input') => all('label').find(label => label.innerText.trim().startsWith(name))?.querySelector(kind);
 const depth = value => choose(all('label').find(label => label.innerText.startsWith('Analysis depth')).querySelector('select'), value);
-const known = () => says('This file already has ');
+const known = () => says('This binary already has ');
 const opened = name => until(() => ready(name), 'workspace for ' + name).then(() => entered(name));
 
 // a progress bar that moves on. a small file is through before the next look.
@@ -147,9 +139,8 @@ check('a large program is saved with progress, analyzed, edited and downloaded',
   // all bytes from the edit on, chosen with the shift key.
   await at(far);
   key('End', grid(), { ctrlKey: true, shiftKey: true });
-  await until(() => bytesAt() === `0x${far.toString(16)} to 0x${(size - 1).toString(16)}, ${(size - far).toLocaleString('en-US')} bytes`, 'the chosen range');
-  await byteCommand('Copy or save range');
-  (await until(() => find('[data-menu] [data-label="save bytes"]'), 'the formats')).click();
+  await until(() => says(`File 0x${far.toString(16)} · ${size - far} B`), 'the chosen range');
+  choose(field('Copy or save range'), 'binary');
   const range = await download('range-' + far.toString(16) + '.bin');
   const found = Array.from(new Uint8Array(await range.slice(0, 5).arrayBuffer()), value => value.toString(16).padStart(2, '0')).join('');
   expect(range.size === size - far && found === 'a1b2c3d4' + original(far + 4), `the saved range has ${range.size} bytes and starts with ${found}`);
@@ -181,7 +172,7 @@ check('the snapshots of a large file hold only what changed, and an older one co
 });
 
 // how much of the file a search has gone through, once it moved on.
-async function moving(root) {
+async function moving(root = document.body) {
   const position = () => /[\d.]+ .?B of [\d.]+ .?B/.exec(root.innerText)?.[0];
   const first = await until(position, 'the position of the search');
   await until(() => position() && position() !== first, 'a position after ' + first);
@@ -196,13 +187,13 @@ check('a search through a large file says how far it is, ends when it is cancell
   const query = field('Search bytes');
   type(query, nowhere);
   key('Enter', query);
-  await advancing('Searched');
-  field('Cancel').click();
-  await until(() => !field('Cancel'), 'the end of the search');
+  await moving();
+  await pressed('Cancel');
+  await until(() => !button('Cancel'), 'the end of the search');
   expect(await at(far) === 'a1', 'the byte after a cancelled search is ' + byte(far));
   type(query, hexOf(count * MiB, 8));
   key('Enter', query);
-  await until(() => place() === count * MiB && byte(count * MiB), 'the match behind ' + count + ' MiB');
+  await until(() => place() === count * MiB, 'the match behind ' + count + ' MiB');
 
   grid().scrollTop = 0;
   await until(() => byte(0) === '7f', 'the first byte');
@@ -215,53 +206,54 @@ check('a search through a large file says how far it is, ends when it is cancell
 check('a fork of a large file gets another size and is compared with the first project', async () => {
   const before = await records();
   await home();
-  await projectChoice('large.elf', 'Fork');
+  (await until(() => saved('large.elf'), 'the library')).parentElement.querySelectorAll('button').forEach(node => node.textContent === 'Fork' && node.click());
   await until(() => saved('large.elf (fork)'), 'the fork');
   await settled(await resume('large.elf (fork)'));
   await unlock();
   await view('Hex');
-  await byteCommand('Resize');
+  await pressed('Resize');
   type(await until(() => box('New size in bytes'), 'the size'), String(size + 5000));
   type(await until(() => box('Fill byte (hex)'), 'the fill byte'), 'cc');
   await pressed('Apply size');
   await until(() => !box('New size in bytes'), 'the new size');
   expect(await at(size + 4999) === 'cc' && await at(size - 1) === original(size - 1), 'the end of the longer file');
-  await byteCommand('Changes');
+  await pressed('Changes');
   const other = await until(() => box('Compare with', 'select'), 'the comparison');
   choose(other, [...(await until(() => other.querySelector('optgroup'), 'other projects')).children]
-    .find(option => option.text.startsWith('large.elf (')).value);
+    .find(option => option.text.startsWith('large.elf ·')).value);
   await until(() => says('5000 changed bytes in 1 ranges'), 'the difference');
   await snapshot();
   expect(String(await records()) === String(before), 'the file was stored again');
   await home();
   page.answer = true;
-  await projectChoice('large.elf (fork)', 'Delete context');
+  (await until(() => saved('large.elf (fork)'), 'the fork in the library')).parentElement.querySelector('[title="Delete context"]').click();
   await until(() => !saved('large.elf (fork)'), 'the removed fork');
   page.answer = false;
   expect(String(await records()) === String(before), 'the file of the first project was removed');
 });
 
 check('a member of a large archive is known by its own bytes', async () => {
-  const label = (name, length) => (name + '/').padEnd(16) + '0'.padEnd(12) + '0'.padEnd(6) + '0'.padEnd(6) + '644'.padEnd(8) + String(length).padEnd(10) + '`\n';
-  await home();
-  give(await until(upload, 'home page'), new Blob(['!<arch>\n', label('read.me', 2), 'ab', label('large.elf', size), large, '\n']), 'lib.a');
-  (await until(() => find('[role=listbox][aria-label="Files inside"] [title="large.elf"]'), 'the members')).click();
+  const label = ('large.elf/'.padEnd(16) + '0'.padEnd(12) + '0'.padEnd(6) + '0'.padEnd(6) + '644'.padEnd(8) + String(size).padEnd(10) + '`\n');
+  await offered('lib.a', new Blob(['!<arch>\n', label, large]));
+  const members = await until(() => field('Object or slice'), 'the members');
+  choose(members, [...members.options].find(option => option.text.startsWith('large.elf')).value);
+  await until(() => says('The project and its exports contain only this selection.'), 'the chosen member');
+  await pressed('Analyze');
   await until(known, 'the project of the same file');
-  expect(says('The project and its exports contain only this file.'), 'what the project will hold');
 });
 
 check('the same large file opens again as a raw image without being stored again', async () => {
   const before = await records();
   await offered('large.img');
   const profile = await until(() => field('Target profile'), 'the target');
-  choose(profile, [...profile.options].find(option => option.textContent.startsWith('x86, 64-bit')).value);
+  choose(profile, [...profile.options].find(option => option.textContent.includes('x86 · 64-bit')).value);
   type(await until(() => field('Raw base address'), 'base address'), '0x10000000');
   depth('0');
   await pressed('Open');
   await until(known, 'the saved project');
   await pressed('New context');
-  await settled(await opened('large.img'));
-  await until(() => address() === '0x10000000', 'the base address');
+  await until(() => workers.length && says('0x10000000'), 'the raw image');
+  await settled(workers.at(-1));
   expect(String(await records()) === String(before), 'the file was stored again');
   const target = '0x' + (0x10000000 + far).toString(16);
   go(target);
@@ -271,7 +263,7 @@ check('the same large file opens again as a raw image without being stored again
   await view('Hex');
   await until(() => byte(far) === original(far), 'the byte of the far address');
 
-  await runCommand('Search workspace');
+  find('[title="Search workspace"]').click();
   choose(await until(() => box('Search in', 'select'), 'the search'), 'mapped');
   choose(await until(() => box('Format', 'select'), 'the search in memory'), 'hex');
   type(await until(() => box('Search query'), 'the query'), nowhere);
@@ -281,8 +273,8 @@ check('the same large file opens again as a raw image without being stored again
   await until(() => button('Find') && !button('Cancel search'), 'the end of the search');
   type(box('Search query'), hexOf(count * MiB, 8));
   await pressed('Find');
-  await until(() => says('1 match across the search range'), 'the match in memory');
-  await until(() => says((0x10000000 + count * MiB).toString(16)), 'the address of the match');
+  await until(() => says('1 matches'), 'the match in memory');
+  expect(says('0x' + (0x10000000 + count * MiB).toString(16)), 'the match is somewhere else');
   await dismiss();
 });
 
@@ -290,25 +282,23 @@ check('a project file and an export of the library hold the large file and bring
   const bring = (data, name) => give(find('input[accept*=".zip"]'), data, name);
   const removeAll = async () => {
     await home();
-    await until(() => saved('large.elf'), 'the library');
     page.answer = true;
-    for (const name of ['large.elf', 'large.img']) {
-      await projectChoice(name, 'Delete context');
-      await until(() => !saved(name), 'the library without ' + name);
-    }
+    await until(() => {
+      find('[title="Delete context"]')?.click();
+      return !saved('large.elf') && !saved('large.img');
+    }, 'an empty library');
     page.answer = false;
     await until(async () => !(await records()).length, 'the removed file');
   };
-  await home();
-  await settled(await resume('large.elf'));
+  if (!ready('large.elf')) await settled(await resume('large.elf'));
   await history();
   await pressed('Export project', find('[role=dialog]'));
-  const single = await onDisk('large.elf.rzwebprj');
+  const single = await download('large.elf.rzwebprj');
   expect(single.size > size && single.size < size + 4 * MiB, 'the project has ' + single.size + ' bytes');
   await dismiss();
   await home();
-  await libraryChoice('Export matches');
-  const both = await onDisk('rzweb-projects.zip');
+  await pressed('Export matches');
+  const both = await download('rzweb-projects.zip');
   expect(both.size > 2 * size, 'the export has ' + both.size + ' bytes');
 
   await removeAll();
@@ -322,7 +312,6 @@ check('a project file and an export of the library hold the large file and bring
   bring(single, 'large.elf.rzwebprj');
   await settled(await opened('large.elf'));
   expect(await at(far) === 'a1', 'the byte of the imported project is ' + byte(far));
-  await caches.delete('downloads');
 });
 
 check('a private large file is read from the disk and leaves nothing behind', async () => {
@@ -336,7 +325,7 @@ check('a private large file is read from the disk and leaves nothing behind', as
   await unlock();
   await write(far, ['0f']);
   await downloaded('private.patched.elf', [[far, '0f']]);
-  await runCommand('Save project');
+  find('[title="Save project"]').click();
   const packed = await download('private.elf.rzwebprj');
   expect(packed.size > size, 'the project has ' + packed.size + ' bytes');
   expect(String([await records(), await store('contexts', 'readonly', rows => request(rows.getAllKeys()))]) === String(before), 'something was stored');

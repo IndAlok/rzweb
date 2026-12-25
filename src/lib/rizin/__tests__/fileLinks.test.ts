@@ -69,7 +69,7 @@ parity('reads the memory of every map like native', async ({ onTestFinished }) =
     onTestFinished(() => session.close());
     await session.open({ name, data: fixture(name) }, { deferAnalysis: true, enableCache: false });
     const spans = visibleSpans((session.analysis!.info as { maps: unknown[] }).maps).filter(({ map }) => map.perm.includes('r'));
-    const places = spans.flatMap(({ start, end }) => [start, end - 8n > start ? end - 8n : start].map(at => ({ at: '0x' + at.toString(16), size: Math.min(64, Number(end - at)) })));
+    const places = spans.flatMap(({ start, end }) => [start, end - 8n].map(at => ({ at: '0x' + at.toString(16), size: Math.min(64, Number(end - at)) })));
     const expected = reference(resolve(fixtures!, name), places.map(({ at, size }) => `p8 ${size} @ ${at}`));
     expect(places.map(({ at }) => Buffer.from(session.readMemory(at, 64)).toString('hex')), name).toEqual(expected);
     await session.close();

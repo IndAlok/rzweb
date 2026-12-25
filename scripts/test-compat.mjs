@@ -1,7 +1,7 @@
 // what the page has to do in the oldest browsers as well. run it with
 // RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compat.mjs npm run test:offline, alone and with RZWEB_OLD=chrome87, firefox78 or safari14.
 import {
-  all, button, check, dismiss, expect, find, frame, give, home, listingName, longFunction, openSettings, page, pause, project, projectRow, run, saved, says, stroke, until, upload, view, workspace,
+  all, button, check, dismiss, expect, find, frame, give, home, listingName, longFunction, openSettings, page, pause, project, run, saved, says, stroke, until, upload, view, workspace,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -64,10 +64,7 @@ check('hidden parts are hidden and buttons have no border of the browser', async
 
 check('single letters can be switched off', async () => {
   await workspace('compat');
-  // the suite answers a question at once.
-  const questions = [];
-  const { prompt } = window;
-  window.prompt = title => { questions.push(title); return null; };
+  const asks = () => find('[role=dialog]');
   const listing = await until(() => find('[aria-label="Instructions"]'), 'the listing');
   const letters = async on => {
     await openSettings();
@@ -81,15 +78,15 @@ check('single letters can be switched off', async () => {
   await letters(false);
   stroke(listing, ';');
   await pause(300);
-  expect(!questions.length && !find('[aria-label="Instruction comment"]'), 'the letter still does something');
+  expect(!asks() && !find('[aria-label="Instruction comment"]'), 'the letter still does something');
   stroke(listing, 'F10', { shiftKey: true });
   listing.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   const rename = await until(() => all('[data-menu] [role=menuitem]').find(row => row.textContent.startsWith('Rename')), 'the menu of the row');
   expect(rename.textContent === 'Rename', 'the menu shows ' + rename.textContent);
   closeMenus();
   await letters(true);
-  await until(() => questions.includes('New function name'), 'the question for a name');
-  window.prompt = prompt;
+  await until(asks, 'the question for a name');
+  await dismiss();
 });
 
 // a russian keyboard types letters of its own at the places of the latin ones.

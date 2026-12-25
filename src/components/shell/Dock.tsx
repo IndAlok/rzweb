@@ -64,7 +64,7 @@ export function Dock({ id, side, label, width, min, max, onWidth, over, full, cl
     <>
       {side === 'right' && splitter}
       {covers && !full && <div className="absolute inset-0 z-30 bg-ink/20" onPointerDown={() => latest.current()} />}
-      <div ref={box} id={id} data-pane="" tabIndex={covers ? -1 : undefined} className={full ? 'absolute inset-0 z-30 bg-sheet outline-none [&~*]:invisible' : over
+      <div ref={box} id={id} data-pane="" tabIndex={covers ? -1 : undefined} className={full ? 'absolute inset-0 z-30 bg-sheet outline-none' : over
         ? 'absolute bottom-0 z-30 border-edge bg-sheet shadow-md outline-none ' + (side === 'left' ? 'left-0 top-0 w-[min(360px,calc(100%-40px))] border-r' : 'right-0 top-8 w-[min(312px,calc(100%-40px))] border-l')
         : 'min-h-0 overflow-hidden'} style={over ? undefined : { width: asked, minWidth: min }}
         onBlur={({ relatedTarget: to, currentTarget }) => {

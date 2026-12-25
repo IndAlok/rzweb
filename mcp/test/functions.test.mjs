@@ -125,17 +125,3 @@ test('a corrected function stays corrected in a deep analysis, and a comparison 
   assert.deepEqual(blocks.items.map(row => [row.status, row.baseline.address, row.changes]),
     [['changed', '0x1000', ['jump', 'size']], ['removed', '0x1022', undefined], ['removed', '0x1024', undefined], ['removed', '0x1027', undefined]]);
 });
-
-test('a function lists the data that points at it', { skip: !process.env.RZWEB_FIXTURES }, async t => {
-  const { call } = await workspace(t);
-  const { context_id } = await call('context_create', { path: join(process.env.RZWEB_FIXTURES, 'mac.o') });
-  await call('analysis_start', { context_id, depth: 2 });
-  const { nodes } = await call('call_graph', { context_id });
-  const incoming = async (address, scope) => (await call('xrefs', { context_id, address, scope })).to.map(({ address, type }) => type + ' ' + address);
-  const [main, direct] = (await Promise.all(nodes.map(async ({ address }) => [address, await incoming(address, 'instruction')])))
-    .find(([, rows]) => rows.some(row => row.startsWith('UNKNOWN')));
-  for (const scope of ['auto', 'function']) {
-    const rows = await incoming(main, scope);
-    assert.deepEqual(direct.filter(row => !rows.includes(row)), [], scope);
-  }
-});

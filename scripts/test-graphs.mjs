@@ -1,7 +1,7 @@
 // the graphs of functions and calls: mouse, keys, touch, list, menus and states.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-graphs.mjs npm run test:offline
 import {
-  find, all, button, says, check, expect, until, pause, painted, type, choose, fixture, address, workspace, analyzed, launch, home, view, named, open, line, page,
+  find, all, button, says, check, expect, until, pause, painted, type, choose, fixture, address, workspace, analyzed, launch, home, view, named, line, page,
   select, go, pane, runCommand, stroke, choice, rowChoice, longFunction, callChain, program, run,
 } from '/suite/page-kit.mjs';
 import { closeMenus, mod } from '/suite/frame-kit.mjs';
@@ -407,39 +407,6 @@ check('a graph that is read, missing or failed says so', async () => {
   await until(() => says('No graph data available.'), 'a place without a function');
   button('Show in listing').click();
   await until(() => line('0x2000'), 'the listing of the place');
-});
-
-check('a diagram that is asked for before it is there is the one of its function', async () => {
-  const { main } = await flow();
-  const { postMessage } = Worker.prototype;
-  const held = [];
-  Worker.prototype.postMessage = function (message, ...rest) {
-    if (message.sizes) held.push(() => postMessage.call(this, message, ...rest));
-    else postMessage.call(this, message, ...rest);
-  };
-  try {
-    // no other check draws this one.
-    const name = 'deregister_tm_clones';
-    const other = named(name).dataset.functionAddress;
-    const ask = async () => {
-      open(name);
-      await until(() => address() === other && says('arranging'), 'a graph without places');
-      files.clear();
-      await choice(() => button('Export'), 'SVG');
-    };
-    await ask();
-    open('main');
-    await until(() => address() === main, main);
-    await drawn('the graph of main');
-    await painted();
-    expect(!files.size, 'a file of another function: ' + files.get('cfg.svg')?.slice(0, 200));
-    await ask();
-    held.splice(0).forEach(send => send());
-    const xml = new DOMParser().parseFromString(await until(() => files.get('cfg.svg'), 'the file'), 'image/svg+xml');
-    expect(xml.documentElement.textContent.includes(other.slice(2)), 'another graph than ' + other);
-  } finally {
-    Worker.prototype.postMessage = postMessage;
-  }
 });
 
 check('a graph of calls goes from function to function', async () => {

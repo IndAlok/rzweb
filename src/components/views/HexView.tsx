@@ -22,7 +22,6 @@ import { useShowBytes } from '@/lib/shownBytes';
 import { toast } from '@/lib/toast';
 import { useSettingsStore, useUIStore } from '@/stores';
 import { ByteChanges } from './ByteChanges';
-import { Checksums } from './Checksums';
 import { ByteField } from './hex/ByteField';
 import { ByteValues } from './hex/ByteValues';
 import { PatternForm, ResizeForm } from './hex/EditForms';
@@ -176,7 +175,6 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
 
   // one form at a time, below the tools.
   const [form, setForm] = useState<'resize' | 'fill' | 'insert' | null>(null);
-  const [sums, setSums] = useState(false);
   const closeForm = () => {
     setForm(null);
     grid.current?.focus();
@@ -210,7 +208,6 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
   const selectionEntries = (): MenuEntry[] => [
     { label: 'Copy or save range', items: () => rangeFormats.map(([format, label]) => ({ label, run: () => copy(format) })) },
     mark,
-    { label: 'Checksums', run: () => setSums(true) },
     { label: 'Select all', run: () => select({ cursor: size - 1, anchor: 0, held: false }, true), keys: keyText([MOD_KEY, 'A']) },
   ];
   const editEntries = (): MenuEntry[] => [
@@ -300,7 +297,6 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
   useRowActions(useMemo(() => small && pane === 'main' ? { label: rangeText(from, to), entries: on.row, anchored: anchor !== null, addresses, writable } : null,
     [small, pane, from, to, anchor, addresses, writable, on]));
 
-  useEffect(() => blocks.hold(cursor, cursor + VALUE_BYTES), [blocks, cursor]);
   const ahead = blocks.piece(cursor, Math.min(cursor + VALUE_BYTES, size))?.bytes ?? null;
   // the same bytes stay the same array, so that nothing around the view renders for an answer that changed nothing.
   const values = useMemo(() => ahead && ahead.slice(), [cursor, ahead && hexOf(ahead)]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -343,7 +339,6 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
         </div>
         {showValues && !valuesBeside && <ByteValues pane={pane} below={!wide} />}
       </div>
-      {sums && <Checksums rizin={rizin} revision={revision} from={from} to={to} size={size} close={() => setSums(false)} />}
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );

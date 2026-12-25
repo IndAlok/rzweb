@@ -1,4 +1,4 @@
-import { libraryFile, readExports, readVersions, type LibraryExports, type LinkedLibrary } from '../../../mcp/src/libraries';
+import { libraryFile, readExports, type LibraryExports, type LinkedLibrary } from '../../../mcp/src/libraries';
 import type { ProjectFile } from '../../../mcp/src/projectFiles';
 import type { RzwebContext } from '../context/types';
 import { withReadOnlyFile } from './compareProject';
@@ -22,9 +22,8 @@ async function exportsOf(rizin: RizinInstance, { path, sha256 }: ListedFile) {
   const data = await rizin.projectFile(sha256);
   if (!data) return null;
   const found = await withReadOnlyFile({ name: path, data }, async probe => {
-    const answers = new Map<string, string>();
-    for (const command of ['iIj', 'iEj', 'iVj']) answers.set(command, await probe.executeCommand(command));
-    return readExports(command => answers.get(command)!);
+    const [info, exports] = await Promise.all([probe.executeCommand('iIj'), probe.executeCommand('iEj')]);
+    return readExports(command => command === 'iIj' ? info : exports);
   });
   known.set(sha256, found);
   return found;
@@ -33,11 +32,6 @@ async function exportsOf(rizin: RizinInstance, { path, sha256 }: ListedFile) {
 export async function libraryProject({ sha256, projectId }: ProjectFile) {
   const projects = (await listContextsForHash(sha256)).filter(({ target }) => !target).sort((a, b) => b.updatedAt - a.updatedAt);
   return projects.find(({ id }) => id === projectId) ?? projects[0];
-}
-
-export async function symbolVersions(rizin: RizinInstance) {
-  const output = await rizin.executeCommand('iVj');
-  return readVersions(() => output);
 }
 
 // the libraries of the program that the project has, in the order in which a loader asks them.

@@ -91,7 +91,7 @@ parity(
       'mac.o': [''], 'win32.obj': ['.text', '_inc'],
     });
     expect(slots).toEqual({
-      'debug-pie': [1, 1, 1, 1, 1, 1], tiny: [1, 1], 'libexample.so': [1, 1, 1, 1], 'arm.o': [5], 'imports.exe': [0, 0],
+      'debug-pie': [1, 1, 1, 1, 1, 1], tiny: [1, 1], 'libexample.so': [1, 1, 1, 1], 'arm.o': [2], 'imports.exe': [0, 0],
     });
     // a target without system calls or descriptions has empty tables.
     expect(lookups).toMatchObject({
@@ -131,7 +131,7 @@ withEngine('gives a record a file offset only where the file holds the bytes of 
     }
   }
   // registers and vectors, a relocation at an address made of text, empty sections, entries and a header that lie elsewhere.
-  expect(refused).toEqual({ 'zero.elf': 1, 'records-pe64.exe': 1, 'win32.obj': 2, 'mac.o': 1, 'fixture.nes': 22 });
+  expect(refused).toEqual({ 'zero.elf': 1, 'records-pe64.exe': 1, 'win32.obj': 3, 'mac.o': 1, 'fixture.nes': 22 });
 });
 
 parity('keeps flags, aliases and a renamed space like native, live and after a project reload', async ({ onTestFinished }) => {

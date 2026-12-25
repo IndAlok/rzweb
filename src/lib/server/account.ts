@@ -14,9 +14,6 @@ export interface AccountState {
   kept_until?: string;
 }
 
-// without use of the account. the server's own default.
-export const keptDays = 14;
-
 const place = (name: string) => '/files/' + encodeURIComponent(name);
 
 export const serverFiles = (key: string, signal?: AbortSignal) =>

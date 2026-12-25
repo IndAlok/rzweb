@@ -345,33 +345,6 @@ check('a file without a header gets proposals, and nothing is chosen before one 
   expect(!find('[aria-label=Proposals]'), 'proposals for a text');
 });
 
-// a small file for each format that the other suites do not open.
-const kinds = {
-  'answer.luac': 'luac', 'answer.pyc': 'pyc', 'bios.rom': 'bios', 'blink.avr': 'avr', 'boot.art': 'art', 'boot.img': 'bootimg', 'c166.obj': 'omf166',
-  'c166.rom': 'c166', 'classes.dex': 'dex', 'default.xbe': 'xbe', 'dos.exe': 'mz', dyld_shared_cache_arm64: 'dyldcache', 'firm.bin': 'nin3ds',
-  'fixture.bflt': 'bflt', 'fixture.cart': 'elf', 'fixture.cgc': 'cgc', 'fixture.dol': 'dol', 'fixture.ecoff': 'ecoff', 'fixture.gb': 'ningb',
-  'fixture.gba': 'ningba', 'fixture.hunk': 'hunk', 'fixture.kex': 'menuet', 'fixture.lx': 'le', 'fixture.md': 'smd', 'fixture.nds': 'ninds',
-  'fixture.nro': 'nro', 'fixture.nso': 'nso', 'fixture.obj': 'omf', 'fixture.pef': 'pef', 'fixture.psx': 'psxexe', 'fixture.qnx': 'qnx',
-  'fixture.sfc': 'sfc', 'fixture.sms': 'sms', 'fixture.spc': 'spc700', 'fixture.symbols': 'symbols', 'fixture.te': 'te', 'fixture.vsf': 'vsf',
-  'fixture.z64': 'z64', 'gns1.bin': 'gns1', kernelcache: 'kernelcache', 'letter.bf': 'bf', 'memory.dmp': 'dmp64', 'modem.mdt': 'mdt',
-  'pebble-app.bin': 'pebble', 'plan9.out': 'p9', 'sbl1.mbn': 'mbn', 'sep.bin': 'sep64', 'small.mdmp': 'mdmp', 'windows16.exe': 'ne', zImage: 'zimg',
-};
-check('a file of every format is recognized before it opens, and none is called damaged', async () => {
-  await home();
-  const wrong = [];
-  for (const [name, kind] of Object.entries(kinds)) {
-    await pick(await bytesOf(await fixture(name)), name);
-    // an archive in rizin's eyes too, but the page lists what is inside.
-    if (await until(() => field('File facts') || list(), 'what is in ' + name) === list()) await pressed('Open the whole file');
-    const facts = await until(() => field('File facts'), 'what rizin makes of ' + name);
-    const shown = facts.querySelector('tbody td').textContent.split(', ')[0];
-    if (shown !== kind) wrong.push(`${name} is ${shown}, not ${kind}`);
-    if (says('This file was cut short')) wrong.push(name + ' is called damaged');
-    await dismiss();
-  }
-  expect(!wrong.length, wrong.join('; '));
-});
-
 check('a damaged archive says so and still opens as raw bytes', async () => {
   await home();
   await pick((await samples()).slice(0, 4000), 'cut.zip');

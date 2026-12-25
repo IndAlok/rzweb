@@ -152,15 +152,12 @@ export function GraphView({
   const title = calls ? 'Call Graph' : 'Control Flow Graph';
 
   // the list can be ahead of the diagram, and a file holds what the status says.
-  const awaited = useRef<{ about: typeof about }>(null);
+  const awaited = useRef(false);
   const saveSvg = () => {
-    awaited.current = picture && (!list || laid.ready) ? null : { about };
+    awaited.current = !picture || (list && !laid.ready);
     if (picture && !awaited.current) downloadBytes(encoded(graphSvg(picture, `${title}, ${graphShare(picture.drawn, variant)}`, highlights)), variant + '.svg');
   };
-  useEffect(() => {
-    if (awaited.current && (awaited.current.about !== about || laid.failed)) awaited.current = null;
-    if (awaited.current && laid.ready) saveSvg();
-  });
+  useEffect(() => { if (awaited.current && laid.ready) saveSvg(); });
   const saveJson = () => {
     const { nodes, edges, truncated, totals } = list || !picture ? part : picture.part;
     downloadBytes(encoded(JSON.stringify({ variant, truncated, totals, nodes, edges }, null, 2)), variant + '.json');

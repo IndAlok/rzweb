@@ -96,7 +96,7 @@ export const ListingLine = memo(function ListingLine({ line, index, top, height,
         ...tint && { '--tint': tint, backgroundImage: `linear-gradient(${tint}4d, ${tint}4d)` } } as CSSProperties}
         className={cn('relative overflow-hidden text-ellipsis whitespace-pre', tint && 'tinted', current ? 'block-cursor' : picked ? 'bg-line' : 'group-hover/line:bg-line')}>
         {columns.address > 0 && <span role="gridcell" className={cn('inline-block overflow-hidden align-top [text-indent:-2ch]', picked && !current ? 'block-cursor' : 'text-ink-2')}
-          style={{ minWidth: columns.address - 2 + 'ch', marginRight: 2 + (columns.arrows ? ARROWS : 0) + 'ch' }}><span aria-hidden="true" className="text-ink-3">0x{zeros}</span>{digits} </span>}
+          style={{ width: columns.address - 2 + 'ch', marginRight: 2 + (columns.arrows ? ARROWS : 0) + 'ch' }}><span className="text-ink-3">0x{zeros}</span>{digits} </span>}
         {columns.bytes > 0 && <span role="gridcell" title={bytes.length > most ? bytes : undefined} className="inline-block align-top text-ink-3" style={{ width: columns.bytes + 'ch' }}>
           {bytes.length > most ? bytes.slice(0, most - 1) + '\u2026' : bytes} </span>}
         <span role="gridcell">

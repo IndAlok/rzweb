@@ -223,11 +223,7 @@ export function queryXrefs(
   if (fn && start != null && (scope === 'function' || at === start)) {
     const result = xrefsFromFunctionRecord(fn, start)
       ?? assembleFunctionXrefs(array('afxj @ ' + requireAddress(start)), start, fn);
-    // the record of a function leaves out pointers whose type is not known.
-    const known = new Set(result.to.map(({ from, to }) => from + '/' + to));
-    const more = assembleInstructionXrefs(array('axtj @ ' + requireAddress(start)), [], start).to
-      .filter(({ from, to }) => !known.has(from + '/' + to));
-    return { ...result, to: [...result.to, ...more], scope: 'function', address: start };
+    return { ...result, scope: 'function', address: start };
   }
   if (scope === 'function') return emptyXrefs('empty', 'No analyzed function contains ' + literal + '.');
   const result = assembleInstructionXrefs(array('axtj @ ' + literal), array('axfj @ ' + literal), at);

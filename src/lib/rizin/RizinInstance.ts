@@ -21,10 +21,7 @@ import { noteFailure } from '../failures';
 import { reads } from './closing';
 import type { SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage } from './scriptApi';
-import type { MapChanges, MapEdit } from '../../../mcp/src/fileMaps';
-import type { DataFile } from '../../../mcp/src/referenceData';
-import type { FormatQuery } from '../../../mcp/src/formatDescriptions';
-import type { ChecksumRange } from '../../../mcp/src/checksum';
+import type { MapEdit } from '../../../mcp/src/fileMaps';
 import type { FilesChange } from './sessionFiles';
 import type {
   AnalysisData,
@@ -486,8 +483,8 @@ export class RizinInstance {
     return this.send<'exportForAnalysis'>({ id: ++this.nextId, method: 'exportForAnalysis' });
   }
 
-  async takeAnalysis(data: Uint8Array, depth: number, wanted: number): Promise<void> {
-    const result = await this.send<'takeAnalysis'>({ id: ++this.nextId, method: 'takeAnalysis', data, depth, wanted });
+  async takeAnalysis(data: Uint8Array, depth: number): Promise<void> {
+    const result = await this.send<'takeAnalysis'>({ id: ++this.nextId, method: 'takeAnalysis', data, depth });
     this.noteAnalysis(result.analysis);
     this.commandCatalog = result.commandCatalog;
   }
@@ -573,26 +570,6 @@ export class RizinInstance {
   // with a layout, the bytes are written as the text that they came from.
   async exportBinary(text?: TextLayout, part?: FilePart): Promise<{ data: Blob; name: string }> {
     return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary', text, part });
-  }
-
-  async applySignatures(path: string) {
-    return (await this.send<'applySignatures'>({ id: ++this.nextId, method: 'applySignatures', path })).receipt;
-  }
-
-  formatSources() {
-    return this.send<'formatSources'>({ id: ++this.nextId, method: 'formatSources' });
-  }
-
-  async readFormats(own: DataFile[], query: FormatQuery, maps?: MapChanges) {
-    return (await this.send<'readFormats'>({ id: ++this.nextId, method: 'readFormats', own, query, maps })).formats;
-  }
-
-  checksums(range?: ChecksumRange, algorithms?: string[]) {
-    return this.send<'checksums'>({ id: ++this.nextId, method: 'checksums', range, algorithms });
-  }
-
-  async calculate(text: string, expression: string | undefined, address: Address) {
-    return (await this.send<'calculate'>({ id: ++this.nextId, method: 'calculate', text, expression, address })).found;
   }
 
   // the file and the analysis as they are now, for an engine that is thrown away afterwards.

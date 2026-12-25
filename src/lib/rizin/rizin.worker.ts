@@ -344,7 +344,7 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return { data: await active.exportForAnalysis(), runtimeKey: active.runtimeKey };
     case 'importProject':
     case 'takeAnalysis':
-      if (request.method === 'takeAnalysis') await active.takeAnalysis(request.data, request.depth, request.wanted);
+      if (request.method === 'takeAnalysis') await active.takeAnalysis(request.data, request.depth);
       else await active.importProject(request.data, request.revisionId);
       return {
         analysis: active.snapshotAnalysis(),
@@ -388,16 +388,6 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return await active.exportBinary(request.text, request.part);
     case 'exportRange':
       return { data: await active.exportRange(request.offset, request.length) };
-    case 'applySignatures':
-      return { receipt: await active.applySignatures(request.path) };
-    case 'formatSources':
-      return await active.formatSources();
-    case 'readFormats':
-      return { formats: active.readFormats(request.own, request.query, request.maps) };
-    case 'calculate':
-      return { found: active.calculate(request.text, request.expression, request.address) };
-    case 'checksums':
-      return active.checksums(request.range, request.algorithms);
     case 'copyProject':
       return await active.copyProject();
     case 'matchDebugFile':

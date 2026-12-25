@@ -23,10 +23,8 @@ check('the manifest names icons and pages that exist', async () => {
     expect(`${picture.width}x${picture.height}` === sizes, `${src} has ${picture.width}x${picture.height}`);
   }
   for (const address of [manifest.start_url, manifest.file_handlers[0].action]) {
-    const frame = Object.assign(document.createElement('iframe'), { src: new URL(address, at) });
-    document.body.append(frame);
-    await until(() => frame.contentDocument?.querySelector('[aria-label="File upload"]'), 'the page at ' + address);
-    frame.remove();
+    const answer = await fetch(new URL(address, at));
+    expect(answer.ok && (await answer.text()).includes('id="root"'), `${address} is not the page`);
   }
   const endings = Object.values(manifest.file_handlers[0].accept).flat();
   expect(endings.length > 20 && endings.every(name => /^\.\w+$/.test(name)), 'the endings are ' + endings);
@@ -53,19 +51,13 @@ check('a file that another app shares is ready to analyze', async () => {
   frame.style.cssText = 'position: fixed; inset: 0; width: 100%; height: 100%';
   document.body.append(frame);
   try {
-    const text = () => frame.contentDocument?.body?.innerText ?? '';
-    // webkit gives no files to a worker, and its browsers have no way to share with a page.
-    if (/AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent)) {
-      frame.src = '/?shared';
-      await until(() => text().includes('The shared file could not be read. Choose it here instead.'), 'the word about the shared file');
-      return;
-    }
     const { contentDocument: sender } = frame;
     sender.body.innerHTML = `<form method="post" enctype="multipart/form-data" action="${new URL(manifest.share_target.action, location.origin)}"><input type="file" name="${manifest.share_target.params.files[0].name}"></form>`;
     const data = new DataTransfer();
     data.items.add(new File([page.tiny], 'geteiltes programm'));
     sender.querySelector('input').files = data.files;
     sender.querySelector('form').submit();
+    const text = () => frame.contentDocument?.body?.innerText ?? '';
     await until(() => text().includes('Header preview') && text().includes('geteiltes programm'), 'the shared file');
     expect(frame.contentWindow.location.search === '', 'the address is ' + frame.contentWindow.location.href);
     expect(!await (await caches.open('rzweb-shared')).match('file'), 'the shared file stays in the cache');

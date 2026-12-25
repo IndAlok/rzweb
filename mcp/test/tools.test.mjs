@@ -110,7 +110,6 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     await call('source_lines', { ...on, address: main }, 'not-found');
     assert.notEqual((await call('context_start_again', on)).context_id, context_id);
 
-    assert.equal((await call('checksum', { ...on, space: 'file', address: '0', length: 4, algorithms: ['xor8'] })).checksums[0].value, '30');
     assert.equal((await call('read_format', { ...on, source: 'elf64', name: 'elf_header', address: '0x400000' })).size, 64);
 
     const revision_id = (await call('context_checkpoint', on)).id;

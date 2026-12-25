@@ -119,7 +119,7 @@ const wide = (text: string, bytes: 2 | 4, bigEndian: boolean) => {
 };
 
 // both files have room for texts there.
-for (const [name, offset, start, bigEndian] of [['tables', 0x2050, 0x402050, false], ['ppc.o', 0x1cc, 0x80001cc, true]] as const) {
+for (const [name, offset, start, bigEndian] of [['tables', 0x2050, 0x402050, false], ['ppc.o', 0x60, 0x8000060, true]] as const) {
   parity('marks wide text in the byte order of ' + name, async context => {
     const data = fixture(name);
     const texts = [wide('😀 ab\0', 4, bigEndian), wide('grüße я\0', 2, bigEndian)];

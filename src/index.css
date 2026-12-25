@@ -1,8 +1,6 @@
 @import './styles/fonts.css';
 @import './styles/themes.css';
 @import './styles/base.css';
-/* here, since a stylesheet that comes later is not asked for again when it did not load. */
-@import '@xterm/xterm/css/xterm.css';
 
 @tailwind base;
 @tailwind components;
@@ -108,10 +106,9 @@
   }
 }
 
-/* not visibility: every element below would get a new style twice. */
 @keyframes late {
   from {
-    opacity: 0;
+    visibility: hidden;
   }
 }
 
@@ -502,7 +499,7 @@
 
 @layer utilities {
   .terminal-container {
-    @apply h-full w-full overflow-y-auto overflow-x-hidden;
+    @apply h-full w-full overflow-hidden;
   }
 
   .scrollbar-hidden {

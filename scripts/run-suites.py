@@ -15,20 +15,20 @@ from time import monotonic
 root = Path(__file__).resolve().parent.parent
 # parts that stay below ten minutes on a slow machine.
 PARTS = dict(offline=1, workbench=1, recovery=1, lifecycle=1, home=1, compare=1, contrast=1, compat=1, restricted=1, install=1, translate=1, large=1,
-             zoom=1, online=1, reference=1, frame=2, console=2, data=2, metadata=2, analysis=2, formats=2, scripts=2, graphs=2, companions=2, navigation=3, page=3,
-             code=3, library=3, panels=4)
+             zoom=1, frame=2, console=2, data=2, metadata=2, analysis=2, formats=2, scripts=2, graphs=2, companions=2, navigation=3, page=3, code=3,
+             library=3, panels=4)
 # these are started by a switch of the launcher, the others are files with named checks.
 SWITCHES = dict(offline={}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'},
                 contrast={'RZWEB_WORKBENCH': '1', 'RZWEB_CONTRAST': '1', 'RZWEB_SUITE': 'scripts/test-contrast.mjs'})
 # what a file with checks is meant for.
-PLACES = dict(online={'RZWEB_ONLINE': '1'}, restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'})
+PLACES = dict(restricted={'RZWEB_WITHOUT': 'all'}, translate={'RZWEB_TRANSLATE': 'fonts'})
 # a check can also stand behind a condition or in a loop.
 CHECK = re.compile(r"""\bcheck(?:Sample)?\((?!name, run\b)(?:(?:'[^']*', )?(?:'([^']+)'|`([^`]+)`|"([^"]+)")|)""")
 
 
 def jobs(names):
-    # webkit has no colours of the system here, and online needs a page that knows the address of its server.
-    for name in names or [name for name in PARTS if name != 'online' and (name != 'contrast' or options.browser in ('chromium', 'firefox'))]:
+    # webkit has no colours of the system here.
+    for name in names or [name for name in PARTS if name != 'contrast' or options.browser in ('chromium', 'firefox')]:
         name, _, part = name.partition(':')
         count = PARTS[name]
         yield from [(name, *map(int, part.split('/')))] if part else [(name, k, count) for k in range(1, count + 1)]

@@ -8,9 +8,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
 import type { Located } from '@/lib/rizin/navigation';
-import { readLine } from '@/lib/rizin/calculation';
 import { hasPlace } from '@/lib/rizin/records';
-import { copyText } from '@/lib/copy';
 import { runInTurns } from '@/lib/idle';
 import { ALT_KEY, composes, KEYS, keyText } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
@@ -128,9 +126,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   // the second one is what an input method for chinese or japanese types.
   const command = /^[>＞]/.test(text) ? text.slice(1).trim() : null;
   const wantedHelp = help && /^[?？]/.test(text) ? text.slice(1).trim() : null;
-  const line = /^[=＝]/.test(text) ? text.slice(1).trim() : null;
-  const searching = open && command === null && wantedHelp === null && line === null && text !== '';
-  const { value: read, error: unread, loading: reading } = useEngineData(rizin, 'line ' + address + ' ' + line, revision, rz => readLine(rz, line!, address, props.locate), open && !!line && !closed);
+  const searching = open && command === null && wantedHelp === null && text !== '';
   // an address would wait behind all names of a large file.
   const { value: flags, loading } = useEngineData(rizin, 'flags', revision, async rz => (await rz.flags('*')).flags, searching && !isNumber(text));
   const lists = useMemo<Lists>(() => ({
@@ -203,9 +199,6 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
     : wantedHelp !== null ? [{ title: 'Rizin commands', rest: restOf(foundHelp.length), offers: foundHelp.slice(0, MAX_RESULTS).map(({ name, args, summary }) => ({
       id: 'help-' + name, label: name + (args ?? ''), more: summary, code: true, run: () => finish(() => props.onTypeCommand(args ? name + ' ' : name)),
     })) }]
-    : line !== null ? (read?.readings ?? []).map(({ title, rows }) => ({ title, offers: rows.map(({ name, text: written }) => ({
-      id: 'line-' + title + name, label: written, note: name, code: true, run: () => finish(() => void copyText(written)),
-    })) }))
     : !text ? [
       { title: 'Recent locations', offers: recent.slice(0, MOST_RECENT).map(({ index, name, where }) => ({ id: 'recent-' + index, label: plainText(name), note: where, code: true, run: () => finish(() => props.revisit(index)) })) },
       { title: 'Bookmarks', offers: marks.map(({ name, address: at }, i) => row('Bookmarks-' + i, name, at, () => props.open({ address: at }))) },
@@ -222,7 +215,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   const at = Math.max(offers.length ? 0 : -1, offers.findIndex(({ id }) => id === chosen));
   const described = foundHelp.find(({ name }) => offers[at]?.id === 'help-' + name);
   // the flags are read with the first letter, and a file that is still opening has no names yet.
-  const complete = !searching && !(line && reading) || chosen !== null || !!shown[0]?.whole && found.text === text
+  const complete = !searching || chosen !== null || !!shown[0]?.whole && found.text === text
     || (failed || !closed) && (placeOnTop || !loading && found.text === text && found.lists === lists);
 
   const choose = (offer?: Offer) => { if (offer && offer.blocked === undefined) offer.run(); };
@@ -262,8 +255,6 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   const place = rizin ? address64(address) ?? 'Invalid address' : 'Address or name';
   const note = wantedHelp === '' ? 'Type what the command does, such as rename or references.'
     : command === '' ? 'Type a Rizin command, such as pdf or iS. It runs in the terminal.'
-    : line === '' ? 'Type a sum such as 0x10+4*2 or main+16, an instruction such as mov eax, 1, or bytes such as 90c3.'
-    : line !== null ? closed ?? unread ?? (reading ? 'Reading…' : read?.problem ?? '')
     : searching && text.length < LEAST_TEXT ? 'Strings are searched from three characters on.' : !offers.length ? 'Nothing has this name.' : '';
 
   return (
@@ -285,7 +276,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
           onPointerDown={() => { if (!open) before.current = document.activeElement as HTMLElement | null; }}
           onClick={() => { if (!open) openPalette(); }}
           onChange={event => { if (!open) openPalette(event.target.value); else change(event.target.value); }} onKeyDown={onKeyDown} />
-        <span id={id + '-hint'} hidden>An address, a name, a name plus or minus a number, file: and an offset, or &gt; and a Rizin command. ? finds commands. = calculates, assembles and disassembles.</span>
+        <span id={id + '-hint'} hidden>An address, a name, a name plus or minus a number, file: and an offset, or &gt; and a Rizin command. ? finds commands.</span>
         {!open && here && <span translate="no" className="min-w-0 flex-1 truncate font-mono text-xs" aria-hidden="true" title={here} onClick={() => input.current?.click()}>{here}</span>}
         {busy && <Busy className="mr-1 shrink-0" />}
         {!open && <Kbd keys={KEYS.search} className="max-lg:hidden" />}
@@ -325,7 +316,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
             </div>
           )}
           {!text && <p className="flex flex-wrap gap-x-5 gap-y-1 border-t border-rule px-3 py-1.5 text-xs text-ink-3">
-            <Hint sign="0x...">address</Hint><Hint sign="main+4">name</Hint><Hint sign="file:0x40">byte of the file</Hint><Hint sign="&gt;">run a command</Hint><Hint sign="=">calculate or assemble</Hint>{help && <Hint sign="?">find a command</Hint>}
+            <Hint sign="0x...">address</Hint><Hint sign="main+4">name</Hint><Hint sign="file:0x40">byte of the file</Hint><Hint sign="&gt;">run a command</Hint>{help && <Hint sign="?">find a command</Hint>}
           </p>}
         </div>
       )}

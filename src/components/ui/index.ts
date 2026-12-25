@@ -4,6 +4,14 @@ export { Button, type ButtonProps } from './Button';
 export {
   Dialog,
   DialogPanel,
+  DialogPortal,
+  DialogClose,
+  DialogTrigger,
+  DialogContent,
+  DialogHeader,
+  DialogFooter,
+  DialogTitle,
+  DialogDescription,
 } from './Dialog';
 export { Check, Field } from './Field';
 export { Input, type InputProps } from './Input';

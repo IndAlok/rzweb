@@ -8,11 +8,11 @@ import { readRecord, replaceRecord, emptyRecord } from '../../../../mcp/src/anal
 import { projectKey, readSection } from '../../../../mcp/src/revision';
 import type { RawTarget } from '../../../../mcp/src/target';
 import { newKey } from '../../../../mcp/src/host/accountKey';
-import { deleteAccount, deleteFile, keptDays, sendFile, serverFiles } from '../../server/account';
+import { deleteAccount, deleteFile, sendFile, serverFiles } from '../../server/account';
 import { analyzeOnline, type OnlineProgress } from '../../server/analysis';
 import { onlineServer, serverState } from '../../server/client';
 import { endLink, fetchShared, readShareLink, shareProject } from '../../server/sharing';
-import { createContext, getContext, listRevisionMeta, saveNotes } from '../contextStore';
+import { createContext, listRevisionMeta, saveNotes } from '../contextStore';
 import { readProject } from '../projectBundle';
 import type { RizinInstance } from '../RizinInstance';
 import type { RizinSession } from '../rizinSession';
@@ -41,7 +41,7 @@ afterAll(() => {
 
 const page = (session: RizinSession) => ({
   exportForAnalysis: async () => ({ data: await session.exportForAnalysis(), runtimeKey: session.runtimeKey }),
-  takeAnalysis: (project: Uint8Array, depth: number, wanted: number) => session.takeAnalysis(project, depth, wanted),
+  takeAnalysis: (project: Uint8Array, depth: number) => session.takeAnalysis(project, depth),
 });
 
 async function analyze(session: RizinSession, depth: number, meanwhile?: () => Promise<unknown>) {
@@ -100,14 +100,12 @@ for (const [name, target] of samples) {
 }
 
 withServer('a result finds the notes, the edited bytes and the place as they were, and is refused after a change', async () => {
-  const { session, context } = await open('debug-pie');
+  const { session } = await open('debug-pie');
   const main = (await session.executeCommand('s main;s')).trim();
   await session.editAnnotation({ kind: 'comment', address: main, value: 'mine' });
   session.setWriteMode(true);
   session.patchFile(0x10, 'ff');
   await analyze(session, 1);
-  expect(session.snapshot().analyzed).toMatchObject({ depth: 1, wanted: 1 });
-  expect((await getContext(context.id))?.analysisDepth).toBe(1);
   expect((await session.executeCommand('CC.;s')).trim().split(/\s+/)).toEqual(['mine', main]);
   expect((await downloaded(session))[0x10]).toBe(0xff);
   session.setWriteMode(true);
@@ -176,7 +174,7 @@ withServer('an account keeps files until they are deleted', async () => {
   await sendFile(key, 'a b ü?.bin', new Blob([fixture('tiny')]));
   const { files, kept_until } = await serverFiles(key);
   expect(files).toMatchObject([{ name: 'a b ü?.bin', size: fixture('tiny').length }]);
-  expect(Math.round((Date.parse(kept_until!) - Date.now()) / 86_400_000)).toBe(keptDays);
+  expect(Date.parse(kept_until!)).toBeGreaterThan(Date.now());
   await deleteFile(key, 'a b ü?.bin');
   expect((await serverFiles(key)).files).toEqual([]);
   await deleteAccount(key);

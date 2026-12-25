@@ -84,5 +84,6 @@ it('never lets the name of a font end the declaration', () => {
 it('animates only what the browser moves without drawing the page again', () => {
   const inside = [...read('src/index.css').matchAll(/@keyframes [\w-]+ \{\n(.*?)\n\}/gs)].flatMap(([, frames]) => [...frames.matchAll(/^\s+([\w-]+):/gm)].map(([, name]) => name));
   const shared = Object.values(tailwind.theme!.extend!.keyframes as Record<string, Record<string, object>>).flatMap(frames => Object.values(frames).flatMap(Object.keys));
-  expect(new Set([...inside, ...shared])).toEqual(new Set(['opacity', 'transform']));
+  expect(new Set(inside)).toEqual(new Set(['opacity', 'visibility', 'transform']));
+  expect(new Set(shared)).toEqual(new Set(['opacity', 'transform']));
 });

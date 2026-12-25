@@ -1,7 +1,7 @@
 // browsers cut off an element that is higher. firefox does it first, at 17.8 million pixels.
 const MOST_PIXELS = 8_000_000;
 // rows below and above the visible ones, and how many of them the window moves by.
-const AROUND = 4;
+const AROUND = 8;
 const STEP = 4;
 
 // a scroll position that stays the same until other rows have to be drawn.

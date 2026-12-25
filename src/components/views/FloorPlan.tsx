@@ -174,11 +174,11 @@ export function FloorPlan({ rows, noun, size, width, onNavigate, onBeside, onFil
     <div className="pane min-w-0">
       <div className="mb-1 flex h-5 items-center gap-3">
         <h3 className="shrink-0 font-semibold">Layout</h3>
-        <span translate="no" className="min-w-0 flex-1 truncate font-mono text-xs text-ink-2">
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-2">
           {about && [nameOf(about), about.perm, sizeText(about), about.address && about.memory > 1 && `${about.address} to ${lastByte(about.address, about.memory)}`].filter(Boolean).join('  ')}
         </span>
       </div>
-      <div ref={grid} role="grid" translate="no" tabIndex={0} aria-label={wordsOf(noun[1]) + ' in memory and in the file'} aria-rowcount={plan.rows.length + 1}
+      <div ref={grid} role="grid" tabIndex={0} aria-label={wordsOf(noun[1]) + ' in memory and in the file'} aria-rowcount={plan.rows.length + 1}
         aria-activedescendant={current !== undefined && named.includes(current) ? `${id}-${current}` : undefined}
         className={cn('mono select-none focus-visible:outline-offset-2', current !== undefined && 'outline-none')}
         onFocus={event => { if (event.target === grid.current && named.length) setSelected(part => part !== null && part < parts.length ? part : named[0]); }}
@@ -203,7 +203,7 @@ export function FloorPlan({ rows, noun, size, width, onNavigate, onBeside, onFil
         }}
         {...press.handlers}>
         {/* the font of the rows gives the columns their width. */}
-        <div role="row" translate="yes" className="grid h-5 border-b border-rule leading-5 text-ink-3" style={template}>
+        <div role="row" className="grid h-5 border-b border-rule leading-5 text-ink-3" style={template}>
           <div className="flex min-w-0 justify-between gap-2 pl-1 pr-1.5 font-sans text-xs leading-5"><span role="columnheader">{wordsOf(noun[0])}</span><span role="columnheader">Address</span></div>
           <div aria-hidden="true" className="relative font-sans text-xs leading-5">
             <span className="absolute -translate-x-1/2" style={{ left: inMemory + strip / 2 }}>Memory</span><span className="absolute -translate-x-1/2" style={{ left: inFile + strip / 2 }}>File</span>
@@ -258,9 +258,9 @@ export function FloorPlan({ rows, noun, size, width, onNavigate, onBeside, onFil
         </div>
       </div>
       <div className="mt-2 text-ink-2">
-        {base && <p>Memory from <span translate="no">{base}</span> to <span translate="no">{lastByte(base, bytes)}</span>{empty > 0 && `, ${byteCount(empty)} of it empty`}.</p>}
+        {base && <p>Memory from {base} to {lastByte(base, bytes)}{empty > 0 && `, ${byteCount(empty)} of it empty`}.</p>}
         <p>{byteCount(size)} in the file{plan.file.empty > 0 && `, ${plan.file.empty.toLocaleString()} of them in no ${noun[0]}`}.</p>
-        {overlaps.slice(0, 3).map(({ parts: [a, b], bytes, side }) => <p key={side + a + ' ' + b}><span translate="no">{nameOf(parts[a])}</span> and <span translate="no">{nameOf(parts[b])}</span> share {byteCount(bytes)} {side === 'memory' ? 'of memory' : 'of the file'}.</p>)}
+        {overlaps.slice(0, 3).map(({ parts: [a, b], bytes, side }) => <p key={side + a + ' ' + b}>{nameOf(parts[a])} and {nameOf(parts[b])} share {byteCount(bytes)} {side === 'memory' ? 'of memory' : 'of the file'}.</p>)}
         {overlapping > 3 && <p>There are more parts that lie on top of each other.</p>}
         {unnamed > 0 && <p>{unnamed.toLocaleString()} smaller {unnamed === 1 ? noun[0] : noun[1]} have no name here.{onAll && <> <Button variant="link" size="sm" className="h-5 px-0" onClick={onAll}>All {noun[1]}</Button></>}</p>}
       </div>

@@ -10,7 +10,6 @@ import { searchMapped, type MappedSearch } from '../../../../mcp/src/mappedSearc
 import { parseNativeJson } from '../../../../mcp/src/nativeJson';
 import { automaticScanBytes } from '../../../../mcp/src/stringScan';
 import type { RecordSearch, SearchHit } from '../../../../mcp/src/workspaceSearch';
-import { ListReceiver, ListSender } from '../longLists';
 import { containers, fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
 
 type Session = Awaited<ReturnType<typeof startSession>>;
@@ -308,18 +307,4 @@ withEngine('says when only a part of the strings was searched', async ({ onTestF
   session.setWriteMode(true);
   session.patchFile(automaticScanBytes, '4f');
   expect(await search()).toMatchObject({ total: 1, state: 'partial', message: 'The file changed after this report was read.' });
-});
-
-withEngine('the page hears that a change made a report old', async ({ onTestFinished }) => {
-  const session = await opened(onTestFinished, { name: 'tiny', data: fixture('tiny') });
-  const [sender, receiver] = [new ListSender(), new ListReceiver()];
-  const reports = () => {
-    const { parts, message } = sender.cut({ analysis: session.snapshotAnalysis()! });
-    parts.forEach(part => receiver.add(part));
-    return receiver.join(message).analysis.reports!;
-  };
-  expect(reports().strings).toMatchObject({ status: 'ready' });
-  session.setWriteMode(true);
-  session.patchFile(8, '5a');
-  for (const name of ['strings', 'sections', 'imports'] as const) expect(reports()[name]).toMatchObject({ status: 'stale' });
 });

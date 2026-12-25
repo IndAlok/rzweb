@@ -55,7 +55,7 @@ function Row<T>({ row, at, top, height, id, columns, digits, links, current, mor
   const first = columns.findIndex(({ kind }) => kind === 'address');
   return (
     <tr role="row" id={id} data-at={at} aria-rowindex={at + 2} aria-selected={current || undefined}
-      className={cn('absolute inset-x-0', small ? 'block truncate border-b border-rule px-3 pt-[26px] leading-[18px]' : 'grid [grid-template-columns:inherit] pl-0.5', current ? 'block-cursor' : 'hover:bg-line hover:[--ground:var(--line)]')}
+      className={cn('absolute inset-x-0', small ? 'flex flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden border-b border-rule px-3 pt-1' : 'grid [grid-template-columns:inherit] pl-0.5', current ? 'block-cursor' : 'hover:bg-line hover:[--ground:var(--line)]')}
       style={{ top: `calc(var(--shift) + ${top}px)`, height }}>
       {columns.map((column, i) => {
         const { title, kind, tone, render } = column;
@@ -65,7 +65,7 @@ function Row<T>({ row, at, top, height, id, columns, digits, links, current, mor
         const number = kind === 'number';
         return (
           <td key={title} role="gridcell" data-column={i}
-            className={cn('whitespace-pre', small ? column === name ? 'absolute inset-x-3 top-1 truncate leading-5' : 'mr-3 inline' : cn('block truncate px-1.5', number && 'text-right'),
+            className={cn('block whitespace-pre', small ? column === name ? 'order-first basis-full truncate leading-5' : 'shrink-0 leading-[18px]' : cn('truncate px-1.5', number && 'text-right'),
               (place || number) && 'text-ink-2', typeof tone === 'function' ? tone(row) : tone)}>
             {small && (number || place) && i !== first && <span className="font-sans text-ink-3">{BRIEF[title] ?? title} </span>}
             {text === null ? <span className="text-ink-3" aria-label="Missing">—</span>

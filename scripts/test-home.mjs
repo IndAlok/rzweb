@@ -27,30 +27,8 @@ async function sized(width, height, use) {
   }
 }
 
-check('the engine is loaded once, from the moment that a person looks for a file', async () => {
-  let loaded = 0;
-  const count = ({ data }) => { if (data?.event === 'runtime') loaded++; };
-  const listen = Worker.prototype.addEventListener;
-  Worker.prototype.addEventListener = function (type, ...rest) {
-    if (type === 'message' && !this.counted) {
-      this.counted = true;
-      listen.call(this, 'message', count);
-    }
-    return listen.call(this, type, ...rest);
-  };
-  try {
-    button('Choose file').click();
-    give(upload(), new Blob([page.tiny, 'early way']), 'early way');
-    (await until(() => button('Analyze'), 'the button')).click();
-    await entered('early way');
-    expect(loaded === 1, 'it was loaded ' + loaded + ' times');
-  } finally {
-    Worker.prototype.addEventListener = listen;
-  }
-});
-
 check('the page has its words and its sponsor before any script runs, and robots may read all of it', async () => {
-  const sent = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html').querySelector('#root');
+  const sent = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html').querySelector('#root');
   expect(sent.querySelector('h1')?.textContent === 'Open a binary', 'the heading is ' + sent.querySelector('h1')?.textContent);
   expect(sponsor(sent).length === 1, 'the sponsor stands there ' + sponsor(sent).length + ' times');
   const robots = await (await fetch('/robots.txt')).text();
@@ -78,7 +56,6 @@ check('nothing is cut or pushed out of the page at any size, and the sponsor can
   }
   // words for a screen reader stay inside the part that scrolls.
   await sized(844, 390, async (inside, view) => {
-    await until(() => projectRow('tiny', inside), 'the library in a low window');
     const chosen = new view.DataTransfer();
     chosen.items.add(new view.File([page.tiny], 'tiny'));
     inside.body.dispatchEvent(Object.assign(new view.Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: chosen }));
@@ -164,18 +141,6 @@ check('a file opens without analysis, and as raw bytes with the processor that w
   const engine = await entered('raw way');
   expect(!engine.count('startAnalysis'), 'it was analyzed');
   expect((await project('raw way')).analysisDepth === 0, 'the project has another depth');
-});
-
-check('the code of a file stands before its analysis begins, which keeps the engine busy', async () => {
-  await home();
-  const answers = [];
-  page.alter = (data, worker) => answers.push(worker.sent.get(data.id) ?? data.event);
-  give(upload(), new Blob([page.tiny, 'code first']), 'code first');
-  (await until(() => button('Analyze'), 'the button')).click();
-  await analyzed(await entered('code first'));
-  page.alter = null;
-  const [code, analysis] = ['getFunctionDetails', 'startAnalysis'].map(method => answers.indexOf(method));
-  expect(code >= 0 && code < analysis, `the answers came as ${answers.join(', ')}`);
 });
 
 check('opening names its stages and can be cancelled, the project stays', async () => {

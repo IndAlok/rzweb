@@ -18,8 +18,6 @@ export interface ProjectFile {
   late?: true;
   // of reference data that came as a pack.
   pack?: PackInfo;
-  // how many signature files it holds.
-  signatures?: number;
   // how many places the signatures of the file matched.
   matched?: number;
 }
@@ -46,17 +44,16 @@ export function checkFiles(value: unknown): ProjectFile[] {
   const files = value as ProjectFile[];
   if (!Array.isArray(files) || files.length > fileLimit) throw new Error('Invalid list of files.');
   const paths = new Set<string>();
-  return files.map(({ path, role, sha256, size, addedAt, projectId, late, pack, signatures, matched }) => {
+  return files.map(({ path, role, sha256, size, addedAt, projectId, late, pack, matched }) => {
     if (typeof path !== 'string' || !path || path.length > pathLimit || path !== projectPath(path) || paths.has(path) || !isHash(sha256) ||
         !isCount(size) || !isCount(addedAt) || (projectId !== undefined && typeof projectId !== 'string') || (late !== undefined && late !== true) ||
-        [signatures, matched].some(count => count !== undefined && !isCount(count))) {
+        (matched !== undefined && !isCount(matched))) {
       throw new Error('Invalid file entry.');
     }
     paths.add(path);
     // a newer version can know more roles.
     return { path, role: fileRoles.includes(role) ? role : 'other', sha256, size, addedAt, ...(projectId !== undefined && { projectId }), ...(late && { late }),
-      ...(pack !== undefined && { pack: checkPackInfo(pack) }), ...(signatures !== undefined && { signatures }),
-      ...(matched !== undefined && { matched }) };
+      ...(pack !== undefined && { pack: checkPackInfo(pack) }), ...(matched !== undefined && { matched }) };
   });
 }
 
@@ -68,16 +65,9 @@ export const withoutWork = (files: ProjectFile[]) => files.map(({ late: _late, .
 
 // a file with the same path is replaced, and so is the last debug file.
 export function addFiles(files: ProjectFile[], added: ProjectFile[]) {
-  const byPath = new Map<string, ProjectFile>();
-  for (const file of added) {
-    const other = byPath.get(file.path);
-    if (other && other.sha256 !== file.sha256) throw new ToolError('invalid-argument', `Two of these files are called ${file.path}. A project keeps one file under each name.`);
-    byPath.set(file.path, other ?? file);
-  }
-  const once = [...byPath.values()];
-  const [debug, second] = once.filter(({ role }) => role === 'debug');
-  if (second) throw new ToolError('invalid-argument', `${debug.path} and ${second.path} are both debug files of this program. A project keeps one, so add only the one that you need.`);
-  const next = [...files.filter(({ path, role }) => !byPath.has(path) && !(debug && role === 'debug')), ...once];
+  const paths = new Set(added.map(({ path }) => path));
+  const debug = debugFile(added);
+  const next = [...files.filter(({ path, role }) => !paths.has(path) && !(debug && role === 'debug')), ...added];
   if (next.length > fileLimit) throw new ToolError('too-large', `A project can list up to ${fileLimit.toLocaleString('en')} files.`);
   return next;
 }

@@ -22,8 +22,9 @@ const button = 'shrink-0 px-2 font-sans text-sm text-ink-2 hover:bg-line hover:t
 export function CommentField({ value, saving, top, left, room, rowHeight, onChange, onSave, onCancel }: Props) {
   const field = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    const { value } = field.current!;
-    field.current!.setSelectionRange(value.length, value.length);
+    const element = field.current!;
+    element.focus({ preventScroll: true });
+    element.setSelectionRange(element.value.length, element.value.length);
   }, []);
   // as high as its text. the border is not part of the text.
   useLayoutEffect(() => {

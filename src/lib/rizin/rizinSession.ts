@@ -12,18 +12,13 @@ import { checkTypeDatabases, editTypes, inspectType, type TypeCategory, type Typ
 import { alsoRemoved, requireRange, stillRemoved, takeStep, watchRemovals } from '../../../mcp/src/analysisRun';
 import { countAnalysis } from '../../../mcp/src/functionBlocks';
 import { emptyRecord, hasWork, readRecord, replaceRecord, takeRecord, writeRecord } from '../../../mcp/src/analysisRecord';
-import { roleOf, withFiles } from '../../../mcp/src/attachedFiles';
-import { readReferenceData, type DataFile } from '../../../mcp/src/referenceData';
-import { applySignatures } from '../../../mcp/src/signatures';
-import { attachedFormats, readFormats, stagedFormats, type FormatQuery } from '../../../mcp/src/formatDescriptions';
-import { calculate } from '../../../mcp/src/calculator';
-import { checksumAlgorithms, checksums, type ChecksumRange } from '../../../mcp/src/checksum';
+import { roleOf } from '../../../mcp/src/attachedFiles';
 import { placeWork, takeWork } from '../../../mcp/src/ownWork';
 import { addFiles, afterWork, debugFile, projectPath, removeFile, type ProjectFile } from '../../../mcp/src/projectFiles';
 import { debugNote, matchDebugFile } from '../../../mcp/src/debugMatch';
 import { currentRecords } from '../../../mcp/src/elfCompanion';
 import { SessionFiles, type FilesChange, type NewFile } from './sessionFiles';
-import { editMaps, knownMaps, lostText, mapChanges, readMaps, restoreMaps, type MapChanges, type MapEdit, type OpenMap } from '../../../mcp/src/fileMaps';
+import { editMaps, knownMaps, lostText, mapChanges, readMaps, restoreMaps, type MapEdit, type OpenMap } from '../../../mcp/src/fileMaps';
 import { readCatalog } from '../../../mcp/src/commandHelp';
 import { prepareSetting, readSettings, settingValues, textListing } from '../../../mcp/src/settings';
 import { countText, planSteps, stepsText, type AnalysisPlan, type Step, type StepId } from '../../../mcp/src/passes';
@@ -89,7 +84,7 @@ import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, Revisio
 import {
   ProjectConflict, createContext, commitRevision, getContext, getProjectData, getRevision, listRevisionMeta, openOriginal, putArtifact, readWorkspace,
   enforceStorageLimit, isSnapshot, recordAnalysisJob, recordAnalysisStage, rememberBase, rememberDownload, rememberSeek, settleJobs,
-  toggleBookmark, updateContext,
+  toggleBookmark,
 } from './contextStore';
 import { holdJob } from './jobLock';
 import { checkProjectFile, fileLayout, savedHere } from '../../../mcp/src/foreignProject';
@@ -101,7 +96,7 @@ import { proposeTargets } from '../../../mcp/src/raw/propose';
 import { automaticScanBytes, readScan, scanCommand, setScan, type StringScan } from '../../../mcp/src/stringScan';
 import { editSection, projectBase, projectKey } from '../../../mcp/src/revision';
 import {
-  analysisChange, annotationChange, bytesChange, commandChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange, scriptChange,
+  analysisChange, annotationChange, bytesChange, commandChange, filesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange, scriptChange,
   settingChange, typeChange, typedAddressChange, workChange,
 } from '../../../mcp/src/changeLog';
 
@@ -1104,22 +1099,14 @@ export class RizinSession {
   }
 
   // takes over what another machine found in the project that exportForAnalysis gave out.
-  async takeAnalysis(project: Uint8Array, depth: number, wanted: number): Promise<void> {
+  async takeAnalysis(project: Uint8Array, depth: number): Promise<void> {
     const { sent } = this;
     const now = this.persistNativeProject();
     if (!sent || sent.image !== this.fileImage || !now || await projectKey(now) !== sent.project) {
       throw new Error('The project was changed since it was sent, so the result does not fit any more. Nothing was replaced.');
     }
-    const { analysisDepth } = this.runtimeConfig;
-    this.runtimeConfig.analysisDepth = wanted;
-    try {
-      await this.importProject(project, undefined, depth);
-    } catch (error) {
-      this.runtimeConfig.analysisDepth = analysisDepth;
-      throw error;
-    }
+    await this.importProject(project, undefined, depth);
     this.sent = undefined;
-    await updateContext(this.runtimeConfig.contextId!, { analysisDepth: wanted });
   }
 
   // depth is given with an analysis of the open project.
@@ -1520,9 +1507,11 @@ export class RizinSession {
     this.analysisCompleted = false;
     if (this.analysisData) {
       this.analysisData.functionDetails = {};
-      // other objects, because the page is sent only those.
-      this.analysisData.reports = Object.fromEntries(Object.entries(this.analysisData.reports ?? {}).map(([name, report]) => [name,
-        report.status === 'ready' || report.status === 'partial' ? { ...report, status: 'stale', message: 'The file changed after this report was read.' } : report]));
+      for (const report of Object.values(this.analysisData.reports ?? {})) {
+        if (report.status !== 'ready' && report.status !== 'partial') continue;
+        report.status = 'stale';
+        report.message = 'The file changed after this report was read.';
+      }
     }
     this.schedulePersist();
     this.emitAnalysisChanged();
@@ -2973,10 +2962,8 @@ export class RizinSession {
     const original = data || !this.original ? await openBytes(data ?? new Uint8Array()) : this.original;
     checkFileSize(original.size);
     if (target) validateTarget(target, original.size);
-    // some formats are known only by the ending of the name.
-    const name = data instanceof File ? data.name : !data && this.file?.name || 'preview';
     await this.close();
-    this.file = { name, target };
+    this.file = { name: 'preview', target };
     this.original = original;
     this.loadBase = loadBase;
     this.buildStablePaths(this.file, 'preview');
@@ -3361,64 +3348,8 @@ export class RizinSession {
       addedAt: Date.now(), projectId,
     };
     if (file.role === 'debug') this.matchDebugFile(data);
-    if (file.role === 'data') {
-      const { pack, signatures } = await readReferenceData(name, data, this.module.profile?.version);
-      file.pack = pack;
-      file.signatures = signatures.length;
-    }
     this.files.add(file, data);
     return file;
-  }
-
-  // the content of reference data that the project lists, checked again.
-  private async referenceData({ path, sha256 }: ProjectFile) {
-    const data = await this.files.read(sha256);
-    if (!(data instanceof Uint8Array)) throw new Error(`The bytes of ${path} are missing. Add the file again.`);
-    return readReferenceData(path, data, this.module.profile?.version);
-  }
-
-  // names functions with an attached signature file or pack.
-  async applySignatures(path: string) {
-    const file = this.record.files.find(entry => entry.path === path && entry.role === 'data');
-    if (!file) throw new Error(`This project has no reference data ${path}.`);
-    const data = await this.referenceData(file);
-    const logged = (command: string) => {
-      const result = this.runSessionCommand(command, { context: 'command', commandLabel: 'Signatures', suppressNotice: true, returnFailure: true, direct: true });
-      requireComplete(result);
-      return result.stderr;
-    };
-    return this.commitAnnotation(() => {
-      const receipt = withFiles(this.module.FS, data.signatures, folder => applySignatures(this.annotationCommand, logged, data, folder, Boolean(this.file?.target)));
-      const matched = receipt.matches.length;
-      if (matched) this.record.files = this.record.files.map(entry => entry === file ? { ...file, matched: (file.matched ?? 0) + matched } : entry);
-      return receipt;
-    }, receipt => signaturesChange(path, receipt), true);
-  }
-
-  // what an engine of its own needs to read format descriptions, because rizin adds their types to the project.
-  async formatSources(): Promise<{ file: RizinFile; own: DataFile[]; maps?: MapChanges }> {
-    const { file, fileImage: image, loadBase, record } = this;
-    if (!file || !image) throw new Error('Open a file first.');
-    const attached = record.files.filter(({ role }) => role === 'data');
-    const own = (await Promise.all(attached.map(async entry => attachedFormats(entry.path, await this.referenceData(entry))))).flat();
-    return { file: { name: file.name, target: file.target, loadBase, data: toBlob(image) }, own, maps: mapChanges(this.mapCommand, this.openedMaps)?.changes ?? record.maps };
-  }
-
-  readFormats(own: DataFile[], query: FormatQuery, maps?: MapChanges) {
-    restoreMaps(this.mapCommand, this.openedMaps, maps);
-    return withFiles(this.module.FS, stagedFormats(own), folder => readFormats(this.annotationCommand, folder, own, query));
-  }
-
-  calculate(text: string, expression: string | undefined, address: Address) {
-    // a line that is not finished fails often, and that is no notice.
-    return calculate(command => {
-      const { output, stderr, error } = this.runSessionCommand(command, { context: 'command', suppressNotice: true, returnFailure: true, direct: true });
-      return { stdout: output, stderr: stderr || (error ?? '') };
-    }, text, expression, address);
-  }
-
-  checksums(range?: ChecksumRange, algorithms: readonly string[] = []) {
-    return { known: checksumAlgorithms(this.annotationCommand), found: range && checksums(this.annotationCommand, range, algorithms, this.imageSize) };
   }
 
   // for a new project of the same file.

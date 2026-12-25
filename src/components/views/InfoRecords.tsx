@@ -57,7 +57,7 @@ export function InfoRecords({ table: { title, rows, columns, note }, width, onAl
       {fits ? (
         <table aria-label={title} className="mono mt-1 [&_td]:py-0 [&_td]:pr-4 [&_th]:pr-4">
           <thead><tr className="text-left text-ink-3">{columns.map(column => <th key={column.title} scope="col" className={cn('whitespace-nowrap font-sans text-xs font-normal', column.kind === 'number' && 'text-right')}>{column.title}</th>)}</tr></thead>
-          <tbody translate="no">{shown.map((row, at) => (
+          <tbody>{shown.map((row, at) => (
             <tr key={at} className="align-top hover:bg-line">{columns.map((column, i) => {
               const text = displayCell(column, row);
               return <td key={i} className={cn(isNumeric(column) ? 'whitespace-nowrap text-ink-2' : i ? '' : '[overflow-wrap:anywhere]', column.kind === 'number' && 'text-right')}>{text === null ? missing : cell(i, text)}</td>;
@@ -65,13 +65,13 @@ export function InfoRecords({ table: { title, rows, columns, note }, width, onAl
           ))}</tbody>
         </table>
       ) : (
-        <ul translate="no" aria-label={title} className="mt-1 border-t border-rule font-mono text-xs leading-5">{shown.map((row, at) => (
+        <ul aria-label={title} className="mt-1 border-t border-rule font-mono text-xs leading-5">{shown.map((row, at) => (
           <li key={at} className="border-b border-rule py-1">
             {columns.map((column, i) => {
               const text = displayCell(column, row);
               if (text === null) return i ? null : <div key={i}>{missing}</div>;
               if (!i) return <div key={i} className="[overflow-wrap:anywhere]">{cell(i, text)}</div>;
-              return <span key={i} className="mr-3 inline-block text-ink-2 [overflow-wrap:anywhere]"><span translate="yes" className="font-sans text-ink-3">{column.title} </span>{cell(i, text)}</span>;
+              return <span key={i} className="mr-3 inline-block text-ink-2 [overflow-wrap:anywhere]"><span className="font-sans text-ink-3">{column.title} </span>{cell(i, text)}</span>;
             })}
           </li>
         ))}</ul>

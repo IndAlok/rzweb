@@ -593,7 +593,6 @@ try {
   await until(() => status()?.startsWith('1 changed bytes'), 'replay after reopen');
   await command('Redo byte edit');
   await until(() => status()?.startsWith('17 changed bytes') && document.body.innerText.includes('272 bytes'), 'redo resize');
-  if (document.body.innerText.includes('Offset outside the file.')) throw Error('undo of a resize leads out of the file');
   await log('resize and saved undo/redo OK');
   sel('[title="Back to Home"]').click();
   await until(() => projectRow(savedName + ' (fork)'), 'library before recovery');
@@ -780,12 +779,11 @@ try {
   await log('cached again after the removal');
   const restart = document.createElement('iframe');
   restart.src = '/';
-  restart.style.cssText = 'position: fixed; inset: 0; width: 100%; height: 100%';
   document.body.append(restart);
   const cold = (s) => restart.contentDocument?.querySelector(s);
   await until(() => cold('[aria-label="File upload"]'), 'offline start after installing again');
   await log('removal lasts until the user installs again OK');
-  (await until(() => savedProject(savedName + ' (fork)', restart.contentDocument), 'fork after the restart')).click();
+  (await until(() => cold('[aria-label="Organize ' + savedName + ' (fork)"]'), 'fork after the restart')).parentElement.querySelector('button').click();
   await until(() => cold('[aria-label="Go to virtual address"]:enabled'), 'fork without a network', 90000);
   await openView('Explorer', restart.contentDocument);
   await recordType('ixj', restart.contentDocument);

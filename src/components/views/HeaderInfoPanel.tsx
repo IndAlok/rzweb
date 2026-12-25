@@ -46,7 +46,7 @@ function Facts({ facts, across, explained, onNavigate, onBeside }: Goes & { fact
         <div key={i} className={cn('group/value flex min-h-5 items-start gap-x-3', COPIED)} title={meaning}>
           <dt className={cn('shrink-0 text-ink-2 [overflow-wrap:anywhere]', across < 320 ? 'w-[104px]' : 'w-[132px]')}><VisibleText text={name} /></dt>
           <dd className="min-w-0 flex-1">
-            <span translate="no" className="select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]">
+            <span className="select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]">
               {address && onNavigate
                 ? <button type="button" data-stop="" tabIndex={-1} className="underline decoration-edge underline-offset-2 hover:decoration-ink" title={'Open ' + address}
                     onClick={(event: MouseEvent) => (opensBeside(event) && onBeside || onNavigate)(address)}>{text}</button>
@@ -104,7 +104,7 @@ export function HeaderInfoPanel({ info, fileSize, sections, onView, ...goes }: H
               <InfoRecords table={sheet.entries} width={across} onAll={inExplorer(sheet.entries.table)} {...goes} />
               {sheet.libraries.length > 0 && (
                 <Group title="Libraries">
-                  <ul translate="no" className="font-mono text-xs leading-5">
+                  <ul className="font-mono text-xs leading-5">
                     {sheet.libraries.map(({ name, versions }) => (
                       <li key={name} className={cn('group/value pl-4 -indent-4 [overflow-wrap:anywhere]', COPIED)}><VisibleText text={name} />{'\u2002'}<span className="text-ink-2">{versions.join(', ')}</span>
                         <CopyButton name={name} text={name} data-stop="" tabIndex={-1} className={cn(INLINE, 'indent-0')} /></li>
@@ -112,7 +112,7 @@ export function HeaderInfoPanel({ info, fileSize, sections, onView, ...goes }: H
                   </ul>
                 </Group>
               )}
-              {sheet.defined.length > 0 && <Group title="Defined versions"><p translate="no" className="select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]">{sheet.defined.join(', ')}</p></Group>}
+              {sheet.defined.length > 0 && <Group title="Defined versions"><p className="select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]">{sheet.defined.join(', ')}</p></Group>}
               {sheet.more.map(({ title, facts }) => <Group key={title} title={title}><Facts facts={facts} across={across} {...goes} /></Group>)}
               {sheet.problem && <p className="text-ink-2">Not all notes could be read. {sheet.problem}</p>}
             </div>
