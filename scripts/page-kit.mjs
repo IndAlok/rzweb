@@ -1,7 +1,7 @@
 // drives the production ui like a user: files, tabs, views, terminal and projects.
 // a suite imports it from /suite/page-kit.mjs, adds checks and ends with run('its name').
-import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, recordType, rowChoice, savedProject, stroke } from './frame-kit.mjs';
-export { blocked, choice, details, libraryChoice, menuItem, offers, places, projectChoice, projectRow, recordType, rowChoice, savedProject, stroke, views } from './frame-kit.mjs';
+import { answerQuestions, choice, closeMenus, command as runCommand, field, goTo, offers, openView as view, recordType, rowChoice, savedProject, stroke, mod } from './frame-kit.mjs';
+export { blocked, choice, details, libraryChoice, menuItem, offers, places, projectChoice, projectRow, recordType, rowChoice, savedProject, stroke, views, mod } from './frame-kit.mjs';
 export { runCommand, view };
 
 export const log = message => fetch('/log?' + encodeURIComponent(message));
@@ -24,7 +24,8 @@ export const engines = new Map();
 export const asked = [];
 export const spoken = [];
 const checks = [];
-export const check = (name, run) => checks.push({ name, run });
+// with a reason a check is left out, and the log says so.
+export const check = (name, run, without) => checks.push({ name, run, without });
 // the answer to questions, a look at each worker message, and the default file.
 export const page = { answer: false, alter: null, tiny: null };
 
@@ -409,7 +410,7 @@ export async function openSettings(section) {
   if (section) await dialogTab(section);
 }
 export const shortcut = (key, code) =>
-  document.dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true }));
+  document.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, ...mod }));
 // the address field finds everything else as well.
 export const searching = () => field()?.getAttribute('aria-expanded') === 'true';
 export async function openPalette() {
@@ -457,8 +458,12 @@ export async function run(title) {
   try {
     await prepare();
     const failed = [];
-    for (const { name, run } of checks) {
+    for (const { name, run, without } of checks) {
       if (globalThis.only && !globalThis.only.some(part => name.includes(part))) continue;
+      if (without) {
+        await log('left out ' + name + ': ' + without);
+        continue;
+      }
       const start = performance.now();
       const seconds = () => ((performance.now() - start) / 1000).toFixed(1) + ' s';
       try {

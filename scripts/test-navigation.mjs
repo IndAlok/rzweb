@@ -4,7 +4,7 @@
 import {
   find, all, button, says, check, expect, until as wait, type, choose, fixture, address, workspace, view, named, open, line, home, resume,
   heading, linkIn, select, go, pane, insert, submit, settled, openPalette, dismiss, engines, workers, launch, add, entered, analyzed, show, comment, rename, run,
-  asked, page, pause, question, request, store, tab, spoken, views, runCommand, searching, offers, offer, stroke, choice, rowChoice, notices, closeNotices,
+  asked, page, pause, question, request, store, tab, spoken, views, runCommand, searching, offers, offer, mod, stroke, choice, rowChoice, notices, closeNotices,
   callChain, functions, saved,
 } from '/suite/page-kit.mjs';
 
@@ -226,7 +226,7 @@ check('back and forward return to the view, the row, the byte and the instructio
   const box = find('[aria-label="Go to virtual address"]');
   box.focus();
   const taken = !box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true }));
-  expect(taken, 'the browser leaves the page');
+  expect(taken === !mod.metaKey, 'the browser leaves the page, or a word on a mac is skipped');
   expect(address() === '0x40201e', 'the page moved while text was typed');
   box.blur();
 
@@ -266,7 +266,7 @@ check('a reference opens in the second pane, which keeps its own place', async (
   };
   rowIn('main', '0x119e').click();
   await until(() => address() === '0x119e', 'the call');
-  follow(rowIn('main', '0x119e'), 'call 0x1139', { ctrlKey: true });
+  follow(rowIn('main', '0x119e'), 'call 0x1139', mod);
   await until(() => second() && headingIn('side') === 'dbg.sum', 'the called function in the second pane');
   await both('0x119e', '0x1139', 'opening the call beside it');
   expect(headingIn('main') === 'dbg.main', 'the main view shows ' + headingIn('main'));
@@ -305,12 +305,12 @@ check('a reference opens in the second pane, which keeps its own place', async (
   // keys, row actions and tables do the same.
   const grid = find('main [aria-label=Instructions]');
   grid.focus();
-  grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+  grid.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ...mod, bubbles: true, cancelable: true }));
   await both('0x119e', '0x1139', 'ctrl and enter on the call');
-  follow(rowIn('main', '0x1197'), 'jump 0x11a5', { ctrlKey: true });
+  follow(rowIn('main', '0x1197'), 'jump 0x11a5', mod);
   await until(() => currentIn('side') === '0x11a5' && headingIn('side') === 'dbg.main', 'the target of a jump beside it');
   await until(() => address() === '0x119e', 'the call still selected', seen);
-  follow(rowIn('side', '0x11a3'), 'jump 0x11a8', { ctrlKey: true });
+  follow(rowIn('side', '0x11a3'), 'jump 0x11a8', mod);
   await until(() => address() === '0x11a8' && currentIn('main') === '0x11a8' && currentIn('side') === '0x11a5', 'a jump of the pane in the main view', seen);
   go('sym.sum');
   await until(() => address() === '0x1139', 'the called function');
@@ -583,7 +583,7 @@ check('each view has one name in the tabs, the palette and the shortcuts', async
     await enter(title);
     await until(() => !searching() && shown() === title, title + ' from the palette', seen);
   }
-  press('/', 'Slash', { ctrlKey: true });
+  press('/', 'Slash', mod);
   await until(() => says('Keyboard Shortcuts'), 'shortcuts');
   const group = all('[role=dialog] section').find(part => part.querySelector('h3').textContent === 'Views');
   const digits = [...group.querySelectorAll('dt')].map(node => node.textContent.replace('Go to ', ''));

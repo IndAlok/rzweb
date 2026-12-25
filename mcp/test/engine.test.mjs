@@ -33,7 +33,7 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
     else response.writeHead(404).end();
   }).listen(0, '127.0.0.1');
   await once(host, 'listening');
-  t.after(() => Promise.all([host.close(), rm(home, { recursive: true, force: true })]));
+  t.after(() => Promise.all([host.close(), rm(home, { recursive: true, force: true, maxRetries: 5 })]));
   const url = `http://127.0.0.1:${host.address().port}/engine`;
   const env = { ...process.env, HOME: home, USERPROFILE: home };
   const fetchEngine = async (manifest, error) => {

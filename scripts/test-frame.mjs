@@ -2,7 +2,8 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-frame.mjs npm run test:offline
 import {
   find, all, check, expect, until, pause, says, type, workspace, view, comment, command, go, line, settled, address, active, add, entered, fixture,
-  functions, longFunction, callChain, workers, openPalette, searching, offers, shortcut, dismiss, menuItem, rowChoice, runCommand, savedProject, stroke, button, project, pane, blocked, choose, openSettings, home, launch, tab, analyzed, spoken, announced, run,
+  functions, longFunction, callChain, workers, openPalette, searching, offers, shortcut, dismiss, menuItem, rowChoice, runCommand, savedProject, stroke,
+  button, project, pane, blocked, choose, openSettings, home, launch, tab, analyzed, spoken, announced, run, mod,
 } from '/suite/page-kit.mjs';
 
 // the terminal is read from the page, which takes the renderer without webgl.
@@ -328,8 +329,8 @@ check('shortcuts follow the letters of the keyboard', async () => {
   };
   const dialog = () => find('[role=dialog]');
   // the key of the slash types a dash in german, which makes the page smaller.
-  expect(!pressed('-', 'Slash', { ctrlKey: true }) && !dialog(), 'the browser lost its zoom');
-  expect(pressed('/', 'Digit7', { ctrlKey: true, shiftKey: true }), 'the slash with shift does nothing');
+  expect(!pressed('-', 'Slash', mod) && !dialog(), 'the browser lost its zoom');
+  expect(pressed('/', 'Digit7', { ...mod, shiftKey: true }), 'the slash with shift does nothing');
   await until(() => says('Keyboard Shortcuts'), 'the shortcuts');
   // the page behind a dialog stays as it is.
   const shown = () => find('[role=tablist][aria-label=Views] [aria-selected=true]')?.textContent;
@@ -338,7 +339,7 @@ check('shortcuts follow the letters of the keyboard', async () => {
   await pause(50);
   expect(shown() === before, 'the view changed behind the dialog');
   await dismiss();
-  pressed('л', 'KeyK', { ctrlKey: true });
+  pressed('л', 'KeyK', mod);
   await until(searching, 'the search on a russian keyboard');
   await dismiss();
   await view('Disasm');
@@ -415,7 +416,7 @@ check('keys, menus and the inspector follow the pane with the keyboard', async (
   row(main, '0x119e').click();
   await until(() => address() === '0x119e', 'the call');
   listing(main).focus();
-  press('Enter', listing(main), { ctrlKey: true });
+  press('Enter', listing(main), mod);
   await until(() => second() && listing(second()) && row(second(), '0x1139'), 'the called function beside it');
   // it gave way to the second pane, since nobody had asked for it.
   expect(!inspector(), 'the inspector takes the room of the second pane');
@@ -857,7 +858,7 @@ check('without room the lists lie over the view, and the lines above and below i
       // so does the function list where it has no room, until something else is used.
       if (beside) continue;
       listing().focus();
-      stroke(listing(), 'b', { ctrlKey: true, code: 'KeyB' });
+      stroke(listing(), 'b', { ...mod, code: 'KeyB' });
       await until(() => q('#functions')?.contains(doc.activeElement), 'the list with the keyboard' + where);
       expect(box('main').width === before, 'the list takes room from the view' + where);
       stroke(doc.activeElement, 'Escape');
@@ -959,7 +960,8 @@ check('the view gets the keyboard of a pane that closes', async () => {
     // a terminal takes the keyboard when it is ready.
     if (name === 'terminal drawer') await until(() => document.activeElement.matches('.xterm-helper-textarea'), 'the terminal');
     control.focus();
-    if (key) press(key, control, { ctrlKey: true, code });
+    // cmd and ` switch the windows of a mac.
+    if (key) press(key, control, { ...key === '`' ? { ctrlKey: true } : mod, code });
     else control.click();
     await until(() => !find(inside), 'no ' + name);
     await until(() => find('main').contains(document.activeElement), 'the keyboard in the view after the ' + name, () => ', but at ' + document.activeElement.outerHTML.slice(0, 80));

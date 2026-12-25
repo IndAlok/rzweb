@@ -1,7 +1,7 @@
 // the start page: what the host sends, its frame, menus, search, sizes and the line that says what happened, in the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-home.mjs npm run test:offline
 import {
-  all, analyzed, button, check, entered, expect, find, functions, give, home, named, page, project, projectChoice, projectRow, request, run, runCommand, saved, says, stroke, store,
+  all, analyzed, button, check, entered, expect, find, functions, give, home, named, page, project, projectChoice, projectRow, request, run, runCommand, saved, says, mod, stroke, store,
   type, until, upload, workers, workspace,
 } from '/suite/page-kit.mjs';
 
@@ -71,12 +71,12 @@ check('the search finds projects and commands with the keyboard alone', async ()
   await until(() => projectRow('tiny'), 'the library');
   const start = button('More for the library');
   start.focus();
-  press('k', { ctrlKey: true });
+  press('k', mod);
   await until(() => document.activeElement === search() && results().length, 'the search');
   expect(results().includes('tiny'), 'offers ' + results());
   press('Escape');
   await until(() => !results().length && document.activeElement === start, 'the way back');
-  press('k', { ctrlKey: true });
+  press('k', mod);
   await until(() => document.activeElement === search(), 'the search again');
   type(search(), 'shortc');
   await until(() => results().length === 1 && results()[0].startsWith('Keyboard shortcuts'), 'one command');
@@ -84,7 +84,7 @@ check('the search finds projects and commands with the keyboard alone', async ()
   await until(() => find('[role=dialog]')?.textContent.includes('Keyboard shortcuts'), 'the shortcuts');
   press('Escape');
   await until(() => !find('[role=dialog]'), 'the page alone');
-  press(',', { ctrlKey: true });
+  press(',', mod);
   await until(() => find('[role=dialog]')?.textContent.includes('Settings'), 'the settings');
   press('Escape');
   await until(() => !find('[role=dialog]'), 'the page again');

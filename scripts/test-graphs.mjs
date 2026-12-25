@@ -4,7 +4,7 @@ import {
   find, all, button, says, check, expect, until, pause, painted, type, choose, fixture, address, workspace, analyzed, launch, home, view, named, line, page,
   select, go, pane, runCommand, stroke, choice, rowChoice, longFunction, callChain, program, run,
 } from '/suite/page-kit.mjs';
-import { closeMenus } from '/suite/frame-kit.mjs';
+import { closeMenus, mod } from '/suite/frame-kit.mjs';
 
 const diagram = () => find('[data-graph]');
 const list = () => find('[aria-label="Graph connections"]');
@@ -156,7 +156,7 @@ check('a click selects a row, a second one follows it and ctrl opens it beside',
 
   await click(point(calls, call));
   const site = await moved(from, 'the row of the call');
-  await click(point(calls, call), { ctrlKey: true });
+  await click(point(calls, call), mod);
   await until(() => find('[aria-label="Second pane"] [aria-label="Instructions"]'), 'the called function beside');
   expect(address() === site && button('Map'), 'the graph went away');
   const wide = diagram().clientWidth;
