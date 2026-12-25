@@ -28,6 +28,8 @@ logged() {
     fi
 }
 
+# the page's tests of the server start it.
+npm --prefix mcp run build
 logged web npm test | tee "$reports/web.txt"
 logged mcp npm --prefix mcp test | tee "$reports/mcp.txt"
 # with an older engine there is everything that a test can ask for.
