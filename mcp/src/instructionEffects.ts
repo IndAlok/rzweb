@@ -114,9 +114,12 @@ function followCode(code: Node, { registers, stackPointer, programCounter }: Reg
       case '+':
       case '-':
         return sum(part('x'), part('y'), node.opcode === '-');
-      case 'ite':
+      case 'ite': {
+        const condition = node.condition as Node;
+        if (condition.opcode === 'bool') return part(condition.value ? 'x' : 'y');
         part('condition');
         return same(part('x'), part('y'));
+      }
       case 'let': {
         const name = String(node.dst);
         return valueOf(node.body as Node, { written: new Set(state.written).add(name), values: new Map(state.values).set(name, part('exp')) });

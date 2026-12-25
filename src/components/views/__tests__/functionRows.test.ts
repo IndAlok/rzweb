@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { isLibrary } from '@/lib/utils/format';
 import type { RzFunction } from '@/types/rizin';
-import { besideFunction, functionRows, nameTone } from '../functionRows';
+import { besideFunction, functionRows, nameTone, rowElements, type DrawnRow } from '../functionRows';
 
 const fn = (offset: number | string, name: string, size: number, indegree?: number) => ({ offset, name, size, indegree }) as unknown as RzFunction;
 const all = [fn(0x3000, 'main', 40, 1), fn(0x1000, 'sym.imp.puts', 6, 9), fn('18446744073709551000', 'high', 10), fn(0x2000, 'entry0', 90)];
@@ -36,4 +36,28 @@ it('knows library functions by their name', () => {
 it('colours a name by what it stands for', () => {
   expect(['sym.imp.puts', 'dbg.main', 'entry0', 'main', 'str.Usage', 'obj.table', 'section..text', 'constructor', 'mainly', ''].map(name => nameTone(name)))
     .toEqual(['text-lib', 'text-func', 'text-func', 'text-func', 'text-text', 'text-data', undefined, undefined, undefined, undefined]);
+});
+
+describe('rowElements', () => {
+  const draw = (...pages: string[]) => pages.reduce<DrawnRow[]>((before, page) => rowElements([...page], before), []);
+  const elements = (...pages: string[]) => draw(...pages).map(({ element }) => element);
+
+  it('another page takes over the elements', () => {
+    expect(elements('abcd', 'efgh')).toEqual([0, 1, 2, 3]);
+    expect(elements('abcd', 'efghij')).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(elements('abcd', 'ef', 'abcd')).toEqual([0, 1, 2, 3]);
+  });
+  it('a row that stays keeps its element, and the order of the elements stays', () => {
+    expect(elements('abcd', 'cdef')).toEqual([2, 3, 4, 5]);
+    expect(elements('cdef', 'abcd')).toEqual([4, 5, 0, 1]);
+    // b has the focus, and is drawn above or below the page.
+    expect(elements('abcd', 'befgh')).toEqual([1, 2, 3, 4, 5]);
+    expect(elements('abcd', 'efghb')).toEqual([0, 4, 5, 6, 1]);
+    expect(elements('abcd', 'axcd')).toEqual([0, 1, 2, 3]);
+  });
+  it('rows in a new order keep theirs, and none is used twice', () => {
+    const found = elements('abcdef', 'fxbadc');
+    expect([0, 2, 3, 4, 5].map(i => found[i])).toEqual([5, 1, 0, 3, 2]);
+    expect(new Set(found).size).toBe(6);
+  });
 });

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, statfs } from 'node:fs/promises';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,6 +11,7 @@ import { startHost } from './host.mjs';
 
 const skip = !process.env.RZWEB_WASM_DIR;
 const MiB = 2 ** 20;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const day = 24 * 3_600_000;
 const code = code => error => { assert.equal(error.code, code, error.message); return true; };
 async function* once(data) { yield data; }
@@ -83,4 +85,28 @@ test('a page makes, opens and deletes a link', { skip }, async t => {
   assert.equal((await ask('/links?days=7', { method: 'POST', body: data })).status, 429);
   assert.equal((await fetch(host.url + '/links/' + id, { headers: { origin: 'https://other.test' } })).status, 403);
   assert.ok(host.log.every(line => !line.includes(id)));
+});
+
+test('a server that is killed while something arrives starts again, and nothing of it can be read', { skip }, async t => {
+  const store = await mkdtemp(join(tmpdir(), 'rzweb-shared-'));
+  t.after(() => rm(store, { recursive: true, force: true, maxRetries: 5 }));
+  const first = await startHost(t, {}, { store });
+  const half = path => {
+    const sent = request(first.url + path, { method: 'POST', headers: { 'content-length': 2 * MiB } });
+    sent.on('error', () => {});
+    sent.write(randomBytes(MiB));
+  };
+  half('/links?days=1');
+  half('/jobs?plan=' + encodeURIComponent('{"depth":2}'));
+  const files = async folder => (await readdir(join(store, folder), { recursive: true })).filter(name => name.endsWith('.tmp'));
+  for (const end = Date.now() + 30_000; !(await files('links')).length || !(await files('jobs')).length; await pause(50)) assert.ok(Date.now() < end, 'nothing arrives');
+  first.child.kill('SIGKILL');
+  await first.ended;
+  const again = await startHost(t, {}, { store });
+  assert.equal((await fetch(again.url + '/health')).status, 200);
+  assert.deepEqual(await readdir(join(store, 'jobs')), []);
+  const [name] = await files('links');
+  assert.equal((await fetch(again.url + '/links/' + name)).status, 404);
+  await new SharedProjects(store, { one: MiB, all: MiB, reserve: 0 }).sweep(Date.now() + 2 * 3_600_000);
+  assert.deepEqual(await files('links'), []);
 });

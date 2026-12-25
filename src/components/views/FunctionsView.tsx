@@ -10,7 +10,7 @@ import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { cn } from '@/lib/utils';
 import { formatAddressShort, formatSize, isLibrary, plainText } from '@/lib/utils/format';
 import type { RzFunction } from '@/types/rizin';
-import { columnDigits, functionOrders, functionRows, type FunctionOrder } from './functionRows';
+import { columnDigits, functionOrders, functionRows, rowElements, type DrawnRow, type FunctionOrder } from './functionRows';
 
 interface FunctionsViewProps {
   functions: RzFunction[];
@@ -104,6 +104,8 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
   const drawn = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
   if (rows[stop] && stop < first) drawn.unshift(stop);
   else if (rows[stop] && stop >= last) drawn.push(stop);
+  const elements = useRef<DrawnRow[]>([]);
+  elements.current = rowElements(drawn.map(index => formatAddressShort(rows[index].offset) + rows[index].name), elements.current);
 
   // a selected tab gets its functions a moment later, and only then can its list scroll.
   useLayoutEffect(() => {
@@ -223,13 +225,14 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
         ) : (
           // safari takes a list without bullets for no list.
           <ul ref={body} role="list" translate="no" aria-label="Function list" className="relative font-mono text-[length:var(--list-size)]" style={{ height }}>
-            {drawn.map(index => {
+            {drawn.map((index, i) => {
               const fn = rows[index];
+              const { element } = elements.current[i];
               const { offset, name } = fn;
               const top = shift + (index - base) * rowHeight;
               const address = formatAddressShort(offset);
               if (renaming?.offset === offset) return (
-                <li key={'rename ' + address} data-function-address={address} data-function-name={name} className="absolute inset-x-0 z-10 flex items-center gap-1 bg-line px-1" style={{ top, height: rowHeight }}>
+                <li key={element} data-function-address={address} data-function-name={name} className="absolute inset-x-0 z-10 flex items-center gap-1 bg-line px-1" style={{ top, height: rowHeight }}>
                   <input aria-label="New function name" autoFocus value={renaming.value} disabled={saving} spellCheck={false} autoComplete="off"
                     className="h-full min-w-0 flex-1 border border-edge bg-sheet px-1 text-ink outline-none focus-visible:border-ink"
                     onFocus={event => event.currentTarget.select()} onChange={event => setRenaming({ offset, value: event.target.value })}
@@ -244,7 +247,7 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
                 </li>
               );
               return (
-                <Row key={address + name} fn={fn} index={index} count={rows.length} top={top} height={rowHeight} open={index === current} stop={index === stop}
+                <Row key={element} fn={fn} index={index} count={rows.length} top={top} height={rowHeight} open={index === current} stop={index === stop}
                   addressWidth={addressWidth} sizeWidth={sizeWidth} on={on} />
               );
             })}

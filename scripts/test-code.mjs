@@ -480,7 +480,7 @@ check('the listing and the assembly beside it follow each other', async () => {
   }
   // the jump at 0x4016f4 is the only line with this address. it is found as well while another text comes in.
   engine.hold('getDecompilation');
-  await comment('0x401003', 'another text');
+  await comment('0x40152b', 'another text');
   stroke(find('[aria-label="Instruction comment"]'), 'Enter');
   await until(() => engine.held, 'the text with the comment');
   type(search(), '0x4016f9');

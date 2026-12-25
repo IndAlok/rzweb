@@ -234,6 +234,7 @@ export default function AnalysisPage() {
   const fileTabs = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const drawerRef = useRef<RizinTerminalRef>(null);
+  const drawerAsked = useRef(false);
   const instancesRef = useRef(new Map<string, TabRuntime>());
   const leavingRef = useRef(new Set<string>());
 
@@ -1104,7 +1105,10 @@ export default function AnalysisPage() {
       if (inspectorBeside) setInspectorOpen(!inspectorWanted);
       else setOver(over === 'inspector' ? null : 'inspector');
     } else if (small) navigation.openView('terminal');
-    else if (!drawerOpen || showDrawer) setDrawerOpen(!drawerOpen);
+    else if (!drawerOpen || showDrawer) {
+      drawerAsked.current = !drawerOpen && !!activeInstance;
+      setDrawerOpen(!drawerOpen);
+    }
     // the only terminal is already on screen.
     else mainRef.current?.closest('[data-work]')?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus();
   };
@@ -1196,7 +1200,11 @@ export default function AnalysisPage() {
     openString: (address: Address) => { if (links.offsetOf(address) != null) navigation.openHex(address); else setMappedAddress(address64(address)); },
     searchStrings: (query: string) => setSearchOpen({ mode: 'records', search: { domain: 'strings', query } }),
     openScript, goToByte, typeCommand,
-    focusDrawer: () => drawerRef.current?.focus(),
+    // a terminal that comes with a file or a view leaves the keyboard where it is.
+    drawerReady: () => {
+      if (drawerAsked.current || document.activeElement === document.body) drawerRef.current?.focus();
+      drawerAsked.current = false;
+    },
     commands: () => [...commandsOf(menus), ...settingCommands(act.settings)],
     recent, panes: () => paneEntries(page),
     // where the keyboard goes when nothing had it before.
@@ -1426,7 +1434,7 @@ export default function AnalysisPage() {
           {showDrawer && (
             <Drawer label="Terminal drawer" resize="Resize terminal drawer" height={docks.drawer} onHeight={height => setDock('drawer', height)}>
               <RizinTerminal ref={drawerRef} key={activeTabId} rizin={activeInstance} className="min-h-0 w-full flex-1" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand}
-                draft={activeTab?.draft} onDraftConsumed={clearDraft} onReady={on.focusDrawer} onRestart={restartEngine} onOpenScript={on.openScript}
+                draft={activeTab?.draft} onDraftConsumed={clearDraft} onReady={on.drawerReady} onRestart={restartEngine} onOpenScript={on.openScript}
                 head={tools => <PaneHead title="Terminal" close={() => setDrawerOpen(false)} closeLabel="Close terminal drawer">{tools}</PaneHead>} />
             </Drawer>
           )}

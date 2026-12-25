@@ -907,6 +907,14 @@ check('the drawer and the terminal view show one session', async () => {
   await until(() => find('main').contains(document.activeElement) && document.activeElement.matches('.xterm-helper-textarea'), 'the keyboard in the view');
   await view('Disasm');
   await until(() => terminal(drawer()).includes('one session'), 'the drawer again');
+  // a terminal that comes with another file leaves the keyboard where it is.
+  await add('second', await fixture('tables'));
+  await until(() => active('second') && address(), 'another file');
+  tab('tables').focus();
+  tab('tables').click();
+  await until(() => active('tables') && terminal(drawer()).includes('one session'), 'the terminal of the first file');
+  await pause(200);
+  expect(document.activeElement === tab('tables'), 'the keyboard went from the tab to ' + document.activeElement.outerHTML.slice(0, 80));
   (await until(() => listing(find('main')), 'the listing')).focus();
   shortcut('`', 'Backquote');
   await until(() => !drawer(), 'no drawer');

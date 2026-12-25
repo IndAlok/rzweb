@@ -50,3 +50,22 @@ export function besideFunction(functions: readonly RzFunction[], address: Addres
   }
   return found;
 }
+
+export interface DrawnRow { row: string; element: number }
+
+// the element for each row. a row that stays keeps its own, a new one takes over what stood at its place and is not needed any more.
+// only a new order of the rows moves an element.
+export function rowElements(rows: readonly string[], before: readonly DrawnRow[]): DrawnRow[] {
+  const wanted = new Set(rows);
+  const places = new Map(before.map(({ row }, place) => [row, place]));
+  let [next, unused] = [0, 1 + Math.max(-1, ...before.map(({ element }) => element))];
+  return rows.map(row => {
+    let place = places.get(row);
+    if (place === undefined) {
+      if (next >= before.length || wanted.has(before[next].row)) return { row, element: unused++ };
+      place = next;
+    }
+    next = Math.max(next, place + 1);
+    return { row, element: before[place].element };
+  });
+}
