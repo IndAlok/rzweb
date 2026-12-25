@@ -53,6 +53,4 @@ it('finds where a row leads, and copies it with tabs between the cells', () => {
 it('explains the filter with values of the table', () => {
   expect(filterExamples(columns, [{ at: 0 }, { at: 0x401000, name: 'main' }]).map(([, text]) => text)).toEqual(['main', '0x401000', '4198400']);
   expect(filterExamples(columns, [])).toEqual([]);
-  expect(filterExamples(columns, [{ name: '@8\t@' }, { name: 'q', note: 'noted' }, { name: ' inflate 1.3' }])).toEqual([['Text in any column', 'inflate']]);
-  expect(filterExamples(columns, [{ name: '\t@8' }])).toEqual([['Text in any column', '@8']]);
 });

@@ -2,8 +2,8 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-data.mjs npm run test:offline
 import {
   page, find, all, button, says, pause, check, expect, until, type, choose, give, fixture, tab, ready, upload, show, entered, workspace, add,
-  home, settled, analyzed, view, line, address, byteAtCursor, pane, submit, command, named, unlock, dismiss, openPalette, run, runCommand, choice, rowChoice, offer, stroke, records,
-  explorer, details, reads, frame, savedProject,
+  home, settled, analyzed, view, line, address, byteAtCursor, pane, submit, command, named, unlock, dismiss, openPalette, run, runCommand, choice,
+  rowChoice, offer, stroke, records, explorer, details, reads, frame, savedProject, mod,
 } from '/suite/page-kit.mjs';
 
 const files = new Map();
@@ -286,7 +286,7 @@ check('a table is one stop for the keyboard, and its keys select, open, copy and
   expect(details.textContent.includes(start) && details.querySelector('pre').textContent.includes('"vsize"'), 'the details are ' + details.textContent);
   stroke(details.querySelector('button'), 'Escape');
   await until(() => !find('[aria-label="Details of .text"]') && document.activeElement === rows, 'closed details');
-  stroke(rows, 'c', { ctrlKey: true });
+  stroke(rows, 'c', mod);
   await until(() => copied === '.text', 'the copied name');
   stroke(rows, 'Enter');
   await until(() => address() === start && line(start), 'the start of the section');

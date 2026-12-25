@@ -75,7 +75,7 @@ export const EngineState = memo(function EngineState({ engines, missing, show, r
         return (
           <li key={item.id} className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
-              <p translate="no" className="truncate font-mono text-xs" title={item.name}>{item.name}</p>
+              <p className="truncate font-mono text-xs" title={item.name}>{item.name}</p>
               <p className="text-ink-2">Working on {item.text}, {time(item.seconds)}</p>
             </div>
             {label && <Button variant="outline" size="sm" disabled={label.endsWith('…')} onClick={() => end(item)}>{label}</Button>}

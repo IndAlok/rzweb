@@ -1,12 +1,12 @@
-import { useSettingsStore, type ActivePanel } from '@/stores';
+import type { ActivePanel } from '@/stores';
 
 // Show the right modifier name for the host platform.
-export const isMac =
+const isMac =
   typeof navigator !== 'undefined' &&
   /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
 
 export const MOD_KEY = isMac ? 'Cmd' : 'Ctrl';
-export const ALT_KEY = isMac ? 'Option' : 'Alt';
+export const ALT_KEY = 'Alt';
 
 type Stroke = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey'>;
 
@@ -105,11 +105,7 @@ export const KEYS = {
   decompiler: ['D'],
 } as const;
 
-const LETTERS: readonly (readonly string[])[] = [KEYS.goTo, KEYS.references, KEYS.rename, KEYS.comment, KEYS.type, KEYS.graph, KEYS.hex, KEYS.decompiler];
-const lettersOff = () => !useSettingsStore.getState().letterKeys;
-
-// empty for a key that is switched off.
-export const keyText = (keys: readonly string[]) => LETTERS.includes(keys) && lettersOff() ? '' : keys.join('+');
+export const keyText = (keys: readonly string[]) => keys.join('+');
 
 export const GLOBAL_SHORTCUTS: readonly KeyShortcut[] = [
   { keys: KEYS.search, description: 'Go to an address or name, or run a command' },
@@ -137,7 +133,7 @@ const codeViews: readonly ActivePanel[] = ['disasm', 'graph', 'callgraph', 'deco
 
 // what a single letter does in a view of code. the hex view only takes the one that asks for an address.
 export function codeCommand(event: Stroke & Pick<KeyboardEvent, 'target' | 'isComposing'>, view: ActivePanel): CodeCommand | null {
-  if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing || (event.key.length === 1 && lettersOff())) return null;
+  if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return null;
   const element = event.target as HTMLElement | null;
   if (field(element) || element?.isContentEditable || element?.closest?.('select, [role=dialog], [role=alertdialog], [role=menu], .xterm')) return null;
   // a button that has the focus is pressed with it.

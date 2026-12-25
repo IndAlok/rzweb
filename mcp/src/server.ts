@@ -77,7 +77,6 @@ import {
 } from './store.js';
 import { WasmEngine, paginate } from './engine.js';
 import { permittedPath } from './fileScope.js';
-import { checkFileName, isHeld } from './move.js';
 import { cleanName } from './names.js';
 import { lookText, readFacts, type TargetFacts } from './targetFacts.js';
 import { ANALYZE_FUNCTION_PROMPT, FIND_VULNS_PROMPT, TRIAGE_PROMPT } from './prompts.js';
@@ -393,16 +392,10 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
   // looks at every path before it writes the first file.
   const saveFiles = async (contents: Record<string, Uint8Array | FileBytes>) => {
     const taken = () => new ToolError('file-exists', 'That file exists. Choose another path or start with --allow-write.');
-    const places = await Promise.all(Object.entries(contents).map(async ([file, data]) => {
-      checkFileName(path.basename(file));
-      return { target: await permittedPath(file, files), data };
-    }));
+    const places = await Promise.all(Object.entries(contents).map(async ([file, data]) => ({ target: await permittedPath(file, files), data })));
     if (!allowWrite) for (const { target } of places) if (await fs.lstat(target).catch(() => null)) throw taken();
     for (const { target, data } of places) {
-      await atomicWrite(target, data, allowWrite).catch(error => {
-        if (isHeld(error)) throw new ToolError('file-unavailable', target + ' could not be written. Another program has it open, or its folder is protected. Close it there or choose another path.');
-        throw error instanceof Error && 'code' in error && error.code === 'EEXIST' ? taken() : error;
-      });
+      await atomicWrite(target, data, allowWrite).catch(error => { throw error instanceof Error && 'code' in error && error.code === 'EEXIST' ? taken() : error; });
     }
   };
 

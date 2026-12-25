@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { atomicRemoval, atomicWrite, isStorageRefused, sharedDatabase } from '../transaction';
+import { atomicRemoval, atomicWrite, sharedDatabase } from '../transaction';
 
 // a page of an older build keeps its connection and does not react to an upgrade.
 async function olderWindow(name: string) {
@@ -42,20 +42,4 @@ it.each([atomicWrite, atomicRemoval])('says what an abort without a reason can m
   // webkit does this when the disk has no room at all, also when rows are only removed.
   await expect(change(() => db.transaction('rows', 'readwrite'), async tx => { tx.abort(); }))
     .rejects.toThrow('The browser could not write to its storage. The disk may be full.');
-});
-
-it.each([
-  ['blocks the data of this site', () => { throw new DOMException('The operation is insecure.', 'SecurityError'); }, true],
-  ['has no storage in a private window', () => {
-    return Object.create(IDBOpenDBRequest.prototype, {
-      error: { value: new DOMException('A mutation operation was attempted.', 'InvalidStateError') },
-      addEventListener: { value: (type: string, listener: () => void) => { if (type === 'error') setTimeout(listener); } },
-      removeEventListener: { value: () => undefined },
-    });
-  }, true],
-  ['cannot read a damaged one', () => { throw new DOMException('Internal error opening backing store.', 'UnknownError'); }, false],
-])('knows that a browser %s', async (_name, open, refused) => {
-  vi.spyOn(indexedDB, 'open').mockImplementation(open);
-  const problem = await sharedDatabase('refused', 1, () => undefined)().catch((error: unknown) => error);
-  expect(isStorageRefused(problem)).toBe(refused);
 });

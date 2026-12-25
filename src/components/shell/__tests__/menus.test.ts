@@ -1,6 +1,5 @@
 import { expect, it, vi } from 'vitest';
 import type { MenuItem } from '@/components/ui/Menu';
-import { KEYS, keyText } from '@/lib/shortcuts';
 import { VIEWS } from '@/lib/views';
 import { addressEntries, commandsOf, menusOf, PANES, VIEW_GROUPS, type LineActions, type Page } from '../menus';
 import { PLACES, placeOf, viewIn } from '../smallPlaces';
@@ -40,7 +39,7 @@ it('says why a command cannot be used', () => {
   const stillThere = all({ closed }).filter(({ blocked }) => blocked === undefined).map(({ label }) => label);
   expect(stillThere).toEqual(['Open another binary', 'Open project file', 'Close tab', 'Back to Home', ...VIEW_GROUPS.flat().map(id => VIEWS.find(view => view.id === id)!.title),
     'Function list', 'Inspector', 'Follow the system', 'Rizin Dark', 'Midnight', 'Nord', 'Dracula', 'Carbon', 'High Contrast Dark', 'Rizin Light', 'Solarized Light', 'High Contrast Light',
-    'Compact', 'Normal', 'Large', 'Addresses', 'Bytes', 'Reset layout', 'Address or name', 'Settings', 'Keyboard shortcuts', 'Formats and processors', 'Engine report', 'Report a problem', 'Licenses']);
+    'Compact', 'Normal', 'Large', 'Addresses', 'Bytes', 'Reset layout', 'Settings', 'Keyboard shortcuts', 'Engine report', 'Report a problem', 'Licenses']);
   expect(find('Save project', { closed }).blocked).toBe(closed);
   expect(find('Open another binary', { tabs: { open: 3, most: 3 } }).blocked).toBe('Up to 3 binaries can be open at once.');
   expect(find('Context history', { closed, failed: true }).blocked).toBeUndefined();
@@ -79,12 +78,6 @@ it('runs what it says', () => {
   expect(act.search).toHaveBeenCalledWith('>');
 });
 
-it('has an entry for every key of the page and of the code', () => {
-  const keys = new Set(all().map(command => command.keys));
-  // the others are the panes themselves, a second way to the search field and two views, which have entries of their own.
-  expect((Object.keys(KEYS) as (keyof typeof KEYS)[]).filter(name => !keys.has(keyText(KEYS[name])))).toEqual(['pane', 'goTo', 'graph', 'decompiler']);
-});
-
 it('gives no two commands of a menu the same name', () => {
   const names = all({ marks: [], recent: [] }).map(({ menu, label }) => menu + ': ' + label);
   expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
@@ -115,7 +108,7 @@ it('adds what the row of a listing knows to the menu of its address', () => {
   });
   const labels = (change?: Partial<LineActions>) => addressEntries({ ...page(), act: { ...page().act, decode: vi.fn() } }, undefined, row(change)).map(entry => entry?.label ?? '');
   expect(labels()).toEqual(['Go to 0x2040', 'Open in second pane', 'References', 'Comment', '', 'Rename', 'Set type', 'Highlight', 'Bookmark address', '',
-    'Show in hex', 'Decode overrides', 'Evaluate from here', '', 'Copy address', 'Copy instruction', '', 'Inspector']);
+    'Show in hex', 'Decode overrides', '', 'Copy address', 'Copy instruction', '', 'Inspector']);
   // a phone has no second pane, and its bar shows the first three.
   expect(labels({ beside: undefined }).slice(0, 3)).toEqual(['Go to 0x2040', 'References', 'Comment']);
   expect(labels({ targets: [], select: { label: 'Select from 0x1000 to here' } })).toEqual(expect.arrayContaining(['Go to target', 'Select from 0x1000 to here']));

@@ -1,6 +1,5 @@
 import { fileGone } from '../../../mcp/src/fileBytes';
 import { Sha256 } from '../../../mcp/src/sha256';
-import { hold } from './jobLock';
 import { listContexts, partLock, removeStrayParts, storePart, type StoredFile } from './contextStore';
 
 const PART = 32 * 2 ** 20;
@@ -42,7 +41,7 @@ export async function importFile<T>(file: File, { signal, onProgress }: Options,
   const id = crypto.randomUUID();
   const worker = new Worker(new URL('./fileImport.worker.ts', import.meta.url), { type: 'module', name: 'file-import' });
   try {
-    return await hold(partLock(id), async () => use(await new Promise<StoredFile>((resolve, reject) => {
+    return await navigator.locks.request(partLock(id), async () => use(await new Promise<StoredFile>((resolve, reject) => {
       const stop = () => reject(signal!.reason);
       signal?.addEventListener('abort', stop);
       if (signal?.aborted) stop();

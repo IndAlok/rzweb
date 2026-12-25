@@ -51,13 +51,12 @@ const DialogContent = React.forwardRef<
 >(({ className, overlayClassName, focusFirst, children, ...props }, ref) => (
   <DialogPortal>
     <DialogPrimitive.Overlay
-      className={cn('fixed inset-0 z-40 grid grid-cols-1 overflow-y-auto bg-black/50 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in sm:p-6', overlayClassName)}>
+      className={cn('fixed inset-0 z-40 grid grid-cols-1 place-items-center overflow-y-auto bg-black/50 data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in sm:p-6', overlayClassName)}>
       <DialogPrimitive.Content
         ref={ref}
         {...useDialogFocus(focusFirst)}
         className={cn(
-          // margins in the middle leave the start of a dialog in reach that is larger than the window.
-          'relative m-auto grid w-full max-w-lg grid-cols-1 gap-4 border-edge bg-raised p-5 text-ink shadow-lg outline-none',
+          'relative grid w-full max-w-lg gap-4 border-edge bg-raised p-5 text-ink shadow-lg outline-none',
           'max-sm:min-h-full max-sm:max-w-none max-sm:content-start sm:rounded-lg sm:border',
           className
         )}

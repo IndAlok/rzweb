@@ -1,4 +1,3 @@
-import { toClipboard } from '@/lib/copy';
 import { decodeText, textEncodings, type TextEncoding } from '@/lib/rizin/fileSearch';
 import { toast } from '@/lib/toast';
 import { downloadBytes } from '@/lib/utils/download';
@@ -33,7 +32,7 @@ export async function copyRange({ length, read, name }: ByteRange, format: Range
     } catch {
       throw new Error(`These bytes are not ${textEncodings[format as TextEncoding]} text. Copy them as hex instead.`);
     }
-    await toClipboard(text);
+    await navigator.clipboard.writeText(text);
     toast.success('Range copied');
   } catch (error) {
     toast.error(error instanceof Error ? error.message : String(error));

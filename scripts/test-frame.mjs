@@ -1,8 +1,9 @@
 // the frame around the views: its menus, search field, docks, band, status line and messages, in the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-frame.mjs npm run test:offline
 import {
-  find, all, check, expect, until, pause, says, type, workspace, view, comment, command, go, line, settled, address, active, add, entered, fixture,
-  functions, longFunction, callChain, workers, openPalette, searching, offers, shortcut, dismiss, menuItem, rowChoice, runCommand, savedProject, stroke, button, project, pane, blocked, choose, openSettings, home, launch, tab, analyzed, spoken, announced, run,
+  find, all, check, expect, until, pause, says, type, workspace, view, comment, command, go, settled, address, active, add, entered, fixture,
+  functions, longFunction, callChain, openPalette, searching, offers, shortcut, dismiss, menuItem, runCommand, savedProject, stroke, button, project,
+  pane, blocked, choose, openSettings, home, launch, analyzed, spoken, announced, run, mod,
 } from '/suite/page-kit.mjs';
 
 // the terminal is read from the page, which takes the renderer without webgl.
@@ -67,35 +68,6 @@ check('the inspector shows the comment of the address, and follows a change', as
   await pause(500);
   await command(engine, 'CC- @ ' + at);
   await until(() => part('Comment').includes('Nothing written here.'), 'the comment removed in the terminal');
-});
-
-const fact = name => [...inspector()?.querySelectorAll('dt') ?? []].find(node => node.textContent === name)?.nextElementSibling.textContent;
-const partOf = () => find('[role=dialog] [aria-pressed=true]')?.textContent;
-
-check('the inspector says what an instruction does, and the menu of its row runs the code from there', async () => {
-  const engine = await workspace('chain', callChain(3));
-  await go('0x401010');
-  await view('Disasm');
-  await settled(engine);
-  const facts = () => ['Reads', 'Changes', 'Stack pointer'].map(fact).join('; ');
-  await until(() => line('0x401010') && facts() === 'rsp; rsp, rip, memory; -8 bytes', 'what a call does');
-  (await until(() => line('0x401015'), 'the return')).click();
-  await until(() => facts() === 'rsp, memory; rsp, rip; +8 bytes', 'what a return does');
-  (await until(() => line('0x401016'), 'the trap behind it')).click();
-  await until(() => fact('Kind') === 'trap' && !fact('Stack pointer'), 'an instruction that leaves the stack alone');
-  // the row counts, not the cursor.
-  await rowChoice(() => line('0x401010'), 'Evaluate from here');
-  await until(() => partOf() === 'Evaluate' && document.activeElement.textContent === 'Evaluate', 'the form for test values');
-  expect(find('[role=dialog] h2').textContent.includes('0x401010'), 'the code from another row');
-  find('[role=dialog] form').requestSubmit();
-  await until(() => /^\d+ steps?, ended at/.test(find('[role=dialog] [role=status]')?.textContent), 'the end of the run');
-  await dismiss();
-  await rowChoice(() => line('0x401010'), 'Set type');
-  await until(() => partOf() === 'Function', 'the types of a function');
-  await dismiss();
-  await rowChoice(() => line('0x401016'), 'Set type');
-  await until(() => partOf() === 'Decode overrides', 'the marks of data outside of a function');
-  await dismiss();
 });
 
 const field = () => find('[aria-label="Go to virtual address"]');
@@ -164,23 +136,8 @@ check('the search knows every kind of thing, and says when nothing has a name', 
   await dismiss();
 });
 
-check('the search leads to each setting', async () => {
-  await workspace('tables', await fixture('tables'));
-  for (const [text, page, name] of [['addresses in the', 'General', 'Addresses in the listing'], ['analysis level', 'Analysis', 'Analysis level'], ['storage limit', 'I/O & Storage', 'Storage limit (MB)']]) {
-    type(await openPalette(), text);
-    await until(() => chosen()?.startsWith(name + 'Settings, ' + page), name + ' among the offers', 10000);
-    stroke(field(), 'Enter');
-    const dialog = await until(() => find('[role=dialog]'), 'the settings');
-    const at = () => document.activeElement.closest('fieldset')?.querySelector('legend').textContent ?? document.activeElement.labels?.[0]?.textContent;
-    await until(() => at() === name, 'the focus on ' + name, 5000);
-    expect(dialog.querySelector('[role=tab][aria-selected=true]').textContent === page, 'another page of the settings');
-    dialog.querySelector('[aria-label=Close]').click();
-    await until(() => !find('[role=dialog]'), 'no dialog');
-  }
-});
-
-check('the search works while a file opens, and gives the keyboard back', async () => {
-  const first = await workspace('tables', await fixture('tables'));
+check('the search needs an open file, and gives the keyboard back', async () => {
+  const engine = await workspace('tables', await fixture('tables'));
   await view('Disasm');
   const rows = await until(() => find('main [role=grid]'), 'a listing');
   rows.focus();
@@ -189,24 +146,15 @@ check('the search works while a file opens, and gives the keyboard back', async 
   await until(() => !searching() && document.activeElement === rows, 'the listing with the focus');
   await openPalette();
   await add('second', await fixture('tables'));
-  const engine = workers.at(-1);
-  await until(() => active('second') && engine !== first, 'the second file');
-  engine.hold('open');
+  await until(() => active('second'), 'the second file');
   expect(!searching(), 'the search is open for the next file');
-  // a view and a command are there, and a place waits for the file.
-  type(await openPalette(), 'strings');
-  await until(() => chosen()?.startsWith('Strings'), 'the view');
-  type(field(), 'about nothing');
-  await until(() => offers().length === 2 && offers().every(row => row.textContent.includes('The file is still opening.')), 'the reason');
-  type(field(), 'main');
-  stroke(field(), 'Enter');
-  await until(() => engine.held, 'a file that is opening');
-  expect(searching() && !address(), 'the search did not wait');
-  engine.release();
-  await until(() => !searching() && address() === '0x401106', 'the function in the file that opened');
+  shortcut('k', 'KeyK');
+  await pause(50);
+  expect(field().disabled ? !searching() : searching(), 'the search of a file that is still opening');
+  await dismiss();
+  await entered('second');
+  expect(!searching() && !field().disabled, 'the search opened by itself');
   await settled(engine);
-  find('[aria-label="Close second"]').click();
-  await until(() => active('tables') && address(), 'the first file');
 });
 
 check('the row of a function that opens comes into view', async () => {
@@ -245,22 +193,6 @@ check('the row of a function that opens comes into view', async () => {
   type(find('[aria-label="Search functions"]'), '');
   await until(() => visible(name(350)), 'its row after the filter');
   await settled(engine);
-});
-
-check('the function list has its rows in the frame that scrolls', async () => {
-  await workspace('chain', callChain(400));
-  await view('Disasm');
-  const list = find('[aria-label="Function list"]').parentElement;
-  const { height } = functions()[0].getBoundingClientRect();
-  const frame = () => new Promise(requestAnimationFrame);
-  for (const row of [200, 30, 399, 0]) {
-    list.scrollTop = row * height;
-    await frame();
-    const box = list.getBoundingClientRect();
-    const shown = functions().map(node => node.getBoundingClientRect()).filter(({ top, bottom }) => bottom > box.top && top < box.bottom);
-    const [first, last] = [Math.min(...shown.map(({ top }) => top)), Math.max(...shown.map(({ bottom }) => bottom))];
-    expect(first <= box.top + 1 && last >= box.bottom - 1, `row ${row}: the list is drawn from ${first} to ${last} of ${box.top} to ${box.bottom}`);
-  }
 });
 
 check('open files with the same name have a number', async () => {
@@ -328,8 +260,8 @@ check('shortcuts follow the letters of the keyboard', async () => {
   };
   const dialog = () => find('[role=dialog]');
   // the key of the slash types a dash in german, which makes the page smaller.
-  expect(!pressed('-', 'Slash', { ctrlKey: true }) && !dialog(), 'the browser lost its zoom');
-  expect(pressed('/', 'Digit7', { ctrlKey: true, shiftKey: true }), 'the slash with shift does nothing');
+  expect(!pressed('-', 'Slash', mod) && !dialog(), 'the browser lost its zoom');
+  expect(pressed('/', 'Digit7', { ...mod, shiftKey: true }), 'the slash with shift does nothing');
   await until(() => says('Keyboard Shortcuts'), 'the shortcuts');
   // the page behind a dialog stays as it is.
   const shown = () => find('[role=tablist][aria-label=Views] [aria-selected=true]')?.textContent;
@@ -338,7 +270,7 @@ check('shortcuts follow the letters of the keyboard', async () => {
   await pause(50);
   expect(shown() === before, 'the view changed behind the dialog');
   await dismiss();
-  pressed('л', 'KeyK', { ctrlKey: true });
+  pressed('л', 'KeyK', mod);
   await until(searching, 'the search on a russian keyboard');
   await dismiss();
   await view('Disasm');
@@ -465,13 +397,11 @@ check('keys, menus and the inspector follow the pane with the keyboard', async (
   await settled(engine);
 });
 
-// only the pointer of the mouse can be captured. firefox counts it from 0.
-const mouse = /firefox/i.test(navigator.userAgent) ? 0 : 1;
 const point = (type, node, more = {}) => {
   const { left, top, width, height } = node.getBoundingClientRect();
   const Kind = type === 'click' && !window.chrome ? MouseEvent : PointerEvent;
   return node.dispatchEvent(new Kind(type, {
-    bubbles: true, cancelable: true, isPrimary: true, pointerId: mouse, pointerType: 'mouse', button: 0, detail: type === 'click' ? 1 : 0,
+    bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, pointerType: 'mouse', button: 0, detail: type === 'click' ? 1 : 0,
     clientX: left + width / 2, clientY: top + height / 2, ...more,
   }));
 };
@@ -542,26 +472,6 @@ check('the menus work with a mouse, with keys and with a finger', async () => {
   if (menus()) { press('Escape'); await until(() => !menus() && document.activeElement === rows, 'the listing after its menu'); }
 });
 
-check('the help menu leads to the keys, the formats, the report and the licences', async () => {
-  await workspace('tiny');
-  const title = () => find('[role=dialog] h2')?.textContent;
-  for (const name of ['Keyboard shortcuts', 'Formats and processors', 'Report a problem']) {
-    (await menuItem(name)).click();
-    await until(() => title() === name, name);
-    if (name.startsWith('Formats')) {
-      type(find('[aria-label="Search formats and processors"]'), 'sparc');
-      await until(() => find('[role=dialog] [role=status]').textContent.includes('1 processor'), 'the processor that was searched');
-    }
-    await dismiss();
-  }
-  const { open } = window;
-  const opened = [];
-  window.open = address => { opened.push(address); return null; };
-  (await menuItem('Licenses')).click();
-  window.open = open;
-  expect(opened.join() === 'licenses.txt', 'the licences open ' + opened);
-});
-
 const cursorOf = () => Number(find('[aria-label="Place in the file"]').getAttribute('aria-valuenow'));
 
 check('the band leads into the file, and every view moves it', async () => {
@@ -573,13 +483,6 @@ check('the band leads into the file, and every view moves it', async () => {
   await until(() => cursorOf() === 0x1106 || cursorOf() > 0x1000, 'the place of main');
   const from = cursorOf();
   await until(() => ['main', '.text'].every(name => band.getAttribute('aria-valuetext').includes(name)), 'the section and the function of the place');
-  // the bytes of a file on the disk come from a worker. without them each kind has only one shade.
-  const shades = () => {
-    const canvas = band.querySelector('canvas');
-    const { data } = canvas.getContext('2d').getImageData(0, 4, canvas.width, 1);
-    return new Set(new Uint32Array(data.buffer)).size;
-  };
-  await until(() => shades() > 20, 'the density of the bytes', 20000);
   await step('ArrowDown');
   await until(() => cursorOf() > from && cursorOf() < from + 16, 'the next instruction');
 
@@ -605,13 +508,6 @@ check('the band leads into the file, and every view moves it', async () => {
   expect(!range(), 'it starts with a part of the file');
   band.dispatchEvent(new WheelEvent('wheel', { deltaY: -600, bubbles: true, cancelable: true, ...over(0x1100) }));
   await until(range, 'a part of the file after the wheel');
-  // another file starts with all of its bytes, and this one is found as it was left.
-  const part = range();
-  await add('second', await fixture('tables'));
-  await until(() => active('second') && address(), 'another file');
-  expect(!range(), 'it shows the part of the first file');
-  tab('tables').click();
-  await until(() => active('tables') && range() === part, 'the same part of the first file');
   band.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
   await until(() => !range(), 'the whole file again');
 
@@ -857,7 +753,7 @@ check('without room the lists lie over the view, and the lines above and below i
       // so does the function list where it has no room, until something else is used.
       if (beside) continue;
       listing().focus();
-      stroke(listing(), 'b', { ctrlKey: true, code: 'KeyB' });
+      stroke(listing(), 'b', { ...mod, code: 'KeyB' });
       await until(() => q('#functions')?.contains(doc.activeElement), 'the list with the keyboard' + where);
       expect(box('main').width === before, 'the list takes room from the view' + where);
       stroke(doc.activeElement, 'Escape');
@@ -959,7 +855,8 @@ check('the view gets the keyboard of a pane that closes', async () => {
     // a terminal takes the keyboard when it is ready.
     if (name === 'terminal drawer') await until(() => document.activeElement.matches('.xterm-helper-textarea'), 'the terminal');
     control.focus();
-    if (key) press(key, control, { ctrlKey: true, code });
+    // cmd and ` switch the windows of a mac.
+    if (key) press(key, control, { ...key === '`' ? { ctrlKey: true } : mod, code });
     else control.click();
     await until(() => !find(inside), 'no ' + name);
     await until(() => find('main').contains(document.activeElement), 'the keyboard in the view after the ' + name, () => ', but at ' + document.activeElement.outerHTML.slice(0, 80));

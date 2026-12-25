@@ -26,8 +26,6 @@ interface UIState {
   settingsDialogOpen: boolean;
   // the page of the settings that is shown first.
   settingsPage: string;
-  // the id of the control that gets the focus there.
-  settingsRow?: string;
   shortcutsDialogOpen: boolean;
   currentAddress: Address;
   // the code around it, as the last jump asked for it.
@@ -42,7 +40,7 @@ interface UIState {
 
   openPalette: (text?: string) => void;
   closePalette: () => void;
-  setSettingsDialogOpen: (open: boolean, page?: string, row?: string) => void;
+  setSettingsDialogOpen: (open: boolean, page?: string) => void;
   setShortcutsDialogOpen: (open: boolean) => void;
   // a place that names no address is only another view of the current one.
   show: (place: { view: ActivePanel; filter: string; listing: ListingTarget; address?: Address }, hexJump: boolean) => void;
@@ -63,7 +61,7 @@ export const useUIStore = create<UIState>()((set) => ({
 
   openPalette: (paletteText = '') => set({ commandPaletteOpen: true, paletteText }),
   closePalette: () => set({ commandPaletteOpen: false }),
-  setSettingsDialogOpen: (settingsDialogOpen, settingsPage = 'general', settingsRow) => set({ settingsDialogOpen, settingsPage, settingsRow }),
+  setSettingsDialogOpen: (settingsDialogOpen, settingsPage = 'general') => set({ settingsDialogOpen, settingsPage }),
   setShortcutsDialogOpen: (shortcutsDialogOpen) => set({ shortcutsDialogOpen }),
   show: ({ view, filter, listing, address }, hexJump) => set(state => ({
     currentView: view, viewFilter: filter, listing, hexJumps: state.hexJumps + Number(hexJump),

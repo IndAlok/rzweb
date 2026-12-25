@@ -44,10 +44,9 @@ export function useListing(
     target?.linear !== undefined && (inListing || (inGraph && !!fn)));
   const drawn = useEngineData(rizin, target, revision,
     async rz => readFlowGraph(await rz.getFunctionDetails(target!.address, false, true)), inGraph && !!fn);
-  // rows that could not be read again stay, below what went wrong.
-  const listing = whole.last ?? first.last;
+  const listing = whole.value ?? first.value;
   return {
-    target, fn, whole: whole.last, reading: whole.loading, graph: drawn,
+    target, fn, whole: whole.value, reading: whole.loading, graph: drawn,
     lines: listing?.lines ?? NO_LINES,
     report: listing?.report,
     problem: owner.error ?? whole.error ?? listing?.message,

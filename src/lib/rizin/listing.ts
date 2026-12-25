@@ -68,9 +68,6 @@ export function listingFor(
 const near = (refs: { address: string; type: string }[]) =>
   refs.map(({ address, type }) => ({ addr: addressValue(address)!, type }));
 
-// rizin writes a name behind a number in data that is an address. zero leads nowhere.
-const pointer = (text: string) => addressValue(/^\.\w+ (0x0*[1-9a-f][\da-f]*) ; /.exec(text)?.[1]);
-
 function disassemblyLines(disasm: unknown): RzDisasmLine[] {
   type Op = Record<string, unknown> | null;
   const parsed = disasm as { ops?: Op[]; instructions?: Op[] } | Op[] | null | undefined;
@@ -82,9 +79,6 @@ function disassemblyLines(disasm: unknown): RzDisasmLine[] {
     const row = instructionRow(op);
     const jump = addressValue(row.call ?? row.jump) ?? undefined;
     const fail = addressValue(row.fail) ?? undefined;
-    const refs = near(row.references).filter(ref => ref.addr !== jump && ref.addr !== fail);
-    const target = row.data ? pointer(row.text) : null;
-    if (target !== null && !refs.some(({ addr }) => addr === target)) refs.push({ addr: target, type: 'DATA' });
     return [{
       offset, jump, fail,
       size: Number(op.size ?? 0),
@@ -93,7 +87,7 @@ function disassemblyLines(disasm: unknown): RzDisasmLine[] {
       disasm: stripAnsi(row.text),
       type: String(op.type ?? ''),
       comment: row.comment,
-      refs,
+      refs: near(row.references).filter(ref => ref.addr !== jump && ref.addr !== fail),
       xrefs: near(row.referenced_by),
       flags: row.flags,
       fn: op.fcn_addr === undefined ? undefined : addressValue(row.function),
@@ -101,11 +95,9 @@ function disassemblyLines(disasm: unknown): RzDisasmLine[] {
   });
 }
 
-// where a line leads, its jump first. a condition that only goes on to the next line is no place to go.
-export function leadsTo({ offset, size, jump, fail, refs }: RzDisasmLine): Address[] {
-  const places = [jump, ...refs.map(({ addr }) => addr), fail === addAddress(offset, size) ? undefined : fail];
-  return [...new Set(places)].filter(to => to !== undefined);
-}
+// where an instruction leads: its jump, or the data that it uses.
+export const targetsOf = ({ jump, fail, refs }: RzDisasmLine) =>
+  [...new Set([jump, ...refs.map(({ addr }) => addr), fail])].filter((to): to is Address => to !== undefined);
 
 const tints: Record<HighlightColor, string> = {
   red: '#ef4444', green: '#22c55e', yellow: '#eab308', blue: '#3b82f6', magenta: '#d946ef', cyan: '#06b6d4',

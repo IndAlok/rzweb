@@ -53,18 +53,14 @@ function site(version: string) {
 }
 type Site = ReturnType<typeof site>;
 
-// an old browser has a cache for the app and neither Response.json() nor Object.hasOwn().
-class OldResponse extends Response {}
-Object.defineProperty(OldResponse, 'json', { value: undefined });
-
 // one worker script of a release. several can share a storage, like the browser's.
 function worker(app: Site, caches: Storage, options: { server?: (path: string) => Response | Promise<Response>; quota?: number } = {}) {
   const handlers = new Map<string, (event: object) => void>();
   const requested: string[] = [];
   const claim = vi.fn();
   const skipWaiting = vi.fn();
-  runInNewContext('delete Object.hasOwn;' + readFileSync('scripts/offline-worker.js', 'utf8'), {
-    release: app.release, resources: app.resources, releaseBytes: app.bytes, caches, crypto, URL, Response: OldResponse, Headers,
+  runInNewContext(readFileSync('scripts/offline-worker.js', 'utf8'), {
+    release: app.release, resources: app.resources, releaseBytes: app.bytes, caches, crypto, URL, Response, Headers,
     setInterval, clearInterval,
     self: {
       clients: { claim }, skipWaiting, addEventListener: (name: string, run: (event: object) => void) => handlers.set(name, run),

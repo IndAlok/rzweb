@@ -532,9 +532,7 @@ withEngine('tells changed bytes, new analysis, open saves and missing downloads 
   expect(flags(session)).not.toContain('changedBytes');
 });
 
-withEngine.for(['with', 'without'])('does not repeat an analysis that ended with its worker, %s web locks', async (kind, { onTestFinished }) => {
-  if (kind === 'without') vi.stubGlobal('navigator', {});
-  onTestFinished(() => { vi.unstubAllGlobals(); });
+(navigator.locks ? withEngine : withEngine.skip)('does not repeat an analysis that ended with its worker', async ({ onTestFinished }) => {
   const { id } = await saved();
   await recordAnalysisJob(id, 'gone', 'analyzing');
   await recordAnalysisStage(id, 'gone', 'aaa');
@@ -552,8 +550,7 @@ withEngine.for(['with', 'without'])('does not repeat an analysis that ended with
   };
   expect(await session.startAnalysisJob()).toMatchObject({ status: 'idle', phase: 'idle' });
   await looked;
-  // a small file can be done before the answer.
-  expect(['analyzing', 'idle']).toContain(during[0]);
+  expect(during).toEqual(['analyzing']);
   expect((await listed()).job).toBe('idle');
   expect((await listed()).jobDetail).toBeUndefined();
 });

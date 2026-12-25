@@ -1,5 +1,4 @@
 import { ToolError } from './toolError.js';
-import { move } from './move.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -10,8 +9,6 @@ export interface ProcessOwner {
   pid: number;
   host: string;
   started?: string;
-  // of the computer, in seconds. it only gets smaller when that is started again.
-  uptime?: number;
 }
 
 interface Owner extends ProcessOwner {
@@ -20,7 +17,7 @@ interface Owner extends ProcessOwner {
 
 const host = os.hostname();
 const exists = (error: unknown) => error instanceof Error && 'code' in error &&
-  ['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES', 'EBUSY'].includes(String(error.code));
+  ['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes(String(error.code));
 const missing = (error: unknown) => error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 async function readOwner(directory: string): Promise<Owner | null> {
@@ -44,12 +41,11 @@ async function startTime(pid: number) {
 }
 
 export async function currentProcess(): Promise<ProcessOwner> {
-  return { pid: process.pid, host, started: await startTime(process.pid), uptime: os.uptime() };
+  return { pid: process.pid, host, started: await startTime(process.pid) };
 }
 
 export async function stopped(owner: ProcessOwner) {
   if (owner.host !== host) return false;
-  if (owner.uptime !== undefined && owner.uptime > os.uptime()) return true;
   try {
     process.kill(owner.pid, 0);
   } catch (error) {
@@ -75,7 +71,7 @@ async function acquire(directory: string, owner: Owner) {
       throw error;
     }
   } finally {
-    await fs.rm(temporary, { recursive: true, force: true, maxRetries: 5 });
+    await fs.rm(temporary, { recursive: true, force: true });
   }
 }
 
@@ -83,8 +79,8 @@ async function remove(directory: string, token: string) {
   const to = directory + '.' + token + '.released';
   // Remove ownership from the public name in one operation. A contender can
   // acquire that name while cleanup removes only the private directory.
-  await move(directory, to);
-  await fs.rm(to, { recursive: true, force: true, maxRetries: 5 });
+  await fs.rename(directory, to);
+  await fs.rm(to, { recursive: true, force: true });
 }
 
 async function reclaim(directory: string, owner: Owner, reaper: Owner, depth = 0): Promise<void> {

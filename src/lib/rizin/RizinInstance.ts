@@ -38,7 +38,6 @@ import type {
   RizinResultMap,
   RizinStateSnapshot,
   SaveIssue,
-  SentAnalysis,
   RizinWorkerEvent,
   TargetQuestion,
   CallGraphMode,
@@ -268,7 +267,7 @@ export class RizinInstance {
     this.notices = [];
     this.lastStderr = '';
     const result = await this.send<'open'>({ id: ++this.nextId, method: 'open', file, config, restoreProjectData });
-    this.takeAnalysis(result.analysis);
+    this.analysisData = result.analysis;
     this.commandCatalog = result.commandCatalog;
   }
 
@@ -445,7 +444,7 @@ export class RizinInstance {
 
   async importProject(data: Uint8Array, revisionId?: string): Promise<void> {
     const result = await this.send<'importProject'>({ id: ++this.nextId, method: 'importProject', data, revisionId });
-    this.takeAnalysis(result.analysis);
+    this.analysisData = result.analysis;
     this.commandCatalog = result.commandCatalog;
   }
 
@@ -700,10 +699,6 @@ export class RizinInstance {
     }
   }
 
-  private takeAnalysis(sent: SentAnalysis | null): void {
-    this.analysisData = sent && { ...sent, strings: sent.strings ?? this.analysisData?.strings ?? [] };
-  }
-
   private handleEvent(event: RizinWorkerEvent): void {
     switch (event.event) {
       case 'progress':
@@ -722,7 +717,7 @@ export class RizinInstance {
         this.noticeCallbacks.forEach(cb => cb(event.notice));
         break;
       case 'analysisChanged':
-        this.takeAnalysis(event.analysis);
+        this.analysisData = event.analysis;
         this.applyState(event.state);
         this.analysisCallbacks.forEach(cb => cb());
         break;

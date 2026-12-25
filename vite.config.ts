@@ -3,7 +3,6 @@ import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'path';
-import { checkSyntax } from './scripts/check-syntax.mjs';
 
 const optOut = 'or set RZWEB_UNPINNED_ENGINE=1 to run whatever the engine host serves.';
 
@@ -87,16 +86,10 @@ const preloadFonts: Plugin = {
   },
 };
 
-const oldestBrowsers: Plugin = {
-  name: 'oldest-browsers',
-  apply: 'build',
-  writeBundle: ({ dir }) => checkSyntax(dir!),
-};
-
 const licenses = bundledLicenses();
 
 export default defineConfig({
-  plugins: [react(), ...licenses.app, preloadFonts, oldestBrowsers, {
+  plugins: [react(), ...licenses.app, preloadFonts, {
     name: 'pinned-engine',
     apply: 'build',
     async config(_, { mode }) {
@@ -128,8 +121,7 @@ export default defineConfig({
   },
 
   build: {
-    // the oldest browsers that open the app.
-    target: ['es2020', 'chrome87', 'firefox78', 'safari14.1'],
+    target: 'esnext',
     sourcemap: true,
     chunkSizeWarningLimit: 600,
     // webkit remembers a failed preload across reloads, so only the import fetches a lazy chunk.
@@ -139,7 +131,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          compat: ['src/lib/compat.ts'],
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
           // what the start page shows. tabs and popovers come with the pages that have them.
           'ui-vendor': ['@radix-ui/react-dialog'],

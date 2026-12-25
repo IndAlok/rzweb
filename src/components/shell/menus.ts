@@ -2,7 +2,6 @@ import type { BarMenu, MenuEntry, MenuItem } from '@/components/ui/Menu';
 import { densities, type Appearance } from '@/lib/appearance';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
-import { allSettings, settingsPages } from '@/lib/settingNames';
 import { ALT_KEY, KEYS, keyText, MOD_KEY } from '@/lib/shortcuts';
 import { THEMES } from '@/lib/themes';
 import { formatAddressShort } from '@/lib/utils/format';
@@ -61,8 +60,8 @@ export interface Page {
     appearance: (change: Partial<Pick<Appearance, 'theme' | 'density'>>) => void; column: (name: 'addresses' | 'bytes') => void; resetLayout: Act; hideHits: Act;
     step: (by: -1 | 1) => void; search: (text?: string) => void; goTo: (address: Bookmark['address']) => void; revisit: (index: number) => void;
     entry: Act; start: Act; neighbour: (by: -1 | 1) => void; bookmark: Act; workspace: Act;
-    analyze: Act; resume: Act; cancel: Act; restart: Act; compare: Act; inspect: Act; evaluate: Act; types: Act; strings: Act; debug: Act; typeList: Act;
-    log: Act; memory: Act; settings: (section?: string, row?: string) => void; shortcuts: Act; formats: Act; problem: Act; licenses: Act;
+    analyze: Act; resume: Act; cancel: Act; restart: Act; compare: Act; inspect: Act; types: Act; strings: Act; debug: Act; typeList: Act;
+    log: Act; memory: Act; settings: (section?: string) => void; shortcuts: Act; problem: Act; licenses: Act;
   };
 }
 
@@ -110,7 +109,7 @@ export function menusOf(page: Page): BarMenu[] {
       item('Open in another way', act.openAnotherWay, page.failed && !page.temporary ? undefined : kept),
       line,
       item('Save project', () => act.saveProject(), saving, { keys: keyText(KEYS.save) }),
-      item('Save binary', act.saveBinary, closed ?? (busy.exporting ? 'The binary is being saved.' : undefined), { code: 'hint', hint: page.binary }),
+      item('Save binary', act.saveBinary, closed ?? (busy.exporting ? 'The binary is being saved.' : undefined), { hint: page.binary }),
       { label: 'Export', items: () => [
         item('Export without file', () => act.saveProject('without-file'), saving, { hint: 'names and notes only' }),
         item('Export v1', () => act.saveProject('legacy'), saving ?? page.placed, { hint: 'for older RzWeb' }),
@@ -132,7 +131,7 @@ export function menusOf(page: Page): BarMenu[] {
       item('Comment', act.comment, closed, { keys: keyText(KEYS.comment) }),
       item('Set type', act.type, closed, { keys: keyText(KEYS.type) }),
       line,
-      item('Copy address', act.copyAddress, closed, { code: 'hint', hint: page.address }),
+      item('Copy address', act.copyAddress, closed, { hint: page.address }),
       item('Copy bytes', act.copyBytes, closed),
       line,
       item('Find in this view', act.find, closed ?? (page.finds ? undefined : 'This view has no search of its own.'), { keys: keyText(KEYS.find) }),
@@ -160,8 +159,8 @@ export function menusOf(page: Page): BarMenu[] {
       item('Previous address', () => act.step(-1), closed ?? (page.steps.back ? undefined : 'This is the first place.'), { keys: keyText(KEYS.back) }),
       item('Next address', () => act.step(1), closed ?? (page.steps.forward ? undefined : 'This is the last place.'), { keys: keyText(KEYS.forward) }),
       line,
-      item('Address or name', () => act.search(), undefined, { keys: keyText(KEYS.search) }),
-      item('Entry point', act.entry, closed ?? (page.entry ? undefined : 'This file names no entry point.'), { code: 'hint', hint: page.entry ?? undefined }),
+      item('Address or name', () => act.search(), closed, { keys: keyText(KEYS.search) }),
+      item('Entry point', act.entry, closed ?? (page.entry ? undefined : 'This file names no entry point.'), { hint: page.entry ?? undefined }),
       item('Start of the file', act.start, closed),
       item('Next function', () => act.neighbour(1), closed),
       item('Previous function', () => act.neighbour(-1), closed),
@@ -171,9 +170,9 @@ export function menusOf(page: Page): BarMenu[] {
       line,
       item(page.marked ? 'Remove bookmark' : 'Bookmark address', act.bookmark, closed),
       { label: 'Bookmarks', blocked: closed ?? (page.marks.length ? undefined : 'No address has a bookmark yet.'), items: () =>
-        page.marks.map(({ name, address }) => item(name, () => act.goTo(address), undefined, { code: 'all', hint: address64(address) ?? undefined })) },
+        page.marks.map(({ name, address }) => item(name, () => act.goTo(address), undefined, { hint: address64(address) ?? undefined })) },
       { label: 'Recent locations', blocked: closed ?? (page.recent.length ? undefined : 'No place was visited yet.'), items: () =>
-        page.recent.slice(0, 20).map(({ index, name, where }) => item(name, () => act.revisit(index), undefined, { code: 'all', hint: where })) },
+        page.recent.slice(0, 20).map(({ index, name, where }) => item(name, () => act.revisit(index), undefined, { hint: where })) },
       line,
       item('Search workspace', act.workspace, closed, { keys: keyText(KEYS.workspace) }),
     ] },
@@ -185,7 +184,6 @@ export function menusOf(page: Page): BarMenu[] {
       item('Restart engine', act.restart, closed ?? (page.analysis.stuck ? undefined : 'The engine is not busy.')),
       line,
       item('Analysis at this address', act.inspect, closed),
-      item('Evaluate from here', act.evaluate, closed),
       item('Import C declarations', act.types, closed),
       item('Attach debug file', act.debug, closed ?? page.bare),
       item('Read strings again', act.strings, closed),
@@ -194,7 +192,7 @@ export function menusOf(page: Page): BarMenu[] {
     { label: 'Tools', entries: () => [
       item('Run a Rizin command', () => act.search('>'), closed),
       item('Engine log', act.log, closed),
-      item('Inspect mapped bytes', act.memory, closed, { code: 'hint', hint: page.address }),
+      item('Inspect mapped bytes', act.memory, closed, { hint: page.address }),
       item('Types', act.typeList, closed),
       item('Write a script', () => act.view('scripts'), closed),
       line,
@@ -203,7 +201,6 @@ export function menusOf(page: Page): BarMenu[] {
     { label: 'Help', entries: () => [
       item('Keyboard shortcuts', act.shortcuts, undefined, { keys: keyText(KEYS.shortcuts) }),
       item('Find a Rizin command', () => act.search('?'), closed),
-      item('Formats and processors', act.formats),
       line,
       item('Engine report', () => act.settings('runtime')),
       item('Report a problem', act.problem),
@@ -218,7 +215,7 @@ export const lastingMenus = (page: () => Page): BarMenu[] =>
 
 // what can be done at one address, the one on screen or that of a row.
 export interface AddressActions extends Pick<Page, 'address' | 'marked' | 'shown'> {
-  act: Pick<Page['act'], 'goTo' | 'references' | 'comment' | 'rename' | 'type' | 'bytes' | 'copyAddress' | 'bookmark' | 'toggle' | 'evaluate'> & { decode?: Act };
+  act: Pick<Page['act'], 'goTo' | 'references' | 'comment' | 'rename' | 'type' | 'bytes' | 'copyAddress' | 'bookmark' | 'toggle'> & { decode?: Act };
 }
 
 // what the row of a listing knows and does itself.
@@ -250,7 +247,7 @@ export function addressEntries({ act, address, marked, shown }: AddressActions, 
     ...target !== undefined ? [{ label: 'Go to ' + formatAddressShort(target), keys: row && 'Enter', run: () => goTo(target) }]
       : leads === undefined && !row || row?.first ? [] : [{ label: 'Go to target', blocked: nowhere }],
     ...row?.beside ? [beside == null ? { label: row.beside.label, blocked: nowhere } : { label: row.beside.label, keys: keyText([MOD_KEY, 'Enter']), run: () => row.beside!.open(beside) }] : [],
-    ...targets.length > 1 ? [{ label: 'All targets', items: () => targets.map(({ to, name }) => ({ label: formatAddressShort(to), code: 'all' as const, hint: name, run: () => goTo(to) })) }] : [],
+    ...targets.length > 1 ? [{ label: 'All targets', items: () => targets.map(({ to, name }) => ({ label: formatAddressShort(to), hint: name, run: () => goTo(to) })) }] : [],
     { label: 'References', keys: row && keyText(KEYS.references), run: act.references },
     { label: 'Comment', keys: row && keyText(KEYS.comment), run: row?.comment ?? act.comment },
     line,
@@ -261,9 +258,8 @@ export function addressEntries({ act, address, marked, shown }: AddressActions, 
     line,
     { label: 'Show in hex', keys: row && keyText(KEYS.hex), run: act.bytes },
     ...act.decode ? [{ label: 'Decode overrides', run: act.decode }] : [],
-    { label: 'Evaluate from here', run: act.evaluate },
     line,
-    { label: 'Copy address', run: act.copyAddress, code: 'hint', hint: address },
+    { label: 'Copy address', run: act.copyAddress, hint: address },
     ...row ? [row.copy] : [],
     ...row?.select ? [row.select] : [],
     line,
@@ -289,6 +285,3 @@ export function commandsOf(menus: readonly BarMenu[]): NamedCommand[] {
   for (const { label, entries } of menus) add(entries(), label);
   return found;
 }
-
-export const settingCommands = (open: Page['act']['settings']): NamedCommand[] =>
-  allSettings.map(({ id, label, page }) => ({ label, menu: `Settings, ${settingsPages[page]}`, run: () => open(page, id) }));

@@ -64,7 +64,7 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
           <details key={id} className="py-2 [overflow-wrap:anywhere]">
             <summary>
               <span className="float-right pl-2 text-ink-2">{row.status}</span>
-              <code translate="no" className="font-mono text-xs">{id}</code>
+              <code className="font-mono text-xs">{id}</code>
             </summary>
             <div className="mt-2 space-y-1 pl-3">
               <p>{row.reason}</p>

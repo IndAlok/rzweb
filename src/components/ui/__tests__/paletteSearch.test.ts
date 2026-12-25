@@ -66,7 +66,6 @@ it('finds entries by a part of their address and leaves out entries without one'
 
 it.each([
   ['0x401136', true], ['401136', true], ['file:0x10', true], ['main+4', true], ['main - 0x10', true], ['0x401136+4', true],
-  ['\uff10\uff58\uff14\uff10', true], ['main\uff0b\uff14', true],
   ['add', false], ['b64', false], ['main', false], ['main+', false], ['main+rax', false], ['file:main', false], ['-4', false], ['', false],
 ])('offers %s as a place first: %s', (text, first) => {
   expect(isPlace(text)).toBe(first);

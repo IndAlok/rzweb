@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import type { RzwebContext } from '@/lib/context/types';
-import type { ProjectBundle } from '@/lib/rizin/projectBundle';
 
 export interface LoadedFile {
   target?: import('../../mcp/src/target').RawTarget;
@@ -26,12 +25,6 @@ export interface LoadedFile {
 
 export const savedFile = ({ id, name, artifactHash, target, fileSize, text }: RzwebContext): LoadedFile =>
   ({ id, name, artifactHash, target, text, size: fileSize, tab: {}, loadedAt: Date.now() });
-
-// a project file where the browser keeps nothing. its byte edits are part of the file then.
-export const memoryFile = ({ name, binary, rzdb, metadata }: ProjectBundle, analysisDepth: number): LoadedFile => ({
-  id: crypto.randomUUID(), name, target: metadata?.target, data: binary, tab: {}, size: binary.byteLength, loadedAt: Date.now(),
-  temporary: true, analysisDepth: metadata?.analysisDepth ?? analysisDepth, projectData: rzdb,
-});
 
 // earlier versions kept the names of the last files here. the library has all of them.
 try {

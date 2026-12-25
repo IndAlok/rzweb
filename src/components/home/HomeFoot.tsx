@@ -25,7 +25,7 @@ export function HomeFoot({ showOffline }: { showOffline: () => void }) {
         <LastMessage look={wide ? 'line' : 'box'} />
       </div>
       <a className={part + ' max-md:order-first max-md:w-full'} href="https://www.simafri.com/en/" {...outside}>Hosting sponsored by Simafri (managed VPS)</a>
-      <a className={part + ' md:border-l md:border-rule md:font-mono'} href={RIZIN} {...outside} translate="no" title={version && 'Rizin ' + version}>rizin {version.replace(/ \([^)]*\)$/, '')}</a>
+      <a className={part + ' md:border-l md:border-rule md:font-mono'} href={RIZIN} {...outside} title={version && 'Rizin ' + version}>rizin {version.replace(/ \([^)]*\)$/, '')}</a>
       <a className={part + ' md:border-l md:border-rule'} href={SOURCE} {...outside} title="RzWeb on GitHub">Source</a>
     </footer>
   );

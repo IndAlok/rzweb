@@ -4,7 +4,6 @@ import { join, resolve } from 'node:path';
 import { expect, onTestFinished } from 'vitest';
 import { createContext } from '../contextStore';
 import { parseNativeJson } from '../nativeJson';
-import type { RizinModule } from '../RizinLoader';
 import type { RizinSession } from '../rizinSession';
 import type { InstructionEdit } from '../../../../mcp/src/analysisInspection';
 import { compareFunctionEvidence, type FunctionEvidence } from '../../../../mcp/src/functionComparison';
@@ -236,16 +235,6 @@ parity('adds and removes single blocks', async () => {
   expect(await shape(session, '0x1000')).toEqual(before);
   await session.importProject(await session.exportProject('raw'));
   expect(await shape(session, '0x1000')).toEqual(before);
-});
-
-withEngine('a project that was saved or restored leaves no file in the memory of the engine', async () => {
-  const { session } = await recorded(sample(calls).file);
-  const { module, workDir } = session as unknown as { module: RizinModule; workDir: string };
-  const files = () => module.FS.readdir(workDir).filter(name => name.endsWith('.rzdb'));
-  const project = await session.exportProject('raw');
-  expect(files()).toEqual([]);
-  await session.importProject(project);
-  expect(files()).toEqual([]);
 });
 
 parity('follows an indirect jump to the target from a hint', async () => {

@@ -1,9 +1,8 @@
 import { ArrowDownUp, Ellipsis } from 'lucide-react';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { Button, ContextMenu, contextMenuAt, Input, MenuButton, type ContextMenuState, type MenuEntry } from '@/components/ui';
-import { useRowHeight, useSteady } from '@/hooks';
-import { useRowWindow } from '@/hooks/useRowWindow';
+import { useRowHeight } from '@/hooks';
 import { copyText } from '@/lib/copy';
 import { composes, latinKey } from '@/lib/shortcuts';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
@@ -26,63 +25,25 @@ interface FunctionsViewProps {
   className?: string;
 }
 
+const OVERSCAN = 8;
 // rows around the open function when the list moves to it.
 const AROUND = 3;
 const SCROLLING = 1000;
-// row is the first one on the screen.
-const places = new WeakMap<object, { filter: string; row: number; order: FunctionOrder; shown?: Address | null }>();
-
-interface RowProps {
-  fn: RzFunction;
-  index: number;
-  count: number;
-  top: number;
-  height: number;
-  open: boolean;
-  // the tab key stops here.
-  stop: boolean;
-  addressWidth: string;
-  sizeWidth: string;
-  on: {
-    use: (offset: Address) => void;
-    open: (fn: RzFunction) => void;
-    key: (event: KeyboardEvent<HTMLElement>, index: number) => void;
-    menu: (event: MouseEvent<HTMLElement>, fn: RzFunction) => void;
-  };
-}
-
-const Row = memo(function Row({ fn, index, count, top, height, open, stop, addressWidth, sizeWidth, on }: RowProps) {
-  const { offset, name, size } = fn;
-  const address = formatAddressShort(offset);
-  return (
-    <li aria-posinset={index + 1} aria-setsize={count} data-function-address={address} data-function-name={name} data-selected={open || undefined}
-      className={cn('group absolute inset-x-0 flex items-center', open ? 'bg-ink text-sheet' : 'hover:bg-line focus-within:bg-line')} style={{ top, height }}
-      onContextMenu={event => on.menu(event, fn)}>
-      <button type="button" data-open="" tabIndex={stop ? 0 : -1} aria-pressed={open} aria-label={`Open function ${name} at ${address}`} title={name}
-        className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-3 text-left focus-visible:-outline-offset-2"
-        onFocus={() => on.use(offset)} onClick={() => on.open(fn)} onKeyDown={event => on.key(event, index)}>
-        <span className={cn('shrink-0', !open && 'text-ink-3')} style={{ width: addressWidth }}>{address.slice(2)}</span>
-        <span className={cn('min-w-0 flex-1 truncate', !open && (isLibrary(name) ? 'text-lib' : 'text-ink'))}>{plainText(name) || '<unnamed>'}</span>
-      </button>
-      <span className={cn('shrink-0 pl-2 pr-2.5 text-right tabular-nums group-focus-within:hidden group-hover:hidden pointer-coarse:!hidden', !open && 'text-ink-3')} style={{ width: sizeWidth }} title={formatSize(size ?? 0)}>{size ?? 0}</span>
-      <button type="button" tabIndex={-1} aria-label={`More for ${name}`} title="More" onClick={event => on.menu(event, fn)}
-        style={{ width: sizeWidth }} className="hidden h-full shrink-0 items-center justify-end pr-2.5 group-focus-within:flex group-hover:flex pointer-coarse:!flex"><Ellipsis size={14} strokeWidth={1.75} aria-hidden="true" /></button>
-    </li>
-  );
-});
+const places = new WeakMap<object, { filter: string; top: number; order: FunctionOrder; shown?: Address | null }>();
 
 export const FunctionsView = memo(function FunctionsView({ functions, tab, analyzing, selected, onSelect, onRename, onShowInHex, onReferences, className }: FunctionsViewProps) {
   const place = tab && places.get(tab);
   const rowHeight = useRowHeight();
   const [filter, setFilter] = useState(place?.filter ?? '');
   const [order, setOrder] = useState<FunctionOrder>(place?.order ?? 'address');
+  const [top, setTop] = useState(place?.top ?? 0);
+  const [height, setHeight] = useState(400);
   const [renaming, setRenaming] = useState<{ offset: Address; value: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   // the row that was used last, until another function opens.
   const [used, setUsed] = useState<{ at: Address; selected?: Address | null }>();
   const list = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLUListElement>(null);
   const field = useRef<HTMLInputElement>(null);
   // the open function that the list has moved to, and when the person moved it last.
   const reached = useRef(place?.shown);
@@ -91,36 +52,50 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
   const rows = useMemo(() => functionRows(functions, filter, order), [functions, filter, order]);
   const digits = useMemo(() => columnDigits(functions), [functions]);
   const empty = !rows.length;
-  const { first, last, base, shift, height, view, onScroll, scrollTo, show, position } = useRowWindow(list, body, rows.length, rowHeight);
+  const first = Math.max(0, Math.floor(top / rowHeight) - OVERSCAN);
+  const last = Math.min(rows.length, Math.ceil((top + height) / rowHeight) + OVERSCAN);
   const current = useMemo(() => selected == null ? -1 : rows.findIndex(({ offset }) => addressValue(offset) === selected), [rows, selected]);
   const cursor = useMemo(() => used?.selected === selected ? rows.findIndex(({ offset }) => offset === used?.at) : -1, [rows, used, selected]);
   // the tab key stops at one row. it stays when it is scrolled away, or the focus would go with it.
-  const stop = cursor >= 0 ? cursor : current >= 0 ? current : Math.min(Math.ceil(position.current / rowHeight), rows.length - 1);
-  const drawn = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
-  if (rows[stop] && stop < first) drawn.unshift(stop);
-  else if (rows[stop] && stop >= last) drawn.push(stop);
+  const stop = cursor >= 0 ? cursor : current >= 0 ? current : Math.min(Math.ceil(top / rowHeight), rows.length - 1);
+  const shown = rows.slice(first, last).map((fn, i) => ({ fn, index: first + i }));
+  if (rows[stop] && stop < first) shown.unshift({ fn: rows[stop], index: stop });
+  else if (rows[stop] && stop >= last) shown.push({ fn: rows[stop], index: stop });
 
   // a selected tab gets its functions a moment later, and only then can its list scroll.
   useLayoutEffect(() => {
-    if (!empty) scrollTo(((tab && places.get(tab)?.row) ?? 0) * rowHeight);
-  }, [empty, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (empty || !list.current) return;
+    list.current.scrollTop = (tab && places.get(tab)?.top) ?? 0;
+    setTop(list.current.scrollTop);
+  }, [empty, tab]);
   // another function opened. its row comes into view, unless the filter hides it or the list is being scrolled.
   useLayoutEffect(() => {
     if (current < 0 || reached.current === selected) return;
     reached.current = selected;
-    const { clientHeight } = list.current!;
-    const [above, below] = [current * rowHeight - position.current, (current + 1) * rowHeight - position.current - clientHeight];
+    const element = list.current!;
+    const [above, below] = [current * rowHeight - element.scrollTop, (current + 1) * rowHeight - element.scrollTop - element.clientHeight];
     if ((above >= 0 && below <= 0) || performance.now() - moved.current.at < SCROLLING) return;
-    const near = Math.min(AROUND * rowHeight, clientHeight / 3);
-    const by = above < -clientHeight || below > clientHeight ? (above + below) / 2 : above < 0 ? above - near : below + near;
-    scrollTo(position.current + by);
-    moved.current.to = list.current!.scrollTop;
-  }, [current, selected, rowHeight, position, scrollTo]);
-  const remember = () => {
-    if (tab) places.set(tab, { filter, order, shown: reached.current, row: empty ? places.get(tab)?.row ?? 0 : position.current / rowHeight });
-  };
-  useEffect(remember);
+    const near = Math.min(AROUND * rowHeight, element.clientHeight / 3);
+    if (above < -element.clientHeight || below > element.clientHeight) element.scrollTop += (above + below) / 2;
+    else element.scrollTop += above < 0 ? above - near : below + near;
+    moved.current.to = element.scrollTop;
+    setTop(element.scrollTop);
+  }, [current, selected, rowHeight]);
+  useEffect(() => {
+    if (tab) places.set(tab, { filter, top, order, shown: reached.current });
+  }, [tab, filter, top, order, current]);
+  useEffect(() => {
+    const element = list.current!;
+    const watch = new ResizeObserver(() => setHeight(element.clientHeight));
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, []);
 
+  const show = useCallback((index: number) => {
+    const element = list.current!;
+    if (index * rowHeight < element.scrollTop) element.scrollTop = index * rowHeight;
+    else if ((index + 1) * rowHeight > element.scrollTop + element.clientHeight) element.scrollTop = (index + 1) * rowHeight - element.clientHeight;
+  }, [rowHeight]);
   const rowOf = (offset: Address) => list.current?.querySelector<HTMLElement>(`[data-function-address="${formatAddressShort(offset)}"]`);
 
   // the field takes the focus along when it goes, unless something else has it by then.
@@ -152,16 +127,15 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
     if (event.altKey || event.ctrlKey || event.metaKey || renaming) return;
-    const page = Math.max(1, Math.floor(view / rowHeight) - 1);
+    const page = Math.max(1, Math.floor(height / rowHeight) - 1);
     const steps: Record<string, number> = { ArrowDown: index + 1, ArrowUp: index - 1, PageDown: index + page, PageUp: index - page, Home: 0, End: rows.length - 1 };
     const fn = rows[index];
     const key = event.shiftKey ? '' : latinKey(event.nativeEvent);
     if (Object.prototype.hasOwnProperty.call(steps, event.key)) {
       const next = Math.max(0, Math.min(rows.length - 1, steps[event.key]));
-      flushSync(() => {
-        setUsed({ at: rows[next].offset, selected });
-        show(next);
-      });
+      flushSync(() => setUsed({ at: rows[next].offset, selected }));
+      show(next);
+      flushSync(() => setTop(list.current!.scrollTop));
       rowOf(rows[next].offset)?.querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true });
     } else if (key === 'n' && onRename) setRenaming({ offset: fn.offset, value: fn.name });
     else if (key === 'x' && onReferences) onReferences(fn.offset);
@@ -170,11 +144,6 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
     event.preventDefault();
     event.stopPropagation();
   };
-
-  const on = useSteady({
-    use: (at: Address) => setUsed({ at, selected }), open: (fn: RzFunction) => onSelect?.(fn), key: onKeyDown, menu: openMenu,
-  });
-  const [addressWidth, sizeWidth] = [digits.address + 'ch', `calc(${digits.size}ch + 18px)`];
 
   return (
     <aside aria-label="Functions" className={cn('flex h-full min-h-0 flex-col bg-sheet', className)}>
@@ -195,7 +164,7 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
         <Input ref={field} data-first="" aria-label="Search functions" placeholder="Filter by name or address" value={filter} className="h-control text-xs" autoComplete="off" spellCheck={false}
           onChange={event => {
             setFilter(event.target.value);
-            scrollTo(0);
+            if (list.current) list.current.scrollTop = 0;
           }}
           onKeyDown={event => {
             if (composes(event.nativeEvent)) return;
@@ -210,21 +179,19 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
       <div ref={list} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" onScroll={({ currentTarget: { scrollTop } }) => {
         if (scrollTop !== moved.current.to) moved.current.at = performance.now();
         moved.current.to = -1;
-        onScroll();
-        remember();
+        setTop(scrollTop);
       }}>
         {empty ? (
           <p className="px-3 py-3 text-ink-2">{filter ? 'No function has this in its name or address.' : analyzing ? 'Functions show here when the analysis ends.' : 'No functions yet. Run the analysis to find them.'}</p>
         ) : (
           // safari takes a list without bullets for no list.
-          <ul ref={body} role="list" translate="no" aria-label="Function list" className="relative font-mono text-[length:var(--list-size)]" style={{ height }}>
-            {drawn.map(index => {
-              const fn = rows[index];
-              const { offset, name } = fn;
-              const top = shift + (index - base) * rowHeight;
+          <ul role="list" aria-label="Function list" className="relative font-mono text-[length:var(--list-size)]" style={{ height: rows.length * rowHeight }}>
+            {shown.map(({ fn, index }) => {
+              const { offset, name, size } = fn;
+              const open = index === current;
               const address = formatAddressShort(offset);
               if (renaming?.offset === offset) return (
-                <li key={'rename ' + address} data-function-address={address} data-function-name={name} className="absolute inset-x-0 z-10 flex items-center gap-1 bg-line px-1" style={{ top, height: rowHeight }}>
+                <li key={'rename ' + address} data-function-address={address} data-function-name={name} className="absolute inset-x-0 z-10 flex items-center gap-1 bg-line px-1" style={{ top: index * rowHeight, height: rowHeight }}>
                   <input aria-label="New function name" autoFocus value={renaming.value} disabled={saving} spellCheck={false} autoComplete="off"
                     className="h-full min-w-0 flex-1 border border-edge bg-sheet px-1 text-ink outline-none focus-visible:border-ink"
                     onFocus={event => event.currentTarget.select()} onChange={event => setRenaming({ offset, value: event.target.value })}
@@ -239,8 +206,19 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
                 </li>
               );
               return (
-                <Row key={address + name} fn={fn} index={index} count={rows.length} top={top} height={rowHeight} open={index === current} stop={index === stop}
-                  addressWidth={addressWidth} sizeWidth={sizeWidth} on={on} />
+                <li key={address + name} aria-posinset={index + 1} aria-setsize={rows.length} data-function-address={address} data-function-name={name} data-selected={open || undefined}
+                  className={cn('group absolute inset-x-0 flex items-center', open ? 'bg-ink text-sheet' : 'hover:bg-line focus-within:bg-line')} style={{ top: index * rowHeight, height: rowHeight }}
+                  onContextMenu={event => openMenu(event, fn)}>
+                  <button type="button" data-open="" tabIndex={index === stop ? 0 : -1} aria-pressed={open} aria-label={`Open function ${name} at ${address}`} title={name}
+                    className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-3 text-left focus-visible:-outline-offset-2"
+                    onFocus={() => setUsed({ at: offset, selected })} onClick={() => onSelect?.(fn)} onKeyDown={event => onKeyDown(event, index)}>
+                    <span className={cn('shrink-0', !open && 'text-ink-3')} style={{ width: digits.address + 'ch' }}>{address.slice(2)}</span>
+                    <span className={cn('min-w-0 flex-1 truncate', !open && (isLibrary(name) ? 'text-lib' : 'text-ink'))}>{plainText(name) || '<unnamed>'}</span>
+                  </button>
+                  <span className={cn('shrink-0 pl-2 pr-2.5 text-right tabular-nums group-focus-within:hidden group-hover:hidden pointer-coarse:!hidden', !open && 'text-ink-3')} style={{ width: `calc(${digits.size}ch + 18px)` }} title={formatSize(size ?? 0)}>{size ?? 0}</span>
+                  <button type="button" tabIndex={-1} aria-label={`More for ${name}`} title="More" onClick={event => openMenu(event, fn)}
+                    style={{ width: `calc(${digits.size}ch + 18px)` }} className="hidden h-full shrink-0 items-center justify-end pr-2.5 group-focus-within:flex group-hover:flex pointer-coarse:!flex"><Ellipsis size={14} strokeWidth={1.75} aria-hidden="true" /></button>
+                </li>
               );
             })}
           </ul>

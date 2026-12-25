@@ -661,7 +661,7 @@ export function HexView({ rizin, baseAddress, totalSize, className, writeMode = 
       <div
         ref={containerRef}
         tabIndex={0}
-        role="grid" translate="no"
+        role="grid"
         aria-label="File bytes"
         aria-rowcount={totalRows}
         aria-readonly={!writeMode}

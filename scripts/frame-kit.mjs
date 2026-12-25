@@ -2,7 +2,7 @@
 // served as /suite/frame-kit.mjs.
 const later = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function soon(probe, step, limit = 20000) {
+async function soon(probe, step, limit = 5000) {
   const end = performance.now() + limit;
   for (;;) {
     const value = probe();
@@ -19,6 +19,8 @@ export function write(control, value) {
   control.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+// held for a command of the page.
+export const mod = /mac|iphone|ipad/i.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
 export const stroke = (control, key, more) => control.dispatchEvent(
   new (control.ownerDocument.defaultView.KeyboardEvent)('keydown', { key, bubbles: true, cancelable: true, ...more }));
 

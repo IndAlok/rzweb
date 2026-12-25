@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { RzFunction, RzSection, RzString } from '@/types/rizin';
 import { fileLinks } from '../../../mcp/src/fileLinks';
-import { bandParts, bandProfile, blockReader, columnsOf, KINDS, nearest, paintBand, shifted, zoomed, type BandKind, type BandParts } from '../band';
+import { bandParts, bandProfile, columnsOf, KINDS, nearest, paintBand, shifted, zoomed, type BandKind, type BandParts } from '../band';
 import { runNow } from '../idle';
 
 interface Part { from: number; to: number; kind: BandKind }
@@ -56,42 +56,36 @@ it('gives each column the most telling thing in it', () => {
   expect(kinds([{ from: 0, to: 2, kind: 'data' }, { from: 2, to: 3, kind: 'function' }], 0, 3, 6)).toEqual(['data', 'data', 'data', 'data', 'function', 'function']);
 });
 
-it('measures how full the bytes are without reading a whole long file', () => {
+it('measures how full the bytes are without reading a whole long file', async () => {
   const size = 1 << 20;
   let asked = 0;
-  const read = (at: number, length: number) => {
+  const read = async (at: number, length: number) => {
     asked += length;
     return Uint8Array.from({ length }, (_, i) => at + i < size / 2 ? 0 : (Math.imul(at + i + 1, 2654435761) >>> 24));
   };
-  const profile = runNow(bandProfile(read, { from: 0, to: size }, 64));
+  const profile = await bandProfile(read, 0, size, 64);
   expect(profile).toHaveLength(64);
   expect(profile.slice(0, 32).every(value => value === 0)).toBe(true);
   expect(profile.slice(32).every(value => value > 0.8)).toBe(true);
   expect(asked).toBeLessThan(64 * 1024);
   // text lies between zeros and compressed bytes.
   const text = new TextEncoder().encode('the quick brown fox jumps over the lazy dog. '.repeat(20));
-  const [value] = runNow(bandProfile((at, length) => text.subarray(at, at + length), { from: 0, to: text.length }, 1));
+  const [value] = await bandProfile(async (at, length) => text.subarray(at, at + length), 0, text.length, 1);
   expect(value).toBeGreaterThan(0.4);
   expect(value).toBeLessThan(0.8);
-  expect(runNow(bandProfile((at, length) => Uint8Array.of(0, 255, 0).subarray(at, at + length), { from: 0, to: 3 }, 6))).toHaveLength(6);
+  const few = await bandProfile(async (at, length) => Uint8Array.of(0, 255, 0).subarray(at, at + length), 0, 3, 6);
+  expect(few).toHaveLength(6);
 });
 
-it('takes places that lie close together out of one part of the file', () => {
-  const file = Uint8Array.from({ length: 5 << 20 }, (_, i) => i >> 12);
-  const parts: number[] = [];
-  const load = (from: number, to: number) => {
-    parts.push(from);
-    return file.slice(from, to);
-  };
-  const step = file.length / 1280;
-  const read = blockReader(load, step);
-  for (let x = 0; x < 1280; x++) expect(read(Math.floor(x * step), 256)[0]).toBe(file[Math.floor(x * step)]);
-  expect(parts).toHaveLength(2);
-  // far apart, each place is read alone.
-  parts.length = 0;
-  const alone = blockReader(load, 1 << 20);
-  expect([0, 1 << 20, 4 << 20].map(at => alone(at, 32).length)).toEqual([32, 32, 32]);
-  expect(parts).toEqual([0, 1 << 20, 4 << 20]);
+it('stops measuring when nobody waits any more', async () => {
+  const controller = new AbortController();
+  let reads = 0;
+  const profile = bandProfile(async (_, length) => {
+    if (++reads === 3) controller.abort();
+    return new Uint8Array(length);
+  }, 0, 1 << 20, 4000, controller.signal);
+  await expect(profile).rejects.toMatchObject({ name: 'AbortError' });
+  expect(reads).toBeLessThan(200);
 });
 
 it('zooms around the pointer and stays inside the file', () => {
@@ -106,12 +100,9 @@ it('zooms around the pointer and stays inside the file', () => {
 
 it('keeps the picture of the bytes while the ones of another view are read', () => {
   const values = Float32Array.of(0, 0.25, 0.5, 0.75);
-  expect([...shifted(values, { from: 0, to: 400 }, { from: 100, to: 300 }, 4)]).toEqual([0.25, 0.25, 0.5, 0.5]);
+  expect([...shifted(values, { from: 0, to: 400 }, { from: 100, to: 300 })]).toEqual([0.25, 0.25, 0.5, 0.5]);
   // nothing is known beyond the ends.
-  expect([...shifted(values, { from: 100, to: 300 }, { from: 0, to: 400 }, 4)]).toEqual([0.5, 0.25, 0.75, 0.5]);
-  // a wider window, and the same view.
-  expect([...shifted(values, { from: 0, to: 400 }, { from: 0, to: 400 }, 8)]).toEqual([0, 0, 0.25, 0.25, 0.5, 0.5, 0.75, 0.75]);
-  expect(shifted(values, { from: 0, to: 400 }, { from: 0, to: 400 }, 4)).toEqual(values);
+  expect([...shifted(values, { from: 100, to: 300 }, { from: 0, to: 400 })]).toEqual([0.5, 0.25, 0.75, 0.5]);
 });
 
 it('marks places once for each pixel, and finds the one next to a pointer', () => {

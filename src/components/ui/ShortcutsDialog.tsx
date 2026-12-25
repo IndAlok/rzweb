@@ -1,5 +1,5 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, Kbd, ScrollArea } from '@/components/ui';
-import { GLOBAL_SHORTCUTS, keyText, PANEL_SHORTCUTS, TABLE_SHORTCUTS, ALT_KEY } from '@/lib/shortcuts';
+import { GLOBAL_SHORTCUTS, PANEL_SHORTCUTS, TABLE_SHORTCUTS, ALT_KEY } from '@/lib/shortcuts';
 import { VIEWS } from '@/lib/views';
 import { useUIStore } from '@/stores';
 
@@ -26,7 +26,7 @@ export function ShortcutsDialog() {
             <section key={group.title} className="mb-5 break-inside-avoid">
               <h3 className="border-b border-rule pb-1 font-semibold">{group.title}</h3>
               <dl>
-                {group.items.filter(({ keys }) => keyText(keys)).map((item, at) => (
+                {group.items.map((item, at) => (
                   <div key={at} className="flex items-center justify-between gap-4 py-0.5">
                     <dt>{item.description}</dt>
                     <dd><Kbd keys={item.keys} /></dd>

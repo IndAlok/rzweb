@@ -32,13 +32,8 @@ export function codeFontFamily(name: string): string {
   return safe ? `"${safe}", ${fallbackFonts}` : fallbackFonts;
 }
 
-// what the choice of a theme depends on.
-export const themeQueries = ['(prefers-color-scheme: dark)', '(prefers-contrast: more)', '(forced-colors: active)'];
-
 export function resolveTheme(theme: Appearance['theme'], matches: (query: string) => boolean): ThemeId {
-  const [dark, contrast, forced] = themeQueries.map(matches);
-  // the system replaces all colours but those of the drawn parts, which have to stand on its ground.
-  return isThemeId(theme) && !forced ? theme : systemTheme(dark, contrast || forced);
+  return isThemeId(theme) ? theme : systemTheme(matches('(prefers-color-scheme: dark)'), matches('(prefers-contrast: more)'));
 }
 
 // public/theme.js does the same before the first paint.

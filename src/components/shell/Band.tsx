@@ -1,7 +1,6 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useEngineState, useMedia, useReferences, useSettled } from '@/hooks';
-import { useBandProfile } from '@/hooks/useBandProfile';
-import { bandParts, columnsOf, FILLS, nearest, paintBand, zoomed, type BandParts, type BandView } from '@/lib/band';
+import { bandParts, bandProfile, columnsOf, FILLS, nearest, paintBand, reader, shifted, zoomed, type BandParts, type BandView } from '@/lib/band';
 import { runInTurns } from '@/lib/idle';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
@@ -49,30 +48,18 @@ const CHAR = 6.3;
 const nobody: FunctionOrder = { starts: [], rows: [] };
 const nowhere: readonly number[] = [];
 
-// what each tab showed last. another file never starts with this one's picture.
-interface Shown { view?: BandView; parts?: BandParts; order?: FunctionOrder }
-const shown = new WeakMap<object, Shown>();
-
 // the whole file from its first to its last byte.
 export const Band = memo(function Band({ tab, instance, address, revision, bytes, size, sections, functions, strings, offsetOf, addressOf, offset, marks, edited, running, theme, onGo }: BandProps) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const below = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(0);
-  const whole = useMemo<BandView>(() => ({ from: 0, to: Math.max(1, size) }), [size]);
-  const own = tab ? shown.get(tab) : undefined;
-  const view = own?.view && own.view.to <= size ? own.view : whole;
-  const { parts, order = nobody } = own ?? {};
-  const [, redraw] = useReducer((count: number) => count + 1, 0);
-  const keep = useCallback((next: Shown) => {
-    if (!tab) return;
-    shown.set(tab, { ...shown.get(tab), ...next });
-    redraw();
-  }, [tab]);
-  const setView = (next: BandView | ((last: BandView) => BandView)) =>
-    keep({ view: typeof next === 'function' ? next((tab && shown.get(tab)?.view) || whole) : next });
+  const [view, setView] = useState<BandView>({ from: 0, to: Math.max(1, size) });
+  const [parts, setParts] = useState<BandParts | null>(null);
+  const [profile, setProfile] = useState<{ view: BandView; values: Float32Array } | null>(null);
   const [pointed, setPointed] = useState<{ at: number; touch: boolean } | null>(null);
   const [drag, setDrag] = useState(false);
+  const [order, setOrder] = useState(nobody);
   const hidden = useMedia(SHORT);
   const { value: references } = useReferences(instance, useSettled(address, REST), revision, !!size && !hidden);
   const referring = useMemo(() => references?.to.flatMap(({ addr }) => offsetOf(addr) ?? []) ?? nowhere, [references, offsetOf]);
@@ -86,11 +73,17 @@ export const Band = memo(function Band({ tab, instance, address, revision, bytes
     watch.observe(element);
     return () => watch.disconnect();
   }, []);
+  useLayoutEffect(() => setView({ from: 0, to: Math.max(1, size) }), [size, tab]);
 
   // a large program has some hundred thousand parts, so nothing waits for them.
-  useEffect(() => runInTurns(bandParts({ sections, functions, strings, imageSize: size, offsetOf }), parts => keep({ parts }), true), [sections, functions, strings, size, offsetOf, keep]);
-  useEffect(() => runInTurns(functionOrder(functions), order => keep({ order }), true), [functions, keep]);
-  const profile = useBandProfile(size ? bytes : null, view, width);
+  useEffect(() => runInTurns(bandParts({ sections, functions, strings, imageSize: size, offsetOf }), setParts, true), [sections, functions, strings, size, offsetOf]);
+  useEffect(() => runInTurns(functionOrder(functions), setOrder, true), [functions]);
+  useEffect(() => {
+    if (!bytes || !width || !size) return;
+    const stop = new AbortController();
+    void bandProfile(reader(bytes), view.from, view.to, width, stop.signal).then(values => setProfile({ view, values })).catch(() => undefined);
+    return () => stop.abort();
+  }, [bytes, width, view, size]);
 
   const { edges, labels } = useMemo(() => sectionLabels(sections, view, width, CHAR), [sections, view, width]);
 
@@ -107,10 +100,11 @@ export const Band = memo(function Band({ tab, instance, address, revision, bytes
     const colour = (name: string) => `rgb(${style.getPropertyValue(name).trim().split(/\s+/).join(',')})`;
     const fills = FILLS.map(([name, strength]) => [colour(name), strength] as const);
     const kinds = parts ? paintBand(parts, view.from, view.to, width) : new Uint8Array(width);
+    const known = profile?.values.length !== width ? null : profile.view === view ? profile.values : shifted(profile.values, profile.view, view);
     for (let x = 0; x < width; x++) {
       const [fill, strength] = fills[kinds[x]];
       context.fillStyle = fill;
-      context.globalAlpha = strength * (profile ? 0.2 + profile[x] * 0.8 : 0.6);
+      context.globalAlpha = strength * (known ? 0.2 + known[x] * 0.8 : 0.6);
       const start = Math.round(x * ratio);
       context.fillRect(start, 0, Math.round((x + 1) * ratio) - start, element.height);
     }
@@ -222,11 +216,10 @@ export const Band = memo(function Band({ tab, instance, address, revision, bytes
   return (
     <div ref={box} role="slider" tabIndex={size ? 0 : -1} aria-label="Place in the file" aria-orientation="horizontal"
       aria-valuemin={0} aria-valuemax={Math.max(0, size - 1)} aria-valuenow={offset ?? 0} aria-valuetext={offset === null ? 'Not in the file' : words(offset)} aria-disabled={!size || undefined}
-      translate="no"
       className="relative h-10 shrink-0 cursor-crosshair touch-none select-none border-b border-rule bg-chrome font-mono text-[10.5px] leading-[15px] text-ink-3 focus-visible:-outline-offset-2 short:hidden max-sm:h-[26px]"
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
       onPointerCancel={event => { held.current.delete(event.pointerId); letGo(); }}
-      onPointerLeave={() => { if (!drag) setPointed(null); }} onDoubleClick={() => setView(whole)} onKeyDown={onKeyDown}>
+      onPointerLeave={() => { if (!drag) setPointed(null); }} onDoubleClick={() => setView({ from: 0, to: Math.max(1, size) })} onKeyDown={onKeyDown}>
       <div aria-hidden="true" className="absolute inset-x-0 top-0 h-4 overflow-hidden max-sm:hidden">
         {labels.map(({ text, x }) => <span key={text + x} className="absolute top-px pl-1" style={{ left: x }}>{text}</span>)}
       </div>

@@ -17,7 +17,7 @@ export function elf(functions) {
   const file = new Uint8Array(table + 5 * 64);
   const view = new DataView(file.buffer);
   const words = (at, ...values) => values.forEach((value, i) => view.setUint32(at + i * 4, value, true));
-  const longs = (at, ...values) => values.map(BigInt).forEach((value, i) => words(at + i * 8, Number(value & 0xffffffffn), Number(value >> 32n)));
+  const longs = (at, ...values) => values.forEach((value, i) => view.setBigUint64(at + i * 8, BigInt(value), true));
   file.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
   words(16, 2 | 62 << 16, 1);
   longs(24, base + code, 64, table);

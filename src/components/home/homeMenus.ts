@@ -8,8 +8,6 @@ type Act = () => void;
 export interface Home {
   // why no project file can be opened now.
   closed?: string;
-  // the browser keeps nothing for this site.
-  refused: boolean;
   projects: number;
   exporting: boolean;
   appearance: Pick<Appearance, 'theme' | 'density'>;
@@ -23,7 +21,7 @@ export interface Home {
 export const SOURCE = 'https://github.com/IndAlok/rzweb';
 export const RIZIN = 'https://rizin.re';
 
-export function homeMenus({ closed, refused, projects, exporting, appearance, act }: Home): BarMenu[] {
+export function homeMenus({ closed, projects, exporting, appearance, act }: Home): BarMenu[] {
   const link = (label: string, address: string): MenuItem => ({ label, hint: address.replace('https://', ''), run: () => act.visit(address) });
   return [
     { label: 'File', entries: () => [
@@ -34,7 +32,7 @@ export function homeMenus({ closed, refused, projects, exporting, appearance, ac
     ] },
     { label: 'View', entries: () => appearanceEntries(appearance, act.appearance) },
     { label: 'Tools', entries: () => [
-      { label: 'Project storage', run: act.storage, blocked: refused ? 'This browser saves nothing for this site.' : undefined },
+      { label: 'Project storage', run: act.storage },
       { label: 'Settings', run: () => act.settings(), keys: keyText(KEYS.settings) },
     ] },
     { label: 'Help', entries: () => [

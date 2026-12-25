@@ -11,10 +11,9 @@
   }
   var root = document.documentElement;
   var theme = { light: 'rizin-light', dark: 'rizin-dark' }[state.theme] || state.theme;
-  var forced = matches('(forced-colors: active)');
-  if (!theme || theme === 'system' || forced) {
+  if (!theme || theme === 'system') {
     var kind = matches('(prefers-color-scheme: dark)') ? 'dark' : 'light';
-    theme = (forced || matches('(prefers-contrast: more)') ? 'contrast-' : 'rizin-') + kind;
+    theme = (matches('(prefers-contrast: more)') ? 'contrast-' : 'rizin-') + kind;
   }
   var size = Number(state.codeSize) || 13;
   root.setAttribute('data-theme', theme);

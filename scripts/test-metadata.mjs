@@ -11,11 +11,8 @@ import {
 
 // the samples of programs.py. a folder without them leaves their checks out.
 const samples = new Set();
-for (const name of ['classes', 'classes-stripped', 'layouts', 'versions.exe']) {
-  if ((await fetch('/workbench/' + name)).ok) samples.add(name);
-  else await log('no sample ' + name);
-}
-const checkSample = (sample, name, run) => { if (samples.has(sample)) check(name, run); };
+for (const name of ['classes', 'classes-stripped', 'layouts', 'versions.exe']) if ((await fetch('/workbench/' + name)).ok) samples.add(name);
+const checkSample = (sample, name, run) => check(name, run, !samples.has(sample) && 'no sample ' + sample);
 const opened = async name => workspace(name, await fixture(name));
 
 const files = new Map();

@@ -28,8 +28,6 @@ export function stateOf({ job, jobDetail, currentRevisionId, pinned }: RzwebCont
 }
 
 export const detailsOf = (project: RzwebContext) => [
-  // the start page closed every project of its own window.
-  project.job === 'analyzing' ? 'The analysis runs in another window.' : '',
   [project.tags?.map(tag => '#' + tag).join(' '), originText(project), project.target ? undefined : placeText(project)].filter(Boolean).join(', '),
   project.notes?.trim().split('\n', 1)[0].slice(0, 300) ?? '',
 ].filter(Boolean).map(plainText);

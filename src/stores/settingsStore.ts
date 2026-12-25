@@ -1,9 +1,8 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { toast } from '@/lib/toast';
 import type { Appearance, Density } from '@/lib/appearance';
 import type { FirstView } from '@/lib/views';
-import { keepsSettings, siteStorage } from './siteStorage';
 
 export type Theme = Appearance['theme'];
 
@@ -15,7 +14,6 @@ export interface Docks { functions: number; inspector: number; drawer: number; s
 
 interface SettingsState extends Appearance {
   firstView: FirstView;
-  letterKeys: boolean;
   terminalFontSize: number;
   terminalScrollback: number;
   terminalCursorBlink: boolean;
@@ -48,7 +46,6 @@ interface SettingsState extends Appearance {
   setCodeSize: (size: number) => void;
   setCodeFont: (name: string) => void;
   setFirstView: (view: FirstView) => void;
-  setLetterKeys: (enabled: boolean) => void;
   setTerminalFontSize: (size: number) => void;
   setTerminalScrollback: (lines: number) => void;
   setTerminalCursorBlink: (blink: boolean) => void;
@@ -83,7 +80,6 @@ const defaultSettings = {
   codeSize: 13,
   codeFont: '',
   firstView: 'file' as FirstView,
-  letterKeys: true,
   terminalFontSize: 14,
   terminalScrollback: 10000,
   terminalCursorBlink: true,
@@ -107,12 +103,23 @@ const defaultLayout = {
   librarySort: { by: 'opened', descending: true } as LibrarySort,
 };
 
-const storage = siteStorage<SettingsState>(() => {
-  // the settings say it themselves where the browser keeps none.
-  if (keepsSettings()) toast.error('Settings not saved', {
-    id: 'settings-not-saved',
-    description: 'Browser storage is full. The change applies until you close this page.',
-  });
+// a setting that cannot be saved still applies in this window.
+const storage = createJSONStorage<SettingsState>(() => {
+  const saved = window.localStorage;
+  return {
+    getItem: (name) => saved.getItem(name),
+    removeItem: (name) => saved.removeItem(name),
+    setItem: (name, value) => {
+      try {
+        saved.setItem(name, value);
+      } catch {
+        toast.error('Settings not saved', {
+          id: 'settings-not-saved',
+          description: 'Browser storage is full. The change applies until you close this page.',
+        });
+      }
+    },
+  };
 });
 
 function clampInt(value: number, min: number, max: number): number {
@@ -131,7 +138,6 @@ export const useSettingsStore = create<SettingsState>()(
       setCodeSize: (codeSize) => set({ codeSize }),
       setCodeFont: (codeFont) => set({ codeFont }),
       setFirstView: (firstView) => set({ firstView }),
-      setLetterKeys: (letterKeys) => set({ letterKeys }),
       setTerminalFontSize: (terminalFontSize) => set({ terminalFontSize }),
       setTerminalScrollback: (terminalScrollback) => set({ terminalScrollback }),
       setTerminalCursorBlink: (terminalCursorBlink) => set({ terminalCursorBlink }),

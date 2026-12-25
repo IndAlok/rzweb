@@ -124,7 +124,7 @@ export function HomeSearch({ projects, menus, onOpen }: Props) {
                     className={cn('flex min-h-control cursor-default items-center gap-4 px-3 max-sm:min-h-11', offer.blocked !== undefined && 'text-ink-3', active && 'bg-ink text-sheet')}
                     onPointerMove={() => { if (!active) setChosen(i); }} onClick={() => choose(offer)}>
                     <span className="min-w-0 flex-1">
-                      <span translate={offer.code ? 'no' : undefined} className={cn('block truncate', offer.code && 'font-mono text-xs leading-5')} title={offer.label.length > 40 ? offer.label : undefined}>{offer.label}</span>
+                      <span className={cn('block truncate', offer.code && 'font-mono text-xs leading-5')} title={offer.label.length > 40 ? offer.label : undefined}>{offer.label}</span>
                       {offer.more && <span className={cn('block truncate pb-1 text-xs', !active && 'text-ink-2')}>{offer.more}</span>}
                     </span>
                     {offer.note && <span className={cn('shrink-0 text-xs', !active && 'text-ink-3')}>{offer.note}</span>}

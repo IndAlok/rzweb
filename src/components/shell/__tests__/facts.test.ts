@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bitsOf, effectWords, formsOf, operandValues, pointsInto, signedHex } from '../facts';
+import { bitsOf, formsOf, operandValues, pointsInto, signedHex } from '../facts';
 
 const draw = (bytes: string, mask: string) => bitsOf(bytes, mask).map(byte => byte.map(({ on, fixed }) => fixed ? on ? 'I' : 'O' : on ? 'i' : 'o').join('')).join(' ');
 
@@ -22,15 +22,6 @@ it('tells what is added to a register from an address', () => {
   expect(added({ base: 'rip', disp: 0x1bf32 }, 0x1f098)).toEqual([false, true]);
   expect([added({ base: 'rbp', disp: -20 }), added({ index: 'rax', disp: 0x4040 }), added({ disp: 0x4040 })]).toEqual([[true], [true], [false]]);
   expect([signedHex(-20n), signedHex(0x1bf32n)]).toEqual(['-0x14', '0x1bf32']);
-});
-
-it('says what an instruction does in words', () => {
-  const nothing = { reads: [], writes: [], conditional: [], memory: [], stack: 0 };
-  expect(effectWords({ ...nothing, reads: ['rsp', 'rbp'], writes: ['rsp'], memory: ['write'], stack: -8 }))
-    .toEqual({ reads: 'rsp, rbp', changes: 'rsp', memory: 'written', stack: '-8 bytes' });
-  expect(effectWords({ ...nothing, writes: ['rax', 'zf'], conditional: ['rax'] }).changes).toBe('rax (under a condition), zf');
-  expect([0, 1, null].map(stack => effectWords({ ...nothing, stack }).stack)).toEqual(['unchanged', '+1 byte', 'depends on a value']);
-  expect(effectWords({ ...nothing, stack: null, missing: 'Rizin has no model of it.' }).stack).toBe('unknown');
 });
 
 it('writes a number in every way it can be meant', () => {

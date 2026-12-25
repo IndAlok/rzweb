@@ -126,7 +126,7 @@ function read(line: RzDisasmLine, { names, strings }: Known): LineText {
     if (to !== undefined && !targets.some(target => target.to === to)) targets.push({ to, kind: use });
   };
   lead(jump, kind);
-  if (fail !== addAddress(offset, line.size)) lead(fail, 'fail');
+  lead(fail, 'fail');
   for (const ref of refs) lead(ref.addr, ref.type);
 
   // a structure prints a line for every member.
@@ -136,8 +136,7 @@ function read(line: RzDisasmLine, { names, strings }: Known): LineText {
   const rest = text.slice(first.length).trimStart();
   const remark = data ? / ; len=\d+$/.exec(rest)?.[0] ?? '' : '';
   const code = rest.slice(0, rest.length - remark.length);
-  // the start of a longer range is a dump, and its words mean nothing.
-  const operands = data && code.startsWith('hex length=') ? [{ text: code }] : tokenise(code, targets, names);
+  const operands = tokenise(code, targets, names);
   if (remark) operands.push({ text: remark, hue: 'ink-3' });
 
   const notes: Token[] = [];
@@ -146,7 +145,8 @@ function read(line: RzDisasmLine, { names, strings }: Known): LineText {
   if (value > 0x20 && value < 0x7f) note(`'${String.fromCharCode(value)}'`, 'text');
   const string = refs.map(({ addr }) => strings.get(addr)).find(Boolean);
   if (string) note(quoted(string), 'text');
-  const open = targets.filter(({ named }) => !named);
+  const next = addAddress(offset, line.size);
+  const open = targets.filter(target => !target.named && !(target.kind === 'fail' && target.to === next));
   open.slice(0, MOST_NOTES).forEach(({ to, kind: use }, i) => {
     const words = use === 'fail' ? 'else ' : use === kind || use === 'CODE' ? 'to ' : '';
     if (i && open[i - 1].kind === use) notes.push({ text: ', ' });

@@ -1,5 +1,4 @@
 import { ToolError } from './toolError.js';
-import { move } from './move.js';
 import { currentProcess, stopped, withLibraryLock, type ProcessOwner } from './libraryLock.js';
 import { projectName } from './names.js';
 import { checkRevision, projectBase, untouchedAnalysis, type RevisionIdentity, type RevisionOrigin } from './revision.js';
@@ -192,7 +191,7 @@ export async function atomicWrite(destination: string, data: string | Uint8Array
     } finally {
       await file.close();
     }
-    if (replace) await move(temporary, destination);
+    if (replace) await fs.rename(temporary, destination);
     else await fs.copyFile(temporary, destination, fs.constants.COPYFILE_EXCL);
   } finally {
     await fs.rm(temporary, { force: true });
@@ -318,11 +317,7 @@ export class DiskContextStore {
   private async removeStrayCopies() {
     for (const name of await fs.readdir(this.artifactsDir())) {
       const [, pid, started, host] = /^[0-9a-f-]{36}\.(\d+)\.(\d*)\.(.*)\.import$/.exec(name) ?? [];
-      if (!pid) continue;
-      const file = this.artifactPath(name);
-      // a copy that is still being made was changed a moment ago.
-      const old = Date.now() - ((await fs.stat(file).catch(() => null))?.mtimeMs ?? 0) > 86400000;
-      if (old || await stopped({ pid: Number(pid), host, started: started || undefined })) await fs.rm(file, { force: true });
+      if (pid && await stopped({ pid: Number(pid), host, started: started || undefined })) await fs.rm(this.artifactPath(name), { force: true });
     }
   }
 
@@ -335,7 +330,7 @@ export class DiskContextStore {
     const meta: StoredArtifactMeta = { hash, fileName, fileSize: data.size };
     const file = this.artifactPath(hash);
     if (source.path) {
-      await move(source.path, file);
+      await fs.rename(source.path, file);
       meta.modified = (await fs.stat(file)).mtimeMs;
       this.opened.set(hash, Object.assign(source, { path: file }) as DiskSource);
     } else await atomicWrite(file, data);

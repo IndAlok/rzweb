@@ -1,4 +1,3 @@
-import '../compat';
 import { readIn } from './fileImport';
 
 self.onmessage = ({ data: { file, id } }: MessageEvent<{ file: File; id: string }>) => {

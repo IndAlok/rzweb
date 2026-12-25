@@ -1,10 +1,8 @@
 import type { RzwebContext } from '../context/types';
-import { bandParts, paintBand, type BandParts } from '../band';
-import { samplesOf } from '../bandSamples';
+import { bandParts, bandProfile, paintBand, reader, type BandParts } from '../band';
 import { headWords } from '../firstBytes';
 import { runInTurns, whenIdle } from '../idle';
 import { savedCounts, saveCard, storedBytes, type ProjectCard } from './contextStore';
-import { fileFormats } from '../../../mcp/src/formatList';
 
 const COLUMNS = 32;
 const HEAD = 65536;
@@ -12,17 +10,10 @@ const sizeOf = (bytes: Uint8Array | Blob) => bytes instanceof Uint8Array ? bytes
 
 // what the bytes alone say.
 async function fileCard(bytes: Uint8Array | Blob, signal: AbortSignal): Promise<ProjectCard> {
-  const head = bytes instanceof Uint8Array ? bytes.slice(0, HEAD).buffer : await bytes.slice(0, HEAD).arrayBuffer();
-  const levels = await samplesOf(bytes, { from: 0, to: sizeOf(bytes) }, COLUMNS, signal);
-  return { format: headWords(head) ?? undefined, levels: Uint8Array.from(levels, level => Math.round(level * 255)) };
-}
-
-// the same from the engine, for a file whose first bytes say little.
-export function engineWords(info: unknown): string[] | undefined {
-  const { overview, binaryInfo } = (info ?? {}) as { overview?: { core?: { format?: string } }; binaryInfo?: { arch?: string; bits?: number } };
-  const [, name] = fileFormats.find(([id]) => id === overview?.core?.format) ?? [];
-  const { arch = '', bits } = binaryInfo ?? {};
-  return name && bits ? [name.split(' (')[0], name.toLowerCase().includes(arch) ? '' : arch, bits + '-bit'] : undefined;
+  const read = reader(bytes);
+  const head = await read(0, HEAD);
+  const levels = await bandProfile(read, 0, sizeOf(bytes), COLUMNS, signal);
+  return { format: headWords(head.slice().buffer) ?? undefined, levels: Uint8Array.from(levels, level => Math.round(level * 255)) };
 }
 
 // with what an analysis knows about the parts of the file.

@@ -8,7 +8,7 @@ import { isReadable, paint } from '@/lib/graph/paint';
 import { blockBox, spotAt, spotBox, type Picture, type Spot } from '@/lib/graph/picture';
 import { firstView, fitView, held, placed, reveal, sameRoom, zoomAt, type Place, type Room, type Size, type View } from '@/lib/graph/viewport';
 import type { Address } from '@/lib/rizin/analysisModel';
-import { latinKey, opensBeside } from '@/lib/shortcuts';
+import { opensBeside } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 
 // where the picture stands, and the room that it has.
@@ -313,7 +313,7 @@ export function GraphCanvas({ box, label, picture, busy, screen, corner, covers,
       // every other key acts on the row that the page knows.
       if (!['Shift', 'Control', 'Meta'].includes(key)) flushSync(onRest);
       if (key === 'Enter' && spot) onOpen(spot, beside);
-      else if (beside && !event.shiftKey && latinKey(event) === 'c' && spot) onCopy(spot);
+      else if (beside && !event.shiftKey && key.toLowerCase() === 'c' && spot) onCopy(spot);
       else if (beside) return;
       else if (key === '+' || key === '=') zoom(STEP, ...middle());
       else if (key === '-') zoom(1 / STEP, ...middle());

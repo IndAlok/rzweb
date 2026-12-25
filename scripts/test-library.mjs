@@ -125,7 +125,7 @@ check('a library opens at a chosen base and again at another one', async () => {
   type(field('Base address'), '0x900000');
   await until(() => fact('Base address')?.[2] === '0x900000', 'the other base');
   await pressed('Analyze', dialog());
-  await until(() => tab('moved (2)'), 'a second tab');
+  await until(() => all('button[aria-pressed][title="moved"]').length === 2, 'a second tab');
   await analyzed(workers.at(-1));
   await until(() => named('main') && main() === at + 0x400000n, 'main at the other base');
   const rows = (await library()).filter(row => row.name === 'moved');
@@ -148,7 +148,7 @@ check('a file that is saved already offers each of its projects', async () => {
   await rawTarget('x86, 32-bit', '0x1000');
   await pressed('Analyze');
   const offer = await until(() => field('Saved projects of this file'), 'the saved projects');
-  const rows = [...offer.querySelectorAll('li')].map(row => row.innerText.replace(/\s+/g, ' ').trim());
+  const rows = [...offer.querySelectorAll('li')].map(row => row.innerText.replace(/\s+/g, ' '));
   expect(rows.length === 2 && rows[0].startsWith('Resume narrow') && rows[0].includes('x86, 32-bit') && rows[1].startsWith('Resume wide'),
     'the chosen target is not first: ' + rows);
   await pressed('Resume wide');
@@ -328,7 +328,7 @@ check('an analysis that died with its window is shown and does not start again',
   await pressed('Analyze', other);
   await until(async () => (await project('killed'))?.job === 'analyzing' && (await project('killed')).jobDetail, 'a running analysis');
   frame.remove();
-  await until(async () => !(await navigator.locks?.query())?.held.some(lock => lock.name.startsWith('rzweb-job:')), 'the end of the worker');
+  await until(async () => !(await navigator.locks.query()).held.some(lock => lock.name.startsWith('rzweb-job:')), 'the end of the worker');
   await openSettings();
   await dismiss();
   // the list is read again when the page opens.
@@ -662,7 +662,8 @@ async function fillStorage(smallest = 2048) {
   db.close();
 }
 
-if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage that is really full makes room and takes the refused save and a new file', async () => {
+const { quota } = await navigator.storage?.estimate?.() ?? {};
+check('a storage that is really full makes room and takes the refused save and a new file', async () => {
   const head = async () => (await project('states')).currentRevisionId;
   const refused = () => says('The browser has no space for this revision.');
   await workspace('states');
@@ -703,6 +704,6 @@ if ((await navigator.storage?.estimate?.())?.quota < 2 ** 28) check('a storage t
       return project('one more');
     }, 'the project of the new file');
   });
-});
+}, !(quota < 2 ** 28) && 'the browser has more space, see RZWEB_SITE_LIMIT');
 
 await run('library');

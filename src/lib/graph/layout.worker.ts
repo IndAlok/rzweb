@@ -1,4 +1,3 @@
-import '../compat';
 import { layoutGraph, type GraphLayout, type GraphShape } from './layout';
 import { strokesOf, type Strokes } from './strokes';
 

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
 import { addressValue } from '../analysisModel';
-import { follow, functionChanges, leadsTo, listingFor, listingLine, needsOwner, readGraph, readListing, rowAt, rowsByAddress } from '../listing';
+import { follow, functionChanges, listingFor, listingLine, needsOwner, readGraph, readListing, rowAt, rowsByAddress } from '../listing';
 import { fixture, startSession, withEngine } from './engine';
 
 const functions = [
@@ -85,24 +85,6 @@ it('finds the line of a function listing that an instruction belongs to', () => 
   expect(listingLine(lines, addressValue('0xffff800000001004')!)).toBe(6);
   expect(listingLine(lines, 0xfff)).toBe(-1);
   expect(listingLine([null], 0x1000)).toBe(-1);
-});
-
-it('leads from a pointer in data to its target', () => {
-  const op = (disasm: string, known: { addr: number; type: string }[] = []) => ({ offset: 0x404020, size: 8, type: 'data', disasm, xrefs_from: known });
-  const refs = (...disasm: ReturnType<typeof op>[]) => readListing({ disasm, updatedAt: 0 }).lines.map(line => line.refs);
-  expect(refs(op('.qword 0x0000000000402012 ; str.north'))).toEqual([[{ addr: 0x402012, type: 'DATA' }]]);
-  expect(refs(op('.qword 0x0000000000402012 ; str.north', [{ addr: 0x402012, type: 'STRN' }]))).toEqual([[{ addr: 0x402012, type: 'STRN' }]]);
-  // a number, a null pointer, a text and code.
-  expect(refs(op('.dword 0x0000002a'), op('.qword 0x0000000000000000 ; segment.ehdr'), op('.string "0x10 ; a" ; len=9'), { ...op('.word 0x1000 ; a'), type: 'mov' })).toEqual([[], [], [], []]);
-});
-
-it('leads to the jump, the data and the other way of a condition', () => {
-  const line = (more: Partial<RzDisasmLine>) => leadsTo({ offset: 0x1000, size: 2, refs: [], ...more } as RzDisasmLine);
-  const data = [{ addr: 0x3000, type: 'DATA' }, { addr: 0x2000, type: 'CODE' }];
-  expect(line({ jump: 0x2000, refs: data, fail: 0x4000 })).toEqual([0x2000, 0x3000, 0x4000]);
-  // the next line needs no link.
-  expect(line({ jump: 0x2000, fail: 0x1002 })).toEqual([0x2000]);
-  expect(line({})).toEqual([]);
 });
 
 it('marks the rows where another function starts, or none', () => {

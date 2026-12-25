@@ -9,9 +9,9 @@ import { projectName } from '../../../mcp/src/names';
 export function ProjectDialog({ project, close }: { project: RzwebContext; close: () => void }) {
   return (
     <Dialog open onOpenChange={close}>
-      <DialogPanel title="Notes and history" text={<span translate="no">{projectName(project.name)}</span>} tall>
+      <DialogPanel title="Notes and history" text={projectName(project.name)} tall>
         <div className="grid grid-cols-1 gap-4">
-          <p className="text-ink-2">SHA-256 <span translate="no" className="font-mono text-xs text-ink [overflow-wrap:anywhere]">{project.artifactHash}</span></p>
+          <p className="text-ink-2">SHA-256 <span className="font-mono text-xs text-ink [overflow-wrap:anywhere]">{project.artifactHash}</span></p>
           <ProjectNotes contextId={project.id} />
           <RevisionHistory contextId={project.id} disabled={project.job === 'analyzing'} restore={async id => {
             if (!await restoreRevision(project.id, id)) throw new Error('This revision is no longer stored.');

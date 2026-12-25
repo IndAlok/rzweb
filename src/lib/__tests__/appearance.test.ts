@@ -41,13 +41,6 @@ it.each([[], [dark], [contrast], [dark, contrast]])('follows the system on a fir
   expect(firstPaint(null, browser(...wanted))).toEqual(running(defaults, browser(...wanted)));
 });
 
-it.each([[[], 'contrast-light'], [[dark], 'contrast-dark']])('draws with a contrast theme where the system chooses the colours (%s)', (scheme, theme) => {
-  const system = browser('(forced-colors: active)', ...scheme);
-  const settings = { ...defaults, theme: 'rizin-light' as const };
-  expect(running(settings, system)).toMatchObject({ theme });
-  expect(firstPaint(JSON.stringify({ state: settings, version: 1 }), system)).toEqual(running(settings, system));
-});
-
 it('paints the stored look first', () => {
   for (const { id } of THEMES) for (const density of densities) for (const codeSize of codeSizes) {
     const settings = { ...defaults, theme: id, density, codeSize };

@@ -68,14 +68,14 @@ export function ProjectTable({ projects, cards, sort, onSort, opening, onOpen, e
       <table role="grid" aria-label="Projects" className="w-full table-fixed border-collapse text-left max-xl:block">
         <thead className="text-ink-3 max-xl:hidden" onKeyDown={onHeadKey}>
           <tr role="row">
-            <th role="columnheader" scope="col" className="w-[15%] pb-1.5 pr-4 pt-0.5 text-xs font-normal">Contents</th>
+            <th role="columnheader" scope="col" className="w-[15%] pb-1.5 pr-4 text-xs font-normal">Contents</th>
             {HEADS.map(([key, title]) => {
               const order = sort.by !== key ? 'none' : sort.descending ? 'descending' : 'ascending';
               const Mark = sort.descending ? ChevronDown : ChevronUp;
               return (
                 <th key={key} role="columnheader" scope="col" aria-sort={order} className={cn('font-normal', WIDTHS[key])}>
                   <button type="button" tabIndex={order === 'none' ? -1 : 0} onClick={() => onSort(key)}
-                    className={cn('flex w-full items-center gap-0.5 pb-1.5 pr-4 pt-0.5 text-xs hover:text-ink pointer-coarse:py-3', order !== 'none' && 'text-ink', NUMBERS.includes(key) && 'justify-end')}>
+                    className={cn('flex w-full items-center gap-0.5 pb-1.5 pr-4 text-xs hover:text-ink', order !== 'none' && 'text-ink', NUMBERS.includes(key) && 'justify-end')}>
                     {title}{order !== 'none' && <Mark size={12} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />}
                   </button>
                 </th>
@@ -109,7 +109,7 @@ export function ProjectTable({ projects, cards, sort, onSort, opening, onOpen, e
                   <span role="img" aria-label={contentsText(card)} title={contentsText(card)} className="block h-4 bg-line forced-color-adjust-none max-xl:h-2.5" style={{ background: fingerprint(card) }} />
                 </td>
                 <td role="gridcell" className={CELL + 'pr-4 max-xl:order-1 max-xl:col-span-3 max-xl:min-w-0 max-xl:py-0 max-xl:pr-0'}>
-                  <button type="button" translate="no" tabIndex={tab(0)} title={name} onClick={() => onOpen(project)} className="block max-w-full truncate text-left font-mono hover:underline">{name}</button>
+                  <button type="button" tabIndex={tab(0)} title={name} onClick={() => onOpen(project)} className="block max-w-full truncate text-left font-mono hover:underline">{name}</button>
                   {state && <span className={cn('block text-xs 2xl:hidden', urgent ? 'text-danger' : 'text-ink-3')}>{state}</span>}
                   {detailsOf(project).map(text => <span key={text} className="block truncate text-xs text-ink-3" title={text}>{text}</span>)}
                   {project.jobDetail && project.job !== 'analyzing' && <span className="block text-xs text-danger [overflow-wrap:anywhere]">{plainText(project.jobDetail)}</span>}
@@ -120,7 +120,7 @@ export function ProjectTable({ projects, cards, sort, onSort, opening, onOpen, e
                 <td role="gridcell" className={NUMBER + ' max-xl:order-5'}>
                   {card?.functions?.toLocaleString()}{card?.functions !== undefined && <span className="xl:hidden"> {card.functions === 1 ? 'function' : 'functions'}</span>}
                 </td>
-                <td role="gridcell" translate="no" className={NUMBER + ' max-xl:order-6'}>{formatSize(fileSize)}</td>
+                <td role="gridcell" className={NUMBER + ' max-xl:order-6'}>{formatSize(fileSize)}</td>
                 <td role="gridcell" className={CELL + 'truncate pr-4 max-xl:order-2 max-xl:py-0 max-xl:pr-0 max-xl:text-right max-xl:text-ink-3'} title={new Date(card?.opened ?? project.updatedAt).toLocaleString()}>
                   {openedText(card?.opened ?? project.updatedAt)}
                 </td>

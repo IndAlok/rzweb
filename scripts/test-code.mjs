@@ -3,7 +3,7 @@
 import {
   find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, view, named, open, line,
   choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, callChain, longFunction, openPalette, offers, offer,
-  rowChoice, runCommand, stroke, run,
+  rowChoice, runCommand, mod, stroke, run,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -59,9 +59,7 @@ check('labels and references of the listing lead somewhere', async () => {
 
   // more references than fit in a row. each one shows the instruction behind it.
   const shown = (await reach('0x404040')).querySelectorAll('[title*=" from 0x"]').length;
-  const more = link('0x404040', 'Show all in Xrefs');
-  expect(more?.textContent === ` and ${8 - shown} more`, `behind ${shown} references stands ` + more?.textContent);
-  more.click();
+  await press('0x404040', ` and ${8 - shown} more`);
   const sites = () => all('[aria-label="Cross-references records"] tbody tr').map(row => row.textContent);
   await until(() => sites().length === 8, 'eight references');
   expect(sites().every(text => /(mov|cmp|sub) /.test(text)), 'a reference without its instruction in ' + sites().join(' | '));
@@ -335,7 +333,7 @@ check('rows are selected as a range and copied in three forms', async () => {
   await until(() => picked() === '0x401003', 'the row of the first click');
   click('0x401009', { shiftKey: true });
   await until(() => picked() === '0x401003,0x401006,0x401009', 'the rows between two clicks');
-  const rows = await copy(() => stroke(instructions(), 'c', { ctrlKey: true }));
+  const rows = await copy(() => stroke(instructions(), 'c', mod));
   expect(/^0x0*401003 {2}add eax, \S+\n0x0*401006 {2}add .*\n0x0*401009 {2}add [^\n]*$/.test(rows), 'the copied rows are ' + rows);
   const bytes = await copy(() => rowChoice(() => line('0x401006'), 'With addresses and bytes'));
   expect(/^0x0*401003 {2}83c002 {2}add/.test(bytes) && bytes.split('\n').length === 3, 'the copied bytes are ' + bytes);
@@ -449,7 +447,7 @@ const search = () => find('[aria-label="Search listing"]');
 
 check('the listing and the assembly beside it follow each other', async () => {
   // 802 instructions, of which a screen shows a few.
-  const engine = await workspace('pages', longFunction(100));
+  await workspace('pages', longFunction(100));
   await select('entry0');
   const marked = () => [...new Set(all('[aria-label="Function listing"] [aria-current] ' + lineTitle).map(node => node.title.split(' ').pop()))].join();
   const visible = (node, frame) => {
@@ -471,21 +469,13 @@ check('the listing and the assembly beside it follow each other', async () => {
   await view(listingName());
   await pane('disasm');
   await until(() => both('0x40152b'), 'the assembly beside the listing');
-  // half of the page has the engines in a menu, when there are several.
-  const several = listingName() === 'Decompiler';
-  if (several) {
-    await choice(() => find('[aria-label="More for the listing"]'), 'Listing engine');
-    (await until(() => find('[data-menu] [data-label="pseudo-disassembly"]'), 'the engines')).click();
-    await until(() => both('0x40152b') && decompiled().getAttribute('aria-busy') === 'false', 'the listing of the chosen engine');
-  }
-  // the jump at 0x4016f4 is the only line with this address. it is found as well while another text comes in.
-  engine.hold('getDecompilation');
-  await comment('0x401003', 'another text');
-  stroke(find('[aria-label="Instruction comment"]'), 'Enter');
-  await until(() => engine.held, 'the text with the comment');
+  // half of the page has the engines in a menu.
+  await choice(() => find('[aria-label="More for the listing"]'), 'Listing engine');
+  (await until(() => find('[data-menu] [data-label="pseudo-disassembly"]'), 'the engines')).click();
+  await until(() => both('0x40152b') && decompiled().getAttribute('aria-busy') === 'false', 'the listing of the chosen engine');
+  // the jump at 0x4016f4 is the only line with this address.
   type(search(), '0x4016f9');
-  engine.release();
-  await until(() => decompiled().getAttribute('aria-busy') === 'false' && says('1 / 1') && both('0x4016f4'), 'the match and its instruction');
+  await until(() => says('1 / 1') && both('0x4016f4'), 'the match and its instruction');
   expect(search().value === '0x4016f9', 'the search was cleared');
 
   // a place found by scrolling stays until an instruction is selected, also when the listing was closed.
@@ -500,18 +490,18 @@ check('the listing and the assembly beside it follow each other', async () => {
   line('0x4016f4').click();
   await until(() => both('0x4016f4'), 'the line of the selected instruction');
   await pane('none');
-  if (several) await until(() => find('[aria-label="Listing engine"]')?.value === 'pseudo', 'the chosen engine');
+  await until(() => find('[aria-label="Listing engine"]')?.value === 'pseudo', 'the chosen engine');
 });
 
 check('the decompiled lines are searched, followed and copied', async () => {
   await workspace('pages', longFunction(100));
   const start = await select('entry0');
   await view(listingName());
-  if (listingName() === 'Decompiler') choose(await until(() => find('[aria-label="Listing engine"]'), 'the engines'), 'pseudo');
+  choose(await until(() => find('[aria-label="Listing engine"]'), 'the engines'), 'pseudo');
   await until(() => lines().length && decompiled().getAttribute('aria-busy') === 'false', 'the lines');
   const hit = () => find('[role=search] [role=status]')?.textContent;
   const current = () => document.getElementById(decompiled().getAttribute('aria-activedescendant'));
-  stroke(decompiled(), 'f', { ctrlKey: true });
+  stroke(decompiled(), 'f', mod);
   expect(document.activeElement === search(), 'ctrl+f leaves the search alone');
   type(search(), 'JZ ');
   await until(() => hit() === '1 / 100' || hit() === '1 / 101', 'the first match, not ' + hit());
@@ -539,7 +529,7 @@ check('the decompiled lines are searched, followed and copied', async () => {
   await until(() => Number(address()) === Number(target) && current().querySelector(lineTitle).dataset.to === target, 'the target of the jump');
   stroke(decompiled(), 'ArrowDown', { shiftKey: true });
   await until(() => decompiled().querySelectorAll('[aria-selected=true]').length === 2, 'two selected lines');
-  const two = await copy(() => stroke(decompiled(), 'c', { ctrlKey: true }));
+  const two = await copy(() => stroke(decompiled(), 'c', mod));
   expect(two.split('\n').length === 2 && !/0x0*4010/.test(two.split(' ')[0]), 'the copied lines are ' + two);
   const whole = await copy(() => listed('Copy all'));
   expect(whole.split('\n').length === Number(decompiled().getAttribute('aria-rowcount')) && whole.includes(two), 'not all lines were copied');
