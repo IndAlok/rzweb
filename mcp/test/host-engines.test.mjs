@@ -1,9 +1,9 @@
 // the engine processes: limits, places, crashes and restarts, as clients feel them.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { hostname, tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { connect, modern, startHost } from './host.mjs';
@@ -25,8 +25,8 @@ async function until(probe, what, limit = 60_000) {
 }
 
 // an account with one project.
-async function working(t, host, { rights, file = sample } = {}) {
-  const account = await connect(t, host);
+async function working(t, host, { rights, file = sample, from } = {}) {
+  const account = await connect(t, host, { from });
   await account.send('sample', await readFile(file));
   if (rights) assert.equal((await account.web('/account', { method: 'PATCH', body: JSON.stringify(rights) })).status, 200);
   const { context_id } = await account.call('context_create', { path: 'sample' });
@@ -66,6 +66,25 @@ test('an engine that dies takes nobody with it', { skip }, async t => {
   assert.ok((await two.call('binary_info', { context_id: two.context_id })).bin);
   assert.equal(await commented(one, 'kept'), true);
   assert.equal((await enginesOf(host)).length, 2);
+});
+
+test('a version of the server that lies behind a link can open files', { skip }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'rzweb-linked-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await symlink(dirname(RZWEB_WASM_DIR), join(folder, 'current'));
+  const { call, context_id } = await working(t, await startHost(t, {}, { env: { RZWEB_WASM_DIR: join(folder, 'current', basename(RZWEB_WASM_DIR)) } }));
+  assert.ok((await call('binary_info', { context_id })).bin);
+});
+
+test('what a killed engine held is free again, also when another process has its number', { skip }, async t => {
+  const host = await startHost(t, { limits: { engine_idle_s: 1 } });
+  const { call, context_id } = await working(t, host, { rights: { write: true, commands: false } });
+  await until(async () => !(await enginesOf(host)).length, 'end of the idle engine', 20_000);
+  const [account] = await readdir(join(host.store, 'accounts'));
+  const lock = join(host.store, 'accounts', account, 'library/.write-lock');
+  await mkdir(lock);
+  await writeFile(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, host: hostname(), token: '00000000-0000-4000-8000-000000000000' }));
+  await call('set_comment', { context_id, address: '0x1000', text: 'saved' });
 });
 
 test('sessions and projects outlive a restart, also one without a goodbye', { skip }, async t => {
@@ -125,6 +144,67 @@ test('more accounts than places take turns, and are told when it takes too long'
   stop.abort();
   assert.equal(await long, 'stopped');
   assert.ok((await two.call('binary_info', { context_id })).bin);
+});
+
+test('an account that never pauses gives its place to those who wait', { skip }, async t => {
+  const host = await startHost(t, { limits: { engines: 1, engine_turn_s: 3, line_s: 40 } });
+  const one = await working(t, host);
+  let going = true;
+  let answered = 0;
+  const crowd = Array.from({ length: 4 }, async () => {
+    for (; going; answered++) assert.ok((await one.call('binary_info', { context_id: one.context_id })).bin);
+  });
+  const two = await connect(t, host);
+  await two.send('sample', await readFile(sample));
+  const { context_id } = await two.call('context_create', { path: 'sample' });
+  const before = answered;
+  assert.ok((await two.call('binary_info', { context_id })).bin);
+  // the first one is not shut out either, and none of its calls got lost.
+  await until(() => answered > before + 4, 'answer for the first account');
+  going = false;
+  await Promise.all(crowd);
+});
+
+test('a long call runs on alone, and ends when somebody waits', { skip }, async t => {
+  const host = await startHost(t, { limits: { engines: 1, engine_turn_s: 2, line_s: 40 } });
+  const one = await working(t, host, { rights: { write: true, commands: true } });
+  await one.call('set_comment', { context_id: one.context_id, address: '0x1000', text: 'kept' });
+  let ended = false;
+  const long = one.call('command', { context_id: one.context_id, command: endless }, 'over-limit').finally(() => { ended = true; });
+  await pause(9000);
+  assert.equal(ended, false);
+  const two = await connect(t, host);
+  await two.send('sample', await readFile(sample));
+  await two.call('context_create', { path: 'sample' });
+  assert.match((await long).message, /[Oo]thers wait for a place.*as it was last saved/);
+  assert.equal(await commented(one, 'kept'), true);
+});
+
+test('a free place goes to the network that has the fewest', { skip }, async t => {
+  const host = await startHost(t, { visitor_header: 'x-real-ip', limits: { engines: 2, engine_turn_s: 6, line_s: 60 } });
+  const crowd = await Promise.all([1, 2, 3].map(() => connect(t, host, { from: '192.0.2.1' })));
+  const other = await connect(t, host, { from: '192.0.2.2' });
+  for (const { send, web } of [...crowd, other]) {
+    await send('sample', await readFile(sample));
+    await web('/account', { method: 'PATCH', body: JSON.stringify({ write: true, commands: true }) });
+  }
+  const order = [];
+  const work = async ({ call }, name) => {
+    const { context_id } = await call('context_create', { path: 'sample' });
+    order.push(name);
+    await call('command', { context_id, command: endless }, 'over-limit');
+  };
+  const works = [work(crowd[0], 'first')];
+  await until(() => order.length === 1, 'the first at work');
+  await pause(6000);
+  works.push(work(crowd[1], 'second'));
+  await until(() => order.length === 2, 'the second at work');
+  works.push(work(crowd[2], 'third').catch(() => null));
+  await until(async () => (await (await fetch(host.url + '/health')).json()).waiting === 1, 'one who waits');
+  const { context_id } = await other.call('context_create', { path: 'sample' });
+  assert.ok((await other.call('binary_info', { context_id })).bin);
+  assert.deepEqual(order.slice(2), []);
+  await until(() => order.length === 3, 'place for the third');
 });
 
 test('one account has a limit of open calls', { skip }, async t => {

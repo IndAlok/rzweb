@@ -20,9 +20,7 @@ RestartSec=2
 KillMode=mixed
 TimeoutStopSec=30
 
-# each engine gets a cgroup with limits of its own below this one.
-Delegate=cpu memory pids
-DelegateSubgroup=front
+# the server ends an engine that grows too large. should the memory still run out, the kernel ends one engine and not the server.
 OOMPolicy=continue
 MemoryMax=3400M
 CPUQuota=190%
@@ -42,6 +40,7 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectProc=invisible
 ProtectClock=yes
+ProtectControlGroups=yes
 ProtectHostname=yes
 ProtectKernelLogs=yes
 ProtectKernelModules=yes

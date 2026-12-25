@@ -297,6 +297,12 @@ if __name__ == '__main__':
             limit = int(environ['RZWEB_SITE_LIMIT']) * 1024 * 5
             Path(tmp, 'user.js').write_text(f'user_pref("dom.quotaManager.temporaryStorage.fixedLimit", {limit});\n')
         command[0] = environ.get('RZWEB_BROWSER_BIN', command[0])
+        if environ.get('RZWEB_PRIVATE') == '1':
+            # a private window: a site gets less room there, and webkit keeps no files.
+            if kind == 'firefox':
+                Path(tmp, 'user.js').write_text('user_pref("browser.privatebrowsing.autostart", true);\n')
+            else:
+                command.append({'webkit': '--private', 'chromium': '--incognito'}[kind])
         if environ.get('RZWEB_CONTRAST') == '1':
             # the browser replaces the colours of the page. webkit has no such mode here.
             if kind == 'firefox':

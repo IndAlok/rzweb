@@ -32,15 +32,15 @@ import { commandBridge, commandEffect, OutputTooLarge, requireComplete, textWind
 import { address64, instructionPage, mappedPage, readableMapping, withMarkedData } from './mappedPage';
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
-import { scanBytes, type SearchOptions } from './fileSearch';
+import { scanBytes, stopper, type Progress, type SearchOptions } from './fileSearch';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
 import { reasonOf, ScriptRunner, typedCalls } from './scripts';
 import { readElfNotes } from '../../../mcp/src/elfNotes';
 import { EditHistory, type EditDirection, type EditSnapshot } from '../../../mcp/src/editHistory';
 import { EngineFile } from '../../../mcp/src/engineFile';
-import { checkFileSize, FileBytes, sameBytes } from '../../../mcp/src/fileBytes';
+import { checkFileSize, FileBytes, fileGone, sameBytes, type FilePart } from '../../../mcp/src/fileBytes';
 import { hashFields, imageHash, isLarge, packImage } from '../../../mcp/src/revisionImage';
-import { openBytes, toBlob } from './blobSource';
+import { joinParts, openBytes, toBlob } from './blobSource';
 import { compareImages, DIFF_PAGE, everyChange } from './changes';
 import { parseNativeJson } from './nativeJson';
 import type { RizinModule } from './RizinLoader';
@@ -69,8 +69,8 @@ import type {
   XrefScope,
   XrefsResult,
 } from './rizinProtocol';
-import { encodeExtras } from '../../../mcp/src/projectExtras';
-import { encodeProjectBundle, writeProject, type ProjectFormat } from './projectBundle';
+import { packProject } from '../../../mcp/src/projectExtras';
+import { encodeProjectBundle, type ProjectFormat } from './projectBundle';
 import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
 import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, withSwitchDefaults } from './graphs';
 import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
@@ -411,6 +411,8 @@ export class RizinSession {
   private module: RizinModule;
   private emit: (event: RizinWorkerEvent) => void;
   stop: StopSignal = { requested: () => false, clear: () => {} };
+  // is told how far the running request has read a large file.
+  reading: Progress = () => {};
   // a stop only reaches the command that runs, never a save or a report read at the end of a job.
   private stoppable = false;
   private finishing = false;
@@ -988,7 +990,10 @@ export class RizinSession {
   }
 
   // attached puts the bytes of the listed files in as well, as far as they are stored here.
-  async exportProject(format: ProjectFormat = 'bundle', attached = false): Promise<Uint8Array> {
+  async exportProject(format: 'raw'): Promise<Uint8Array>;
+  async exportProject(format?: ProjectFormat, attached?: boolean, fileHash?: string): Promise<Uint8Array | Blob>;
+  // a large private file is hashed for it by the page, which does not block the engine.
+  async exportProject(format: ProjectFormat = 'bundle', attached = false, fileHash = this._fileHash): Promise<Uint8Array | Blob> {
     const { file, original, fileImage: image } = this;
     if (!this._isOpen || !file || !original || !image) {
       throw new Error('Open a binary before saving a Rizin project.');
@@ -1001,28 +1006,34 @@ export class RizinSession {
       throw new Error(this.getNativeLastError() || 'Rizin did not produce project data for this binary.');
     }
     if (format === 'raw') return data;
-    if (isLarge(original, image)) throw new Error('A project file can hold a binary of up to 100 MiB. Save the edited file, or keep the project in this browser.');
-    if (format === 'legacy') return encodeProjectBundle(file.name, image.whole(), data);
+    if (format === 'legacy') {
+      if (isLarge(original, image)) throw new Error('The older format can hold a file of up to 100 MiB.');
+      return encodeProjectBundle(file.name, image.whole(), data);
+    }
+    this._fileHash = fileHash;
     const contextId = this.runtimeConfig.contextId;
     const context = contextId ? await getContext(contextId) : undefined;
     const withFile = format !== 'without-file';
     const { files } = this.record;
     const workspace = contextId ? await readWorkspace(contextId) : {};
-    const extras = encodeExtras({
-      ...workspace, debug: currentRecords(workspace.debug, files), original, edits: withFile ? this.edits.snapshot() : undefined,
-      attached: attached && withFile ? await this.files.collect(files) : [],
-    }, image);
-    return writeProject(file.name, image.whole(), data, {
-      target: file.target,
-      analysisKey: await this.analysisKey(),
-      runtime: import.meta.env.VITE_RIZIN_VERSION || 'unknown',
-      runtimeKey: this.module.runtimeKey,
-      originalHash: this._fileHash,
-      editedFrom: context?.editedFrom,
-      origin: context?.origin,
-      achievedDepth: this.achievedDepth,
-      analysisDepth: this.runtimeConfig.analysisDepth,
-    }, extras, withFile);
+    return joinParts(await packProject({
+      name: file.name, rzdb: data, original, image,
+      metadata: {
+        target: file.target,
+        analysisKey: await this.analysisKey(),
+        runtime: import.meta.env.VITE_RIZIN_VERSION || 'unknown',
+        runtimeKey: this.module.runtimeKey,
+        originalHash: fileHash,
+        editedFrom: context?.editedFrom,
+        origin: context?.origin,
+        achievedDepth: this.achievedDepth,
+        analysisDepth: this.runtimeConfig.analysisDepth,
+      },
+      extras: {
+        ...workspace, debug: currentRecords(workspace.debug, files), edits: this.edits.snapshot(),
+        attached: attached && withFile ? await this.files.collect(files) : [],
+      },
+    }, withFile));
   }
 
   async importProject(projectData: Uint8Array, revisionId?: string): Promise<void> {
@@ -1177,7 +1188,7 @@ export class RizinSession {
 
   searchFileBytes(needle: Uint8Array, caseInsensitive: boolean, options?: SearchOptions, cancelled?: () => boolean) {
     if (!this.fileImage) throw new Error('No file open.');
-    return scanBytes(this.fileImage, needle, caseInsensitive, options, cancelled);
+    return scanBytes(this.fileImage, needle, caseInsensitive, options, cancelled, this.reading);
   }
 
   patchFile(offset: number, hex: string): { ok: boolean; error?: string } {
@@ -1262,6 +1273,8 @@ export class RizinSession {
     if (!Number.isSafeInteger(size) || size < 1) throw new Error('Enter a size of at least one byte.');
     if (!Number.isInteger(fill) || fill < 0 || fill > 255) throw new Error('Invalid fill byte.');
     if (size === image.size) return;
+    // each filled block takes memory, and every later edit copies the list of them.
+    if (fill && size - image.size > 2 ** 34) throw new Error('A file can grow by up to 16 GiB at once with this fill byte. With 00 it can grow by more.');
     const before = this.moment();
     const next = image.copy().resize(size, fill);
     this.replaceImage(next);
@@ -1350,7 +1363,13 @@ export class RizinSession {
     const baseline = revision?.image ?? (project ? await openOriginal(project.artifactHash) : this.original);
     if (!baseline) throw new Error('Comparison bytes unavailable.');
     const { fileImage: image, file: { name }, head } = this;
-    const changes = { size: image.size, ...await (whole ? everyChange(baseline, image) : compareImages(baseline, image, { skip: page * DIFF_PAGE })) };
+    const rest = stopper(this.stopped(), stopped);
+    const step = async (at: number) => {
+      await rest();
+      this.reading(at, image.size);
+    };
+    const changes = { size: image.size,
+      ...await (whole ? everyChange(baseline, image, step) : compareImages(baseline, image, { skip: page * DIFF_PAGE }, step)) };
     if (!named) return changes;
     const before = await imageHash(project?.artifactHash ?? this._fileHash, revision?.stored, revision?.image);
     return { ...changes, baseline: { name: project?.name ?? name, revision: revisionId ?? null, ...hashFields(before), size: baseline.size },
@@ -1358,8 +1377,9 @@ export class RizinSession {
   }
 
   private stageImage(bytes: FileBytes): void {
-    if (this.engineFile) this.engineFile.set(bytes);
-    else this.engineFile = new EngineFile(this.module.FS, this.filePath, bytes);
+    if (this.engineFile) return this.engineFile.set(bytes);
+    this.engineFile = new EngineFile(this.module.FS, this.filePath, bytes);
+    this.engineFile.reading = (at, size) => this.reading(at, size);
   }
 
   // engines from before the session abi call a byte edit saved and lose it.
@@ -1436,9 +1456,13 @@ export class RizinSession {
     return imageHash(this._fileHash, packImage(this._fileHash, this.original!, image), image);
   }
 
-  async exportBinary(text?: TextLayout): Promise<{ data: Blob; name: string }> {
+  // saving a part of the file is no download of the edits.
+  async exportBinary(text?: TextLayout, part?: FilePart): Promise<{ data: Blob; name: string }> {
     if (!this.file || !this.fileImage) throw new Error('No binary is open.');
     const image = this.fileImage;
+    // the browser reads the rest of a picked file while it saves this one. nobody hears of it when that fails.
+    await image.source.blob?.slice(0, 1).arrayBuffer().catch(() => { throw fileGone(this.file!.name); });
+    if (part) return { data: toBlob(image).slice(part.offset, part.offset + part.size), name: this.file.name };
     const contextId = this.runtimeConfig.contextId;
     if (contextId) await rememberDownload(contextId, await this.hashOf(image)).catch(() => false);
     this.downloaded = image;
@@ -2064,8 +2088,9 @@ export class RizinSession {
     };
   }
 
-  private readJsonValue(commands: string[], label: string): { value: unknown; truncated: boolean; command?: string } {
+  private readJsonValue(commands: string[], label: string): { value: unknown; truncated: boolean; command?: string; reason?: string } {
     let sawTruncation = false;
+    let reason: string | undefined;
 
     for (const command of commands) {
       const result = this.runSessionCommand(command, {
@@ -2074,11 +2099,12 @@ export class RizinSession {
         suppressNotice: true,
       });
       sawTruncation = sawTruncation || result.truncated;
+      reason ??= result.error;
 
       if (result.truncated) continue;
       const parsed = this.parseJSON(result.output);
       if (parsed !== null) {
-        return { value: parsed, truncated: sawTruncation, command };
+        return { value: parsed, truncated: sawTruncation, command, reason };
       }
     }
 
@@ -2091,7 +2117,7 @@ export class RizinSession {
       });
     }
 
-    return { value: null, truncated: sawTruncation };
+    return { value: null, truncated: sawTruncation, reason };
   }
 
   private loadArrayIntoAnalysis(
@@ -2101,19 +2127,20 @@ export class RizinSession {
   ): DataLoadResult {
     if (!this.analysisData) return { loaded: false, truncated: false };
 
-    const { value, truncated, command } = this.readJsonValue(commands, label);
+    const { value, truncated, command, reason } = this.readJsonValue(commands, label);
     const valid = Array.isArray(value) && value.every(row => row && typeof row === 'object' && !Array.isArray(row));
+    const because = reason ? ' ' + reason : '';
     let state: ReportState;
     if (valid) {
       this.analysisData[key] = value;
       state = command === commands[0] ? { status: 'ready', command } : {
         status: 'partial', command,
         message: commands[0] + (truncated ? ` is above the ${formatBytes(this.runtimeConfig.maxOutputBytes)} output limit.`
-          : ' was unavailable.') + ' Showing ' + command + ' with narrower coverage.',
+          : ' was unavailable.' + because) + ' Showing ' + command + ' with narrower coverage.',
       };
     } else {
       const stale = this.analysisData[key].length > 0;
-      const why = truncated ? 'The report exceeded the output limit.' : 'Rizin returned no usable ' + label.toLowerCase() + ' report.';
+      const why = truncated ? 'The report exceeded the output limit.' : 'Rizin returned no usable ' + label.toLowerCase() + ' report.' + because;
       state = { status: stale ? 'stale' : 'unavailable', command: commands[0],
         message: why + (stale ? ' Showing the last successful result.' : '') };
     }
@@ -2385,14 +2412,18 @@ export class RizinSession {
 
   reloadReport(name: ReportName, scan?: StringScan): ReportState {
     if (!this._isOpen || !this.analysisData) throw new Error('No file loaded');
-    if (scan) {
-      setScan(this.readPlain, scan);
-      // the other reports do not depend on these settings.
-      if (this.reportsRead) this.reportsRead.source = this.reportSource();
-    }
+    const before = scan && setScan(this.readPlain, scan);
     const [commands, label] = reportCommands[name];
-    if (name === 'strings') this.loadStrings(commands);
-    else this.loadArrayIntoAnalysis(name, commands, label);
+    try {
+      if (name === 'strings') this.loadStrings(commands);
+      else this.loadArrayIntoAnalysis(name, commands, label);
+    } catch (error) {
+      // the listed strings were read with the old settings.
+      if (before) setScan(this.readPlain, before);
+      throw error;
+    }
+    // the other reports do not depend on these settings.
+    if (scan && this.reportsRead) this.reportsRead.source = this.reportSource();
     this.emitAnalysisChanged();
     return this.analysisData.reports![name]!;
   }
@@ -3042,7 +3073,7 @@ export class RizinSession {
   }));
 
   // the stop flag also reaches a search between two commands.
-  private stopped = (cancelled: () => boolean) => () => {
+  private stopped = (cancelled = () => false) => () => {
     const stop = this.stop.requested();
     if (stop) this.stop.clear();
     return stop || cancelled();
@@ -3068,7 +3099,7 @@ export class RizinSession {
       } finally {
         this.finishing = false;
       }
-    }, search, Boolean(this.file?.target), this.stopped(cancelled));
+    }, search, Boolean(this.file?.target), { cancelled: this.stopped(cancelled), progress: this.reading, patient: true });
   }
 
   // the whole analysis, or the instructions of the given functions.

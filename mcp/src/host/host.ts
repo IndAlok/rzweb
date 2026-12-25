@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { WasmEngine } from '../engine.js';
+import { distribution } from '../engine.js';
 import { ToolError } from '../toolError.js';
 import { readKey } from './accountKey.js';
 import { Accounts } from './accounts.js';
@@ -52,6 +52,7 @@ export async function startHost(config: Config) {
 
   // the key itself or a token of an app that signed in.
   async function callerOf(req: IncomingMessage): Promise<Caller & { withKey: boolean }> {
+    const visitor = visitors.of(req);
     const metadata = `Bearer resource_metadata="${address}/.well-known/oauth-protected-resource/mcp", scope="${scopes[0]}"`;
     const [, given] = /^Bearer +(\S+) *$/i.exec(req.headers.authorization ?? '') ?? [];
     if (!given) throw new Refused(401, 'not-permitted', 'Sign in, or send the key of an account as "Authorization: Bearer <key>".', { 'www-authenticate': metadata });
@@ -59,7 +60,7 @@ export async function startHost(config: Config) {
     if (secret) {
       const { id, key } = accountOf(secret);
       if (await accounts.exists(id)) await accounts.use(id);
-      return { id, space: accounts.space(id, key), rights: await accounts.rights(id), withKey: true };
+      return { id, space: accounts.space(id, key), rights: await accounts.rights(id), visitor, withKey: true };
     }
     const owner = await grants.check(given);
     if (!owner) {
@@ -68,7 +69,7 @@ export async function startHost(config: Config) {
         { 'www-authenticate': metadata + ', error="invalid_token"' });
     }
     await accounts.use(owner.account);
-    return { id: owner.account, space: accounts.space(owner.account, owner.key), rights: owner.rights, withKey: false };
+    return { id: owner.account, space: accounts.space(owner.account, owner.key), rights: owner.rights, visitor, withKey: false };
   }
 
   async function ownerOf(req: IncomingMessage) {
@@ -212,10 +213,10 @@ export async function startHost(config: Config) {
     await mcp.handle(req, res, caller, text, () => begin(req, caller.id));
   };
 
-  const profile = new WasmEngine().profile();
+  const installed = distribution(engine.dir, engine.pin);
   const health: Handler = async (_, res) => {
     const { running, limit, waiting } = engines.state;
-    const facts = { version: profile.version, engine: profile.build, uptime_s: Math.floor(process.uptime()), sessions: running, session_limit: limit, waiting };
+    const facts = { version: installed?.manifest.version, engine: installed?.build, uptime_s: Math.floor(process.uptime()), sessions: running, session_limit: limit, waiting };
     try {
       await fs.access(path.join(engine.dir, 'rizin.wasm'), constants.R_OK);
       await fs.access(config.store, constants.W_OK);
@@ -308,7 +309,7 @@ export async function startHost(config: Config) {
   // the web server in front is in the group of this one.
   if (typeof listen === 'string') chmodSync(listen, 0o660);
   address ||= `http://localhost:${port()}`;
-  log('started', { listen: typeof listen === 'string' ? listen : port(), address, engine: profile.build });
+  log('started', { listen: typeof listen === 'string' ? listen : port(), address, engine: installed?.build });
 
   return {
     address,

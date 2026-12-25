@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { OutputTooLarge } from './command.js';
-import { codeOf, ToolError, type ErrorCode } from './toolError.js';
+import { codeOf, reasonOf, ToolError, type ErrorCode } from './toolError.js';
 
 // stdio clients close the connection on a line of 10 mib.
 export const replyLimit = 8 * 1024 * 1024;
@@ -22,5 +22,5 @@ export function failure(error: unknown) {
   if (error instanceof OutputTooLarge) {
     return errorResult('too-large', 'Rizin\'s report is too large to read. Use describe_location for one address or search_file for text.', error.message);
   }
-  return errorResult(codeOf(error), error instanceof Error ? error.message : String(error), error instanceof ToolError ? error.detail : undefined);
+  return errorResult(codeOf(error), reasonOf(error), error instanceof ToolError ? error.detail : undefined);
 }

@@ -102,13 +102,15 @@ export function verifiedRuntime(
       running.add(own);
       let size = 0;
       let before = 0;
+      let all = Infinity;
       const watch = setInterval(() => {
-        if (size - before < slow) next();
+        if (size - before < Math.min(slow, all - before)) next();
         before = size;
       }, patience);
       own.signal.addEventListener('abort', () => clearInterval(watch));
       runtimeFrom(base, pin, (url, init) => request(url, { ...init, signal: own.signal }), (bytes, total) => {
         size += bytes;
+        all = total;
         if (size <= most) return;
         received?.(size - most, total);
         most = size;

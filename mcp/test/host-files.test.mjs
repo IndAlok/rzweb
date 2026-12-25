@@ -112,8 +112,8 @@ test('names never leave the folder', async t => {
   for (const name of ['%2e%2e%2fa', 'a:b', 'CON', '..a', '🙂', 'x'.repeat(255)]) assert.equal(await files.put(name, 1, [Buffer.of(1)]), name);
   assert.equal(await files.put('gpj.\u202eexe', 1, [Buffer.of(1)]), 'gpj.exe');
   assert.ok((await everyFile(room.folder)).every(name => /^[0-9a-f]{40}$/.test(name.slice(room.folder.length + '/files/'.length))));
-  await assert.rejects(files.read('missing'), code('not-found'));
-  await assert.rejects(files.remove('missing'), code('not-found'));
+  await assert.rejects(files.read('missing'), code('file-unavailable'));
+  await assert.rejects(files.remove('missing'), code('file-unavailable'));
 });
 
 test('an account cannot hold more than its share', async t => {
@@ -179,6 +179,39 @@ test('an upload and the project made of it count once', async t => {
   const member = await add(1000, 50000);
   assert.equal(member.fileSize, 50000);
   assert.ok((await stat(await files.target('program'))).nlink === 1);
+});
+
+test('an account with room for it gets a file above 100 mib back', async t => {
+  const size = 101 * MiB;
+  const room = await space(t, { limit: 3 * size, fileLimit: size });
+  const files = new AccountFiles(room);
+  const data = Buffer.alloc(size, 'firmware');
+  await files.put('disk.img', size, [data]);
+  const { place } = await files.open('disk.img');
+  const store = new SealedStore(room);
+  const { artifactHash } = await store.importFile(place, { offset: 0, size }, async () => {}, bytes => store.createContext({ name: 'disk.img', data: bytes }));
+  assert.ok(data.equals((await store.getArtifact(artifactHash)).data.whole()));
+});
+
+test('saved states are packed, and the oldest automatic ones go before the account is full', async t => {
+  const room = await space(t, { limit: 12 * MiB });
+  const store = new SealedStore(room);
+  const { id } = await store.createContext({ name: 'program', data: randomBytes(100_000) });
+  const save = (state, reason) => store.commitRevision(id, state, reason);
+  // text that repeats itself, as much as a program of a megabyte makes.
+  const long = Buffer.from(Array.from({ length: 200_000 }, (_, at) => `0x${(at * 16).toString(16)}={"type":"code","size":${at % 97}}\n`).join(''));
+  assert.ok(long.length > 6 * MiB);
+  const first = await save(long, 'manual');
+  for (let at = 0; at < 5; at++) await save(Buffer.concat([long, Buffer.from('save ' + at)]), 'edits');
+  assert.ok(long.equals((await store.getRevision(id, first.id)).rzdb));
+  assert.ok(await folderSize(room.folder) < 6 * MiB);
+  // what cannot be packed fills half of the account at most.
+  let last;
+  for (let at = 0; at < 14; at++) last = await save(randomBytes(MiB), 'edits');
+  assert.ok(await folderSize(room.folder) < 8 * MiB);
+  const kept = (await store.listRevisions(id)).map(row => row.id);
+  assert.ok(kept.includes(first.id) && kept.includes(last.id));
+  assert.equal((await store.get(id)).currentRevisionId, last.id);
 });
 
 test('a save that ends in the middle leaves the old file', async t => {

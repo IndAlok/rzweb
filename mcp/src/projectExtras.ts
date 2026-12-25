@@ -4,13 +4,14 @@ import type { EditSnapshot } from './editHistory.js';
 import { isLayout, type TextLayout } from './containers/hexText.js';
 import { wantedDebug } from './debugMatch.js';
 import type { CompanionRecords } from './elfCompanion.js';
-import { checkFileSize, FileBytes } from './fileBytes.js';
+import { checkFileSize, FileBytes, wholeFileBytes } from './fileBytes.js';
 import { address64, addressValue } from './location.js';
-import { joinBytes, maxBinaryBytes, u32, type ProjectBundle } from './projectBundle.js';
+import { joinBytes, u32, writeLargeProject, writeProject, type ProjectBundle, type ProjectMetadata } from './projectBundle.js';
+import { imageHash, isLarge, packImage, unpackImage, type BlockDelta, type StoredImage } from './revisionImage.js';
 import { sha256 } from './sha256.js';
+import { validateTarget } from './target.js';
 import { ToolError } from './toolError.js';
 import { textEncodings } from './fileSearch.js';
-import { imageHash, packImage, unpackImage, type StoredImage } from './revisionImage.js';
 import { recordDomains, type SavedQuery } from './workspaceSearch.js';
 
 export const notesLimit = 65536;
@@ -34,7 +35,9 @@ export interface AttachedBytes {
 }
 
 export interface ProjectExtras extends Workspace {
+  // the file that was opened, for a project that holds the changed one. a project of a large file has it the other way round.
   original?: FileBytes;
+  image?: FileBytes;
   edits?: EditSnapshot;
   // of the files that the project lists.
   attached?: AttachedBytes[];
@@ -47,14 +50,24 @@ const bytesOf = ({ buffer, byteOffset, byteLength }: Uint32Array) => new Uint8Ar
 
 export function attachedTooLarge(size: number) {
   const inMiB = (bytes: number) => Math.ceil(bytes / 2 ** 20) + ' MiB';
-  return new ToolError('too-large', `The attached files have ${inMiB(size)} together. A project file can hold ${inMiB(maxBinaryBytes)} of them.`);
+  return new ToolError('too-large', `The attached files have ${inMiB(size)} together. A project file can hold ${inMiB(wholeFileBytes)} of them.`);
+}
+
+interface PackedExtras extends Omit<ProjectExtras, 'original' | 'image'> {
+  original?: FileBytes | StoredImage;
+  // the changes to a large file.
+  image?: BlockDelta;
 }
 
 // u32 length, json, then the bytes it describes: the original (complete, or only the pages that differ
-// from the current image), the two sides of each edit and the attached files.
-export function encodeExtras({ original, edits, attached = [], ...workspace }: Omit<ProjectExtras, 'original'> & { original?: FileBytes | StoredImage }, image: FileBytes) {
+// from the current image) or the changes to it, the two sides of each edit and the attached files.
+export function encodeExtras({ original, image: changes, edits, attached = [], ...workspace }: PackedExtras, image: FileBytes) {
   const header: Record<string, unknown> = {};
   const bytes: Uint8Array[] = [];
+  const addBlocks = ({ size, kept, pages, blocks, bytes: content }: BlockDelta) => {
+    bytes.push(bytesOf(pages), bytesOf(blocks), content);
+    return { size, kept, blocks: pages.length, bytes: content.length };
+  };
   for (const [name, value] of Object.entries(workspace)) {
     if (value && !(Array.isArray(value) && !value.length)) header[name] = value;
   }
@@ -63,20 +76,19 @@ export function encodeExtras({ original, edits, attached = [], ...workspace }: O
     header.original = { size: packed.length };
     bytes.push(packed);
   } else if (packed?.format === 'pages-v2') {
-    const { size, kept, pages, blocks, bytes: content } = packed;
-    header.original = { size, kept, blocks: pages.length, bytes: content.length };
-    bytes.push(bytesOf(pages), bytesOf(blocks), content);
+    header.original = addBlocks(packed);
   } else if (packed) {
     header.original = { size: image.size, pages: Array.from(packed.pages) };
     bytes.push(packed.bytes);
   }
+  if (changes) header.image = addBlocks(changes);
   if (edits?.edits.length) {
     const spans = edits.edits.map(({ offset, before, after }) => [offset, before.length, after.length]);
     header.edits = { index: edits.index, spans };
     for (const { before, after } of edits.edits) bytes.push(before, after);
   }
   const attachedBytes = attached.reduce((sum, { data }) => sum + data.length, 0);
-  if (attachedBytes > maxBinaryBytes) throw attachedTooLarge(attachedBytes);
+  if (attachedBytes > wholeFileBytes) throw attachedTooLarge(attachedBytes);
   if (attached.length) {
     header.attached = attached.map(({ hash, data }) => [hash, data.length]);
     bytes.push(...attached.map(({ data }) => data));
@@ -86,10 +98,13 @@ export function encodeExtras({ original, edits, attached = [], ...workspace }: O
   return joinBytes([u32(record.length), record, ...bytes]);
 }
 
-// the original shares what it can with the file that belongs to the extras.
+const changed = (metadata?: ProjectMetadata) => !!metadata?.workingHash?.startsWith('changed-blocks:');
+
+// the file is the one that the project holds. what comes back shares its bytes.
 export async function decodeExtras(
   { extras, metadata, rzdb }: Pick<ProjectBundle, 'extras' | 'metadata'> & Partial<Pick<ProjectBundle, 'rzdb'>>, file: FileBytes,
 ): Promise<ProjectExtras> {
+  if (!extras && changed(metadata)) throw invalid();
   if (!extras) return {};
   let at = 0;
   const take = (size: unknown) => {
@@ -104,23 +119,34 @@ export async function decodeExtras(
   } catch {
     throw invalid();
   }
-  const { original: image, edits: journal, attached: files, ...rest } = header ?? {};
+  const { original: first, image: changes, edits: journal, attached: files, ...rest } = header ?? {};
 
+  const takeBlocks = (artifactHash: string, { size, kept, blocks: count, bytes }: any): BlockDelta => {
+    const [pages, blocks] = [take(4 * count), take(4 * count)].map(({ buffer }) => new Uint32Array(buffer));
+    return { format: 'pages-v2', artifactHash, size, kept, pages, blocks, bytes: take(bytes) };
+  };
   let original: FileBytes | undefined;
-  if (image) {
+  if (first) {
     const artifactHash = metadata?.workingHash ?? '';
     let stored: StoredImage;
-    if (image.pages) {
-      if (image.size !== file.size || !Array.isArray(image.pages)) throw invalid();
-      const size = image.pages.reduce((sum: number, start: number) => sum + Math.min(PAGE, image.size - start), 0);
-      stored = { format: 'pages-v1', artifactHash, pages: Uint32Array.from(image.pages), bytes: take(size) };
-    } else if (image.kept !== undefined) {
-      const [pages, blocks] = [take(4 * image.blocks), take(4 * image.blocks)].map(({ buffer }) => new Uint32Array(buffer));
-      stored = { format: 'pages-v2', artifactHash, size: image.size, kept: image.kept, pages, blocks, bytes: take(image.bytes) };
-    } else stored = take(image.size);
+    if (first.pages) {
+      if (first.size !== file.size || !Array.isArray(first.pages)) throw invalid();
+      const size = first.pages.reduce((sum: number, start: number) => sum + Math.min(PAGE, first.size - start), 0);
+      stored = { format: 'pages-v1', artifactHash, pages: Uint32Array.from(first.pages), bytes: take(size) };
+    } else if (first.kept !== undefined) stored = takeBlocks(artifactHash, first);
+    else stored = take(first.size);
     original = unpackImage(stored, file);
     checkFileSize(original.size);
     if (await imageHash(artifactHash, stored, original) !== metadata?.originalHash) throw new Error('The original file in the project does not match its hash.');
+  }
+  let image: FileBytes | undefined;
+  if (!changes !== !changed(metadata)) throw invalid();
+  if (changes) {
+    const stored = takeBlocks(metadata!.originalHash!, changes);
+    image = unpackImage(stored, file);
+    checkFileSize(image.size);
+    if (await imageHash(stored.artifactHash, stored) !== metadata!.workingHash) throw new Error('The changed bytes in the project do not match their hash.');
+    if (metadata!.target) validateTarget(metadata!.target, image.size);
   }
 
   let edits: EditSnapshot | undefined;
@@ -143,7 +169,32 @@ export async function decodeExtras(
     }
   }
   if (at !== extras.length) throw invalid();
-  return { ...checkWorkspace(rest, original ?? file), original, edits, attached };
+  return { ...checkWorkspace(rest, original ?? file), original, image, edits, attached };
+}
+
+export interface ProjectParts {
+  name: string;
+  rzdb: Uint8Array;
+  // the file that was opened, and as it is now.
+  original: FileBytes;
+  image: FileBytes;
+  // the image as a revision stores it. without it the changed bytes are compared once more.
+  stored?: StoredImage;
+  metadata: ProjectMetadata & { originalHash: string };
+  extras: Omit<ProjectExtras, 'original' | 'image'>;
+}
+
+// what a project file is made of, in order. a large file is its last part as it was opened, and nothing of it is read here.
+export async function packProject({ name, rzdb, original, image, stored, metadata, extras }: ProjectParts, withFile = true): Promise<(Uint8Array | FileBytes)[]> {
+  // the undo list needs the file.
+  const { edits, ...rest } = extras;
+  const kept = withFile ? { ...rest, edits } : rest;
+  if (!isLarge(original, image)) return [await writeProject(name, image.whole(), rzdb, metadata, encodeExtras({ ...kept, original }, image), withFile)];
+  const changes = (stored ?? packImage(metadata.originalHash, original, image)) as BlockDelta | undefined;
+  const head = await writeLargeProject(name, rzdb, {
+    ...metadata, workingHash: await imageHash(metadata.originalHash, changes), fileSize: original.size,
+  }, encodeExtras({ ...kept, image: changes }, original), withFile);
+  return withFile ? [head, original] : [head];
 }
 
 const text = (value: unknown) => typeof value === 'string';

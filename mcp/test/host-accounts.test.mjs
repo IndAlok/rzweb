@@ -194,12 +194,12 @@ test('a client that cannot send files gets a link for its user', { skip }, async
 
   const got = await call('file_download_link', { name: 'my program' });
   assert.ok(bytes(50_000).equals(Buffer.from(await (await fetch(got.link)).arrayBuffer())));
-  await call('file_download_link', { name: 'nothing' }, 'not-found');
+  await call('file_download_link', { name: 'nothing' }, 'file-unavailable');
   const direct = (await web('/files/my%20program', { method: 'POST' })).json();
   assert.equal((await fetch(direct.link)).status, 200);
   assert.equal((await fetch(host.url + '/files/link/' + 'A'.repeat(32))).status, 404);
   await call('file_delete', { name: 'my program' });
-  await call('file_delete', { name: 'my program' }, 'not-found');
+  await call('file_delete', { name: 'my program' }, 'file-unavailable');
   assert.equal((await fetch(got.link)).status, 404);
   // only so many links at once.
   const first = await call('file_upload_link');
@@ -396,6 +396,18 @@ test('addresses are kept as long as they count and no longer', () => {
   assert.ok(visitors.allow(from('192.0.2.1'), 'account', 1, 60));
   assert.ok(visitors.allow(from('192.0.2.1'), 'refused', 2, 3600));
   assert.ok(!visitors.allow(from('192.0.2.1'), 'refused', 2, 3600));
+});
+
+test('a wrong setting stops the server with a reason', { skip }, async t => {
+  for (const [config, reason] of [
+    [{ limit: {} }, /config file is not right.*"limit"/],
+    [{ limits: { engines: 0 } }, /limits\.engines/],
+    [{ engine: { folder: join(RZWEB_WASM_DIR, 'nothing') } }, /There is no engine in .*nothing/],
+    [{ engine: { folder: RZWEB_WASM_DIR, manifest: '0'.repeat(64) } }, /Runtime manifest mismatch/],
+  ]) await assert.rejects(startHost(t, config), reason);
+  // the settings go before the environment.
+  const host = await startHost(t, { engine: { folder: RZWEB_WASM_DIR } }, { env: { RZWEB_WASM_DIR: '/nowhere' } });
+  assert.equal((await (await fetch(host.url + '/health')).json()).version, '0.9.1');
 });
 
 test('the state of the server is public, the log keeps quiet', { skip }, async t => {

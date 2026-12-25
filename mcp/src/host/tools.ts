@@ -17,6 +17,8 @@ export interface Caller {
   id: string;
   space: Space;
   rights: Rights;
+  // the network that the call comes from.
+  visitor: string;
 }
 
 export interface HostCallOptions extends CallOptions {

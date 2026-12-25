@@ -3,8 +3,8 @@ import { currentProcess, stopped, withLibraryLock, type ProcessOwner } from './l
 import { projectName } from './names.js';
 import { checkRevision, projectBase, untouchedAnalysis, type RevisionIdentity, type RevisionOrigin } from './revision.js';
 import type { EditSnapshot } from './editHistory.js';
-import { diskSource, type DiskSource } from './diskSource.js';
-import { BLOCK, CHUNK, FileBytes, fileGone, wholeFileBytes, type ByteSource } from './fileBytes.js';
+import { diskSource, fileDamaged, type DiskSource } from './diskSource.js';
+import { BLOCK, CHUNK, FileBytes, fileGone, wholeFileBytes, type ByteSource, type FilePart } from './fileBytes.js';
 import { imageHash, isLarge, packImage } from './revisionImage.js';
 import type { ProjectOrigin } from './projectBundle.js';
 import type { ProjectFile } from './projectFiles.js';
@@ -84,7 +84,7 @@ export interface StoredArtifactMeta {
 }
 
 // a stretch of a file, or what a decoder makes of it. that can have a size that nobody knows before the end.
-export type FilePart = { offset: number; size: number } | { size?: number; unpack: () => Iterable<Uint8Array> };
+export type ImportPart = FilePart | { size?: number; unpack: () => Iterable<Uint8Array> };
 
 export interface StoreLimits {
   // automatic revisions each project keeps.
@@ -187,29 +187,42 @@ async function requireSpace(folder: string, size: number) {
 const clone = (from: string, to: string) =>
   fs.copyFile(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE_FORCE).then(() => fs.chmod(to, 0o600)).then(() => true, () => false);
 
-export async function atomicWrite(destination: string, data: string | Uint8Array | FileBytes, replace = true) {
+// a list is written as one file.
+export type FileContents = Uint8Array | FileBytes | (Uint8Array | FileBytes)[];
+
+export async function atomicWrite(destination: string, data: string | FileContents, replace = true) {
   const temporary = destination + '.' + randomUUID() + '.tmp';
   const stored = data instanceof FileBytes && data.source.path;
+  const parts = Array.isArray(data) ? data : [data];
   try {
     const shared = stored && await clone(stored, temporary);
-    if (data instanceof FileBytes && !shared) await requireSpace(path.dirname(destination), data.size);
+    if (!shared) {
+      const large = parts.filter(part => part instanceof FileBytes);
+      if (large.length) await requireSpace(path.dirname(destination), large.reduce((sum, { size }) => sum + size, 0));
+    }
     if (stored && !shared) await fs.copyFile(stored, temporary, constants.COPYFILE_EXCL);
     const file = await fs.open(temporary, stored ? 'r+' : 'wx', 0o600);
     try {
-      if (!(data instanceof FileBytes)) await file.writeFile(data);
-      else if (!stored) for (let at = 0; at < data.size; at += CHUNK) await file.write(data.slice(at, at + CHUNK));
-      else {
+      if (!stored) {
+        for (const part of parts) {
+          if (!(part instanceof FileBytes)) await file.writeFile(part);
+          else for (let at = 0; at < part.size; at += CHUNK) await file.writeFile(part.slice(at, at + CHUNK));
+        }
+      } else {
         const { kept, blocks } = data.changes();
         await file.truncate(kept);
         await file.truncate(data.size);
-        for (const [index, block] of blocks) await file.write(block, 0, block.length, index * BLOCK);
+        for (const [index, block] of blocks) {
+          for (let done = 0; done < block.length;) done += (await file.write(block, done, block.length - done, index * BLOCK + done)).bytesWritten;
+        }
       }
       await file.sync();
     } finally {
       await file.close();
     }
     if (replace) await fs.rename(temporary, destination);
-    else await fs.copyFile(temporary, destination, fs.constants.COPYFILE_EXCL);
+    // not every disk gives a file a second name.
+    else await fs.link(temporary, destination).catch(() => fs.copyFile(temporary, destination, constants.COPYFILE_EXCL));
   } finally {
     await fs.rm(temporary, { force: true });
   }
@@ -227,6 +240,8 @@ export class DiskContextStore {
   // large originals stay open.
   private readonly opened = new Map<string, DiskSource>();
   private readonly hashes = new WeakMap<ByteSource, string>();
+  // hears how far a large original is read again after its date has changed, and can end it.
+  reading: (done: number, size: number) => Promise<void> = async () => {};
 
   constructor(protected readonly root = defaultRoot(), { autosaves = 10, budget }: StoreLimits = {}) {
     if (!Number.isInteger(autosaves) || autosaves < 1 || autosaves > 100) throw new Error('Keep 1 to 100 autosaves.');
@@ -285,7 +300,7 @@ export class DiskContextStore {
 
   // gives a file of the disk and its hash to a task that may make a project of it. a large one is copied into the
   // library first, and the copy goes away again when no project took it. step can throw to stop.
-  async importFile<T>(file: string, part: FilePart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>): Promise<T> {
+  async importFile<T>(file: string, part: ImportPart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>): Promise<T> {
     const { size } = part;
     const packed = 'unpack' in part;
     const read = async function* (from: string) {
@@ -325,7 +340,7 @@ export class DiskContextStore {
           let done = 0;
           for await (const chunk of read(file)) {
             hash.update(chunk);
-            await target.write(chunk);
+            await target.writeFile(chunk);
             done += chunk.length;
             if (size !== undefined || done - checked < 1 << 28) continue;
             await requireSpace(this.root, 1 << 28);
@@ -383,8 +398,7 @@ export class DiskContextStore {
     try {
       const meta = await this.record<StoredArtifactMeta>(file + '.json');
       const data = meta.fileSize > wholeFileBytes ? await this.openLarge(file, meta) : FileBytes.of(await this.read(file));
-      if (meta.hash !== hash || meta.fileSize !== data.size || (data.source.data && await this.hashBytes(data.source.data) !== hash))
-        throw new ToolError('damaged-project', 'The original file of this project was changed on disk.');
+      if (meta.hash !== hash || meta.fileSize !== data.size || (data.source.data && await this.hashBytes(data.source.data) !== hash)) throw fileDamaged();
       return { meta, data };
     } catch (error) {
       if (missing(error)) return null;
@@ -392,13 +406,18 @@ export class DiskContextStore {
     }
   }
 
-  private async openLarge(file: string, meta: StoredArtifactMeta) {
+  protected async openLarge(file: string, meta: StoredArtifactMeta) {
     const { hash } = meta;
     const { mtimeMs, size } = await fs.stat(file);
-    if (mtimeMs !== meta.modified && size === meta.fileSize) {
+    if (size !== meta.fileSize) throw fileDamaged();
+    if (mtimeMs !== meta.modified) {
       const digest = createHash('sha256');
-      for await (const chunk of createReadStream(file, { highWaterMark: 1 << 20 })) digest.update(chunk as Uint8Array);
-      if (digest.digest('hex') !== hash) throw new ToolError('damaged-project', 'The original file of this project was changed on disk.');
+      let done = 0;
+      for await (const chunk of createReadStream(file, { highWaterMark: 1 << 20 }) as AsyncIterable<Uint8Array>) {
+        digest.update(chunk);
+        await this.reading(done += chunk.length, size);
+      }
+      if (digest.digest('hex') !== hash) throw fileDamaged();
       await this.write(file + '.json', JSON.stringify({ ...meta, modified: mtimeMs }));
     }
     const source = this.opened.get(hash) ?? diskSource(file);

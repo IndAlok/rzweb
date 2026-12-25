@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { workerData } from 'node:worker_threads';
 import { WasmEngine } from '../engine.js';
 import { answerInThread } from '../engineThread.js';
+import { workAlone } from '../libraryLock.js';
 import type { Rights } from '../server.js';
 import { rightsKey, type WorkerStart } from './messages.js';
 import { AccountFiles, SealedStore } from './space.js';
@@ -26,6 +27,9 @@ class HostedEngine extends WasmEngine {
     this.collected = true;
   }
 }
+
+// the front process starts no second engine for an account.
+workAlone();
 
 // clients of one account can have different rights. they come with each call.
 const calls = new AsyncLocalStorage<Rights>();

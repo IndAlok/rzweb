@@ -23,6 +23,8 @@ export interface EngineLimits {
   // seconds without a call before an engine ends, and before another account may take its place.
   idle: number;
   hold: number;
+  // seconds that an account keeps its place while others wait. a call that runs then gets twice as long to finish.
+  turn: number;
   // seconds that an account waits for a place.
   line: number;
 }
@@ -57,13 +59,15 @@ class Engine {
   readonly started = Date.now();
   idleSince = Date.now();
   ending = false;
+  // when it was told to make room. it takes no new calls from then on.
+  leaving = 0;
   private isReady = false;
   private readonly child: ChildProcess;
   private readonly calls = new Map<number, Call>();
   private last = 0;
-  private over?: 'time' | 'memory';
+  private over?: 'time' | 'memory' | 'turn';
 
-  constructor(start: WorkerStart, engine: { dir: string; pin?: string }, private readonly changed: () => void) {
+  constructor(start: WorkerStart, engine: { dir: string; pin?: string }, readonly visitor: string, private readonly changed: () => void) {
     this.child = fork(path.join(here, 'worker.js'), [], {
       execArgv: ['--expose-gc', '--no-warnings', ...permissions(start.space, engine.dir)],
       env: { RZWEB_WASM_DIR: engine.dir, ...engine.pin && { RZWEB_MANIFEST_SHA256: engine.pin } },
@@ -163,6 +167,7 @@ class Engine {
   private lost() {
     if (this.over === 'time') return errorResult('over-limit', 'This call needed more time than the server gives to one call, and was stopped. ' + saved);
     if (this.over === 'memory') return errorResult('over-limit', 'This call needed more memory than the server gives to one account, and was stopped. ' + saved);
+    if (this.over === 'turn') return errorResult('over-limit', 'Others wait for a place on this server, so this long call was stopped. Try again later. ' + saved);
     return errorResult('failed', 'The engine ended while it worked on this call. ' + saved);
   }
 
@@ -175,7 +180,7 @@ class Engine {
   }
 
   // every answered call is saved, so a process can go at any time.
-  end(over?: 'memory'): Promise<void> {
+  end(over?: 'memory' | 'turn'): Promise<void> {
     if (this.ending) return this.gone;
     this.ending = true;
     this.over ??= over;
@@ -185,8 +190,17 @@ class Engine {
   }
 }
 
-interface Waiting {
-  begin(): void;
+// an account and the network that it calls from.
+interface Account {
+  id: string;
+  space: Space;
+  rights: Rights;
+  visitor: string;
+}
+
+interface Waiting extends Pick<Account, 'id' | 'visitor'> {
+  // place tells whether a new engine can start. otherwise the one of the account goes on.
+  begin(place: boolean): void;
   told: number;
   progress: CallOptions['progress'];
 }
@@ -210,7 +224,7 @@ export class Engines {
     return { running: this.running.size, limit: this.limits.engines, waiting: this.line.length };
   }
 
-  async call(account: { id: string; space: Space; rights: Rights }, params: { name: string; arguments?: unknown }, options: CallOptions): Promise<CallToolResult> {
+  async call(account: Account, params: { name: string; arguments?: unknown }, options: CallOptions): Promise<CallToolResult> {
     const { calls, callWait } = this.limits;
     const pending = this.counts.get(account.id) ?? 0;
     if (pending >= calls) return errorResult('busy', `${calls} calls of this account wait for an answer already. Try again when one of them is done.`);
@@ -227,9 +241,14 @@ export class Engines {
   }
   private readonly counts = new Map<string, number>();
 
-  private async of(account: { id: string; space: Space }, options: CallOptions): Promise<Engine> {
-    const known = this.running.get(account.id);
-    if (known && !known.ending) return known;
+  private at(id: string) {
+    const engine = this.running.get(id);
+    return engine && !engine.ending && !engine.leaving ? engine : undefined;
+  }
+
+  private async of(account: Account, options: CallOptions): Promise<Engine> {
+    const known = this.at(account.id);
+    if (known) return known;
     let starting = this.starting.get(account.id);
     if (!starting) {
       starting = this.start(account, options).finally(() => this.starting.delete(account.id));
@@ -242,15 +261,15 @@ export class Engines {
     });
   }
 
-  private async start({ id, space }: { id: string; space: Space }, options: CallOptions) {
-    await this.running.get(id)?.gone;
-    if (this.line.length || !this.free()) {
-      await this.wait(options);
+  private async start(account: Account, options: CallOptions): Promise<Engine> {
+    const { id, space, visitor } = account;
+    if (this.running.has(id) || this.line.length || !this.free()) {
+      if (!await this.wait(account, options)) return this.at(id) ?? this.start(account, options);
       this.given--;
     }
     if (this.closed) throw new ToolError('unavailable', 'The server is restarting. Try again in a minute.');
     const { callSeconds: seconds, engineMemory } = this.limits;
-    const engine = new Engine({ ...this.site(), space, seconds, engineMemory, memory: engineMemory + 2 ** 28 }, this.engine, () => this.look());
+    const engine = new Engine({ ...this.site(), space, seconds, engineMemory, memory: engineMemory + 2 ** 28 }, this.engine, visitor, () => this.look());
     this.running.set(id, engine);
     void engine.gone.then(() => {
       if (this.running.get(id) === engine) this.running.delete(id);
@@ -266,22 +285,26 @@ export class Engines {
     return this.running.size + this.given < this.limits.engines && memory <= this.limits.memory;
   }
 
-  private wait({ signal, progress }: CallOptions) {
-    return new Promise<void>((resolve, reject) => {
-      const leave = (error?: Error) => {
+  // true with a new place, false when the engine of the account goes on after all.
+  private wait({ id, visitor }: Account, { signal, progress }: CallOptions) {
+    return new Promise<boolean>((resolve, reject) => {
+      const leave = () => {
         clearTimeout(timer);
         signal.removeEventListener('abort', cancel);
         this.line = this.line.filter(row => row !== waiting);
-        if (error) reject(error);
-        else resolve();
       };
-      const begin = () => {
-        this.given++;
+      const refuse = (error: Error) => {
         leave();
+        reject(error);
       };
-      const waiting: Waiting = { begin, told: -1, progress };
-      const cancel = () => leave(new ToolError('cancelled', 'Stopped.'));
-      const timer = setTimeout(() => leave(new ToolError('busy',
+      const begin = (place: boolean) => {
+        if (place) this.given++;
+        leave();
+        resolve(place);
+      };
+      const waiting: Waiting = { id, visitor, begin, told: -1, progress };
+      const cancel = () => refuse(new ToolError('cancelled', 'Stopped.'));
+      const timer = setTimeout(() => refuse(new ToolError('busy',
         `All ${this.limits.engines} places of this server are in use. Try again in a minute. Your files and projects are kept.`)), this.limits.line * 1000);
       signal.addEventListener('abort', cancel, { once: true });
       this.line.push(waiting);
@@ -289,27 +312,41 @@ export class Engines {
     });
   }
 
-  // ends what is idle for long, gives free places to those who wait, and makes one free when it can.
+  // gives free places to those who wait, makes room for the others, and ends what is idle for long.
   private look() {
     const now = Date.now();
-    const idle = [...this.running.values()].filter(engine => !engine.busy && !engine.ending).sort((a, b) => a.idleSince - b.idleSince);
-    for (const engine of idle) if (now - engine.idleSince > this.limits.idle * 1000) void engine.end();
-    let memory = 0;
-    for (const engine of this.running.values()) memory += engine.memory;
-    if (memory > this.limits.memory) {
-      const largest = [...this.running.values()].filter(engine => !engine.ending).sort((a, b) => b.memory - a.memory)[0];
-      void (idle.find(engine => !engine.ending) ?? largest)?.end('memory');
+    const { idle, hold, turn } = this.limits;
+    const all = [...this.running.values()];
+    const crowd = (visitor: string) => all.filter(engine => engine.visitor === visitor).length;
+    // an account whose last engine still ends cannot start the next one.
+    const waiting = this.line.filter(({ id }) => !this.running.has(id)).sort((a, b) => crowd(a.visitor) - crowd(b.visitor));
+    while (waiting.length && this.free()) waiting.shift()!.begin(true);
+    if (!waiting.length) for (const engine of all) engine.leaving = 0;
+    for (const { id, begin } of this.line) if (this.at(id)) begin(false);
+
+    const resting = all.filter(engine => !engine.busy).sort((a, b) => a.idleSince - b.idleSince);
+    const long = all.filter(({ started }) => now - started > turn * 1000).sort((a, b) => crowd(b.visitor) - crowd(a.visitor) || a.started - b.started);
+    let missing = waiting.length - all.filter(engine => engine.ending || engine.leaving).length;
+    for (const engine of [...resting.filter(({ idleSince }) => now - idleSince > hold * 1000), ...long]) {
+      if (missing <= 0) break;
+      if (engine.ending || engine.leaving) continue;
+      engine.leaving = now;
+      missing--;
     }
-    if (!this.line.length) return;
-    if (this.free()) this.line[0].begin();
-    else if (![...this.running.values()].some(engine => engine.ending)) {
-      void idle.find(engine => now - engine.idleSince > this.limits.hold * 1000 || now - engine.started > 30 * this.limits.hold * 1000)?.end();
+    for (const engine of all) {
+      if (!engine.busy && (engine.leaving || now - engine.idleSince > idle * 1000)) void engine.end();
+      else if (engine.leaving && now - engine.leaving > 2 * turn * 1000) void engine.end('turn');
     }
-    this.line.forEach((row, before) => {
-      if (row.told === before) return;
-      row.told = before;
-      row.progress({ progress: 0, message: `All places of the server are in use. ${before} other accounts wait before this one.` });
-    });
+    if (all.reduce((sum, { memory }) => sum + memory, 0) > this.limits.memory && !all.some(({ ending }) => ending)) {
+      void (resting[0] ?? all.sort((a, b) => b.memory - a.memory)[0]).end('memory');
+    }
+
+    const others = this.line.length - 1;
+    for (const row of this.line) {
+      if (row.told === others || this.free()) continue;
+      row.told = others;
+      row.progress({ progress: 0, message: `All places of the server are in use. ${others} other accounts wait too.` });
+    }
   }
 
   // for an account that is deleted.

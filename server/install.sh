@@ -198,10 +198,12 @@ END
 }
 
 install_units() {
-  local unit
+  local unit without=
+  # a container without nesting refuses this part, and then no service with it would start.
+  systemd-run --quiet --wait --collect -p NoExecPaths=/var/tmp /bin/true > /dev/null 2>&1 || without='/^NoExecPaths=/d'
   changed=
   while read -r unit; do
-    put 0644 root:root "/etc/systemd/system/$unit" < "$here/server/units/$unit"
+    sed "$without" "$here/server/units/$unit" | put 0644 root:root "/etc/systemd/system/$unit"
   done < <(cd "$here/server/units" && find . -type f -printf '%P\n' | sort)
   [ -z "$changed" ] || { systemctl daemon-reload; restart=yes; }
 }
@@ -236,19 +238,21 @@ own=/etc/rzweb/tls
 
 web_server() {
   local folder=$own new log
+  changed=
   if [ "$CERTIFICATE" != self-signed ] && [ -s "$public/$NAME/fullchain.pem" ]; then
     folder=$public/$NAME
-  elif ! openssl x509 -noout -checkend 864000 -checkhost "$NAME" -in $own/fullchain.pem 2>/dev/null | grep -q 'does match'; then
+  elif ! openssl x509 -noout -checkend 864000 -in $own/fullchain.pem > /dev/null 2>&1 ||
+    ! openssl x509 -noout -checkhost "$NAME" -in $own/fullchain.pem | grep -q 'does match'; then
     install -d -m 0700 $own
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj '/CN=rzweb' \
       -addext "subjectAltName=DNS:$NAME" -keyout $own/privkey.pem -out $own/fullchain.pem 2>/dev/null
+    changed=yes
   fi
   new=$(mktemp)
   sed -e "s|@NAME@|$NAME|" -e "s|@CERTIFICATE@|$folder/fullchain.pem|" -e "s|@KEY@|$folder/privkey.pem|" \
     -e "$([ -e /proc/net/if_inet6 ] || echo '/listen \[::\]/d')" "$here/server/nginx.conf" > "$new"
   # settings that nginx refuses would show only when it starts the next time.
   log=$(nginx -t -q -c "$new" 2>&1) || fail "nginx does not take its settings: $log"
-  changed=
   put 0644 root:root /etc/rzweb/nginx.conf < "$new"
   rm "$new"
   if [ -n "$changed" ]; then

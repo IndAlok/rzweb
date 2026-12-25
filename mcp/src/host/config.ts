@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
@@ -34,10 +34,11 @@ const shape = z.strictObject({
     engine_mb: count.default(900),
     engine_idle_s: count.default(300),
     engine_hold_s: count.default(2),
+    engine_turn_s: count.default(60),
     call_cpu_s: count.default(300),
     call_wait_s: count.default(900),
     calls_per_account: count.default(8),
-    line_s: count.default(60),
+    line_s: count.default(45),
     new_accounts_per_day: count.default(20),
     connections: count.default(512),
   }).prefault({}),
@@ -59,16 +60,18 @@ export function readConfig(file: string | undefined) {
   const { limits, engine, visitor_header, ...rest } = values;
   const found = engine ? { dir: engine.folder, pin: engine.manifest } : engineFolder();
   if (!found.dir) throw new Error('There is no engine. Run npm run engine, or name its folder in the config file.');
+  if (!existsSync(found.dir)) throw new Error(`There is no engine in ${found.dir}.`);
   return {
     ...rest,
     visitorHeader: visitor_header ?? (typeof rest.listen === 'string' ? 'x-real-ip' : undefined),
-    engine: { dir: path.resolve(found.dir), pin: found.pin },
+    // the engine processes are let into real folders only, not through links.
+    engine: { dir: realpathSync(found.dir), pin: found.pin },
     idleDays: limits.idle_days,
     accountsPerDay: limits.new_accounts_per_day,
     connections: limits.connections,
     space: { limit: limits.account_mb * MiB, fileLimit: limits.file_mb * MiB, reserve: limits.disk_reserve_mb * MiB },
     engines: {
-      engines: limits.engines, memory: limits.engines_mb * MiB, engineMemory: limits.engine_mb * MiB, idle: limits.engine_idle_s, hold: limits.engine_hold_s,
+      engines: limits.engines, memory: limits.engines_mb * MiB, engineMemory: limits.engine_mb * MiB, idle: limits.engine_idle_s, hold: limits.engine_hold_s, turn: limits.engine_turn_s,
       callSeconds: limits.call_cpu_s, callWait: limits.call_wait_s, calls: limits.calls_per_account, line: limits.line_s,
     },
   };

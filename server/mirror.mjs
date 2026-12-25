@@ -1,7 +1,6 @@
 // keeps the engine that the published site uses, packed once for each encoding that browsers know.
 // usage: node mirror.mjs <folder>. nginx serves <folder>/<encoding>/engine/<id>/<file>.
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,25 +43,18 @@ async function load(pin, work) {
   return path.join(work, '.rzweb', 'engine', pin.manifest.slice(0, 16));
 }
 
-async function pack(source, id, work) {
-  const sizes = {};
+// what a packer needs for the engine is only free again when its process ends.
+async function pack(encoding, source, target) {
+  let size = 0;
+  await mkdir(target);
   for (const name of await readdir(source)) {
     const data = await readFile(path.join(source, name));
-    const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-    for (const [encoding, run] of Object.entries(packers)) {
-      const packed = await run(data);
-      if (digest(await unpackers[encoding](packed)) !== digest(data)) throw new Error(`${name} was damaged by ${encoding}.`);
-      await mkdir(path.join(work, encoding), { recursive: true });
-      await writeFile(path.join(work, encoding, name), packed);
-      sizes[encoding] = (sizes[encoding] ?? 0) + packed.length;
-    }
+    const packed = await packers[encoding](data);
+    if (!data.equals(await unpackers[encoding](packed))) throw new Error(`${name} was damaged by ${encoding}.`);
+    await writeFile(path.join(target, name), packed);
+    size += packed.length;
   }
-  for (const encoding of Object.keys(packers)) {
-    await mkdir(place(encoding), { recursive: true });
-    await rm(place(encoding, id), { recursive: true, force: true });
-    await rename(path.join(work, encoding), place(encoding, id));
-  }
-  return Object.entries(sizes).map(([encoding, bytes]) => `${encoding} ${(bytes / 2 ** 20).toFixed(1)} MiB`).join(', ');
+  console.log(`${encoding} ${(size / 2 ** 20).toFixed(1)} MiB`);
 }
 
 async function forget() {
@@ -73,16 +65,36 @@ async function forget() {
   }
 }
 
-const pin = await wanted();
-const id = pin.manifest?.slice(0, 16);
-if (!id) {
-  console.log('the site pins no engine yet.');
-} else if (!(await Promise.all(Object.keys(packers).map(encoding => exists(place(encoding, id))))).every(Boolean)) {
+async function copy() {
+  // what an interrupted run left behind.
+  for (const name of await readdir(folder)) if (name.startsWith('.work-')) await rm(path.join(folder, name), { recursive: true });
+  const pin = await wanted();
+  const id = pin.manifest?.slice(0, 16);
+  if (!id) return console.log('the site pins no engine yet.');
+  if ((await Promise.all(Object.keys(packers).map(encoding => exists(place(encoding, id))))).every(Boolean)) return;
   const work = await mkdtemp(path.join(folder, '.work-'));
   try {
-    console.log(`new engine ${id}: ` + await pack(await load(pin, work), id, work));
+    const source = await load(pin, work);
+    const sizes = [];
+    for (const encoding of Object.keys(packers)) {
+      const { stdout } = await promisify(execFile)(process.execPath, [near('mirror.mjs'), folder, encoding, source, path.join(work, encoding)]);
+      sizes.push(stdout.trim());
+    }
+    for (const encoding of Object.keys(packers)) {
+      await mkdir(place(encoding), { recursive: true });
+      await rm(place(encoding, id), { recursive: true, force: true });
+      await rename(path.join(work, encoding), place(encoding, id));
+    }
+    console.log(`new engine ${id}: ${sizes.join(', ')}`);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
   await forget();
 }
+
+const [encoding, source, target] = process.argv.slice(3);
+await (encoding ? pack(encoding, source, target) : copy()).catch(error => {
+  const said = (error.stderr || error.message).trim();
+  console.error(encoding ? said : 'the engine could not be copied: ' + said);
+  process.exitCode = 1;
+});

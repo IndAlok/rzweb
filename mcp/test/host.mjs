@@ -40,14 +40,15 @@ export async function startHost(t, config = {}, { store, env = {}, args = [] } =
 }
 
 // one account and its client.
-export async function connect(t, host, { key = newKey(), token = key, name = 'test' } = {}) {
+export async function connect(t, host, { key = newKey(), token = key, name = 'test', from } = {}) {
+  const auth = { authorization: 'Bearer ' + token, ...from && { 'x-real-ip': from } };
   const client = new Client({ name, version: '1' });
-  const transport = new StreamableHTTPClientTransport(new URL(host.url + '/mcp'), { requestInit: { headers: { authorization: 'Bearer ' + token } } });
+  const transport = new StreamableHTTPClientTransport(new URL(host.url + '/mcp'), { requestInit: { headers: auth } });
   await client.connect(transport);
   t.after(() => client.close().catch(() => {}));
   const web = async (path, options = {}) => {
     const { headers, ...rest } = options;
-    const response = await fetch(host.url + path, { ...rest, headers: { authorization: 'Bearer ' + token, ...headers } });
+    const response = await fetch(host.url + path, { ...rest, headers: { ...auth, ...headers } });
     const text = await response.text();
     return { status: response.status, headers: response.headers, text, json: () => JSON.parse(text) };
   };

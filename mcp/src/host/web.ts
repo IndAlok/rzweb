@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { codeOf, ToolError, type ErrorCode } from '../toolError.js';
 
 const statuses: Partial<Record<ErrorCode, number>> = {
-  busy: 429, cancelled: 499, 'damaged-project': 500, failed: 500, 'file-exists': 409, 'not-found': 404, 'not-permitted': 403, 'over-limit': 429, 'storage-full': 507, 'too-large': 413, unavailable: 503,
+  busy: 429, cancelled: 499, 'damaged-project': 500, failed: 500, 'file-exists': 409, 'file-unavailable': 404, 'not-found': 404, 'not-permitted': 403, 'over-limit': 429, 'storage-full': 507, 'too-large': 413, unavailable: 503,
 };
 
 // an answer that ends a request before its work is done.
@@ -95,7 +95,7 @@ export class Visitors {
 
   constructor(private readonly header: string | undefined) {}
 
-  private name(req: IncomingMessage) {
+  of(req: IncomingMessage) {
     const given = this.header === undefined ? undefined : req.headers[this.header];
     const address = (typeof given === 'string' ? given.trim() : req.socket.remoteAddress ?? '').replace(/^::ffff:(?=\d+\.)/i, '');
     if (isIP(address) !== 6) return address;
@@ -108,7 +108,7 @@ export class Visitors {
   // counts one more and tells whether it is still within the limit.
   allow(req: IncomingMessage, what: string, most: number, seconds: number): boolean {
     const now = Date.now();
-    const name = what + ' ' + this.name(req);
+    const name = what + ' ' + this.of(req);
     let row = this.counts.get(name);
     if (!row || row.until <= now) this.counts.set(name, row = { count: 0, until: now + seconds * 1000 });
     return ++row.count <= most;
