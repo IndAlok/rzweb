@@ -257,24 +257,22 @@ export class AccountFiles implements ClientFiles {
   }
 
   // size is known before the first byte. a file is there completely or not at all.
-  async put(name: string, size: number, content: Content, replace = true) {
+  async put(name: string, size: number, content: Content) {
     const { fileLimit } = this.space;
     const clean = fileName(name);
     if (size > fileLimit) throw new ToolError('too-large', `A file can have up to ${mebibytes(fileLimit)}. This one has ${mebibytes(size)}.`);
     if ((await this.names()).length >= maxFiles) throw new ToolError('storage-full', `An account can hold ${maxFiles} files. Delete some first.`);
-    if (!replace) await this.isFree(clean);
     await saveSealed(this.space, await this.target(clean), size, content, new TextEncoder().encode(clean));
     return clean;
   }
 
-  private async isFree(name: string) {
-    if (await fs.stat(await this.target(name)).then(() => true, () => false)) {
-      throw new ToolError('file-exists', 'A file with this name exists. Choose another name or delete it with file_delete.');
-    }
-  }
-
   async save(contents: Record<string, FileContents>, replace: boolean) {
-    if (!replace) for (const name of Object.keys(contents)) await this.isFree(name);
+    const taken = async (name: string) => fs.stat(await this.target(name)).then(() => true, () => false);
+    if (!replace) {
+      for (const name of Object.keys(contents)) {
+        if (await taken(name)) throw new ToolError('file-exists', 'A file with this name exists. Choose another name or delete it with file_delete.');
+      }
+    }
     for (const [name, data] of Object.entries(contents)) await this.put(name, sizeOf(data), piecesOf(data));
   }
 

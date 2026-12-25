@@ -21,15 +21,14 @@ export async function alteredBuild(source, folder, script, stylesheet = text => 
     else {
       const text = change(await readFile(path, 'utf8'));
       await writeFile(target, text);
-      digests[name] = createHash('sha256').update(text).digest('hex');
+      digests['/' + name] = createHash('sha256').update(text).digest('hex');
     }
   }
   // the offline worker refuses a file whose digest it does not know.
   const worker = await readFile(join(to, 'offline.js'), 'utf8');
-  const [, base] = /src="([^"]*)register-offline\.js"/.exec(await readFile(join(to, 'index.html'), 'utf8'));
   await writeFile(join(to, 'offline.js'), worker.replace(/^const resources = (.*);$/m, (_, listed) => {
     const resources = JSON.parse(listed);
-    for (const [name, digest] of Object.entries(digests)) if (base + name in resources) resources[base + name] = digest;
+    for (const [name, digest] of Object.entries(digests)) if (name in resources) resources[name] = digest;
     return `const resources = ${JSON.stringify(resources)};`;
   }));
 }

@@ -14,8 +14,6 @@ interface Question extends RequestInit {
   signal?: AbortSignal;
 }
 
-const unanswered = () => new ServerError('The online server does not answer. Everything else works without it.', 'unavailable');
-
 // an upload may take as long as it needs, everything else has to begin to answer soon.
 export async function ask(path: string, { key, signal, ...init }: Question = {}): Promise<Response> {
   const server = onlineServer();
@@ -33,7 +31,7 @@ export async function ask(path: string, { key, signal, ...init }: Question = {})
     });
   } catch {
     signal?.throwIfAborted();
-    throw unanswered();
+    throw new ServerError('The online server does not answer. Everything else works without it.', 'unavailable');
   } finally {
     clearTimeout(timer);
   }
@@ -42,18 +40,7 @@ export async function ask(path: string, { key, signal, ...init }: Question = {})
   throw new ServerError(message ?? `The online server answered with an error (HTTP ${response.status}).`, code ?? 'unavailable');
 }
 
-// a connection can also break in the middle of an answer.
-const whole = <T>(body: Promise<T>, signal?: AbortSignal) => body.catch(() => {
-  signal?.throwIfAborted();
-  throw unanswered();
-});
-
-export const askJson = async <T>(path: string, question?: Question) => whole((await ask(path, question)).json() as Promise<T>, question?.signal);
-
-export async function askBytes(path: string, question?: Question) {
-  const response = await ask(path, question);
-  return { headers: response.headers, data: new Uint8Array(await whole(response.arrayBuffer(), question?.signal)) };
-}
+export const askJson = async <T>(path: string, question?: Question) => (await ask(path, question)).json() as Promise<T>;
 
 export interface ServerState {
   version?: string;
@@ -63,8 +50,6 @@ export interface ServerState {
   session_limit: number;
   waiting: number;
   jobs_waiting: number;
-  // it takes no new files.
-  disk_full?: boolean;
   file_limit_mb: number;
   link_limit_mb: number;
 }

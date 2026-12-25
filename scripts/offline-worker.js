@@ -1,14 +1,10 @@
 // the build supplies the release id, the digest of each packaged asset and their total size.
-const base = new URL('./', location.href).pathname;
-// caches belong to the whole origin. an app below a path has its own.
-const place = base === '/' ? '' : base;
-const isRelease = name => typeof name === 'string' && name.endsWith(place)
-  && /^rzweb-offline-[a-f0-9]{64}$/.test(name.slice(0, name.length - place.length));
-const controlName = 'rzweb-offline-control-v1' + place;
-const selectionPath = base + '.rzweb/offline-selection';
-const statusPath = base + '.rzweb/offline-status';
-const contentsPath = base + '.rzweb/offline-contents';
-const failurePath = base + '.rzweb/offline-failure';
+const releaseName = /^rzweb-offline-[a-f0-9]{64}$/;
+const controlName = 'rzweb-offline-control-v1';
+const selectionPath = '/.rzweb/offline-selection';
+const statusPath = '/.rzweb/offline-status';
+const contentsPath = '/.rzweb/offline-contents';
+const failurePath = '/.rzweb/offline-failure';
 
 const json = (value, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
@@ -49,7 +45,7 @@ async function selection() {
 }
 
 async function manifest(name) {
-  if (!isRelease(name)) return undefined;
+  if (!releaseName.test(name)) return undefined;
   const entry = await caches.match(contentsPath, { cacheName: name });
   return entry?.json();
 }
@@ -60,7 +56,7 @@ async function completeRelease(name) {
   const cache = await caches.open(name);
   const cached = new Set((await cache.keys()).map(request => new URL(request.url).pathname));
   if (!Object.keys(contents).every(path => cached.has(path))) return null;
-  const version = await cache.match(base + 'VERSION');
+  const version = await cache.match('/VERSION');
   return version ? { id: name, version: (await version.text()).trim() } : null;
 }
 
@@ -125,7 +121,7 @@ self.addEventListener('activate', event => {
       }
     }
     for (const key of await caches.keys()) {
-      if (isRelease(key) && key !== previous && key !== release) await caches.delete(key);
+      if (releaseName.test(key) && key !== previous && key !== release) await caches.delete(key);
     }
     // selection() makes up for a missing record.
     await record(selectionPath, { current: release, selected: release, previous }).catch(() => {});
@@ -167,14 +163,14 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (request.method !== 'GET') return;
-  const route = request.mode === 'navigate' && ['', 'analyze', 'analyze/'].some(name => url.pathname === base + name);
-  const path = route ? base + 'index.html' : url.pathname;
-  if (!(path in resources) && !path.startsWith(base + 'assets/') && !path.startsWith(base + 'runtime/')) return;
+  const route = request.mode === 'navigate' && ['/', '/analyze', '/analyze/'].includes(url.pathname);
+  const path = route ? '/index.html' : url.pathname;
+  if (!(path in resources) && !/^\/(?:assets|runtime)\//.test(path)) return;
   event.respondWith((async () => {
     const state = await selection();
     const preferred = route && state.selected !== release && !(await completeRelease(state.selected))
       ? release : state.selected;
-    const candidates = [preferred, release, state.previous].filter(name => isRelease(name));
+    const candidates = [preferred, release, state.previous].filter(name => releaseName.test(name));
     // the engine asks past the cache after a file failed its digest.
     if (route || request.cache !== 'reload') {
       for (const name of new Set(candidates)) {
@@ -186,7 +182,7 @@ self.addEventListener('fetch', event => {
       const packaged = name === release ? resources : await manifest(name);
       if (!packaged || !(path in packaged)) continue;
       // after a removal the server may have a newer app, and the engine checks its own files.
-      if (!path.startsWith(base + 'assets/') && !(await caches.has(name))) continue;
+      if (!path.startsWith('/assets/') && !(await caches.has(name))) continue;
       const response = await verifiedResponse(path, packaged[path]);
       try {
         // an open page outlives the removal of its release.

@@ -168,7 +168,7 @@ it.skipIf(!dir || !sample)('checks the persistent ABI with the two-function test
   await expect(open('absent')).rejects.toThrow('no longer exists');
   await session.open(file, { deferAnalysis: true, enableCache: false });
   expect(session.snapshot().edits.undo).toBe(false);
-  await session.executeCommand('f+ session_note @ 0');
+  await session.executeCommand('f session_note @ 0');
   expect(await session.flush()).toBe(true);
   expect(await session.checkpoint()).toBe(false);
   await session.close();

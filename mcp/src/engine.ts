@@ -1,12 +1,11 @@
 import { engineFolder } from './engineFolder.js';
 import { ToolError } from './toolError.js';
-import { commandBridge, guardCalls, requireComplete, type CheckedCommand } from './command.js';
+import { commandBridge, guardCalls, requireComplete, type CheckedCommand, type CommandReport } from './command.js';
 import { emptyRecord, hasWork, readRecord, writeRecord } from './analysisRecord.js';
 import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
 import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } from './fileMaps.js';
 import { readBase, saveAtBase } from './loadBase.js';
-import { programPath } from './names.js';
 import { projectBase } from './revision.js';
 import { settingValues, textListing } from './settings.js';
 import { runtimeKey } from './stages.js';
@@ -81,7 +80,6 @@ export interface OpenOptions {
   loadBase?: string;
   // of the original file. it becomes part of the path that a project remembers.
   hash?: string;
-  ending?: string;
   // read by rizin together with the program.
   debugFile?: StagedFile;
 }
@@ -95,6 +93,8 @@ export function distribution(dir: string, pin?: string) {
   const manifest = parseManifest(raw.toString('utf8'));
   return { build, manifest, pinned: Boolean(pin) };
 }
+
+export const programPath = (contextId: string, hash?: string) => `/work/${hash ? hash.slice(0, 16) + '-' : ''}${contextId}.bin`;
 
 export class WasmEngine {
   runtimeKey?: string;
@@ -229,7 +229,7 @@ export class WasmEngine {
     } catch { /* exists */ }
   }
 
-  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash, ending, debugFile }: OpenOptions = {}): Promise<void> {
+  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash, debugFile }: OpenOptions = {}): Promise<void> {
     await this.ensureModule();
     this.close();
     const api = this.api!;
@@ -238,7 +238,7 @@ export class WasmEngine {
     if (!id) throw new Error(api.getLastError(0) || 'rzweb_create_session failed');
     this.sessionId = id;
     this.target = target;
-    this.filePath = programPath(contextId, hash, ending);
+    this.filePath = programPath(contextId, hash);
     this.projectPath = `/work/${contextId}.rzdb`;
     mod.breakRequested = () => this.stopRequested();
     // opening the file resets the core, and a project brings the settings of its session.
@@ -419,4 +419,15 @@ export class WasmEngine {
     this.target = this.loadBase = this.ownBase = undefined;
     this.record = emptyRecord();
   }
+}
+
+export function paginate<T>(items: T[], offset = 0, limit = 100): { items: T[]; total: number; offset: number; limit: number } {
+  const safeOffset = Math.max(0, Math.floor(offset) || 0);
+  const safeLimit = Math.min(1000, Math.max(1, Math.floor(limit) || 100));
+  return {
+    items: items.slice(safeOffset, safeOffset + safeLimit),
+    total: items.length,
+    offset: safeOffset,
+    limit: safeLimit,
+  };
 }

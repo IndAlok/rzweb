@@ -91,12 +91,12 @@ function* read(code: Uint8Array, places: number[], run: (command: string) => str
   const pairs = places.map((_, i) => Array.from(code.subarray(i * WINDOW, (i + 1) * WINDOW), (byte) => byte.toString(16).padStart(2, '0')).join(''));
   const found: { decoder: Decoder; windows: string[]; off: number }[] = [];
   for (const decoder of decoders) {
-    const { arch, bits, bigEndian, cpu, mean } = decoder;
+    const { arch, bits, bigEndian, cpu = '', mean } = decoder;
     // the words of a small pic have fewer bits than there is room for, and its decoder ignores the rest.
-    const most = cpu && picWords[cpu];
+    const most = picWords[cpu];
     if (most && words.filter((word) => word > most).length > words.length * 0.05) continue;
-    // another processor has its own cpu again. hexagon draws its packets in front of the instructions.
-    const windows = run(`e asm.arch=${arch};${cpu ? `e asm.cpu=${cpu};` : ''}e asm.bits=${bits};e cfg.bigendian=${bigEndian};`
+    // hexagon draws its packets in front of the instructions.
+    const windows = run(`e asm.arch=${arch};e asm.cpu=${cpu};e asm.bits=${bits};e cfg.bigendian=${bigEndian};`
       + places.map((place, i) => `pix ${pairs[i]} @ ${place}`).join(';echo ===;')).replace(/^[/|\\[] +/gm, '').split('===\n').map((part) => part.trim());
     found.push({ decoder, windows, off: cost(windows, places) - mean });
     yield;

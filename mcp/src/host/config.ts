@@ -7,7 +7,7 @@ import { engineFolder } from '../engineFolder.js';
 const MiB = 2 ** 20;
 const count = z.number().int().positive();
 
-// every value has a default that works on one's own computer. docs/server.md lists them.
+// every value has a default that works on one's own computer. the limits are measured on two cores and 4 gib, see docs/server.md.
 const shape = z.strictObject({
   // a port of this computer, or the path of a socket.
   listen: z.union([z.number().int().min(0).max(65535), z.string().startsWith('/')]).default(8790),

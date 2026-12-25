@@ -74,7 +74,7 @@ export function EngineLogDialog({ instance, close, copy, run }: {
       <DialogPanel focusFirst={search} width="lg" tall className="flex flex-col gap-3 overflow-hidden pb-0" title="Engine log"
         text="The commands that Rizin ran for this page, up to the last 200 questions. They stay in memory only.">
         <div className="flex flex-wrap items-center gap-2">
-          <Input ref={search} type="search" aria-label="Filter commands" placeholder="Filter commands" className="h-control w-56 max-sm:w-full" value={text} onChange={event => setText(event.target.value)} />
+          <Input ref={search} aria-label="Filter commands" placeholder="Filter commands" className="h-control w-56 max-sm:w-full" value={text} onChange={event => setText(event.target.value)} />
           <Select aria-label="Show" className="h-control max-sm:min-w-0 max-sm:flex-1" value={filter} onChange={event => setFilter(event.target.value as LogFilter)}>
             {Object.entries(logFilters).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </Select>

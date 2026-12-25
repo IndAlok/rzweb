@@ -38,8 +38,6 @@ interface Code {
 }
 
 const codeSeconds = 120;
-// of one account.
-const mostCodes = 10;
 const loopback = (url: URL) => url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 
 class SignInError extends Error {
@@ -216,8 +214,6 @@ export class SignIn {
     await this.begin(req, id);
     const now = Date.now();
     for (const [code, { until }] of this.codes) if (until + 600_000 < now) this.codes.delete(code);
-    const own = [...this.codes].filter(([, { account }]) => account === id);
-    for (const [code] of own.slice(0, Math.max(0, own.length - mostCodes + 1))) this.codes.delete(code);
     const code = randomBytes(32).toString('base64url');
     this.codes.set(code, { request, account: id, key, rights: { write: write === true, raw: commands === true }, until: now + codeSeconds * 1000 });
     sendJson(res, 200, { location: this.back(request, { code }) }, { 'set-cookie': this.cookie(id) });

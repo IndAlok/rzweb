@@ -86,10 +86,3 @@ it('joins a title and its description into one line', () => {
   toast.success('Original bytes are back.', { description: 'Undo brings your edits back.' });
   expect(state().message?.text).toBe('Original bytes are back. Undo brings your edits back.');
 });
-
-it('shows the characters of a name that would turn its line around', () => {
-  toast.error('Could not read invoice\u202efdp.exe', { description: 'line one\nline \x07two' });
-  expect(state().notices[0]).toMatchObject({ title: String.raw`Could not read invoice\u202efdp.exe`, description: 'line one\n' + String.raw`line \x07two` });
-  toast.success('Saved \u202ea');
-  expect(state().message?.text).toBe(String.raw`Saved \u202ea`);
-});

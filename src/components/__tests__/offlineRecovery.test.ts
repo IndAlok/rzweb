@@ -21,8 +21,7 @@ it('offers the recovery page when the app does not start', () => {
     const root = { childElementCount: children, innerHTML: '' };
     const page = { load() {}, timer() {}, delay: 0 };
     runInNewContext(readFileSync('scripts/register-offline.js', 'utf8'), {
-      console, URL, navigator: {}, localStorage: { getItem: () => null },
-      document: { getElementById: () => root, currentScript: { src: 'https://example.test/register-offline.js' } },
+      console, navigator: {}, localStorage: { getItem: () => null }, document: { getElementById: () => root },
       addEventListener: (_: string, run: () => void) => { page.load = run; },
       setTimeout: (run: () => void, delay: number) => Object.assign(page, { timer: run, delay }),
     });

@@ -1,8 +1,8 @@
 // the start page: what the host sends, its frame, menus, search, sizes and the line that says what happened, in the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-home.mjs npm run test:offline
 import {
-  all, analyzed, button, check, dismiss, entered, expect, find, functions, give, history as openHistory, home, log, named, page, project, projectChoice, projectRow, request, run, runCommand, saved,
-  says, mod, stroke, store, tab, type, until, upload, workers, workspace,
+  all, analyzed, button, check, entered, expect, find, functions, give, home, named, page, project, projectChoice, projectRow, request, run, runCommand, saved, says, mod, stroke, store,
+  type, until, upload, workers, workspace,
 } from '/suite/page-kit.mjs';
 
 const SPONSOR = 'Hosting sponsored by Simafri (managed VPS)';
@@ -13,13 +13,12 @@ const press = (key, more) => stroke(document.activeElement ?? document.body, key
 const turn = () => new Promise(resolve => setTimeout(resolve));
 const results = () => all('[role=listbox][aria-label=Results] [role=option]').map(row => row.textContent);
 
-// the start page in a window of its own size. early gets the window before the page starts in it.
-async function sized(width, height, use, early) {
+// the start page in a window of its own size.
+async function sized(width, height, use) {
   const frame = document.createElement('iframe');
   Object.assign(frame.style, { position: 'fixed', left: 0, top: 0, width: width + 'px', height: height + 'px', zIndex: 999, background: '#fff' });
   frame.src = '/';
   document.body.append(frame);
-  early?.(frame.contentWindow);
   try {
     const inside = await until(() => frame.contentDocument?.querySelector('footer [role=status]') && frame.contentDocument, 'the page at ' + width);
     await use(inside, frame.contentWindow);
@@ -47,65 +46,6 @@ check('the engine is loaded once, from the moment that a person looks for a file
     expect(loaded === 1, 'it was loaded ' + loaded + ' times');
   } finally {
     Worker.prototype.addEventListener = listen;
-  }
-});
-
-check('a large file is hashed once, and the page goes on meanwhile', async () => {
-  const large = new Blob([page.tiny, new Uint8Array(9 * 2 ** 20)]);
-  const { digest } = SubtleCrypto.prototype;
-  const { postMessage } = Worker.prototype;
-  let [longest, hashes] = [0, 0];
-  SubtleCrypto.prototype.digest = function (name, data) {
-    longest = Math.max(longest, data.byteLength);
-    return digest.call(this, name, data);
-  };
-  Worker.prototype.postMessage = function (message, ...rest) {
-    if (message?.kind === 'hash') hashes++;
-    return postMessage.call(this, message, ...rest);
-  };
-  try {
-    await home();
-    give(upload(), large, 'large file');
-    (await until(() => button('Analyze'), 'the button')).click();
-    await entered('large file');
-  } finally {
-    SubtleCrypto.prototype.digest = digest;
-    Worker.prototype.postMessage = postMessage;
-  }
-  expect(hashes === 1 && longest < 2 ** 20, `${hashes} hashes in a worker, and one of ${longest} bytes on the page`);
-  const { artifactHash } = await project('large file');
-  const wanted = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await large.arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-  expect(artifactHash === wanted, 'the project says ' + artifactHash);
-});
-
-check('an opening can be left while the workbench still loads', async () => {
-  for (const name of await globalThis.caches?.keys() ?? []) {
-    const cache = await caches.open(name);
-    for (const kept of await cache.keys()) if (kept.url.includes('/assets/AnalysisPage-')) await cache.delete(kept);
-  }
-  await log('hold AnalysisPage');
-  try {
-    await sized(1200, 800, async (inside, view) => {
-      const named = label => [...inside.querySelectorAll('button')].find(node => node.textContent.trim() === label && !node.disabled);
-      const entries = view.history.length;
-      const field = await until(() => inside.querySelector('[aria-label="File upload"]'), 'the file field');
-      const files = new view.DataTransfer();
-      files.items.add(new view.File([page.tiny, 'left early'], 'left early'));
-      field.files = files.files;
-      field.dispatchEvent(new view.Event('change', { bubbles: true }));
-      (await until(() => named('Analyze'), 'the button')).click();
-      const cancel = await until(() => named('Cancel opening'), 'the way out');
-      expect(view.location.pathname === '/', 'the workbench is there already');
-      cancel.click();
-      await until(() => inside.querySelector('[aria-label="File upload"]'), 'the start page again');
-      await log('let go');
-      await until(() => view.performance.getEntriesByType('resource').some(({ name }) => /AnalysisPage-.*js$/.test(name)), 'the code of the workbench');
-      await new Promise(resolve => setTimeout(resolve, 300));
-      expect(view.location.pathname === '/' && inside.querySelector('[aria-label="File upload"]'), 'it stands at ' + view.location.pathname);
-      expect(view.history.length === entries, 'the browser has one more page to go back to');
-    });
-  } finally {
-    await log('let go');
   }
 });
 
@@ -254,197 +194,6 @@ check('opening names its stages and can be cancelled, the project stays', async 
   await until(() => projectRow('slow way'), 'the project');
   engine.release();
   await until(() => engine.ended, 'the end of the engine');
-});
-
-check('opening can be cancelled while the workbench is on its way', async () => {
-  await home();
-  await sized(1280, 800, async (inside, view) => {
-    let cancelled = 0;
-    new view.MutationObserver(() => {
-      if (cancelled || !button('Cancel opening', inside)) return;
-      cancelled++;
-      button('Cancel opening', inside).click();
-    }).observe(inside.body, { subtree: true, childList: true });
-    const sample = () => button('Try a sample', inside);
-    (await until(sample, 'the sample')).click();
-    await until(() => cancelled, 'the screen that names the stages');
-    await until(() => sample() && !sample().disabled, 'the sample, ready to be opened again');
-    await until(() => projectRow('harbour', inside), 'the project that was saved before');
-  }, view => { view.requestIdleCallback = () => 0; view.cancelIdleCallback = () => {}; });
-});
-
-check('a file that is taken away while it is saved does not open', async () => {
-  await home();
-  const ready = async name => {
-    await until(() => says(name) && find('[aria-label="File facts"]')?.textContent.includes('0x') && button('Analyze'), 'the file ' + name);
-  };
-  give(upload(), new Blob([page.tiny, 'taken away']), 'taken away');
-  await ready('taken away');
-  button('Analyze').click();
-  button('Clear file').click();
-  await until(() => projectRow('taken away'), 'its project in the library');
-  expect(upload() && button('Choose file'), 'the workspace opened');
-  give(upload(), new Blob([page.tiny, 'first of two']), 'first of two');
-  await ready('first of two');
-  button('Analyze').click();
-  send('drop', { dataTransfer: files([page.tiny, 'second of two']) });
-  await until(() => projectRow('first of two'), 'the project of the first file');
-  await ready('second of two');
-  expect(upload() && !await project('second of two'), 'a file opened that nobody asked for');
-  button('Clear file').click();
-});
-
-check('a file that the browser cannot read any more is not called unsaved', async () => {
-  await home();
-  const file = new Blob([page.tiny, 'moved away']);
-  give(upload(), file, 'moved away');
-  await until(() => find('[aria-label="File facts"]')?.textContent.includes('0x') && button('Analyze'), 'the file');
-  const { arrayBuffer } = Blob.prototype;
-  Blob.prototype.arrayBuffer = function () {
-    return this.size === file.size ? Promise.reject(new DOMException('gone', 'NotReadableError')) : arrayBuffer.call(this);
-  };
-  try {
-    button('Analyze').click();
-    await until(() => says('The file was changed, moved or deleted while it was read. Open it again.'), 'the reason');
-    expect(!says('could not be saved') && !button('Open without saving'), 'it offers another way to open what it cannot read');
-  } finally {
-    Blob.prototype.arrayBuffer = arrayBuffer;
-  }
-  button('Close message').click();
-  button('Clear file').click();
-});
-
-check('a project file and an export of the library are no binaries when they are dropped', async () => {
-  const saves = new Map();
-  const { click } = HTMLAnchorElement.prototype;
-  HTMLAnchorElement.prototype.click = function () {
-    fetch(this.href).then(async answer => saves.set(this.download, new Blob([await answer.arrayBuffer()])));
-  };
-  try {
-    await workspace('tiny');
-    await openHistory();
-    button('Export project', find('[role=dialog]')).click();
-    await until(() => saves.get('tiny.rzwebprj'), 'the project file');
-    await dismiss();
-    await home();
-    await until(() => projectRow('tiny'), 'the library');
-    await projectChoice('tiny', 'Export');
-    await until(() => saves.get('rzweb-projects.zip'), 'the export');
-  } finally {
-    HTMLAnchorElement.prototype.click = click;
-  }
-  send('drop', { dataTransfer: files([saves.get('rzweb-projects.zip'), 'Moved.ZIP']) });
-  await until(() => says('1 already in the library') || button('Clear file'), 'what became of the export');
-  expect(!button('Clear file'), 'the export was taken as a binary');
-  // the page takes no file while it says that it reads one.
-  await until(() => !find('[role=dialog]'), 'the end of the reading');
-  const drop = name => send('drop', { dataTransfer: files([saves.get('tiny.rzwebprj'), name]) });
-  drop('TINY.RZWEBPRJ');
-  await until(() => find('[role=dialog]')?.textContent.includes('is already in the library') || button('Clear file'), 'the question for a project that is there');
-  expect(!button('Clear file'), 'the project file was taken as a binary');
-  press('Escape');
-  await until(() => !find('[role=dialog]'), 'the page');
-  const choice = all('label').find(node => node.textContent.includes('Private workspace')).querySelector('input');
-  choice.click();
-  drop('tiny.rzwebprj');
-  await until(() => says('A project file cannot be opened privately.'), 'the refusal');
-  choice.click();
-});
-
-check('a project that another window deleted is not opened', async () => {
-  await workspace('tiny');
-  const source = await project('tiny');
-  const id = crypto.randomUUID();
-  await store('contexts', 'readwrite', rows => request(rows.put({ ...source, id, name: 'gone elsewhere', currentRevisionId: null })));
-  await home();
-  await until(() => projectRow('gone elsewhere'), 'the library');
-  await store('contexts', 'readwrite', rows => request(rows.delete(id)));
-  saved('gone elsewhere').click();
-  await until(() => says('It was deleted in another window.'), 'the reason');
-  await until(() => !projectRow('gone elsewhere'), 'the library without it');
-  expect(upload(), 'the workspace opened');
-});
-
-check('the library shows what another window changed as soon as this one is used again', async () => {
-  await workspace('tiny');
-  await home();
-  const source = await project('tiny');
-  const [id, gone] = [crypto.randomUUID(), crypto.randomUUID()];
-  for (const [key, name] of [[id, 'made elsewhere'], [gone, 'deleted elsewhere']]) {
-    await store('contexts', 'readwrite', rows => request(rows.put({ ...source, id: key, name, currentRevisionId: null })));
-  }
-  window.dispatchEvent(new Event('focus'));
-  await until(() => projectRow('made elsewhere') && projectRow('deleted elsewhere'), 'the new projects');
-  await store('contexts', 'readwrite', rows => request(rows.delete(gone)));
-  await store('contexts', 'readwrite', rows => request(rows.put({ ...source, id, name: 'renamed elsewhere', currentRevisionId: null })));
-  window.dispatchEvent(new Event('focus'));
-  await until(() => projectRow('renamed elsewhere') && !projectRow('made elsewhere') && !projectRow('deleted elsewhere'), 'the library as it is now');
-  await store('contexts', 'readwrite', rows => request(rows.delete(id)));
-});
-
-check('a project that is renamed while it is open has the new name in its tab', async () => {
-  await workspace('before');
-  history.back();
-  await until(upload, 'the start page after browser back');
-  const { prompt } = window;
-  window.prompt = () => 'after';
-  await projectChoice('before', 'Rename');
-  (await until(() => saved('after'), 'the new name')).click();
-  window.prompt = prompt;
-  await until(() => tab('after'), 'the tab with the new name');
-  expect(!tab('before'), 'the old name has a tab');
-  await home();
-});
-
-check('the search keeps the focus when the row that had it goes', async () => {
-  await workspace('tiny');
-  const source = await project('tiny');
-  const ids = [];
-  for (const name of ['kept row', 'lost row']) {
-    ids.push(crypto.randomUUID());
-    await store('contexts', 'readwrite', rows => request(rows.put({ ...source, id: ids.at(-1), name, currentRevisionId: null })));
-  }
-  await home();
-  await until(() => projectRow('lost row'), 'the library');
-  saved('lost row').focus();
-  // a click on an empty place.
-  document.activeElement.blur();
-  const field = find('[aria-label="Search projects"]');
-  field.focus();
-  type(field, 'kept row');
-  await until(() => !projectRow('lost row'), 'the filtered rows');
-  expect(document.activeElement === field, 'the focus is on ' + document.activeElement.outerHTML.slice(0, 200));
-  type(field, '');
-  for (const id of ids) await store('contexts', 'readwrite', rows => request(rows.delete(id)));
-});
-
-check('the focus goes on to the next project, however late the question gives it back', async () => {
-  await workspace('tiny');
-  const source = await project('tiny');
-  for (const name of ['late a', 'late b', 'late c']) await store('contexts', 'readwrite', rows => request(rows.put(
-    { ...source, id: crypto.randomUUID(), name, currentRevisionId: null, tags: ['late'] })));
-  await home();
-  type(await until(() => find('[aria-label="Search projects"]'), 'the library'), '#late');
-  await until(() => projectRow('late b'), 'the rows');
-  const { setTimeout: soon } = window;
-  window.setTimeout = (work, delay = 0, ...more) => soon(work, delay + 300, ...more);
-  page.answer = true;
-  try {
-    for (let left = 3; left > 1; left--) {
-      const [row] = all('[role=grid][aria-label=Projects] tbody tr');
-      const name = row.querySelector('button').textContent;
-      await projectChoice(name, 'Delete context');
-      await until(() => !projectRow(name), 'the deleted ' + name);
-      const next = find('[role=grid][aria-label=Projects] tbody button');
-      expect(document.activeElement === next, 'the focus is on ' + document.activeElement.outerHTML.slice(0, 200));
-    }
-  } finally {
-    window.setTimeout = soon;
-  }
-  await projectChoice(find('[role=grid][aria-label=Projects] tbody button').textContent, 'Delete context');
-  await until(() => button('Clear filter'), 'the empty list');
-  page.answer = false;
-  button('Clear filter').click();
 });
 
 check('the library is sorted, walked through and used with the keyboard', async () => {

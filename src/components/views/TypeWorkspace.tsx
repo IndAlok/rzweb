@@ -10,7 +10,6 @@ import { formatAddressShort, stripAnsi } from '@/lib/utils/format';
 import type { RizinInstance } from '@/lib/rizin';
 import { Button, Dialog, DialogPanel, Field, Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { visibleText } from '@/lib/visibleText';
 import { downloadBytes } from '@/lib/utils/download';
 import { TypedAddressForm } from './TypedAddressForm';
 
@@ -105,7 +104,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         return;
       }
       toast.success(change.kind === 'import'
-        ? 'Imported ' + receipt.types.length + ' type records, ' + receipt.callables.length + ' callable records'
+        ? 'Imported C declarations · ' + receipt.types.length + ' type records, ' + receipt.callables.length + ' callable records'
         : 'Type database updated', { description: receipt.left_out && 'Without ' + receipt.left_out.join(', ') });
       setDefinition(undefined);
       onEdit(change.kind === 'rename' ? { category: 'type', name: change.next }
@@ -138,11 +137,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
   }
 
   const alert = (at: Problem['at']) => problem?.at === at && <p role="alert" className="basis-full text-danger [overflow-wrap:anywhere]">{problem.text}</p>;
-  const declared = stripAnsi(info?.declaration ?? '').trim();
-  const written = current ? definition !== undefined && definition.trim() !== declared : !!source.trim();
-  const discards = async () => !written || confirmed('Discard these declarations?', { accept: 'Discard', danger: true, text: 'They are not in the project yet.' });
-  const leave = async () => { if (!busy && await discards()) close(); };
-  const onOpenChange = (next: boolean) => { if (!next) void leave(); };
+  const onOpenChange = (next: boolean) => { if (!next && !busy) close(); };
 
   if (!current) return (
     <Dialog open onOpenChange={onOpenChange}>
@@ -150,7 +145,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         className="grid content-start gap-3" submit={() => void edit({ kind: 'import', source })}
         actions={<>
           {!rizin.hasHeaderImport && <p className="mr-auto min-w-0 flex-1 text-xs text-ink-2 max-sm:basis-full">Install a runtime with checked C header import to use this action.</p>}
-          <Button type="button" variant="outline" disabled={busy} onClick={() => void leave()}>Cancel</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={close}>Cancel</Button>
           <Button type="submit" disabled={busy || !source.trim() || !rizin.hasHeaderImport}>{busy ? 'Importing…' : 'Import declarations'}</Button>
         </>}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -161,7 +156,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
             if (picked.length) void openHeaders(picked);
           }} />
           {headers.length > 0 ? <>
-            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">Opened {headers.map(({ name }) => visibleText(name)).join(', ')}</p>
+            <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">Opened {headers.map(({ name }) => name).join(', ')}</p>
             <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
               setHeaders([]);
               setLeftOut([]);
@@ -176,7 +171,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         </p>}
         <Field label="C declarations" problem={problem?.at === 'source' && problem.text}>
           {props => <textarea {...props} {...asTyped} required rows={14} maxLength={headerByteLimit} disabled={busy} translate="no"
-            className="field w-full font-mono text-xs leading-5 low:!h-[60vh]" value={source} onChange={event => setSource(event.target.value)} />}
+            className="field w-full font-mono text-xs leading-5" value={source} onChange={event => setSource(event.target.value)} />}
         </Field>
       </DialogPanel>
     </Dialog>
@@ -184,11 +179,10 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
 
   if (definition !== undefined) return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogPanel key="definition" title={<span translate="no" className="font-mono">{visibleText(current.name)}</span>} text="Types that use this one follow the new definition." width="lg"
+      <DialogPanel key="definition" title={<span translate="no" className="font-mono">{current.name}</span>} text="Types that use this one follow the new definition." width="lg"
         submit={() => void edit({ kind: 'replace', name: current.name, source: definition })}
         actions={<>
-          <Button type="button" variant="outline" disabled={busy} onClick={async () => {
-            if (!await discards()) return;
+          <Button type="button" variant="outline" disabled={busy} onClick={() => {
             setDefinition(undefined);
             setProblem(undefined);
           }}>Cancel</Button>
@@ -197,7 +191,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         <Field label={'Definition of ' + current.name + ' in C'} problem={problem?.text}>
           {props => <textarea {...props} {...asTyped} required rows={14} maxLength={headerByteLimit} disabled={busy} translate="no"
             placeholder={'typedef unsigned int ' + current.name + ';'}
-            className="field w-full font-mono text-xs leading-5 low:!h-[60vh]" value={definition} onChange={event => setDefinition(event.target.value)} />}
+            className="field w-full font-mono text-xs leading-5" value={definition} onChange={event => setDefinition(event.target.value)} />}
         </Field>
       </DialogPanel>
     </Dialog>
@@ -208,7 +202,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
   const heads = (names: string[]) => <thead><tr className="text-ink-2">{names.map(name => <th key={name} scope="col" className={cell + ' font-normal'}>{name}</th>)}</tr></thead>;
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogPanel key="details" title={<span translate="no" className="font-mono">{visibleText(current.name)}</span>} text="From the active Rizin type database." width="lg"
+      <DialogPanel key="details" title={<span translate="no" className="font-mono">{current.name}</span>} text="From the active Rizin type database." width="lg"
         className="space-y-3"
         actions={info && <>
           {editType && <Button variant="outline" className="mr-auto" disabled={busy} onClick={async () => {
@@ -218,14 +212,14 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
             new TextEncoder().encode(JSON.stringify(info, null, 2)), 'type-details.json')}>Export type details</Button>
           {editable && <Button disabled={busy} onClick={() => {
             setProblem(undefined);
-            setDefinition(declared);
+            setDefinition(stripAnsi(info.declaration ?? '').trim());
           }}>Edit definition</Button>}
         </>}>
         {!info && !problem && <p role="status">Reading types…</p>}
         {alert('type')}
         {info && <>
           {info.declaration && <pre translate="no" tabIndex={0} role="region" aria-label="Definition" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5 [overflow-wrap:anywhere]')}>
-            {declared}
+            {stripAnsi(info.declaration).trim()}
           </pre>}
           {target && <p>Defined as <span translate="no" className="font-mono text-xs [overflow-wrap:anywhere]">{info.target}</span>{' '}
             <Button variant="outline" size="sm" className="max-w-full" title={target} disabled={busy} onClick={() => onEdit({ category: 'type', name: target })}>
@@ -243,13 +237,13 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
                   </tr>)}</tbody>
                 </table>
               </div>
-              <p className="pt-1.5">{info.size ?? 'Unknown number of'} bytes, aligned to {info.align}, {String(info.record.kind)}</p>
+              <p className="pt-1.5">{info.size ?? 'Unknown number of'} bytes, aligned to {info.align} · {String(info.record.kind)}</p>
               <p className="text-ink-2">Offsets and sizes in bytes, {info.offsets === 'debug information' ? 'from debug information' : 'placed with the usual alignment of this target'}.</p>
             </> : <>
               <pre aria-label="Native type record" translate="no" tabIndex={0} role="region" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5 [overflow-wrap:anywhere]')}>
                 {JSON.stringify(info.members ?? info.record, null, 2)}
               </pre>
-              {typeof info.record.size === 'number' && <p className="pt-1.5">{info.record.size} bits, {String(info.record.kind)}</p>}
+              {typeof info.record.size === 'number' && <p className="pt-1.5">{info.record.size} bits · {String(info.record.kind)}</p>}
             </>}
           </div>
           {current.category === 'type' && <form className={row} onSubmit={event => {

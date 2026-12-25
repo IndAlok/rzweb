@@ -110,7 +110,7 @@ That listens on `http://127.0.0.1:8788/mcp`. Point `url` or `serverUrl` at it. O
 
 Create a context with `context_create` and a local binary path. Then `analysis_start` with that `context_id`. Then `function_briefing`.
 
-For an archive, a package, a disc or firmware image or a universal binary, `context_create` answers with its `members`, programs first. Repeat the call with one of them as `member`: its name, its index, or a list of them for a file in a file, such as `["image.tar.gz", "usr/bin/tool"]`. An empty list opens the container itself. `list_members` goes through a long list in pages and filters it by name. In any other file it looks for programs and archives that lie somewhere inside, such as the parts of a flash image, and names them by their place. A packed file that holds nothing else, such as `tool.gz`, opens at once, also inside an archive, and a `target` alone counts for what is in it. Nothing is unpacked beside the library, an encrypted member stays closed, and one that grows a hundredfold beyond 256 MiB needs `allow_growth`. If the library has projects of the same file, their ids come back in `existing`. `load_base` loads a recognised file somewhere else, like `rizin -B`. `detected` tells the format, processor, base and entry points that Rizin sees in the file, and with a `target` or `load_base` `opened_as` tells the same for the chosen way. For a file that Rizin does not recognize, `look` says what its first bytes are known for and whether the rest looks empty, like code and data or packed.
+For an archive, a package, a disc or firmware image or a universal binary, `context_create` answers with its `members`, programs first. Repeat the call with one of them as `member`: its name, its index, or a list of them for a file in a file, such as `["image.tar.gz", "usr/bin/tool"]`. An empty list opens the container itself. `list_members` goes through a long list in pages and filters it by name. In any other file it looks for programs and archives that lie somewhere inside, such as the parts of a flash image, and names them by their place. A packed file that holds nothing else, such as `tool.gz`, opens at once. Nothing is unpacked beside the library, an encrypted member stays closed, and one that grows a hundredfold beyond 256 MiB needs `allow_growth`. If the library has projects of the same file, their ids come back in `existing`. `load_base` loads a recognised file somewhere else, like `rizin -B`. `detected` tells the format, processor, base and entry points that Rizin sees in the file, and with a `target` or `load_base` `opened_as` tells the same for the chosen way. For a file that Rizin does not recognize, `look` says what its first bytes are known for and whether the rest looks empty, like code and data or packed.
 
 `propose_targets` reads samples of such a file with every processor that Rizin knows, and looks for vector tables and addresses in it. It answers with up to three proposals for processor, byte order, base and entry, each with its reasons, and changes nothing. Pass the one you believe as `target` to `context_create`.
 
@@ -135,13 +135,6 @@ the server opens no connection. everything a tool returns goes to your client, a
 ## Failures
 
 a failed call has `isError` set and answers with a `code`, a `message` and sometimes a `detail`. [schema.json](schema.json) lists the codes. an argument that a tool does not know is refused before it runs, as `MCP error -32602` in plain text.
-
-| message | cause and what to do |
-| --- | --- |
-| `There is no engine.` | Run `npm run engine`, or set `RZWEB_WASM_DIR`. |
-| `The installed engine is not recorded correctly.` | Run `npm run engine` again. |
-| `The project library is locked by` | Another server saves at the moment. If none runs, delete the folder in the message and retry. |
-| `Unknown context_id` | The project was deleted, or the client uses another `RZWEB_CONTEXT_DIR`. `context_list` shows what is there. |
 
 `runtime_info` with `diagnostics: true` returns versions, limits and the last twenty failures as tool and code, without names, paths or addresses.
 

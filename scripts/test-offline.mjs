@@ -1,7 +1,5 @@
 import { answerQuestions, choice, command, details, goTo, libraryChoice, offers, openView, places, projectChoice, projectRow, recordType, rowChoice, savedProject } from '/suite/frame-kit.mjs';
 
-// the folder of the app. /log and the samples stay at the root.
-const base = location.pathname;
 const log = (v) => fetch('/log?' + encodeURIComponent(v));
 const until = async (f, name, timeoutMs = 60000) => {
   const deadline = performance.now() + timeoutMs;
@@ -45,12 +43,12 @@ try {
   await until(() => sel('[aria-label="File upload"]'), 'home');
   await navigator.serviceWorker.ready;
   await until(() => navigator.serviceWorker.controller, 'active worker');
-  const key = (await caches.keys()).find((k) => /^rzweb-offline-[a-f0-9]{64}/.test(k));
+  const key = (await caches.keys()).find((k) => k.startsWith('rzweb-offline-'));
   const cache = await caches.open(key);
   await log('cached ' + (await cache.keys()).length + ' assets');
   const urls = await cache.keys();
   if (!urls.some(({ url }) => /\/assets\/harbour-[^/]+\.elf$/.test(url))) throw Error('the sample needs the network');
-  const workerUrl = urls.find(item => new URL(item.url).pathname.startsWith(base + 'assets/rizin.worker-')).url;
+  const workerUrl = urls.find(item => new URL(item.url).pathname.startsWith('/assets/rizin.worker-')).url;
   const manifestUrl = urls.find(item => item.url.endsWith('/manifest.json'));
   const goodManifest = await cache.match(manifestUrl);
   // This test owns a disposable browser profile. Restore the genuine manifest
@@ -92,7 +90,7 @@ try {
   };
   const returnPage = await withhold('AnalysisPage');
   const visitor = document.createElement('iframe');
-  visitor.src = base;
+  visitor.src = '/';
   document.body.append(visitor);
   const visited = () => visitor.contentDocument?.body?.innerText ?? '';
   const inside = (s) => visitor.contentDocument?.querySelector(s);
@@ -111,9 +109,9 @@ try {
   press('Reload').click();
   await until(() => inside('[aria-label="File upload"]'), 'reloaded page ' + visited());
   await log('missing analysis page offers reload and home OK');
-  visitor.contentWindow.history.pushState(null, '', base + 'missing');
+  visitor.contentWindow.history.pushState(null, '', '/missing');
   visitor.contentWindow.dispatchEvent(new Event('popstate'));
-  await until(() => press('Go home') && inside(`a[href="${base}offline-recovery.html"]`), 'way out of an unknown address');
+  await until(() => press('Go home') && inside('a[href="/offline-recovery.html"]'), 'way out of an unknown address');
   visitor.remove();
   await log('unknown address offers home and recovery OK');
   sel('input[type=checkbox]').click();
@@ -334,10 +332,10 @@ try {
   }
   if (JSON.stringify(localStorage).includes('tiny')) throw Error('private recent file');
   await until(() => navigator.serviceWorker.controller, 'worker');
-  const shell = await fetch(base + 'index.html', { cache: 'no-store' });
+  const shell = await fetch('/index.html', { cache: 'no-store' });
   if (!shell.ok) throw Error('shell');
   const frame = document.createElement('iframe');
-  frame.src = base + 'analyze';
+  frame.src = '/analyze';
   document.body.append(frame);
   await until(() => frame.contentDocument?.querySelector('[aria-label="File upload"]'), 'cached route');
   frame.remove();
@@ -759,8 +757,8 @@ try {
   await log('rejected project left library intact and exported project reopened OK');
   await command('Settings');
   (await until(() => btn('I/O & Storage'), 'storage settings')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  const version = (await (await fetch(base + 'VERSION')).text()).trim();
-  const terms = await until(() => sel(`a[href="${base}licenses.txt"]`) && [...document.querySelectorAll('a[href$=".txt"]')], 'licenses');
+  const version = (await (await fetch('/VERSION')).text()).trim();
+  const terms = await until(() => sel('a[href="/licenses.txt"]') && [...document.querySelectorAll('a[href$=".txt"]')], 'licenses');
   const texts = await Promise.all(terms.map(async (link) => (await fetch(link.href)).text()));
   if (!texts[0].includes('react-dom ') || !texts[1]?.includes('rizin: COPYING')) throw Error('missing license texts');
   await log('license texts offline OK');
@@ -768,11 +766,11 @@ try {
   (await until(() => btn('Remove offline files'), 'listed installation')).click();
   await until(() => btn('Install for offline use'), 'removed installation');
   const later = document.createElement('iframe');
-  later.src = base + 'index.html';
+  later.src = '/index.html';
   document.body.append(later);
   await until(() => later.contentDocument?.querySelector('#root')?.childElementCount, 'later visit');
   later.remove();
-  const releases = async () => (await caches.keys()).filter((k) => /^rzweb-offline-[a-f0-9]{64}/.test(k));
+  const releases = async () => (await caches.keys()).filter((k) => k.startsWith('rzweb-offline-') && k !== 'rzweb-offline-control-v1');
   if ((await releases()).length || (await navigator.serviceWorker.getRegistrations()).length)
     throw Error('removed offline files came back');
   btn('Install for offline use').click();
@@ -781,7 +779,7 @@ try {
   if (again !== key || (await (await caches.open(again)).keys()).length !== urls.length) throw Error('incomplete installation');
   await log('cached again after the removal');
   const restart = document.createElement('iframe');
-  restart.src = base;
+  restart.src = '/';
   restart.style.cssText = 'position: fixed; inset: 0; width: 100%; height: 100%';
   document.body.append(restart);
   const cold = (s) => restart.contentDocument?.querySelector(s);

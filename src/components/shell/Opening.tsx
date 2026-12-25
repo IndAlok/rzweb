@@ -4,14 +4,12 @@ import { Busy, Button, Progress } from '@/components/ui';
 import type { LoadedBytes } from '@/lib/rizin/rizinProtocol';
 import { cn } from '@/lib/utils';
 import { formatSize } from '@/lib/utils/format';
-import { ENGINE_BASE } from '@/lib/utils/version';
 import type { LoadPhase } from '@/stores/rizinStore';
 import { projectName } from '../../../mcp/src/names';
 import { Mark } from './Mark';
 
 const STAGES = ['Downloading Rizin', 'Initializing Rizin', 'Opening the file'];
 const WORKBENCH = 'Loading the workbench';
-const HOST = new URL(ENGINE_BASE, location.href);
 const PLACES: Partial<Record<LoadPhase, number>> = { processing: 1, opening: 2 };
 
 // what had the focus is gone.
@@ -77,8 +75,7 @@ export function OpenFailed({ name = '', problem, phase, temporary, retry, openAn
         <h2 className="text-2xl font-semibold [overflow-wrap:anywhere]">Could not open <span translate="no">{projectName(name).slice(0, 120)}</span></h2>
         <p className="text-danger [overflow-wrap:anywhere]">{problem}</p>
         <p className="text-ink-2">
-          {engine ? HOST.origin === location.origin ? 'The engine comes from this site. Check the connection, then retry.' : <>
-            The engine comes from <a href={HOST.href + '/manifest.json'} target="_blank" rel="noopener" translate="no" className="underline underline-offset-2">{HOST.host}</a>. Open that address to see whether this browser reaches it, then retry. An old system may not trust its certificate. Firefox brings its own.</>
+          {engine ? 'The engine comes from this site. Check the connection, then retry.'
             : temporary ? 'Retry, or choose another processor or base address.'
               : 'Retry, or continue from an older revision or the original file in a separate project.'}
           {' '}The file {temporary ? 'stays in this tab.' : 'is still in the library.'}

@@ -95,7 +95,7 @@ export function typeReader(run: Command, project?: () => string) {
         : pe && name === 'wchar_t' ? 2
           : pointer === 2 && /^(?:unsigned )?int$/.test(name) ? 2
             : /^(?:pid|uid|gid|id)_t$/.test(name) ? Math.min(listed, 4) : listed;
-    const kind = float ? (size > 8 ? 'bytes' : 'float') : /^_?bool$/i.test(name) ? 'bool' : name === 'char' ? 'char'
+    const kind = float ? (size > 8 ? 'bytes' : 'float') : /^_?bool$/i.test(name) ? 'bool' : words.includes('char') ? 'char'
       : words.includes('unsigned') || /^(?:u|size_t$|char\d)/.test(name) ? 'unsigned' : 'signed';
     return { kind, size, align: Math.min(size, size > 8 && limit === 8 ? 16 : limit) };
   }
@@ -213,7 +213,7 @@ export function typeReader(run: Command, project?: () => string) {
       case 'bool': return value ? 'true' : 'false';
       case 'unsigned': return String(value);
       case 'enum': return shape.names.get(String(signed)) ?? shape.names.get(String(value)) ?? String(signed);
-      case 'char': return width === undefined && value >= 32n && value < 127n ? JSON.stringify(String.fromCharCode(Number(value))) : String(signed);
+      case 'char': return value >= 32n && value < 127n ? JSON.stringify(String.fromCharCode(Number(value))) : String(signed);
       case 'float': {
         const view = new DataView(new ArrayBuffer(8));
         if (size === 4) view.setUint32(0, Number(value)); else view.setBigUint64(0, value);

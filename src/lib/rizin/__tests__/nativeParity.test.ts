@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { stripAnsi } from '../../utils/format';
 import { parseNativeJson } from '../nativeJson';
-import { containers, fixtures, later, native, parity, reference, runtime, startSession } from './engine';
+import { containers, fixtures, native, parity, reference, runtime, startSession } from './engine';
 
 it.skipIf(!runtime || !native || !containers)(
   'reads an exact high virtual address without moving the current seek',
@@ -253,7 +253,7 @@ parity(
   async () => {
     const { buildCfgElements } = await import('../graphs');
     const path = resolve(fixtures!, 'debug-pie');
-    const [functions, mainBlocks, calls] = reference(path, ['aa;aflj', 'afbj @ main', 'agC json']);
+    const [functions, mainBlocks] = reference(path, ['aa;aflj', 'afbj @ main']);
     const nativeFunctions = parseNativeJson(functions);
     const main = nativeFunctions.find((fn: {name: string}) => fn.name === 'main');
     const blocks = parseNativeJson(mainBlocks);
@@ -275,9 +275,7 @@ parity(
       expect(edges.sort()).toEqual(expected.sort());
       const global = session.getCallGraph(main.offset, 'global');
       expect(global.truncated).toBe(false);
-      const titles = new Map(parseNativeJson(calls).nodes.map((node: {offset: number, title: string}) => [node.offset, node.title]));
-      expect(global.nodes.map(node => node.label)).toEqual(global.nodes.map(node => titles.get(node.offset as number)));
-      expect(global.nodes.some(node => node.label.startsWith('reloc.'))).toBe(true);
+      expect(global.nodes.some(node => node.label?.endsWith('other'))).toBe(true);
       const allCalls = [];
       for (const fn of nativeFunctions) {
         for (const ref of fn.callrefs ?? []) {
@@ -305,9 +303,9 @@ parity(
       const at = '0x800013c';
       const page = await session.getFunctionDetails(at, true);
       const report = page.report!;
-      // the default block of rizin 0.9 prints nothing here. native lists rows behind a shorter one, but not when given a size.
+      // the default block prints nothing here. native lists rows behind a shorter one, but not when given a size.
       const [, size] = report.match(/^pdj 64 @! (\d+) @ /)!;
-      expect(reference(file, ['pdj 64 @ ' + at])[0] === '').toBe(!later);
+      expect(reference(file, ['pdj 64 @ ' + at])).toEqual(['']);
       const [expected] = reference(file, [`pDj ${size} @ ${at}`], ['-e', 'scr.color=3', '-e', 'scr.color.args=true',
         '-e', 'scr.color.bytes=true', '-e', 'scr.utf8=false']);
       expect(page.disasm).toEqual(parseNativeJson(expected));

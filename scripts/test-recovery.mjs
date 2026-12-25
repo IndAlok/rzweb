@@ -115,7 +115,7 @@ try {
   const frame = document.createElement('iframe');
   frame.width = '1280';
   frame.height = '800';
-  frame.src = location.pathname;
+  frame.src = '/';
   document.body.appendChild(frame);
   const there = await wait(() => frame.contentDocument && savedProject('two-windows', frame.contentDocument), 'second library');
   const other = frame.contentDocument;
@@ -166,7 +166,7 @@ try {
   if (!/^Reopen the latest saved revision\? The changes in this window are lost\.$/.test(asked)) throw Error('asked ' + asked);
   if (!original()?.textContent.includes('other window edit')) throw Error('cancel discarded edits');
   window.confirm = message => message === asked;
-  (await wait(() => button('Reload saved revision'), 'the conflict after the question')).click();
+  button('Reload saved revision').click();
   await wait(() => !button('Reload saved revision') && document.body.innerText.includes('entry0'), 'reloaded head');
   const refreshed = await selectMain(document);
   await wait(() => refreshed()?.textContent.includes('second peer revision'), 'peer revision after reload');

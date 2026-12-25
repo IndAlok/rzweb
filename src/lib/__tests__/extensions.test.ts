@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { createTemporaryScript } from '../../stores/scriptStore';
 import { displayCell } from '../rizin/tableData';
-import { editScript, frameSource, isExtension, readHeader, readResult, runExtension, type Extension } from '../extensions';
+import { editScript, isExtension, readHeader, readResult } from '../extensions';
 
 const lines = { extension: 'Names', version: '1.2', api: '1', kind: 'panel' };
 const header = (change: Record<string, string | null> = {}) => Object.entries({ ...lines, ...change })
@@ -99,16 +97,4 @@ it('hands the edits of an extension over as data', () => {
   const value = '"); rz.cmd("oo+\n\u2028';
   new Function('rz', editScript(readHeader(header()), [{ kind: 'comment', address: '0x10', value }, { kind: 'function', address: '0x20', value: 'name' }]))(rz);
   expect(calls).toEqual([['comment', '0x10', value], ['rename', '0x20', 'name']]);
-});
-
-it('names the frame of an extension in the content policy of the readme', () => {
-  const [, script] = /<script>([^]*)<\/script>/.exec(frameSource)!;
-  expect(readFileSync('README.md', 'utf8')).toContain(`'sha256-${createHash('sha256').update(script).digest('base64')}'`);
-});
-
-it('says when the site does not allow extensions', async () => {
-  vi.stubGlobal('Function', function () { throw new EvalError('refused'); });
-  onTestFinished(() => { vi.unstubAllGlobals(); });
-  const host = { call: async () => null, logs: [], signal: new AbortController().signal };
-  await expect(runExtension({} as Extension, '', host)).rejects.toThrow('This site does not allow extensions');
 });

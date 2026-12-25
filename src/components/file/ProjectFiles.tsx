@@ -4,8 +4,8 @@ import { toast } from '@/lib/toast';
 import { useWork, type Report } from '@/components/file/Work';
 import { Button, Dialog, DialogPanel } from '@/components/ui';
 import type { RzwebContext } from '@/lib/rizin';
-import { hasArtifact, storageRefused } from '@/lib/rizin/contextList';
-import type { ProjectBundle } from '@/lib/rizin/projectBundle';
+import { hasArtifact, storageRefused } from '@/lib/rizin/contextStore';
+import { projectLimit, type ProjectBundle } from '@/lib/rizin/projectBundle';
 import { reasonOf } from '@/lib/rizin/projectInfo';
 import { isStorageFull } from '@/lib/rizin/transaction';
 import { formatSize } from '@/lib/utils/format';
@@ -19,10 +19,6 @@ interface Options {
   // a project of rizin itself names its file by path only.
   onDatabase?: (data: Uint8Array) => Promise<void>;
 }
-
-// a project file or an export of the library is no binary, however it comes.
-export const holdsProjects = async (file: File) => /\.rzwebprj$/i.test(file.name)
-  || /\.zip$/i.test(file.name) && await import('@/lib/rizin/library').then(({ isLibrary }) => isLibrary(file));
 
 // the file input, its questions and its progress. the page only places the button that calls choose.
 export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
@@ -99,7 +95,6 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
       stop.throwIfAborted();
       if (!bundle) {
         if (!onDatabase) throw new Error('A raw Rizin project needs its binary. Open the binary first, then load the project from the workspace.');
-        const { projectLimit } = await import('@/lib/rizin/projectBundle');
         if (file.size > projectLimit) throw new Error(`${file.name} has ${formatSize(file.size)} and is no project file.`);
         return onDatabase(new Uint8Array(await file.arrayBuffer()));
       }

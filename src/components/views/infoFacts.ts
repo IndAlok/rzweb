@@ -67,7 +67,7 @@ function address(value: unknown): Shown {
 
 const format: Field[] = [
   ['class', 'Class'], ['bintype', 'Type'], ['os', 'System'], ['subsys', 'Subsystem'], ['intrp', 'Interpreter'], ['rpath', 'Library path', value => value === 'NONE' ? 'none' : String(value)],
-  ['baddr', 'Base address', address], ['laddr', 'Load address', value => value ? address(value) : '0x0'], ['binsz', 'Binary size', bytes],
+  ['baddr', 'Base address', address], ['laddr', 'Load address', address], ['binsz', 'Binary size', bytes],
   ['va', 'Virtual addresses', yes], ['havecode', 'Contains code', yes], ['overlay', 'Overlay', yes],
   ['hdr.csum', 'Checksum'], ['cmp.csum', 'Checksum, calculated'],
 ];
@@ -175,8 +175,7 @@ const headerRow = ({ pf, vaddr, ...row }: Fields): Fields => ({
 });
 
 // everything that rizin says about the file itself, in the order of a data sheet.
-// the hashes are fields, or words while there are none.
-export function infoSheet(info: unknown, fileSize = 0, digests?: Fields | string): InfoSheet | null {
+export function infoSheet(info: unknown, fileSize = 0): InfoSheet | null {
   const root = asFields(info);
   if (!root) return null;
   const overview = asFields(root.overview) ?? root;
@@ -195,14 +194,14 @@ export function infoSheet(info: unknown, fileSize = 0, digests?: Fields | string
     ...size ? known({ size }, [['size', 'Size', bytes]]) : [],
     ...!missing(core.size) && core.size !== size ? known(core, [['size', 'Size in Rizin', bytes]]) : [],
   ];
-  const checksums = asFields(bin.checksums) ?? asFields(digests) ?? {};
+  const checksums = asFields(bin.checksums) ?? asFields(root.hashes) ?? {};
   const groups: InfoGroup[] = [
     { title: 'File', facts: file },
     { title: 'Format', facts: [...known(bin, format), ...others(bin, [format, build, processor, protections], bits, ['checksums', 'NX'])] },
     { title: 'Build', facts: known(bin, build) },
     { title: 'Processor', facts: known(bin, processor) },
     { title: 'Protections', facts: known(bin, protections) },
-    { title: 'Hashes', facts: typeof digests === 'string' ? [{ name: 'State', text: digests }] : [...known(checksums, hashes), ...others(checksums, [hashes], bits)] },
+    { title: 'Hashes', facts: [...known(checksums, hashes), ...others(checksums, [hashes], bits)] },
     { title: 'Opened in Rizin as', facts: [...known({ ...core, path: core.file === name ? undefined : core.file }, opened), ...others(core, [opened], bits, ['file', 'size', 'humansz'])] },
   ];
 
@@ -212,7 +211,7 @@ export function infoSheet(info: unknown, fileSize = 0, digests?: Fields | string
     name, versions: versions.needed.filter(({ library }) => library === name).flatMap(({ versions }) => versions),
   }));
   const elf = root.notes as ReturnType<typeof readElfNotes> | undefined;
-  const taken = ['core', 'bin', 'overview', 'binaryInfo', 'versionInfo', 'notes', 'mainAddress', 'entries', 'initFini', 'libraries', 'segments', 'relocations', 'headerFields',
+  const taken = ['core', 'bin', 'overview', 'binaryInfo', 'hashes', 'versionInfo', 'notes', 'mainAddress', 'entries', 'initFini', 'libraries', 'segments', 'relocations', 'headerFields',
     // the explorer has a table of the maps, and the files behind them only matter for links.
     'maps', 'files'];
   const rest = Object.entries(root).filter(([key]) => !taken.includes(key));

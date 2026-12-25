@@ -71,18 +71,17 @@ progress{width:100%;height:8px;accent-color:var(--ink)}
 .choose{position:relative;overflow:hidden}
 .choose input{position:absolute;inset:0;opacity:0;font-size:100px;cursor:pointer}
 table{width:100%;border-collapse:collapse;margin:0 0 12px}
-th,td{padding:8px 12px 8px 0;border-bottom:1px solid var(--rule);text-align:left;font-weight:400;vertical-align:middle;white-space:nowrap}
-tbody th{white-space:normal;overflow-wrap:anywhere}
+th,td{padding:8px 12px 8px 0;border-bottom:1px solid var(--rule);text-align:left;font-weight:400;vertical-align:middle;overflow-wrap:anywhere}
 thead th{color:var(--ink-3);font-size:14px}
-.number{text-align:right;font-variant-numeric:tabular-nums}
-.actions{padding-right:0;text-align:right}
+.number{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.actions{padding-right:0;text-align:right;white-space:nowrap}
 .actions button{margin-left:6px;min-height:36px;padding:0 10px}
 .list{list-style:none;padding:0;max-width:none}
 .list li{border-top:1px solid var(--rule);padding:12px 0}
 .list p{margin:0;max-width:none;color:var(--ink-2)}
 .list strong{color:var(--ink)}
 .boxes{display:flex;flex-wrap:wrap;gap:0 24px;margin:4px 0}
-@media(max-width:560px){thead{display:none}tr{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--rule);padding:8px 0}th,td{border:0;padding:2px 0}td.actions{grid-column:1/-1;text-align:left;white-space:normal}.actions button{margin:4px 6px 0 0;min-height:40px}.field{flex-wrap:wrap}}
+@media(max-width:560px){thead{display:none}tr{display:grid;grid-template-columns:1fr auto;border-bottom:1px solid var(--rule);padding:8px 0}th,td{border:0;padding:2px 0}td.actions{grid-column:1/-1;text-align:left}.actions button{margin:4px 6px 0 0;min-height:40px}.field{flex-wrap:wrap}}
 @media(forced-colors:active){button.main{border-width:2px}}
 `;
 const styleHash = `'sha256-${createHash('sha256').update(style).digest('base64')}'`;
@@ -173,7 +172,7 @@ ${script && html`<script type="module" src="${scriptPath}host/page/${script}.js"
       body: html`<h1>Connect an app</h1>
 <p>The app calls itself <strong id="name">${name || (document ? 'unknown so far' : 'nothing')}</strong>. After this page your browser goes to <strong id="site">${site}</strong>.</p>
 <p id="local"${local ? '' : html` hidden`}>That is a program on this computer. Go on only if you started the connection yourself just now.</p>
-<p>It will read and analyze the files and projects of your account.</p>
+<p>It will read and analyse the files and projects of your account.</p>
 ${keyField('Connect', html`<fieldset><legend class="name">It may also</legend>
 <label class="box"><input type="checkbox" id="write">Change projects: names, comments, types and bytes${wants.includes('write') && ' (the app asks for this)'}</label>
 <label class="box"><input type="checkbox" id="commands">Run Rizin commands${wants.includes('commands') && ' (the app asks for this)'}</label></fieldset>`)}${said}`,
@@ -204,14 +203,14 @@ ${keyField('Go on')}
       body: html`<h1>Your account</h1>
 ${keyField('Open')}
 <div id="all" hidden>
-<p id="room" tabindex="-1"></p>
+<p id="room"></p>
 <h2>Files</h2>
 <table id="file-table"><thead><tr><th scope="col">Name<th scope="col" class="number">Size<th scope="col">Changed<th scope="col"></thead><tbody id="files"></tbody></table>
 <p id="no-files">No files.</p>
 <p id="damaged" hidden>Some files are damaged and cannot be opened any more.</p>
 <div class="row"><span class="choose">Send files<input type="file" id="file" multiple aria-label="Send files"></span></div>
 <h2>What your key may do</h2>
-<p>Counts for apps that send the key itself. Reading and analyzing are always on.</p>
+<p>Counts for apps that send the key itself. Reading and analysing are always on.</p>
 <div id="own" class="boxes"></div>
 <h2>Connected apps</h2>
 <ul id="apps" class="list"></ul>
@@ -230,7 +229,7 @@ ${keyField('Open')}
     this.send(res, {
       title: 'RzWeb online server',
       body: html`<h1>RzWeb online server</h1>
-<p>Rizin analyzes programs here for apps that speak the Model Context Protocol. The programs are read, never run.</p>
+<p>Rizin analyses programs here for apps that speak the Model Context Protocol. The programs are read, never run.</p>
 <h2>Connect an app</h2>
 <p>Give the app this address:</p>
 <pre>${address}/mcp</pre>
@@ -270,7 +269,7 @@ There is one cookie: it tells the upload page that this browser belongs to your 
 <h2>Who runs this server</h2>
 <p>${operator ? html`${operator.name}. ${machine?.name && `The machine belongs to ${machine.name}.`}` : 'Whoever set it up has not entered a name yet.'}</p>
 <h2>Report abuse</h2>
-<p>${operator ? html`Write to ${contact(operator.contact)}.` : 'Ask the person who gave you this address.'} The operator cannot look into an account or a shared project, only delete it. For a shared project send its link without what comes after the last dot. That is the key.</p>`,
+<p>${operator ? html`Write to ${contact(operator.contact)}.` : 'Ask the person who gave you this address.'} The operator cannot look into an account or a shared project, only delete it. For a shared project send the whole link.</p>`,
     });
   }
 }

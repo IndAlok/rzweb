@@ -575,6 +575,7 @@ export class RizinInstance {
     return this.send<'exportBinary'>({ id: ++this.nextId, method: 'exportBinary', text, part });
   }
 
+  // the file and the analysis as they are now, for an engine that is thrown away afterwards.
   async applySignatures(path: string) {
     return (await this.send<'applySignatures'>({ id: ++this.nextId, method: 'applySignatures', path })).receipt;
   }
@@ -591,11 +592,6 @@ export class RizinInstance {
     return this.send<'checksums'>({ id: ++this.nextId, method: 'checksums', range, algorithms });
   }
 
-  async calculate(text: string, expression: string | undefined, address: Address) {
-    return (await this.send<'calculate'>({ id: ++this.nextId, method: 'calculate', text, expression, address })).found;
-  }
-
-  // the file and the analysis as they are now, for an engine that is thrown away afterwards.
   async copyProject() {
     return this.send<'copyProject'>({ id: ++this.nextId, method: 'copyProject' });
   }

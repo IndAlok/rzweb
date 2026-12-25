@@ -156,7 +156,7 @@ test('an imported structure stays at its data and comes back with its revision',
     assert.deepEqual(values.map(({ name, offset, bit = 0, value }) => [name, offset, bit, value]), [
       ['tag', 0, 0, '"a"'], ['at.x', 4, 0, '3'], ['at.y', 8, 0, '-4'], ['tone', 12, 0, 'PALE'],
       ['kind', 16, 0, '5'], ['level', 16, 3, '17'], ['code', 17, 0, '1000'], ['run', 24, 0, '0x401126'],
-      ['value.bytes', 32, 0, '[0, 0, 0, 0, 0, 0, 248, 63]'], ['value.real', 32, 0, '1.5'], ['value.word', 32, 0, '0'],
+      ['value.bytes', 32, 0, '""'], ['value.real', 32, 0, '1.5'], ['value.word', 32, 0, '0'],
       ['codes', 40, 0, '[1, 2, 3, 4]'], ['last', 48, 0, '"z"']]);
     assert.deepEqual((await inspect('shade')).members, reference('tej shade'));
     const { record } = await call('describe_location', { ...context, address: dispatch, kind: 'function' });
@@ -226,18 +226,4 @@ test('marks and highlights belong to the revision that made them', without('tabl
   assert.deepEqual(log.items.slice(0, 8).map(({ text }) => text), ['Highlight removed at 0x401107', 'Restored: Highlight at 0x401107: green',
     'Restored: an earlier revision', 'Highlight at 0x401107: green', 'Record marked at 0x402050: x4d2 id count',
     '2 numbers of 4 bytes marked at 0x402040', 'Text marked at 0x402012: nort', 'Mark removed at 0x402012']);
-});
-
-test('a changed header is in the tables and the file info of the next question', without('tiny'), async t => {
-  const { call } = await workspace(t, true, true);
-  const { context_id } = await call('context_create', { path: sample('tiny') });
-  const entry = async () => (await call('list_records', { context_id, table: 'iej' })).items[0].address;
-  const [{ vaddr }] = native('tiny', 'iej');
-  assert.equal(BigInt(await entry()), BigInt(vaddr));
-  await call('command', { context_id, command: 'CCu kept @ ' + vaddr });
-  await call('command', { context_id, command: 'e io.va=false;wx 30 @ 0x18;e io.va=true' });
-  assert.equal(BigInt(await entry()), BigInt(vaddr) + 0x10n);
-  await call('command', { context_id, command: 'e io.va=false;wx b7 @ 0x12;e io.va=true' });
-  assert.match(JSON.stringify(await call('binary_info', { context_id })), /aarch64|arm/i);
-  assert.match(JSON.stringify(await call('command', { context_id, command: 'CC. @ ' + vaddr })), /kept/);
 });

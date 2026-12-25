@@ -18,19 +18,10 @@ const alike = (a: ArrayLike<number>, b: ArrayLike<number>) => {
 export const drawingOf = ({ sizes, edges, entry, wide }: GraphShape) => done.find(({ shape: old }) =>
   old.entry === entry && old.wide === wide && alike(old.sizes, sizes) && alike(old.edges, edges))?.drawing;
 
-function rest(worker: Worker) {
-  idle = worker;
-  // one that could not be loaded would never answer.
-  worker.onerror = event => {
-    event.preventDefault();
-    if (idle === worker) idle = null;
-  };
-}
-
 // opens the worker before the first graph is known.
 export function prepareLayout() {
   try {
-    if (!idle) rest(new LayoutWorker());
+    idle ??= new LayoutWorker();
   } catch {
     // the first layout reports it.
   }
@@ -52,7 +43,7 @@ export function startLayout(shape: GraphShape, laid: (drawing: Drawing) => void,
   };
   worker.onmessage = ({ data }: MessageEvent<Drawing>) => {
     if (idle) worker!.terminate();
-    else rest(worker!);
+    else idle = worker;
     worker = null;
     done.unshift({ shape, drawing: data });
     done.length = Math.min(done.length, KEPT);

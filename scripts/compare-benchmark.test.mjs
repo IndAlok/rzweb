@@ -25,8 +25,3 @@ test('results that cannot be compared are refused', () => {
     assert.equal(compare(result(), result(other)).refused.length, 1, JSON.stringify(other));
   assert.deepEqual(compare(result(), result({ runs: 5 })).few, ['1 MiB open']);
 });
-
-test('the frames of a graph are compared without a file', () => {
-  const page = median => ({ ...result(), memory: [], samples: [{ blocks: 3001, stats: { 'dragGraph whole frame': { runs: 80, median, p95: 60 } } }] });
-  assert.deepEqual(compare(page(17), page(40)).grown, [{ name: 'dragGraph whole frame median', was: 17, is: 40 }]);
-});

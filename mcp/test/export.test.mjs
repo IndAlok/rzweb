@@ -53,20 +53,6 @@ test('a table is written with what it came from, and the same bytes every time',
   assert.ok(json.equals(await readFile(join(root, 'a.json'))));
 });
 
-test('an exported table has the headers after a change, and those from before when it is taken back', { skip, timeout: 300000 }, async t => {
-  const { root, call } = await workspace(t, true, true);
-  const { context_id } = await call('context_create', { path: sample });
-  const entry = async name => {
-    await call('export_table', { context_id, path: join(root, name), table: 'iej' });
-    return JSON.parse(await readFile(join(root, name))).rows[0].vaddr;
-  };
-  const before = await entry('before.json');
-  await call('command', { context_id, command: 'e io.va=false;wx 30 @ 0x18;e io.va=true' });
-  assert.equal(await entry('changed.json'), before - before % 0x100 + 0x30);
-  await call('command', { context_id, command: 'e io.va=false;wx ' + (before % 0x100).toString(16).padStart(2, '0') + ' @ 0x18;e io.va=true' });
-  assert.equal(await entry('again.json'), before);
-});
-
 test('a project without its file opens where the file is known', { skip, timeout: 300000 }, async t => {
   const { root, call } = await workspace(t, true, true);
   const file = await readFile(sample);

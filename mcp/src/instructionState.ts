@@ -107,8 +107,8 @@ function holderOf(name: string, { registers }: RegisterProfile, values: Values) 
   return wanted && found && { name: found.name, shift: BigInt(wanted.offset - found.offset), size: wanted.size };
 }
 
-// what rizin computes differently from a processor. the instructions of common programs were run on both, as 32-bit and as 64-bit code.
-function wrongOnX86(record: InstructionRecord, profile: RegisterProfile, before: Values, after: Values, version = '0.9.1') {
+// what rizin 0.9.1 computes differently from a processor. the instructions of common programs were run on both, as 32-bit and as 64-bit code.
+function wrongOnX86(record: InstructionRecord, profile: RegisterProfile, before: Values, after: Values) {
   const { registers, programCounter } = profile;
   const full = instructionName(record);
   const wrong = `Rizin computes a wrong result for ${full}.`;
@@ -119,14 +119,11 @@ function wrongOnX86(record: InstructionRecord, profile: RegisterProfile, before:
   const segment = operands.find(({ segment }) => segment === 'fs' || segment === 'gs')?.segment;
   if (segment) return `Rizin does not know where the segment ${segment} starts.`;
   if (name.startsWith('f')) return `Rizin computes wrong results for x87 instructions such as ${name}.`;
-  // the frame is read from the wrong place, not all flags are pushed, and so on.
-  if (/^(?:leave|pushf[dq]?)$/.test(name) || (code < 64 && /^cmps[bwd]$/.test(name))) return wrong;
-  // rizin 0.10 divides, rotates and extends as a processor does.
-  const older = version.startsWith('0.9.');
-  if (older && /^(?:cbw|idiv|rc[lr])$/.test(name)) return wrong;
+  // the frame is read from the wrong place, the carry flag is not rotated, and so on.
+  if (/^(?:cbw|idiv|leave|pushf[dq]?|rc[lr])$/.test(name) || (code < 64 && /^cmps[bwd]$/.test(name))) return wrong;
   const held = (part: string) => before.get('r' + part) ?? before.get('e' + part)!;
   // the result is mixed with the old numbers, which only small ones survive.
-  if (older && name === 'div' && (first.nbits === 8 ? held('ax') & 0xff00n : first.nbits === 16 ? held('dx') & 0xffffn : held('dx') || held('ax') >> 16n)) return wrong;
+  if (name === 'div' && (first.nbits === 8 ? held('ax') & 0xff00n : first.nbits === 16 ? held('dx') & 0xffffn : held('dx') || held('ax') >> 16n)) return wrong;
   // a change of the lowest bits of r8 to r15 clears the others.
   if (operands.some(({ value, write, cond_write }) => (write || cond_write) && /^r\d+[bw]$/.test(String(value)))) return wrong;
   // an address register that is narrower than the code is read as a whole.
@@ -157,7 +154,7 @@ function isThumb(run: Run, at: Address) {
 
 // runs instructions on the machine that rizin emulates. it changes registers, maps and settings of the engine,
 // so it belongs in a copy of the project that is thrown away afterwards.
-export function evaluateInstructions(run: Run, { address, registers = [], memory = [], steps: limit = 32 }: StartState, version?: string): EvaluatedCode {
+export function evaluateInstructions(run: Run, { address, registers = [], memory = [], steps: limit = 32 }: StartState): EvaluatedCode {
   const start = requireAddress(address);
   if (!Number.isInteger(limit) || limit < 1 || limit > mostSteps) throw refuse(`Run 1 to ${mostSteps} steps.`);
   const profile = registerProfile(run);
@@ -222,10 +219,10 @@ export function evaluateInstructions(run: Run, { address, registers = [], memory
     const events = list(run, 'aezsej 1') as Event[];
     if (!events.length) return `Rizin could not run ${name}.`;
     // rizin does nothing then.
-    if (arch === 'x86' && /^i?div$/.test(name) && !events.some(({ type }) => type === 'var_write')) return `${name} divides by zero, or its result is too large for the register.`;
+    if (arch === 'x86' && /^i?div$/.test(name) && !events.some(({ type }) => type === 'var_write')) return `${name} divides by zero.`;
     const after = new Map(values);
     for (const { type, name, new: value } of events) if (type === 'var_write') after.set(name!, BigInt(value!));
-    const wrong = arch === 'x86' && wrongOnX86(record, profile, values, after, version);
+    const wrong = arch === 'x86' && wrongOnX86(record, profile, values, after);
     if (wrong) return wrong;
 
     const sizes = memoryAccess(record, profile);
@@ -256,9 +253,7 @@ export function evaluateInstructions(run: Run, { address, registers = [], memory
     let next = reached;
     if (mixed && jumped) {
       // a target from a register or from memory says with its lowest bit which kind of code it is.
-      // rizin 0.10 clears that bit on the way, but the value that it read still has it.
-      const source = events.filter(({ type, value }) => /^(?:var|mem)_read$/.test(type) && value && (BigInt(value) | 1n) === (BigInt(next) | 1n)).pop();
-      const odd = (BigInt(source?.value ?? next) & 1n) === 1n;
+      const odd = (BigInt(next) & 1n) === 1n;
       if (name.startsWith('blx') && record.opex?.operands?.[0]?.type === 'imm') thumb = !thumb;
       else if (odd || /^(?:bl?x|pop|ldm|ldr)/.test(name)) thumb = odd;
       next = hex(BigInt(next) & ~1n);

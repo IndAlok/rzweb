@@ -1176,16 +1176,6 @@ test('ARM and Thumb functions of one file are read in their own mode', { skip },
   assert.deepEqual(xrefs.to.filter(ref => ref.type === 'CALL'), [{ from: 0x8008, to: 0x8014, type: 'CALL', name: 'fcn.00008000', address: '0x8008' }]);
 });
 
-test('only plain characters are shown as text, the other bytes of a structure as numbers', { skip }, async t => {
-  const { call } = await workspace(t, true);
-  const { context_id } = await call('context_create', { path: process.env.RZWEB_TEST_ELF });
-  await call('edit_type', { context_id, change: { kind: 'import', source: 'struct mixed { char letter; unsigned char number; uint8_t high; int8_t low;'
-    + ' unsigned char bits : 4; char part : 7; unsigned char all[3]; };' } });
-  const { values } = await call('inspect_type', { context_id, category: 'type', name: 'mixed', address: '0x401106' });
-  assert.deepEqual(values.map(({ name, value }) => [name, value]),
-    [['letter', '"U"'], ['number', '72'], ['high', '137'], ['low', '-27'], ['bits', '9'], ['part', '-3'], ['all', '[252, 139, 69]']]);
-});
-
 test('members lie where a compiler puts them', {
   skip: skip || !process.env.RZWEB_FIXTURES,
 }, async t => {

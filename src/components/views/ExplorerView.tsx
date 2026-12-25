@@ -9,7 +9,7 @@ import type { Address } from '@/lib/rizin/analysisModel';
 import { listContexts, rememberDebugCompanion } from '@/lib/rizin/contextStore';
 import { debugRecords } from '@/lib/rizin/debugCompanion';
 import { reasonOf } from '@/lib/rizin/projectInfo';
-import { describeRecords, fromHeaders, searchedIn, tables, tableSources, type Described, type Table } from '@/lib/rizin/records';
+import { describeRecords, searchedIn, tables, tableSources, type Described, type Table } from '@/lib/rizin/records';
 import type { ReportState } from '@/lib/rizin/rizinProtocol';
 import type { ListedFile } from '@/lib/rizin/sessionFiles';
 import { SMALL } from '@/lib/screens';
@@ -49,9 +49,6 @@ interface ExplorerProps {
   onOpen: (file: File) => void;
   onLibrary: (file: ListedFile) => void;
   onAnalyzeAgain: () => void;
-  // of the headers.
-  state?: ReportState;
-  onReload: () => Promise<unknown>;
 }
 
 // where the list of the record types leaves enough room for the table.
@@ -96,7 +93,7 @@ function searchText(row: Described) {
 const recordOf = (row: Described) => row.value;
 
 export function ExplorerView({
-  wanted, onWantedTaken, rizin, revision, projectId, currentAddress, inspect, onSeek, onBeside, onHex, onPhysical, onDebug, onOpen, onLibrary, onAnalyzeAgain, state: headers, onReload,
+  wanted, onWantedTaken, rizin, revision, projectId, currentAddress, inspect, onSeek, onBeside, onHex, onPhysical, onDebug, onOpen, onLibrary, onAnalyzeAgain,
 }: ExplorerProps) {
   // undefined until it is known whether there are any.
   const [companion, setCompanion] = useState<CompanionRecords | null>();
@@ -152,9 +149,8 @@ export function ExplorerView({
   const rows = useMemo(() => described?.about === about ? described.rows : [], [described, about]);
   const columns = useMemo(() => columnsOf(table), [table]);
   const classes = useMemo(() => new Set(table === 'icj' || table === 'aclj' ? rows.map(row => row.name) : []), [table, rows]);
-  const outdated = headers?.status === 'stale' && !debugRows && fromHeaders(table);
   const state: ReportState = error ? { status: 'unavailable', command: table, message: `${tables[table]} could not be read. ${error}` }
-    : described?.about === about ? outdated ? { ...headers!, command: table } : { status: 'ready', command: table } : { status: 'loading', command: table, message: 'Loading…' };
+    : described?.about === about ? { status: 'ready', command: table } : { status: 'loading', command: table, message: 'Loading…' };
 
   function openTable(next: Table, name = '') {
     setTable(next);
@@ -238,10 +234,10 @@ export function ExplorerView({
             </Select>
           </div>}
           <AttachedFiles rizin={rizin} projectId={projectId} files={files} attaching={attaching} companion={companion ?? null} companionError={companionError}
-            withRecords={useCompanion} onWithRecords={setUseCompanion} onDebug={onDebug} onForget={() => void forgetRecords()} onSeek={onSeek} onOpen={onOpen} onAnalyzeAgain={onAnalyzeAgain} />
+            withRecords={useCompanion} onWithRecords={setUseCompanion} onDebug={onDebug} onForget={() => void forgetRecords()} onOpen={onOpen} onAnalyzeAgain={onAnalyzeAgain} />
           <DataTable key={table + '/' + filter} className="min-h-0 flex-1" title={tables[table]} noun={['record', 'records']} rows={rows} columns={columns} search={searchText} forExport={recordOf}
             origin={debugRows ? 'Debug companion ' + companion!.fileName : tableSources[table]} filter={filter} filterName="Filter records"
-            source={async () => ({ project: await rizin.exportedProject() })} state={state} onReload={outdated ? onReload : async () => setRefresh(count => count + 1)}
+            source={async () => ({ project: await rizin.exportedProject() })} state={state} onReload={async () => setRefresh(count => count + 1)}
             onNavigate={onSeek} onBeside={onBeside} onFile={onPhysical} tools={tools} form={table === 'omlj' && rizin.hasApplyProject ? <MapRange rizin={rizin} /> : undefined} menu={menu} details={details}
             empty={nothing[table] ?? 'No records for this file.'} />
         </div>

@@ -8,16 +8,17 @@ import { FileBytes, wholeFileBytes } from '../../../mcp/src/fileBytes';
 import { withoutWork, type ProjectFile } from '../../../mcp/src/projectFiles';
 import { projectName } from '../../../mcp/src/names';
 import { checkRevision, functionCount, projectBase, untouchedAnalysis, type RevisionOrigin } from '../../../mcp/src/revision';
-import { cardKey, getContext, getDB, hasArtifact, listContexts, type ProjectCard, type StoredContext } from './contextList';
-import { heldOf } from './jobLock';
+import { heldOf, runningJobs } from './jobLock';
 import { address64 } from './mappedPage';
-import { atomicRemoval, atomicWrite, isStorageFull } from './transaction';
+import { atomicRemoval, atomicWrite, isStorageFull, isStorageRefused, sharedDatabase } from './transaction';
 import { imageHash, isLarge, packImage, unpackImage, type StoredImage } from '../../../mcp/src/revisionImage';
 import { readRecoverySource, computeFileHash } from './analysisCache';
 import { openBytes } from './blobSource';
 import type { ContextRevision, RevisionReason, RzwebContext, StoredArtifact } from '../context/types';
 
-export { getContext, hasArtifact, listContexts, readCards, settleJobs, storageRefused, type ProjectCard } from './contextList';
+const DB_NAME = 'rzweb-contexts';
+// earlier builds open version 1. they would drop snapshots and edited bytes that they do not know.
+const DB_VERSION = 2;
 
 export interface StorageLimits {
   // automatic snapshots each project keeps.
@@ -85,8 +86,70 @@ async function dropUnneeded(tx: Transaction<'readwrite'>, files: Partial<FileUse
 }
 
 const logKey = (id: string) => 'log:' + id;
+const cardKey = (id: string) => 'card:' + id;
+
+// what the library shows of a project beside its record. it is made again when it is lost.
+export interface ProjectCard {
+  // the last time that it was opened.
+  opened?: number;
+  // what the first bytes say: format, processor, kind.
+  format?: string[];
+  // the file in a few columns: what most of each is, as an index into KINDS, and how full it is, 0 to 255.
+  kinds?: Uint8Array;
+  levels?: Uint8Array;
+  functions?: number;
+  // null for changed bytes without a list of the changes.
+  edits?: number | null;
+}
+
 const editsOf = ({ identity, editHistory }: Pick<StoredRevision, 'identity' | 'editHistory'>) =>
   !identity || identity.workingHash === identity.originalHash ? 0 : editHistory?.index || null;
+
+interface StoredContext extends Omit<RzwebContext, never> {
+  id: string;
+}
+
+const getDB = sharedDatabase(DB_NAME, DB_VERSION, (db) => {
+  if (!db.objectStoreNames.contains('artifacts')) {
+    db.createObjectStore('artifacts', { keyPath: 'hash' });
+  }
+  if (!db.objectStoreNames.contains('contexts')) {
+    const contexts = db.createObjectStore('contexts', { keyPath: 'id' });
+    contexts.createIndex('artifactHash', 'artifactHash');
+    contexts.createIndex('updatedAt', 'updatedAt');
+  }
+  if (!db.objectStoreNames.contains('revisions')) {
+    const revisions = db.createObjectStore('revisions', { keyPath: 'id' });
+    revisions.createIndex('contextId', 'contextId');
+  }
+  if (!db.objectStoreNames.contains('analysisIndex')) {
+    db.createObjectStore('analysisIndex', { keyPath: 'contextId' });
+  }
+});
+
+export const storageRefused = (): Promise<boolean> => getDB().then(() => false, isStorageRefused);
+
+// a job that no worker runs any more ended with its worker, unless its result came in since.
+export async function settleJobs(contexts: RzwebContext[]): Promise<RzwebContext[]> {
+  const jobs = contexts.filter(ctx => ctx.job === 'analyzing').map(ctx => ctx.analysisJobId ?? '');
+  if (!jobs.length) return contexts;
+  const running = await runningJobs(jobs);
+  const db = await getDB();
+  return Promise.all(contexts.map(async (ctx) => {
+    if (ctx.job !== 'analyzing' || running.has(ctx.analysisJobId ?? '')) return ctx;
+    const now = await db.get('contexts', ctx.id) as StoredContext | undefined;
+    return now && (now.job !== 'analyzing' || now.analysisJobId !== ctx.analysisJobId) ? now : {
+      ...ctx, job: 'failed' as const,
+      jobDetail: `Analysis ended unexpectedly${ctx.jobDetail ? ' during ' + ctx.jobDetail : ''}.`,
+    };
+  }));
+}
+
+export async function listContexts(): Promise<RzwebContext[]> {
+  const db = await getDB();
+  const all = (await db.getAll('contexts')) as StoredContext[];
+  return settleJobs(all.sort((a, b) => b.updatedAt - a.updatedAt));
+}
 
 // The old cache was keyed by file hash, not context. Only an explicit
 // recovery can establish a new owner. Keep prior migration markers intact.
@@ -190,13 +253,10 @@ export async function getArtifact(hash: string): Promise<StoredArtifact | undefi
   return { hash, fileName, fileSize, data };
 }
 
+export const hasArtifact = async (hash: string) => await (await getDB()).getKey('artifacts', hash) !== undefined;
+
 // the file that a project began with, the way a session reads it.
-export async function openOriginal(hash: string, picked?: Blob): Promise<FileBytes | undefined> {
-  // the disk gives a small file sooner than the store. it can have changed there since it was picked.
-  if (picked && picked.size <= wholeFileBytes && await hasArtifact(hash)) {
-    const data = await picked.arrayBuffer().then(bytes => new Uint8Array(bytes), () => undefined);
-    if (data && await computeFileHash(data) === hash) return FileBytes.of(data);
-  }
+export async function openOriginal(hash: string): Promise<FileBytes | undefined> {
   const artifact = await getArtifact(hash);
   return artifact && openBytes(artifact.data);
 }
@@ -220,8 +280,6 @@ type NewContext = RevisionDetails & Workspace & Pick<RzwebContext, 'pinned' | 'a
   target?: RzwebContext['target'];
   name: string;
   data: Uint8Array | StoredFile;
-  // of the data, when somebody knows it already.
-  hash?: string;
   // the bytes of attached files.
   attached?: AttachedBytes[];
   analysisDepth?: number;
@@ -246,7 +304,7 @@ export function createContext(params: NewContext): Promise<RzwebContext> {
 async function insertContext(params: NewContext, recoveryKey?: string): Promise<RzwebContext> {
   const { data, image } = params;
   const [hash, databaseHash] = await Promise.all([
-    params.hash ?? (data instanceof Uint8Array ? computeFileHash(data) : data.hash),
+    data instanceof Uint8Array ? computeFileHash(data) : data.hash,
     params.rzdb && computeFileHash(params.rzdb),
   ]);
   const size = data instanceof Uint8Array ? data.length : data.size;
@@ -357,6 +415,11 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
 export async function listContextsForHash(hash: string): Promise<RzwebContext[]> {
   const all = await listContexts();
   return all.filter((ctx) => ctx.artifactHash === hash);
+}
+
+export async function getContext(id: string): Promise<RzwebContext | undefined> {
+  const db = await getDB();
+  return db.get('contexts', id) as Promise<RzwebContext | undefined>;
 }
 
 export async function updateContext(
@@ -650,7 +713,7 @@ export async function restoreRevision(
   const rev = await getRevision(revisionId);
   if (!rev || rev.contextId !== contextId) return null;
   return commitRevision(contextId, rev.rzdb, 'restore', {
-    ...rev, loadBase: baseOf(ctx, rev), expectedHead: ctx.currentRevisionId, runtimeKey: rev.identity?.runtimeKey, changes: [restoreChange(rev)],
+    ...rev, expectedHead: ctx.currentRevisionId, runtimeKey: rev.identity?.runtimeKey, changes: [restoreChange(rev)],
     derivedFrom: { kind: 'restore', contextId, revisionId },
   });
 }
@@ -697,10 +760,6 @@ export async function getCurrentRzdb(contextId: string): Promise<Uint8Array | un
   return rev.rzdb;
 }
 
-// the base that a project has with one of its revisions.
-const baseOf = ({ target, loadBase, currentRevisionId }: RzwebContext, { id, rzdb }: ContextRevision) =>
-  target || id === currentRevisionId ? loadBase : projectBase(rzdb);
-
 // a null revision starts again from the original bytes.
 export async function forkContext(sourceId: string, name?: string, revisionId?: string | null): Promise<RzwebContext | null> {
   const source = await getContext(sourceId);
@@ -717,7 +776,7 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
     data: { hash: source.artifactHash, size: source.fileSize },
     analysisDepth: source.analysisDepth,
     target: source.target,
-    loadBase: head ? baseOf(source, head) : source.loadBase,
+    loadBase: !head || selected === source.currentRevisionId || source.target ? source.loadBase : projectBase(head.rzdb),
     source: sourceId,
     files: current ? withoutWork(readRecord(current).files) : source.files,
     work: revisionId === null ? undefined : source.work,
@@ -758,6 +817,11 @@ export async function saveNotes(id: string, notes: string, seen: string): Promis
     if ((ctx.notes ?? '') !== seen) throw new Error('These notes were changed in another tab. Copy your text, then open them again.');
     await tx.store.put({ ...ctx, notes, updatedAt: Math.max(Date.now(), ctx.updatedAt + 1) });
   });
+}
+
+export async function readCards(): Promise<Map<string, ProjectCard>> {
+  const rows = await (await getDB()).getAll('analysisIndex', IDBKeyRange.bound(cardKey(''), 'card;'));
+  return new Map(rows.map(({ contextId, ...card }) => [contextId.slice(cardKey('').length), card]));
 }
 
 export async function saveCard(id: string, change: ProjectCard) {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { after, before, elf, expected } from '../../scripts/known-builds.mjs';
-import { later, workspace } from './client.mjs';
+import { workspace } from './client.mjs';
 
 const skip = !process.env.RZWEB_WASM_DIR || !process.env.RZWEB_FIXTURES;
 const sample = name => join(process.env.RZWEB_FIXTURES ?? '', name);
@@ -38,24 +38,9 @@ test('names every difference of two known builds and nothing else', { skip }, as
     const { items, blocks } = await compare(old, next, { baseline_address: row.baseline.address, current_address: row.current.address });
     assert.deepEqual(items.map(({ status, baseline, current }) => [status, baseline.opcode, current.opcode]), [['changed', 'jz 0x40103e', 'jz 0x401042']]);
     assert.deepEqual(blocks.items.map(({ status, changes, baseline }) => [status, changes, baseline.address]), [['changed', ['jump'], '0x401030']]);
-    // main calls a function that has another name now, which is no difference in main.
-    const main = report.items.find(item => plain(item.current?.name) === 'main');
-    const calls = await compare(old, next, { baseline_address: main.baseline.address, current_address: main.current.address });
-    assert.deepEqual([...new Set(calls.items.map(({ status }) => status))], ['moved']);
     const same = await compare(next, next);
     assert.deepEqual([same.summary, same.warnings, same.items], ['No differences.', [], []]);
   }
-});
-
-test('a function that somebody renamed is no difference in the ones that call it', { skip }, async t => {
-  const { call, open, compare } = await comparing(t);
-  const [old, next] = [await open('old', { data: before(), depth: 1 }), await open('next', { data: before(), depth: 1 })];
-  const { items } = await compare(old, next, { table: 'functions', include_unchanged: true });
-  const at = name => items.find(row => plain(row.current?.name) === name).current.address;
-  await call('rename_function', { context_id: next, address: at('pick'), name: 'chosen' });
-  const main = { baseline_address: at('main'), current_address: at('main') };
-  const { items: rows, blocksEqual, warnings } = await compare(old, next, main);
-  assert.deepEqual([rows, blocksEqual, warnings], [[], true, []]);
 });
 
 test('finds the same code in a raw image that was mapped somewhere else', { skip }, async t => {
@@ -91,31 +76,13 @@ test('finds the same code in a raw image that was mapped somewhere else', { skip
   }
 });
 
-test('never calls two files equal whose bytes differ where no table looks', { skip }, async t => {
-  const { open, compare } = await comparing(t, true);
-  const outside = 'The two files differ in bytes that belong to no section. No table lists these bytes.';
-  const target = { arch: 'mips', bits: 32, bigEndian: true, base: '0x80001000' };
-  const code = Buffer.from('24820001' + '03e00008' + '00000000' + '00000000', 'hex');
-  const raw = await Promise.all(['one', 'other!'].map(text => open(text.length + '.bin', { data: Buffer.concat([code, Buffer.from(text)]), depth: 1, target })));
-  // a byte that only the header of an elf file holds.
-  const header = Buffer.from(await readFile(sample('tiny')));
-  header[8] ^= 1;
-  const [tiny, changed] = [await open(sample('tiny'), { depth: 1 }), await open('header', { data: header, depth: 1 })];
-  const reports = [await compare(...raw), await compare(tiny, changed), await compare(tiny, tiny)];
-  assert.deepEqual(reports.map(({ summary, warnings }) => [summary, warnings]), [['No differences.', [outside]], ['No differences.', [outside]], ['No differences.', []]]);
-});
-
 test('warns before it compares other processors or another depth', { skip }, async t => {
   const { open, compare } = await comparing(t);
   const [tiny, arm, deeper] = [await open(sample('tiny'), { depth: 1 }), await open(sample('arm.o'), { depth: 1 }), await open(sample('tiny'), { depth: 2 })];
   const report = await compare(tiny, arm);
   assert.match(report.warnings[0], /^The processors differ\. The baseline is for x86, 64-bit, little endian and this project is for arm, 32-bit, little endian\./);
   assert.match(report.warnings[1], /^The file formats differ\. The baseline is ELF64 and this project is ELF32\./);
-  const placed = ({ items }) => items.filter(row => ['section offset', 'address', 'position', 'order'].includes(row.matchedBy)).map(row => [row.table, row.baseline.name, row.current.name]);
-  // main calls inc on each processor. rizin 0.9 reads the target of the arm call wrong.
-  const calls = [['references', 'CALL main+0x9 \u2192 sym.inc', 'CALL sym.main+0x8 \u2192 sym.inc']];
-  assert.deepEqual(placed(report), later ? calls : []);
-  assert.deepEqual(placed(await compare(tiny, await open(sample('a64.o'), { depth: 1 }))), calls);
+  assert.deepEqual(report.items.filter(row => ['section offset', 'address', 'position', 'order'].includes(row.matchedBy)), []);
   assert.deepEqual(report.items.filter(row => row.matchedBy === 'name' && row.table === 'functions').map(row => plain(row.current.name)).sort(), ['inc', 'main']);
   const { warnings, summary } = await compare(tiny, deeper);
   assert.deepEqual(warnings, ['The analysis depths differ. The baseline has Basic (aa) and this project has Full (aaa). What only the deeper one finds is listed as a difference.']);

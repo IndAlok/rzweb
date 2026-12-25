@@ -7,8 +7,7 @@ import type { Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
 import { latinKey } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
-import { formatAddressShort } from '@/lib/utils/format';
-import { visibleText } from '@/lib/visibleText';
+import { formatAddressShort, plainText } from '@/lib/utils/format';
 
 interface MarksProps {
   id: string;
@@ -83,9 +82,9 @@ export const Marks = memo(function Marks({ id, marks, current, temporary, open, 
                   <li key={String(address)} className="group flex h-row items-center hover:bg-line focus-within:bg-line" onContextMenu={event => show(event, mark)}>
                     <button type="button" data-open="" tabIndex={index === stop ? 0 : -1} aria-current={here || undefined} title={name}
                       onFocus={() => setUsed(index)} onClick={() => onOpen(address)} onKeyDown={event => onKeyDown(event, index)}
-                      className="flex h-full min-w-0 flex-1 items-center gap-2.5 px-3 text-left focus-visible:-outline-offset-2">
+                      className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-3 text-left focus-visible:-outline-offset-2">
                       <span className="shrink-0 text-ink-3">{formatAddressShort(address).slice(2)}</span>
-                      <span className={cn('min-w-0 flex-1 truncate', here && 'font-semibold')}>{visibleText(name)}</span>
+                      <span className={cn('min-w-0 flex-1 truncate', here && 'font-semibold')}>{plainText(name)}</span>
                     </button>
                     <button type="button" tabIndex={-1} aria-label={`More for ${name}`} title="More" onClick={event => show(event, mark)}
                       className="hidden h-full w-8 shrink-0 place-items-center text-ink-2 hover:text-ink group-focus-within:grid group-hover:grid pointer-coarse:grid pointer-coarse:w-11">

@@ -25,15 +25,14 @@ export function compare(before, after) {
     const size = sample.sizeMiB;
     const old = before.samples.find(row => row.sizeMiB === size);
     if (!old) continue;
-    // the graph of the page has no file of a size.
-    if (size && before.referenceFiles[size].sha256 !== after.referenceFiles[size].sha256) {
+    if (before.referenceFiles[size].sha256 !== after.referenceFiles[size].sha256) {
       refused.push('different file of ' + size + ' MiB');
       continue;
     }
     for (const [measure, now] of Object.entries(sample.stats)) {
       const then = old.stats[measure];
       if (!then) continue;
-      const name = (size ? size + ' MiB ' : '') + measure;
+      const name = size + ' MiB ' + measure;
       if (Math.min(then.runs, now.runs) < enoughRuns) {
         few.push(name);
         continue;

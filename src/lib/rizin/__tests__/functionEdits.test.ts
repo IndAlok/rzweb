@@ -10,7 +10,7 @@ import { describeFunction, type InstructionEdit } from '../../../../mcp/src/anal
 import { compareFunctionEvidence, type FunctionEvidence } from '../../../../mcp/src/functionComparison';
 import { address64 } from '../../../../mcp/src/location';
 import { compareAnalysis } from '../../../../mcp/src/semanticComparison';
-import { fixture, fixtures, later, parity, reference, startSession, withEngine } from './engine';
+import { fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
 
 // start calls check and leave. leave never returns, so the code behind that call belongs to nobody:
 // 0x1000 start, 0x1028 check (int), 0x1043 leave, 0x104b tail.
@@ -240,9 +240,6 @@ parity('adds and removes single blocks', async () => {
   const before = await shape(session, '0x1000');
   for (const [edit, message] of [
     [{ kind: 'remove-block', address: '0x1000' }, 'A function needs its first block.'],
-    [{ kind: 'remove-block', address: 'zzz' }, '"zzz" is not an address such as 0x1000.'],
-    [{ kind: 'add-block', address: '40102g', size: 2 }, '"40102g" is not an address such as 0x1000.'],
-    [{ kind: 'resize', end: 'main' }, '"main" is not an address such as 0x1000.'],
     [{ kind: 'remove-block', address: '0x1028' }, 'No block of this function starts at 0x1028.'],
     [{ kind: 'add-block', address: '0x1022', size: 2 }, 'These bytes overlap the block at 0x1022.'],
     [{ kind: 'add-block', address: '0x1050', size: 0 }, 'Use a range of 1 to 65,536 bytes.'],
@@ -316,9 +313,7 @@ parity('a corrected function stays corrected in a deep analysis, and a compariso
   };
   expect(compare(before, await read())).toEqual(expected);
   expect((await session.startAnalysisJob({ depth: 3 }))!.message).toMatch(/^Analysis complete\. 3 functions, 2 references, /);
-  // rizin 0.10 finds a narrower type for an argument.
-  expect(compare(before, await read())).toEqual(!later ? expected : { ...expected, rows: ['functions changed fcn.00001028 signature',
-    'functions changed fcn.00001000 size nbbs edges signature', 'variables changed fcn.00001028: arg1 type', ...expected.rows.slice(1)] });
+  expect(compare(before, await read())).toEqual(expected);
   expect(await session.executeCommand('CC. @ 0x1015')).toBe('never comes back\n');
   // the native release also decodes the marked bytes, and finds the jump in them again.
   const kept = parsed(native(['aa', ...sent, 'Cd 14 @ 0x101a', 'aaa', 'aaaa', ...shapes('0x1000')]).slice(-2));
@@ -352,29 +347,4 @@ withEngine('a prototype does not take the name whose signature another function 
   await expect(session.editFunction(main, { ...prototype, name: 'sum' })).rejects.toThrow('dbg.sum shows the signature named sum. Choose another name.');
   expect(await session.describeFunction(sum)).toEqual(before);
   expect((await session.editFunction(main, { ...prototype, name: 'start' })).function!.record.name).toBe('start');
-});
-
-parity('a function can end between two blocks', async () => {
-  const { session } = await recorded({ name: 'libexample.so', data: fixture('libexample.so') }, { analysisDepth: 1 });
-  await session.startAnalysisJob();
-  const [name, end] = ['sym.register_tm_clones', '0x10a8'];
-  const blocks = 'afbj @ ' + name;
-  const [native] = reference(resolve(fixtures!, 'libexample.so'), ['aa;afu ' + end + ' @ ' + name + ';' + blocks]);
-  const cut = await session.editFunction((await startOf(session, name))!, { kind: 'resize', end });
-  expect(cut).toMatchObject({ changed: true, delta: { beforeBlocks: 4, afterBlocks: 3, beforeBytes: 57, afterBytes: 50 } });
-  expect(parseNativeJson(await session.executeCommand(blocks))).toEqual(parseNativeJson(native));
-});
-
-withEngine('arguments that the code never reads stay when the variables are found again', async () => {
-  for (const [name, fn, place] of [['mac.o', 'main', { type: 'reg', reg: 'x1' }], ['i386.o', 'sym.main', { type: 'stack', stack: 8 }]] as const) {
-    const { session } = await recorded({ name, data: fixture(name) }, { analysisDepth: 1 });
-    await session.startAnalysisJob();
-    const at = (await startOf(session, fn))!;
-    const parameters = [{ name: 'a', type: 'int' }, { name: 'names', type: 'char *[4]' }];
-    const typed = await session.editFunction(at, { kind: 'prototype', returns: 'int', parameters });
-    const found = await session.editFunction(at, { kind: 'recover-variables' });
-    expect(found.function!.variables).toEqual(typed.function!.variables);
-    expect(found.function!.variables).toContainEqual({ name: 'names', type: expect.stringMatching(/^char \*/), arg: true, storage: place });
-    session.close();
-  }
 });

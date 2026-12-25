@@ -6,7 +6,7 @@ import { finish, whole } from '../../../../mcp/src/containers/container';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { describeProcessor, factRows, listProcessors, readFacts, resourceText, type TargetFacts } from '../../../../mcp/src/targetFacts';
 import type { RawTarget } from '../../../../mcp/src/target';
-import { containers, fixture, fixtures, later, parity, reference, runtime, startSession, withEngine } from './engine';
+import { containers, fixture, fixtures, parity, reference, runtime, startSession, withEngine } from './engine';
 
 const names = ['a64be.o', 'a64.o', 'answer.class', 'armbe.o', 'arm.o', 'constant.wasm', 'debug-pie', 'elf32', 'fixture.nes', 'high.elf',
   'libexample.so', 'mac.o', 'machintel.o', 'mips.o', 'mipsel.o', 'msp430.o', 'pe32.exe', 'pe64.exe', 'ppc.o', 'ppc64le.o', 'raw.bin',
@@ -34,7 +34,7 @@ parity('describes every file as the release does', async ({ onTestFinished }) =>
   expect(found.tiny).toMatchObject({
     format: 'elf64', arch: 'x86', bits: 64, bigEndian: false, os: 'linux', base: '0x400000',
     entries: [{ address: '0x401020', type: 'program' }, { type: 'init' }, { type: 'fini' }],
-    resources: { conventions: later ? 7 : 5, syscalls: 363, types: 137, prototypes: 526, pseudocode: true, decompilers: [] },
+    resources: { conventions: 5, syscalls: 363, types: 137, prototypes: 526, pseudocode: true, decompilers: [] },
   });
   expect(found.tiny.maps[1]).toEqual({ from: '0x400000', to: '0x4004a8', permissions: 'r--', name: 'fmap.LOAD0' });
   // no recognized format, no base and no entry.

@@ -1,5 +1,4 @@
 import { accessNames, apiNames, apiVersion, scriptApi, show, type Access, type ApiName } from './rizin/scriptApi';
-import { compiled } from './compiled';
 import { address64 } from './rizin/mappedPage';
 import type { Column } from './rizin/tableData';
 
@@ -166,7 +165,7 @@ function sandbox() {
 }
 
 // webkit starts no worker from a blob here.
-export const frameSource = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src data:">
+const frameSource = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src data:">
 <script>onmessage = ({ data, ports }) => new Worker('data:text/javascript,' + encodeURIComponent(data.worker)).postMessage(data.start, ports)</script>`;
 
 export interface Edit {
@@ -190,8 +189,6 @@ const START_SECONDS = 30;
 // runs in a frame that has no origin, no network and no storage, and that is gone when this returns.
 export async function runExtension(extension: Extension, source: string, { call, logs, signal }: Host) {
   const { seconds, megabytes, kind } = extension;
-  // the frame takes over the policy of the page, and could not say what it refused.
-  compiled(() => new Function(''), 'extensions');
   const { port1: port, port2 } = new MessageChannel();
   const frame = document.createElement('iframe');
   const edits: Edit[] = [];

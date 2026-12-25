@@ -11,7 +11,7 @@ import { newKey } from '../../../../mcp/src/host/accountKey';
 import { deleteAccount, deleteFile, keptDays, sendFile, serverFiles } from '../../server/account';
 import { analyzeOnline, type OnlineProgress } from '../../server/analysis';
 import { onlineServer, serverState } from '../../server/client';
-import { endLink, fetchShared, openShared, readShareLink, sealShared, shareProject } from '../../server/sharing';
+import { endLink, fetchShared, readShareLink, shareProject } from '../../server/sharing';
 import { createContext, getContext, listRevisionMeta, saveNotes } from '../contextStore';
 import { readProject } from '../projectBundle';
 import type { RizinInstance } from '../RizinInstance';
@@ -133,40 +133,6 @@ withServer('a stop deletes the program on the server, and nothing is sent to one
   await expect(analyzeOnline(other, { depth: 1 }, { signal: new AbortController().signal, onProgress: ({ state }) => states.push(state) }))
     .rejects.toThrow('Nothing was sent.');
   expect(states).toEqual([]);
-});
-
-withServer('a connection that breaks in the middle of the result loses nothing', async () => {
-  const { session } = await open('tiny');
-  const { fetch } = globalThis;
-  let broken = 0;
-  const net = vi.spyOn(globalThis, 'fetch').mockImplementation(async (address, options) => {
-    const answer = await fetch(address, options);
-    if (!String(address).endsWith('/result') || broken++ > 1) return answer;
-    return new Response(new ReadableStream({ start(body) { body.enqueue(new Uint8Array(9)); body.error(new TypeError('network error')); } }));
-  });
-  onTestFinished(() => net.mockRestore());
-  expect(await analyze(session, 1)).toMatchObject({ complete: true, depth: 1, deleted: true });
-  expect(broken).toBe(3);
-
-  // not for ever, and with a reason. nobody says that something was deleted when it is not known.
-  net.mockImplementation(async (address, options) => {
-    if (options?.method === 'DELETE') throw new TypeError('network error');
-    const answer = await fetch(address, options);
-    return String(address).endsWith('/result') ? new Response(new ReadableStream({ start(body) { body.error(new TypeError('network error')); } })) : answer;
-  });
-  await expect(analyze(session, 1)).rejects.toThrow('The online server does not answer.');
-  net.mockImplementation((address, options) => options?.method === 'DELETE' ? Promise.reject(new TypeError('network error')) : fetch(address, options));
-  expect(await analyze(session, 1)).toMatchObject({ deleted: false });
-});
-
-it('a page without https says why it cannot share', async () => {
-  const secret = crypto.getRandomValues(new Uint8Array(32));
-  const sealed = new Uint8Array(await (await sealShared(new Blob(['project']), secret)).arrayBuffer());
-  expect(new TextDecoder().decode(await openShared(sealed, secret))).toBe('project');
-  const plainPage = vi.spyOn(crypto, 'subtle', 'get').mockReturnValue({} as SubtleCrypto);
-  onTestFinished(() => plainPage.mockRestore());
-  await expect(sealShared(new Blob(['project']), secret)).rejects.toThrow('only a page with https can do');
-  await expect(openShared(sealed, secret)).rejects.toThrow('only a page with https can do');
 });
 
 withServer('a link carries the names, comments and notes, and never the program', async () => {

@@ -43,7 +43,7 @@ export interface TargetFacts {
 const listed = 32;
 
 interface Summary {
-  core?: { format?: string; packet?: string; size?: number };
+  core?: { format?: string; size?: number };
   bin?: { bintype?: string; machine?: string; baddr?: unknown };
 }
 
@@ -57,25 +57,19 @@ function readParts(run: Run) {
   }
 }
 
-// their tables count sizes in memory, bytes of another file or one byte too many.
-const looseSizes = new Set(['art', 'bflt', 'mdmp', 'menuet', 'p9', 'smd', 'symbols']);
-const nowhere = '0xffffffffffffffff';
-
 // what the headers place behind the last byte. a complete file has nothing there.
 export function readDamage(run: Run): string | null {
   const { core, bin } = parseNativeJson(run('ij')) as Summary;
-  const parts = bin && !looseSizes.has(core?.format ?? '') && readParts(run);
+  const parts = bin && readParts(run);
   if (!parts) return null;
   // rizin lists no sections when the table of them is cut, which is at the end of most elf files.
-  const elf = core?.format?.startsWith('elf');
-  if (elf) {
+  if (core?.format?.startsWith('elf')) {
     const header = new Map((list(run, 'ihj') as { name: string; comment: string }[]).map(({ name, comment }) => [name, comment]));
     parts.push({ name: 'section headers', paddr: header.get('ShOff'), size: Number(header.get('ShentSize')) * Number(header.get('ShNum')) });
   }
   const names = new Set(parts.filter(({ paddr, size }) => {
     const [start, length] = [address64(paddr), address64(size)];
-    // the rows of other formats say so when a part is only in memory.
-    return start && length && (elf || start !== nowhere) && BigInt(length) && BigInt(start) + BigInt(length) > BigInt(core?.size ?? 0);
+    return start && length && BigInt(length) && BigInt(start) + BigInt(length) > BigInt(core?.size ?? 0);
   }).map(({ name }) => name || 'a part without a name'));
   if (!names.size) return null;
   const more = names.size > 3 ? ` and ${names.size - 3} more` : '';
@@ -98,15 +92,14 @@ export function readFacts(run: Run, commands: Record<string, unknown>, bytes: By
   const base = target ? address64(target.base) : bin?.bintype ? address64(bin.baddr) : null;
   const os = setting('asm.os');
   const arch = setting('asm.arch');
-  // rizin takes some files apart itself, and the part that it opens can be plain code.
-  const format = target ? 'raw' : core?.format && core.format !== 'any' ? core.format : core?.packet?.replace('xtr.', '') ?? null;
+  const format = target ? 'raw' : core?.format && core.format !== 'any' ? core.format : null;
   return {
     format, look: format ? undefined : lookAt(bytes),
     machine: (!target && bin?.machine) || null,
     arch, cpu: setting('asm.cpu'), bits: Number(setting('asm.bits')), bigEndian: setting('cfg.bigendian') === 'true',
     os: os && os !== 'none' ? os : null,
     // object files give all ones for no base.
-    base: base === nowhere ? null : base,
+    base: base === '0xffffffffffffffff' ? null : base,
     entries: entries.slice(0, listed), entryCount: entries.length,
     maps: maps.slice(0, listed), mapCount: maps.length,
     damage: target ? null : readDamage(run),
@@ -156,21 +149,11 @@ export interface ProcessorOptions {
 
 // leaves the session that answers with this processor.
 export function describeProcessor(run: Run, arch: string): ProcessorOptions {
-  const ask = (settings: string) => {
-    try {
-      return run(`e asm.arch=${arch};${settings}`).trim();
-    } catch (error) {
-      // rizin 0.9 says nothing when it refuses a value, 0.10 fails. an error names only the first problem, and wasm has no calling convention either.
-      if (/cannot (?:set|change|derive)/.test(String(error))) return '';
-      throw error;
-    }
+  return {
+    cpus: run('Lac ' + arch).split('\n').map(name => name.trim()).filter(Boolean),
+    bits: Number(run(`e asm.arch=${arch};e asm.bits`)),
+    bigEndian: [false, true].filter(big => run(`e asm.arch=${arch};e cfg.bigendian=${big};e cfg.bigendian`).trim() === String(big)),
   };
-  const cpus = run('Lac ' + arch).split('\n').map(name => name.trim()).filter(Boolean);
-  const widths = listProcessors(run).find(row => row.arch === arch)?.bits ?? [];
-  const bits = Number(ask('e asm.bits'));
-  const orders = [false, true].filter(big => ask(`e cfg.bigendian=${big};e cfg.bigendian`) === String(big));
-  // rizin takes i4004 only together with its width, and answers for the processor before it.
-  return { cpus, bits: widths.includes(bits) || !widths.length ? bits : widths[0], bigEndian: orders.length ? orders : [false] };
 }
 
 const amount = (count: number, one: string, many = one + 's') => (count ? count.toLocaleString('en') : 'no') + ' ' + (count === 1 ? one : many);

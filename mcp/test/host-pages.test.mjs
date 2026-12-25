@@ -22,15 +22,10 @@ async function openBrowser(t, config) {
   const results = new Map();
   const visits = [];
   const driver = await readFile(new URL('./page-driver.js', import.meta.url), 'utf8');
-  // only the newest page gets a command, the one before it is still there for a moment.
-  let newest = 0;
-  const tag = () => {
-    waiting = [];
-    return `<script type="module" src="/suite/driver.js?page=${++newest}"></script>`;
-  };
+  const tag = '<script type="module" src="/suite/driver.js"></script>';
   const front = createServer((req, res) => {
-    const { pathname, search } = new URL(req.url, 'http://x');
-    const html = body => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>suite</title>' + body + tag());
+    const { pathname } = new URL(req.url, 'http://x');
+    const html = body => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>suite</title>' + body + tag);
     if (pathname === '/suite/driver.js') return res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }).end(driver);
     if (pathname === '/suite/start') return html('<p>ready</p>');
     if (pathname === '/suite/callback') {
@@ -40,7 +35,6 @@ async function openBrowser(t, config) {
     if (pathname === '/suite/next') {
       // a page that is left takes its question with it.
       res.on('close', () => { waiting = waiting.filter(row => row !== res); });
-      if (search !== '?page=' + newest) return;
       waiting.push(res);
       return give();
     }
@@ -61,7 +55,7 @@ async function openBrowser(t, config) {
       let page = '';
       answer.on('data', part => { page += part; }).on('end', () => {
         const { 'content-length': _, 'transfer-encoding': __, ...headers } = answer.headers;
-        res.writeHead(answer.statusCode, headers).end(page.replace('</html>', tag() + '</html>'));
+        res.writeHead(answer.statusCode, headers).end(page.replace('</html>', tag + '</html>'));
       });
     });
     through.on('error', () => res.destroy());
@@ -74,13 +68,10 @@ async function openBrowser(t, config) {
   host = await startHost(t, { address: front.address, ...config });
   const profile = await mkdtemp(join(tmpdir(), 'rzweb-browser-'));
   const args = {
-    firefox: ['--headless', '--no-remote', '--profile', profile], webkit: [],
+    firefox: ['--headless', '--no-remote', '--profile', profile], webkit: ['--profile-dir=' + profile],
     chromium: ['--headless', '--no-first-run', '--user-data-dir=' + profile],
   }[kind];
-  const browser = spawn(program, [...args, front.address + '/suite/start'], {
-    // webkit has no option for its profile on many systems.
-    stdio: 'ignore', env: { ...process.env, XDG_DATA_HOME: profile, XDG_CACHE_HOME: profile, XDG_CONFIG_HOME: profile },
-  });
+  const browser = spawn(program, [...args, front.address + '/suite/start'], { stdio: 'ignore' });
   const gone = once(browser, 'exit');
   t.after(async () => {
     browser.kill();
@@ -97,8 +88,9 @@ async function openBrowser(t, config) {
     const answered = new Promise(resolve => results.set(number, resolve));
     commands.push({ number, url, step, args });
     give();
-    const { value, error, problems } = await Promise.race([answered, gone.then(() => ({ error: 'the browser ended', problems: [] }))]);
-    assert.deepEqual({ error, problems }, { error: undefined, problems: [] });
+    const { value, error, problems } = await Promise.race([answered, gone.then(() => ({ error: 'the browser ended' }))]);
+    assert.equal(error, undefined);
+    assert.deepEqual(problems, []);
     return value;
   }
   async function visited() {
@@ -142,16 +134,15 @@ test('a visitor connects an app, sends files and deletes everything', { skip, ti
   assert.equal(second.asked, true);
   assert.deepEqual((await other.call('file_list')).files.map(({ name }) => name), ['of the other.bin']);
 
-  const long = 'two & ' + 'more_'.repeat(25);
-  const { before, after, broken, wide } = await run(address + '/account', 'account', { key, files: [['one', 3000], [long, 10]] });
+  const { before, after, wide } = await run(address + '/account', 'account', { key });
   assert.deepEqual([before.files, before.apps], [['first.bin'], ['Editor <i>1</i>', 'Editor <i>1</i>']]);
-  assert.deepEqual([after.files.sort(), after.apps], [['first.bin', long], ['Editor <i>1</i>']]);
+  assert.deepEqual([after.files.sort(), after.apps], [['first.bin', 'two & more'], ['Editor <i>1</i>']]);
   assert.match(before.room, /of 256 MiB used\. Everything is deleted on /);
-  assert.deepEqual({ broken, wide }, { broken: 0, wide: false });
+  assert.equal(wide, false);
   const mine = await connect(t, host, { key });
   const state = await (await fetch(host.url + '/account', { headers: { authorization: 'Bearer ' + key } })).json();
   assert.deepEqual([state.write, state.commands, state.apps.length], [true, false, 1]);
-  assert.deepEqual(await run(address + '/account', 'everything', { key }), { account: false, form: true, question: false });
+  assert.equal(await run(address + '/account', 'everything', { key }), false);
   assert.deepEqual((await mine.call('file_list')).files, []);
 });
 

@@ -56,16 +56,6 @@ it('says that a graph has no places', () => {
   expect(draw.drawingOf(shape(1))).toBeUndefined();
 });
 
-it('does not wait for a worker that failed before it had a graph', () => {
-  const failed = vi.fn();
-  draw.prepareLayout();
-  workers[0].onerror?.({ preventDefault: () => undefined });
-  draw.startLayout(shape(1), never, failed);
-  expect([workers.length, workers[1]?.asked]).toEqual([2, [shape(1)]]);
-  workers[1].onerror!({ preventDefault: () => undefined });
-  expect(failed).toHaveBeenCalledTimes(1);
-});
-
 it('knows the places of the last graphs', () => {
   const give = (one: GraphShape, width: number) => {
     draw.startLayout(one, () => undefined, never);

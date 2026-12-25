@@ -1,4 +1,4 @@
-"""what a suite cannot do from inside its page: pictures, a reload past the caches, and safari, which only its driver can start with a window of some size."""
+"""pictures of the page in the browser of a suite, and safari, which only its driver can start with a window of some size."""
 from base64 import b64decode, b64encode
 from json import dumps, loads
 from os import urandom
@@ -81,20 +81,6 @@ def close_safari(session):
         print(f'safari does not close: {error}', flush=True)
 
 
-def chromium(profile):
-    port = Path(profile, 'DevToolsActivePort').read_text().split()[0]
-    with urlopen(f'http://127.0.0.1:{port}/json/list', timeout=20) as answer:
-        page = next(page for page in loads(answer.read()) if page['type'] == 'page')
-    return Protocol(page['webSocketDebuggerUrl'])
-
-
-def reload(kind, profile):
-    """what a person does with ctrl+shift+r."""
-    if kind != 'chromium':
-        raise RuntimeError(kind + ' cannot be told to pass by its caches')
-    chromium(profile).ask('Page.reload', ignoreCache=True)
-
-
 def picture(kind, profile, session, path):
     """writes what the page shows now to a png file."""
     if kind == 'webkit':
@@ -110,5 +96,8 @@ def picture(kind, profile, session, path):
         data = browser.ask('browsingContext.captureScreenshot', context=page)['data']
         browser.ask('session.end')
     else:
-        data = chromium(profile).ask('Page.captureScreenshot')['data']
+        port = Path(profile, 'DevToolsActivePort').read_text().split()[0]
+        with urlopen(f'http://127.0.0.1:{port}/json/list', timeout=20) as answer:
+            page = next(page for page in loads(answer.read()) if page['type'] == 'page')
+        data = Protocol(page['webSocketDebuggerUrl']).ask('Page.captureScreenshot')['data']
     Path(path).write_bytes(b64decode(data))

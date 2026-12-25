@@ -15,11 +15,8 @@ import { describeText, scriptPanel, type ScriptPanel } from '@/stores/scriptPane
 import { useExtension, useKept, useMedia } from '@/hooks';
 import { useWidth } from '@/hooks/useWidth';
 import { SHORT } from '@/lib/screens';
-import { pageCommand } from '@/lib/shortcuts';
 import { useTheme } from '@/providers';
 import { cn, stripAnsi } from '@/lib/utils';
-import { downloadBytes } from '@/lib/utils/download';
-import { visibleText } from '@/lib/visibleText';
 import { tabState } from '@/lib/utils/tabState';
 import { languageExtension, editorTheme, completionSource, languageOf } from '@/lib/codemirror';
 import { Button, Input, MenuButton, ScrollArea, Splitter } from '@/components/ui';
@@ -151,15 +148,14 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
         ),
         themeCompartment.current.of(editorTheme(dark)),
         keymap.of([
-          // before the default keys, where mod-enter adds an empty line.
-          { key: 'Mod-Enter', run: () => { runRef.current(); return true; } },
-          { key: 'Mod-s', preventDefault: true, run: () => { saveRef.current(); return true; } },
           ...defaultKeymap,
           ...historyKeymap,
           ...searchKeymap,
           ...completionKeymap,
           ...foldKeymap,
           indentWithTab,
+          { key: 'Mod-Enter', run: () => { runRef.current(); return true; } },
+          { key: 'Mod-s', preventDefault: true, run: () => { saveRef.current(); return true; } },
         ]),
       ],
     };
@@ -310,8 +306,15 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
   }, [show]);
 
   const download = useCallback(() => {
-    const file = name.trim() || 'script';
-    downloadBytes(new TextEncoder().encode(getSource()), file.includes('.') ? file : file + '.rz');
+    const blob = new Blob([getSource()], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = (name.trim() || 'script') + (languageOf(name) === 'js' ? '' : name.includes('.') ? '' : '.rz');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   }, [getSource, name]);
 
   const hides = (...parts: (typeof part)[]) => single && !parts.includes(part) && 'hidden';
@@ -336,12 +339,6 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
         <Input
           value={name}
           onChange={(e) => panel.setState({ name: e.target.value })}
-          onKeyDown={event => {
-            if (pageCommand(event.nativeEvent) !== 'save') return;
-            event.preventDefault();
-            save();
-          }}
-          data-saves=""
           aria-label="Script name"
           placeholder="script.rz"
           className="sm min-w-16 max-w-[200px] flex-1 font-mono text-xs"
@@ -397,8 +394,8 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
               return (
                 <div key={script.id} className={cn('group flex h-row items-stretch pointer-coarse:h-11', current ? 'bg-ink text-sheet' : 'hover:bg-line')}>
                   <button type="button" onClick={() => loadScript(script)} aria-current={current} translate="no"
-                    className="min-w-0 flex-1 truncate pl-3 text-left focus-visible:-outline-offset-2" title={visibleText(script.name)}>
-                    {visibleText(script.name)}
+                    className="min-w-0 flex-1 truncate pl-3 text-left focus-visible:-outline-offset-2" title={script.name}>
+                    {script.name}
                   </button>
                   <button
                     type="button"
@@ -408,8 +405,8 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
                       next?.querySelector('button')?.focus();
                       remove(script);
                     }}
-                    className="grid w-7 shrink-0 place-items-center opacity-0 focus:opacity-100 focus-visible:-outline-offset-2 group-hover:opacity-100 pointer-coarse:w-11 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100"
-                    aria-label={`Delete ${visibleText(script.name)}`}
+                    className="grid w-7 shrink-0 place-items-center opacity-0 focus:opacity-100 focus-visible:-outline-offset-2 group-hover:opacity-100 pointer-coarse:w-11 [@media(hover:none)]:opacity-100"
+                    aria-label={`Delete ${script.name}`}
                     title="Delete"
                   >
                     <Trash2 {...icon} />

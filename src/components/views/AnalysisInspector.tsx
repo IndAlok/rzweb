@@ -1,7 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
-import { variablePlace } from '../../../mcp/src/annotationComparison';
 import type { FunctionEdit, InstructionEdit } from '../../../mcp/src/analysisInspection';
 import { byteCount } from '../../../mcp/src/changeLog';
 import type { TextEncoding } from '../../../mcp/src/dataMarks';
@@ -60,6 +59,7 @@ const notes: { [kind in Action | 'returns']?: string } = {
 interface Props {
   instance: RizinInstance;
   address: Address;
+  open: boolean;
   close: () => void;
   revision: number;
   // the tab that is open first.
@@ -93,15 +93,6 @@ const cell = 'py-0.5 pr-3 align-top [overflow-wrap:anywhere]';
 const form = 'grid items-start gap-3 border-t border-rule pt-3 sm:grid-cols-2';
 const all = 'sm:col-span-2';
 
-const Facts = ({ of }: { of: string[] }) => <p className="flex flex-wrap gap-x-4 text-xs text-ink-2">{of.map((text, i) => <span key={i} className="min-w-0">{text}</span>)}</p>;
-
-// a control that was off while an edit ran has lost the focus.
-function useFocusAfter(busy: boolean, to: RefObject<HTMLElement | null>) {
-  useLayoutEffect(() => {
-    if (!busy && document.activeElement === document.body) to.current?.focus({ preventScroll: true });
-  }, [busy, to]);
-}
-
 // a part of the record that opens.
 function Part({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
   return (
@@ -112,7 +103,7 @@ function Part({ title, open, children }: { title: string; open?: boolean; childr
   );
 }
 
-export function AnalysisInspector({ instance, address, close, revision, part = 'instruction' }: Props) {
+export function AnalysisInspector({ instance, address, open, close, revision, part = 'instruction' }: Props) {
   const [tab, setTab] = useState(part);
   const first = useRef<HTMLButtonElement>(null);
   const [instruction, setInstruction] = useState<InstructionInfo>();
@@ -129,29 +120,30 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
   const [types, setTypes] = useState<TypeRow[]>([]);
   const [type, setType] = useState<TypeSelection>();
   const openType = (name: string) => setType({ category: 'type', name });
-  const choice = useRef<HTMLSelectElement>(null);
-  useFocusAfter(busy, choice);
 
   useEffect(() => {
+    if (!open) return;
     let current = true;
-    // what is shown stays until the new record is there.
-    const show = (instruction?: InstructionInfo, fn?: FunctionInfo, error = '') => {
-      if (!current) return;
-      setInstruction(instruction);
-      setFunction(fn);
-      setError(error);
+    setError('');
+    setAction('');
+    setValue('');
+    setVariable('');
+    setInstruction(undefined);
+    setFunction(undefined);
+    const fail = (error: unknown) => {
+      if (current) setError(error instanceof Error ? error.message : String(error));
     };
-    const fail = (error: unknown) => show(undefined, undefined, error instanceof Error ? error.message : String(error));
-    if (tab === 'instruction') void instance.describeInstruction(address).then(info => show(info, undefined), fail);
+    if (tab === 'instruction') void instance.describeInstruction(address).then(
+      info => { if (current) setInstruction(info); }, fail);
     if (tab === 'function') {
-      void instance.describeFunction(address).then(info => show(undefined, info), fail);
+      void instance.describeFunction(address).then(info => { if (current) setFunction(info); }, fail);
       void instance.executeCommandDetailed('tj').then(report => {
         const rows = readTable('tj', report, instance.currentFile?.target) as TypeRow[];
         if (current) setTypes(rows);
       }).catch(error => { if (current) toast.error('The types here have no links. ' + (error instanceof Error ? error.message : String(error))); });
     }
     return () => { current = false; };
-  }, [instance, address, tab, revision]);
+  }, [instance, address, tab, open, revision]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -200,8 +192,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
   async function apply(edit: FunctionEdit) {
     try {
       setBusy(true);
-      const { changed, delta, function: after } = await instance.editFunction(fn?.address ?? address, edit);
-      setFunction(after);
+      const { changed, delta } = await instance.editFunction(fn?.address ?? address, edit);
       toast.success(changed ? withDelta('Function updated', delta) : 'No change');
       setAction('');
     } catch (error) {
@@ -216,13 +207,13 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
   const info = tab === 'instruction' ? instruction : fn;
   const op = instruction?.record;
   return (
-    <Dialog open onOpenChange={next => { if (!next && !busy) close(); }}>
+    <Dialog open={open} onOpenChange={next => { if (!next && !busy) close(); }}>
       <DialogPanel focusFirst={first} title={'Analysis at ' + formatAddressShort(address)} width="lg" tall className="space-y-3"
         text="Inspect the instruction, its overrides or the containing function, or run the code from here on test values.">
-        <div className="sticky -top-1 z-10 -mx-5 -mt-1 flex flex-wrap items-center border-b border-rule bg-raised px-5 pt-1 low:static">
+        <div className="sticky -top-1 z-10 -mt-1 flex flex-wrap items-center border-b border-rule bg-raised pt-1 low:static">
           {(Object.keys(parts) as InspectorPart[]).map(id => (
-            <button key={id} ref={id === part ? first : undefined} type="button" aria-pressed={tab === id} disabled={busy} onClick={() => { setTab(id); setAction(''); setError(''); }}
-              className={cn('h-field border-b-2 px-2.5 focus-visible:-outline-offset-2 disabled:text-ink-3', tab === id ? 'border-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink')}><span className="steady" data-text={parts[id]}>{parts[id]}</span></button>
+            <button key={id} ref={id === part ? first : undefined} type="button" aria-pressed={tab === id} disabled={busy} onClick={() => setTab(id)}
+              className={cn('h-field border-b-2 px-2.5 focus-visible:-outline-offset-2 disabled:text-ink-3', tab === id ? 'border-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink')}>{parts[id]}</button>
           ))}
           {(tab === 'instruction' || tab === 'function') && info && <Button size="sm" variant="outline" className="mb-1 ml-auto" onClick={() => downloadBytes(
             new TextEncoder().encode(JSON.stringify(info, null, 2)), tab + '-' + info.address + '.json')}>Export JSON</Button>}
@@ -236,7 +227,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
         {tab === 'instruction' && op && <article className="space-y-3">
           <div translate="no" className="space-y-1 font-mono [overflow-wrap:anywhere]">
             <p>{stripAnsi(String(op.disasm ?? op.opcode ?? ''))}</p>
-            <Facts of={[String(op.bytes), byteCount(Number(op.size)), String(op.type)]} />
+            <p className="text-xs text-ink-2">{String(op.bytes)} · {byteCount(Number(op.size))} · {String(op.type)}</p>
           </div>
           {op.description != null && <p>{String(op.description)}</p>}
           <Effects effects={instruction.effects} />
@@ -249,13 +240,13 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
         {tab === 'function' && fn && <article className="space-y-3">
           <div className="space-y-1">
             <div translate="no" className="font-mono [overflow-wrap:anywhere]"><Declaration text={fn.signature || fn.record.name} types={types} open={openType} /></div>
-            <Facts of={[fn.address, byteCount(fn.record.size), fn.record.calltype || 'Unknown calling convention']} />
+            <p className="text-xs text-ink-2">{fn.address} · {byteCount(fn.record.size)} · {fn.record.calltype || 'Unknown calling convention'}</p>
           </div>
           {fn.variables.length > 0 && <table aria-label="Function variables" className="w-full text-left">
             <thead><tr>{['Name', 'Type', 'Kind', 'Storage'].map(name => <th key={name} scope="col" className={head}>{name}</th>)}</tr></thead>
             <tbody translate="no" className="font-mono text-xs leading-5">{fn.variables.map(item => <tr key={item.name}>
               <td className={cell}>{item.name}</td><td className={cell}><Declaration text={item.type} types={types} open={openType} /></td><td className={cell}>{item.arg ? 'Argument' : 'Local'}</td>
-              <td className={cell}>{variablePlace(item.storage as Parameters<typeof variablePlace>[0])}</td>
+              <td className={cell}>{String(item.storage?.reg ?? item.storage?.stack ?? '')}</td>
             </tr>)}</tbody>
           </table>}
           <Part title={'Blocks (' + fn.blocks.length + ')'}>
@@ -277,7 +268,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
         {tab === 'function' && fn !== undefined && !error && instance.hasApplyProject &&
           <form className={form} onSubmit={submit}>
             <Field label="Function edit">
-              {props => <Select {...props} ref={choice} value={action} disabled={busy}
+              {props => <Select {...props} value={action} disabled={busy}
                 onChange={event => {
                   const change = event.target.value as Action;
                   setAction(change);
@@ -379,8 +370,6 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
   const [format, setFormat] = useState('');
   const [error, setError] = useState('');
   const shown = action === 'number-base' || action === 'enum' || action === 'member';
-  const submit = useRef<HTMLButtonElement>(null);
-  useFocusAfter(busy, submit);
 
   useEffect(() => {
     if (action !== 'enum' && action !== 'member') return;
@@ -394,13 +383,12 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
 
   useEffect(() => {
     let current = true;
-    const show = (data?: typeof overrides, error = '') => {
-      if (!current) return;
-      setOverrides(data);
-      setError(error);
-    };
-    void instance.describeDecodeOverrides(address).then(data => show(data),
-      failure => show(undefined, failure instanceof Error ? failure.message : String(failure)));
+    setOverrides(undefined);
+    setError('');
+    void instance.describeDecodeOverrides(address).then(
+      data => { if (current) setOverrides(data); },
+      failure => { if (current) setError(failure instanceof Error ? failure.message : String(failure)); },
+    );
     return () => { current = false; };
   }, [instance, address, revision]);
 
@@ -453,8 +441,8 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
             : (hint.type === 'call' ? 'Calls ' : 'Jumps to ') + formatAddressShort(hint.jump as Address)}</dd>
           <dt>Number or offset</dt><dd className="[overflow-wrap:anywhere]">{operandText(hint).replace(/^./, first => first.toUpperCase()) || 'Automatic'}</dd>
           <dt>Marks</dt><dd className="[overflow-wrap:anywhere]">{overrides.data.length ? overrides.data.map(mark =>
-            formatAddressShort(mark.offset) + ' ' + { Cd: 'data', Cs: 'text "' + mark.name + '"', Cf: 'record ' + mark.name }[mark.type]
-              + ', ' + byteCount(mark.size)).join('; ') : 'None'}</dd>
+            formatAddressShort(mark.offset) + ' · ' + { Cd: 'data', Cs: 'text "' + mark.name + '"', Cf: 'record ' + mark.name }[mark.type]
+              + ' · ' + byteCount(mark.size)).join(', ') : 'None'}</dd>
         </dl>
         {instance.hasApplyProject && <form className={form} onSubmit={apply}>
           <Field label="Operation">
@@ -525,7 +513,7 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
                 value={value} disabled={busy} onChange={event => setValue(event.target.value)} />}
             </Field>}
           </>}
-          <Button ref={submit} type="submit" className={cn(all, 'justify-self-start')} disabled={busy}>{busy ? 'Saving…' : 'Apply override'}</Button>
+          <Button type="submit" className={cn(all, 'justify-self-start')} disabled={busy}>{busy ? 'Saving…' : 'Apply override'}</Button>
         </form>}
       </> : !error && <p role="status">Reading decode overrides…</p>}
     </section>

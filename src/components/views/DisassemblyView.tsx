@@ -1,9 +1,8 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { createStore, useStore } from 'zustand';
 import type { LineActions } from '@/components/shell/menus';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from '@/components/ui';
-import { useCodeWindow, useHandedFocus, useKept, useMedia, useRowHeight } from '@/hooks';
+import { useCodeWindow, useHandedFocus, useMedia, useRowHeight } from '@/hooks';
 import { copyText } from '@/lib/copy';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { jumpLanes } from '@/lib/rizin/jumpLanes';
@@ -51,8 +50,6 @@ export interface DisassemblyViewProps {
   onRead: (address: Address, length: number) => Promise<Uint8Array>;
   onXrefs: (address: Address) => void;
   onFlags: (address: Address) => void;
-  // the name under which the tab keeps the comments that are not saved yet.
-  keepAs: string;
   sourceLines?: Sources;
   onSource?: (at: SourceLine) => void;
 }
@@ -64,28 +61,18 @@ const AROUND = 6;
 // the least width of the field for a comment, in characters.
 const FIELD = 64;
 
-// a store, because a save can end after its view has left.
-const nothingTyped = () => createStore<ReadonlyMap<Address, string>>(() => new Map());
-
 const same = (address: Address) => address;
 
 export function DisassemblyView(props: DisassemblyViewProps) {
-  const { lines: read, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags, keepAs, sourceLines, onSource } = props;
+  const { lines, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags, sourceLines, onSource } = props;
   const showAddress = useSettingsStore(state => state.showLineNumbers);
   const showBytes = useSettingsStore(state => state.showBytes);
   const rowHeight = useRowHeight();
   const phone = useMedia(SMALL);
   const touch = useMedia('(pointer: coarse)');
   const id = useId();
-  const [opened, setOpened] = useState<Address | null>(null);
-  // comments that are not saved yet, by address. they wait while another function or view is open.
-  const [store] = useKept(keepAs, useState(nothingTyped)[0]);
-  const typed = useStore(store);
+  const [editing, setEditing] = useState<{ addr: Address; value: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  // a long function takes a while to read again, and until then the row shows what was saved.
-  const [saved, setSaved] = useState<{ read: RzDisasmLine[]; at: Address; text: string } | null>(null);
-  const lines = useMemo(() => saved?.read !== read ? read
-    : read.map(line => line.offset === saved.at ? { ...line, comment: saved.text || undefined } : line), [read, saved]);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
 
   const rows = useMemo(() => listingRows(lines, functions, sourceLines), [lines, functions, sourceLines]);
@@ -102,15 +89,7 @@ export function DisassemblyView(props: DisassemblyViewProps) {
   const lineOf = useCallback((place: Address) => rowAt(lines, place), [lines]);
   const { at, current, from, to, range, setRange, moveTo, tell } = useListingCursor(address, onSelect, { placeOf: same, addressOf: same, lineOf });
   const several = range !== null && from < to;
-  // the address of the comment that is edited, and its row.
-  const { editing, edited } = useMemo(() => {
-    for (const editing of [opened, ...typed.keys()]) {
-      const edited = editing === null ? -1 : rowAt(lines, editing);
-      if (edited >= 0 && (editing === opened || typed.get(editing!) !== (lines[edited].comment ?? ''))) return { editing, edited };
-    }
-    return { editing: null, edited: -1 };
-  }, [lines, opened, typed]);
-  const text = editing === null ? '' : typed.get(editing) ?? lines[edited].comment ?? '';
+  const edited = useMemo(() => editing ? rowAt(lines, editing.addr) : -1, [lines, editing]);
   const go = (index: number, { extend = false, byKey = false } = {}) => {
     // a second line at the same address is no place of its own.
     while (byKey && index > current && index < lines.length - 1 && lines[index].offset === at) index++;
@@ -146,29 +125,22 @@ export function DisassemblyView(props: DisassemblyViewProps) {
 
   // a comment that is still open keeps its text and gets the focus instead.
   const edit = (index: number) => {
-    const row = editing === null ? index : edited;
-    if (editing === null) flushSync(() => setOpened(lines[index].offset));
-    box.current!.querySelector('textarea')!.focus({ preventScroll: true });
+    const row = editing ? edited : index;
+    if (!editing) setEditing({ addr: lines[index].offset, value: lines[index].comment ?? '' });
+    else box.current!.querySelector('textarea')?.focus({ preventScroll: true });
     box.current!.scrollLeft = 0;
-    reveal(rows.starts[row], rows.starts[row + 1]);
+    if (row >= 0) reveal(rows.starts[row], rows.starts[row + 1]);
   };
   // the field takes the focus along when it goes, unless something else has it by then.
-  const closeEditor = (at: Address) => {
-    flushSync(() => {
-      setOpened(open => open === at ? null : open);
-      store.setState(texts => new Map([...texts].filter(([address]) => address !== at)), true);
-    });
+  const closeEditor = () => {
+    flushSync(() => setEditing(null));
     if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
   };
-  const newest = useRef(read);
-  useLayoutEffect(() => { newest.current = read; }, [read]);
-  const submitComment = async (at: Address, text: string) => {
-    if (saving) return;
+  const submitComment = async () => {
+    if (!editing || saving) return;
     setSaving(true);
     try {
-      if (!await onComment(at, text)) return;
-      setSaved({ read: newest.current, at, text });
-      closeEditor(at);
+      if (await onComment(editing.addr, editing.value)) closeEditor();
     } finally {
       setSaving(false);
     }
@@ -279,9 +251,9 @@ export function DisassemblyView(props: DisassemblyViewProps) {
           {shown.map(index => (
             <ListingLine key={rowsByAddress(lines).get(lines[index].offset) === index ? lines[index].offset : 'again ' + index} line={lines[index]} index={index} top={rows.starts[index]} height={rows.starts[index + 1] - rows.starts[index]}
               lead={rows.lead[index]} above={rows.above.get(index)} look={look} current={index === current} picked={several && index >= from && index <= to}
-              color={highlights?.get(lines[index].offset)} editor={index === edited && editing !== null ? (
-                <CommentField value={text} saving={saving} {...fieldFor(index)} room={room} rowHeight={rowHeight}
-                  onChange={value => store.setState(new Map(typed).set(editing, value), true)} onSave={() => void submitComment(editing, text)} onCancel={() => closeEditor(editing)} />
+              color={highlights?.get(lines[index].offset)} editor={index === edited && editing ? (
+                <CommentField value={editing.value} saving={saving} {...fieldFor(index)} room={room} rowHeight={rowHeight}
+                  onChange={value => setEditing({ ...editing, value })} onSave={() => void submitComment()} onCancel={closeEditor} />
               ) : undefined} />
           ))}
           {arrows && <JumpArrows {...arrows} firstLine={firstLine} lastLine={lastLine} />}

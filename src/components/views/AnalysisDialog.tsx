@@ -1,4 +1,4 @@
-import { useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useLayoutEffect, useReducer, useState } from 'react';
 import { Button, Check, Dialog, DialogPanel, Field, Input } from '@/components/ui';
 import type { RizinInstance } from '@/lib/rizin';
 import { useSettingsStore } from '@/stores';
@@ -27,9 +27,6 @@ export function AnalysisDialog({ instance, start, report, close }: Props) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [refusal, setRefusal] = useState('');
-  // asked for, while the engine still answers something else.
-  const [waiting, setWaiting] = useState(false);
-  const closed = useRef(false);
 
   const running = instance.job?.status === 'analyzing';
   const latest = Object.values(runs).reduce<StepResult | undefined>((last, run) => !last || run.at > last.at ? run : last, undefined);
@@ -56,26 +53,21 @@ export function AnalysisDialog({ instance, start, report, close }: Props) {
   } catch (error) {
     text = (error as Error).message;
   }
-  const ready = plan && !running && !waiting;
-
-  function leave() {
-    closed.current = true;
-    close();
-  }
+  const ready = plan && !running;
 
   function run() {
-    if (!ready) return;
+    if (!plan) return;
     setRefusal('');
-    setWaiting(true);
+    let started = false;
     const stop = instance.onJob(() => {
       stop();
-      if (!closed.current) leave();
+      started = true;
+      close();
     });
-    start(plan!).catch((error: unknown) => {
+    start(plan).catch((error: unknown) => {
       stop();
-      if (closed.current) return report(error);
-      setWaiting(false);
-      setRefusal(error instanceof Error ? error.message : String(error));
+      if (started) report(error);
+      else setRefusal(error instanceof Error ? error.message : String(error));
     });
   }
 
@@ -84,12 +76,12 @@ export function AnalysisDialog({ instance, start, report, close }: Props) {
     tabIndex: choice === value ? 0 : -1, onChange: () => setChoice(value) });
 
   return (
-    <Dialog open onOpenChange={open => { if (!open) leave(); }}>
+    <Dialog open onOpenChange={open => { if (!open) close(); }}>
       <DialogPanel title="Run analysis" className="grid content-start gap-4" submit={run}
         text={`${latest ? `The last analysis found ${countText(latest)}. ` : ''}Names, comments and marks stay, and functions you removed stay away.`}
         actions={<>
-          <p role="status" className="mr-auto min-w-0 flex-1 text-xs max-sm:basis-full text-ink-2">{running ? 'An analysis is running.' : waiting ? 'Starts when the engine is free, also after you close this.' : text}</p>
-          <Button type="button" variant="outline" onClick={leave}>{waiting ? 'Close' : 'Cancel'}</Button>
+          <p role="status" className="mr-auto min-w-0 flex-1 text-xs max-sm:basis-full text-ink-2">{running ? 'An analysis is running.' : text}</p>
+          <Button type="button" variant="outline" onClick={close}>Cancel</Button>
           <Button type="submit" disabled={!ready}>Run analysis</Button>
         </>}>
         <fieldset className="grid gap-2">

@@ -2,7 +2,7 @@ import { tinted } from '@/lib/rizin/listing';
 import type { Address } from '@/lib/rizin/analysisModel';
 import type { Hue } from '@/lib/rizin/operands';
 import { formatAddressShort } from '@/lib/utils/format';
-import { placesOf, visibleText } from '@/lib/visibleText';
+import { visibleText } from '@/lib/visibleText';
 import type { Run } from './blocks';
 import { ABOVE_ROWS, blockBox, NOT_TAKEN, PAD, TAKEN, type Picture } from './picture';
 
@@ -54,7 +54,7 @@ export function graphSvg(picture: Picture, title: string, tints?: ReadonlyMap<Ad
     });
     // an address stands alone in a file, so it keeps its prefix.
     const heads = [...address ? [{ at: 0, text: node.offset == null ? address : formatAddressShort(node.offset), hue: 'ink-3' as const }] : [],
-      ...name ? [{ at: address ? width - placesOf(name) : 0, text: name, hue: address ? undefined : hue }] : []];
+      ...name ? [{ at: address ? width - name.length : 0, text: name, hue: address ? undefined : hue }] : []];
     return tag('rect', { x: left, y: top, width: right - left, height: bottom - top, fill: block, stroke: edge })
       + (rows.length ? tag('line', { x1: left, x2: right, y1: top + head, y2: top + head, stroke: rule }) : '') + marked.join('')
       + text(left + PAD, top + base + (address ? 1 : 2), heads)
@@ -63,5 +63,5 @@ export function graphSvg(picture: Picture, title: string, tints?: ReadonlyMap<Ad
   const [w, h] = [Math.ceil(width) + 2 * MARGIN, Math.ceil(height) + 2 * MARGIN];
   return tag('svg', { xmlns: 'http://www.w3.org/2000/svg', viewBox: `${-MARGIN} ${-MARGIN} ${w} ${h}`, width: w, height: h },
     tag('title', {}, escaped(title)) + tag('defs', {}, arrows) + tag('rect', { x: -MARGIN, y: -MARGIN, width: w, height: h, fill: ground })
-    + tag('g', { fill: 'none' }, lines.join('')) + tag('g', { fill: ink, 'xml:space': 'preserve', 'font-family': metrics.font.replace(/^\S+ /, ''), 'font-size': metrics.size }, drawn.join('')));
+    + tag('g', { fill: 'none' }, lines.join('')) + tag('g', { fill: ink, 'font-family': metrics.font.replace(/^\S+ /, ''), 'font-size': metrics.size }, drawn.join('')));
 }

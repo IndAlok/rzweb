@@ -54,8 +54,8 @@ it('lists a file that comes twice once, and refuses two under one name', () => {
   expect(() => addFiles([], [entry('app.debug', { role: 'debug' }), entry('app', { role: 'debug' })])).toThrow('app.debug and app are both debug files of this program.');
 });
 
-const answers = (base: number, exports: [name: string, vaddr: number, version: string, bind?: string][]) => (command: string) => JSON.stringify(command === 'iIj' ? { baddr: base }
-  : command === 'isj' ? exports.map(([name, vaddr, , bind = 'GLOBAL'], i) => ({ name, vaddr, ordinal: i + 1, bind, is_imported: bind === 'imported' }))
+const answers = (base: number, exports: [string, number, string][]) => (command: string) => JSON.stringify(command === 'iIj' ? { baddr: base }
+  : command === 'iEj' ? exports.map(([name, vaddr], i) => ({ name, vaddr, ordinal: i + 1 }))
     : { versym: [{ entries: [{ idx: 0, value: '0 (*local*)' }, ...exports.map(([, , version], i) => ({ idx: i + 1, value: `${i + 2} (${version})` }))] }] });
 
 it('follows an import to the version of the function that the program was built with', () => {
@@ -64,11 +64,6 @@ it('follows an import to the version of the function that the program was built 
   const versions = readVersions(answers(0, [['realpath', 0, 'GLIBC_2.3'], ['realpath', 0, 'GLIBC_2.2.5'], ['realpath', 0, 'GLIBC_2.99'], ['puts', 0, 'GLIBC_2.99']]));
   const at = (name: string, ordinal: number) => findProvider({ name, ordinal }, [libc], versions)?.address;
   expect([at('realpath', 1), at('realpath', 2), at('realpath', 3), at('puts', 4)]).toEqual(['0x41180', '0x15fc00', undefined, '0x5000']);
-});
-
-it('finds the weak symbols of a library, and not what it keeps or needs itself', () => {
-  const { exports } = readExports(answers(0, [['puts', 0x5000, 'V1', 'WEAK'], ['id', 0x6000, 'V1', 'LOOS'], ['helper', 0x7000, 'V1', 'LOCAL'], ['malloc', 0, 'V1', 'imported']]));
-  expect([...exports.keys()]).toEqual(['puts', 'id']);
 });
 
 it('takes the library that was linked under the wanted name before another one with this file name', () => {

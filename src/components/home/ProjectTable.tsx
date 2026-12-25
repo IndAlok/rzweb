@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp, Ellipsis } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, ContextMenu, contextMenuAt, type ContextMenuState, type MenuEntry } from '@/components/ui';
 import type { RzwebContext } from '@/lib/context/types';
-import type { ProjectCard } from '@/lib/rizin/contextList';
+import type { ProjectCard } from '@/lib/rizin/contextStore';
 import { cn } from '@/lib/utils';
 import { formatSize, plainText } from '@/lib/utils/format';
 import type { LibrarySort, SortKey } from '@/stores/settingsStore';
@@ -35,15 +35,12 @@ export function ProjectTable({ projects, cards, sort, onSort, opening, onOpen, e
   const place = Math.max(0, projects.findIndex(({ id }) => id === stop.id));
   const buttons = (row: number) => Array.from(body.current!.rows[row].querySelectorAll('button'));
 
-  // when the row with the focus is gone, the one in its place takes over, unless the focus is in use elsewhere.
+  // when the row with the focus is gone, the one in its place takes over.
   const held = useRef<{ element: HTMLElement; row: number } | null>(null);
   useLayoutEffect(() => {
     const { current: last } = held;
-    if (!last || last.element.isConnected) return;
-    held.current = null;
-    const now = document.activeElement;
-    if (projects.length && (!now || now === document.body || now.closest('[role=menu], [role=dialog], [role=alertdialog]')))
-      buttons(Math.min(last.row, projects.length - 1))[0].focus();
+    if (!last || last.element.isConnected || !projects.length) return;
+    buttons(Math.min(last.row, projects.length - 1))[0].focus();
   }, [projects]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -95,10 +92,7 @@ export function ProjectTable({ projects, cards, sort, onSort, opening, onOpen, e
             held.current = { element: event.target, row: at };
             setStop({ id: projects[at].id, part: buttons(at).findIndex(button => button === document.activeElement) });
           }}
-          onBlur={({ relatedTarget: to }) => {
-            // the menu of the row and its question can still be closing when the row goes.
-            if (to && !to.closest('[role=menu], [role=dialog], [role=alertdialog]')) held.current = null;
-          }}>
+          onBlur={event => { if (event.relatedTarget) held.current = null; }}>
           {projects.map((project, i) => {
             const { id, fileSize } = project;
             const card = cards.get(id);

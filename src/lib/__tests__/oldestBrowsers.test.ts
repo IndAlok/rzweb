@@ -60,8 +60,6 @@ it('gives a window height to browsers without the visible one', () => {
   expect(css('.a { max-height: min(90dvh, 10px) }')).toBe(flat('.a { max-height: min(90vh, 10px); max-height: min(90dvh, 10px) }'));
   const own = flat('.a { height: calc(100vh - 1px); height: calc(100dvh - 1px) }');
   expect(css(own)).toBe(own);
-  expect(css('.a { height: calc(100vh - var(--b)); height: calc(100dvh - var(--b)); color: red }')).toBe(flat(`.a { height: calc(100vh - var(--b)); color: red }
-    @supports (height: 100dvh) { .a { height: calc(100dvh - var(--b)) } }`).trim());
 });
 
 it('keeps a rule whose other selectors an old browser does not know', () => {
@@ -94,9 +92,9 @@ it('breaks long names where no line break fits', () => {
 
 it('tells a browser that cannot run the engine what is missing, and stops there', async () => {
   const page = await readFile('index.html', 'utf8');
-  const script = await readFile('public/start.js', 'utf8');
+  const [, script] = /<script>([^]*?)<\/script>/.exec(page)!;
   // nothing may start before the check.
-  expect(/<script[^>]*>/.exec(page)![0]).toBe('<script src="/start.js">');
+  expect(page.slice(0, page.indexOf(script)).match(/<script/g)).toHaveLength(1);
   const shown = (change: string) => {
     const written: string[] = [];
     runInNewContext(change + script, { window: { addEventListener() {} }, document: { write: (text: string) => written.push(text) }, WebAssembly, Uint8Array });

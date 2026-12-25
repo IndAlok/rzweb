@@ -3,7 +3,7 @@
 import {
   find, all, button, says, workers, check, expect, until, type, choose, give, fixture, project, ready, address, upload,
   entered, launch, resume, home, settled, analyzed, functions, named, view, line, select, comment, history, dismiss, go, run,
-  details, places, recordType, rowChoice, runCommand,
+  details, places, recordType, runCommand,
 } from '/suite/page-kit.mjs';
 
 const downloads = new Map();
@@ -319,8 +319,7 @@ check('an import opens the export of the linked library', async () => {
   tabs('greeter')[0].click();
   await until(() => ready('greeter'), 'the program');
   await view('Imports');
-  expect((await until(() => button('Open in libgreet.so'), 'the link')).tabIndex === -1, 'the link in a row is a stop of its own');
-  await rowChoice(() => row('Open in libgreet.so'), 'Open in libgreet.so');
+  await pressed('Open in libgreet.so');
   await until(() => ready('libgreet.so') && tabs('libgreet.so').length === 1, 'the open library');
 });
 

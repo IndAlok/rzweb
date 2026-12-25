@@ -16,10 +16,6 @@ export const native = process.env.RZWEB_NATIVE;
 export const fixtures = process.env.RZWEB_FIXTURES;
 export const containers = process.env.RZWEB_CONTAINERS;
 
-const described = runtime && existsSync(resolve(runtime, 'manifest.json')) ? parseManifest(readFileSync(resolve(runtime, 'manifest.json'), 'utf8')) : undefined;
-// some answers of rizin 0.10 differ from those of 0.9.
-export const later = Boolean(described && !described.version.startsWith('0.9.'));
-
 // the first load compiles a 50 mb module.
 vi.setConfig({ testTimeout: 300_000 });
 
@@ -37,7 +33,6 @@ export async function startSession(folder = runtime!) {
   if (!existsSync(description)) return new RizinSession(mod, () => {});
   const manifest = parseManifest(readFileSync(description, 'utf8'));
   mod.runtimeKey = runtimeKey(manifest);
-  mod.profile = { version: manifest.version, variant: manifest.variant, build: '' };
   mod.hasHeaderImport = hasPatch(manifest, 'header-status');
   mod.databases = manifest.databases;
   mod.profile = { version: manifest.version, variant: manifest.variant, build: '' };

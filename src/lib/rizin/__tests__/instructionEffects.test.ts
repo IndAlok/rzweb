@@ -3,7 +3,7 @@ import { expect, onTestFinished } from 'vitest';
 import type { InstructionEffects } from '../../../../mcp/src/instructionEffects';
 import { registerProfile } from '../../../../mcp/src/instructionEffects';
 import { parseNativeJson } from '../nativeJson';
-import { fixture, fixtures, later, parity, reference, startSession, withEngine } from './engine';
+import { fixture, fixtures, parity, reference, startSession, withEngine } from './engine';
 
 async function opened(file: Parameters<Awaited<ReturnType<typeof startSession>>['open']>[0]) {
   const session = await startSession();
@@ -87,11 +87,15 @@ withEngine('says what an instruction does only sometimes, and what rizin leaves 
   await session.close();
   const other = await opened({ name: 'rv.o', data: fixture('rv.o') });
   const { vaddr } = parseNativeJson(await other.executeCommand('iSj')).find((row: { name: string }) => row.name === '.text');
-  // rizin 0.10 has models of risc-v.
-  const missing = { missing: 'Not available for this architecture.' };
-  expect(effectsAt(other, '0x' + vaddr.toString(16))).toEqual(later ? { ...nothing, reads: ['a0'], writes: ['a0'] } : missing);
-  await other.close();
-  const z80 = await opened({ name: 'z80.bin', data: Uint8Array.from([0x3e, 1, 0xc9]), target: { arch: 'z80', bits: 8, bigEndian: false, base: 0 } });
-  expect(effectsAt(z80, '0x0')).toEqual(missing);
-  await z80.close();
+  expect(effectsAt(other, '0x' + vaddr.toString(16))).toEqual({ missing: 'Not available for this architecture.' });
+});
+
+withEngine('reading the effects changes neither the project nor the place', async () => {
+  const session = await opened({ name: 'thumb.o', data: fixture('thumb.o') });
+  const project = async () => new TextDecoder().decode(await session.exportProject('raw'));
+  const state = async () => [await project(), ...await Promise.all(['omlj', 'flj', 'ahlj', 'e asm.bits', 's'].map(command => session.executeCommand(command)))];
+  await project();
+  const before = await state();
+  for (const address of ['0x8000034', '0x8000036']) expect(effectsAt(session, address).reads.length).toBeGreaterThan(0);
+  expect(await state()).toEqual(before);
 });

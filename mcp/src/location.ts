@@ -49,7 +49,6 @@ export function addressValue(input: unknown): Address | null {
 
 export function requireAddress(input: unknown) {
   const value = address64(input);
-  if (!value && typeof input === 'string' && input.trim()) throw new Error(`"${input.slice(0, 40)}" is not an address such as 0x1000.`);
   if (!value || value === '0xffffffffffffffff') throw new Error('Missing or invalid native address.');
   return value;
 }

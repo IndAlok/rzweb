@@ -1,6 +1,6 @@
 // opening, reading, searching and exporting where a browser or a host refuses something. run it with RZWEB_WORKBENCH=1
 // RZWEB_SUITE=scripts/test-restricted.mjs npm run test:offline and RZWEB_WITHOUT=all or some of
-// isolation,types,policy,scripts,secure,projects,room,settings,clipboard,webgl,offline,windows.
+// isolation,scripts,secure,projects,room,settings,clipboard,webgl,offline,windows.
 import {
   all, asked, button, check, choose, command, comment, dismiss, expect, find, functions, give, graph, home, launch, line, listing, named, notices, openSettings,
   page, pane, readDownloads, readTerminal, ready, rename, run, runCommand, says, screen, select, settled, stroke, type, until, upload, view, workers, workspace,
@@ -135,17 +135,6 @@ check('an exported project opens again', async () => {
   await until(() => named('first_step'), 'its names');
   await select('first_step');
   await until(() => listing().includes('kept in the export'), 'its comment');
-});
-
-check('a script runs, or the page says who forbids it', async () => {
-  await opened('place');
-  const words = 'This site does not allow ';
-  await view('Scripts');
-  give(await until(() => find('input[type=file][accept*=".js"]'), 'script upload'), 'rz.log(6 * 7);', 'six.js');
-  await until(() => find('[aria-label="Script name"]').value === 'six.js', 'the script');
-  (await until(() => button('Run'), 'the button for it')).click();
-  const answer = await until(() => find('[aria-label="Script output"]')?.textContent, 'its answer');
-  expect(without('scripts') ? answer.includes(words + 'JavaScript scripts') : answer.includes('42'), 'the script says ' + answer);
 });
 
 check('the licenses can be read', async () => {

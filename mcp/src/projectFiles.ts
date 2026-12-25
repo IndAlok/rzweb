@@ -18,8 +18,6 @@ export interface ProjectFile {
   late?: true;
   // of reference data that came as a pack.
   pack?: PackInfo;
-  // how many signature files it holds.
-  signatures?: number;
   // how many places the signatures of the file matched.
   matched?: number;
 }
@@ -46,17 +44,16 @@ export function checkFiles(value: unknown): ProjectFile[] {
   const files = value as ProjectFile[];
   if (!Array.isArray(files) || files.length > fileLimit) throw new Error('Invalid list of files.');
   const paths = new Set<string>();
-  return files.map(({ path, role, sha256, size, addedAt, projectId, late, pack, signatures, matched }) => {
+  return files.map(({ path, role, sha256, size, addedAt, projectId, late, pack, matched }) => {
     if (typeof path !== 'string' || !path || path.length > pathLimit || path !== projectPath(path) || paths.has(path) || !isHash(sha256) ||
         !isCount(size) || !isCount(addedAt) || (projectId !== undefined && typeof projectId !== 'string') || (late !== undefined && late !== true) ||
-        [signatures, matched].some(count => count !== undefined && !isCount(count))) {
+        (matched !== undefined && !isCount(matched))) {
       throw new Error('Invalid file entry.');
     }
     paths.add(path);
     // a newer version can know more roles.
     return { path, role: fileRoles.includes(role) ? role : 'other', sha256, size, addedAt, ...(projectId !== undefined && { projectId }), ...(late && { late }),
-      ...(pack !== undefined && { pack: checkPackInfo(pack) }), ...(signatures !== undefined && { signatures }),
-      ...(matched !== undefined && { matched }) };
+      ...(pack !== undefined && { pack: checkPackInfo(pack) }), ...(matched !== undefined && { matched }) };
   });
 }
 

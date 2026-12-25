@@ -6,7 +6,7 @@ import { readProject } from '../projectBundle';
 import { analysisStages } from '../../../../mcp/src/stages';
 import { plainSignature } from '../../../../mcp/src/analysisInspection';
 import { hasPatch } from '../../../../mcp/src/runtimeManifest';
-import { decodeInstructionComment, decodeMarkedText } from '../../../../mcp/src/annotation';
+import { decodeInstructionComment } from '../../../../mcp/src/annotation';
 import { address64, type Address } from '../../../../mcp/src/location';
 import { commandOf } from '../records';
 import { containers, fixture, fixtures, native, parity, reference, runtime, startSession, withEngine } from './engine';
@@ -794,17 +794,9 @@ withEngine('removes a function without the notes of any other', async ({ onTestF
   expect(session.describeFunction('0x100e')?.record.name).toBe('split');
   for (const [address, value] of [['0x1004', 'inside'], ['0x1008', 'between'], ['0x100e', 'second part']])
     await session.editAnnotation({ kind: 'comment', address, value });
-  for (const address of ['0x1004', '0x1008', '0x100e']) await session.executeCommand('Ct int @ ' + address);
   const comments = await session.executeCommand('CClj');
-  const types = async () => parseNativeJson(await session.executeCommand('Ctlj')).map((mark: { offset: number }) => mark.offset);
-  expect(await types()).toEqual([0x1000, 0x1004, 0x1008, 0x100e]);
   await session.editFunction('0x1000', { kind: 'remove' });
   expect(session.describeFunction('0x1000')).toBeNull();
-  // rizin wrote these with the function.
-  expect(await types()).toEqual([0x1008]);
   expect(session.describeFunction('0x1008')?.record.name).toBe('between');
   expect(await session.executeCommand('CClj')).toBe(comments);
 });
-
-it.each([['abc', 'abc'], ['gr\xc3\xb6\xc3\x9f', 'gr\u00f6\u00df'], ['caf\xe9', 'caf\xe9'], ['qpryv\xc3\x9d\xc3', 'qpryv\xdd'], ['', '']])(
-  'reads the bytes %j of a marked string as %j', (bytes, text) => expect(decodeMarkedText(btoa(bytes))).toBe(text));

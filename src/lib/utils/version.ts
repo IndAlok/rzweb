@@ -1,6 +1,3 @@
-// where the engine lies: on this site or on another host.
-export const ENGINE_BASE = import.meta.env.VITE_WASM_BASE_URL?.replace(/\/+$/, '') || 'https://indalok.github.io/rzwasi';
-
 let cachedVersion: string | null = null;
 let fetching: Promise<string> | null = null;
 
@@ -19,7 +16,7 @@ async function fetchVersion(): Promise<string> {
   }
   
   try {
-    const response = await fetch(import.meta.env.BASE_URL + 'VERSION');
+    const response = await fetch('/VERSION');
     if (response.ok) {
       const version = cleanVersionText(await response.text());
       if (version) {
@@ -27,11 +24,14 @@ async function fetchVersion(): Promise<string> {
       }
     }
   } catch {
-    // Local VERSION missing, fall through to the remote source.
+    // Local /VERSION missing, fall through to the remote source.
   }
 
   try {
-    const response = await fetch(`${ENGINE_BASE}/VERSION`);
+    const base =
+      (import.meta as unknown as { env?: { VITE_WASM_BASE_URL?: string } }).env?.VITE_WASM_BASE_URL?.replace(/\/+$/, '') ||
+      'https://indalok.github.io/rzwasi';
+    const response = await fetch(`${base}/VERSION`);
     if (response.ok) {
       const version = cleanVersionText(await response.text());
       if (version) {

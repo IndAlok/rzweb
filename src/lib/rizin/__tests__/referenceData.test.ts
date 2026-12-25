@@ -3,13 +3,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, expect, onTestFinished } from 'vitest';
-import { fileLinks } from '../../../../mcp/src/fileLinks';
 import type { FormatQuery } from '../../../../mcp/src/formatDescriptions';
-import { readLine } from '../calculation';
 import { createContext, deleteContext, getRevision, listContexts, listRevisionMeta } from '../contextStore';
-import { address64 } from '../mappedPage';
 import { parseNativeJson } from '../nativeJson';
-import { locate } from '../navigation';
 import { fixture, fixtures, native, parity, reference, startSession } from './engine';
 
 afterEach(async () => {
@@ -39,7 +35,7 @@ parity('an attached signature file names functions like native, and going back t
   const { id } = await createContext({ name: 'stripped', data: fixture('stripped') });
   const session = await opened('stripped', id);
   const [file] = await session.projectFiles({ add: [{ path: 'own.sig', data }] });
-  expect([file.role, file.signatures]).toEqual(['data', 1]);
+  expect(file.role).toBe('data');
   await expect(session.applySignatures('own.sig')).rejects.toThrow('Analyze the file first');
   await session.executeCommand('aa');
   await session.checkpoint();
@@ -98,28 +94,4 @@ parity('the checksum of a range equals rz-hash', async () => {
   const hashed = execFileSync(join(dirname(native!), 'rz-hash'), ['-qq', '-a', 'sha256,crc32', sample('tiny')], { encoding: 'utf8' });
   expect(found!.checksums.map(({ value }) => value)).toEqual(hashed.trim().split(/\s+/));
   expect(() => session.checksums({ space: 'mapped', address: '0xffff0000' }, ['md5'])).toThrow('No mapping contains');
-});
-
-parity('a line is a number, an instruction or bytes, and equals what native says', async () => {
-  const session = await opened('tiny');
-  const found = async (text: string) => {
-    const { readings, problem } = await readLine(session as never, text, 0x401100, name => locate(session as never, name, [], fileLinks([], [], 0), 0));
-    return problem || Object.fromEntries(readings.flatMap(({ rows }) => rows.map(({ name, text }) => [name, text])));
-  };
-  const answers = (...commands: string[]) => reference(sample('tiny'), commands).map(text => text.trim());
-  for (const sum of ['0x10+4*2', '(1+2)*3', '2*-3', '1<<4', '6^3', '7%4', '0xffffffffffffffff', '~1', '0x7fffffff+1']) {
-    const { hex, octal } = parseNativeJson(answers(`%j "${sum}"`)[0]) as { hex: string; octal: string };
-    expect(await found(sum), sum).toMatchObject({ hex: address64(hex), octal: '0' + octal.replace(/^0+/, '') });
-  }
-  expect(await found('0-1')).toMatchObject({ decimal: '18446744073709551615', 'signed, 64 bits': '-1' });
-  expect(await found('main+0x10')).toMatchObject({ hex: address64((parseNativeJson(answers('%j main+0x10')[0]) as { hex: string }).hex) });
-  const [jump, call, back] = answers('pa "jmp 0x401200" @ 0x401100', 'pa "call main" @ 0x401100', 'pad e9fb000000 @ 0x401100');
-  expect(await found('jmp 0x401200')).toEqual({ '5 bytes': jump });
-  expect(await found('call main')).toEqual({ '5 bytes': call });
-  expect(await found('e9 fb 00 00 00')).toEqual({ '': back });
-  expect(await found('nop; ret')).toEqual({ '2 bytes': '90c3' });
-  expect(await found('1/0')).toBe('Rizin says: Division by Zero');
-  expect(await found('nothing+1')).toMatch('no single place with the name nothing');
-  for (const wrong of ['1+', '3 4', '(1+2', 'mov "eax', '`s 0`', '1;s 0', '$(s 0)']) expect(await found(wrong), wrong).toMatch('Rizin reads no number');
-  expect(await found('0x10000000000000000')).toBe('A number has up to 64 bits.');
 });

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { displayCell, isNumeric, tableAddress, type Column } from '@/lib/rizin/tableData';
-import { placesOf, visibleText } from '@/lib/visibleText';
+import { visibleText } from '@/lib/visibleText';
 
 export interface DataColumn<T> extends Column<T> {
   // has the name of a row, which is copied as its value and stands on top on a small screen. the first one with a value counts.
@@ -19,8 +19,12 @@ export interface DataColumn<T> extends Column<T> {
 export const PLACES = 3;
 export const LONGEST = 400;
 
+// letters that take two places in a font of fixed width.
+const wide = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/gu;
+
 export function textPlaces(text: string) {
-  return placesOf(visibleText(text.slice(0, LONGEST)));
+  const shown = visibleText(text.slice(0, LONGEST));
+  return shown.length + (/^[ -~]*$/.test(shown) ? 0 : (shown.match(wide)?.length ?? 0));
 }
 
 export const nameColumn = <T>(columns: DataColumn<T>[], row: T) => {

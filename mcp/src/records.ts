@@ -31,9 +31,6 @@ const fromBytes = 'Found by Rizin in the bytes of the file';
 const fromDebug = 'Debug information in the file';
 
 // where the rows of a table come from.
-// rizin reads these only when it opens a file. bytes that change later are not in them.
-export const fromHeaders = (table: Table) => /^i/.test(table) && table !== 'izzj' && table !== 'iTj';
-
 export const tableSources: Record<Table, string> = {
   tj: fromTypes, tsj: fromTypes, tuj: fromTypes, tej: fromTypes, ttj: fromTypes, tfj: fromTypes,
   avglj: 'Debug information in the file, or kept there by you',

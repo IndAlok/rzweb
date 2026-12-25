@@ -160,19 +160,6 @@ export const TABLE_SHORTCUTS: readonly KeyShortcut[] = [
   { keys: ['Shift', 'Left'], description: 'On a column, make it narrower. Right makes it wider' },
 ];
 
-// the listing, the graphs and the decompiler.
-export const CODE_SHORTCUTS: readonly KeyShortcut[] = [
-  { keys: ['Esc'], description: 'Back to the last place' },
-  { keys: KEYS.goTo, description: 'Go to an address or name' },
-  { keys: KEYS.references, description: 'References' },
-  { keys: KEYS.rename, description: 'Rename' },
-  { keys: KEYS.comment, description: 'Comment' },
-  { keys: KEYS.type, description: 'Set the type' },
-  { keys: KEYS.graph, description: 'Listing or graph' },
-  { keys: KEYS.hex, description: 'Show in hex' },
-  { keys: KEYS.decompiler, description: 'Decompiler' },
-];
-
 export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyShortcut[] }[] = [
   {
     view: 'terminal',
@@ -194,6 +181,15 @@ export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyS
       { keys: [MOD_KEY, 'A'], description: 'Select all instructions' },
       { keys: [MOD_KEY, 'C'], description: 'Copy the selected instructions' },
       { keys: ['Shift', 'F10'], description: 'Menu of the instruction' },
+      { keys: ['Esc'], description: 'Back to the last place' },
+      { keys: KEYS.goTo, description: 'Go to an address or name' },
+      { keys: KEYS.references, description: 'References' },
+      { keys: KEYS.rename, description: 'Rename' },
+      { keys: KEYS.comment, description: 'Comment' },
+      { keys: KEYS.type, description: 'Set the type' },
+      { keys: KEYS.graph, description: 'Listing or graph' },
+      { keys: KEYS.hex, description: 'Show in hex' },
+      { keys: KEYS.decompiler, description: 'Decompiler' },
     ],
   },
   {

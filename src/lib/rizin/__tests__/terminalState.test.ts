@@ -282,14 +282,12 @@ parity('finds the place of a typed number, name, sum or byte of the file, and re
   const find = (text: string) => locate(names, text, functions as RzFunction[], fileLinks(maps, files, size), size);
 
   // rizin reads these the same way.
-  const typed = ['main', 'main+4', 'main - 0x15', 'entry0', 'section..text', 'section..text+0x20', '4198400', '0x401000', '0x401000+16', ' main '];
+  const typed = ['main', 'main+4', 'main - 0x15', 'entry0', 'section..text', 'section..text+0x20', '4198400', '0x401000', '0x401000+16', '0X401000-1', ' main '];
   const [seeks] = reference(process.env.RZWEB_FIXTURES + '/tiny', ['aa;' + typed.map(text => `s ${text.replace(/ /g, '')};s`).join(';')]);
   const found = [];
   for (const text of typed) found.push(await find(text));
   expect(found).toEqual(seeks.trim().split('\n').map(at => ({ address: addressValue(at) })));
 
-  // rizin 0.10 takes no large X.
-  expect(await find('0X401000-1')).toEqual({ address: 0x400fff });
   // as an input method for chinese or japanese writes it.
   expect(await find('\uff4d\uff41\uff49\uff4e\uff0b\uff14')).toEqual(await find('main+4'));
   expect(await find('0xffff800000001001')).toEqual({ address: '18446603336221200385' });

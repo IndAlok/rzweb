@@ -4,10 +4,10 @@ import type { GraphElements, GraphNode } from '@/lib/rizin/graphs';
 import { mnemonicOf } from '@/lib/rizin/listingRows';
 import { lineText, type Hue, type Known } from '@/lib/rizin/operands';
 import { formatAddressShort, isLibrary } from '@/lib/utils/format';
-import { cutText, fitting, placesOf, visibleLine, visibleText } from '@/lib/visibleText';
+import { visibleLine, visibleText } from '@/lib/visibleText';
 import type { RzDisasmLine } from '@/types/rizin';
 
-// a piece of text in one colour. at counts places from the left, a wide letter has two.
+// a piece of text in one colour. at counts characters from the left.
 export interface Run { at: number; text: string; hue?: Hue }
 
 export interface Row {
@@ -16,14 +16,7 @@ export interface Row {
   runs: () => Run[];
 }
 
-export function rowText(row: Row) {
-  let end = 0;
-  return row.runs().map(({ at, text }) => {
-    const gap = ' '.repeat(at - end);
-    end = at + placesOf(text);
-    return gap + text;
-  }).join('');
-}
+export const rowText = (row: Row) => row.runs().reduce((text, run) => text.padEnd(run.at) + run.text, '');
 
 export interface Block {
   node: GraphNode;
@@ -33,7 +26,7 @@ export interface Block {
   // what the block does, for the parts of the graph where its text cannot be read.
   hue?: Hue;
   rows: Row[];
-  // in places.
+  // in characters.
   width: number;
 }
 
@@ -41,13 +34,15 @@ export interface Block {
 const WIDEST = 80;
 const NAME = 48;
 
+const cut = (text: string, most: number) => text.length > most ? text.slice(0, most - 1) + '…' : text;
+
 type CodeRow = Extract<BlockRow, { line: object }>;
 
 function fitted(runs: Run[]): Run[] {
   const last = runs[runs.length - 1];
-  if (!last || last.at + placesOf(last.text) <= WIDEST) return runs;
+  if (!last || last.at + last.text.length <= WIDEST) return runs;
   return runs.filter(({ at }) => at < WIDEST).map((run, i, all) =>
-    i < all.length - 1 && run.at + placesOf(run.text) < WIDEST ? run : { ...run, text: fitting(run.text, WIDEST - 1 - run.at) + '…' });
+    i < all.length - 1 && run.at + run.text.length < WIDEST ? run : { ...run, text: run.text.slice(0, WIDEST - 1 - run.at) + '…' });
 }
 
 function codeRuns(row: CodeRow, addresses: number, mnemonics: number, known: Known): Run[] {
@@ -56,7 +51,7 @@ function codeRuns(row: CodeRow, addresses: number, mnemonics: number, known: Kno
   let at = addresses;
   const add = (text: string, hue?: Hue) => {
     runs.push({ at, text, hue });
-    at += placesOf(text);
+    at += text.length;
   };
   add(mnemonic.text, mnemonic.hue);
   at = Math.max(at + 1, addresses + mnemonics);
@@ -72,8 +67,8 @@ function codeRuns(row: CodeRow, addresses: number, mnemonics: number, known: Kno
 const codeWidth = ({ line, remarks }: CodeRow, addresses: number, mnemonics: number) => {
   const text = line.disasm.split('\n').map(visibleLine).join(' ');
   const first = mnemonicOf(text).length;
-  return addresses + Math.max(first + 1, mnemonics) + Math.max(0, placesOf(text) - first - 1)
-    + (remarks.length ? 2 + remarks.reduce((sum, remark) => sum + 2 + placesOf(visibleLine(remark)), 0) : 0);
+  return addresses + Math.max(first + 1, mnemonics) + Math.max(0, text.length - first - 1)
+    + (remarks.length ? 2 + remarks.reduce((sum, remark) => sum + 2 + visibleLine(remark).length, 0) : 0);
 };
 
 // what a block of code does first of all: leave the function, call others or use a string.
@@ -103,8 +98,8 @@ const NO_TEXT: BlockText = { labels: [], rows: [] };
 // what is written in every block of a graph. rows are put together when they come into view.
 export function blocksOf({ nodes, edges }: GraphElements, texts: ReadonlyMap<string, BlockText>, { calls, text, addresses, known }: BlockOptions): Block[] {
   if (calls) return nodes.map(node => {
-    const name = cutText(visibleText(node.label) || '<unnamed>', NAME) + (node.expandable ? ' +' : '');
-    return { node, address: '', name, hue: isLibrary(node.label) ? 'lib' : 'func', rows: [], width: placesOf(name) };
+    const name = cut(visibleText(node.label) || '<unnamed>', NAME) + (node.expandable ? ' +' : '');
+    return { node, address: '', name, hue: isLibrary(node.label) ? 'lib' : 'func', rows: [], width: name.length };
   });
   const cases = new Map<string, string[]>();
   const followed = new Set<string>();
@@ -119,18 +114,18 @@ export function blocksOf({ nodes, edges }: GraphElements, texts: ReadonlyMap<str
     const own = node.offset == null ? undefined : known.names.get(node.offset);
     // the labels of cases are those of the edges, which name all of them at once.
     const names = [own, ...cases.get(node.id) ?? [], ...labels.filter(name => name !== own && !/^(?:case |default$)/.test(name))];
-    const name = cutText(visibleText(names.filter(Boolean).join(', ')), NAME);
-    const address = digitsOf(node.offset) || cutText(visibleText(node.label), NAME);
+    const name = cut(visibleText(names.filter(Boolean).join(', ')), NAME);
+    const address = digitsOf(node.offset) || cut(visibleText(node.label), NAME);
     const shown = text ? lines : [];
     const mnemonics = 1 + Math.min(12, shown.reduce((most, { line }) => line ? Math.max(most, mnemonicOf(line.disasm).length) : most, 6));
     const rows = shown.map((row): Row => row.line
       ? { line: row.line, runs: once(() => codeRuns(row, digits, mnemonics, known)) }
-      : { runs: once(() => [{ at: 0, text: cutText(visibleLine(row.text), WIDEST), hue: row.text[0] === ';' ? 'ink-3' : 'ink-2' }]) });
+      : { runs: once(() => [{ at: 0, text: cut(visibleLine(row.text), WIDEST), hue: row.text[0] === ';' ? 'ink-3' : 'ink-2' }]) });
     if (node.external) rows.unshift({ runs: () => [{ at: 0, text: 'outside the function', hue: 'ink-3' }] });
-    const width = shown.reduce((most, row) => Math.max(most, row.line ? codeWidth(row, digits, mnemonics) : placesOf(visibleLine(row.text))), node.external ? 20 : 0);
+    const width = shown.reduce((most, row) => Math.max(most, row.line ? codeWidth(row, digits, mnemonics) : visibleLine(row.text).length), node.external ? 20 : 0);
     return {
       node, address, name, rows, hue: hueOf(node, lines, i > 0 && !followed.has(node.id), known),
-      width: Math.max(placesOf(address) + (name && 3 + placesOf(name) || 0), Math.min(WIDEST, width)),
+      width: Math.max(address.length + (name && 3 + name.length || 0), Math.min(WIDEST, width)),
     };
   });
 }

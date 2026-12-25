@@ -38,8 +38,8 @@ export function CodeView({ code: { fn, whole, reading, lines, report, problem, l
   return (
     <div className="flex h-full flex-col bg-sheet">
       <div ref={head} data-head="" className={cn(headLine, 'pl-3')}>
-        <span title={report ?? name} translate={fn ? 'no' : undefined} className="min-w-0 shrink-[99] truncate font-mono text-xs leading-[inherit]">{name}</span>
-        <span className="ml-3 mr-auto min-w-0 truncate pr-3 tabular-nums text-ink-3">
+        <span title={report ?? name} translate={fn ? 'no' : undefined} className="min-w-0 truncate font-mono text-xs leading-[inherit]">{name}</span>
+        <span className="ml-3 mr-auto shrink-0 pr-3 tabular-nums text-ink-3">
           {shown ? whole ? count : `first ${count}${reading ? ', loading the rest' : ''}` : loading && 'Loading disassembly'}
           {shown && whole && reading && <span className="late">, updating</span>}
         </span>

@@ -13,11 +13,9 @@ function useDialogFocus(first?: React.RefObject<HTMLElement | null>) {
   return {
     onOpenAutoFocus: (event: Event) => {
       opener.current = document.activeElement as HTMLElement | null;
-      // a field to search in would bring up the keyboard of a phone, over what the dialog shows.
-      const to = !matchMedia('(pointer: coarse)').matches || first?.current?.matches(':not([type=search])') ? first?.current : event.currentTarget as HTMLElement;
-      if (!to) return;
+      if (!first?.current) return;
       event.preventDefault();
-      to.focus();
+      first.current.focus();
     },
     onCloseAutoFocus: (event: Event) => {
       event.preventDefault();

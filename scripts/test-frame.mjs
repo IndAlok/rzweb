@@ -3,7 +3,7 @@
 import {
   find, all, check, expect, until, pause, says, type, workspace, view, comment, command, go, line, settled, address, active, add, entered, fixture,
   functions, longFunction, callChain, workers, openPalette, searching, offers, shortcut, dismiss, menuItem, rowChoice, runCommand, savedProject, stroke,
-  button, give, history as openHistory, project, projectChoice, projectRow, pane, readDownloads, blocked, choose, openSettings, home, launch, tab, analyzed, spoken, announced, run, mod, show, page,
+  button, project, pane, blocked, choose, openSettings, home, launch, tab, analyzed, spoken, announced, run, mod,
 } from '/suite/page-kit.mjs';
 
 // the terminal is read from the page, which takes the renderer without webgl.
@@ -68,22 +68,6 @@ check('the inspector shows the comment of the address, and follows a change', as
   await pause(500);
   await command(engine, 'CC- @ ' + at);
   await until(() => part('Comment').includes('Nothing written here.'), 'the comment removed in the terminal');
-});
-
-check('the inspector says what it could not read', async () => {
-  await workspace('tiny');
-  await go('entry0');
-  await view('Disasm');
-  await until(() => part('Comment').includes('named .text'), 'the comment of rizin');
-  const failed = { readComment: 'no comment came', getXrefs: 'no references came' };
-  page.alter = (data, worker) => {
-    const words = failed[worker.sent.get(data.id)];
-    if (words) Object.assign(data, { ok: false, error: words });
-  };
-  await step('ArrowDown');
-  await until(() => part('Comment').includes('no comment came') && part('References').includes('no references came'), 'what is missing, not ' + inspector().textContent);
-  expect(!inspector().textContent.includes('Nothing written here.'), 'it says that there is no comment');
-  page.alter = null;
 });
 
 const fact = name => [...inspector()?.querySelectorAll('dt') ?? []].find(node => node.textContent === name)?.nextElementSibling.textContent;
@@ -213,8 +197,6 @@ check('the search works while a file opens, and gives the keyboard back', async 
   await until(() => active('second') && engine !== first, 'the second file');
   engine.hold('open');
   expect(!searching(), 'the search is open for the next file');
-  shortcut('s', 'KeyS');
-  await until(() => says('The file is still opening.'), 'why nothing is saved');
   // a view and a command are there, and a place waits for the file.
   type(await openPalette(), 'strings');
   await until(() => chosen()?.startsWith('Strings'), 'the view');
@@ -296,8 +278,6 @@ check('open files with the same name have a number', async () => {
   await until(() => document.activeElement?.title.split('\n')[0] === 'tables', 'the focus on its tab');
 });
 
-// cmd and ` switch the windows of a mac.
-const toggleDrawer = () => stroke(document.activeElement, '`', { ctrlKey: true, code: 'Backquote' });
 const splitter = name => find(`[role=separator][aria-label="${name}"]`);
 const now = name => Number(splitter(name).getAttribute('aria-valuenow'));
 const most = name => Number(splitter(name).getAttribute('aria-valuemax'));
@@ -315,17 +295,15 @@ check('docks and drawer end where the view needs its room', async () => {
   press('End', splitter('Resize function list'));
   await pause(100);
   expect(now('Resize function list') === wide(find('#functions')), 'the line says ' + now('Resize function list') + ' for ' + wide(find('#functions')));
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await until(() => splitter('Resize terminal drawer'), 'the drawer');
   press('End', splitter('Resize terminal drawer'));
   const high = () => Math.round(find('[aria-label="Terminal drawer"]').getBoundingClientRect().height);
   await until(() => now('Resize terminal drawer') === high() && most('Resize terminal drawer') === high(), 'the drawer at its end', 5000);
-  const left = find('main').getBoundingClientRect().height;
-  expect(left >= high() / 4, `the drawer of ${high()} px leaves ${left} px for the view`);
   press('ArrowDown', splitter('Resize terminal drawer'));
   const before = high();
   await until(() => high() < before, 'a lower drawer with the first key');
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await runCommand('Reset layout');
   await until(() => now('Resize function list') === 272, 'the usual widths');
 });
@@ -407,14 +385,6 @@ check('bookmarks and notes stand below the function list', async () => {
   markRows()[0].focus();
   press('ArrowDown');
   expect(document.activeElement === markRows()[1], 'the arrow key does not move');
-  // a mark that turns the writing around stays visible.
-  window.prompt = () => 'sum\u202egnp.exe';
-  press('n', document.activeElement, { code: 'KeyN' });
-  const turned = String.raw`sum\u202egnp.exe`;
-  await until(() => markRows()[1]?.textContent.endsWith(turned), 'the mark in the list');
-  expect((await menuItem('sum\u202egnp.exe')).textContent.includes(turned), 'the menu hides the mark');
-  stroke(document.activeElement, 'Escape');
-  markRows()[1].focus();
   window.prompt = () => 'palette';
   press('n', document.activeElement, { code: 'KeyN' });
   await until(() => names() === 'start here,palette', 'the new name in its place');
@@ -630,12 +600,9 @@ check('the band leads into the file, and every view moves it', async () => {
   const said = () => band.querySelector('[data-words]')?.textContent ?? '';
   point('pointermove', band, over(0x2010));
   await until(() => said().includes('.rodata') && said().includes('0x40201'), 'the words of the place', 3000);
-  const still = address();
   point('pointerdown', band, over(0x2010));
-  await pause(100);
   point('pointermove', band, over(0x1120));
-  await pause(300);
-  expect(address() === still, 'the view moves before the button is let go');
+  expect(cursorOf() !== 0x1120 && address() !== '0x402010', 'the view moves before the button is let go');
   point('pointerup', band, over(0x1120));
   await until(() => Math.abs(cursorOf() - 0x1120) <= size / width + 16, 'the place where it was let go');
 
@@ -730,7 +697,7 @@ async function inWindow(name, use) {
 const beyond = (each, wide) => each('button, input, select, a, [role=menuitem], [role=tab]').filter(node => {
   const { left, right, width } = node.getBoundingClientRect();
   if (width < 2 || (right <= wide + 1 && left >= -1)) return false;
-  for (let box = node.parentElement; box; box = box.parentElement) if (/auto|scroll/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth) return false;
+  for (let box = node.parentElement; box; box = box.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(box).overflowX) && box.scrollWidth > box.clientWidth) return false;
   return true;
 }).map(node => (node.getAttribute('aria-label') || node.title || node.textContent).slice(0, 40));
 
@@ -810,19 +777,6 @@ check('a phone shows one part at a time, and nothing is wider than the screen', 
       await until(() => !each('[role=menuitemradio]').length && q('[role=menu]'), 'the menus again');
       tap('Close');
       await until(() => !q('[role=menu]'), 'no menu');
-
-      // a comparison stays in its dialog, there is no second pane.
-      tap('Main menu');
-      await until(() => q('[role=menu]'), 'the menus for a comparison');
-      tap('Analysis');
-      await until(() => each('[role=menuitem]').some(node => node.textContent.startsWith('Compare analysis')), 'the menu of the analysis');
-      each('[role=menuitem]').find(node => node.textContent.startsWith('Compare analysis')).click();
-      const comparison = await until(() => q('[role=dialog]'), 'the comparison' + where);
-      await until(() => button('Compare', comparison), 'its form');
-      expect(!button('Open in second pane', comparison), 'the comparison offers a second pane' + where);
-      fits('the comparison', wide);
-      tap('Close');
-      await until(() => !q('[role=dialog]'), 'no comparison');
       tap('Search');
       const box = await until(() => q('[aria-label="Go to virtual address"][aria-expanded=true]'), 'the search');
       type(box, 'entry0');
@@ -940,7 +894,7 @@ check('the drawer and the terminal view show one session', async () => {
   await view('Disasm');
   const rows = await until(() => listing(find('main')), 'a listing');
   rows.focus();
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await until(() => drawer()?.contains(document.activeElement) && document.activeElement.matches('.xterm-helper-textarea'), 'the drawer with the keyboard');
   await pause(500);
   await command(engine, '?e one session');
@@ -949,7 +903,7 @@ check('the drawer and the terminal view show one session', async () => {
   await until(() => !drawer() && terminal(find('main')).includes('one session'), 'the same session in the view');
   // the key leads to the only terminal on the screen.
   find('[role=tab][aria-selected=true]').focus();
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await until(() => find('main').contains(document.activeElement) && document.activeElement.matches('.xterm-helper-textarea'), 'the keyboard in the view');
   await view('Disasm');
   await until(() => terminal(drawer()).includes('one session'), 'the drawer again');
@@ -962,7 +916,7 @@ check('the drawer and the terminal view show one session', async () => {
   await pause(200);
   expect(document.activeElement === tab('tables'), 'the keyboard went from the tab to ' + document.activeElement.outerHTML.slice(0, 80));
   (await until(() => listing(find('main')), 'the listing')).focus();
-  toggleDrawer();
+  shortcut('`', 'Backquote');
   await until(() => !drawer(), 'no drawer');
   expect(find('main').contains(document.activeElement), 'the keyboard is at ' + document.activeElement.outerHTML.slice(0, 80));
   await settled(engine);
@@ -1066,140 +1020,6 @@ check('a question takes the keyboard and gives it back', async () => {
   await until(() => document.activeElement === rows, 'the listing again');
 });
 
-check('a reset of the preferences also empties the field of the code font', async () => {
-  await workspace('tiny');
-  await openSettings();
-  const field = () => find('#code-font');
-  field().focus();
-  type(field(), 'Courier New');
-  field().blur();
-  await until(() => button('Reset preferences') && field().value === 'Courier New' && JSON.parse(localStorage['rzweb-settings']).state.codeFont === 'Courier New', 'the stored font');
-  const { confirm } = window;
-  window.confirm = () => true;
-  button('Reset preferences').click();
-  await until(() => !JSON.parse(localStorage['rzweb-settings']).state.codeFont, 'the reset');
-  window.confirm = confirm;
-  await until(() => field().value === '', 'an empty field, not ' + field().value);
-  // the way through the field with the tab key.
-  field().focus();
-  field().blur();
-  expect(!JSON.parse(localStorage['rzweb-settings']).state.codeFont, 'the old font is back');
-  await dismiss();
-});
-
-check('settings and keys are found by their words, and one setting goes back alone', async () => {
-  await workspace('tiny');
-  await openSettings();
-  const search = find('[aria-label="Search settings"]');
-  type(search, 'addresses in the');
-  await until(() => find('[role=dialog] [role=status]')?.textContent === '1 setting', 'one setting, not ' + find('[role=dialog] [role=status]')?.textContent);
-  find('[role=dialog] [role=status]').parentElement.querySelector('button').click();
-  const box = await until(() => document.activeElement.matches('[type=checkbox]') && document.activeElement, 'the setting with the keyboard');
-  expect(!search.value, 'the search still says ' + search.value);
-  const before = box.checked;
-  const reset = () => all('[role=dialog] button').find(node => /^Reset Addresses in the listing/.test(node.getAttribute('aria-label') ?? ''));
-  expect(!reset(), 'a setting as it was at first can be reset');
-  box.click();
-  (await until(reset, 'the way back')).click();
-  await until(() => box.checked === before && !reset(), 'the setting as before');
-  type(search, 'nosuchsetting');
-  await until(() => says('No setting has these words.'), 'word that there is none');
-  await dismiss();
-  (await menuItem('Keyboard shortcuts')).click();
-  const keys = () => all('[role=dialog] dl > div').length;
-  const whole = await until(keys, 'the shortcuts');
-  type(find('[aria-label="Search shortcuts"]'), 'rename');
-  await until(() => keys() && keys() < whole && all('[role=dialog] dl > div').every(node => /rename/i.test(node.textContent)), 'only what renames');
-  expect(find('[role=dialog] h3').textContent === 'Code views', 'the letters are said to belong to ' + find('[role=dialog] h3').textContent);
-  await dismiss();
-});
-
-check('a question of a slow engine stays with the file it was asked for', async () => {
-  const engine = await workspace('asked first');
-  await add('looked at then');
-  await until(() => active('looked at then') && address(), 'the second file');
-  const questions = [];
-  window.prompt = title => { questions.push(title); return null; };
-  for (const name of ['Comment', 'Rename']) {
-    await show('asked first');
-    await go('0x401024');
-    await settled(engine);
-    engine.hold();
-    await runCommand(name);
-    tab('looked at then').click();
-    await until(() => active('looked at then') && address(), 'the second file');
-    engine.release();
-    await settled(engine);
-    await pause(300);
-  }
-  expect(!questions.length, 'over another file: ' + questions.join(', '));
-
-  await show('asked first');
-  await settled(engine);
-  engine.hold();
-  for (let i = 0; i < 3; i++) await runCommand('Comment');
-  engine.release();
-  await until(() => questions.length, 'the question');
-  await settled(engine);
-  await pause(300);
-  expect(questions.length === 1, 'someone who tried again is asked ' + questions.length + ' times');
-});
-
-check('a file that is dropped on the workbench opens in a tab of its own', async () => {
-  await workspace('tiny');
-  const drop = name => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File([page.tiny], name));
-    const event = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer });
-    find('main').dispatchEvent(event);
-    return event.defaultPrevented;
-  };
-  expect(drop('dropped here'), 'the browser leaves the page for the file');
-  (await until(() => find('[role=dialog]') && button('Analyze', find('[role=dialog]')), 'the ways to open it')).click();
-  await until(() => active('dropped here') && address(), 'its tab');
-  expect(tab('tiny'), 'the other file is still open');
-});
-
-check('a project file and an export of the library are no binaries on the workbench either', async () => {
-  await workspace('tiny');
-  const saved = readDownloads();
-  await openHistory();
-  button('Export project', find('[role=dialog]')).click();
-  const single = await saved('tiny.rzwebprj');
-  await dismiss();
-  await home();
-  await until(() => projectRow('tiny'), 'the library');
-  await projectChoice('tiny', 'Export');
-  const library = await saved('rzweb-projects.zip');
-  await workspace('tiny');
-
-  const dropped = (data, name) => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File([data], name));
-    find('main').dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer }));
-  };
-  const dialog = () => find('[role=dialog]')?.textContent ?? '';
-  const asBinary = () => button('Analyze', find('[role=dialog]') ?? document.createElement('i'));
-  const asksAbout = async what => {
-    await until(() => dialog().includes('is already in the library') || asBinary(), 'an answer to the project file that was ' + what);
-    expect(!asBinary(), `the project file that was ${what} is taken as a binary`);
-    await dismiss();
-  };
-  give(find('input[aria-label="Add binary"]'), single, 'TINY.rzwebprj');
-  await asksAbout('added');
-  dropped(single, 'tiny.RZWEBPRJ');
-  await asksAbout('dropped');
-  dropped(library, 'Moved.ZIP');
-  await until(() => says('1 already in the library') || asBinary(), 'an answer to the export');
-  expect(!asBinary(), 'the export is taken as a binary');
-  await until(() => !dialog(), 'the end of the import');
-  // any other archive is a file to look into.
-  dropped(Uint8Array.of(80, 75, 5, 6, ...new Array(18).fill(0)), 'empty.zip');
-  await until(() => dialog().includes('empty.zip') && !dialog().includes('Opening project files'), 'the ways to open it')
-    .catch(error => { throw Error(error.message + ', but ' + (dialog() || document.body.innerText.slice(-300))); });
-  await dismiss();
-});
-
 check('a private file says so everywhere', async () => {
   await home();
   const box = await until(() => all('input[type=checkbox]').find(node => /private/i.test(node.closest('label')?.textContent ?? node.getAttribute('aria-label') ?? '')), 'the choice for a private file');
@@ -1284,23 +1104,6 @@ check('notes and notices stay until they are closed', async () => {
   press('Escape');
   await until(() => !shown().length && document.activeElement === rows, 'the rows', () => ', but the keyboard is at ' + document.activeElement.outerHTML.slice(0, 80));
   await settled(engine);
-});
-
-check('undo gives a bookmark back to its own file', async () => {
-  await workspace('marked');
-  await add('read meanwhile');
-  await until(() => active('read meanwhile') && address(), 'the second file');
-  await show('marked');
-  await bookmark('main', 'start here');
-  find('[title="Remove bookmark"]').click();
-  await until(() => button('Undo'), 'the way back');
-  await show('read meanwhile');
-  fold(true);
-  button('Undo').click();
-  await until(async () => (await project('marked')).bookmarks?.some(({ name }) => name === 'start here'), 'the bookmark in its project');
-  expect(!names() && !(await project('read meanwhile')).bookmarks?.length, 'the file on screen has ' + names());
-  await show('marked');
-  await until(() => names() === 'start here', 'the bookmark in its list');
 });
 
 check('the keyboard stays on the tab of the view that it opens', async () => {

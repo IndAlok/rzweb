@@ -54,17 +54,6 @@ describe('the text of a block', () => {
     expect(rows.map(rowText)).toEqual(['1000  push   rbp  ; a\\nb\\x07', '; a b\\u202e']);
     expect(width).toBeGreaterThanOrEqual(rowText(rows[0]).length);
   });
-
-  it('gives a wide letter two places, so nothing stands on top of it or leaves the block', () => {
-    const { rows, width } = block({ rows: [{ line: push, remarks: ['漢字', 'arg1'] }] });
-    expect(rowText(rows[0])).toBe('1000  push   rbp  ; 漢字, arg1');
-    expect(rows[0].runs().slice(-3).map(({ at }) => at)).toEqual([20, 24, 26]);
-    expect(width).toBeGreaterThanOrEqual(30);
-    const long = block({ rows: [{ line: push, remarks: ['漢'.repeat(60)] }] });
-    expect(rowText(long.rows[0])).toBe('1000  push   rbp  ; ' + '漢'.repeat(29) + '…');
-    const named = blocksOf(graph([node('漢'.repeat(9))]), new Map(), { ...options, calls: true })[0];
-    expect(named.width).toBe(18);
-  });
 });
 
 describe('the head of a block', () => {

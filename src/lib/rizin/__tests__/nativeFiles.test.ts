@@ -13,7 +13,7 @@ import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { flagName } from '../../../../mcp/src/flags';
 import { visibleMapping } from '../../../../mcp/src/location';
 import { targets, type RawTarget } from '../../../../mcp/src/target';
-import { containers, downloaded, fixture, fixtures, later, native, older, parity, reference, runtime, startSession, withEngine } from './engine';
+import { containers, downloaded, fixture, fixtures, native, older, parity, reference, runtime, startSession, withEngine } from './engine';
 
 // pe64.exe ends with an empty import directory. give it a module, two names and their slots.
 function withImports(file: Uint8Array) {
@@ -95,7 +95,7 @@ parity(
     });
     // a target without system calls or descriptions has empty tables.
     expect(lookups).toMatchObject({
-      tiny: [363, 149, 1411], 'arm.o': [44, later ? 116 : 115, 162], 'mips.o': [44, 74, 252], 'ppc.o': [0, later ? 305 : 244, 1343], 'constant.wasm': [0, 3, 0],
+      tiny: [363, 149, 1411], 'arm.o': [44, 115, 162], 'mips.o': [44, 74, 252], 'ppc.o': [0, 244, 1343], 'constant.wasm': [0, 3, 0],
     });
   },
 );
@@ -131,7 +131,7 @@ withEngine('gives a record a file offset only where the file holds the bytes of 
     }
   }
   // registers and vectors, a relocation at an address made of text, empty sections, entries and a header that lie elsewhere.
-  expect(refused).toEqual({ 'zero.elf': 1, 'records-pe64.exe': 1, 'win32.obj': 2, ...later ? {} : { 'mac.o': 1 }, 'fixture.nes': 22 });
+  expect(refused).toEqual({ 'zero.elf': 1, 'records-pe64.exe': 1, 'win32.obj': 2, 'mac.o': 1, 'fixture.nes': 22 });
 });
 
 parity('keeps flags, aliases and a renamed space like native, live and after a project reload', async ({ onTestFinished }) => {

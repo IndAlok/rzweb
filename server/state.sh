@@ -46,7 +46,6 @@ done
 if [ -S /run/rzweb/http.sock ]; then
   health=$(curl --silent --max-time 10 --unix-socket /run/rzweb/http.sock http://localhost/health || echo 'no answer')
   row health "$health"
-  [[ $health != *'"disk_full":true'* ]] || bad+=('the server takes no new files, because the disk has less room than disk_reserve_mb keeps free')
   # shellcheck disable=SC2016
   killed=$(awk '$1 == "oom_kill" { print $2 }' "/sys/fs/cgroup$(shown rzweb ControlGroup)/memory.events" 2>/dev/null)
   [ "${killed:-0}" = 0 ] || row 'out of memory' "$killed engines were ended since the start"

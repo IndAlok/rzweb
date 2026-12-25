@@ -22,7 +22,6 @@ import { visibleText } from '@/lib/visibleText';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { exportFormats, exportName, exportTable, type ExportedTable, type ExportFormat, type ExportSource } from '../../../mcp/src/exportManifest';
 import { Button } from './Button';
-import { ReportProblem } from './ReportProblem';
 import { Input } from './Input';
 import { ContextMenu, MenuButton, type ContextMenuState, type MenuEntry } from './Menu';
 import { Select } from './Select';
@@ -468,7 +467,12 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
   const [pageLabel, pageStep] = collecting ? ['Cancel export', () => exporting.abort()] as const
     : readAll ? ['Stop reading', () => setStopped({ all: readAll })] as const
     : partly ? ['Read the rest', () => setStopped(null)] as const : [];
-  const problem = !ready && !loading && !reloading && <ReportProblem message={state.message} onReload={onReload && (() => void reload())} />;
+  const problem = !ready && !loading && !reloading && (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule bg-chrome px-2 py-1">
+      <p role="status">{state.message}</p>
+      {onReload && <Button variant="outline" size="sm" onClick={() => void reload()}>Reload</Button>}
+    </div>
+  );
   const exportButton = source && (
     <MenuButton label={'Export ' + title} entries={() => (Object.keys(exportFormats) as ExportFormat[]).map(format => (
       { label: `Export ${title} as ${exportFormats[format]}${exportedPart ? ', ' + exportedPart : ''}`, run: () => void download(format) }))}>
@@ -480,7 +484,7 @@ export function DataTable<T>({ title, heading, noun = ROWS, rows, columns: allCo
     <section className={cn('flex h-full min-h-0 flex-col bg-sheet text-sm', className)} aria-label={title} onKeyDown={onFind}>
       <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 border-b border-rule px-2 py-1.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          {heading && <h3 className="font-semibold max-sm:w-full">{title}</h3>}
+          {heading && <h3 className="font-semibold">{title}</h3>}
           <div className="relative max-w-[280px] flex-[1_1_168px] max-sm:max-w-none max-sm:basis-24">
             <Input ref={field} className="sm pr-7 pointer-coarse:pr-10" value={query} aria-label={filterName} placeholder={small ? 'Filter' : 'Filter columns or address'}
               {...asTyped} enterKeyHint="go" onChange={event => setQuery(event.target.value)} onKeyDown={onFieldKey} />

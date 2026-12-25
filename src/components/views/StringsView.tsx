@@ -35,7 +35,7 @@ function ScanForm({ scan, busy, onScan }: { scan: StringScan; busy: boolean; onS
 }
 
 export function StringsView({ strings, imageSize, onReferences, state, onReload, ...controls }: StringsProps) {
-  const [wantedEncoding, setEncoding] = useKept('String encoding', '');
+  const [encoding, setEncoding] = useKept('String encoding', '');
   const [minimum, setMinimum] = useKept('String length', '');
   const [reading, setReading] = useState(false);
   const scan = state?.scan ?? standardScan;
@@ -50,8 +50,6 @@ export function StringsView({ strings, imageSize, onReferences, state, onReload,
     }
   };
   const encodings = useMemo(() => [...new Set(strings.map(item => item.type).filter(Boolean))].sort(), [strings]);
-  // a list that was read in another encoding has none of the chosen one.
-  const encoding = encodings.includes(wantedEncoding) ? wantedEncoding : '';
   const rows = useMemo(() => strings.filter(row => (!encoding || row.type === encoding)
     && (!minimum || row.length >= Number(minimum))), [strings, encoding, minimum]);
   const columns = useMemo<DataColumn<RzString>[]>(() => [
