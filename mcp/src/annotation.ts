@@ -34,7 +34,7 @@ export function commentArgument(text: string) {
   if (bytes.length > 8192) throw new Error('Comments can contain up to 8192 UTF-8 bytes.');
   if (text.includes('\0') || new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) !== text)
     throw new Error('Comments must be valid Unicode without NUL.');
-  // CCu and fC take an encoded argument, which keeps the text of a person out of the command.
+  // CCu and fC accept an encoded argument. Keep all user text out of the command grammar.
   return 'base64:' + btoa(String.fromCharCode(...bytes));
 }
 
@@ -51,7 +51,7 @@ export function functionName(run: Run, address: string) {
   return row.name;
 }
 
-// before the snapshot for a rollback, because nothing here changes the core.
+// Prepare before taking a rollback snapshot. No command here changes the core.
 export function prepareAnnotation(run: Run, edit: AnnotationEdit) {
   const { kind, value } = edit;
   const address = address64(edit.address);
@@ -132,7 +132,7 @@ export function decodeInstructionComment(input?: string) {
     const bytes = Uint8Array.from(atob(input), c => c.charCodeAt(0));
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    // some older plug-ins return text directly.
+    // Some older plugins returned text directly.
     return input;
   }
 }

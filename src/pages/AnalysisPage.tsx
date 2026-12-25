@@ -206,7 +206,7 @@ export default function AnalysisPage() {
   const [over, setOver] = useState<'functions' | 'inspector' | null>(null);
   const [statusOpen, setStatusOpen] = useState(false);
   const lastViews = useRef<Partial<Record<PlaceId, ActivePanel>>>({});
-  // every tab has an engine of its own.
+  // Each tab holds a full WASM worker, so cap the count (tighter on mobile).
   const maxTabs = useTabLimit();
   const atTabLimit = tabs.length >= maxTabs;
 
@@ -337,6 +337,9 @@ export default function AnalysisPage() {
   } = useFrontPane(currentAddress, companion === 'hex' && linkedOffset !== null ? links.addressesOf(besideByte.by === besideBy ? besideByte.offset : linkedOffset)[0] ?? null
     : companion === 'disasm' || companion === 'decompiler' ? pinned?.address ?? null : null);
   useKeptFocus(mainRef, currentView);
+  // what told of the opening had the keyboard.
+  const opened = analysisReady && !isLoading;
+  useEffect(() => { if (opened && mainRef.current && document.activeElement === document.body) return enter(mainRef.current); }, [opened, activeTabId]);
   useKeptFocus(secondRef, showCompanion ? companion : '', mainRef);
   // the hex view that keys, menus and the inspector mean. its byte can have no address.
   const bytePane = front && showCompanion && companion === 'hex' && linkedOffset !== null ? 'second' : !beside && currentView === 'hex' ? 'main' : null;
@@ -1347,7 +1350,13 @@ export default function AnalysisPage() {
       functions: () => togglePart('functions'), inspector: () => togglePart('inspector'), drawer: () => togglePart('drawer'),
       settings: () => act.settings(), shortcuts: act.shortcuts,
     },
-    view, step: navigation.step, find: () => !!activeInstance && !!mainRef.current && findIn(mainRef.current), code: (command, inPane) => { if (activeInstance) (inPane ? paneKeys : codeKeys)[command](); },
+    // the keyboard goes along, on the tabs from one to the other.
+    view: id => {
+      if (id === currentView) on.main(); else if (!document.activeElement?.closest('[aria-label=Views]')) mainRef.current?.focus({ preventScroll: true });
+      view(id);
+    },
+    undo: () => toast.info(currentView === 'hex' && !writeMode ? 'Unlock editing first.' : 'Only byte edits can be undone, in the Hex view or the Edit menu.'),
+    step: navigation.step, find: () => !!activeInstance && !!mainRef.current && findIn(mainRef.current), code: (command, inPane) => { if (activeInstance) (inPane ? paneKeys : codeKeys)[command](); },
   });
 
   const fileName = currentFile?.name;
@@ -1604,7 +1613,7 @@ export default function AnalysisPage() {
           {activeInstance?.changes.bytes && <StatusButton title={'Save binary\n' + changes} disabled={exportingBinary} onClick={act.saveBinary}>
             <span className="text-danger">{activeInstance.changes.download ? 'bytes changed' : 'bytes downloaded'}</span>
           </StatusButton>}
-          <StatusButton title={writeMode ? 'Lock editing' : 'Unlock editing'} disabled={!activeInstance || locking} onClick={act.lock}
+          <StatusButton title={writeMode ? 'Lock editing' : 'Unlock editing'} disabled={!activeInstance} aria-disabled={locking} onClick={() => { if (!locking) act.lock(); }}
             className={cn('w-[11ch] justify-center', writeMode && 'font-semibold text-ink')}>{writeMode ? 'editing' : 'read only'}</StatusButton>
           {saveState()}
           {engineState()}

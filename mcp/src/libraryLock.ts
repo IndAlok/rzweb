@@ -60,7 +60,7 @@ export async function stopped(owner: ProcessOwner) {
   try {
     process.kill(owner.pid, 0);
   } catch (error) {
-    // no permission counts as a running owner.
+    // Permission errors are treated as a running owner.
     return error instanceof Error && 'code' in error && error.code === 'ESRCH';
   }
   const started = owner.started && await startTime(owner.pid);
@@ -73,7 +73,8 @@ async function acquire(directory: string, owner: Owner) {
     await fs.mkdir(temporary, { mode: 0o700 });
     await fs.writeFile(path.join(temporary, 'owner.json'), JSON.stringify(owner), { flag: 'wx', mode: 0o600 });
     try {
-      // a folder with content appears in one step, and a rename cannot replace a lock that has any.
+      // A populated directory can be published atomically. Renaming over an
+      // existing nonempty lock cannot replace it.
       await fs.rename(temporary, directory);
       return true;
     } catch (error) {
@@ -87,14 +88,16 @@ async function acquire(directory: string, owner: Owner) {
 
 async function remove(directory: string, token: string) {
   const to = directory + '.' + token + '.released';
-  // takes the public name away in one step. somebody else can have it while only the private folder is cleaned up.
+  // Remove ownership from the public name in one operation. A contender can
+  // acquire that name while cleanup removes only the private directory.
   await move(directory, to);
   await fs.rm(to, { recursive: true, force: true, maxRetries: 5 });
 }
 
 async function reclaim(directory: string, owner: Owner, reaper: Owner, depth = 0): Promise<void> {
   if (depth > 4 || !await stopped(owner)) return;
-  // one process removes this dead token. one that read it earlier has to confirm its ownership again.
+  // Elect one reaper for this exact dead token. A contender that retries with
+  // a stale read must confirm ownership a second time after its election.
   const election = directory + '.' + owner.token + '.reaper';
   if (!await acquire(election, reaper)) {
     const previous = await readOwner(election);

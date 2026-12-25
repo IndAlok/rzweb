@@ -143,7 +143,7 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
         <Button variant="ghost" size="sm" className="h-6 px-2 max-sm:min-w-11" title="Edit the analysis at this address" onClick={edit}>Edit</Button>
         {close && <Button variant="ghost" size="icon-sm" aria-label="Close inspector" onClick={close}><X size={16} strokeWidth={1.5} aria-hidden="true" /></Button>}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <Part title="Instruction">
           {record ? <>
             <p translate="no" className="select-text font-mono text-[13px] leading-5">{String(record.disasm ?? record.opcode ?? '')}</p>

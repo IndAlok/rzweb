@@ -1,4 +1,5 @@
-// two windows share one database. only the first worker gets the one refused write of the test server.
+// Two independent browser windows share IndexedDB. Only the first worker has
+// the optional one-shot quota fault provided by the disposable test server.
 import { answerQuestions, command, rowChoice, savedProject } from '/suite/frame-kit.mjs';
 
 const log = text => fetch('/log?' + encodeURIComponent(text));

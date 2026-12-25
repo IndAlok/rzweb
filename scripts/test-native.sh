@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# both clients and all three comparisons with one engine and one set of samples.
+# Exercise both clients and all three comparisons with one runtime and fixture set.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 port=$(realpath "${RZWASI_DIR:-../rzwasi}")
@@ -17,7 +17,7 @@ tar xJf .github/samples.tar.xz -C "$reports/samples"
 export RZWEB_CONTAINERS="$reports/samples/containers"
 export RZWEB_FIXTURES="$reports/samples/files"
 export RZWEB_TEST_ELF="$RZWEB_FIXTURES/tiny"
-# a debug build writes tens of megabytes of messages for each suite.
+# The debug build can emit tens of megabytes of diagnostics per suite.
 logged() {
     local log="$reports/$1.log"
     shift

@@ -10,7 +10,7 @@ export interface FunctionListing {
   engine: Exclude<DecompilerChoice, 'auto'>;
   // false for plain disassembly as well.
   pseudo: boolean;
-  // the source line index refers to the same index in code.split('\n').
+  // The source line index refers to the same index in code.split('\n').
   addresses: (string | null)[];
   notice?: string;
 }
@@ -19,7 +19,8 @@ export function listingEngines(commands: Record<string, unknown>) {
   return pluginCommands.filter((name) => Object.prototype.hasOwnProperty.call(commands, name));
 }
 
-// jsdec can put escaped ansi sequences into json strings. styling goes after the decoding, so escaped source text stays.
+// jsdec can place escaped ANSI sequences inside JSON strings. Decode JSON
+// first so that the styling is removed without changing escaped source text.
 const styling = new RegExp(String.fromCharCode(27) + '\\[[0-9;?]*[ -/]*[@-~]', 'g');
 
 const settings = {
@@ -73,7 +74,8 @@ function pseudoListing(run: Run, target: string): FunctionListing {
     const text = run('pdf @ ' + target).trimEnd();
     const addresses: (string | null)[] = [];
     const lines = text ? text.split(/\r?\n/).map((line) => {
-      // only addresses that rizin printed become links. a signature or a comment is no instruction.
+      // Link only addresses explicitly printed by Rizin. A function
+      // signature or a comment does not imply an instruction boundary.
       const match = /^\s*(0x[0-9a-f]{1,16})(?:[ \t]{2,}|$)/i.exec(line);
       addresses.push(match ? address64(match[1]) : null);
       return match ? line.slice(match[0].length) : line;
@@ -97,7 +99,7 @@ function pseudoListing(run: Run, target: string): FunctionListing {
       notice: 'Rizin has no pseudo syntax for these instructions. Showing plain disassembly.',
     };
   } finally {
-    // goes on when one setting is not there any more.
+    // Continue unwinding if one setting has become unavailable.
     const failed: string[] = [];
     for (const command of restore.reverse()) {
       try { run(command); } catch { failed.push(command.slice(2).split('=')[0]); }

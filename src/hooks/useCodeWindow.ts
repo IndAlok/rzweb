@@ -12,17 +12,10 @@ export function useCodeWindow(count: number, rowHeight: number) {
   const [at, setAt] = useState(0);
   const top = useRef(0);
   const height = useRef(0);
-  // the rows that stay in view when the box becomes lower. the view sets them.
-  const cursor = useRef({ from: -1, to: -1 });
 
   useLayoutEffect(() => {
     const measure = () => {
-      const { clientWidth, clientHeight } = box.current!;
-      const [above, below] = [cursor.current.from * rowHeight, cursor.current.to * rowHeight];
-      if (clientHeight && above >= top.current && below <= top.current + height.current && below > top.current + clientHeight) {
-        box.current!.scrollTop = Math.min(above, below - clientHeight);
-      }
-      const { scrollTop } = box.current!;
+      const { clientWidth, clientHeight, scrollTop } = box.current!;
       const character = ruler.current!.getBoundingClientRect().width / 100;
       const room = character ? Math.floor(clientWidth / character) : 0;
       top.current = scrollTop;
@@ -57,13 +50,5 @@ export function useCodeWindow(count: number, rowHeight: number) {
     scrollTo(above < top.current || below - above > height.current ? above - space : below + space - height.current);
   }, [rowHeight, scrollTo]);
 
-  // back to where the box was left. it can be lower than it was then.
-  const leave = useCallback(() => ({ top: top.current, height: height.current }), []);
-  const comeBack = useCallback((left: { top: number; height: number }) => {
-    scrollTo(left.top);
-    const { from, to } = cursor.current;
-    if (from * rowHeight >= left.top && to * rowHeight <= left.top + left.height) reveal(from, to);
-  }, [rowHeight, scrollTo, reveal]);
-
-  return { box, ruler, top, cursor, leave, comeBack, ...rowsAt(at, count, rowHeight, size.height), ...size, onScroll, scrollTo, reveal };
+  return { box, ruler, top, ...rowsAt(at, count, rowHeight, size.height), ...size, onScroll, scrollTo, reveal };
 }

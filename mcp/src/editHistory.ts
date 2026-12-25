@@ -57,7 +57,7 @@ export class EditHistory {
       cost += before.length + after.length;
     }
     if (cost > this.budget) throw invalid();
-    // both sides of the cursor are checked, also where edits overlap.
+    // Verify both sides of the cursor, including edits with overlapping spans.
     const file = image.copy();
     function check(edit: Edit, undo: boolean) {
       const { offset, before, after } = edit;

@@ -204,7 +204,8 @@ export function emptyXrefs(source: XrefSource = 'empty', error?: string): XrefsR
   return { to: [], from: [], source, error };
 }
 
-// the function is looked up only on request. a question for its first instruction still means axtj and axfj.
+// Resolve a function only when requested. At the first instruction an explicit
+// instruction query must still use axtj/axfj, even when aflj has function refs.
 export function queryXrefs(
   read: (command: string) => unknown,
   input: Address,

@@ -1,7 +1,8 @@
 import { mapFile } from './fileMaps.js';
 import { addAddress, address64, compareAddresses } from './location.js';
-// raw input has no loader. its target belongs to the project, never to the file.
-// these are the common ones. the engine knows more and refuses what it does not know.
+// Raw input bypasses the binary loader. Keep the target with the interpretation,
+// never with the content-addressed artifact. these are the common ones. the engine
+// knows more and refuses what it does not know.
 export const targets = [
   { arch: 'x86', bits: 16, bigEndian: false },
   { arch: 'x86', bits: 32, bigEndian: false },
@@ -32,7 +33,8 @@ export function placedTarget(
   return base === undefined ? { regions: place?.regions, entry: place?.entry, ...chosen, base: place?.base ?? 0 } : { ...chosen, base };
 }
 
-// numbers keep the range check of abi v1. strings carry any 64-bit base, also when the end crosses the safe range.
+// Number inputs retain the ABI v1 range check. Strings carry exact uint64
+// bases, including when the exclusive end crosses the safe integer bound.
 function fits(address: unknown, length: number) {
   const base = address64(address);
   if (!base || !Number.isSafeInteger(length) || length < 1) return false;
@@ -119,7 +121,8 @@ interface Module {
   cwrap(name: string, result: string, args: string[]): (...args: unknown[]) => unknown;
 }
 
-// an older bridge takes safe integers only, and cwrap would convert an address in a string without a word.
+// A legacy numeric bridge may only receive safe integers. Do not allow
+// cwrap's implicit conversion of a decimal or hexadecimal address string.
 export function rawBridge(mod: Module): { openRaw?: OpenRaw; mapRaw?: MapRaw } {
   const api = mod as Module & Record<string, unknown>;
   const has = (name: string) => typeof api['_' + name] === 'function';

@@ -60,12 +60,8 @@ check('labels and references of the listing lead somewhere', async () => {
   // more references than fit in a row. each one shows the instruction behind it.
   const shown = (await reach('0x404040')).querySelectorAll('[title*=" from 0x"]').length;
   const more = link('0x404040', 'Show all in Xrefs');
-  // below 1280 px there is no inspector, and all of them have room.
-  if (innerWidth < 1280 && shown === 8) await view('Xrefs');
-  else {
-    expect(more?.textContent === ` and ${8 - shown} more`, `behind ${shown} references stands ` + more?.textContent);
-    more.click();
-  }
+  expect(more?.textContent === ` and ${8 - shown} more`, `behind ${shown} references stands ` + more?.textContent);
+  more.click();
   const sites = () => all('[aria-label="Cross-references records"] tbody tr').map(row => row.textContent);
   await until(() => sites().length === 8, 'eight references');
   expect(sites().every(text => /(mov|cmp|sub) /.test(text)), 'a reference without its instruction in ' + sites().join(' | '));
@@ -573,26 +569,6 @@ check('the listing and the assembly beside it follow each other', async () => {
   await until(() => both('0x4016f4'), 'the line of the selected instruction');
   await pane('none');
   if (several) await until(() => find('[aria-label="Listing engine"]')?.value === 'pseudo', 'the chosen engine');
-});
-
-check('a pane that becomes lower keeps the selected line on screen', async () => {
-  await workspace('pages', longFunction(100));
-  await select('entry0');
-  const drawer = async does => (await until(() => find(`[aria-label="${does} terminal drawer"]:enabled`), 'the button of the drawer')).click();
-  for (const [name, box, row] of [['Disasm', () => find('[data-scroll]'), '[data-offset]'], [listingName(), decompiled, '[role=row]']]) {
-    await view(name);
-    const inside = node => node.getBoundingClientRect().bottom <= box().getBoundingClientRect().bottom;
-    const at = node => node.dataset.offset ? '0x' + BigInt(node.dataset.offset).toString(16) : node.querySelector(lineTitle)?.title.split(' ').pop();
-    const last = await until(() => box() && [...box().querySelectorAll(row)].filter(node => at(node) && inside(node)).pop(), 'the last line on screen');
-    const [wanted, height] = [at(last), box().clientHeight];
-    last.click();
-    await until(() => address() === wanted, 'the selected line');
-    await drawer('Show');
-    await until(() => box()?.clientHeight < height, 'the drawer');
-    await until(() => [...box()?.querySelectorAll(row) ?? []].some(node => at(node) === wanted && inside(node)), wanted + ' on screen in ' + name, 5000);
-    await drawer('Hide');
-    await until(() => box()?.clientHeight === height, 'the whole pane');
-  }
 });
 
 check('the decompiled lines are searched, followed and copied', async () => {

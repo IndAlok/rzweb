@@ -1057,6 +1057,7 @@ check('f6 goes through the parts of the page and back', async () => {
     const part = document.activeElement?.closest('[data-pane]');
     return part ? part.getAttribute('aria-label') || part.id || part.tagName : 'nowhere';
   };
+  expect(!all('section[aria-label]').some(node => !node.childElementCount), 'an empty part has a name');
   document.activeElement.blur();
   const there = [];
   for (let i = 0; i < 8; i++) {
@@ -1158,6 +1159,10 @@ check('settings and keys are found by their words, and one setting goes back alo
   const search = find('[aria-label="Search settings"]');
   type(search, 'addresses in the');
   await until(() => find('[role=dialog] [role=status]')?.textContent === '1 setting', 'one setting, not ' + find('[role=dialog] [role=status]')?.textContent);
+  // the way to it leads over the tabs.
+  find('[role=dialog] [role=tab][tabindex="0"]').focus();
+  await pause(100);
+  expect(search.value, 'the way over the tabs clears the search');
   find('[role=dialog] [role=status]').parentElement.querySelector('button').click();
   const box = await until(() => document.activeElement.matches('[type=checkbox]') && document.activeElement, 'the setting with the keyboard');
   expect(!search.value, 'the search still says ' + search.value);

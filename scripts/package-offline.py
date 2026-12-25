@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parents[1] / 'dist'
 
 
 def add_file(output, source, name):
-    # a fixed time and mode, so the same files make the same archive.
+    # Stable DOS timestamp and mode make repeated releases byte-comparable.
     from shutil import copyfileobj
     info = ZipInfo(name, (1980, 1, 1, 0, 0, 0))
     info.create_system = 3

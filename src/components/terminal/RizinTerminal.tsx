@@ -24,7 +24,8 @@ import { pastedCommands } from './pastedCommands';
 import { SteadyFit } from './fit';
 import { TerminalSession } from './session';
 
-// the colours of the terminal come from the css variables of the theme.
+// Builds an xterm theme from the active CSS theme variables so the terminal
+// tracks whatever theme is selected.
 function readTerminalTheme(): ITheme {
   const c = cssVarHex;
   return {
@@ -134,6 +135,12 @@ function transcript(term: Terminal) {
   return lines.join('\n').trimEnd() + '\n';
 }
 
+// xterm draws what it prints, so a screen reader gets it only in that mode.
+function describe({ textarea, options }: Terminal) {
+  if (options.screenReaderMode) textarea?.removeAttribute('aria-description');
+  else textarea?.setAttribute('aria-description', 'What the terminal prints is not read out. Turn on Screen reader mode under Terminal in the settings.');
+}
+
 export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
   ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, draft, onDraftConsumed, onRestart, onOpenScript, head }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -215,7 +222,8 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         const container = containerRef.current;
         if (!container) return;
 
-        // xterm computes no sizes in an empty container, so it opens after the layout.
+        // Opening xterm into a 0x0 container makes its renderer compute
+        // undefined dimensions, wait for a layout before opening.
         if (container.clientWidth === 0 || container.clientHeight === 0) {
           setupFrame = requestAnimationFrame(setup);
           return;
@@ -268,12 +276,13 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           });
           opened.loadAddon(webglAddon);
         } catch {
-          // the terminal draws without webgl.
+          // Ignore WebGL acceleration issues and keep the software renderer.
           webglAddon = null;
         }
 
         fitAddon.fit();
 
+        describe(opened);
         terminalRef.current = opened;
         fitAddonRef.current = fitAddon;
         searchAddonRef.current = searchAddon;
@@ -307,7 +316,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
             try {
               fitAddon.fit();
             } catch {
-              // the layout is not settled yet.
+              // Transient layout, ignore.
             }
           });
         };
@@ -324,7 +333,8 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         cancelAnimationFrame(setupFrame);
         cancelAnimationFrame(fitFrame);
         resizeObserver?.disconnect();
-        // xterm 5.5 starts a timer on open that nothing can cancel. it ends before the renderer goes.
+        // xterm 5.5 queues an uncancellable Viewport.syncScrollArea timer
+        // during open. Let it finish before releasing its renderer.
         const previous = term;
         if (previous) {
           session?.detach();
@@ -340,6 +350,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       };
     }, [rizin, session]);
 
+    // Repaint the terminal when the active theme changes.
     useEffect(() => {
       const term = terminalRef.current;
       if (!term || !terminalReady) return;
@@ -351,6 +362,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       const term = terminalRef.current;
       if (!term || !terminalReady) return;
       Object.assign(term.options, options);
+      describe(term);
       fitAddonRef.current?.fit();
       // what was drawn before the font arrived stays in the glyph cache.
       void document.fonts.load(`${options.fontSize}px ${options.fontFamily}`).then(() => {
@@ -382,7 +394,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           try {
             fitAddonRef.current?.fit();
           } catch {
-            // the panes are not settled yet.
+            // Ignore fit errors while panels are settling.
           }
         }, 0);
       }

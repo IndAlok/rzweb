@@ -323,8 +323,6 @@ function hiddenControls(root) {
       const box = item.getBoundingClientRect();
       const points = webkit ? [box.height / 4, box.height / 2] : [Math.min(box.height / 2, 10)];
       const hits = points.map(top => doc.elementFromPoint(box.left + box.width / 2, box.top + top));
-      // the floating scroll bars of firefox before 100 cover the edges of their box while they show.
-      if (hits.every(hit => hit !== item && hit?.contains(item))) hits.push(doc.elementFromPoint(box.left + 4, box.top + 2));
       return { box, hits, reached: hits.some(hit => hit && (item.contains(hit) || hit.closest('label')?.contains(item))) };
     };
     // webkit does not scroll for a focus that a script sets, and chromium leaves a control that shows in part where it is.
@@ -1134,11 +1132,8 @@ try {
     let last = 0;
     for (let i = 0; i < 12; i++) {
       // what a browser does with a wheel.
-      // safari 14 scrolls for an event of a script as well.
-      const box = one('[aria-label="File bytes"]');
-      const to = box.scrollTop + 100;
-      box.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
-      box.scrollTop = to;
+      one('[aria-label="File bytes"]').dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
+      one('[aria-label="File bytes"]').scrollTop += 100;
       await sleep(150);
       const at = firstOffset();
       assert(at > last && at - last <= 6 * 16, `one notch went from 0x${last.toString(16)} to 0x${at.toString(16)}`);

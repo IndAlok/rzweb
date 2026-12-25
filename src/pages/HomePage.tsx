@@ -19,9 +19,10 @@ import { useShareLink } from '@/hooks/useShareLink';
 import { answered, useInvite, watchInvites } from '@/lib/link/invite';
 import type { RzwebContext } from '@/lib/context/types';
 import { whenIdle } from '@/lib/idle';
+import { takeFocus } from '@/lib/panes';
 import { getContext, hasArtifact, storageRefused } from '@/lib/rizin/contextList';
 import { reasonOf } from '@/lib/rizin/projectInfo';
-import { navigate, useWay } from '@/lib/router';
+import { arrived, navigate, useWay } from '@/lib/router';
 import { toast } from '@/lib/toast';
 import { downloadBytes } from '@/lib/utils/download';
 import { useFileStore, useSettingsStore, useUIStore } from '@/stores';
@@ -157,7 +158,7 @@ export default function HomePage() {
           <section aria-labelledby="open-title" data-pane="" className="relative flex flex-col gap-4 border-rule bg-chrome p-7 pb-5 max-md:border-b md:overflow-y-auto md:border-r md:pr-[18px] md:[scrollbar-gutter:stable] sm:max-md:grid sm:max-md:grid-cols-2 sm:max-md:content-start sm:max-md:gap-x-7 max-sm:p-4">
             <div className="grid grid-cols-1 content-start gap-4">
               <div>
-                <h1 id="open-title" className="text-2xl font-semibold">Open a binary</h1>
+                <h1 ref={arrived() ? takeFocus : undefined} id="open-title" tabIndex={-1} className="text-2xl font-semibold outline-none">Open a binary</h1>
                 <p className="mt-1 max-w-[46ch] text-ink-2">RzWeb runs the Rizin engine inside this browser. Your files stay on this device.</p>
               </div>
               {invite && <div role="status" className="grid justify-items-start gap-2 border border-edge bg-sheet p-3">
