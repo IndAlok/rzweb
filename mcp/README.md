@@ -264,7 +264,7 @@ To import headers that include each other, give `edit_type` all of them as `file
 
 `list_records` looks up the system calls (`aslj`), registers (`arpj`) and instruction descriptions (`aoda`) that Rizin knows for the target. `read_format` reads a header or another record with a format description, such as `elf_header` of `elf64`, in a copy of the project that is thrown away.
 
-`find_debug_file` asks a symbol server for the debug file of this very build, by the build ID or by the PDB name with GUID and age. the first call shows which address gets which id, and the size. with `download: true` it is downloaded, checked and attached. a PDB can come as a cabinet (`.pd_`). it is off without `--allow-network`.
+`find_debug_file` asks a symbol server for the debug file of this very build, by the build ID or by the PDB name with GUID and age. the first call shows which address gets which id, and the size. with `download: true` it is downloaded, checked and attached. a PDB can come as a cabinet (`.pd_`). this server can ask Microsoft's, a web page can't. it is off without `--allow-network`.
 
 `apply_signatures` names functions by their code, with a signature file (`.sig`, `.pat`) or pack that `attach_file` added. nothing is downloaded, and `runtime_info` lists in `data` what the engine has itself. a pack is a zip file with signatures in `sigdb/<format>/<processor>/<bits>/`, format files in `format/` and this `manifest.json`:
 
