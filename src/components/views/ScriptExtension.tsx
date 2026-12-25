@@ -6,7 +6,7 @@ import { accessNames } from '@/lib/rizin/scriptApi';
 import { formatSize } from '@/lib/utils';
 import { downloadBytes } from '@/lib/utils/download';
 
-export function ExtensionDialog({ extension, before, allow, close }: ExtensionQuestion & { close: () => void }) {
+export function ExtensionDialog({ extension, before, temporary, allow, close }: ExtensionQuestion & { close: () => void }) {
   const { name, version, kind, access, seconds, megabytes } = extension;
   return (
     <Dialog open onOpenChange={close}>
@@ -22,6 +22,7 @@ export function ExtensionDialog({ extension, before, allow, close }: ExtensionQu
           )}
           <p>It cannot reach the network, other projects or your files. It is stopped after {duration(seconds)}, or when its
             output is larger than {megabytes} MB.</p>
+          <p>Once allowed, it runs in {temporary ? 'this tab' : 'every project'} without this question until its text changes.</p>
         </div>}
         actions={<>
           <Button variant="outline" onClick={close}>Cancel</Button>

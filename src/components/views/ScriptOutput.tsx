@@ -21,7 +21,7 @@ export function ScriptOutput({ text }: { text: string }) {
   return (
     // as wide as the pane, so a long word breaks instead of leaving it.
     <pre tabIndex={0} role="region" aria-label="Script output"
-      className="w-0 min-w-full whitespace-pre-wrap break-words code px-3 py-2 focus-visible:-outline-offset-2">
+      className="w-0 min-w-full whitespace-pre-wrap break-words code px-3 py-2 leading-normal focus-visible:-outline-offset-2">
       {blocks.map((block, i) => (
         <span key={i} className="block" style={i < blocks.length - 1 ? outOfSight : undefined}>{block}</span>
       ))}

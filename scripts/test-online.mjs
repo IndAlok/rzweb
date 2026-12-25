@@ -50,6 +50,18 @@ async function shared(name) {
   await pressed('Close', dialog);
   return link;
 }
+// what a stored project shows without its key: its bytes, and what comes out when they are only packed.
+async function readable(sealed) {
+  const decoder = new TextDecoder('latin1');
+  let text = decoder.decode(await sealed.arrayBuffer());
+  const reader = sealed.slice(13).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  try {
+    for (let part; !(part = await reader.read()).done;) text += decoder.decode(part.value);
+  } catch {
+    // encrypted bytes are no packed ones.
+  }
+  return text;
+}
 async function followed(link) {
   await home();
   location.hash = new URL(link).hash;
@@ -95,8 +107,11 @@ check('a link carries the names and comments, and never the program', async () =
   await until(() => line(row)?.textContent.includes('from a colleague'), 'comment');
   const link = await shared('shared.bin');
   expect(link.startsWith(location.origin + '/#share='), 'the link is ' + link);
-  const sent = await (await fetch(server + '/links/' + /share=([\w-]+)/.exec(link)[1])).text();
-  expect(!sent.includes('from a colleague') && !sent.includes('ELF'), 'the server can read it');
+  const sent = await fetch(server + '/links/' + /share=([\w-]+)/.exec(link)[1]);
+  expect(sent.ok, 'the server says ' + sent.status);
+  const seen = await readable(await sent.blob());
+  const word = ['RZWEBPRJ', 'shared.bin', 'from a colleague', link.split('.').at(-1)].find(word => seen.includes(word));
+  expect(!word, 'the server can read ' + word);
 
   await followed(link);
   await titled('Shared project shared.bin');

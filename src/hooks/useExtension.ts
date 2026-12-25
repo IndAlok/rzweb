@@ -15,6 +15,7 @@ export interface ExtensionQuestion {
   extension: Extension;
   // as it was when it was allowed the last time.
   before?: KnownExtension;
+  temporary: boolean;
   allow: () => void;
 }
 
@@ -75,7 +76,7 @@ export function useExtension(rizin: RizinInstance, panel: StoreApi<ScriptPanel>)
     const hash = await sha256(new TextEncoder().encode(source)).finally(() => { starting.current = false; });
     if (before.some(({ hashes }) => hashes.includes(hash))) return start(extension, source);
     setQuestion({
-      extension, before: before[0],
+      extension, before: before[0], temporary: rizin.temporary,
       allow: () => {
         try {
           store.getState().allow(extension, hash);

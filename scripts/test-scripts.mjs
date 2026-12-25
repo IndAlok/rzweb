@@ -115,6 +115,11 @@ check('a script that prints without an end is stopped, and a long output shows w
   const inside = part => part.getBoundingClientRect().right <= part.closest('[data-scroll]').getBoundingClientRect().right + 1;
   await play(engine, 'json.js', 'return rz.cmd("aflj")');
   expect(output().startsWith('[{') && inside(find('[aria-label="Script output"]')), 'a long line leaves the pane');
+  // the rows of a list are higher for a finger, the lines of a text are not.
+  document.documentElement.style.setProperty('--row-min', '32px');
+  const line = parseFloat(getComputedStyle(find('[aria-label="Script output"]')).lineHeight);
+  document.documentElement.style.removeProperty('--row-min');
+  expect(line < 24, 'its lines are ' + line + ' px apart');
   await load('endless.js', 'for (;;) rz.log("x")');
   let last = performance.now();
   let longest = 0;
@@ -144,8 +149,13 @@ check('the api part lists the calls that a script has, and completion knows them
   await press('API');
   const rows = await until(() => all('[aria-label="Script API"] tbody tr').length && all('[aria-label="Script API"] tbody tr'), 'the table');
   expect(rows.map(row => row.cells[0].textContent.split('(')[0]).join() === names.join(), 'it lists ' + rows.map(row => row.cells[0].textContent));
-  // on a phone the words wrap and the table can be moved sideways.
   const app = find('main');
+  app.style.minWidth = '768px';
+  const { right } = find('[aria-label="Script API"]').getBoundingClientRect();
+  const cut = rows.filter(row => row.cells[3].getBoundingClientRect().right > right);
+  app.style.minWidth = '';
+  expect(!cut.length, cut.length + ' examples are cut off');
+  // on a phone the words wrap and the table can be moved sideways.
   app.style.maxWidth = '390px';
   const part = find('[aria-label="Script API"]').closest('[role=region]');
   const edge = part?.getBoundingClientRect().right;
@@ -295,7 +305,8 @@ check('an extension asks once for its text, then shows a table that leads into t
   await until(() => says('This extension runs apart from the page.') && !says('JavaScript is trusted code here'), 'the note about extensions');
   const words = await start(false);
   expect(words.includes('Run the extension “Largest functions”?') && words.includes('In this project it can') && words.includes('read functions, strings and other records')
-    && !words.includes('rename functions') && words.includes('stopped after 10 seconds'), 'it asks ' + words);
+    && !words.includes('rename functions') && words.includes('stopped after 10 seconds')
+    && words.includes('Once allowed, it runs in every project without this question until its text changes.'), 'it asks ' + words);
   expect(!ran('Largest functions') && button('Run'), 'it ran without permission');
   await start(true);
   const table = await until(() => ran('Largest functions'), 'the table');
@@ -435,7 +446,7 @@ check('what a private tab allows is not stored', async () => {
   await until(() => says('stay in memory'), 'private mode');
   await analyzed(await launch('secret'));
   await load('secret.js', extension('Hush', ['@kind panel'], 'return { columns: ["a"], rows: [["b"]] };'));
-  await start(true);
+  expect((await start(true)).includes('it runs in this tab without this question'), 'the question promises too much');
   await until(() => ran('Hush'), 'the table');
   await press('Clear');
   await start();

@@ -21,8 +21,8 @@ export function ScriptApi() {
             <tr key={name} className="border-t border-rule align-top">
               <td translate="no" className="py-1 pr-3 font-mono">{scriptApi[name].call}</td>
               <td className="py-1 pr-3">{scriptApi[name].access}</td>
-              <td className="min-w-48 py-1 pr-3">{scriptApi[name].gives}</td>
-              <td translate="no" className="break-words py-1 font-mono text-ink-2">{scriptApi[name].example}</td>
+              <td className="min-w-40 py-1 pr-3">{scriptApi[name].gives}</td>
+              <td translate="no" className="min-w-32 py-1 font-mono text-ink-2 [overflow-wrap:anywhere]">{scriptApi[name].example}</td>
             </tr>
           ))}
         </tbody>

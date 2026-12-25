@@ -22,7 +22,7 @@ export function PasteDialog({ commands, run, insert, openScript, close }: PasteD
           <Button variant="outline" onClick={closeAnd(insert)}>Insert as one line</Button>
           <Button onClick={closeAnd(run)}>Run {commands.length} commands</Button>
         </>}>
-        <pre tabIndex={0} role="region" aria-label="Pasted commands" className="mono whitespace-pre-wrap [overflow-wrap:anywhere]">{commands.join('\n')}</pre>
+        <pre tabIndex={0} role="region" aria-label="Pasted commands" className="mono whitespace-pre-wrap leading-normal [overflow-wrap:anywhere]">{commands.join('\n')}</pre>
       </DialogPanel>
     </Dialog>
   );
