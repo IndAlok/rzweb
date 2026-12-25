@@ -182,7 +182,7 @@ check('the snapshots of a large file hold only what changed, and an older one co
 
 // how much of the file a search has gone through, once it moved on.
 async function moving(root) {
-  const position = () => /[\d.]+ .?B of [\d.]+ .?B/.exec(root.innerText)?.[0];
+  const position = () => /[\d.]+ (?:[KMGT]i)?B of [\d.]+ (?:[KMGT]i)?B/.exec(root.innerText)?.[0];
   const first = await until(position, 'the position of the search');
   await until(() => position() && position() !== first, 'a position after ' + first);
 }

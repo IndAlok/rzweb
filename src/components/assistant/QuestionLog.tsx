@@ -25,7 +25,7 @@ function Proposal({ step: { state, needs, change }, permission }: { step: Step; 
   </div>;
   return (
     <div role={asks ? 'group' : undefined} aria-label={asks ? 'Proposed change' : undefined} className="space-y-1 border-l-2 border-rule py-1 pl-3 text-xs">
-      <p className="[overflow-wrap:anywhere]">{visibleText(change.text)}</p>
+      <p className="max-h-40 overflow-auto [overflow-wrap:anywhere]">{visibleText(change.text)}</p>
       {(change.before !== undefined || change.after !== undefined) && <dl className="space-y-0.5">
         {change.before !== undefined && side('Before', change.before)}
         {change.after !== undefined && side('After', change.after)}

@@ -205,9 +205,10 @@ test('a free place goes to the network that has the fewest', { skip }, async t =
   works.push(work(crowd[2], 'third').catch(() => null));
   await until(async () => (await (await fetch(host.url + '/health')).json()).waiting === 1, 'one who waits');
   const { context_id } = await other.call('context_create', { path: 'sample' });
+  order.push('other');
   assert.ok((await other.call('binary_info', { context_id })).bin);
-  assert.deepEqual(order.slice(2), []);
-  await until(() => order.length === 3, 'place for the third');
+  await until(() => order.length === 4, 'place for the third');
+  assert.deepEqual(order, ['first', 'second', 'other', 'third']);
 });
 
 test('one account has a limit of open calls', { skip }, async t => {

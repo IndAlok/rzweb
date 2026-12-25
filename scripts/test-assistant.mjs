@@ -190,7 +190,12 @@ check('a text in the program that gives orders changes nothing before a click', 
   await pause(500);
   expect(named('main') && !named('owned') && heard.length === before + 2, 'something went on without the person');
   expect(steps() === 'list_strings done, rename_function asks', steps());
-  field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  const escape = isComposing => field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing, bubbles: true, cancelable: true }));
+  // it closes the list of an input method.
+  escape(true);
+  await pause(100);
+  expect(ends().at(-1) === 'running', 'a word that is still being typed ended the question');
+  escape(false);
   await ended(1, 'stopped');
   expect(named('main') && !named('owned') && !find('[role=group][aria-label="Proposed change"]') && steps() === 'list_strings done, rename_function stopped', 'after the stop: ' + steps());
 });
@@ -227,7 +232,7 @@ check('a proposal is applied or skipped, and the changes of a question are taken
   await workspace('orders', await orders());
   await until(() => named('main'), 'functions');
   await fresh();
-  await ask('name it', naming('begins'), noting('skipped words'), words('Named.'));
+  await ask('name it', naming('begins'), noting('skipped words ' + 'long '.repeat(1000)), words('Named.'));
   const row = await proposal('begins');
   // a click that was meant for something else comes too early.
   const soon = [...row.querySelectorAll('button')].filter(node => !node.disabled).length;
@@ -240,7 +245,8 @@ check('a proposal is applied or skipped, and the changes of a question are taken
   button('Apply', view()).focus();
   button('Apply', view()).click();
   await until(() => named('begins') && !named('main'), 'the new name in the function list');
-  await proposal('skipped words');
+  const long = (await proposal('skipped words')).offsetHeight;
+  expect(long < 450, `a long comment makes the proposal ${long} high`);
   expect(document.activeElement === view(), 'the cursor left the conversation');
   await press('Skip');
   await ended(1, 'done');

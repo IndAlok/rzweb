@@ -4,7 +4,7 @@ import { linkedTool, linkVersion, type FromTab, type Invite, type LinkClient, ty
 import { useTabStore } from '@/stores/tabStore';
 import { atOnce, type ListedTool } from '../rizin/toolHost';
 import type { Tools } from '../assistant/talks';
-import { cutText } from '../visibleText';
+import { cutText, visibleText } from '../visibleText';
 import { openWire } from './wires';
 
 export interface LinkCall {
@@ -32,7 +32,7 @@ export interface Link {
 }
 
 export const IDLE = 60 * 60_000;
-const KEPT = 200, SHOWN = 40_000, MOST = 64, LONGEST = 60;
+const KEPT = 200, SHOWN = 40_000, MOST = 64, LONGEST = 60, LONGEST_REASON = 300;
 
 // by tab. an ended one stays until it is closed or a new one begins.
 export const useLinks = create<Record<string, Link | undefined>>()(() => ({}));
@@ -150,7 +150,7 @@ export function serve(tab: string, wire: Wire, tools: ListedTool[], program: Too
         return wrong();
       }
       if ('hello' in message) {
-        if (message.hello.version !== linkVersion) return end('The AI client has another version of RzWeb. Update the older one.', 'The page and this server have different versions. Update the older one.');
+        if (message.hello?.version !== linkVersion) return end('The AI client has another version of RzWeb. Update the older one.', 'The page and this server have different versions. Update the older one.');
         const { name, version } = message.hello.client ?? {};
         change(tab, () => ({ state: 'open', client: { name: cutText(String(name ?? 'AI client'), LONGEST), version } }));
         ready();
@@ -165,7 +165,7 @@ export function serve(tab: string, wire: Wire, tools: ListedTool[], program: Too
         open.get(message.cancel)?.stop.abort();
       } else {
         wire.close();
-        finish(String(message.bye));
+        finish(cutText(visibleText(String(message.bye)), LONGEST_REASON));
       }
     };
     running.set(tab, { end, decide: (id, yes) => open.get(id)?.decide?.(yes) });

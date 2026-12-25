@@ -96,7 +96,7 @@ check('a row leads to its bytes in memory and in the file, and only to places th
   expect(at === '0x2000' && offset === '0x2000', `the section lies at ${at} and ${offset}`);
   await press(section, 'Mapped bytes');
   const mapped = await until(() => find('[aria-label="Mapped byte values"]')?.textContent, 'mapped bytes');
-  expect(mapped.includes('0000000000002000  ' + hex(0x2000, 16)), 'the memory reads ' + mapped.slice(0, 80));
+  expect(mapped.includes('00002000  ' + hex(0x2000, 16)), 'the memory reads ' + mapped.slice(0, 80));
   await dismiss();
   await press(await record('iSj', '.interp'), 'File bytes');
   await until(() => byteAtCursor() === hex(0x394, 1), 'the first byte of .interp');

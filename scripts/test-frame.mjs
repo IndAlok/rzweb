@@ -954,6 +954,20 @@ check('without room the lists lie over the view, and the lines above and below i
   });
 });
 
+check('two panes on top of each other leave the inspector its place', async () => {
+  await workspace('upright', await fixture('tables'));
+  await inWindow('upright', async ({ size, q, each, press }) => {
+    const beside = () => q('section[aria-label="Second pane"]').getBoundingClientRect().top < 400;
+    await size(1290, 1700);
+    press('Second pane');
+    (await until(() => each('[data-menu] [role^=menuitem]').find(node => node.dataset.label === 'hex'), 'the hex view in the menu')).click();
+    await until(() => q('section[aria-label="Second pane"]') && !beside(), 'a pane below');
+    await until(() => q('aside[aria-label=Inspector]'), 'the inspector');
+    await size(1290, 800);
+    await until(() => beside() && !q('aside[aria-label=Inspector]'), 'room for two panes in a row');
+  });
+});
+
 check('what is wrong with the analysis can be read in a narrow window', async () => {
   const engine = await workspace('stale', await fixture('tables'));
   await pane('terminal');

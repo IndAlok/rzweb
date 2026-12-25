@@ -118,3 +118,17 @@ test('the name of a client leaves room for the question', async () => {
   say({ hello: { version: 1 } } as never);
   expect(link().client!.name).toBe('AI client');
 });
+
+test('the last word of a client is short and shows what is hidden in it', async () => {
+  const { say, link } = await linked();
+  say({ bye: 'done\u202e' + 'x'.repeat(5000) });
+  expect(link().state).toBe('ended');
+  expect(link().reason).toMatch(/^done\\u202ex+…$/);
+  expect(link().reason).toHaveLength(300);
+});
+
+test('a greeting without a content ends the link', async () => {
+  const { say, link } = await linked();
+  say({ hello: null } as never);
+  expect(link()).toMatchObject({ state: 'ended', reason: 'The AI client has another version of RzWeb. Update the older one.' });
+});

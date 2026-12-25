@@ -146,7 +146,7 @@ export function AssistantView({ project, temporary, program, undoQuestion, funct
   const small = smallContext(setup);
 
   return (
-    <div className="flex h-full min-h-0 flex-col" onKeyDown={event => { if (event.key === 'Escape' && running) { event.preventDefault(); halt(); } }}>
+    <div className="flex h-full min-h-0 flex-col" onKeyDown={event => { if (event.key === 'Escape' && running && !composes(event.nativeEvent)) { event.preventDefault(); halt(); } }}>
       <div className="flex shrink-0 items-center gap-2 border-b border-rule px-3 py-1 text-xs text-ink-2">
         <span className="min-w-0 flex-1 truncate" title={`Questions go to ${host}`}>To {host}, {setup.model.name}</span>
         {talk && <span className="hidden truncate min-[480px]:inline">{usedText(sumOf(talk.questions.map(({ usage }) => usage)))}</span>}

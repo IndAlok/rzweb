@@ -1164,7 +1164,7 @@ export default function AnalysisPage() {
     closeList();
     navigation.openView(id);
   };
-  const inspectorWanted = inspectorOpen ?? (companion === 'none' ? roomy : roomySplit);
+  const inspectorWanted = inspectorOpen ?? (companion === 'none' || stacked ? roomy : roomySplit);
   const listShown = functionsBeside ? sidebarOpen : over === 'functions';
   const inspectorShown = inspectorBeside ? inspectorWanted : over === 'inspector';
   const parts = useMemo(() => ({ functions: listShown, inspector: inspectorShown, drawer: showDrawer }), [listShown, inspectorShown, showDrawer]);
