@@ -24,7 +24,7 @@
 ### your projects
 
 - they stay in the browser and move into the new storage the first time the new page opens. their last save from the earlier version stays in the history of each.
-- an earlier version cannot open that storage any more. before you go back, open **Project storage** on the home page, choose **Export library as v1**, then clear the site data and open the files there. they hold the current state only, and projects with a chosen processor or base are left out and named.
+- an earlier version cannot open that storage any more. before you go back, open **Project storage** on the home page, choose **Export library as v1**, open the files there in a private window or another browser and compare them. clear the site data only after that. they hold the current state only, and projects with a chosen processor or base are left out and named. an earlier version saves only the last parameter of a signature, and the new page restores the others where it can.
 - `.rzwebprj` and `.rzdb` files of earlier versions still open. a file that does not say how far it was analyzed starts with unknown progress.
 - close windows of the earlier version when the page asks for it. it waits for them.
 
