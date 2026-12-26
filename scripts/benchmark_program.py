@@ -1,4 +1,6 @@
 """programs for the benchmark. functions, strings and data grow with the size."""
+from hashlib import sha256
+from json import dumps, loads
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
@@ -55,3 +57,19 @@ int main(void) {{ return work{functions - 1}(1); }}'''
         stream.seek(-len(ENDING), 2)
         stream.write(ENDING)
     return dict(functions=functions, strings=functions + pages)
+
+
+def prepare(folder, sizes, native):
+    """write bench-<size> for each size, and inputs.json with what native rizin reads at both ends."""
+    inputs = {}
+    for size in map(int, sizes):
+        binary = Path(folder) / f'bench-{size}'
+        contents = build(binary, size)
+        checked = run([native, '-N', '-qq', '-n', '-e', 'scr.color=0', '-c', 'pxj 16 @ 0', '-c', f'pxj 16 @ {size * MIB - 16}', binary],
+                      check=True, capture_output=True, text=True, timeout=120)
+        first, last = map(loads, checked.stdout.splitlines())
+        if first[:4] != [127, 69, 76, 70] or last != list(ENDING):
+            raise RuntimeError('Native fixture endpoint bytes are incorrect')
+        inputs[str(size)] = dict(first=first, last=last, sha256=sha256(binary.read_bytes()).hexdigest(), **contents)
+    (Path(folder) / 'inputs.json').write_text(dumps(inputs))
+    return inputs

@@ -7,6 +7,7 @@ import { passIds, type AnalysisPlan } from '../passes.js';
 import { codeOf, reasonOf, ToolError } from '../toolError.js';
 import type { Engines } from './engines.js';
 import { AccountFiles, type Space } from './space.js';
+import { customerOf } from './web.js';
 
 export interface JobLimits {
   // analyses at the same time, in the line behind them, and of one visitor.
@@ -91,7 +92,8 @@ export class Jobs {
 
   async add(visitor: string, plan: AnalysisPlan, size: number, content: AsyncIterable<Uint8Array>) {
     const { waiting, each } = this.limits;
-    if ([...this.rows.values()].filter(job => job.visitor === visitor).length >= each) {
+    const here = (whose: (visitor: string) => string) => [...this.rows.values()].filter(job => whose(job.visitor) === whose(visitor)).length;
+    if (here(network => network) >= each || (visitor.includes(':') && here(customerOf) >= each * 4)) {
       throw new ToolError('busy', `${each} programs from your network are here already. Wait for one of them, or stop it.`);
     }
     if (this.waiting >= waiting) throw new ToolError('busy', `${waiting} programs wait for the server already. Try again later, or analyze in the browser.`);

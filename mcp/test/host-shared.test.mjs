@@ -111,6 +111,17 @@ test('a page makes, opens and deletes a link', { skip }, async t => {
   assert.ok(host.log.every(line => !line.includes(id)));
 });
 
+test('one network alone never fills the room of all links', { skip }, async t => {
+  const host = await startHost(t, { visitor_header: 'x-real-ip', limits: { link_mb: 1, links_mb: 80 } });
+  const send = async (from, size) => (await fetch(host.url + '/links?days=30', { method: 'POST', body: Buffer.alloc(size), headers: { 'x-real-ip': from } })).status;
+  assert.equal(await send('192.0.2.1', 1.5 * MiB), 413);
+  assert.deepEqual([await send('192.0.2.1', MiB), await send('192.0.2.1', 0.75 * MiB), await send('192.0.2.1', 0.5 * MiB)], [201, 201, 429]);
+  // what was refused takes nothing away.
+  assert.equal(await send('192.0.2.1', 0.25 * MiB), 201);
+  assert.equal(await send('192.0.2.2', MiB), 201);
+  assert.deepEqual([await send('2001:db8:1:1::1', MiB), await send('2001:db8:1:2::1', MiB), await send('2001:db8:1:3::1', MiB)], [201, 201, 429]);
+});
+
 test('a server that is killed while something arrives starts again, and nothing of it can be read', { skip }, async t => {
   const store = await mkdtemp(join(tmpdir(), 'rzweb-shared-'));
   t.after(() => rm(store, { recursive: true, force: true, maxRetries: 5 }));

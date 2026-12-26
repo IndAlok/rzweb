@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compare } from './compare-benchmark.mjs';
+import { compare, compareRounds } from './compare-benchmark.mjs';
 
 const result = ({ open = 1000, p95 = 1200, runs = 20, peak = 400, ...rest } = {}) => ({
   schema: 1, browser: 'one', concurrency: 4, host: 'here',
@@ -24,6 +24,20 @@ test('results that cannot be compared are refused', () => {
   for (const other of [{ browser: 'two' }, { host: 'there' }, { concurrency: 8 }, { runs: 19 }, { referenceFiles: { 1: { sha256: 'b' } } }])
     assert.equal(compare(result(), result(other)).refused.length, 1, JSON.stringify(other));
   assert.deepEqual(compare(result(), result({ runs: 5 })).few, ['1 MiB open']);
+});
+
+test('only what grew in every round is listed', () => {
+  const slow = [result(), result({ open: 1200, p95: 1200 })];
+  const calm = [result(), result({ p95: 1500 })];
+  assert.deepEqual(compareRounds([slow, slow]).grown.map(row => row.name), ['1 MiB open median']);
+  const { grown, once } = compareRounds([slow, calm]);
+  assert.deepEqual(grown, []);
+  assert.deepEqual(once, ['1 MiB open median', '1 MiB open p95']);
+});
+
+test('more functions are not slower', () => {
+  const found = median => ({ ...result(), samples: [{ sizeMiB: 1, stats: { functions: { runs: 20, median, p95: median }, open: result().samples[0].stats.open } }] });
+  assert.deepEqual(compare(found(300), found(600)).grown, []);
 });
 
 test('the frames of a graph are compared without a file', () => {

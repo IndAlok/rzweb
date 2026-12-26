@@ -186,9 +186,11 @@ test('a code works once, for its app, with its verifier', { skip }, async t => {
   // whoever brings it again has a copy. what came of it ends.
   assert.deepEqual(problem(await one.redeem(used)), refused);
   assert.equal(await status(host, tokens.access_token), 401);
-  // two at the same moment get one answer at most.
+  // two at the same moment get one answer at most, and it opens nothing.
   const both = await code();
-  assert.equal((await Promise.all([one.redeem(both), one.redeem(both)])).filter(({ status }) => status === 200).length <= 1, true);
+  const answers = await Promise.all([one.redeem(both), one.redeem(both)]);
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 400]);
+  assert.equal(await status(host, answers.find(({ status }) => status === 200).access_token), 401);
 
   assert.match((await one.allow(key, { refuse: true })).location, /error=access_denied/);
   assert.equal((await one.allow('rzw_wrong')).status, 400);

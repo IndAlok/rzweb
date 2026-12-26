@@ -34,7 +34,7 @@ interface Code {
   rights: Rights;
   until: number;
   // the sign-in that came of it. a code that comes twice was copied.
-  grant?: { account: string; id: string };
+  made?: ReturnType<Grants['create']>;
 }
 
 const codeSeconds = 120;
@@ -233,18 +233,16 @@ export class SignIn {
     }
     if (type !== 'authorization_code') throw new SignInError('unsupported_grant_type', 'Only authorization_code and refresh_token are supported.');
     const code = this.codes.get(String(fields.code));
-    if (code?.grant) await this.grants.end(code.grant.account, code.grant.id);
+    if (code?.made) await this.grants.end(code.account, (await code.made).grant);
     const { code_verifier: verifier, redirect_uri: redirect } = fields;
-    const wrong = !code || code.grant || code.until < Date.now() || code.request.client.id !== client || (redirect !== undefined && redirect !== code.request.redirect)
+    const wrong = !code || code.made || code.until < Date.now() || code.request.client.id !== client || (redirect !== undefined && redirect !== code.request.redirect)
       || typeof verifier !== 'string' || !/^[\w.~-]{43,128}$/.test(verifier) || createHash('sha256').update(verifier).digest('base64url') !== code.request.challenge;
     if (wrong) throw new SignInError('invalid_grant', 'This code was used before, is too old or belongs to another app.');
     const { request, account, key, rights } = code;
     // used before the first wait, so that two requests cannot both have it.
-    code.grant = { account, id: '' };
     code.key = new Uint8Array();
-    const { grant, ...tokens } = await this.grants.create({ account, key, rights, client, name: request.client.name, site: landing(request.redirect).site });
-    code.grant.id = grant;
-    return answer(tokens);
+    code.made = this.grants.create({ account, key, rights, client, name: request.client.name, site: landing(request.redirect).site });
+    return answer(await code.made);
   }
 
   // tells the pages of this server which account a browser belongs to. it opens nothing.

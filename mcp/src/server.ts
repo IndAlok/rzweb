@@ -3,6 +3,7 @@ import { z } from 'zod';
 import path from 'node:path';
 import type { WasmEngine } from './engine.js';
 import { Members } from './members.js';
+import { outsideFetch } from './outsideFetch.js';
 import { ANALYZE_FUNCTION_PROMPT, FIND_VULNS_PROMPT, TRIAGE_PROMPT } from './prompts.js';
 import { readSavedAnalysis } from './snapshotWorker.js';
 import type { DiskContextStore } from './store.js';
@@ -20,6 +21,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
       inventory: Boolean(process.env.RZWEB_INVENTORY),
       path, members: new Members(), readSaved: (input, signal) => readSavedAnalysis(input, signal, options.engine.shared),
       pause: () => new Promise(resolve => setImmediate(resolve)),
+      fetch: outsideFetch,
     },
   });
   for (const [name, { description, inputSchema, annotations, run }] of tools) server.registerTool(name, { description, inputSchema, annotations }, run);

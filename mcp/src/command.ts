@@ -17,6 +17,8 @@ export interface TimedCommand extends CommandReport {
   stderr: string;
   // ended by the user. the output and effects so far were kept.
   interrupted?: boolean;
+  // what to do when it failed or had nothing to show.
+  advice?: string;
 }
 export type CheckedCommand = (id: number, command: string, limit: number) => CommandReport;
 
@@ -177,6 +179,9 @@ export const statements = (source: string): string[] => source
 export function writesBytes(source: string): boolean {
   return statements(source).some(command => /^(?:w(?!hich|[cm]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b)/.test(command));
 }
+
+// a comment changes no list of the reports.
+export const onlyComments = (source: string) => statements(source).every(command => command.startsWith('CC'));
 
 export function commandEffect(command: string, report?: Pick<CommandReport, 'status' | 'error'>): CommandEffect {
   if (/[`"\\|>]|\$\(|@@/.test(command)) return 'file';

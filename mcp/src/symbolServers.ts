@@ -73,7 +73,7 @@ export function debugFilesAt(server: string, { kind, id, name }: DebugQuery) {
 const hostOf = (address: string) => new URL(address).host;
 
 // one request. alive says that something came.
-async function request<Result>(address: string, signal: AbortSignal, use: (response: Response, alive: () => void) => Promise<Result>, wait = patience) {
+async function request<Result>(address: string, signal: AbortSignal, use: (response: Response, alive: () => void) => Promise<Result>, wait = patience, get = fetch) {
   signal.throwIfAborted();
   const host = hostOf(address);
   const control = new AbortController();
@@ -87,7 +87,8 @@ async function request<Result>(address: string, signal: AbortSignal, use: (respo
   signal.addEventListener('abort', stop);
   alive();
   try {
-    const response = await fetch(address, { signal: control.signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' }).catch((error: Error & { cause?: unknown }) => {
+    const response = await get(address, { signal: control.signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' }).catch((error: Error & { cause?: unknown }) => {
+      if (error instanceof ToolError) throw error;
       const { code, message } = (error.cause ?? {}) as { code?: string; message?: string };
       throw new NoAnswer(`${host} could not be reached.`, code ?? message);
     });
@@ -116,20 +117,20 @@ function refuseStatus(response: Response, host: string) {
 }
 
 // asks whether a server has the file and how large it is, without its content.
-export async function findDebug(server: string, query: DebugQuery, signal: AbortSignal, wait?: number): Promise<FoundDebug> {
+export async function findDebug(server: string, query: DebugQuery, signal: AbortSignal, wait?: number, get?: typeof fetch): Promise<FoundDebug> {
   const host = hostOf(server);
   for (const { name, address } of debugFilesAt(server, query)) {
     const found = await request(address, signal, async response => {
       if (response.status === 404 || response.status === 410) return null;
       refuseStatus(response, host);
       return { name, address, size: sizeOf(response) };
-    }, wait);
+    }, wait, get);
     if (found) return found;
   }
   throw new ToolError('not-found', `${host} has no debug file of this build.`);
 }
 
-export async function loadDebug({ address }: FoundDebug, signal: AbortSignal, onProgress: (done: number, size: number | null) => void, wait?: number): Promise<Uint8Array> {
+export async function loadDebug({ address }: FoundDebug, signal: AbortSignal, onProgress: (done: number, size: number | null) => void, wait?: number, get?: typeof fetch): Promise<Uint8Array> {
   const host = hostOf(address);
   return request(address, signal, async (response, alive) => {
     refuseStatus(response, host);
@@ -160,5 +161,5 @@ export async function loadDebug({ address }: FoundDebug, signal: AbortSignal, on
       at += piece.length;
     }
     return data;
-  }, wait);
+  }, wait, get);
 }

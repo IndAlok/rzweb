@@ -26,6 +26,7 @@ import { currentRecords } from '../../../mcp/src/elfCompanion';
 import { SessionFiles, type FilesChange, type NewFile } from './sessionFiles';
 import { editMaps, knownMaps, lostText, mapChanges, readMaps, restoreMaps, type MapChanges, type MapEdit, type OpenMap } from '../../../mcp/src/fileMaps';
 import { readCatalog } from '../../../mcp/src/commandHelp';
+import { commandAdvice } from '../../../mcp/src/commandAdvice';
 import { prepareSetting, readSettings, refusedSetting, settingValues, textListing } from '../../../mcp/src/settings';
 import { countText, planSteps, stepsText, type AnalysisPlan, type Step, type StepId } from '../../../mcp/src/passes';
 import { endingOf, programName } from '../../../mcp/src/names';
@@ -38,7 +39,7 @@ import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotat
 import { functionListing, listingEngines, type DecompilerChoice } from '../../../mcp/src/decompiler';
 import { formatSize } from '../utils/format';
 import { completionLine, scalarBoundary } from './terminalText';
-import { commandBridge, commandEffect, OutputTooLarge, requireComplete, textWindow, writesBytes, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
+import { commandBridge, commandEffect, onlyComments, OutputTooLarge, requireComplete, textWindow, writesBytes, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
 import { address64, instructionPage, mappedPage, readableMapping, withMarkedData, type OpenFile } from './mappedPage';
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
@@ -151,6 +152,8 @@ interface RefreshPlan {
   refreshExports: boolean;
   refreshSections: boolean;
   refreshInfo: boolean;
+  // the function list is still right, only what was read of single functions is old.
+  sameFunctions?: boolean;
 }
 
 interface RuntimeConfig {
@@ -2500,7 +2503,7 @@ export class RizinSession {
       changed = true;
     }
 
-    if (plan.refreshFunctions) {
+    if (plan.refreshFunctions && !plan.sameFunctions) {
       const functionCommands = this.hasNativeSession()
         ? reportCommands.functions[0]
         : [`${this.getConfiguredAnalysisCommand()};aflj`];
@@ -3110,6 +3113,7 @@ export class RizinSession {
         const written = this.fileImage !== before;
         if (result.error && !result.stderr.trim()) result.error = refusedSetting(this.readPlain, originalCmd) ?? result.error;
         if (!this.writeMode && !written && writesBytes(originalCmd)) result.error = lockedReason(result);
+        if (this.hasNativeSession() && !result.interrupted) result.advice = commandAdvice(this.readPlain, originalCmd, result, result.stderr);
         const effect = written ? 'file' : commandEffect(originalCmd, result);
         if (!result.error) this.countStages(depthAfter(depth, originalCmd, result.stderr), written && !writesBytes(originalCmd));
 
@@ -3119,6 +3123,7 @@ export class RizinSession {
         } else if (prefixedAnalysis) {
           refreshPlan.markAnalysisComplete = true;
         }
+        refreshPlan.sameFunctions = effect === 'analysis' && onlyComments(originalCmd);
         await this.refreshAnalysisData(refreshPlan);
         const changed = this.hasNativeSession() ? effect !== 'none' : refreshPlan.markAnalysisComplete;
         if (changed) {

@@ -25,5 +25,6 @@ export function commandNotes(report: TimedCommand): string[] {
     else if (line.startsWith('WARNING:')) shade = YELLOW;
     notes.push(color(/^(Usage:|\|)/.test(line) ? CYAN : shade, line));
   }
+  if (report.advice) notes.push(color(CYAN, plainText(report.advice)));
   return notes;
 }

@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { start } from './stdio.mjs';
+import { outsideFetch } from '../dist/outsideFetch.js';
 import { startSymbolServer } from './symbol-server.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_CONTAINERS: folder } = process.env;
@@ -66,6 +67,37 @@ test('a pdb is found by its name, guid and age, also in a cabinet', { skip }, as
     assert.equal((await call('find_debug_file', { ...on, download: true })).file.path, name);
     assert.ok((await call('debug_companion_records', { ...on, table: 'isj' })).items.length);
   }
+});
+
+test('a server that sends on is followed, but not in circles', { skip }, async t => {
+  const { call, on } = await open(t, 'moved', 'shapes-stripped');
+  const { file } = await call('find_debug_file', { ...on, download: true });
+  assert.equal(file.role, 'debug');
+  const circle = await open(t, 'circle', 'shapes-stripped');
+  assert.match((await circle.call('find_debug_file', circle.on, 'unavailable')).message, /sends on again and again/);
+  assert.equal(circle.asked.length, 5);
+});
+
+test('a server elsewhere leads neither into the own network nor out of the encryption', async t => {
+  let to = '';
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (address, { redirect }) => {
+    assert.equal(redirect, 'manual');
+    asked.push(String(address));
+    return asked.length > 1 ? new Response('here') : new Response(null, { status: 302, headers: { location: to } });
+  });
+  const ask = (from, target) => { to = target; asked.length = 0; return outsideFetch(from, {}); };
+  for (const target of ['https://127.0.0.1/', 'https://localhost/', 'https://10.1.2.3/', 'https://169.254.169.254/latest', 'https://192.168.1.1/', 'https://0x7f.1/', 'https://[::1]/', 'https://[::ffff:10.0.0.1]/', 'https://[fd00::1]/', 'https://[fe80::1]/']) {
+    await assert.rejects(ask('https://192.0.2.1/file', target), /lies in your own network/, target);
+    assert.equal(asked.length, 1);
+  }
+  await assert.rejects(ask('https://192.0.2.1/file', 'http://192.0.2.2/'), /not encrypted/);
+  await assert.rejects(ask('https://192.0.2.1/file', 'file:///etc/passwd'), /no address of a web server/);
+  assert.equal(await (await ask('https://192.0.2.1/file', '/other')).text(), 'here');
+  assert.deepEqual(asked, ['https://192.0.2.1/file', 'https://192.0.2.1/other']);
+  assert.equal((await ask('https://192.0.2.1/file', 'https://192.0.2.2/x')).status, 200);
+  // a server that is in there itself.
+  assert.equal((await ask('http://10.0.0.1/file', 'http://10.0.0.2/x')).status, 200);
 });
 
 test('a pdb name that would leave the folder of the server asks nobody', { skip }, async t => {

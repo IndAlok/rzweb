@@ -435,13 +435,26 @@ with `RZWEB_NATIVE` set, the benchmark opens, analyzes, saves and reopens genera
 RZWEB_BENCH_RUNS=20 RZWEB_BENCH_RESULT=benchmark.json npm run test:offline
 ```
 
-`node scripts/compare-benchmark.mjs before.json benchmark.json` lists every median, p95 and memory peak that grew by more than 10 %. it refuses results of another machine or browser and leaves out measures with fewer than 20 runs.
+`node scripts/compare-benchmark.mjs before.json benchmark.json` lists every median, p95 and memory peak that grew by more than 10 %. it refuses results of another machine or browser and leaves out measures with fewer than 20 runs. give it a second pair of files for another round, and only what grew in both is listed.
 
 `RZWEB_LATENCY_RUNS=20` measures the page instead: opening a function, going back to it, switching views and files, scrolling and filtering, also while this or another file is analyzed. it warns when the first feedback takes more than 100 ms or something shown before takes more than 200 ms. the result also has the bytes copied between page and worker and the storage used. `RZWEB_BENCH_RESULT=page.json` keeps it for `compare-benchmark.mjs`. a release is compared with the one before it, both measured on the same quiet machine.
 
 `RZWEB_TAB_CYCLES=50` opens and closes a file 50 times. it fails when a worker or a request is left over, or when the browser uses 25 % more memory after the last cycle than after the tenth.
 
+`RZWEB_KEEP_WORKERS=1` leaves the workers of closed files running, which shows that the memory limit catches them.
+
 `RZWEB_BENCH_SIZES=1,10` limits the sizes. all of them use firefox unless `RZWEB_BROWSER` says `chromium` or `webkit`.
+
+[measure.yml](.github/workflows/measure.yml) does all of this for a release. start it by hand in the actions of the repository. it builds the published site and this one, measures both in turns on the same machine for each browser and size, and prints the tables with commit, digest, machine and day in its last job. on one computer `scripts/measure.py` does the same for one browser:
+
+```sh
+export RZWEB_BROWSER_BIN=/usr/bin/chromium RZWEB_BENCH_PROGRAMS=programs
+RZWEB_NATIVE=/path/to/rizin python3 scripts/measure.py programs programs
+python3 scripts/measure.py run chromium compare --before /path/to/published/dist --after dist
+python3 scripts/measure.py run chromium page --after dist
+python3 scripts/measure.py run chromium files --after dist
+python3 scripts/measure.py tables measurements
+```
 
 ## When something fails
 

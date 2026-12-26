@@ -1,0 +1,90 @@
+"""results are found in files and logs, and the tables show each one in its place."""
+from contextlib import redirect_stdout
+from io import StringIO
+from json import dumps
+from pathlib import Path
+from sys import path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import patch
+
+path.insert(0, str(Path(__file__).parent))
+import measure  # noqa: E402
+
+PLACE = dict(cpu='AMD EPYC 7763 64-Core Processor', cores=4, memoryGiB=16, system='Linux')
+CHROME = 'Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36'
+
+
+def result(name, part, **more):
+    build = dict(commit='c' * 40, version='0.9.1', page='p' * 64, engine={'manifest.json': 'e' * 64})
+    return dict(name=name, part=part, label='chromium', day='2026-12-26', build=build, machine=PLACE, browser=CHROME, **more)
+
+
+def compared(which, turn, **stats):
+    samples = [dict(sizeMiB=10, stats={name: dict(median=value, p95=value + 5, runs=20) for name, value in stats.items()})]
+    return result(f'chromium-10-{turn}-{which}', 'compare', which=which, round=turn, samples=samples)
+
+
+class Measure(TestCase):
+    def test_digest_follows_the_files(self):
+        with TemporaryDirectory() as folder:
+            page = Path(folder)
+            (page / 'engine').mkdir()
+            (page / 'engine/manifest.json').write_text('{}')
+            (page / 'engine/VERSION').write_text('0.9.1 of a day\n')
+            (page / 'index.html').write_text('one')
+            first = measure.build_of(page, 'abc')
+            (page / 'index.js.map').write_text('a map is not served')
+            self.assertEqual(measure.build_of(page, 'abc'), first)
+            self.assertEqual((first['commit'], first['version'], list(first['engine'])), ('abc', '0.9.1', ['manifest.json']))
+            (page / 'index.html').write_text('two')
+            second = measure.build_of(page, 'abc')
+            self.assertNotEqual(second['page'], first['page'])
+            self.assertEqual(second['engine'], first['engine'])
+
+    def test_results_of_files_and_logs(self):
+        with TemporaryDirectory() as folder:
+            (Path(folder) / 'deep').mkdir()
+            (Path(folder) / 'deep/a.json').write_text(dumps(result('a', 'files')))
+            (Path(folder) / 'other.json').write_text('{"tool": 1}')
+            (Path(folder) / 'job.log').write_text('start\n2026-12-26T01:02:03Z RESULT ' + dumps(result('b', 'files')) + '\nend\n')
+            self.assertEqual(sorted(row['name'] for row in measure.rows_below(Path(folder))), ['a', 'b'])
+
+    def test_table_of_two_builds(self):
+        rows = [compared('before', 1, open=900), compared('after', 1, open=800), compared('before', 2, open=1000), compared('after', 2, open=700, search=5)]
+        text = measure.tables(rows)
+        self.assertIn('**Chrome 159, chromium**, 2026-12-26, 20 runs in each of 2 rounds', text)
+        self.assertIn('| open | 1,000 / 1,005 → 700 / 705 |', text)
+        self.assertIn('| search the whole file | none → 5.0 / 10 |', text)
+        self.assertIn('- 10 MiB: AMD EPYC 7763, 4 cores, 16 GiB, Linux', text)
+
+    def test_table_of_many_files(self):
+        stat = dict(median=100, p95=120, runs=50)
+        text = measure.tables([result('chromium-less', 'less', cycles=50, requests=300, live=0, openMs=stat, switchMs=stat, closeMs=stat,
+                                      cycleMemory={'10': '600 MiB', '50': '610 MiB'})])
+        self.assertIn('| Chrome 159, 2 GiB for the browser | 50 | 300 | 0 | 100 / 120 | 100 / 120 | 100 / 120 | 600 MiB | 610 MiB |', text)
+
+    def test_leak_that_nobody_sees_fails(self):
+        with TemporaryDirectory() as folder:
+            def suite(printed, code):
+                def start(*_, env, **__):
+                    Path(env['RZWEB_BENCH_RESULT']).write_text('{}')
+                    return SimpleNamespace(stdout=iter(printed), returncode=code)
+                return start
+
+            class Started:
+                def __init__(self, process): self.process = process
+                def __enter__(self): return self.process
+                def __exit__(self, *_): return False
+
+            def run(printed, code, leak):
+                with patch.object(measure, 'options', SimpleNamespace(out=Path(folder), browser='chromium'), create=True), \
+                        patch.object(measure, 'Popen', lambda *args, **more: Started(suite(printed, code)(*args, **more))), redirect_stdout(StringIO()):
+                    return measure.measured('leak', Path(folder), {}, leak)
+
+            self.assertEqual(run(['memory grew from 1 to 2\n'], 1, True), {})
+            with self.assertRaisesRegex(SystemExit, 'did not see it'):
+                run(['all is well\n'], 0, True)
+            with self.assertRaisesRegex(SystemExit, 'failed'):
+                run(['memory grew from 1 to 2\n'], 1, False)

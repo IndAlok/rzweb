@@ -208,6 +208,22 @@ parity(
   },
 );
 
+parity('reads the function list again after a new name, and not after a comment', async () => {
+  const session = await startSession();
+  try {
+    await session.open({ name: 'tiny', data: Uint8Array.from(readFileSync(resolve(fixtures!, 'tiny'))) }, { noAnalysis: true, enableCache: false });
+    await session.executeCommand('aa');
+    const read = vi.spyOn(session as unknown as { loadArrayIntoAnalysis: (name: string) => object }, 'loadArrayIntoAnalysis');
+    await session.executeCommand('CCu a note @ main');
+    expect(await session.executeCommand('CC. @ main')).toContain('a note');
+    expect(read).not.toHaveBeenCalled();
+    await session.executeCommand('CCu other @ main; afn start @ main');
+    expect(read.mock.calls.map(([name]) => name)).toEqual(['functions']);
+  } finally {
+    await session.close();
+  }
+});
+
 parity(
   'reports native status, UTF-8 limits and completion byte indices through the browser session',
   async () => {
