@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { newKey } from '../dist/host/accountKey.js';
+import { Accounts } from '../dist/host/accounts.js';
 import { readConfig } from '../dist/host/config.js';
 import { startHost as startHere } from '../dist/host/host.js';
 import { arriving, sendError, sendStream, Visitors } from '../dist/host/web.js';
@@ -310,6 +311,32 @@ test('delete everything means everything, at once', { skip }, async t => {
   assert.deepEqual((await web('/account', { method: 'DELETE' })).json(), { deleted: false });
   assert.deepEqual((await neighbour.call('file_list')).files.map(({ name }) => name), ['stays']);
   assert.ok(key);
+});
+
+test('an account can be made while it is deleted', async t => {
+  const store = await mkdtemp(join(tmpdir(), 'rzweb-host-'));
+  t.after(() => rm(store, { recursive: true, force: true, maxRetries: 5 }));
+  const accounts = new Accounts(store, {}, 14, 14);
+  for (let round = 0; round < 1500; round++) await Promise.all([accounts.create('a'), accounts.remove('a'), accounts.create('a'), accounts.remove('a')]);
+});
+
+test('requests that come while an account is deleted are done or say so', async t => {
+  const { url, log, errors } = await startHost(t, { limits: { new_accounts_per_day: 1e6, links_per_day: 1e6 } });
+  const headers = { authorization: 'Bearer ' + newKey() };
+  const rights = JSON.stringify({ write: true, commands: false });
+  const kinds = [['/account', { method: 'PATCH', body: rights }], ['/account', { method: 'DELETE' }], ['/files/a', { method: 'PUT', body: 'x' }], ['/account', { headers: json }]];
+  const seen = new Set();
+  for (let round = 0; round < 60; round++) {
+    await Promise.all(Array.from({ length: 12 }, async (_, at) => {
+      const [path, options] = kinds[at % kinds.length];
+      const answer = await fetch(url + path, { ...options, headers: { ...headers, ...options.headers } });
+      const text = await answer.text();
+      seen.add(answer.status);
+      assert.ok(answer.status < 500, `${options.method ?? 'GET'} ${path}: ${answer.status} ${text}`);
+    }));
+  }
+  assert.ok(seen.has(200) && seen.has(201), [...seen].join());
+  assert.deepEqual([errors(), log.filter(line => line.includes('"failed"'))], ['', []]);
 });
 
 test('an account goes 14 days after its last use, not earlier', { skip }, async t => {

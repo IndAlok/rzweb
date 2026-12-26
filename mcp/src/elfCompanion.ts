@@ -36,7 +36,8 @@ export function readElfDebugIdentity(file: FileBytes) {
   const table = elf.sections();
   if (!table) return { ...base, buildId: null, debugLink: null, hasDebugInfo: false, split: false, strings: null };
   const strings = table.names ? table.rows[table.names].bounds() : null;
-  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  // a name can have any bytes.
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   function readName(at: number, max: number) {
     const text = file.slice(at, Math.min(max, at + 256));
     const length = text.indexOf(0);
@@ -125,6 +126,13 @@ export interface CompanionRecords {
   fileName: string;
   identity: DebugIdentity;
 }
+
+const flat = (row: any) => !!row && typeof row === 'object' && Object.values(row).every(value => value === null || typeof value !== 'object')
+  && [row.file, row.name].every(value => value == null || typeof value === 'string')
+  && [row.addr, row.vaddr].every(value => value == null || /^\d{1,20}$/.test(String(value)));
+// these rows also come from project files of others. the source files are only names.
+export const soundReports = (reports: any) => (['ixfj', 'ixj', 'isj'] as const).every(name =>
+  Array.isArray(reports?.[name]) && reports[name].length <= 100000 && reports[name].every((row: unknown) => name === 'ixfj' && typeof row === 'string' || flat(row)));
 
 export const describeRecords = ({ path, sha256, size, addedAt }: ProjectFile, identity: CompanionRecords['identity'],
   reports: CompanionRecords['reports']): CompanionRecords => ({ schema: 2, role: 'debug', sha256, size, addedAt, reports, fileName: path, identity });

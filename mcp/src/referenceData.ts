@@ -108,13 +108,14 @@ export async function readReferenceData(path: string, data: Uint8Array, engine?:
   const listed = Object.entries(manifest.files ?? {}) as [string, { bytes?: unknown; sha256?: unknown } | null][];
   if (!listed.length || listed.length > packFiles) throw invalid(`A pack holds between 1 and ${packFiles} files.`);
   const named = new Set(listed.map(([name]) => name));
+  const called = (name: string) => name.trim() || JSON.stringify(name);
   const extra = [...members.keys()].find(name => name !== manifestName && !named.has(name));
-  if (extra) throw invalid('The manifest does not list ' + (extra.trim() || JSON.stringify(extra)) + '.');
+  if (extra) throw invalid('The manifest does not list ' + called(extra) + '.');
   if (listed.reduce((sum, [name]) => sum + (members.get(name)?.size ?? 0), 0) > packBytes) throw invalid('This pack has more than 256 MiB of files.');
   const found: ReferenceData = { pack: info, signatures: [], formats: [] };
   for (const [name, entry] of listed) {
     const member = members.get(name);
-    if (!member) throw invalid('The pack lacks ' + name + '.');
+    if (!member) throw invalid('The pack lacks ' + called(name) + '.');
     const isSignature = signaturePath.test(name);
     if (!isSignature && !formatPath.test(name)) {
       throw invalid(name + ' is in the wrong place. Signatures belong in sigdb/<format>/<processor>/<bits>, format files in format.');

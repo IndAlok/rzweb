@@ -1,4 +1,4 @@
-import { ToolError } from './toolError.js';
+import { nullIfDamaged, ToolError } from './toolError.js';
 import { move } from './move.js';
 import { currentProcess, stopped, withLibraryLock, type ProcessOwner } from './libraryLock.js';
 import { projectName } from './names.js';
@@ -12,7 +12,7 @@ import { readWorking, type WorkingBytes } from './workingBytes.js';
 import { decodeExtras, encodeExtras, type Workspace } from './projectExtras.js';
 import { readRecord } from './analysisRecord.js';
 import type { OwnWork } from './ownWork.js';
-import { extendLog, restoreChange, summarize, type LogEntry } from './changeLog.js';
+import { extendLog, restoreChange, soundLog, summarize, type LogEntry } from './changeLog.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -152,6 +152,24 @@ async function serialize<T>(root: string, task: () => Promise<T>) {
   }
 }
 
+const revisionDamaged = () => new ToolError('damaged-project', 'This saved state is damaged. Go back to an earlier one: context_get lists them, context_restore_revision opens one.');
+const contextDamaged = (id: string) => new ToolError('damaged-project', `The record ${id}.json of this project is damaged. Put a good copy of it back, or remove the project: context_delete takes "${id}.json" as its name.`);
+
+const text = (value: unknown) => typeof value === 'string';
+const count = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0;
+const optional = (value: unknown, check: (value: any) => boolean) => value === undefined || check(value);
+const list = (value: unknown, check: (row: any) => boolean) => optional(value, rows => Array.isArray(rows) && rows.every(check));
+
+function isContext(row: any, id: string): row is StoredContext {
+  return row?.id === id && text(row.name) && /^[a-f0-9]{64}$/.test(row.artifactHash) && [row.fileSize, row.updatedAt, row.analysisDepth].every(count) &&
+    (row.currentRevisionId === null || validId(row.currentRevisionId)) && list(row.tags, text) && list(row.files, file => text(file?.sha256) && text(file.path) && count(file.size)) &&
+    [row.notes, row.loadBase, row.ending, row.jobStage, row.editedFrom].every(value => optional(value, text)) &&
+    optional(row.origin, origin => text(origin?.name) && text(origin.kind)) && optional(row.jobOwner, owner => count(owner?.pid));
+}
+
+const isRevision = (row: any): row is StoredRevisionMeta =>
+  text(row?.id) && text(row.contextId) && text(row.reason) && count(row.createdAt) && optional(row.change, text) && list(row.files, text);
+
 function missing(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
@@ -283,8 +301,12 @@ export class DiskContextStore {
     }
   }
 
-  private async record<T>(file: string) {
-    return JSON.parse(new TextDecoder().decode(await this.read(file))) as T;
+  private async record<T>(file: string, check: (row: any) => row is T, damaged: () => ToolError): Promise<T> {
+    const saved = new TextDecoder().decode(await this.read(file));
+    let row: unknown;
+    try { row = JSON.parse(saved); } catch { throw damaged(); }
+    if (!check(row)) throw damaged();
+    return row;
   }
 
   // gives a file of the disk and its hash to a task that may make a project of it. a large one is copied into the
@@ -340,7 +362,7 @@ export class DiskContextStore {
         }
       }
       const digest = hash.digest('hex');
-      const known = await this.getArtifact(digest);
+      const known = await this.getArtifact(digest).catch(nullIfDamaged);
       if (known) {
         await fs.rm(copy, { force: true });
         return await use(known.data, digest);
@@ -370,7 +392,8 @@ export class DiskContextStore {
     await this.init();
     const { source } = data;
     const hash = this.hashes.get(source) ?? await this.hashBytes(data.whole());
-    const existing = await this.getArtifact(hash);
+    // a file that comes again replaces its damaged copy.
+    const existing = await this.getArtifact(hash).catch(nullIfDamaged);
     if (existing) return existing.meta;
     const meta: StoredArtifactMeta = { hash, fileName, fileSize: data.size };
     const file = this.artifactPath(hash);
@@ -387,7 +410,7 @@ export class DiskContextStore {
     if (!/^[a-f0-9]{64}$/.test(hash)) return null;
     const file = this.artifactPath(hash);
     try {
-      const meta = await this.record<StoredArtifactMeta>(file + '.json');
+      const meta = await this.record(file + '.json', (row): row is StoredArtifactMeta => text(row?.hash) && count(row.fileSize), fileDamaged);
       const data = meta.fileSize > wholeFileBytes ? await this.openLarge(file, meta) : FileBytes.of(await this.read(file));
       if (meta.hash !== hash || meta.fileSize !== data.size || (data.source.data && await this.hashBytes(data.source.data) !== hash)) throw fileDamaged();
       return { meta, data };
@@ -516,7 +539,10 @@ export class DiskContextStore {
   // what each edit did, the oldest first.
   async getLog(id: string): Promise<LogEntry[]> {
     const saved = await this.readIfPresent(this.logPath(id));
-    return saved ? JSON.parse(new TextDecoder().decode(saved)) as LogEntry[] : [];
+    if (!saved) return [];
+    let log: unknown = null;
+    try { log = JSON.parse(new TextDecoder().decode(saved)); } catch { /* soundLog says that lines are lost */ }
+    return soundLog(log);
   }
 
   private writeLog(id: string, log: LogEntry[]) {
@@ -540,8 +566,7 @@ export class DiskContextStore {
   async get(id: string): Promise<StoredContext | null> {
     if (!validId(id)) return null;
     try {
-      const context = await this.record<StoredContext>(path.join(this.contextsDir(), `${id}.json`));
-      if (context.id !== id) throw new ToolError('damaged-project', 'Project identifier mismatch.');
+      const context = await this.record(path.join(this.contextsDir(), `${id}.json`), (row): row is StoredContext => isContext(row, id), () => contextDamaged(id));
       if (context.job === 'analyzing' && (!context.jobOwner || await stopped(context.jobOwner))) context.job = 'interrupted';
       return context;
     } catch (error) {
@@ -576,16 +601,18 @@ export class DiskContextStore {
 
   async delete(id: string): Promise<void> {
     await serialize(this.root, async () => {
-      const ctx = await this.get(id);
-      if (!ctx) return;
-      if (ctx.job === 'analyzing') throw new ToolError('busy', 'This project is being analyzed.');
-      const hashes = await this.filesOf(ctx);
+      const found = await this.get(id).then(ctx => ({ ctx }), nullIfDamaged);
+      if (found && !found.ctx) return;
+      const ctx = found?.ctx;
+      if (ctx?.job === 'analyzing') throw new ToolError('busy', 'This project is being analyzed.');
+      // a damaged record does not tell its files, so all are looked through.
+      const names = ctx ? (await this.filesOf(ctx)).map(this.artifactName) : (await fs.readdir(this.artifactsDir())).filter(name => !name.includes('.'));
       for (const { base } of await this.history(id)) await this.removeRevision(base);
       await fs.rm(path.join(this.revisionsDir(), id), { recursive: true, force: true });
       await fs.rm(path.join(this.contextsDir(), `${id}.json`), { force: true });
       await fs.rm(this.extrasPath(id), { force: true });
       await fs.rm(this.logPath(id), { force: true });
-      await this.dropUnneeded(hashes);
+      await this.dropFiles(names);
     });
   }
 
@@ -595,16 +622,22 @@ export class DiskContextStore {
     return [ctx.artifactHash, ...listed, ...(await this.history(ctx.id)).flatMap(({ meta }) => meta.files ?? [])];
   }
 
-  private async dropUnneeded(hashes: string[]) {
-    if (!hashes.length) return;
+  private readonly artifactName = (hash: string) => path.basename(this.artifactPath(hash));
+
+  private dropUnneeded(hashes: string[]) {
+    return this.dropFiles(hashes.map(this.artifactName));
+  }
+
+  private async dropFiles(names: string[]) {
+    if (!names.length) return;
     const { contexts, unreadable } = await this.list();
     // an unreadable project may still need them.
     if (unreadable.length) return;
-    const needed = new Set((await Promise.all(contexts.map(ctx => this.filesOf(ctx)))).flat());
-    for (const hash of new Set(hashes)) {
-      if (needed.has(hash)) continue;
-      this.opened.delete(hash);
-      for (const ending of ['', '.json']) await fs.rm(this.artifactPath(hash) + ending, { force: true });
+    const needed = new Set((await Promise.all(contexts.map(ctx => this.filesOf(ctx)))).flat().map(this.artifactName));
+    for (const name of new Set(names)) {
+      if (needed.has(name)) continue;
+      this.opened.delete(name);
+      for (const ending of ['', '.json']) await fs.rm(path.join(this.artifactsDir(), name + ending), { force: true });
     }
   }
 
@@ -754,7 +787,7 @@ export class DiskContextStore {
       for (const name of names) {
         if (!name.endsWith('.json') || (folder === all && (this.shared.get(name) ?? contextId) !== contextId)) continue;
         try {
-          const meta = await this.record<StoredRevisionMeta>(path.join(folder, name));
+          const meta = await this.record(path.join(folder, name), isRevision, revisionDamaged);
           if (folder === all) this.shared.set(name, meta.contextId);
           if (meta.contextId === contextId && name === meta.id + '.json') rows.push({ meta, base: path.join(folder, meta.id) });
         } catch { /* ignore */ }
@@ -772,7 +805,7 @@ export class DiskContextStore {
     if (!ctx || !validId(id)) return null;
     for (const folder of [path.join(this.revisionsDir(), contextId), this.revisionsDir()]) {
       const base = path.join(folder, id);
-      const meta = await this.record<StoredRevisionMeta>(base + '.json').catch(error => {
+      const meta = await this.record(base + '.json', isRevision, revisionDamaged).catch(error => {
         if (missing(error)) return null;
         throw error;
       });

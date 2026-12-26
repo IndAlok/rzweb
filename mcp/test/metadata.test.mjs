@@ -143,6 +143,7 @@ test('an imported structure stays at its data and comes back with its revision',
   const [{ address: dispatch }] = (await call('list_functions', { ...context, query: 'dispatch' })).items;
   const place = (at, change, failure) => call('edit_typed_address', { ...context, address: at, change }, failure);
   assert.match((await place(address, { kind: 'set', type: 'struct entry' }, true)).detail, /does not know the size of struct entry/);
+  for (const type of ['toString', 'constructor']) assert.match((await place(address, { kind: 'set', type }, true)).detail, new RegExp(`does not know the (?:size of|type) ${type}`));
   await call('edit_type', { ...context, change: { kind: 'import', files: [
     { name: 'spot.h', text: '#pragma once\n' + spot }, { name: 'entry.h', text: '#include "spot.h"\n' + entry }] } });
   const { before, after, changed } = await place(address, { kind: 'set', type: 'struct entry' });

@@ -26,10 +26,19 @@ function oneLine(text: string) {
   return letters.length > lineLimit ? letters.slice(0, lineLimit - 1).join('') + '…' : letters.join('');
 }
 
+export const isEntry = (entry: any): entry is LogEntry => Number.isSafeInteger(entry?.at) && Math.abs(entry.at) <= 8.64e15 && typeof entry.text === 'string';
+
+// a stored list can be damaged. the rest of it stays, and the next edit can be saved.
+export function soundLog(log: unknown): LogEntry[] {
+  if (log === undefined) return [];
+  const kept = Array.isArray(log) ? log.filter(isEntry) : [];
+  return Array.isArray(log) && kept.length === log.length ? kept : [{ at: kept[0]?.at ?? Date.now(), text: 'Some lines of this list were damaged and are left out' }, ...kept];
+}
+
 export const trimLog = (log: LogEntry[]): LogEntry[] => log.slice(-logLimit).map(({ at, text }) => ({ at, text: oneLine(text) }));
 
-export const extendLog = (log: LogEntry[] = [], changes: string[] = [], at: number) =>
-  trimLog([...log, ...changes.map(text => ({ at, text }))]);
+export const extendLog = (log: LogEntry[] | undefined, changes: string[] = [], at: number) =>
+  trimLog([...soundLog(log), ...changes.map(text => ({ at, text }))]);
 
 export function summarize(changes: string[] = []) {
   const more = changes.length - 3;

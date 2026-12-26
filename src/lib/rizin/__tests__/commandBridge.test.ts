@@ -72,6 +72,14 @@ it('refuses every call after the engine crashed inside one', () => {
   expect(faults).toHaveLength(1);
 });
 
+it('gives half of a pair to the engine as one letter of its own', () => {
+  const given: unknown[] = [];
+  const mod = { cwrap: () => (...values: unknown[]) => given.push(...values) };
+  guardCalls(mod, () => {});
+  mod.cwrap()(1, "tj '\ud800'", '\udc00\ud83d\ude00\ud83d');
+  expect(given).toEqual([1, "tj '\ufffd'", '\ufffd\ud83d\ude00\ufffd']);
+});
+
 it('says how much memory the engine had when it ran out of it', () => {
   const mod = { HEAPU8: { length: 2 ** 31 } as Uint8Array, cwrap: () => () => { throw new Error('out of memory'); } };
   const told: string[] = [];

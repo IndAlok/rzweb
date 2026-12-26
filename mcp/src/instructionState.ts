@@ -219,7 +219,14 @@ export function evaluateInstructions(run: Run, { address, registers = [], memory
     const { missing } = instructionEffects(record, profile)!;
     if (missing) return missing;
 
-    const events = list(run, 'aezsej 1') as Event[];
+    let events: Event[];
+    try {
+      events = list(run, 'aezsej 1') as Event[];
+    } catch (error) {
+      const lacking = /value of variable "(\w+)" of kind global failed/.exec(String(error))?.[1];
+      if (!lacking) throw error;
+      return `${name} needs ${lacking}, a register that Rizin does not have for this processor.`;
+    }
     if (!events.length) return `Rizin could not run ${name}.`;
     // rizin does nothing then.
     if (arch === 'x86' && /^i?div$/.test(name) && !events.some(({ type }) => type === 'var_write')) return `${name} divides by zero, or its result is too large for the register.`;

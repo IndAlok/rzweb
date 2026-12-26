@@ -211,6 +211,7 @@ test('a pack is checked against its manifest and applies what fits the file', { 
     [pack(files, { schema: 2 }), /newer version/],
     [pack(files, { files: listed({ ...files, 'format/start': 'pfn start "x8 magic"\n' }) }), /format\/start is not the file that the manifest describes/],
     [pack(files, { files: listed({ 'format/start': files['format/start'] }) }), /does not list sigdb/],
+    [pack(files, { files: listed({ ...files, '': 'x' }) }), /The pack lacks ""\./],
     [pack(files, { files: { ...listed(files), 'format/start': null } }), /format\/start is not the file that the manifest describes/],
     [pack({ 'format/run': 'pfn a "x1 b"\n!ls\n' }), /Line 2/],
     [pack({ 'etc/own.sig': sig }), /wrong place/],

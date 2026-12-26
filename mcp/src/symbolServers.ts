@@ -32,7 +32,7 @@ export class NoAnswer extends ToolError {
 // a server that sends nothing for this long is given up. some look the file up in a package first.
 const patience = 90_000;
 
-export const mebibytes = (size: number) => (size / 2 ** 20).toFixed(size < 2 ** 20 ? 2 : 1) + ' MiB';
+export const mebibytes = (size: number) => size < 2 ** 20 / 100 ? size + ' bytes' : (size / 2 ** 20).toFixed(size < 2 ** 20 ? 2 : 1) + ' MiB';
 export const tooLarge = (size: number) => size > companionByteLimit;
 export const limitNote = `RzWeb reads debug files up to ${companionByteLimit / 2 ** 20} MiB.`;
 

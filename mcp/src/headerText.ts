@@ -67,19 +67,19 @@ const includeOf = (line: string) => /^\s*#\s*include\s*(["<])([^">]+)[">]\s*$/.e
     text.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\b[a-zA-Z_]\w*/g, word => {
       const macro = macros.get(word);
       if (!macro || within.includes(word)) return word;
-      if (macro.call) fail(at, word + ' takes arguments. Write out what it stands for.');
+      if (macro.call) fail(at, shortened(word) + ' takes arguments. Write out what it stands for.');
       spend(macro.body.length + 1, at);
       return expand(macro.body, at, [...within, word]);
     });
   const isDefined = (name: string, at: string) => {
-    if (!own.has(name)) fail(at, 'RzWeb does not know ' + (name || 'this condition') + '. Keep only the part that you need.');
+    if (!own.has(name)) fail(at, 'RzWeb does not know ' + (shortened(name) || 'this condition') + '. Keep only the part that you need.');
     return macros.has(name);
   };
   const holds = (condition: string, at: string) => {
     const [, not, name] = /^(!?)\s*defined\s*(?:\(\s*|\b)(\w+)\s*\)?$/.exec(condition) ?? [];
     if (name) return isDefined(name, at) !== Boolean(not);
     const number = /^\(*\s*(\d+)\s*\)*$/.exec(expand(condition, at))?.[1];
-    return number ? Number(number) > 0 : fail(at, 'RzWeb cannot work out #if ' + condition + '. Keep only the part that you need.');
+    return number ? Number(number) > 0 : fail(at, 'RzWeb cannot work out #if ' + shortened(condition) + '. Keep only the part that you need.');
   };
   const heading = (name: string) => '/* ' + name.replace(/[*\r\n]/g, '?') + ' */';
 
@@ -128,7 +128,7 @@ const includeOf = (line: string) => /^\s*#\s*include\s*(["<])([^">]+)[">]\s*$/.e
             macros.set(macro, { body, call: Boolean(call) });
           } else if (word === 'undef') macros.delete(rest);
           else if (word === 'pragma' && rest === 'once') once.add(name);
-          else fail(at, 'RzWeb cannot apply #' + word + ' ' + rest + '. Leave the line out if the declarations do not depend on it.');
+          else fail(at, 'RzWeb cannot apply ' + shortened('#' + word + ' ' + rest) + '. Leave the line out if the declarations do not depend on it.');
         }
         emit('');
       }

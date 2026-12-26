@@ -61,7 +61,7 @@ it('reports the progress and refuses an answer that ended too early', async () =
   const seen: unknown[] = [];
   expect(await loadDebug(found, never, (done, size) => seen.push([done, size]))).toEqual(new Uint8Array([1, 2, 3, 4]));
   expect(seen).toEqual([[2, 4], [4, 4]]);
-  await expect(loadDebug(found, never, () => {})).rejects.toThrow('was cut off after');
+  await expect(loadDebug(found, never, () => {})).rejects.toThrow('was cut off after 4 bytes of 9 bytes. Try again.');
   expect(await loadDebug(found, never, () => {})).toHaveLength(4);
 });
 

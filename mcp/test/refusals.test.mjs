@@ -32,6 +32,21 @@ test('a wrong address or name is told by its code and in plain text', { skip: !R
   assert.equal((await flag({ kind: 'change', comment: 'x' })).changed, true);
 });
 
+test('a project whose program was closed says so, and an earlier revision brings it back', { skip: !RZWEB_WASM_DIR || !sample }, async t => {
+  const { call } = await start(t, ['--allow-write', '--allow-raw']);
+  const { context_id } = await call('context_create', { path: sample });
+  const symbols = code => call('search_records', { context_id, domain: 'symbols', query: '_init' }, code);
+  const { id: revision_id } = await call('context_checkpoint', { context_id });
+  const { total } = await symbols();
+  assert.ok(total > 0);
+  for (const command of ['ob-*', 'r 10']) {
+    await call('command', { context_id, command });
+    assert.match((await symbols('unsupported')).message, /has no program loaded any more.*open an earlier revision/);
+    await call('context_restore_revision', { context_id, revision_id });
+    assert.equal((await symbols()).total, total);
+  }
+});
+
 test('a path that cannot be used is named as the client wrote it', { skip: !RZWEB_WASM_DIR || !sample }, async t => {
   const { call, root } = await start(t, []);
   const { context_id } = await call('context_create', { path: sample });

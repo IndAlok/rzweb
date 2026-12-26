@@ -73,6 +73,10 @@ it.skipIf(!containers)('opens records of its own debug file, with and without th
     expect(() => checkWorkspace({ debug: { ...described, ...change } }, program)).toThrow('invalid workspace');
   }
   expect(() => checkWorkspace({ debug: { ...described, schema: 3 } }, program)).toThrow('newer version');
+  const filled = { ixfj: [{ name: 'a.c' }], ixj: [{ file: 'a.c', line: 1, addr: 16 }], isj: [{ name: 'main', vaddr: '18446744073709551615', is_imported: false }] };
+  expect(checkWorkspace({ debug: { ...described, reports: filled } }, program).debug!.reports).toEqual(filled);
+  for (const row of [null, 'x', { addr: 'x' }, { vaddr: 1.5 }, { addr: {} }, { name: {} }, { file: 5 }, { size: [1] }])
+    expect(() => checkWorkspace({ debug: { ...described, reports: { ...filled, isj: [row] } } }, program), JSON.stringify(row)).toThrow('invalid workspace');
 });
 
 it.skipIf(!fixtures)('says when a program cannot have a debug file', () => {

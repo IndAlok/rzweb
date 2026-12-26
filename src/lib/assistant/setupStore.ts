@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { siteStorage } from '@/stores/siteStorage';
+import { flag, isText, recordOf, siteStorage, soundMerge, text } from '@/stores/siteStorage';
 import { providers } from './providers';
 import type { Model, ProviderId, Setup } from './types';
 
@@ -20,13 +20,23 @@ interface SetupState {
 
 const nothing: SetupState = { provider: null, address: '', key: '', workspace: '', model: null, keep: false, signedIn: false, told: [] };
 
+const count = (value: unknown) => typeof value === 'number' && value >= 0 ? value : undefined;
+const sound = soundMerge<SetupState>({
+  provider: value => isText(value) && Object.prototype.hasOwnProperty.call(providers, value) ? value as ProviderId : undefined,
+  address: text, key: text, workspace: text, keep: flag, told: value => Array.isArray(value) ? value.filter(isText) : undefined,
+  model: value => {
+    const { id, name, context, largestAnswer, tools } = recordOf(value);
+    return isText(id) && isText(name) ? { id, name, context: count(context), largestAnswer: count(largestAnswer), tools: flag(tools) } : undefined;
+  },
+});
+
 // a key only stays in memory, unless the person wants it kept.
 export const useSetup = create<SetupState>()(persist(() => nothing, {
   name: 'rzweb-assistant', version: 1, storage: siteStorage<Partial<SetupState>>(),
   partialize: ({ key, keep, signedIn, ...rest }) => ({ ...rest, keep, ...keep && !signedIn ? { key } : {} }),
   // a key in memory belongs to the provider it was typed for.
   merge: (stored, { provider, address, key, signedIn }) => {
-    const next: SetupState = { ...nothing, ...stored as Partial<SetupState> };
+    const next = sound(stored, nothing);
     return next.key || next.provider !== provider || next.address !== address ? next : { ...next, key, signedIn };
   },
 }));

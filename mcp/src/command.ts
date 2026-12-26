@@ -75,6 +75,9 @@ export function textWindow(text: string, limit: number) {
 export class OutputTooLarge extends Error {}
 
 export function requireComplete(report: CommandReport): string {
+  // after commands such as `r 10` or `ob-*` only the bytes are left.
+  if (/No binary object currently selected/.test(report.error ?? ''))
+    throw new ToolError('unsupported', 'This project has no program loaded any more, only its bytes. To list what is in the program, undo the last change or open an earlier revision.');
   if (report.error) throw new Error(report.error);
   if (report.truncated) throw new OutputTooLarge('Command output was truncated (' + report.outputBytes + ' bytes).');
   if (report.invalidUtf8) throw new Error('Command returned invalid UTF-8.');
@@ -86,6 +89,10 @@ interface Module {
   cwrap(name: string, result: string, args: string[]): (...args: unknown[]) => unknown;
 }
 
+// half of a pair would take the letter behind it along, and with it the end of a quoted name.
+// whole pairs match as well: safari before 18 finds a half in the middle of a pair that did not.
+const wellFormed = (text: string) => text.replace(/[\u{10000}-\u{10ffff}]|\p{Cs}/gu, letter => letter.length === 1 ? '\ufffd' : letter);
+
 // an exception that leaves a native call skips the engine's cleanup, so refuse every later call.
 export function guardCalls(mod: Pick<Module, 'cwrap'> & { HEAPU8?: Uint8Array }, stopped: (error: Error) => void) {
   const bind = mod.cwrap;
@@ -95,7 +102,7 @@ export function guardCalls(mod: Pick<Module, 'cwrap'> & { HEAPU8?: Uint8Array },
     return (...values) => {
       if (fault) throw fault;
       try {
-        return call(...values);
+        return call(...values.map(value => typeof value === 'string' ? wellFormed(value) : value));
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         fault = new Error(reason === 'out of memory'

@@ -133,13 +133,13 @@ export function HeaderInfoPanel({ rizin, revision, info, fileSize, sections, onV
                 <Group title="Libraries">
                   <ul translate="no" className="font-mono text-xs leading-5">
                     {sheet.libraries.map(({ name, versions }) => (
-                      <li key={name} className={cn('group/value pl-4 -indent-4 [overflow-wrap:anywhere]', COPIED)}><VisibleText text={name} />{'\u2002'}<span className="text-ink-2">{versions.join(', ')}</span>
+                      <li key={name} className={cn('group/value pl-4 -indent-4 [overflow-wrap:anywhere]', COPIED)}><VisibleText text={name} />{'\u2002'}<span className="text-ink-2"><VisibleText text={versions.join(', ')} /></span>
                         <CopyButton name={name} text={name} data-stop="" tabIndex={-1} className={cn(INLINE, 'indent-0')} /></li>
                     ))}
                   </ul>
                 </Group>
               )}
-              {sheet.defined.length > 0 && <Group title="Defined versions"><p translate="no" className="select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]">{sheet.defined.join(', ')}</p></Group>}
+              {sheet.defined.length > 0 && <Group title="Defined versions"><p translate="no" className="select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]"><VisibleText text={sheet.defined.join(', ')} /></p></Group>}
               {sheet.more.map(({ title, facts }) => <Group key={title} title={title}><Facts facts={facts} across={across} {...goes} /></Group>)}
               {sheet.problem && <p className="text-ink-2">Not all notes could be read. {sheet.problem}</p>}
             </div>

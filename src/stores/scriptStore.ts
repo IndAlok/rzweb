@@ -1,6 +1,6 @@
 import { create, createStore, type StateCreator } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { siteStorage } from './siteStorage';
+import { isText, rowsOf, siteStorage, soundMerge, text } from './siteStorage';
 
 export interface SavedScript {
   id: string;
@@ -150,6 +150,11 @@ export const useScriptStore = create<ScriptState>()(
     {
       name: STORAGE_KEY,
       storage: siteStorage(error => { throw error; }),
+      // the text of a script is kept even when the rest of its row is damaged.
+      merge: soundMerge<ScriptState>({
+        scripts: rowsOf(({ id, name, content, updatedAt }, index) => isText(content)
+          ? { id: text(id) ?? 'damaged-' + index, name: text(name) ?? 'Untitled', content, updatedAt: Number.isFinite(updatedAt) ? Number(updatedAt) : 0 } : undefined),
+      }),
       partialize: (state) => ({ scripts: state.scripts }),
     }
   )

@@ -37,6 +37,9 @@ describe('joined c headers', () => {
   it.each<[string, ...HeaderFile[]]>([
     ['a.h:2: RzWeb does not know _WIN32', file('a.h', 'int a;', '#ifdef _WIN32', '#endif')],
     ['a.h:1: RzWeb does not know this condition', file('a.h', '#ifdef')],
+    ['a.h:1: RzWeb does not know ' + 'A'.repeat(200) + '\u2026. Keep', file('a.h', '#ifdef ' + 'A'.repeat(5000))],
+    ['a.h:1: RzWeb cannot work out #if ' + '1 '.repeat(100) + '\u2026. Keep', file('a.h', '#if ' + '1 '.repeat(5000))],
+    ['a.h:2: ' + 'A'.repeat(200) + '\u2026 takes arguments', file('a.h', `#define ${'A'.repeat(5000)}(x) x`, `int a[${'A'.repeat(5000)}(1)];`)],
     ['a.h:1: RzWeb cannot work out #if __STDC_VERSION__ >= 201112L', file('a.h', '#if __STDC_VERSION__ >= 201112L', '#endif')],
     ['a.h:2: MAX takes arguments', file('a.h', '#define MAX(a, b) a', 'char x[MAX(1, 2)];')],
     ['a.h:1: RzWeb cannot apply #pragma pack(push, 1)', file('a.h', '#pragma pack(push, 1)')],
@@ -47,6 +50,7 @@ describe('joined c headers', () => {
     ['a.h:2: This condition has no #endif', file('a.h', 'int a;', '#if 1', 'int b;')],
     ['a.h:1: The headers include each other without an end', file('a.h', '#include "b.h"'), file('b.h', '#include "a.h"')],
     ['Choose these files too, or leave out their #include: b.h (a.h:1), <c.h', file('a.h', '#include "b.h"', '#include <c.h', '#ifdef FROM_B', '#endif')],
+    ['RzWeb cannot apply #' + 'n'.repeat(199) + '\u2026.', file('a.h', '#' + 'n'.repeat(8000))],
     ['#include: ' + 'n'.repeat(200) + '\u2026 (a.h:1)', file('a.h', `#include "${'n'.repeat(4000)}"`)],
     ['b.h (a.h:20) and 5 more.', file('a.h', ...Array.from({ length: 25 }, () => '#include "b.h"'))],
     ['Choose these files too, or leave out their #include: b.h (a.h:1)', file('a.h', '#include "b.h"'), file('x/b.h'), file('y/b.h')],
