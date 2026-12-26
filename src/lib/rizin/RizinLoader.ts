@@ -53,8 +53,6 @@ interface StartOptions {
 // what the first worker loaded, for those after it.
 let runtime: LoadedRuntime | undefined;
 
-export const linkedPlugins = () => runtime?.manifest.plugins ?? [];
-
 function startWorker({ onProgress, signal, name }: StartOptions): Promise<Worker> {
   return new Promise<Worker>((resolve, reject) => {
     const w = new RizinWorker({ name });

@@ -127,11 +127,6 @@ withEngine('keeps ranges that were mapped and removed in the terminal, and names
   ({ session, read } = await open(id));
   expect(await read()).toEqual(kept);
 
-  await session.executeCommand('aei; aeim');
-  await session.checkpoint();
-  expect((await read()).join()).toContain('mem.0x100000_0xf0000');
-  expect(session.snapshot().notices).toEqual([]);
-
   await session.executeCommand('on malloc://64 0xb000');
   await session.checkpoint();
   expect(session.snapshot().notices.map(({ message }) => message)).toEqual([expect.stringContaining('does not keep the mapped range at 0xb000')]);

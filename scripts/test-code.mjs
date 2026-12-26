@@ -532,18 +532,6 @@ const lineTitle = '[title^="Open instruction at "]';
 const decompiled = () => find('[aria-label="Function listing"]');
 const lines = () => [...decompiled()?.querySelectorAll(lineTitle) ?? []];
 const search = () => find('[aria-label="Search listing"]');
-// a narrow pane has the engines in a menu. the head names the one that wrote the lines, unless it is the chosen one.
-async function choosePseudo() {
-  await until(() => lines().length && decompiled().getAttribute('aria-busy') === 'false', 'the first listing');
-  const field = find('[aria-label="Listing engine"]');
-  if (field) choose(field, 'pseudo');
-  else {
-    await choice(() => find('[aria-label="More for the listing"]'), 'Listing engine');
-    (await until(() => find('[data-menu] [data-label="pseudo-disassembly"]'), 'the engines')).click();
-  }
-  const written = () => decompiled().parentElement.parentElement.querySelector('[data-head] [role=status]').textContent;
-  await until(() => decompiled().getAttribute('aria-busy') === 'false' && !written().includes('jsdec') && (field || written().includes('Pseudo-disassembly')), 'the lines of rizin');
-}
 
 check('the listing and the assembly beside it follow each other', async () => {
   // 802 instructions, of which a screen shows a few.
@@ -572,8 +560,11 @@ check('the listing and the assembly beside it follow each other', async () => {
   await until(() => both('0x40152b'), 'the assembly beside the listing');
   // half of the page has the engines in a menu, when there are several.
   const several = listingName() === 'Decompiler';
-  if (several) await choosePseudo();
-  await until(() => both('0x40152b'), 'the listing of the chosen engine');
+  if (several) {
+    await choice(() => find('[aria-label="More for the listing"]'), 'Listing engine');
+    (await until(() => find('[data-menu] [data-label="pseudo-disassembly"]'), 'the engines')).click();
+    await until(() => both('0x40152b') && decompiled().getAttribute('aria-busy') === 'false', 'the listing of the chosen engine');
+  }
   // the jump at 0x4016f4 is the only line with this address. it is found as well while another text comes in.
   engine.hold('getDecompilation');
   await comment('0x40152b', 'another text');
@@ -624,7 +615,7 @@ check('the decompiled lines are searched, followed and copied', async () => {
   await workspace('pages', longFunction(100));
   const start = await select('entry0');
   await view(listingName());
-  if (listingName() === 'Decompiler') await choosePseudo();
+  if (listingName() === 'Decompiler') choose(await until(() => find('[aria-label="Listing engine"]'), 'the engines'), 'pseudo');
   await until(() => lines().length && decompiled().getAttribute('aria-busy') === 'false', 'the lines');
   const hit = () => find('[role=search] [role=status]')?.textContent;
   const current = () => document.getElementById(decompiled().getAttribute('aria-activedescendant'));

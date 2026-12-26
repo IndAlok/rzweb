@@ -1,8 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { describe as described, parseRecords, tables, type Table } from '../../../../mcp/src/records';
-import { parseManifest } from '../../../../mcp/src/runtimeManifest';
 import { recordGroups } from '../../../components/views/recordTypes';
 import { pluginTable } from '../../../components/views/infoFacts';
 import { fixture, startSession, withEngine } from './engine';
@@ -14,8 +11,6 @@ it('gives the lists of plugins one shape', () => {
   expect(arm).toEqual({ name: 'arm', bits: '16 32', license: 'BSD', description: 'ARM' });
   expect(described(arm, 'Laj')).toMatchObject({ name: 'arm', detail: 'ARM', address: null });
 });
-
-const linked = process.env.RZWEB_WASM_DIR ? parseManifest(readFileSync(resolve(process.env.RZWEB_WASM_DIR, 'manifest.json'), 'utf8')).plugins ?? [] : [];
 
 withEngine('lists every plugin of the engine, and the command of each that has some', async () => {
   const session = await startSession();
@@ -30,8 +25,7 @@ withEngine('lists every plugin of the engine, and the command of each that has s
       if (table === 'Lcj') expect(row.commands && Object.keys(session.getCommandCatalog()).filter(command => command.startsWith(row.commands!)).length, row.name).toBeTruthy();
     }
   }
-  const { columns, rows } = pluginTable((await session.readRecords('Lcj')).items, linked);
+  const { columns, rows } = pluginTable((await session.readRecords('Lcj')).items);
   expect(columns.map(({ title }) => title).slice(0, 4)).toEqual(['Name', 'Version', 'License', 'Command']);
-  expect(rows.map(row => row.name)).toEqual(expect.arrayContaining(['dex', 'java', ...linked.map(({ name }) => name)]));
-  for (const { name, commit, license } of linked) expect(rows.find(row => row.name === name)).toMatchObject({ license, version: expect.stringMatching(new RegExp(`^(${commit.slice(0, 8)}|\\d+\\.)`)) });
+  expect(rows.map(row => row.name)).toEqual(expect.arrayContaining(['dex', 'java']));
 });

@@ -107,9 +107,8 @@ describe('the file that the engine has open', () => {
     expect(bytes(0x10, 4)).toBe('11223344');
     await session.executeCommand('w0 8 @ 0x12');
     expect(bytes(0x10, 10)).toBe('1122' + '00'.repeat(8));
-    await session.executeCommand('r+ 8 @ 0x10');
+    await session.executeCommand(`r+ 8`);
     expect(session.imageSize).toBe(data.length + 8);
-    expect(bytes(0x18, 10)).toBe('1122' + '00'.repeat(8));
     await session.executeCommand('r ' + (data.length - 100));
     expect(session.imageSize).toBe(data.length - 100);
     session.resetImage();

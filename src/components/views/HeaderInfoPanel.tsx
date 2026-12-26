@@ -14,7 +14,6 @@ import type { ReportState } from '@/lib/rizin/rizinProtocol';
 import { opensBeside } from '@/lib/shortcuts';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { linkedPlugins } from '@/lib/rizin/RizinLoader';
 import type { RzSection } from '@/types/rizin';
 import { FloorPlan, type Goes } from './FloorPlan';
 import { infoSheet, pluginTable, type InfoFact } from './infoFacts';
@@ -84,7 +83,7 @@ export function HeaderInfoPanel({ rizin, revision, info, fileSize, sections, onV
   const sheet = useMemo(() => infoSheet(info, fileSize, hashes ? Object.fromEntries((hashes.items as { name: string; value: unknown }[]).map(({ name, value }) => [name, value])) : error ? 'Rizin could not calculate them. ' + error : 'Reading the file…', rizin?.currentFile?.name),
     [info, fileSize, hashes, error, rizin]);
   const { value: plugins, error: unlisted } = useEngineData(rizin, 'Lcj', 0, engine => engine.readRecords('Lcj'));
-  const extensions = useMemo(() => plugins && pluginTable(plugins.items, linkedPlugins()), [plugins]);
+  const extensions = useMemo(() => plugins && pluginTable(plugins.items), [plugins]);
   const [explained, setExplained] = useState(false);
   const [reading, setReading] = useState(false);
   const stops = useStops(box);

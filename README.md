@@ -32,7 +32,7 @@ RzWeb is a browser UI for [Rizin](https://rizin.re) compiled to WebAssembly. You
 
 Each open binary is a project. Artifact bytes, a current `.rzdb`, and a short revision history live in IndexedDB. Home can resume a hash or start a new project on the same file. One tab is one worker. Close the tab and that core dies.
 
-The WASM build comes from [rzwasi](https://github.com/IndAlok/rzwasi). It has the jsdec decompiler (`pdd`) of Rizin's plugin catalog built in. **Info** lists the plugins of the engine, and **Settings, Runtime** their commits and licenses. Decompiler view uses jsdec for the functions that it can read, otherwise `pdf` with `asm.pseudo`, and says why. Architectures without pseudo syntax, such as RISC-V, get plain disassembly.
+The WASM build comes from [rzwasi](https://github.com/IndAlok/rzwasi). Stock Pages WASM has no jsdec or rz-ghidra. Decompiler view uses `pdg`, `pdd`, or `pdc` when the build ships one, otherwise `pdf` with `asm.pseudo`. Architectures without pseudo syntax, such as RISC-V, get plain disassembly.
 
 An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MCP client at it. it sends nothing itself unless you allow it, but a client with a hosted model passes the answers on to that provider. it can also [work on the file in a browser tab](mcp/README.md#a-file-in-a-browser-tab). See that folder.
 
@@ -214,7 +214,7 @@ RzWeb asks before the first run of an extension, and again when its text has cha
 - Cancel, Stop and Ctrl+C end a command where Rizin looks for them, often within a second. An unfinished analysis stage is undone. A few commands never look, such as `p8` over millions of bytes, and a page without cross-origin isolation cannot ask. The app then offers to restart the engine from the last save.
 - Live restore requires `rzweb_apply_project`. Cold open can use the older path-based loader.
 - Explorer JSON preserves integers above JavaScript's safe range as decimal strings.
-- rz-frida attaches to running programs and rz-silhouette opens a network connection of its own, so neither of them runs here.
+- jsdec is an opt-in rzwasi build. Point `VITE_WASM_BASE_URL` at that dist. Do not make it the default Pages build.
 
 ## browsers
 

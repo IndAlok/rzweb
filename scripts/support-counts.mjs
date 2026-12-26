@@ -1,5 +1,5 @@
 // writes the counts of the comparison with native rizin into docs/support.md. with --check it only says whether they fit.
-// node scripts/support-counts.mjs [--check] <inventory.bin or inventory.json of an engine>…
+// node scripts/support-counts.mjs [--check] <inventory of stock> [<inventory of jsdec>], inventory.bin or inventory.json
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';

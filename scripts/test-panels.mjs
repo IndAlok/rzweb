@@ -894,13 +894,6 @@ try {
     await until(() => dialog.textContent.includes('0 cached binaries'), 'empty cache');
   });
 
-  await check('the runtime report names each plugin with its license, source and commit', async () => {
-    const dialog = await settings('Runtime');
-    const named = await until(() => all('dt', dialog).find(node => node.textContent === 'jsdec'), 'the plugin');
-    assert(/^BSD-3-Clause, https:\/\/github\.com\/rizinorg\/jsdec[0-9a-f]{40}$/.test(named.nextElementSibling.textContent), named.nextElementSibling.textContent);
-    await closeSettings();
-  });
-
   await check('a problem report is shown before it is saved and leaves names out', async () => {
     const dialog = await settings('Runtime');
     const text = () => one('[aria-label="Problem report"]', dialog)?.textContent;

@@ -5,7 +5,6 @@ import { downloadBytes } from '@/lib/utils/download';
 import { Button } from './Button';
 import { ProblemReport } from './ProblemReport';
 import { installedData } from '../../../mcp/src/referenceData';
-import { versionText } from '../../../mcp/src/runtimeManifest';
 import {
   dispositions, filterInventory, type Disposition, type RuntimeInventory,
 } from '../../../mcp/src/runtimeInventory';
@@ -117,7 +116,7 @@ function PinnedReport() {
   return (
     <>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1 [overflow-wrap:anywhere] [&>dt]:text-ink-2">
-        <dt>Rizin</dt><dd>{versionText(m)}</dd>
+        <dt>Rizin</dt><dd>{m.version}, {m.variant}</dd>
         <dt>Source</dt><dd className="font-mono text-xs leading-5">{m.source}</dd>
         <dt>Manifest</dt><dd className="font-mono text-xs leading-5">{manifestPin}</dd>
         <dt>Session API</dt><dd>{m.sessionAbi ? 'version ' + m.sessionAbi.version + ', ' + m.sessionAbi.functions.length + ' functions' : 'Legacy'}</dd>
@@ -126,9 +125,6 @@ function PinnedReport() {
           <dt>Built with</dt><dd>Emscripten {build.compiler.version}, Meson {build.meson}</dd>
           <dt>Subprojects</dt><dd>{Object.keys(build.subprojects).length}</dd>
         </>}
-        {m.plugins?.map(({ name, url, commit, license }) => <Fragment key={name}>
-          <dt>{name}</dt><dd>{license}, {url.replace(/\.git$/, '')}<span className="block font-mono text-xs leading-5">{commit}</span></dd>
-        </Fragment>)}
         {installedData(m.databases)?.map(({ name, files, ...rest }) => <Fragment key={name}>
           <dt>{name}</dt><dd>{files ? files.toLocaleString('en') + (files === 1 ? ' file' : ' files') : 'None'}{'note' in rest && <span className="block text-ink-2">{rest.note}</span>}</dd>
         </Fragment>)}
