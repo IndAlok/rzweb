@@ -180,10 +180,9 @@ export class Archive {
       members.forEach(({ name }, i) => { if (name === step) found.push(i); });
       if (!found.length) members.forEach(({ name }, i) => { if (shownName(name) === step) found.push(i); });
       if (!found.length) throw new ToolError('not-found', `${shownName(this.name)} has no file named ${shownName(step)}.`);
-      // the last one of a tape is what unpacking would leave.
-      if (found.length > 1 && !this.format.streams)
+      if (found.length > 1)
         throw new ToolError('invalid-argument', `${found.length} files are named ${shownName(step)}. Give the number of the one you mean: ${found.slice(0, 20).join(', ')}.`);
-      index = found[found.length - 1];
+      [index] = found;
     }
     if (!members[index]) throw new ToolError('not-found', `${shownName(this.name)} has no file number ${step}.`);
     for (let hops = 0; members[index].kind === 'link'; hops++) {

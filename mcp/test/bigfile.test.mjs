@@ -175,7 +175,8 @@ test('a long search says how far it is and can be stopped', { skip, timeout: 300
     assert.ok(waited < whole * 0.7, `${name}: ${waited} of ${whole} ms`);
   };
   const { context_id } = await call('context_create', { path, target });
-  for (const space of ['file', 'mapped']) await stopped('search_file', { context_id, query: 'c0ffee11', kind: 'hex', space });
+  // every byte of the file can begin this, so none is passed over.
+  for (const space of ['file', 'mapped']) await stopped('search_file', { context_id, query: '0000ee11', kind: 'hex', space });
   // the engine reads the file itself here.
   await watched('command', { context_id, command: '/xj c0ffee11' });
   if (!windows) return t.diagnostic('this engine reads the whole file at once for its strings');

@@ -153,7 +153,7 @@ it('reads the choices of a form for opening a file', () => {
 it('tells commands that only read from those that change the analysis or the file', () => {
   const sorted = {
     none: ['pdf @ main', 'afl~main', 's 0x401000', 's+', 's++', 's-- 4', 'spad 8', 'sf.', 'e asm.bits', 'axt @ main; px 16', 'afl?', 'icq', '? 1+2', '?v 1',
-      '% 1+2', '%v 1', '%vi 5 @ main', '%b64- QQ==', '%$', '%= 3', ...Object.keys(tables)],
+      '% 1+2', '%v 1', '%vi 5 @ main', '%b64- QQ==', '%$', '%= 3', 'olj', ...Object.keys(tables)],
     analysis: ['aaa', 'afn renamed @ main', 'CC text @ main', 'f mark @ 0x10', 'e asm.bits=32', 'to /a.h', 'afl; afn x', 'pd 1\rafn x', 'pd 1~x\rafn x', 'axm main', 'ica Point', 'ics', 'idp /a.pdb', 'idpi /a.pdb'],
     file: ['wx 90', 'oo+', 'e bin.strings=false', 'e str.encoding=utf8', 'aae', 'aeip', 'pf.x', 'pde 4', 'pd 1; wx 90', 'pd 1\nwx 90', 'pd 1\rwx 90', 'idpx /a.pdb /b',
       'px 4 > out', 'px 4 | cat', 'p8 1 @@ main', '"wx 90"', 'p8 1 @ `wx 90`', 'p8 $(wx 90)', 'iz-', 'unknown',

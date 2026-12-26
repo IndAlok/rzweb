@@ -94,6 +94,8 @@ DEVICES = {
 }
 # the driver of this browser loses its session on a page with the isolation headers.
 PLAIN = ['safari-15']
+# this one still empties the storage of its browser when a session has begun. a page that opens at once loses its offline copy.
+REST = {'ipad-14': 30}
 # these need nothing but the page, the samples and a place for their words.
 PARTS = {
     'desktop': ['compat', 'workbench', 'offline', 'panels', 'page', 'code', 'data', 'library', 'console', 'navigation', 'frame', 'home', 'bytes', 'graphs'],
@@ -410,6 +412,7 @@ class Runner:
                     if DEVICES[device][2] == 'desktop':
                         # the edge of the window counts too, and the inspector needs 1280 px of page.
                         session.ask('POST', '/window/rect', {'x': 0, 'y': 0, 'width': 1330, 'height': 960})
+                    rest(REST.get(device, 0))
                     session.ask('POST', '/url', {'url': self.lab.ask('PUT', f"run/{name}{'?plain' if device in PLAIN else ''}", text.encode())['open']})
                     result, reason = self.follow(name, session, lines, browser, LIMITS.get(part, LIMIT))
                 finally:

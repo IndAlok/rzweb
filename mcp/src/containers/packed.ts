@@ -55,7 +55,6 @@ export const gzip: Format = {
   id: 'gzip',
   name: 'Gzip',
   endings: ['.gz', '.tgz', '.svgz'],
-  streams: true,
   matches: (head) => starts(0x1f, 0x8b, 8)(head) && head[3] < 32,
   open: (source, { name }) => single(source, {
     name: gzipHeader(new Input(source)) || innerName(name, { '.tar.gz': '.tar', '.tgz': '.tar', '.svgz': '.svg', '.gz': '' }),
@@ -66,7 +65,6 @@ export const bzip2: Format = {
   id: 'bzip2',
   name: 'Bzip2',
   endings: ['.bz2', '.tbz2'],
-  streams: true,
   matches: (head) => sameText(head, 'BZh') && head[3] > 48 && head[3] < 58 && (head[4] === 0x31 || head[4] === 0x17),
   open: (source, { name }) => single(source, { name: innerName(name, { '.tbz2': '.tar', '.tbz': '.tar', '.bz2': '' }) }, bunzip2),
 };
@@ -75,7 +73,6 @@ export const xz: Format = {
   id: 'xz',
   name: 'Xz',
   endings: ['.xz', '.txz'],
-  streams: true,
   matches: starts(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0),
   open: (source, { name }) => single(source, {
     name: innerName(name, { '.txz': '.tar', '.xz': '' }), size: xzSize(source),
@@ -86,7 +83,6 @@ export const zstd: Format = {
   id: 'zstd',
   name: 'Zstandard',
   endings: ['.zst', '.tzst'],
-  streams: true,
   matches: (head) => starts(0x28, 0xb5, 0x2f, 0xfd)(head) || (head[0] & 0xf0) === 0x50 && starts(0x2a, 0x4d, 0x18)(head.subarray(1)),
   open: (source, { name }) => single(source, {
     name: innerName(name, { '.tzst': '.tar', '.zst': '', '.zstd': '' }), size: zstdSize(source),
@@ -97,7 +93,6 @@ export const lz4: Format = {
   id: 'lz4',
   name: 'LZ4',
   endings: ['.lz4'],
-  streams: true,
   matches: (head) => starts(4, 0x22, 0x4d, 0x18)(head) || starts(2, 0x21, 0x4c, 0x18)(head),
   open: (source, { name }) => single(source, { name: innerName(name, { '.lz4': '' }), size: lz4Size(source) }, unlz4),
 };
@@ -106,7 +101,6 @@ export const compress: Format = {
   id: 'compress',
   name: 'Compress (LZW)',
   endings: ['.Z', '.taz'],
-  streams: true,
   matches: (head) => starts(0x1f, 0x9d)(head) && (head[2] & 31) > 8 && (head[2] & 31) < 17,
   open: (source, { name }) => single(source, { name: innerName(name, { '.taz': '.tar', '.z': '' }) }, unlzw),
 };
@@ -129,7 +123,6 @@ export const lzma: Format = {
   id: 'lzma',
   name: 'LZMA',
   endings: ['.lzma', '.tlz'],
-  streams: true,
   matches: (head) => !!lzmaHeader(head),
   open(source, { name }) {
     const properties = bytesOf(source, 0, 13).slice();
@@ -142,7 +135,6 @@ export const zlib: Format = {
   id: 'zlib',
   name: 'Zlib',
   endings: ['.zz', '.zlib'],
-  streams: true,
   // two bytes prove little, so the first block has to look right as well.
   matches: (head) => [1, 0x5e, 0x9c, 0xda].includes(head[1]) && head[0] === 0x78 && (head[2] & 6) !== 6,
   open: (source, { name }) => single(source, { name: innerName(name, { '.zz': '', '.zlib': '' }) }, unzlib),

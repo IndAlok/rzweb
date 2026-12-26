@@ -3,6 +3,7 @@ import { hashFile } from '@/lib/rizin/fileImport';
 import { originalOf } from '@/lib/rizin/library';
 import { libraryProject } from '@/lib/rizin/linkedLibraries';
 import type { ProjectFile } from '../../mcp/src/projectFiles';
+import { codeInstead } from '@/lib/rizin/startPlace';
 import { readBeginning, startAgain as startAgainWith, type Beginning } from '@/lib/rizin/startAgain';
 import { SaveRecovery } from '@/components/file/SaveRecovery';
 import { LeaveDialog, type LeaveQuestion, type UnsavedTab } from '@/components/file/LeaveDialog';
@@ -132,6 +133,8 @@ type TabRuntime = {
   // its tab has been on screen since it started.
   shown?: true;
   promise: Promise<void>;
+  // where a new engine stood, until the page looked whether the memory has something there.
+  start?: Address;
   // the last save, kept here because the store can be locked when the question about it comes up.
   head: string | null;
   savedAt?: number;
@@ -216,7 +219,7 @@ export default function AnalysisPage() {
   // a tab that was just selected never sees the engine of the previous one.
   const activeInstance = attached && attached.id === activeTabId ? attached.instance : null;
   const [analysisReady, setAnalysisReady] = useState(false);
-  const [beginning, setBeginning] = useState<{ id: string; entry: TabRuntime } | null>(null);
+  const [beginning, setBeginning] = useState<{ id: string; entry: TabRuntime; start: Address } | null>(null);
   const [analysisRevision, setAnalysisRevision] = useState(0);
   const [alerts, setAlerts] = useState<RizinNotice[]>([]);
   const [searchOpen, setSearchOpen] = useState<boolean | WorkspaceQuery>(false);
@@ -395,18 +398,34 @@ export default function AnalysisPage() {
   }, [navigation]);
 
   const analyze = useCallback((instance: RizinInstance) => {
-    void instance.startAnalysis().catch(error => reportFailure(instance, error));
+    return instance.startAnalysis().then(() => undefined, error => reportFailure(instance, error));
   }, [reportFailure]);
 
   // the engine answers nothing else while it analyzes, so the page shows its code first.
   const listed = analysisReady && !code.loading;
   useEffect(() => {
     if (!beginning) return;
-    const { id, entry } = beginning;
+    const { id, entry, start } = beginning;
     if (activeInstance === entry.instance && !listed) return;
     setBeginning(null);
-    if (instancesRef.current.get(id) === entry && !tabById(id)?.stopped) analyze(entry.instance);
+    const wanted = instancesRef.current.get(id) === entry && !tabById(id)?.stopped;
+    // analysis makes a function where the engine stands, so it only moves afterwards.
+    void (wanted ? analyze(entry.instance) : Promise.resolve()).then(() => {
+      entry.start = start;
+      renew();
+    });
   }, [beginning, activeInstance, listed, analyze]);
+
+  useEffect(() => {
+    const entry = activeTabId && instancesRef.current.get(activeTabId);
+    if (!entry || entry.instance !== activeInstance || entry.start === undefined) return;
+    const { start } = entry;
+    const info = entry.instance.analysis?.info as Record<string, unknown> | null | undefined;
+    entry.start = undefined;
+    if (address64(currentAddress) !== address64(start)) return;
+    const place = codeInstead(start, (info?.maps ?? []) as unknown[], (entry.instance.analysis?.functions ?? []) as RzFunction[]);
+    if (place !== null) navigation.seek(place, undefined, '', true);
+  });
 
   // each engine is followed as long as it runs, also behind another tab.
   const watch = useCallback((entry: TabRuntime) => {
@@ -556,7 +575,8 @@ export default function AnalysisPage() {
           }).catch(() => undefined);
           // anything that was analyzed or edited before stays as it was saved.
           const fresh = rz.analysisState === 'new';
-          if (fresh && rz.analyzed.wanted) setBeginning({ id: tabId, entry: opened });
+          if (fresh && rz.analyzed.wanted) setBeginning({ id: tabId, entry: opened, start: rz.getCurrentAddress() });
+          else if (fresh) opened.start = rz.getCurrentAddress();
           if (!cancelled) {
             toast.success(fresh ? 'Binary opened' : 'Project restored');
           }
@@ -1048,7 +1068,7 @@ export default function AnalysisPage() {
   const handleStartAnalysis = useCallback(() => {
     if (!activeInstance || !activeTabId) return;
     updateTab(activeTabId, { stopped: undefined });
-    analyze(activeInstance);
+    void analyze(activeInstance);
   }, [activeInstance, activeTabId, updateTab, analyze]);
   const handleRunPlan = (instance: RizinInstance, id: string) => (plan: AnalysisPlan) => {
     updateTab(id, { stopped: undefined });

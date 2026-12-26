@@ -571,6 +571,24 @@ check('the matches of a long search are read where somebody scrolls to', async (
   await dismiss();
 });
 
+check('an export of a very long search has all matches, read in a few parts', async () => {
+  const engine = await opened('many-matches', new Blob([await fixture('tiny'), new Uint8Array(150000).fill(0x5a)]));
+  const data = new Uint8Array(await new Blob([await fixture('tiny'), new Uint8Array(150000).fill(0x5a)]).arrayBuffer());
+  const expected = [...data.keys()].filter(at => data[at] === 0x5a);
+  const title = 'Workspace matches';
+  await searchIn('bytes', '5a');
+  choose(field('Format'), 'hex');
+  button('Find').click();
+  await until(() => says(expected.length.toLocaleString() + ' matches across the search range') && table(title), 'all matches');
+  const before = engine.count('searchFileBytes');
+  const file = await download('workspace-matches.json', () => choice(() => find('[aria-label="Export Workspace matches"]'), 'Export Workspace matches as JSON'));
+  const { rows, manifest } = JSON.parse(new TextDecoder().decode(file));
+  expect(rows.map(row => row.offset).join() === expected.join() && !manifest.part, `${rows.length} of ${expected.length} matches, ${manifest.part}`);
+  const scans = engine.count('searchFileBytes') - before;
+  expect(scans === 1, scans + ' searches for the export');
+  await dismiss();
+});
+
 check('instructions of all functions come in parts, and a cancelled search keeps its matches', async () => {
   const engine = await opened('debug-pie');
   await searchIn('instructions', 'lea');

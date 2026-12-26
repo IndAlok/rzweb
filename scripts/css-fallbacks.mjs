@@ -28,7 +28,7 @@ export default {
     for (const decl of decls) {
       const value = decl.value.replace(/(\d)[dls](v[hw])\b/g, '$1$2');
       const before = decl.prev();
-      if (value !== decl.value && !(before?.prop === decl.prop && before.value === value)) decl.cloneBefore({ value });
+      if (value !== decl.value && before?.prop !== decl.prop) decl.cloneBefore({ value });
       // with a variable in it, a value that the browser does not know counts all the same and leaves nothing.
       if (value !== decl.value && decl.value.includes('var(')) {
         const rule = decl.parent.clone({ nodes: [] });

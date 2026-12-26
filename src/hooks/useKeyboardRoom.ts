@@ -9,7 +9,6 @@ export function useKeyboardRoom() {
     const root = document.documentElement;
     const follow = () => {
       const covered = coveredHeight(window.innerHeight, view);
-      root.style.setProperty('--window', window.innerHeight + 'px');
       root.style.setProperty('--covered', covered + 'px');
       root.toggleAttribute('data-covered', covered > 0);
       // the browser moves the page up to show the field, which has room now.
@@ -19,7 +18,6 @@ export function useKeyboardRoom() {
     view.addEventListener('resize', follow);
     return () => {
       view.removeEventListener('resize', follow);
-      root.style.removeProperty('--window');
       root.style.removeProperty('--covered');
       root.removeAttribute('data-covered');
     };

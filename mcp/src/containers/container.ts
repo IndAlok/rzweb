@@ -67,8 +67,6 @@ export interface Format {
   name: string;
   // how such files are named.
   endings: string[];
-  // it reads from front to back and never asks for the end.
-  streams?: boolean;
   // it holds just one file most of the time, and nobody wants to stop there.
   wraps?: boolean;
   matches(head: Uint8Array, source: ByteSource): boolean;

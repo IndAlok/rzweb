@@ -3,7 +3,10 @@ export interface PageSource<T> {
   size: number;
   // the first page.
   first: readonly T[];
-  read: (page: number, signal: AbortSignal) => Promise<readonly T[]>;
+  // the rows of this page, and of the ones behind it when several are asked for.
+  read: (page: number, signal: AbortSignal, pages: number) => Promise<readonly T[]>;
+  // how many pages one read brings when all are needed, for a source that starts over with each.
+  together?: number;
   // goes on with the other pages while nobody asks for one.
   ahead?: boolean;
 }
@@ -17,22 +20,21 @@ export interface Pages<T> {
   // asks for these, the nearest first. the ones asked for before are not needed any more.
   want: (pages: number[]) => void;
   // reads all of them. null when that was stopped, or one could not be read.
-  // left out where it takes too long. a filter, an order and an export then take the rows that are here.
-  all?: (signal?: AbortSignal) => Promise<readonly T[] | null>;
+  all: (signal?: AbortSignal) => Promise<readonly T[] | null>;
 }
 
 // how often a list that is read to its end shows what came in.
 const SHOW = 300;
 
 // reads the pages of a long result one after the other, those that someone looks at first.
-export function pageReader<T>({ total, size, first, read, ahead = false }: PageSource<T>) {
+export function pageReader<T>({ total, size, first, read, ahead = false, together = 1 }: PageSource<T>) {
   const count = Math.ceil(total / size);
   let here: Pages<T>['here'] = new Map([[0, first]]);
   // what the list was told last. others are here, but nobody waits for them.
   let shown = here;
   let shownAt = 0;
   let wanted: number[] = [];
-  let reading: { page: number; abort: AbortController } | null = null;
+  let reading: { page: number; pages: number; abort: AbortController } | null = null;
   let going = false;
   const waiting = new Set<(complete: boolean) => void>();
   let listener = () => {};
@@ -49,9 +51,10 @@ export function pageReader<T>({ total, size, first, read, ahead = false }: PageS
     waiting.clear();
     for (const tell of told) tell(complete);
   };
+  const awaited = ({ page, pages }: { page: number; pages: number }) => wanted.some(at => at >= page && at < page + pages);
   // drops the page that is being read when nobody waits for it.
   const drop = () => {
-    if (reading && !every() && !wanted.includes(reading.page)) reading.abort.abort();
+    if (reading && !every() && !awaited(reading)) reading.abort.abort();
   };
   // the pages that are here stay.
   const stop = () => {
@@ -69,12 +72,16 @@ export function pageReader<T>({ total, size, first, read, ahead = false }: PageS
     if (reading) return;
     for (let page = missing(); page !== undefined; page = missing()) {
       const abort = new AbortController();
-      reading = { page, abort };
+      let pages = 1;
+      if (!wanted.includes(page)) while (pages < together && page + pages < count && !here.has(page + pages)) pages++;
+      reading = { page, pages, abort };
       try {
-        const rows = await read(page, abort.signal);
+        const rows = await read(page, abort.signal, pages);
         if (!abort.signal.aborted) {
-          here = new Map(here).set(page, rows);
-          if (complete() || wanted.includes(page) || (waiting.size && performance.now() - shownAt > SHOW)) show();
+          const more = new Map(here);
+          for (let i = 0; i < pages; i++) more.set(page + i, rows.slice(i * size, (i + 1) * size));
+          here = more;
+          if (complete() || awaited({ page, pages }) || (waiting.size && performance.now() - shownAt > SHOW)) show();
         }
       } catch {
         // whoever reads has told why.

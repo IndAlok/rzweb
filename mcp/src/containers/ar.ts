@@ -66,7 +66,6 @@ export const ar: Format = {
   id: 'ar',
   name: 'Static library',
   endings: ['.a', '.lib', '.ar'],
-  streams: true,
   matches: isAr,
   open: (source) => ({
     *members() {

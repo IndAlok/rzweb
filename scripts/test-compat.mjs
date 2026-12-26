@@ -79,8 +79,11 @@ check('the page and its dialogs fill the window and no more', async () => {
     await until(() => innerWidth <= Math.max(screen.width, screen.height), 'the width of the device');
     await pause(500);
   }
-  const app = find('.app-height').getBoundingClientRect();
-  expect(Math.abs(app.height - innerHeight) < 2 && document.documentElement.scrollHeight <= innerHeight, `the page is ${app.height} high in ${innerHeight}`);
+  for (const open of [home, () => workspace('compat')]) {
+    await open();
+    const app = find('.app-height').getBoundingClientRect();
+    expect(Math.abs(app.height - innerHeight) < 2 && document.documentElement.scrollHeight <= innerHeight, `the page is ${app.height} high in ${innerHeight}`);
+  }
   if (wide.content !== content) {
     wide.content = content;
     await pause(500);
@@ -90,6 +93,15 @@ check('the page and its dialogs fill the window and no more', async () => {
   const { top, bottom, height } = find('[role=dialog]').getBoundingClientRect();
   expect(top >= 0 && bottom <= innerHeight && height > 200, `the dialog goes from ${top} to ${bottom} in ${innerHeight}`);
   await dismiss();
+});
+
+check('every font of the page is asked for before a text needs it', async () => {
+  // safari forgets the status of a face as soon as another sheet comes, but not its file.
+  const asked = performance.getEntriesByType('resource').map(entry => entry.name);
+  const files = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule.type === CSSRule.FONT_FACE_RULE)
+    .map(rule => /([^/"]+\.woff2)/.exec(rule.style.getPropertyValue('src'))[1]);
+  const missing = files.filter(file => !asked.some(name => name.endsWith('/' + file)));
+  expect(files.length > 4 && !missing.length, `of ${files.length} fonts these are missing: ${missing.join(', ')}`);
 });
 
 check('a column is as wide as a letter, also after greek letters and lines were shown', async () => {

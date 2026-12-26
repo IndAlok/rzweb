@@ -63,6 +63,14 @@ parity('finds the same mapped bytes as native', async ({ onTestFinished }) => {
   }
 });
 
+withEngine('gives the file offset of a match in data that the loader changed', async ({ onTestFinished }) => {
+  const session = await opened(onTestFinished, { name: 'debug-pie', data: fixture('debug-pie') });
+  const maps = parseNativeJson(await session.executeCommand('omlj')) as { name: string; from: number; delta: number }[];
+  const { from, delta } = maps.find(({ name, delta }) => name.startsWith('vmap.LOAD') && delta)!;
+  const text = Array.from(session.readMemory(hex(String(from)), 8), byte => byte.toString(16).padStart(2, '0')).join('');
+  expect((await found(session, { text, kind: 'hex' }, { start: hex(String(from)) })).hits[0]).toMatchObject({ address: hex(String(from)), offset: delta });
+});
+
 withEngine('finds bytes across two maps, at the ends of memory and page by page', async ({ onTestFinished }) => {
   const data = fixture('pe64.exe');
   data.set([0xca, 0xfe], 0x7fe);
@@ -85,6 +93,8 @@ withEngine('finds bytes across two maps, at the ends of memory and page by page'
   for (let page = 0; page * PAGE_HITS < total; page++) zeros.push(...places((await search('00', { page })).hits as { address: string }[]));
   expect(total).toBeGreaterThan(PAGE_HITS);
   expect([zeros.length, new Set(zeros).size]).toEqual([total, total]);
+  const together = await search('00', { page: 1, pages: Math.ceil(total / PAGE_HITS) - 1 });
+  expect([together.total, places(together.hits as { address: string }[])]).toEqual([total, zeros.slice(PAGE_HITS)]);
   const half = await search('00', { start: '0x140002000', end: '0x140002010', alignment: 4 });
   expect(places(half.hits as { address: string }[]).every(address => BigInt(address) % 4n === 0n)).toBe(true);
   expect(half.total).toBeGreaterThan(0);

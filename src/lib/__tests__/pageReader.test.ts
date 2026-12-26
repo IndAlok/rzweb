@@ -105,6 +105,23 @@ it('stops when it is told to, and when a page cannot be read', async () => {
   expect(reader.here().get(3)).toEqual(page(3));
 });
 
+it('reads several pages at once when all are needed, and one when somebody looks at it', async () => {
+  const asked: [number, number][] = [];
+  const reader = pageReader({
+    total: 95, size: 10, first: page(0), together: 4,
+    read: async (at, _, pages) => {
+      asked.push([at, pages]);
+      return rows.slice(at * 10, (at + pages) * 10);
+    },
+  });
+  reader.want([6]);
+  await new Promise(resolve => setTimeout(resolve));
+  expect(asked).toEqual([[6, 1]]);
+  expect(await reader.all()).toEqual(rows);
+  expect(asked).toEqual([[6, 1], [1, 4], [5, 1], [7, 3]]);
+  expect(reader.here().get(9)).toEqual(page(9));
+});
+
 it('goes on for the others when one gives up, and stops with the last', async () => {
   const { reader, asked, signals, answer } = setUp();
   const [filter, file] = [new AbortController(), new AbortController()];

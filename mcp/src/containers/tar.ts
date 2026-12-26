@@ -205,7 +205,6 @@ export const tar: Format = {
   id: 'tar',
   name: 'Tar',
   endings: ['.tar', '.tar.gz', '.tar.xz', '.tar.zst', '.tar.bz2', '.ova'],
-  streams: true,
   matches: isHeader,
   open: (source) => ({ *members() { this.end = yield* tarMembers(source); }, open: (entry: TarEntry) => tarContent(source, entry) }),
 };

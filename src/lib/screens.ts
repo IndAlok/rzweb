@@ -17,3 +17,12 @@ export function coveredHeight(page: number, view: { height: number; scale: numbe
   // zooming by hand makes the visible part smaller, too. a bar of the browser is lower than any keyboard.
   return view.scale > 1.01 || covered < 100 ? 0 : covered;
 }
+
+// safari before 15.4 has no dvh and counts its own bars into vh.
+export function watchHeight() {
+  if (CSS.supports('height', '100dvh')) return;
+  const follow = () => document.documentElement.style.setProperty('--window', window.innerHeight + 'px');
+  follow();
+  window.addEventListener('resize', follow);
+  window.visualViewport?.addEventListener('resize', follow);
+}

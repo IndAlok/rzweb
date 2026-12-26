@@ -25,8 +25,8 @@ const columns: DataColumn<SearchHit>[] = [
   { title: 'Source', value: row => row.source },
 ];
 const inFunctions: DataColumn<SearchHit>[] = [...columns.slice(0, 2), { title: 'Function', value: row => row.function }, ...columns.slice(2)];
-// every page is another scan of the file. a filter, an order and an export of a longer result take the pages that are here.
-const MOST_PAGES = 10;
+// every read is another scan of the file. a filter, an order and an export need all matches, so they come in large parts.
+const TOGETHER = 200000;
 // a search over all functions pauses after this many matches.
 const PAUSE_HITS = 20000;
 const sessionQueries = new WeakMap<RizinInstance, SavedQuery[]>();
@@ -158,14 +158,14 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
     }
   }
 
-  const load = useCallback(async (query: WorkspaceQuery, page: number, signal: AbortSignal, continueFrom?: string): Promise<Result> => {
-    if (query.mode === 'records') return { ...await instance.searchRecords({ ...query.search, page, continueFrom }, signal), query };
-    if (query.mode === 'mapped') return { ...await instance.searchMapped({ ...query, page }, signal), query };
+  const load = useCallback(async (query: WorkspaceQuery, page: number, signal: AbortSignal, { continueFrom, pages }: { continueFrom?: string; pages?: number } = {}): Promise<Result> => {
+    if (query.mode === 'records') return { ...await instance.searchRecords({ ...query.search, page, pages, continueFrom }, signal), query };
+    if (query.mode === 'mapped') return { ...await instance.searchMapped({ ...query, page, pages }, signal), query };
     const pattern = bytePattern(query.pattern);
     if (!pattern) throw new Error('Enter a pattern for the selected encoding or number width.');
     const found = await instance.searchPage(pattern.needle, pattern.caseInsensitive, {
       mask: pattern.mask, encoding: pattern.encoding, start: query.start, end: query.end,
-      alignment: query.alignment, reverse: query.reverse, page,
+      alignment: query.alignment, reverse: query.reverse, page, pages,
     }, signal);
     return { query, state: 'complete', total: found.count, page, pageSize: PAGE_HITS,
       hits: found.matches.map(offset => {
@@ -189,7 +189,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
       const pause = (before?.total ?? 0) + PAUSE_HITS;
       let found = before;
       do {
-        const part = await load(query, 0, signal, found?.next);
+        const part = await load(query, 0, signal, { continueFrom: found?.next });
         signal.throwIfAborted();
         found = found ? { ...part, total: found.total + part.total, hits: [...found.hits, ...part.hits] } : part;
         setResult(found);
@@ -211,10 +211,10 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
 
   // the other pages are read when somebody comes near them.
   const source = useMemo(() => result && !result.functions && result.total > result.hits.length ? {
-    total: result.total, size: result.pageSize, first: result.hits,
-    read: async (page: number, signal: AbortSignal) => {
+    total: result.total, size: result.pageSize, first: result.hits, together: Math.ceil(TOGETHER / result.pageSize),
+    read: async (page: number, signal: AbortSignal, pages: number) => {
       try {
-        const next = await load(result.query, page, signal);
+        const next = await load(result.query, page, signal, { pages });
         if (next.total !== result.total) throw new Error('The matches changed since this search. Search again.');
         setError('');
         return next.hits;
@@ -225,7 +225,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
     },
   } : null, [result, load]);
   const pages = usePages(source);
-  const rows = useMemo(() => pages && pages.total > MOST_PAGES * pages.size ? { ...pages, all: undefined } : pages ?? result?.hits ?? [], [pages, result]);
+  const rows = pages ?? result?.hits ?? [];
   const bytes = scope === 'bytes' || scope === 'mapped';
 
   return (

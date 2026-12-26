@@ -10,6 +10,7 @@ import { noteFailure } from '@/lib/failures';
 import { watchInstall } from '@/lib/installed';
 import { watchKeys } from '@/lib/keys';
 import { startRouter } from '@/lib/router';
+import { watchHeight } from '@/lib/screens';
 import { watchTranslation } from '@/lib/translation';
 
 // one sheet for the whole page. a view whose own sheet did not load would open without it and say nothing.
@@ -27,6 +28,9 @@ if (!container) throw new Error('Root element not found');
 watchKeys();
 watchTranslation();
 watchInstall();
+watchHeight();
+// safari 14 to 18 refuse a font that a sheet asks for after the offline copy took over the open page.
+document.fonts.forEach(face => void face.load().catch(() => undefined));
 createRoot(container).render(
   <ErrorBoundary FallbackComponent={ErrorFallback} onError={error => noteFailure('page', error)}>
     <ThemeProvider>

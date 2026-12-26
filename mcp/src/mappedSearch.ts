@@ -14,6 +14,7 @@ export interface MappedSearch {
   reverse?: boolean;
   alignment?: number;
   page?: number;
+  pages?: number;
 }
 
 type Read = (command: string) => { output: string; log: string };
@@ -67,7 +68,7 @@ async function findBytes(read: Read, ranges: Range[], search: MappedSearch, { ca
   const pattern = bytePattern(search.pattern);
   if (!pattern) throw new ToolError('invalid-pattern', 'Enter a pattern for the selected encoding or number format.');
   const { needle, mask, encoding, caseInsensitive } = pattern;
-  const { reverse, alignment = 1, page = 0 } = search;
+  const { reverse, alignment = 1, page = 0, pages = 1 } = search;
   // pieces share one byte less than the pattern has, so every match lies in exactly one of them.
   const step = BigInt(PIECE);
   const shared = BigInt(needle.length - 1);
@@ -86,9 +87,9 @@ async function findBytes(read: Read, ranges: Range[], search: MappedSearch, { ca
       if (passed) progress?.(passed, size);
       const bytes = readBytes(read, first, Number(last - first));
       const found = await scanBytes(FileBytes.of(bytes), needle, caseInsensitive, {
-        mask, encoding, reverse, alignment, base: Number(first % BigInt(alignment)), skip: Math.max(0, page * PAGE_HITS - total),
+        mask, encoding, reverse, alignment, base: Number(first % BigInt(alignment)), skip: Math.max(0, page * PAGE_HITS - total), pages,
       }, cancelled);
-      for (const at of found.matches.slice(0, PAGE_HITS - matches.length)) {
+      for (const at of found.matches.slice(0, pages * PAGE_HITS - matches.length)) {
         matches.push({ at: first + BigInt(at), label: search.pattern.text });
       }
       total += found.count;
@@ -215,8 +216,11 @@ async function findText(
 export async function searchMapped(
   read: Read, search: MappedSearch, rawTarget: boolean, watch: Watch = {},
 ): Promise<SearchResult> {
-  const { page = 0, alignment = 1 } = search;
-  if (![page, alignment].every(Number.isSafeInteger) || page < 0 || alignment < 1) {
+  const { page = 0, pages = 1, alignment = 1 } = search;
+  if (page && search.pattern.kind === 'regex') {
+    throw new ToolError('invalid-argument', 'A search for an expression has no pages. Leave page out, and search the rest from the next of a partial answer.');
+  }
+  if (![page, pages, alignment].every(Number.isSafeInteger) || page < 0 || pages < 1 || alignment < 1) {
     throw new ToolError('invalid-argument', 'Invalid search range or pattern.');
   }
   const from = search.start == null ? 0n : BigInt(requireAddress(search.start));
@@ -230,7 +234,7 @@ export async function searchMapped(
   const { total, matches, message, next } =
     await (search.pattern.kind === 'regex' ? findText : findBytes)(read, ranges, search, watch);
   let span = spans[0];
-  const hits = matches.slice(search.pattern.kind === 'regex' ? page * PAGE_HITS : 0).map(({ at, label }) => {
+  const hits = matches.map(({ at, label }) => {
     if (at < span.start || at >= span.end) span = spans.find(({ start, end }) => at >= start && at < end)!;
     const offset = fileOffsetOf({ map: span.map, rows, at }, files, rawTarget);
     return { label, kind: 'bytes', source: 'Mapped memory', address: hex(at), offset: offset === null ? undefined : Number(offset) };

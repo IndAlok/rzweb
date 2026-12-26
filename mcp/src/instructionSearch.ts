@@ -19,7 +19,10 @@ interface Walk extends RecordContext {
 async function searchFunctions(run: (command: string) => string, search: RecordSearch, walk: Walk): Promise<SearchResult> {
   const { pageSize: limit = recordPageSize, reverse, continueFrom } = search;
   const { milliseconds, progress, analyzed, cancelled = () => false } = walk;
-  if (search.page || !Number.isInteger(limit) || limit < 1 || limit > recordPageSize) {
+  if (search.page) {
+    throw new ToolError('invalid-argument', 'A search over all functions has no pages. Leave page out, and pass the next of a partial answer as continue_from.');
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > recordPageSize) {
     throw new ToolError('invalid-argument', 'Invalid record search.');
   }
   const filter = recordFilter(search);

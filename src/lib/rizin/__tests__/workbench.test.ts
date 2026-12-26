@@ -94,6 +94,7 @@ it('paginates without losing counts and stops scanning on cancellation', async (
     count: data.length,
     matches: [PAGE_HITS, PAGE_HITS + 1],
   });
+  expect((await scanBytes(data, Uint8Array.of(0), false, { pages: 2 })).matches).toHaveLength(data.length);
   const told = vi.fn();
   await expect(scanBytes(new Uint8Array(600000), Uint8Array.of(0), false, {}, () => true, told)).rejects.toThrow(
     'cancelled',
@@ -165,6 +166,8 @@ it('gives up between the rows of a long list', () => {
   const rows = JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ string: 'text ' + i, vaddr: i, paddr: i })));
   const search = { domain: 'strings', query: 'text 499' } as const;
   expect(searchRecords(() => rows, search).total).toBe(11);
+  const labels = searchRecords(() => rows, search).hits.map(hit => hit.label);
+  expect(searchRecords(() => rows, { ...search, pageSize: 2, page: 1, pages: 3 }).hits.map(hit => hit.label)).toEqual(labels.slice(2, 8));
   expect(() => searchRecords(() => rows, search, { cancelled: () => true })).toThrow('cancelled');
 });
 

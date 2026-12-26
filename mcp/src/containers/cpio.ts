@@ -145,7 +145,6 @@ export const cpio: Format = {
   id: 'cpio',
   name: 'Cpio',
   endings: ['.cpio', 'initrd', 'initramfs'],
-  streams: true,
   matches: isCpio,
   open(source, tools) {
     const container: Container = {

@@ -40,6 +40,22 @@ test('a search says whether everything was searched', { skip }, async t => {
   assert.deepEqual(await strings({ whole_file: true }), { total: 1, state: 'complete', message: undefined });
 });
 
+test('an empty list of a file that was never analyzed says so', { skip }, async t => {
+  const { call } = await workspace(t);
+  const { context_id } = await call('context_create', { path: at('tiny') });
+  const main = (await call('list_flags', { context_id, query: 'main' })).items.find(({ name }) => name === 'main').address;
+  const read = () => Promise.all([
+    call('list_functions', { context_id }), call('call_graph', { context_id }), call('xrefs', { context_id, address: main }),
+  ]);
+  for (const { state, message } of await read()) {
+    assert.equal(state, 'not-analyzed');
+    assert.match(message, /Analyze it first/);
+  }
+  await call('analysis_start', { context_id, depth: 1 });
+  assert.deepEqual((await read()).map(({ state }) => state), [undefined, undefined, undefined]);
+  assert.equal((await call('list_functions', { context_id, query: 'no such name' })).state, undefined);
+});
+
 test('instructions are searched in every function, and a partial answer can be continued', { skip }, async t => {
   const { call, client } = await workspace(t);
   const { context_id } = await call('context_create', { path: at('debug-pie') });
@@ -66,6 +82,9 @@ test('instructions are searched in every function, and a partial answer can be c
     next = part.next;
   } while (next);
   assert.deepEqual(listed(parts), expected);
+  assert.match((await call('search_records', { ...search, page: 1 }, true)).message, /no pages.*continue_from/);
+  const expression = { context_id, query: 'a+', kind: 'regex', space: 'mapped' };
+  assert.match((await call('search_file', { ...expression, page: 1 }, true)).message, /no pages.*next/);
   assert.equal((await call('search_records', { ...search, continue_from: '0x1' }, true)).code, 'invalid-argument');
   const abort = new AbortController();
   const given = client.callTool({ name: 'search_records', arguments: search }, undefined, { signal: abort.signal });

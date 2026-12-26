@@ -16,6 +16,8 @@ export interface SearchOptions {
   start?: number;
   end?: number;
   page?: number;
+  // how many pages one answer brings.
+  pages?: number;
   skip?: number;
   encoding?: TextEncoding;
 }
@@ -61,14 +63,15 @@ export async function scanBytes(
   cancelled = () => false,
   progress?: Progress,
 ) {
-  const { mask, start = 0, end = file.size, alignment = 1, base = 0, reverse, page = 0, skip = page * PAGE_HITS, encoding } = options;
+  const { mask, start = 0, end = file.size, alignment = 1, base = 0, reverse, page = 0, pages = 1, skip = page * PAGE_HITS, encoding } = options;
   if (
     !needle.length ||
     (mask && mask.length !== needle.length) ||
     needle.length % unitBytes(encoding) !== 0 ||
-    ![start, end, alignment, page].every(Number.isSafeInteger) ||
+    ![start, end, alignment, page, pages].every(Number.isSafeInteger) ||
     alignment <= 0 ||
     page < 0 ||
+    pages < 1 ||
     start < 0 ||
     end > file.size ||
     start > end
@@ -121,7 +124,7 @@ export async function scanBytes(
       if (!(ended & ending)) continue;
       const match = first + (reverse ? at : at - length + 1);
       if ((base + match) % alignment) continue;
-      if (count >= skip && matches.length < PAGE_HITS) matches.push(match);
+      if (count >= skip && matches.length < pages * PAGE_HITS) matches.push(match);
       count++;
     }
     begun = now;

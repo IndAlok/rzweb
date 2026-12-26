@@ -309,3 +309,28 @@ test('a file of every format opens as what it is, and a complete one is not call
   await writeFile(cut, (await readFile(join(samples, 'fixture.dol'))).subarray(0, 0x110));
   assert.match((await call('context_create', { path: cut })).detected.damage, /^This file was cut short .* \.text0, \.data0\.$/);
 });
+
+test('several files of one name are told apart by their number in every kind of archive', { skip }, async t => {
+  const { root, call } = await workspace(t);
+  const tiny = await readFile(join(fixtures, 'tiny'));
+  const later = Buffer.concat([tiny, Buffer.from('later')]);
+  const field = (value, size) => String(value).padEnd(size);
+  const ar = Buffer.concat([Buffer.from('!<arch>\n'), ...[tiny, later].flatMap(data => [
+    Buffer.from(field('dup.o/', 16) + field(0, 12) + field(0, 6) + field(0, 6) + field(100644, 8) + field(data.length, 10) + '`\n'), data, Buffer.from(data.length % 2 ? '\n' : ''),
+  ])]);
+  await writeFile(join(root, 'twice.a'), ar);
+  for (const [i, data] of [tiny, later].entries()) {
+    await writeFile(join(root, 'dup.o'), data);
+    execFileSync('tar', [i ? '-rf' : '-cf', 'twice.tar', 'dup.o'], { cwd: root });
+  }
+  await writeFile(join(root, 'twice.zip'), zip([['dup.o', tiny], ['dup.o', later]]));
+  for (const name of ['twice.a', 'twice.tar', 'twice.zip']) {
+    const path = join(root, name);
+    const refused = await call('context_create', { path, member: 'dup.o' }, true);
+    assert.deepEqual([refused.code, refused.message], ['invalid-argument', '2 files are named dup.o. Give the number of the one you mean: 0, 1.'], name);
+    for (const [member, data] of [tiny, later].entries()) {
+      const { context_id } = await call('context_create', { path, member });
+      assert.equal((await call('context_get', { context_id })).artifactHash, sha256(data), name + ' ' + member);
+    }
+  }
+});

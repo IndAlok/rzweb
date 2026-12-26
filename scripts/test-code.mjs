@@ -3,7 +3,7 @@
 import {
   find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, settled, view, named, open, line,
   choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, functions, callChain, longFunction, openPalette, offers, offer,
-  rowChoice, runCommand, mod, stroke, run, page,
+  rowChoice, runCommand, mod, stroke, run, page, home, give, upload, entered,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -92,6 +92,20 @@ check('labels and references of the listing lead somewhere', async () => {
   await press(call, 'call ' + inc);
   await until(() => address() === inc && line(inc), 'the called function');
   await back(caller);
+});
+
+check('an object file of macos opens at its code', async () => {
+  // rizin starts it at 0x278, a place in the file.
+  await workspace('macos', await fixture('machintel.o'));
+  await until(() => address() === '0x10' && line('0x10'), 'the code of main, not ' + address());
+  expect(!says('No mapping contains this address'), 'the page stands where nothing is mapped');
+  expect(find('[aria-label="Previous address"]').disabled, 'the way back leads to a place without memory');
+  await home();
+  give(await until(upload, 'home page'), new Blob([await fixture('machintel.o'), 'macos plain']), 'macos plain');
+  await until(() => says('Header preview') && !says('Reading…'), 'header preview');
+  (await until(() => button('Open without analysis'), 'the second button')).click();
+  await entered('macos plain');
+  await until(() => address() === '0x0' && line('0x0'), 'the first mapped address, not ' + address());
 });
 
 check('a linear page names the functions in it and has one on each side', async () => {

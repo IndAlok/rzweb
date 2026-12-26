@@ -35,6 +35,8 @@ export interface RecordSearch {
   whole?: boolean;
   page?: number;
   pageSize?: number;
+  // how many pages one answer brings.
+  pages?: number;
   // where the last answer of a search over all functions ended.
   continueFrom?: string;
 }
@@ -42,7 +44,7 @@ export interface RecordSearch {
 export type WorkspaceQuery =
   | { mode: 'records'; search: RecordSearch }
   | { mode: 'bytes'; pattern: ByteQuery; start?: number; end?: number; reverse?: boolean; alignment?: number }
-  | ({ mode: 'mapped' } & Omit<MappedSearch, 'page'>);
+  | ({ mode: 'mapped' } & Omit<MappedSearch, 'page' | 'pages'>);
 
 export interface SavedQuery {
   name: string;
@@ -166,15 +168,15 @@ function readRows(run: Run, command: string, domain: RecordDomain) {
 
 export function searchRecords(run: Run, search: RecordSearch, context: RecordContext = {}): SearchResult & { query: RecordSearch; command: string } {
   const { target, cancelled = () => false, analyzed, imageSize = 0 } = context;
-  const { domain, page = 0, pageSize = recordPageSize, reverse } = search;
-  if (!Object.prototype.hasOwnProperty.call(recordDomains, domain) || !Number.isSafeInteger(page) || page < 0 ||
+  const { domain, page = 0, pageSize = recordPageSize, pages = 1, reverse } = search;
+  if (!Object.prototype.hasOwnProperty.call(recordDomains, domain) || !Number.isSafeInteger(page) || page < 0 || !Number.isSafeInteger(pages) || pages < 1 ||
       !Number.isInteger(pageSize) || pageSize < 1 || pageSize > recordPageSize ||
       typeof search.query !== 'string' || search.query.length > 4096) {
     throw new ToolError('invalid-argument', 'Invalid record search.');
   }
   const filter = recordFilter(search);
   const answer = (command: string, hits: SearchHit[], limits: Pick<SearchResult, 'state' | 'message'> = { state: 'complete' }) => ({
-    query: search, command, total: hits.length, page, pageSize, hits: hits.slice(page * pageSize, (page + 1) * pageSize), ...limits,
+    query: search, command, total: hits.length, page, pageSize, hits: hits.slice(page * pageSize, (page + pages) * pageSize), ...limits,
   });
   const unknown = () => !analyzed && Number(run('aflc')) === 0;
   if (domain === 'instructions') {

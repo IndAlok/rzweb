@@ -1,5 +1,5 @@
 import { checksums } from './checksum.js';
-import { recordDomains, recordPageSize, type RecordDomain } from './workspaceSearch.js';
+import { needsAnalysis, recordDomains, recordPageSize, type RecordDomain } from './workspaceSearch.js';
 import { findRecords } from './instructionSearch.js';
 import { searchMapped } from './mappedSearch.js';
 import { bytePattern, scanBytes, stopper, textEncodings, PAGE_HITS, type Progress, type TextEncoding } from './fileSearch.js';
@@ -707,6 +707,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     }
   );
 
+  // an empty list from a file that was never analyzed is no finding.
+  const unknownFunctions = ({ achievedDepth }: StoredContext, known: number) => known || achievedDepth ? {} : needsAnalysis;
   const summary = ({ id, name, target, loadBase, achievedDepth, updatedAt }: StoredContext) => (
     { context_id: id, name, target, loadBase, achievedDepth, updatedAt });
 
@@ -1487,11 +1489,12 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   tool(
     'list_functions',
     {
-      description: 'Paginated function list. The query is a part of a name, an address or the start of one, such as 0x4010.',
+      description: 'Paginated function list. The query is a part of a name, an address or the start of one, such as 0x4010. '
+        + 'state is not-analyzed when the file was never analyzed.',
       inputSchema: { context_id: z.string(), offset: z.number().optional(), limit: z.number().optional(), query: z.string().optional() },
     },
     exclusive(async ({ context_id, offset, limit, query }) => {
-      await ensureLive(context_id);
+      const ctx = await ensureLive(context_id);
       const mapped = once(engine.readReport('aflj'), report => {
         const raw: unknown = parseNativeJson(requireComplete(report).trim() || 'null');
         return Array.isArray(raw) ? raw.map((fn) => {
@@ -1500,7 +1503,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         }) : null;
       });
       if (!mapped) return errorResult('unavailable', 'No function report received.');
-      return jsonResult(paginate(selectFunctions(mapped, query), offset, limit));
+      return jsonResult({ ...paginate(selectFunctions(mapped, query), offset, limit), ...unknownFunctions(ctx, mapped.length) });
     })
   );
 
@@ -1696,7 +1699,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       },
     },
     exclusive(async ({ context_id, address, direction, expand, max_nodes }) => {
-      await ensureLive(context_id);
+      const ctx = await ensureLive(context_id);
       const functions = engine.cmdj('aflj');
       if (!Array.isArray(functions)) return errorResult('unavailable', 'No function report received.');
       const focus = address && functionAt(command => engine.cmdj(command), hex(address))?.offset;
@@ -1712,7 +1715,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         edges: edgeEnds(graph), truncated: graph.truncated, totals: graph.totals,
         outside_calls: graph.outside && { total: graph.outside.length,
           first: graph.outside.slice(0, 100).map(({ from, to }) => ({ from: requireAddress(from), to: requireAddress(to) })) },
-        note: graph.uncounted,
+        note: graph.uncounted, ...unknownFunctions(ctx, functions.length),
       });
     })
   );
@@ -2423,10 +2426,11 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       inputSchema: { context_id: z.string(), address: hexAddress, scope: z.enum(['instruction', 'function', 'auto']).optional() },
     },
     exclusive(async ({ context_id, address, scope = 'instruction' }) => {
-      await ensureLive(context_id);
+      const ctx = await ensureLive(context_id);
       const refs = queryXrefs(command => engine.cmdj(command), hex(address), scope);
       if (refs.error) return errorResult('not-found', refs.error);
-      return jsonResult({ ...named(readXrefSites(refs, run)), ...location(refs.address) });
+      return jsonResult({ ...named(readXrefSites(refs, run)), ...location(refs.address),
+        ...(refs.to.length + refs.from.length ? {} : unknownFunctions(ctx, Number(run('aflc')))) });
     })
   );
 
