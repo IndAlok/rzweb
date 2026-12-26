@@ -8,15 +8,12 @@ import { rightsKey, type WorkerStart } from './messages.js';
 import { AccountFiles, SealedStore } from './space.js';
 import { hostedWording } from './wording.js';
 
-const { start: { space, address, idleDays, engineMemory }, refused } = workerData as { start: WorkerStart; refused: Int32Array };
+const { start: { space, address, idleDays, engineMemory } } = workerData as { start: WorkerStart };
 
 // past its limit the engine hears that there is no more memory.
 const { grow } = WebAssembly.Memory.prototype;
 WebAssembly.Memory.prototype.grow = function (this: WebAssembly.Memory, pages: number) {
-  if (this.buffer.byteLength + pages * 65536 > engineMemory) {
-    Atomics.store(refused, 0, 1);
-    throw new RangeError('This account has no more memory.');
-  }
+  if (this.buffer.byteLength + pages * 65536 > engineMemory) throw new RangeError('This account has no more memory.');
   return grow.call(this, pages);
 };
 

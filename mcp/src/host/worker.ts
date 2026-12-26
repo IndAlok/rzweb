@@ -1,7 +1,7 @@
 // the process of one account that is at work. its folder and its key come over the channel, never on the command line.
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
-import { isAnswer, serveInThread, type RunningCall } from '../engineThread.js';
+import { serveInThread, type RunningCall } from '../engineThread.js';
 import type { WorkerNote, WorkerStart } from './messages.js';
 
 // how long a stopped call may take to answer.
@@ -34,18 +34,15 @@ function watcher({ seconds, memory }: WorkerStart) {
 
 process.on('disconnect', () => process.exit(0));
 process.once('message', async (start: WorkerStart) => {
-  // set by the engine when it was refused more memory, so that a call that fails by it names the limit.
-  const refused = new Int32Array(new SharedArrayBuffer(4));
   const transport: Transport = {
     async start() {
       process.on('message', message => transport.onmessage?.(message as JSONRPCMessage));
     },
     async send(message) {
-      if (isAnswer(message) && Atomics.exchange(refused, 0, 0)) void note({ over: 'memory' });
       process.send!(message);
     },
     async close() {},
   };
-  await serveInThread(transport, { start, refused }, new URL('./thread.js', import.meta.url), watcher(start));
+  await serveInThread(transport, { start }, new URL('./thread.js', import.meta.url), watcher(start));
   await note({ ready: true });
 });
