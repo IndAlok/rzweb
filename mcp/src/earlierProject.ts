@@ -3,7 +3,7 @@ import type { FileBytes } from './fileBytes.js';
 import { encodeProjectBundle } from './projectBundle.js';
 import type { ProjectExtras } from './projectExtras.js';
 import { isLarge } from './revisionImage.js';
-import { editSection, projectSetting } from './revision.js';
+import { editSection, projectSetting, readSection } from './revision.js';
 import type { RawTarget } from './target.js';
 import { ToolError } from './toolError.js';
 
@@ -111,6 +111,41 @@ export function forEarlier(project: Uint8Array): { rzdb: Uint8Array; lost: strin
     writes && `that ${counted(writes, 'reference')} ${writes === 1 ? 'writes' : 'write'}`,
   ].filter(text => typeof text === 'string');
   return { rzdb, lost };
+}
+
+// the parameters that rizin keeps with a function, by the name of its signature.
+function ownParameters(functions: string) {
+  const found = new Map<string, string[]>();
+  for (const line of functions.split('\n')) {
+    if (!line.includes('"kind":"formal_parameter"')) continue;
+    const { name, vars }: { name: string; vars: { name: string; type: string; kind?: string }[] } = JSON.parse(line.slice(line.indexOf('=') + 1));
+    found.set(name.replace(/^(?:sym|dbg)\./, ''), vars.filter(({ kind }) => kind === 'formal_parameter').map(({ name, type }) => type + ',' + name));
+  }
+  return found;
+}
+
+// 0.9.1 also loses the const before the name of a type, and writes other characters in a name as underscores.
+const loosely = (parameter = '') => parameter.replace(/const /g, '').replace(/[^,]*$/, name => name.replace(/\W/g, '_'));
+
+// rizin 0.9.1 saves only the last parameter of a signature, and 0.10 drops such a signature. the others come from the
+// program as it was opened, or from the function, where return type, number and last parameter agree.
+export function mendSignatures(project: Uint8Array, opened: () => Uint8Array | null) {
+  const broken = /^func\.(.+)\.arg\.0=(.*)\nfunc\.\1\.args=(0x[2-9a-f]|0x[0-9a-f]{2,})$/gm;
+  if (!readSection(project, '/core/analysis/callables')?.match(broken)) return project;
+  const fresh = opened();
+  const known = new Map(Array.from((fresh && readSection(fresh, '/core/analysis/callables'))?.matchAll(/^(func\..+)=(.*)$/gm) ?? [], ([, key, value]) => [key, value]));
+  const own = ownParameters(readSection(project, '/core/analysis/functions') ?? '');
+  return editSection(project, '/core/analysis/callables', text => {
+    const results = new Map(Array.from(text.matchAll(/^(func\..+\.ret)=(.*)$/gm), ([, key, value]) => [key, value]));
+    return text.replace(broken, (all, name: string, last: string, count: string) => {
+      const start = `func.${name}.`;
+      const length = Number(count);
+      const listed = known.get(start + 'args') === count && known.get(start + 'ret') === results.get(start + 'ret')
+        ? Array.from({ length }, (_, i) => known.get(start + 'arg.' + i) ?? '') : undefined;
+      const parameters = [listed, own.get(name)].find(list => list?.length === length && loosely(list[length - 1]) === loosely(last));
+      return parameters ? [...parameters.map((parameter, i) => `${start}arg.${i}=${parameter}`), start + 'args=' + count].join('\n') : all;
+    });
+  });
 }
 
 const withoutLoader = (image: FileBytes) => {
