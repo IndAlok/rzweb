@@ -1,6 +1,6 @@
 import { Copy, X } from 'lucide-react';
 import { createContext, memo, useContext, type ReactNode } from 'react';
-import { Button } from '@/components/ui';
+import { Button, OriginalName } from '@/components/ui';
 import { useEngineData, useReferences, useSettled } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
@@ -68,7 +68,7 @@ function Bits({ bytes, mask }: { bytes: string; mask: string }) {
       {rows.map((row, i) => (
         <span key={i} className="grid gap-0.5">
           <span className="flex gap-0.5">{row.map(({ on, fixed }, bit) => (
-            <i key={bit} className={cn('h-[11px] w-[11px] border', fixed ? 'border-ink-3' : 'border-fill-data', on && (fixed ? 'bg-ink-2' : 'bg-fill-data'))} />
+            <i key={bit} className={cn('h-[11px] w-[11px] border', fixed ? 'border-ink-3' : 'border-fill-data forced-colors:border-[Highlight]', on && (fixed ? 'bg-ink-2' : 'bg-fill-data forced-colors:bg-[Highlight]'))} />
           ))}</span>
           <span translate="no" className="font-mono text-2xs text-ink-3">{bytes.slice(i * 2, i * 2 + 2)}</span>
         </span>
@@ -97,7 +97,7 @@ function Target({ instance, value, revision, open }: { instance: RizinInstance; 
   const gap = named ? BigInt(value) - BigInt(named.address) : 0n;
   return (
     <button type="button" className="text-left text-func hover:underline" title={'Open ' + formatAddressShort(value)} onClick={() => open(value)}>
-      {named ? visibleText(named.name) + (gap ? '+0x' + gap.toString(16) : '') : formatAddressShort(value)}
+      {named ? visibleText(named.name) + (gap ? '+0x' + gap.toString(16) : '') : formatAddressShort(value)}<OriginalName name={place?.fn?.original} />
     </button>
   );
 }
@@ -178,6 +178,7 @@ export const Inspector = memo(function Inspector({ instance, address, revision, 
               <Fact name="Name" value={String(about.name)} copy={copy}>
                 <button type="button" title={visibleText(String(about.name))} className="line-clamp-4 text-left text-func hover:underline" onClick={() => open(start)}>{visibleText(String(about.name))}</button>
               </Fact>
+              {facts.value?.original && <Fact name="Original name" value={facts.value.original} copy={copy}><bdi>{visibleText(facts.value.original)}</bdi></Fact>}
               {!!facts.value?.signature && <Fact name="Signature" value={facts.value.signature} copy={copy} wide />}
               <Fact name="Range" value={`${formatAddressShort(about.minbound as Address)} to ${formatAddressShort(about.maxbound as Address)}`} copy={copy} />
               <Fact name="Size" value={amount(about.size, 'byte')} copy={copy} />

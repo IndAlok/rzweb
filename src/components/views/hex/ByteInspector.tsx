@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
-import { Button } from '@/components/ui';
+import { Button, OriginalName } from '@/components/ui';
 import { useEngineData, useSettled } from '@/hooks';
 import { countText, rangeText } from '@/lib/hex/text';
 import type { RizinInstance } from '@/lib/rizin';
@@ -49,7 +49,7 @@ export function ByteInspector({ pane, instance, revision, close }: { pane: HexPa
                 : <span className="text-ink-2">Not mapped</span>}
             </Row>
             <Row name="Section">{named(place?.section?.name)}</Row>
-            <Row name="Function">{named(place?.fn?.name, 'text-func')}</Row>
+            <Row name="Function">{named(place?.fn?.name, 'text-func')}{!late && <OriginalName name={place?.fn?.original} />}</Row>
             <Row name="Name">{named(place?.flag?.name === place?.fn?.name ? undefined : place?.flag?.name)}</Row>
             <Row name="File size">{countText(size)}</Row>
             {to - from > 1 && <Row name="Selection">{rangeText(from, to)}</Row>}

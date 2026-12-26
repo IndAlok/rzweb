@@ -21,7 +21,11 @@ interface FormProps {
 function Form({ label, action, note, busy, apply, close, children }: { label: string; action: string; note: string; busy: boolean; apply: () => Promise<unknown>; close: () => void; children: ReactNode }) {
   return (
     <form aria-label={label} className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-rule bg-chrome px-2 py-1.5"
-      onKeyDown={event => { if (event.key === 'Escape' && !busy) close(); }}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || busy) return;
+        event.preventDefault();
+        close();
+      }}
       onSubmit={event => {
         event.preventDefault();
         if (!busy) void apply();

@@ -36,6 +36,7 @@ const failed = (error: unknown) => { toast.error(error instanceof Error ? error.
 const outcomes = { done: 'The answer is complete.', empty: 'The model has answered without a text.', length: 'The answer was cut.', long: 'The conversation is too long.',
   refused: 'The question was refused.', rounds: 'The model asks whether it should go on.', stopped: 'Stopped.', problem: '' };
 
+const cut = (text: string) => text.length > 60 ? [...text].slice(0, 60).join('') + '…' : text;
 const sizeOf = (node: Element) => `${node.clientWidth} ${node.clientHeight}`;
 const Notice = ({ children }: { children: ReactNode }) => <p className="shrink-0 border-b border-rule px-3 py-2 text-xs text-ink-2">{children}</p>;
 
@@ -117,7 +118,7 @@ export function AssistantView({ project, temporary, program, undoQuestion, funct
   };
   const fresh = () => { choose(project); field.current?.focus(); };
   const drop = async () => {
-    if (talk && await confirmed('Delete this conversation?', { text: 'It cannot be brought back.', accept: 'Delete', danger: true })) await remove(project, talk.id).catch(failed);
+    if (talk && await confirmed(`Delete the conversation that begins with “${cut(talk.questions[0].text)}”?`, { text: 'It cannot be brought back. The project and its other conversations stay.', accept: 'Delete', danger: true })) await remove(project, talk.id).catch(failed);
   };
   const mine = running && running.id === current;
   const permission = talk && {

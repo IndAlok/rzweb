@@ -157,7 +157,7 @@ function OpenSettings({ project }: SettingsProps) {
   useEffect(() => { tabs?.querySelector('[data-state=active]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [tabs, page, wide]);
 
   const removeOffline = async () => {
-    if (!await confirmed('Remove the offline app and runtime from this site?', {
+    if (!await confirmed('Remove the offline app and its engine from this site?', {
       accept: 'Remove', danger: true, text: 'Save your work first. You will need the server to reopen the app. Saved projects will remain.',
     })) return;
     try {

@@ -60,7 +60,7 @@ export function FreeSpace({ needed, retry, onClose, exportCopy }: Props) {
     !!space.autosaves.count && {
       name: 'Older autosaves', bytes: space.autosaves.bytes, action: 'Remove autosaves',
       text: `The oldest ${space.autosaves.count} of ${space.autosaves.all}, from ${counted(space.autosaves.groups.length, 'project')}. ` +
-        'Current revisions, snapshots and pinned projects stay.',
+        'Current versions, snapshots and pinned projects stay.',
       question: { title: `Permanently remove ${counted(space.autosaves.count, 'older autosave')}?`, text: 'This cannot be undone.' },
       task: () => applyStorageCleanup(space.autosaves.groups),
     },

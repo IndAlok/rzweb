@@ -64,6 +64,18 @@ export function readFindings(run: (command: string) => string, project: Uint8Arr
   });
 }
 
+const fieldWords: Record<string, string> = {
+  nbbs: 'blocks', edges: 'jumps between blocks', signature: 'type', calltype: 'calling convention', nargs: 'arguments', nlocals: 'local variables',
+  vsize: 'size in memory', perm: 'permissions', bind: 'binding', is_imported: 'import', sha256: 'bytes', realname: 'original name', comment: 'text',
+};
+
+function differenceText({ table, baseline, current, changes = [], code }: AnalysisDifference) {
+  const words = changes.map(field => fieldWords[field] ?? field);
+  const [before, now] = [baseline?.data.code, current?.data.code];
+  if (table !== 'functions' || !words.length || before == null || now == null) return [...words, code && 'code: ' + code].filter(Boolean).join(', ');
+  return before === now ? words.join(', ') + ' (same bytes)' : [...words, 'bytes'].join(', ');
+}
+
 export const differenceColumns: Column<AnalysisDifference>[] = [
   { title: 'Records', value: row => row.table },
   { title: 'Status', value: row => row.status },
@@ -71,7 +83,7 @@ export const differenceColumns: Column<AnalysisDifference>[] = [
   { title: 'Current name', value: row => row.current?.name },
   { title: 'Baseline address', kind: 'address', value: row => row.baseline?.address },
   { title: 'Current address', kind: 'address', value: row => row.current?.address },
-  { title: 'Differences', value: row => [...(row.changes ?? []), row.code && 'code: ' + row.code].filter(Boolean).join(', ') },
+  { title: 'Differences', value: differenceText },
   { title: 'Match', value: row => row.shared ? row.shared.count + ' functions share this name' : row.matchedBy },
 ];
 

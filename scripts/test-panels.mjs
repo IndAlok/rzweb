@@ -895,14 +895,14 @@ try {
   });
 
   await check('the runtime report names each plugin with its license, source and commit', async () => {
-    const dialog = await settings('Runtime');
+    const dialog = await settings('Engine report');
     const named = await until(() => all('dt', dialog).find(node => node.textContent === 'jsdec'), 'the plugin');
     assert(/^BSD-3-Clause, https:\/\/github\.com\/rizinorg\/jsdec[0-9a-f]{40}$/.test(named.nextElementSibling.textContent), named.nextElementSibling.textContent);
     await closeSettings();
   });
 
   await check('a problem report is shown before it is saved and leaves names out', async () => {
-    const dialog = await settings('Runtime');
+    const dialog = await settings('Engine report');
     const text = () => one('[aria-label="Problem report"]', dialog)?.textContent;
     const report = JSON.parse(await until(text, 'report'));
     assert(report.browser === navigator.userAgent && report.engine.manifest && report.page.isolated === !!globalThis.crossOriginIsolated, 'versions are missing');
@@ -1014,7 +1014,7 @@ try {
       lost.push(...hiddenControls(doc.body).map(name => view + ': ' + name));
     }
     await command('Settings', doc);
-    for (const section of ['General', 'Terminal', 'Analysis', 'Storage', 'Assistant', 'Runtime', 'Engine']) {
+    for (const section of ['General', 'Terminal', 'Analysis', 'Storage', 'Assistant', 'Engine report', 'Engine']) {
       openTab(await until(() => all('[role=dialog] [role=tab]', doc).find(tab => tab.textContent.trim() === section), section));
       await sleep(300);
       lost.push(...hiddenControls(one('[role=dialog]', doc)).map(name => section + ': ' + name));
@@ -1025,7 +1025,7 @@ try {
     await press('Close', doc);
     await until(() => !one('[role=dialog]', doc), 'closed settings');
     await command('Engine report', doc);
-    await until(() => one('[role=dialog] [role=tab][data-state=active]', doc)?.textContent === 'Runtime', 'the report of the engine');
+    await until(() => one('[role=dialog] [role=tab][data-state=active]', doc)?.textContent === 'Engine report', 'the report of the engine');
     await sleep(300);
     tabInView('Engine report');
     await press('Close', doc);

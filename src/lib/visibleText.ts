@@ -26,6 +26,9 @@ export function visibleParts(text: string) {
 
 export const visibleText = (text: string) => visibleParts(text).join('');
 
+// the name that something has in the file, behind the one that rizin gave it. straight signs would make it a string.
+export const quotedOriginal = (name: string) => `“${visibleText(name)}”`;
+
 // a line of code or of a comment. its tabs are only space.
 export const visibleLine = (line: string) => line.trim() && visibleText(line.replace(/\t/g, ' '));
 
@@ -64,3 +67,6 @@ export function fitting(text: string, places: number) {
 }
 
 export const cutText = (text: string, most: number) => placesOf(text) > most ? fitting(text, most - 1) + '…' : text;
+
+// what a pointer over a name shows, which can be cut off.
+export const nameTitle = (name: string, original?: string) => visibleText(name) + (original ? '\nOriginal name: ' + visibleText(original) : '');

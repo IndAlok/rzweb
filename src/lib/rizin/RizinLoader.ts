@@ -63,7 +63,7 @@ function startWorker({ onProgress, signal, name }: StartOptions): Promise<Worker
     // only silence counts, a slow connection keeps reporting.
     const wait = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => fail('Rizin initialization timed out'), 90000);
+      timer = setTimeout(() => fail('Rizin did not start in time'), 90000);
     };
     wait();
 
@@ -82,7 +82,7 @@ function startWorker({ onProgress, signal, name }: StartOptions): Promise<Worker
     };
 
     const abort = () => fail(signal?.reason);
-    const handleDecodeError = () => fail('Invalid Rizin initialization response');
+    const handleDecodeError = () => fail('Rizin did not start: its answer cannot be read');
     const report: ProgressCallback = (phase, loaded) => {
       try {
         onProgress?.(phase, loaded);

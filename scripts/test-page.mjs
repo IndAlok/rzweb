@@ -717,7 +717,7 @@ check('project storage names leftovers, debug files and known recoveries', async
   const { id, artifactHash } = await project('alpha');
   const summary = all('summary').find(node => node.textContent === 'Project storage');
   summary.click();
-  await until(() => says('Unique originals'), 'storage report');
+  await until(() => says('Original files'), 'storage report');
   const hash = 'f'.repeat(64);
   await store('artifacts', 'readwrite', rows => request(rows.put({
     hash, data: new Uint8Array(5000), fileName: 'left-behind', fileSize: 5000, createdAt: Date.now(),

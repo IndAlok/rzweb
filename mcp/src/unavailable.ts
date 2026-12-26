@@ -33,12 +33,11 @@ const reasons = new Map(Object.entries({
   pkill: 'Other programs of this computer are out of reach here, so none can be ended.',
 }));
 
-// the same for whole families of names.
+// the same for whole families of names. a name that is not in them does not exist, and the engine says so.
 const emulate = '`aei; aeim; aeip` starts the emulation at the current address';
 const families: [RegExp, string][] = [
   [/^!!?$|^R!$/, 'Programs of the computer cannot be started here. `ls`, `cat` and `sort` are commands of Rizin, `~word` filters output and `> file` writes it.'],
   [/^#!$/, 'Script interpreters are programs of the computer, which cannot be started here. The scripts of this app run JavaScript and Rizin commands.'],
-  [/^R/, 'There are no network connections here, so no remote sessions, web servers or gdb servers. Commands run on the open file.'],
   [/^%(?:i[enykpm]?|_)$/, 'This command waits for a key or a typed answer, and commands here run without one. `%= 5` sets the value and `ywx 4142` fills the clipboard.'],
   [/^&b$/, 'A task is finished here before the next command is read, so none is left to interrupt. `& <cmd>` runs one, `&` lists them and `&- <number>` removes one.'],
   [/^%[01]$/, 'These tabs belong to the visual mode of a terminal. The views of this app take its place.'],
@@ -46,19 +45,34 @@ const families: [RegExp, string][] = [
   [/^\?\*\*\*?e?$/, 'This search needs a full-screen terminal. `?*~word` searches all commands, `el~word` all settings.'],
   [/^(?:ee|doe|\.-)$/, 'This command opens a text editor of the computer. `e key=value` changes a setting, `. file` runs a script.'],
   [/^\.\.$/, 'This command starts the file as a program, which is not possible here. `. file` runs a Rizin script.'],
-  [/^dr(?![TR])/, 'This command reads the registers of a running process. `ar` shows and sets the registers of the emulation, ' + emulate + '.'],
-  [/^de(?!x)/, 'These watchpoints belong to a running process. `aes` steps the emulation, `aesue` steps until an expression matches, ' + emulate + '.'],
-  [/^ds[^u]|^dsu(?!o)/, 'This command steps a running process. `aes` steps the emulation, `aeso` steps over a call, `aesu` goes on to an address, ' + emulate + '.'],
-  [/^dc/, 'This command continues a running process. `aec` continues the emulation, `aecu` up to an address, ' + emulate + '.'],
-  [/^dm(?!i\.)/, 'This command reads the memory of a running process. `oml` lists what is mapped here, `iS` the sections and `ii` the imports of the file.'],
-  [/^dbt(?![eds]$)/, 'A backtrace needs a running process. `axt` lists who calls an address and `agc` draws the calls.'],
-  [/^dtg/, 'This graph has the calls that a running process made. `agc` draws the calls of the open file.'],
   [/^dbm$/, 'A module has no address before a process loads it. `db @ address` marks a place in the open file.'],
-  [/^(?:dbW|dW)/, 'Window messages need a running Windows process, and nothing runs here.'],
-  [/^dx/, 'This command runs code inside a process. `aex` runs an instruction in the emulation, ' + emulate + '.'],
-  [/^dd/, 'These are the open files of a running process. `ol` lists the files that are open here, `on` opens another one.'],
-  [/^(?:dp|dw|dk$|dg|do|dl$|di[jq]?$|dtc|dts)/, 'No process can be started, attached to or signalled here. The emulation runs code of the file instead, ' + emulate + '.'],
 ];
+const members = new Map(([
+  ['R R< R+ R- R= R!= R=! Rg Rg! Rh Rh* Rh-- Rt',
+    'There are no network connections here, so no remote sessions, web servers or gdb servers. Commands run on the open file.'],
+  ['dr drj drq drt dr= drr drrj dri drA drAj drcc drd dro droj droq drot drF drf drf- dra draj dra+ dra- draS dras dra0 drab draw drp drpj drpc drpcj drpo drpg drc drx drx-',
+    'This command reads the registers of a running process. `ar` shows and sets the registers of the emulation, ' + emulate + '.'],
+  ['de de-* del delj delt dec des desu',
+    'These watchpoints belong to a running process. `aes` steps the emulation, `aesue` steps until an expression matches, ' + emulate + '.'],
+  ['dsb dsf dsi dsl dso dsp dss dsu dsui dsuir dsue dsuf',
+    'This command steps a running process. `aes` steps the emulation, `aeso` steps over a call, `aesu` goes on to an address, ' + emulate + '.'],
+  ['dc dcb dcc dcco dccu dce dcf dck dcp dcr dcs dct dcu',
+    'This command continues a running process. `aec` continues the emulation, `aecu` up to an address, ' + emulate + '.'],
+  ['dm dmj dmq dmt dm+ dm= dm. dmm dmmj dmm. dmm.j dm- dmd dmda dmdw dmhg dmhgj dmhgl dmhga dmhgb dmhgbj dmhgbg dmhgc dmhgd dmhgdj dmhgf dmhgg dmhgi dmhgm dmhgmj dmhgt dmhw dmhwj dmhwt dmhwb dmhwbj dmhwbt dmhwbf dmhja dmhjb dmhjc dmhje dmhjei dmi dmij dmiq dmiQ dmia dmiaj dmiaq dmiaQ dml dmp dmL dmS dmSj dmh dmhj',
+    'This command reads the memory of a running process. `oml` lists what is mapped here, `iS` the sections and `ii` the imports of the file.'],
+  ['dbt dbtj dbtq dbtt dbt= dbtv dbta',
+    'A backtrace needs a running process. `axt` lists who calls an address and `agc` draws the calls.'],
+  ['dtg dtgi',
+    'This graph has the calls that a running process made. `agc` draws the calls of the open file.'],
+  ['dbW dW dWi',
+    'Window messages need a running Windows process, and nothing runs here.'],
+  ['dx dxa dxe dxr dxs',
+    'This command runs code inside a process. `aex` runs an instruction in the emulation, ' + emulate + '.'],
+  ['dd dd- ddl ddlj ddlt dds ddd ddr ddw',
+    'These are the open files of a running process. `ol` lists the files that are open here, `on` opens another one.'],
+  ['dg dor doe doc dtc dts+ dts- dtst dtsf dtsm di dij diq dk dl dp dpj dpt dpl dplj dplt dpa dp- dp= dpc dpc* dpe dpf dpk dpT dpTj dpTt dpt= dw do dts',
+    'No process can be started, attached to or signalled here. The emulation runs code of the file instead, ' + emulate + '.'],
+] as const).flatMap(([names, reason]) => names.split(' ').map(name => [name, reason] as const)));
 
 // the programs that come with rizin, typed as in a shell.
 const alone = 'is a program of its own, which cannot be started here.';
@@ -81,7 +95,7 @@ const loops = 'This loop goes through the threads, the calls or the memory of a 
 const pipe = 'Programs cannot be started here, so there is nothing to pipe into. `~word` filters lines, `~:0..9` takes some of them, `~?` counts them and `> file` writes them.';
 
 export const whyUnavailable = (name: string): string | undefined =>
-  reasons.get(name) ?? programs.get(name) ?? families.find(([rule]) => rule.test(name.trim()))?.[1];
+  reasons.get(name) ?? programs.get(name) ?? members.get(name.trim()) ?? families.find(([rule]) => rule.test(name.trim()))?.[1];
 
 // the first command of a line that cannot run here. asking for its help is fine.
 export function unavailableIn(source: string): string | undefined {

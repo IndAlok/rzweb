@@ -445,7 +445,7 @@ export function comparisonWarnings(report: ReturnType<typeof finishComparison>, 
   const empty = (['baseline', 'current'] as const).filter(side => report.reports.some(row => row[side] === noFunctions));
   if (empty.length) {
     warnings.push((empty.length > 1 ? 'Neither side has' : empty[0] === 'baseline' ? 'The baseline has no' : 'This project has no') + ' analyzed functions. ' +
-      (empty[0] === 'baseline' ? 'Select an analyzed revision' : 'Analyze this project') + ' to compare functions, variables and references.');
+      (empty[0] === 'baseline' ? 'Choose an analyzed version' : 'Analyze this project') + ' to compare functions, variables and references.');
   }
   // functions, variables and references without functions have the sentence above.
   const known = (reason?: string) => reason === noFunctions ? undefined : reason;
@@ -454,6 +454,15 @@ export function comparisonWarnings(report: ReturnType<typeof finishComparison>, 
   const [before, now] = [baseline, current].map(({ sha256, changedBlocks }) => sha256 ?? changedBlocks);
   if (before && now && before !== now && !report.rows.some(row => row.table === 'sections' && row.status !== 'unchanged')) {
     warnings.push('The two files differ in bytes that belong to no section. No table lists these bytes.');
+  }
+  const debug = (row?: Entry) => !!row?.name.startsWith('dbg.');
+  for (const [here, there, place] of [['baseline', 'current', 'the baseline'], ['current', 'baseline', 'this project']] as const) {
+    const pairs = report.rows.filter(row => row.table === 'functions' && row.status === 'changed' && debug(row[here]) && !debug(row[there]) &&
+      row.baseline?.data.code != null && row.baseline.data.code === row.current?.data.code).length;
+    if (pairs) {
+      warnings.push(count(pairs) + (pairs === 1 ? ' function has' : ' functions have') + ' the same bytes on both sides, but only ' + place +
+        ' has debug information for ' + (pairs === 1 ? 'it' : 'them') + '. The type, arguments and variables can differ for that reason alone.');
+    }
   }
   const unread = report.rows.filter(needsCode).length;
   if (unread) {

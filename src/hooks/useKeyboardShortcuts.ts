@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { nextPane } from '@/lib/panes';
+import { covering, findIn, nextPane } from '@/lib/panes';
 import { codeCommand, findKey, historyKey, pageCommand, typesSymbol, undoKey, viewDigit, type CodeCommand, type PageCommand } from '@/lib/shortcuts';
 import { VIEWS } from '@/lib/views';
 import { useUIStore, type ActivePanel } from '@/stores';
@@ -10,14 +10,13 @@ interface Commands {
   step: (by: -1 | 1) => void;
   // outside a field.
   undo: () => void;
-  // false when the view has nothing to search in.
-  find: () => boolean;
+  // in the part of the page that has the focus. false when no file is open.
+  find: (part?: HTMLElement | null) => boolean;
   // single letters in a view of code, which can be the one in the second pane.
   code: (command: CodeCommand, beside: boolean) => void;
 }
 
-// a dialog is about something else, so the page behind it stays as it is.
-const covered = () => document.querySelector('[role=dialog][data-state=open], [role=alertdialog]') !== null;
+const covered = () => covering() !== undefined;
 const asked = () => document.querySelector('[data-question], [role=alertdialog]') !== null;
 
 export function useKeyboardShortcuts(commands: Commands) {
@@ -68,7 +67,9 @@ export function useKeyboardShortcuts(commands: Commands) {
         return;
       }
       if (findKey(event)) {
-        if (!covered() && !target?.closest?.('.xterm, .cm-editor') && latest.current.find()) event.preventDefault();
+        if (target?.closest?.('.xterm, .cm-editor')) return;
+        const dialog = covering();
+        if (dialog ? findIn(dialog) : latest.current.find(target?.closest?.<HTMLElement>('[data-pane]'))) event.preventDefault();
         return;
       }
       // with nothing focused, the keys are for the view.

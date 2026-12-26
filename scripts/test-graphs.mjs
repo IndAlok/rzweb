@@ -518,7 +518,7 @@ check('a graph of calls goes from function to function', async () => {
 check('a narrow pane has the files and the parts of a graph in its menu', async () => {
   await workspace('pie', await fixture('debug-pie'));
   await shown(await select('main'), 'Call graph');
-  button('Global (capped)').click();
+  button('Whole program').click();
   await until(() => find('[aria-label="Connected component"]'), 'the parts');
   await pane('hex');
   // on an upright page only the inspector takes room from the side.
@@ -574,7 +574,7 @@ check('the controls stay while another function is read, and nothing of the last
 check('the list starts again when the next graph is shorter', async () => {
   await workspace('chain60', callChain(60));
   await shown('0x401000', 'Call graph');
-  button('Global (capped)').click();
+  button('Whole program').click();
   await until(() => says('60 functions'), 'the whole program');
   button('List and paths').click();
   await until(list, 'the list');

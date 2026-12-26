@@ -117,7 +117,7 @@ parity(
       expect(overrides.data).toEqual([]);
       await session.editInstruction(address, { kind: 'bits', bits: null });
       await session.editInstruction(address, { kind: 'size', bytes: null });
-      expect(session.describeDecodeOverrides(address)).toEqual({ address, instruction: 'push rbp', hint: parseNativeJson(cleared)[0] ?? null, data: [] });
+      expect(session.describeDecodeOverrides(address)).toEqual({ address, instruction: 'push rbp', hint: parseNativeJson(cleared)[0] ?? null, data: [], type: null });
       checkVariable('removing the overrides');
       expect(parseNativeJson(await session.executeCommand('afvlj' + scope))).toEqual(parseNativeJson(recovered));
       await session.close();

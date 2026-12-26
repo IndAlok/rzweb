@@ -1,6 +1,7 @@
 // where a compiler puts the members of a record. rizin's reports leave out padding, and never show the
 // offsets it read from debug information.
 import { literal, stripAnsi } from './command.js';
+import { address64 } from './location.js';
 import { parseNativeJson } from './nativeJson.js';
 
 type Command = (command: string) => string;
@@ -286,4 +287,14 @@ export function variableLines(run: Command, project?: () => string) {
     const lines = values.map(member => place(member.offset!) + ' : ' + member.name + ' = ' + member.value + (member.bits ? ' (' + member.bits + '-bit)' : ''));
     return { size: real, text: ['(' + type + ' ' + name + ')', ...lines, ...(real > maxBytes ? ['…'] : [])].join('\n') };
   };
+}
+
+// the kept type over an address. rizin shows it instead of a mark that starts in it.
+export function typeOver(run: Command, at: string) {
+  const rows = (parseNativeJson(run('avglj')) as Variable[]).filter(({ addr }) => BigInt(addr) <= BigInt(at));
+  if (!rows.length) return null;
+  // the list is in the order of the addresses.
+  const { name, type, addr } = rows[rows.length - 1];
+  const size = typeReader(run).sizeOf(type) ?? 1;
+  return BigInt(addr) + BigInt(size) > BigInt(at) ? { name, type, address: address64(addr)! } : null;
 }

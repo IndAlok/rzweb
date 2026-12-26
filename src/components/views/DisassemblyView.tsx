@@ -1,6 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { flushSync } from 'react-dom';
-import { createStore, useStore } from 'zustand';
+import { createPortal, flushSync } from 'react-dom';
+import { useStore } from 'zustand';
 import type { LineActions } from '@/components/shell/menus';
 import { ContextMenu, type ContextMenuState, type MenuEntry } from '@/components/ui';
 import { useCodeWindow, useHandedFocus, useKept, useMedia, useRowHeight } from '@/hooks';
@@ -8,10 +8,12 @@ import { copyText } from '@/lib/copy';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import { jumpLanes } from '@/lib/rizin/jumpLanes';
 import { leadsTo, rowAt, rowsByAddress } from '@/lib/rizin/listing';
+import { originalsOf } from '@/lib/rizin/originals';
 import { ARROWS, columnsFor, lineAt, listingRows, widestText, type Sources } from '@/lib/rizin/listingRows';
-import { listingText, type RowText } from '@/lib/rizin/listingText';
+import { listingText, searchedText, type RowText } from '@/lib/rizin/listingText';
 import { useRowActions } from '@/lib/rowActions';
 import { SMALL } from '@/lib/screens';
+import { draftAt, keepDraft, type Draft, type Drafts } from '@/lib/commentDrafts';
 import { reasonOf } from '@/lib/reasons';
 import { codeCommand, latinKey, opensBeside } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
@@ -21,6 +23,7 @@ import type { RzDisasmLine, RzFunction } from '@/types/rizin';
 import type { SourceLine } from '../../../mcp/src/sourceLines';
 import { CommentField } from './CommentField';
 import { copyEntries } from './copyEntries';
+import { FindLine } from './FindLine';
 import { highlightEntries } from './highlightEntries';
 import { JumpArrows, JumpEdges } from './JumpArrows';
 import { ListingLine } from './ListingLine';
@@ -53,8 +56,14 @@ export interface DisassemblyViewProps {
   onRead: (address: Address, length: number) => Promise<Uint8Array>;
   onXrefs: (address: Address) => void;
   onFlags: (address: Address) => void;
-  // the name under which the tab keeps the comments that are not saved yet.
+  // the name under which the tab keeps the search and the field of a comment.
   keepAs: string;
+  drafts: Drafts;
+  // the place of the search, and what it says when nothing matches.
+  finder: HTMLElement | null;
+  nowhere: string;
+  // the rows are read again after a change.
+  busy?: boolean;
   sourceLines?: Sources;
   onSource?: (at: SourceLine) => void;
 }
@@ -66,23 +75,20 @@ const AROUND = 6;
 // the least width of the field for a comment, in characters.
 const FIELD = 64;
 
-// a store, because a save can end after its view has left.
-const nothingTyped = () => createStore<ReadonlyMap<Address, string>>(() => new Map());
 
 const same = (address: Address) => address;
 
 export function DisassemblyView(props: DisassemblyViewProps) {
-  const { lines: read, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags, keepAs, sourceLines, onSource } = props;
+  const { lines: read, address, jump, functions, names, strings, highlights, onSelect, onNavigate, onBeside, besideTitle = 'Open in second pane', onComment, onHighlight, onRead, onXrefs, onFlags, keepAs, drafts, finder, nowhere, busy, sourceLines, onSource } = props;
   const showAddress = useSettingsStore(state => state.showLineNumbers);
   const showBytes = useSettingsStore(state => state.showBytes);
   const rowHeight = useRowHeight();
   const phone = useMedia(SMALL);
   const touch = useMedia('(pointer: coarse)');
   const id = useId();
+  // the row whose comment is asked for. what was typed waits in the tab while another function or view is open.
   const [opened, setOpened] = useState<Address | null>(null);
-  // comments that are not saved yet, by address. they wait while another function or view is open.
-  const [store] = useKept(keepAs, useState(nothingTyped)[0]);
-  const typed = useStore(store);
+  const typed = useStore(drafts);
   const [saving, setSaving] = useState(false);
   // a long function takes a while to read again, and until then the row shows what was saved.
   const [saved, setSaved] = useState<{ read: RzDisasmLine[]; at: Address; text: string } | null>(null);
@@ -92,27 +98,38 @@ export function DisassemblyView(props: DisassemblyViewProps) {
 
   const rows = useMemo(() => listingRows(lines, functions, sourceLines), [lines, functions, sourceLines]);
   const jumps = useMemo(() => jumpLanes(lines), [lines]);
-  const known = useMemo(() => ({ names, strings }), [names, strings]);
+  const known = useMemo(() => ({ names, strings, originals: originalsOf(functions) }), [names, strings, functions]);
   const total = rows.starts[lines.length];
   const { box, ruler, first, last, top, cursor, leave, comeBack, height, room, character, onScroll, scrollTo, reveal } = useCodeWindow(total, rowHeight);
   const columns = useMemo(() => columnsFor(lines, room - EDGE, { address: showAddress, bytes: showBytes, phone }), [lines, room, showAddress, showBytes, phone]);
   // long lines scroll sideways, all of them together.
-  const widest = useMemo(() => widestText(lines, touch ? strings : null), [lines, strings, touch]);
+  const widest = useMemo(() => widestText(lines, touch ? strings : null, known.originals), [lines, strings, touch, known]);
   const width = Math.max(room, codeStart(columns) + columns.mnemonic + widest + 1);
-  const look = useMemo<ListingLook>(() => ({ id, known, columns, room, rowHeight, phone, touch }), [id, known, columns, room, rowHeight, phone, touch]);
+  // a search belongs to the function or the page where it was typed.
+  const [search, setSearch] = useKept(keepAs + '/search', { start: lines[0].offset, text: '' });
+  const query = search.start === lines[0].offset ? search.text : '';
+  const term = query.toLowerCase();
+  const withBytes = columns.bytes > 0;
+  const texts = useMemo(() => {
+    let made: string[] | undefined;
+    return () => made ??= searchedText(lines, rows, known, withBytes);
+  }, [lines, rows, known, withBytes]);
+  const look = useMemo<ListingLook>(() => ({ id, known, columns, room, rowHeight, phone, term, touch }), [id, known, columns, room, rowHeight, phone, term, touch]);
 
   const lineOf = useCallback((place: Address) => rowAt(lines, place), [lines]);
   const { at, current, from, to, range, setRange, moveTo, tell } = useListingCursor(address, onSelect, { placeOf: same, addressOf: same, lineOf });
   const several = range !== null && from < to;
   // the address of the comment that is edited, and its row.
   const { editing, edited } = useMemo(() => {
-    for (const editing of [opened, ...typed.keys()]) {
-      const edited = editing === null ? -1 : rowAt(lines, editing);
-      if (edited >= 0 && (editing === opened || typed.get(editing!) !== (lines[edited].comment ?? ''))) return { editing, edited };
+    if (opened !== null && rowAt(lines, opened) >= 0) return { editing: opened, edited: rowAt(lines, opened) };
+    for (const [place, { text, view }] of typed) {
+      const edited = view === keepAs ? rowAt(lines, addressValue(place)!) : -1;
+      if (edited >= 0 && text !== (lines[edited].comment ?? '')) return { editing: lines[edited].offset, edited };
     }
     return { editing: null, edited: -1 };
-  }, [lines, opened, typed]);
-  const text = editing === null ? '' : typed.get(editing) ?? lines[edited].comment ?? '';
+  }, [lines, opened, typed, keepAs]);
+  const stored = lines[edited]?.comment ?? '';
+  const text = editing === null ? '' : draftAt(typed, editing)?.text ?? stored;
   const go = (index: number, { extend = false, byKey = false } = {}) => {
     // a second line at the same address is no place of its own.
     while (byKey && index > current && index < lines.length - 1 && lines[index].offset === at) index++;
@@ -121,6 +138,11 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     else if (range) setRange(null);
     moveTo(next, byKey);
     if (byKey) reveal(rows.starts[index], rows.starts[index + 1]);
+  };
+  const showLine = (index: number) => {
+    moveTo(lines[index].offset, true);
+    if (range) setRange(null);
+    reveal(rows.starts[index], rows.starts[index + 1], AROUND);
   };
 
   useLayoutEffect(() => { cursor.current = { from: rows.starts[current] ?? -1, to: rows.starts[current + 1] ?? -1 }; }, [cursor, rows, current]);
@@ -160,10 +182,10 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     reveal(rows.starts[row], rows.starts[row + 1]);
   };
   // the field takes the focus along when it goes, unless something else has it by then.
-  const closeEditor = (at: Address) => {
+  const closeEditor = (at: Address, draft: Draft | null = null) => {
     flushSync(() => {
       setOpened(open => open === at ? null : open);
-      store.setState(texts => new Map([...texts].filter(([address]) => address !== at)), true);
+      keepDraft(drafts, at, draft);
     });
     if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
   };
@@ -277,12 +299,17 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     const down = left === start ? 0 : index < lines.length - 1 ? 1 : -1;
     return { left, top: (rows.lead[index] + down) * rowHeight };
   };
+  // of two rows at one address the first has it.
+  const waits = (line: RzDisasmLine) => {
+    const draft = draftAt(typed, line.offset)?.text;
+    return draft === (line.comment ?? '') ? undefined : draft;
+  };
   const arrows = columns.arrows && lastLine >= firstLine && { jumps, rows, rowHeight, current, left: (EDGE + columns.address) * character, width: Math.floor(ARROWS * character) };
 
   return (
     <div className="pane relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <span ref={ruler} aria-hidden="true" className="code invisible absolute">{'0'.repeat(100)}</span>
-      <div ref={box} role="grid" translate="no" tabIndex={0} aria-label="Instructions" aria-multiselectable="true" aria-rowcount={lines.length} aria-activedescendant={current < 0 ? undefined : id + current}
+      <div ref={box} role="grid" translate="no" tabIndex={0} aria-label="Instructions" aria-busy={busy} aria-multiselectable="true" aria-rowcount={lines.length} aria-activedescendant={current < 0 ? undefined : id + current}
         data-scroll="" dir="ltr" className={cn('code min-h-0 flex-1 cursor-default overflow-auto overscroll-contain outline-none pointer-coarse:select-none', input.dragging && 'select-none')}
         {...input.handlers} onScroll={() => { input.cancel(); onScroll(); }} onKeyDown={onKeyDown} onBlur={tell}>
         <div role="presentation" className="relative min-w-full" style={{ height: total * rowHeight, width: width > room ? width + 'ch' : undefined }}>
@@ -291,13 +318,17 @@ export function DisassemblyView(props: DisassemblyViewProps) {
             <ListingLine key={rowsByAddress(lines).get(lines[index].offset) === index ? lines[index].offset : 'again ' + index} line={lines[index]} index={index} top={rows.starts[index]} height={rows.starts[index + 1] - rows.starts[index]}
               lead={rows.lead[index]} above={rows.above.get(index)} look={look} current={index === current} picked={several && index >= from && index <= to}
               color={highlights?.get(lines[index].offset)} editor={index === edited && editing !== null ? (
-                <CommentField value={text} saving={saving} problem={refused?.at === editing ? refused.reason : undefined} {...fieldFor(index)} room={room} rowHeight={rowHeight}
-                  onChange={value => { setRefused(null); store.setState(new Map(typed).set(editing, value), true); }} onSave={() => void submitComment(editing, text)} onCancel={() => closeEditor(editing)} />
-              ) : undefined} />
+                <CommentField value={text} changed={text !== stored} saving={saving} problem={refused?.at === editing ? refused.reason : undefined} {...fieldFor(index)} room={room} rowHeight={rowHeight}
+                  onChange={value => { setRefused(null); keepDraft(drafts, editing, { text: value, view: keepAs }); }} onSave={() => void submitComment(editing, text)}
+                  onDiscard={() => closeEditor(editing)} onClose={() => closeEditor(editing, text === stored ? null : { text })} />
+              ) : undefined} draft={index === edited ? undefined : waits(lines[index])} />
           ))}
           {arrows && <JumpArrows {...arrows} firstLine={firstLine} lastLine={lastLine} />}
         </div>
       </div>
+      {finder && createPortal(<FindLine label="Search instructions" query={query} texts={texts} current={current} nowhere={nowhere} className="flex-1"
+        onChange={text => setSearch({ start: lines[0].offset, text })} onShow={showLine}
+        onLeave={() => { setSearch({ ...search, text: '' }); box.current!.focus({ preventScroll: true }); }} />, finder)}
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );

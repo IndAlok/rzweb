@@ -1,7 +1,7 @@
 // the start page: what the host sends, its frame, menus, search, sizes and the line that says what happened, in the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-home.mjs npm run test:offline
 import {
-  all, analyzed, button, check, choose, command, dismiss, entered, expect, find, functions, give, history as openHistory, home, log, named, openSettings, page, project, projectChoice, projectRow, readTerminal, request, resume, run, runCommand, saved,
+  all, analyzed, button, check, choose, command, dismiss, entered, expect, find, functions, give, history as openHistory, showExports, home, log, named, openSettings, page, project, projectChoice, projectRow, readTerminal, request, resume, run, runCommand, saved,
   says, screen, mod, stroke, store, tab, type, until, upload, view, workers, workspace,
 } from '/suite/page-kit.mjs';
 
@@ -425,6 +425,7 @@ check('a project file and an export of the library are no binaries when they are
   try {
     await workspace('tiny');
     await openHistory();
+    await showExports();
     button('Export project', find('[role=dialog]')).click();
     await until(() => saves.get('tiny.rzwebprj'), 'the project file');
     await dismiss();

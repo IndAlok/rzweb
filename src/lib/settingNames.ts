@@ -1,7 +1,7 @@
 import { onlineServer } from '@/lib/server/client';
 
 export const settingsPages = {
-  general: 'General', terminal: 'Terminal', analysis: 'Analysis', io: 'Storage', ...onlineServer() && { online: 'Online server' }, assistant: 'Assistant', runtime: 'Runtime', engine: 'Engine',
+  general: 'General', terminal: 'Terminal', analysis: 'Analysis', io: 'Storage', ...onlineServer() && { online: 'Online server' }, assistant: 'Assistant', runtime: 'Engine report', engine: 'Engine',
 };
 
 // the settings by the id of their control: the page they are on, the name there and what it says about them.
@@ -22,14 +22,14 @@ const names = {
   'terminal-max-results': ['terminal', 'Suggestions at once'],
   'terminal-history': ['terminal', 'Command history', 'Private tabs keep theirs in memory only.'],
   'terminal-screen-reader': ['terminal', 'Screen reader mode', 'Exposes the terminal text to screen readers. Long output takes more time to print.'],
-  'analysis-level': ['analysis', 'Analysis level', 'Runs when a file is opened for the first time. An open project goes deeper with Run analysis.'],
+  'analysis-level': ['analysis', 'Analysis depth', 'Runs when a file is opened for the first time. An open project goes deeper with Run analysis.'],
   'skip-analysis': ['analysis', 'Open without analysis', 'For a quick look. Run analysis is in the Analysis menu.'],
   'max-output': ['analysis', 'Longest answer of a command', 'A larger limit shows more of a long listing and takes more memory.'],
   'start-script': ['io', 'Start script', 'Runs before each new file is loaded, as .rizinrc does in rizin. -N in the options leaves it out. The project keeps its text.'],
   'open-writable': ['io', 'Open files for writing', 'As with rizin -w. Write commands, the hex editor and scripts work at once. The file on your disk is never changed.'],
   'io-cache': ['io', 'Write cache', 'Rizin keeps its writes in memory until they are committed.'],
   'assistant-provider': ['assistant', 'Provider of the assistant', 'Answers questions about the open program with a key of your own, or with a model on your computer.'],
-  'kept-autosaves': ['io', 'Autosaves per project', 'Older ones are removed. Snapshots, pinned revisions, the initial project and the analysis before the first change stay.'],
+  'kept-autosaves': ['io', 'Autosaves per project', 'Older ones are removed. Snapshots, pinned versions, the initial project and the analysis before the first change stay.'],
   'storage-limit': ['io', 'Storage limit (MiB)', 'Above it, the oldest autosaves of all projects that are not pinned go first. Empty means no limit.'],
 } satisfies Record<string, [page: keyof typeof settingsPages, label: string, hint?: string]>;
 

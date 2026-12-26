@@ -39,7 +39,7 @@ async function packSaved(ctx: RzwebContext, legacy: boolean) {
   const workspace = await readWorkspace(ctx.id);
   const original = await openOriginal(ctx.artifactHash);
   const rev = ctx.currentRevisionId ? await getRevision(ctx.currentRevisionId, original) : undefined;
-  if (ctx.currentRevisionId && rev?.contextId !== ctx.id) throw new Error('The saved revision is missing.');
+  if (ctx.currentRevisionId && rev?.contextId !== ctx.id) throw new Error('The saved version is missing.');
   if (!original) throw new Error('The original file is missing.');
   const image = rev?.image ?? original;
   if (!rev && (ctx.files || ctx.work)) throw new Error('Its files and notes are only listed so far. Open it once, then export it.');

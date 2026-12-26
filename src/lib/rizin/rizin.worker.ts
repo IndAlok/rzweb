@@ -533,7 +533,7 @@ function commandsOf(request: RizinRequest) {
 
 async function handleRequest(request: RizinRequest): Promise<void> {
   if (!session) {
-    post({ id: request.id, ok: false, error: 'Rizin session is not ready' });
+    post({ id: request.id, ok: false, error: 'The engine is not ready' });
     return;
   }
 

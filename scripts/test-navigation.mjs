@@ -5,7 +5,7 @@ import {
   find, all, button, says, check, expect, until as wait, type, choose, fixture, address, workspace, view, named, open, line, home, resume,
   heading, linkIn, select, go, pane, insert, submit, settled, openPalette, dismiss, engines, workers, launch, add, entered, analyzed, show, comment, rename, run,
   asked, page, pause, question, request, store, tab, spoken, views, runCommand, searching, offers, offer, mod, stroke, choice, rowChoice, notices, closeNotices,
-  callChain, functions, saved, announced,
+  callChain, functions, saved, announced, listingName,
 } from '/suite/page-kit.mjs';
 
 // the prompt is read from the page, which takes the renderer without webgl.
@@ -362,8 +362,8 @@ check('a comparison stays beside the code', async () => {
   const baseline = await until(() => labeled('Baseline project', 'select'), 'comparison');
   const option = (list, name) => [...list.options].find(node => node.textContent.trim().startsWith(name))?.value;
   choose(baseline, await until(() => option(baseline, 'debug-pie,'), 'the other project'));
-  const revision = await until(() => option(labeled('Baseline revision', 'select'), 'analysis,'), 'its analysis');
-  choose(labeled('Baseline revision', 'select'), revision);
+  const revision = await until(() => option(labeled('Saved version', 'select'), 'analysis,'), 'its analysis');
+  choose(labeled('Saved version', 'select'), revision);
   button('Compare').click();
   choose(await until(() => labeled('Scope', 'select'), 'differences'), 'functions');
   type(find('[aria-label="Filter Analysis differences"]'), 'dbg.');
@@ -384,8 +384,8 @@ check('a comparison stays beside the code', async () => {
   expect(!second(), 'the list is open in another tab');
   await show('edited');
   await until(() => second() && list() === rows, 'the list after another tab', () => ': ' + list());
-  await until(() => labeled('Scope', 'select').value === 'functions' && labeled('Baseline revision', 'select').value === revision, 'the same choices',
-    () => ': ' + [labeled('Scope', 'select').value, labeled('Baseline project', 'select').value, labeled('Baseline revision', 'select').value]);
+  await until(() => labeled('Scope', 'select').value === 'functions' && labeled('Saved version', 'select').value === revision, 'the same choices',
+    () => ': ' + [labeled('Scope', 'select').value, labeled('Baseline project', 'select').value, labeled('Saved version', 'select').value]);
   await goToCurrent('dbg.main');
   await until(() => address() === '0x1182' && headingIn('main') === 'dbg.main', 'the first function again', seen);
 
@@ -705,6 +705,57 @@ check('each view has one name in the tabs, the palette and the shortcuts', async
   await dismiss();
   press('3', 'Digit3', { altKey: true });
   await until(() => shown() === 'Hex', 'the third shortcut');
+});
+
+// what the key for a search gives the keyboard to. the browser itself would only find the rows that are drawn.
+const searches = () => ({
+  Terminal: 'Find in terminal', Disasm: 'Search instructions', [listingName()]: 'Search listing', Hex: 'Search bytes', Graph: 'Filter graph nodes', 'Call graph': 'Filter graph nodes',
+  Strings: 'Filter ', Xrefs: 'Filter ', Explorer: 'Filter ', Flags: 'Filter ', Imports: 'Filter ', Exports: 'Filter ', Sections: 'Filter ',
+  // the search of the editor.
+  Scripts: 'Find',
+  // nothing to search, and a sentence says so.
+  Info: null, Assistant: null,
+});
+check('the key for a search does something in every view and pane', async () => {
+  await tables();
+  await pane('none');
+  await select('main');
+  await closeNotices();
+  const nothing = `Nothing to search in this view. ${mod.metaKey ? 'Cmd' : 'Ctrl'}+Shift+F searches the whole program.`;
+  const main = () => find('main[data-pane]');
+  const searchesFrom = async (what, part, name) => {
+    // a view can still be on its way.
+    await until(() => {
+      const event = new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', bubbles: true, cancelable: true, ...mod });
+      part().dispatchEvent(event);
+      expect(event.defaultPrevented, `the browser searches in ${what}`);
+      const field = document.activeElement;
+      return name === null ? says(nothing) : field.matches('input') && part().contains(field) && (field.getAttribute('aria-label') ?? field.name).startsWith(name);
+    }, 'search of ' + what, () => ', but the focus is on ' + document.activeElement.outerHTML.slice(0, 120));
+    await closeNotices();
+  };
+  const titles = await views();
+  const names = searches();
+  expect([...titles].sort().join() === Object.keys(names).sort().join(), 'the views are ' + titles);
+  for (const title of titles) {
+    await view(title);
+    await until(() => shown() === title, title);
+    await searchesFrom(title, main, names[title]);
+  }
+  // the part with the focus searches, and not the main view.
+  await view('Strings');
+  for (const [kind, name] of Object.entries({ disasm: 'Search instructions', decompiler: 'Search listing', hex: 'Search bytes', graph: 'Filter graph nodes', terminal: 'Find in terminal' })) {
+    await pane(kind);
+    await until(() => second()?.dataset.beside === kind, kind + ' beside the strings');
+    await searchesFrom(kind + ' in the second pane', second, name);
+  }
+  await pane('none');
+  await searchesFrom('the function list', () => find('#functions, [data-pane]:has([aria-label="Search functions"])'), 'Search functions');
+  // a dialog searches in itself.
+  await runCommand('Settings');
+  const settings = await until(() => find('[role=dialog][data-state=open]'), 'settings');
+  await searchesFrom('the settings', () => settings.querySelector('[role=tab][aria-selected=true]').closest('[role=dialog]'), 'Search settings');
+  await dismiss();
 });
 
 const enterKey = (node, more) => node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true, ...more }));

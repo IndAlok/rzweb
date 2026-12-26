@@ -188,7 +188,7 @@ function Popup({ id, label, entries, place, focus, close, step, press }: {
           <span className="flex w-4 shrink-0 justify-center" aria-hidden="true">
             {item.checked && (item.choice ? <span className="h-1.5 w-1.5 bg-current" /> : <Check size={14} strokeWidth={1.75} />)}
           </span>
-          {item.swatch && <span aria-hidden="true" className="h-3 w-3 shrink-0 border border-edge" style={{ background: item.swatch }} />}
+          {item.swatch && <span aria-hidden="true" className="h-3 w-3 shrink-0 border border-edge forced-color-adjust-none" style={{ background: item.swatch }} />}
           <span translate={item.code === 'all' ? 'no' : undefined} className={cn('min-w-0 flex-1', sheet ? '[overflow-wrap:anywhere]' : 'truncate')}>
             {visibleText(item.label)}
             {sheet && item.blocked && <span className="block text-sm" aria-hidden="true">{item.blocked}</span>}

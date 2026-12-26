@@ -88,10 +88,10 @@ it('cleans up undecodable startup messages and initialization timeouts', async (
   vi.useFakeTimers();
   const first = createRizinWorker();
   workers[0].dispatchEvent(new Event('messageerror'));
-  await expect(first).rejects.toThrow('Invalid Rizin initialization');
+  await expect(first).rejects.toThrow('its answer cannot be read');
   const second = createRizinWorker();
   vi.advanceTimersByTime(90000);
-  await expect(second).rejects.toThrow('initialization timed out');
+  await expect(second).rejects.toThrow('did not start in time');
   for (const worker of workers) expect(worker.terminate).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -110,7 +110,7 @@ it('waits for a slow engine that keeps reporting', async () => {
   const stalled = createRizinWorker();
   reply(workers[1], progress);
   vi.advanceTimersByTime(90000);
-  await expect(stalled).rejects.toThrow('initialization timed out');
+  await expect(stalled).rejects.toThrow('did not start in time');
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -209,8 +209,8 @@ it('settles pending work even when shutdown is blocked', async () => {
   expect(instance.close()).toBe(close);
   await expect(instance.executeCommand('s')).rejects.toThrow('disposed');
   vi.advanceTimersByTime(15000);
-  await expect(close).rejects.toThrow('shutdown timed out');
-  await expect(pending).rejects.toThrow('shutdown timed out');
+  await expect(close).rejects.toThrow('did not close in time');
+  await expect(pending).rejects.toThrow('did not close in time');
   expect(worker.terminate).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
 });
@@ -256,7 +256,7 @@ it('stops only the request that runs', async () => {
   expect(Atomics.load(flag, two)).toBe(two);
   expect(worker.postMessage).toHaveBeenLastCalledWith({ control: 'stop', id: two });
   instance.abandon();
-  await expect(second).rejects.toThrow('discarded');
+  await expect(second).rejects.toThrow('The engine was closed.');
 });
 
 it('stops the engine for a cancelled search only while that search runs', async () => {
@@ -274,7 +274,7 @@ it('stops the engine for a cancelled search only while that search runs', async 
   reply(worker, { id: one, ok: true, state: {}, result: { bytes: new Uint8Array(4) } });
   await first;
   instance.abandon();
-  await expect(search).rejects.toThrow('discarded');
+  await expect(search).rejects.toThrow('The engine was closed.');
 });
 
 // the shared memory in which the worker marks what it has begun.
@@ -334,7 +334,7 @@ it('leaves only a restart when a stopped command goes on, and says so', async ()
   expect(instance.stopStep(typed.id)).toBe('restart');
   expect(changed).toHaveBeenCalledTimes(2);
   instance.abandon();
-  await expect(typed).rejects.toThrow('discarded');
+  await expect(typed).rejects.toThrow('The engine was closed.');
 });
 
 it.each([
@@ -354,7 +354,7 @@ it.each([
   vi.advanceTimersByTime(1);
   expect(shown).toBe('restart');
   instance.abandon();
-  await expect(request).rejects.toThrow('discarded');
+  await expect(request).rejects.toThrow('The engine was closed.');
 });
 
 it.each([
@@ -374,7 +374,7 @@ it.each([
   vi.advanceTimersByTime(1);
   expect(instance.stopStep()).toBe('restart');
   instance.abandon();
-  await expect(request).rejects.toThrow('discarded');
+  await expect(request).rejects.toThrow('The engine was closed.');
 });
 
 it('offers the restart in time where the clock of the page is rounded', async () => {
@@ -390,7 +390,7 @@ it('offers the restart in time where the clock of the page is rounded', async ()
   vi.advanceTimersByTime(3000);
   expect(step).toBe('restart');
   instance.abandon();
-  await expect(typed).rejects.toThrow('discarded');
+  await expect(typed).rejects.toThrow('The engine was closed.');
 });
 
 it('never asks a half finished edit or save to stop', async () => {
@@ -399,7 +399,7 @@ it('never asks a half finished edit or save to stop', async () => {
   expect(instance.stopStep()).toBe('restart');
   expect(instance.stop()).toBe(false);
   instance.abandon();
-  for (const edit of edits) await expect(edit).rejects.toThrow('discarded');
+  for (const edit of edits) await expect(edit).rejects.toThrow('The engine was closed.');
 });
 
 it('shows a cancel request before the worker answers', async () => {
@@ -418,7 +418,7 @@ it('shows a cancel request before the worker answers', async () => {
   reply(worker, { event: 'job', job: { ...job, id: 'two' } });
   expect(instance.cancelling).toBe(false);
   instance.abandon();
-  for (const request of [analysis, cancel]) await expect(request).rejects.toThrow('discarded');
+  for (const request of [analysis, cancel]) await expect(request).rejects.toThrow('The engine was closed.');
 });
 
 it.each([false, true])('cannot stop a command without shared memory, isolated page: %s', async isolated => {
@@ -430,7 +430,7 @@ it.each([false, true])('cannot stop a command without shared memory, isolated pa
   expect(instance.stop()).toBe(false);
   expect(instance.stopStep()).toBe('restart');
   instance.abandon();
-  await expect(request).rejects.toThrow('discarded');
+  await expect(request).rejects.toThrow('The engine was closed.');
 });
 
 it('says where the page is before the engine has followed, and tells the page only where a command went', async () => {

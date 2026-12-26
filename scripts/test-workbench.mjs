@@ -101,7 +101,7 @@ try {
   enter(await until(() => select('[aria-label="Filter records"]'), 'type filter'), 'RzWebPoint');
   const record = text => () => [...document.querySelectorAll('main [aria-label$=" records"] tbody tr')].find(row => row.textContent.includes(text));
   await rowChoice(record('RzWebPoint'), 'Type details');
-  await until(() => select('[aria-label="Native type record"]')?.textContent.includes('enum RzWebColor'), 'native type layout');
+  await until(() => select('[aria-label="Type from Rizin"]')?.textContent.includes('enum RzWebColor'), 'native type layout');
   await press('Close');
   enter(select('[aria-label="Filter records"]'), 'RzWebColor');
   await rowChoice(record('enum'), 'Type details');
@@ -159,9 +159,9 @@ try {
   const baseline = await until(() => labeled('Baseline project', 'select'), 'comparison project');
   const tiny = await until(() => [...baseline.options].find(option => option.textContent.trim().startsWith('tiny,')), 'saved tiny baseline');
   choose(baseline, tiny.value);
-  const revision = await until(() => [...labeled('Baseline revision', 'select').options]
+  const revision = await until(() => [...labeled('Saved version', 'select').options]
     .find(option => option.textContent.trim().startsWith('analysis,')), 'baseline analysis revision');
-  choose(labeled('Baseline revision', 'select'), revision.value);
+  choose(labeled('Saved version', 'select'), revision.value);
   await press('Compare');
   await until(() => labeled('Scope', 'select'), 'analysis differences');
   choose(labeled('Scope', 'select'), 'functions');

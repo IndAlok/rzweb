@@ -23,7 +23,7 @@ async function withBaseline<R>({ contextId, revisionId, signal }: ComparisonSour
   if (!artifact) throw new Error('The baseline file is missing.');
   const revision = revisionId ? await getRevision(revisionId) : null;
   if (revisionId && (!revision || revision.contextId !== context.id)) {
-    throw new Error('The selected revision no longer belongs to the baseline project.');
+    throw new Error('The chosen version no longer belongs to the baseline project.');
   }
   const { artifactHash: original, name, ending, target, loadBase, options } = context;
   const hash = await imageHash(original, revision?.stored, revision?.image);
@@ -48,7 +48,7 @@ export async function compareProject(current: RizinInstance, source: ComparisonS
   requireSame(project, mine);
   return withBaseline(source, async (instance, side) => {
     const saved = await instance.analysisSnapshot();
-    if (!saved.analysis || !mine.analysis) throw new Error('The engine did not return a comparison snapshot.');
+    if (!saved.analysis || !mine.analysis) throw new Error('The engine did not give the names and functions of both sides. Try again.');
     const found = compareAnalysis(saved.analysis, mine.analysis);
     const unread = unreadCode(found.rows);
     const [a, b] = await Promise.all([instance.analysisSnapshot(unread.baseline), current.analysisSnapshot(unread.current)]);

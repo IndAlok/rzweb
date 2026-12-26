@@ -52,7 +52,7 @@ async function after() {
   // the second edit was saved or it was not, but the first one is there.
   const kept = await until(note, 'the comment');
   expect(/saved before the reload|on its way/.test(kept), 'the comment is ' + kept);
-  expect(!button('Save as new project') && !button('Reload saved revision'), 'the project has a conflict');
+  expect(!button('Save as new project') && !button('Reload saved version'), 'the project has a conflict');
   const now = await head();
   await write('after the reload');
   await until(async () => note().includes('after the reload') && await head() !== now, 'another edit');

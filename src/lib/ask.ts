@@ -9,6 +9,8 @@ export interface Question {
   danger?: boolean;
   // set for a question that wants a text.
   field?: { label: string; value: string; lines?: boolean; code?: boolean; hint?: string; most?: number };
+  // a text that outlives the question. what is stored now, and what to do with the typed one when it is closed. null drops it.
+  draft?: { stored: string; keep: (text: string | null) => void };
   // does what was asked for. while it refuses, the question stays open and shows the reason.
   take?: (text: string) => unknown;
   answer: (text: string | null) => void;
@@ -31,10 +33,10 @@ function ask(question: Omit<Question, 'id' | 'answer'>) {
 }
 
 type Words = Partial<Pick<Question, 'text' | 'accept' | 'danger'>>;
-type Asks = Words & Partial<NonNullable<Question['field']>> & Pick<Question, 'take'>;
+type Asks = Words & Partial<NonNullable<Question['field']>> & Pick<Question, 'take' | 'draft'>;
 
 export const confirmed = async (title: string, { accept = 'Continue', ...words }: Words = {}) => await ask({ title, accept, ...words }) !== null;
 
 // null when it was cancelled.
-export const askText = (title: string, { accept = 'Save', text, danger, take, ...field }: Asks = {}) =>
-  ask({ title, accept, text, danger, take, field: { label: title, value: '', ...field } });
+export const askText = (title: string, { accept = 'Save', text, danger, take, draft, ...field }: Asks = {}) =>
+  ask({ title, accept, text, danger, take, draft, field: { label: title, value: '', ...field } });

@@ -112,14 +112,14 @@ export async function recoverCachedProject(
 ) {
   if (!name.trim()) throw new Error('Enter a project name.');
   const cached = await readRecoverySource(hash);
-  if (!cached || cached.timestamp !== timestamp) throw new Error('Cache entry changed. Refresh storage first.');
+  if (!cached || cached.timestamp !== timestamp) throw new Error('This analysis has changed since. Refresh storage first.');
   const data = original ?? cached.binaryData;
   if (!(data instanceof Uint8Array) || !data.length) throw new Error('Original file is missing.');
   if (data.length !== cached.fileSize || await computeFileHash(data) !== hash) {
     throw new Error(original ? 'This is not the file that was analyzed.' : 'Original file does not match its saved hash and size.');
   }
   if (cached.projectData != null && !(cached.projectData instanceof Uint8Array)) {
-    throw new Error('Invalid cached project data.');
+    throw new Error('The saved analysis cannot be read.');
   }
   const depth = [1, 2, 3].includes(cached.analysisDepth) ? cached.analysisDepth : 2;
   const project = cached.projectData;
@@ -203,7 +203,7 @@ export async function getArtifact(hash: string): Promise<StoredArtifact | undefi
   const { fileName, fileSize } = row;
   // nobody else can write to the store, and hashing a large file takes a minute.
   const intact = data instanceof Blob ? data.size === fileSize : !!data && data.length === fileSize && await computeFileHash(data) === hash;
-  if (!data || row.hash !== hash || !intact) throw new Error('Original artifact hash mismatch.');
+  if (!data || row.hash !== hash || !intact) throw new Error('The original file does not match its hash.');
   return { hash, fileName, fileSize, data };
 }
 
@@ -457,7 +457,7 @@ export async function deleteContext(id: string): Promise<void> {
 
 export class ProjectConflict extends Error {
   constructor() {
-    super('Project changed in another tab. Your changes did not replace the saved revision.');
+    super('Project changed in another tab. Your changes did not replace the saved version.');
     this.name = 'ProjectConflict';
   }
 }
@@ -495,7 +495,7 @@ export async function commitRevision(
   let packed = kept?.image ?? options.stored;
   if (image && !packed) {
     const original = options.original ?? await openOriginal(context.artifactHash);
-    if (!original) throw new Error('Missing original artifact.');
+    if (!original) throw new Error('The original file of this project is missing.');
     packed = packImage(context.artifactHash, original, image);
   }
   const [databaseHash, workingHash] = await Promise.all([
@@ -628,7 +628,7 @@ export async function pinRevision(contextId: string, revisionId: string, pinned:
   await atomicWrite(() => db.transaction(['revisions', 'analysisIndex'], 'readwrite'), async tx => {
     const store = tx.objectStore('revisions');
     const row: StoredRevision | undefined = await store.get(revisionId);
-    if (!row || row.contextId !== contextId) throw new Error('Unknown project revision.');
+    if (!row || row.contextId !== contextId) throw new Error('This version of the project is not saved any more.');
     await store.put({ ...row, pinned });
     const index = tx.objectStore('analysisIndex');
     const entry = await index.get(contextId);
@@ -646,8 +646,8 @@ export async function deleteRevision(contextId: string, revisionId: string) {
     const ctx = soundContext(await tx.objectStore('contexts').get(contextId));
     const revisions = tx.objectStore('revisions');
     const row: StoredRevision | undefined = await revisions.get(revisionId);
-    if (!ctx || !row || row.contextId !== contextId) throw new Error('Unknown project revision.');
-    if (ctx.currentRevisionId === revisionId || row.pinned) throw new Error('Cannot remove a current or pinned revision.');
+    if (!ctx || !row || row.contextId !== contextId) throw new Error('This version of the project is not saved any more.');
+    if (ctx.currentRevisionId === revisionId || row.pinned) throw new Error('The current version and pinned versions cannot be removed.');
     await revisions.delete(revisionId);
     const index = tx.objectStore('analysisIndex');
     const entry = await index.get(contextId);
@@ -699,14 +699,14 @@ export async function getRevision(id: string, original?: FileBytes | null): Prom
 async function materialize(row: StoredRevision, original?: FileBytes | null): Promise<ContextRevision> {
   requireSound(row);
   const ctx = await getContext(row.contextId);
-  if (!ctx) throw new Error('Missing revision context.');
+  if (!ctx) throw new Error('The project of this version is missing.');
   const stored = row.image;
   let image: FileBytes | undefined;
   if (stored instanceof Uint8Array && !original) image = FileBytes.of(stored);
   else if (stored) {
-    if (!(stored instanceof Uint8Array) && ctx.artifactHash !== stored.artifactHash) throw new Error('Revision artifact mismatch.');
+    if (!(stored instanceof Uint8Array) && ctx.artifactHash !== stored.artifactHash) throw new Error('This version belongs to another file.');
     original ??= await openOriginal(ctx.artifactHash);
-    if (!original) throw new Error('Missing original artifact.');
+    if (!original) throw new Error('The original file of this project is missing.');
     image = unpackImage(stored, original);
   }
   if (row.identity !== undefined) {
@@ -723,7 +723,7 @@ export async function getCurrentRzdb(contextId: string): Promise<Uint8Array | un
   const ctx = await getContext(contextId);
   if (!ctx?.currentRevisionId) return undefined;
   const rev = await getRevision(ctx.currentRevisionId);
-  if (!rev || rev.contextId !== contextId) throw new Error('Missing project revision.');
+  if (!rev || rev.contextId !== contextId) throw new Error('This version of the project is missing.');
   return rev.rzdb;
 }
 
@@ -739,7 +739,7 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
   const head = selected ? await getRevision(selected, original) : undefined;
   if (!source || !original) return null;
   if (selected && (!head || head.contextId !== sourceId)) {
-    throw new Error('Cannot fork a missing or mismatched project revision.');
+    throw new Error('This version cannot be forked. It is missing, or it belongs to another file.');
   }
   const current = !head && source.currentRevisionId ? await getProjectData(source.currentRevisionId) : undefined;
   return createContext({
@@ -898,7 +898,7 @@ export interface TrimGroup {
 
 // only a preview. a new head, a new pin or a removal makes its group invalid, no other revision takes its place.
 export function planStorageCleanup(report: StorageReport, budget: number, asked = true) {
-  if (!Number.isSafeInteger(budget) || budget < 0) throw new Error('Invalid storage budget.');
+  if (!Number.isSafeInteger(budget) || budget < 0) throw new Error('The storage limit is not a size.');
   const groups = new Map<string, TrimGroup>();
   const records = report.projects.flatMap(project =>
     project.candidates.map(row => ({ project, row, last: project.lasting.includes(row.id) }))).filter(({ last }) => asked || !last);
@@ -923,7 +923,7 @@ export async function applyStorageCleanup(groups: TrimGroup[]) {
     const revisions = tx.objectStore('revisions');
     const index = tx.objectStore('analysisIndex');
     const released: FileUse[] = [];
-    const changed = () => new Error('Project changed. Refresh storage before removing revisions.');
+    const changed = () => new Error('Project changed. Refresh storage before removing versions.');
     let removed = 0;
     for (const { contextId, head, ids } of groups) {
       const ctx = soundContext(await tx.objectStore('contexts').get(contextId));

@@ -11,7 +11,7 @@ describe('commands that a browser cannot run', () => {
 
   it.each(['db @ main', 'dbte', 'dbts', 'dbl', 'dkn 9', 'dll', 'drT', 'drR', 'dmi.', 'dexs', 'date', 'diff a b', 'dc?', 'dr?', '!?', 'R?', '%? ', '%= 5', '%btw 1 2 3',
     'e asm.arch=x86', 'ec', 'el', '.(say)', '. s.rz', '...', '.', 'pi 1 |H', 'pi 1 |.', 'pi 1 |', 'pi 3~:1..2', 'i~:-2..', 'i~:2..', 'echo "a | b"', 'echo "!ls"', '# dc', 'pd 1 # !ls',
-    'wx 90', 's main', '?*~hash', 'dt+ 1', 'dtl', 'ds', 'ds 3', 'pi 1 @@f:t', 'pi 1 @@is', 'pi 1 @ t'])('%s runs', command => {
+    'dcz', 'drz rax', 'Rx', 'dmx 4', 'dsz', 'dpz', 'wx 90', 's main', '?*~hash', 'dt+ 1', 'dtl', 'ds', 'ds 3', 'pi 1 @@f:t', 'pi 1 @@is', 'pi 1 @ t'])('%s runs', command => {
     expect(unavailableIn(command)).toBeUndefined();
   });
 

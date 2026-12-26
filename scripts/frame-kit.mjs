@@ -35,7 +35,8 @@ export function answerQuestions(doc = document) {
     const words = [title, doc.getElementById(box.getAttribute('aria-describedby'))?.textContent].filter(Boolean).join(' ');
     const field = box.querySelector('input, textarea');
     const reply = field ? view.prompt(title, field.value) : view.confirm(words) ? '' : null;
-    const [no, yes] = box.querySelector('form').querySelectorAll('button');
+    // a notice can stand above the two, with a button of its own.
+    const [no, yes] = [...box.querySelectorAll('form button')].slice(-2);
     if (reply === null) return no.click();
     if (field) write(field, reply);
     await later(10);
