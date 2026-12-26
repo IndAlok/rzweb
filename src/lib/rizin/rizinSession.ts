@@ -16,6 +16,7 @@ import { roleOf, withFiles } from '../../../mcp/src/attachedFiles';
 import { readReferenceData, type DataFile } from '../../../mcp/src/referenceData';
 import { appliesSignatures, signatureNames, type EngineData } from './engineData';
 import { applySignatures } from '../../../mcp/src/signatures';
+import { loadRegisters } from '../../../mcp/src/svd';
 import { attachedFormats, readFormats, stagedFormats, type FormatQuery } from '../../../mcp/src/formatDescriptions';
 import { calculate } from '../../../mcp/src/calculator';
 import { checksumAlgorithms, checksums, type ChecksumRange } from '../../../mcp/src/checksum';
@@ -114,7 +115,7 @@ import { automaticScanBytes, readScan, scanCommand, setScan, standardScan, type 
 import { markGuesses, type FoundString } from '../../../mcp/src/stringGuesses';
 import { editSection, projectBase, projectKey } from '../../../mcp/src/revision';
 import {
-  analysisChange, annotationChange, bytesChange, commandChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange, scriptChange,
+  analysisChange, annotationChange, bytesChange, commandChange, filesChange, registersChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange, scriptChange,
   settingChange, typeChange, typedAddressChange, workChange,
 } from '../../../mcp/src/changeLog';
 
@@ -3573,8 +3574,9 @@ export class RizinSession {
     };
     if (file.role === 'debug') this.matchDebugFile(data);
     if (file.role === 'data') {
-      const { pack, signatures } = await readReferenceData(name, data, this.module.profile?.version);
+      const { pack, signatures, device } = await readReferenceData(name, data, this.module.profile?.version);
       file.pack = pack;
+      file.device = device;
       file.signatures = signatures.length;
     }
     this.files.add(file, data);
@@ -3588,17 +3590,37 @@ export class RizinSession {
     return readReferenceData(path, data, this.module.profile?.version);
   }
 
-  // names functions with an attached signature file or pack.
-  async applySignatures(path: string) {
+  private listedData(path: string) {
     const file = this.record.files.find(entry => entry.path === path && entry.role === 'data');
     if (!file) throw new Error(`This project has no reference data ${path}.`);
+    return file;
+  }
+
+  // runs a command and returns what rizin logged, which says more than its status.
+  private logged(command: string, commandLabel: string) {
+    const result = this.runSessionCommand(command, { context: 'command', commandLabel, suppressNotice: true, returnFailure: true, direct: true });
+    if (result.interrupted || !/^ERROR: /m.test(this.stripAnsi(result.stderr))) requireComplete(result);
+    return result.stderr;
+  }
+
+  // names the registers that an attached svd file describes.
+  async loadRegisters(path: string) {
+    const file = this.listedData(path);
+    const { registers } = await this.referenceData(file);
+    if (!registers) throw new Error(`${path} does not describe registers.`);
+    return this.commitAnnotation(() => {
+      const receipt = withFiles(this.module.FS, [registers], folder =>
+        loadRegisters(this.annotationCommand, command => this.logged(command, 'Registers'), `${folder}/${registers.path}`, path));
+      this.record.files = this.record.files.map(entry => entry === file ? { ...file, registers: receipt.registers } : entry);
+      return receipt;
+    }, receipt => registersChange(path, receipt), true);
+  }
+
+  // names functions with an attached signature file or pack.
+  async applySignatures(path: string) {
+    const file = this.listedData(path);
     const data = await this.referenceData(file);
-    const logged = (command: string) => {
-      const result = this.runSessionCommand(command, { context: 'command', commandLabel: 'Signatures', suppressNotice: true, returnFailure: true, direct: true });
-      // what rizin logged says whether a failure means that nothing fits.
-      if (result.interrupted || !/^ERROR: /m.test(this.stripAnsi(result.stderr))) requireComplete(result);
-      return result.stderr;
-    };
+    const logged = (command: string) => this.logged(command, 'Signatures');
     return this.commitAnnotation(() => {
       const receipt = withFiles(this.module.FS, data.signatures, folder => applySignatures(this.annotationCommand, logged, data, folder, Boolean(this.file?.target)));
       const matched = receipt.matches.length;

@@ -28,6 +28,7 @@ import { readReferenceData } from './referenceData.js';
 import { missingFilesText } from './commandFiles.js';
 import { attachedFormats } from './formatDescriptions.js';
 import { applySignatures, type SignatureReceipt } from './signatures.js';
+import { loadRegisters, type RegisterReceipt } from './svd.js';
 import type { readSavedAnalysis } from './snapshotWorker.js';
 import { editTypes, inspectType, listNames, listTaken, type TypeReceipt } from './typeWorkspace.js';
 import { editTypedAddress } from './typedAddress.js';
@@ -60,7 +61,7 @@ import { analysisKey, depthAfter, reusableDepth, stages } from './stages.js';
 import { projectBase, projectKey, sameProject, type RevisionOrigin } from './revision.js';
 import { packEarlier } from './earlierProject.js';
 import {
-  analysisChange, annotationChange, bytesChange, commandChange, scriptChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
+  analysisChange, annotationChange, bytesChange, commandChange, scriptChange, filesChange, registersChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
   settingChange, typeChange, typedAddressChange, workChange,
 } from './changeLog.js';
 import { answerNote, findCommands, readCatalog } from './commandHelp.js';
@@ -2074,8 +2075,9 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     const file: ProjectFile = { path: name, ...found, sha256, size: data.length, addedAt: Date.now() };
     if (file.role !== 'debug') refuseLarge(data.length);
     if (file.role === 'data') {
-      const { pack, signatures } = await readReferenceData(name, data, engine.profile().version);
+      const { pack, signatures, device } = await readReferenceData(name, data, engine.profile().version);
       if (pack) file.pack = pack;
+      if (device !== undefined) file.device = device;
       file.signatures = signatures.length;
     }
     const records = file.role === 'debug' ? await readCompanion(data, signal, ctx.target) : undefined;
@@ -2096,7 +2098,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         + 'as is its path in the project, by default its name, and a file with that path is replaced. '
         + 'A debug file must be of this very build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, '
         + 'or the file of a .dSYM folder with its UUID. Its source lines are there at once, its names and types after analysis_start. '
-        + 'Reference data is a signature file (.sig, .pat) for apply_signatures, a file with format descriptions for read_format, or a pack with a manifest that holds many of them. '
+        + 'Reference data is a signature file (.sig, .pat) for apply_signatures, a register description (CMSIS-SVD) for load_registers, a file with format descriptions for read_format, or a pack with a manifest that holds many of them. '
         + 'late in the answer means that the project had other work before. Then call context_start_again first and analyze the new project.',
       needs: 'write',
       inputSchema: { context_id: z.string(), path: z.string(), role: z.enum(fileRoles).optional(), as: z.string().max(1024).optional() },
@@ -2173,6 +2175,30 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         }
         return { ...receipt, path: name, matched, matches: receipt.matches.slice(0, 100) };
       }, () => signaturesChange(name, receipt));
+    }),
+  );
+
+  tool(
+    'load_registers',
+    {
+      description: 'Name the registers of a microcontroller, with a register description (CMSIS-SVD file) that attach_file added. '
+        + 'Each register becomes a flag <peripheral>.<register> in the flag space svd with its description as a comment, so disassembly names the registers that code uses. '
+        + 'The result is one revision, so context_restore_revision takes all of it back. peripherals lists the first 100, edit_flag and list_records with fslj and flj work with the flags.',
+      needs: 'write',
+      inputSchema: { context_id: z.string(), path: z.string().min(1).max(1024) },
+    },
+    exclusive(async ({ context_id, path: name }) => {
+      const ctx = await ensureLive(context_id);
+      const file = engine.record.files.find(entry => entry.path === name && entry.role === 'data');
+      if (!file) return errorResult('not-found', `This project has no reference data ${name}. Add it with attach_file.`);
+      const { registers } = await readData(file);
+      if (!registers) return errorResult('invalid-argument', `${name} does not describe registers.`);
+      let receipt!: RegisterReceipt;
+      return commitAnnotation(ctx, () => {
+        receipt = engine.withFiles([registers], folder => loadRegisters(run, command => engine.readReport(command).log ?? '', `${folder}/${registers.path}`, name));
+        engine.record.files = engine.record.files.map(entry => entry === file ? { ...file, registers: receipt.registers } : entry);
+        return { ...receipt, path: name, device: file.device, peripheral_count: receipt.peripherals.length, peripherals: receipt.peripherals.slice(0, 100) };
+      }, () => registersChange(name, receipt));
     }),
   );
 

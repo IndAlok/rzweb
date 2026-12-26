@@ -18,7 +18,7 @@ jobs:
   engine:
     uses: ./.github/workflows/engine.yml
     with:
-      commit: 072c5e343ad64588653d09e8d12293e3f0ce8377
+      commit: 546a015410bbf7515ed725264ad0808ae437731f
 
   # the last engine with rizin 0.9.1, for a release that cannot read newer projects.
   older-engine:

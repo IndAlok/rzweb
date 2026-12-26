@@ -35,6 +35,7 @@ import type { ProjectFile } from '../../../mcp/src/projectFiles';
 import type { MapChanges, MapEdit, OpenMap } from '../../../mcp/src/fileMaps';
 import type { DataFile } from '../../../mcp/src/referenceData';
 import type { SignatureReceipt } from '../../../mcp/src/signatures';
+import type { RegisterReceipt } from '../../../mcp/src/svd';
 import type { FormatQuery, readFormats } from '../../../mcp/src/formatDescriptions';
 import type { Calculation } from '../../../mcp/src/calculator';
 import type { ChecksumRange, checksumAlgorithms, checksums } from '../../../mcp/src/checksum';
@@ -265,6 +266,7 @@ export type RizinRequest =
   | { id: number; method: 'projectFiles'; change?: FilesChange }
   | { id: number; method: 'projectFile'; hash: string }
   | { id: number; method: 'applySignatures'; path: string }
+  | { id: number; method: 'loadRegisters'; path: string }
   | { id: number; method: 'formatSources' }
   | { id: number; method: 'readFormats'; own: DataFile[]; query: FormatQuery; maps?: MapChanges }
   | { id: number; method: 'checksums'; range?: ChecksumRange; algorithms?: string[] }
@@ -375,6 +377,7 @@ export interface RizinResultMap {
   exportRange: { data: Blob };
   copyProject: { file: RizinFile; project: Uint8Array };
   applySignatures: { receipt: SignatureReceipt };
+  loadRegisters: { receipt: RegisterReceipt };
   formatSources: { file: RizinFile; own: DataFile[]; maps?: MapChanges };
   readFormats: { formats: ReturnType<typeof readFormats> };
   calculate: { found: Calculation };

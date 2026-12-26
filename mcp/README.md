@@ -222,7 +222,7 @@ Search: `search_records`, `search_file`.
 
 Help: `command_help` finds Rizin commands by name or by what they do, with their arguments and examples. It runs nothing and needs no option.
 
-Edit with `--allow-write`: `set_comment`, `rename_function`, `edit_flag`, `edit_type`, `edit_typed_address`, `edit_function_analysis`, `edit_decode_overrides`, `edit_mapping`, `set_highlight`, `edit_setting`, `attach_file`, `detach_file`, `link_library`, `apply_signatures`. `context_update`, `context_pin_revision` and `context_delete` need it too.
+Edit with `--allow-write`: `set_comment`, `rename_function`, `edit_flag`, `edit_type`, `edit_typed_address`, `edit_function_analysis`, `edit_decode_overrides`, `edit_mapping`, `set_highlight`, `edit_setting`, `attach_file`, `detach_file`, `link_library`, `apply_signatures`, `load_registers`. `context_update`, `context_pin_revision` and `context_delete` need it too.
 
 `list_settings` returns the settings of Rizin for a context, those that changed since the file was opened first. `edit_setting` checks a value before Rizin gets it and saves it with the context. Settings that the server needs itself or that hold commands can only be read there.
 
@@ -282,6 +282,8 @@ To import headers that include each other, give `edit_type` all of them as `file
 ```
 
 `package_data.py` of [rzwasi](https://github.com/IndAlok/rzwasi) writes such a pack. a pack for another release of Rizin, or with a file that does not match its hash, is refused. from a pack rizin applies the signatures for the format, processor and bits of the program, and those of C++ libraries only to C++ and Rust.
+
+`load_registers` names the registers of a microcontroller from its CMSIS-SVD file, which `attach_file` added. each register becomes a flag `<peripheral>.<register>` in the flag space `svd`, with its description as a comment, so the listing shows `RCC.CR` where code uses that address. vendors publish these files with their development kits.
 
 a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. `debug_companion_records` reads its lines and symbols, also from a `path` without attaching it. a debug file has no size limit but the memory. one of 25 MB with 1.5 million source lines took 19 seconds and about 3 GB for the whole server, 5.9 million lines were more than the 4 GiB that rizin can use. rizin reads no lines from a PDB, and takes names and types only into a program that was not analyzed yet. `context_start_again` makes that new project and moves comments, highlights and the names and signatures that were set by hand along. with `load_base` or `target` they move to the other addresses.
 

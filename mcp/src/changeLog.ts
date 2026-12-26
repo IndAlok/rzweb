@@ -8,6 +8,7 @@ import { operandText } from './operandHints.js';
 import { stepsText, withDelta, type AnalysisPlan, type Step } from './passes.js';
 import type { FileRole, ProjectFile } from './projectFiles.js';
 import type { SignatureReceipt } from './signatures.js';
+import type { RegisterReceipt } from './svd.js';
 import type { SettingReceipt } from './settings.js';
 import type { TypedAddressReceipt } from './typedAddress.js';
 import { listNames, type TypeEdit, type TypeReceipt } from './typeWorkspace.js';
@@ -130,6 +131,8 @@ export function filesChange({ added = [], removed }: { added?: ProjectFile[]; re
 
 export const signaturesChange = (path: string, { matches, merged }: SignatureReceipt) =>
   `Signatures of ${path} applied: ${matches.length.toLocaleString('en')} matched` + (merged ? `, ${merged.toLocaleString('en')} functions became part of one` : '');
+
+export const registersChange = (path: string, { added }: RegisterReceipt) => `${added.toLocaleString('en')} registers of ${path} loaded`;
 
 export const typedAddressChange = ({ before, after }: TypedAddressReceipt) =>
   after ? `Type at ${after.address}: ${after.type} ${after.name}` : `Type ${before!.name} removed at ${before!.address}`;

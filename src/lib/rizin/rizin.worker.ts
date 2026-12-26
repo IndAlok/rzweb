@@ -464,6 +464,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return { data: await active.exportRange(request.offset, request.length) };
     case 'applySignatures':
       return { receipt: await active.applySignatures(request.path) };
+    case 'loadRegisters':
+      return { receipt: await active.loadRegisters(request.path) };
     case 'formatSources':
       return await active.formatSources();
     case 'readFormats':

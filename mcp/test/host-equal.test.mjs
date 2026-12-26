@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
+import { chip } from './chip.mjs';
 import { connect, startHost } from './host.mjs';
 import { start } from './stdio.mjs';
 
@@ -66,7 +67,8 @@ const steps = [
   // files beside the program.
   ['project_files'], ['attach_file', known => ({ path: known.file('noise'), as: 'lib/noise', role: 'other' })], ['project_files'],
   ['link_library', known => ({ library: 'libc.so.6', project_id: known.second })], ['list_records', { table: 'ilj' }], ['list_records', { table: 'iij' }],
-  ['attach_file', known => ({ path: known.file('own.pat') })], ['apply_signatures', { path: 'own.pat' }], ['read_format'],
+  ['attach_file', known => ({ path: known.file('own.pat') })], ['apply_signatures', { path: 'own.pat' }],
+  ['attach_file', known => ({ path: known.file('chip.svd') })], ['load_registers', { path: 'chip.svd' }], ['read_format'],
   ['read_format', { source: 'elf64', name: 'elf_header', address: '0x400000' }],
   ['detach_file', { path: 'lib/noise' }], ['edit_mapping', { change: { kind: 'add', offset: 0, address: '0x10000000', size: 64 } }], ['list_records', { table: 'omlj' }],
   ['context_start_again', { load_base: '0x500000', name: 'moved' }],
@@ -88,7 +90,7 @@ const refused = [
   ['binary_info', { context_id: unknown }], ['disasm', { address: 'somewhere' }], ['disasm', { address: '0xffffffffffff', count: 3 }], ['decompile', { address: '0x404010' }],
   ['rename_function', { address: '0x10', name: 'nothing' }], ['edit_type', { change: { kind: 'import', source: 'struct {{' } }], ['list_records', { table: 'nope' }],
   ['command', { command: 'thereisnosuchcommand' }], ['command', { command: '!ls' }], ['command', { command: 'o /etc/passwd' }], ['binary_info', { more: 1 }], ['no_such_tool'],
-  ['context_delete', { name: 'wrong' }], ['source_lines', at], ['detach_file', { path: 'nothing' }], ['link_library', { library: 'nothing', project_id: unknown }],
+  ['context_delete', { name: 'wrong' }], ['source_lines', at], ['load_registers', { path: 'own.pat' }], ['detach_file', { path: 'nothing' }], ['link_library', { library: 'nothing', project_id: unknown }],
 ];
 // these tell about the server itself, or only the local one has them.
 const about = ['runtime_info', 'runtime_inventory', 'storage_report', 'find_debug_file'];
@@ -100,7 +102,7 @@ test('every tool answers what the local server answers', { skip, timeout: 900_00
   const program = await readFile(sample);
   const noise = Buffer.from(Array.from({ length: 4096 }, (_, at) => at * 7919 >> 3 & 255));
   const files = { sample: program, 'early.rz': Buffer.from('e asm.syntax=att\n'), 'late.rz': Buffer.from('e asm.syntax\ns 0x701106\n'), 'sample.gz': gzipSync(program), 'cut.gz': gzipSync(program).subarray(0, 3000), empty: Buffer.alloc(0), noise,
-    shapes: await readFile(join(RZWEB_FIXTURES, 'dwarf4')), 'own.pat': Buffer.from('4883EC084883C408C3' + '.'.repeat(46) + ' 00 0000 0009 :0000 _fini \n'), 'shapes.c': Buffer.from('one\ntwo\nthree\nfour\nfive\nsix\nseven\n') };
+    shapes: await readFile(join(RZWEB_FIXTURES, 'dwarf4')), 'own.pat': Buffer.from('4883EC084883C408C3' + '.'.repeat(46) + ' 00 0000 0009 :0000 _fini \n'), 'chip.svd': Buffer.from(chip), 'shapes.c': Buffer.from('one\ntwo\nthree\nfour\nfive\nsix\nseven\n') };
   for (const [name, data] of Object.entries(files)) {
     await writeFile(join(local.root, name), data);
     assert.equal((await hosted.send(name, data)).status, 201);

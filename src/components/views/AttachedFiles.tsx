@@ -12,6 +12,7 @@ import { formatSize } from '@/lib/utils/format';
 import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
 import { debugFile } from '../../../mcp/src/projectFiles';
 import { ChooseFiles } from './ChooseFiles';
+import { RegisterFile } from './RegisterFile';
 import { SignatureFile } from './SignatureFile';
 import { SourceChoice } from './SourceText';
 import { bytesOf, type Attaching } from './useAttaching';
@@ -95,7 +96,8 @@ export function AttachedFiles({ rizin, projectId, files, attaching, companion, c
                   : <>its bytes are not stored here, SHA-256 <span className="font-mono text-xs">{file.sha256}</span></>}
               </span>
               {file === debug && <>{identity}{records}</>}
-              {file.role === 'data' && <SignatureFile rizin={rizin} file={file} attaching={attaching} onSeek={onSeek} />}
+              {file.device !== undefined ? <RegisterFile rizin={rizin} file={file} attaching={attaching} onSeek={onSeek} />
+                : file.role === 'data' && <SignatureFile rizin={rizin} file={file} attaching={attaching} onSeek={onSeek} />}
               <span className="ml-auto flex flex-wrap gap-1.5">
                 {file.stored ? <>
                   {file !== debug && <Button size="sm" variant="ghost" disabled={!!busy} aria-label={'Open ' + file.path}

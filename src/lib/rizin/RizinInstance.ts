@@ -641,6 +641,10 @@ export class RizinInstance {
     return (await this.send<'applySignatures'>({ id: ++this.nextId, method: 'applySignatures', path })).receipt;
   }
 
+  async loadRegisters(path: string) {
+    return (await this.send<'loadRegisters'>({ id: ++this.nextId, method: 'loadRegisters', path })).receipt;
+  }
+
   formatSources() {
     return this.send<'formatSources'>({ id: ++this.nextId, method: 'formatSources' });
   }

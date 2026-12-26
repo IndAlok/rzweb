@@ -1125,8 +1125,12 @@ export default function AnalysisPage() {
   const help = activeInstance?.getCommandCatalog();
   const views = viewsOf(!!help && listingEngines(help).length > 0);
   const titleOf = (view: string) => views.find(({ id }) => id === view)?.title ?? 'Comparison';
+  const renaming = {
+    onRename: (at: Address) => void renameAt(at).catch(report),
+    onRenameVariable: (start: Address, name: string) => void renameVariable(start, name).catch(report),
+  };
   const decompiled = activeInstance && <DecompilerView key={activeTabId} rizin={activeInstance} revision={analysisRevision} address={currentAddress} jump={seeks}
-    names={functionNames} menu={onRow.menu} onSelect={navigation.select} onFollow={navigation.openFunction} onSeek={navigation.openCode} onBeside={navigation.openBeside} />;
+    names={functionNames} menu={onRow.menu} onSelect={navigation.select} onFollow={navigation.openFunction} onSeek={navigation.openCode} onBeside={navigation.openBeside} {...renaming} />;
 
   const addressText = address64(here) ?? 'Invalid address';
   const mainFunction = (fn ?? findFunctionAt(currentAddress, functions)) as RzFunction | undefined;
@@ -1174,6 +1178,19 @@ export default function AnalysisPage() {
         if (name === old) return;
         await rizin.flags('*', old ? { kind: 'rename', name: old, next: name } : { kind: 'add', name, address, size: 1 });
         succeeded(rizin, old ? 'Renamed' : 'Named ' + address);
+      },
+    });
+  };
+  const renameVariable = async (start: Address, name: string) => {
+    if (!activeInstance) return;
+    const rizin = activeInstance;
+    await askText('New name of ' + name, {
+      accept: 'Rename', value: name, code: true,
+      take: async text => {
+        const next = namedText(text);
+        if (next === name) return;
+        await rizin.editFunction(start, { kind: 'rename-variable', name, next });
+        succeeded(rizin, 'Variable renamed');
       },
     });
   };
@@ -1532,7 +1549,7 @@ export default function AnalysisPage() {
           ? <DecompilerView key={activeTabId} rizin={activeInstance} revision={analysisRevision} address={pinned.address} jump={pinned} pinned
             names={functionNames} menu={onRow.menu} onSelect={(address, byKey) => navigation.moveBeside({ ...pinned, address }, byKey)}
             onFollow={address => navigation.moveBeside({ ...pinned, address, listing: { address } })}
-            onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" />
+            onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" {...renaming} />
           : decompiled)}
         {companion === 'assistant' && assistant}
         {companion === 'comparison' && activeInstance && <Suspense fallback={null}>

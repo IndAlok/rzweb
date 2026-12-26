@@ -248,10 +248,14 @@ export interface LineActions {
   // opens the field in the row. without it a dialog asks.
   comment?: Act;
   highlight?: MenuItem[];
+  // the names in its text.
+  renames?: MenuItem[];
   // of all selected rows together.
   copy: MenuItem;
   select?: MenuItem;
 }
+
+export const renamesEntry = (renames: MenuItem[] = []): MenuItem[] => renames.length ? [{ label: 'Rename in this line', items: () => renames }] : [];
 
 const nowhere = 'This line leads nowhere.';
 
@@ -271,6 +275,7 @@ export function addressEntries({ act, address, marked, shown }: AddressActions, 
     { label: 'Comment', keys: row && keyText(KEYS.comment), run: row?.comment ?? act.comment },
     line,
     { label: 'Rename', keys: row && keyText(KEYS.rename), run: act.rename },
+    ...renamesEntry(row?.renames),
     { label: 'Set type', keys: row && keyText(KEYS.type), run: act.type },
     ...row?.highlight ? [{ label: 'Highlight', items: () => row.highlight! }] : [],
     { label: marked ? 'Remove bookmark' : 'Bookmark address', run: act.bookmark },
