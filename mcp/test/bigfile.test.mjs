@@ -121,9 +121,10 @@ test('the project of a large file ends with that file, and opens in another libr
     bytes[place] ^= 1;
     return bytes;
   };
+  const damage = 'This project file was cut off or changed. Copy or download it again, or export the project again from an older snapshot. ';
   for (const [bytes, message] of [
-    [flipped(project.length - 1), 'The original file in the project does not match its hash.'],
-    [flipped(start - 100), 'Project checksum mismatch.'],
+    [flipped(project.length - 1), damage + 'The original file in the project does not match its hash.'],
+    [flipped(start - 100), damage + 'Project checksum mismatch.'],
     [project.subarray(0, -1), 'This project file is incomplete. Copy or download it again.'],
     [project.subarray(0, 100), 'This project file is incomplete. Copy or download it again.'],
   ]) {

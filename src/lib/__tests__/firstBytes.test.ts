@@ -3,6 +3,8 @@ import zlib from 'node:zlib';
 import { expect, it } from 'vitest';
 import { kindOf } from '../../../mcp/src/containers/kind';
 import { headWords, marksOf } from '../firstBytes';
+import { formats } from '../../../mcp/src/containers/formats';
+import { signatures } from '../../../mcp/src/containers/signatures';
 import * as samples from '../rizin/__tests__/helpers/containerSamples';
 
 function elf(type: number, { entry = 0, segments = [] as number[], little = true, wide = true } = {}) {
@@ -79,4 +81,72 @@ it('names a container as its list does', () => {
   });
   expect(new Set(words).size).toBe(all.length);
   expect(marksOf(all.at(-1)!.subarray(0, 6))).toEqual(['magic', 'magic', 'magic', undefined, undefined, undefined]);
+});
+
+const letters = (text: string, at = 0) => {
+  const bytes = new Uint8Array(at + 512);
+  bytes.set(Array.from(text, letter => letter.charCodeAt(0)), at);
+  return bytes;
+};
+function universal(magic: number, wide = false) {
+  const view = new DataView(new ArrayBuffer(256));
+  const little = magic === 0xbebafeca || magic === 0xbfbafeca;
+  view.setUint32(0, magic);
+  view.setUint32(4, 2, little);
+  [[0x1000007, 3], [0x100000c, 0]].forEach((slice, i) => slice.forEach((word, k) => view.setUint32(8 + i * (wide ? 32 : 20) + k * 4, word, little)));
+  return new Uint8Array(view.buffer);
+}
+
+it('knows every beginning that the list of files inside knows', () => {
+  const beginnings: Record<string, Uint8Array[]> = {
+    zip: ['PK\x03\x04', 'PK\x05\x06', 'PK\x07\x08PK'].map(magic => letters(magic)),
+    '7z': [letters('7z\xbc\xaf\x27\x1c')],
+    cab: [letters('MSCF')],
+    deb: [letters('!<arch>\ndebian-binary')],
+    ar: [letters('!<arch>\n/')],
+    macho: [universal(0xcafebabe), universal(0xbebafeca), universal(0xcafebabf, true), universal(0xbfbafeca, true)],
+    rpm: [letters('\xed\xab\xee\xdb')],
+    cpio: ['070701', '070702', '070707', '\xc7\x71', '\x71\xc7'].map(magic => letters(magic)),
+    squashfs: ['hsqs', 'sqsh', 'shsq', 'qshs'].map(magic => letters(magic)),
+    uimage: [samples.uimage(new Uint8Array(64))],
+    'android-boot': [letters('ANDROID!')],
+    'android-vendor-boot': [letters('VNDRBOOT')],
+    'android-sparse': [letters('\x3a\xff\x26\xed\x01')],
+    uf2: [letters('UF2\n\x57\x51\x5d\x9e')],
+    iso: [letters('CD001', 0x8001).slice(0, 0x8001 + 512)],
+    ihex: [letters(':00000001FF\n')],
+    srec: [letters('S9030000FC\n')],
+    titxt: [letters('@8000\n31 40\nq\n')],
+    gzip: [letters('\x1f\x8b\x08')],
+    bzip2: [letters('BZh91')],
+    xz: [letters('\xfd7zXZ\0')],
+    zstd: [letters('\x28\xb5\x2f\xfd')],
+    lz4: ['\x04\x22\x4d\x18', '\x02\x21\x4c\x18'].map(magic => letters(magic)),
+    compress: [letters('\x1f\x9d\x90')],
+    tar: [letters('ustar', 257)],
+    dfu: [letters('DfuSe\x01')],
+    // these have no mark. the options tell what they hold.
+    lzma: [], zlib: [],
+  };
+  expect(Object.keys(beginnings).sort()).toEqual(formats.map(({ id }) => id).sort());
+  for (const { id, name } of formats) for (const bytes of beginnings[id]) {
+    expect([id, headWords(bytes.slice().buffer)?.[0]]).toEqual([id, name]);
+    expect([id, marksOf(bytes.subarray(0, 96)).includes('magic')]).toEqual([id, !['iso', 'ihex', 'srec', 'titxt', 'tar'].includes(id)]);
+  }
+});
+
+it('says more about programs that rizin opens by another way', () => {
+  expect(headWords(universal(0xcafebabe).slice().buffer)).toEqual(['Universal Mach-O', 'x86-64', 'ARM64']);
+  expect(headWords(letters('\xca\xfe\xba\xbe\0\0\0\x3d').slice().buffer)).toEqual(['Java class', 'version 61.0']);
+  expect(headWords(letters('dex\n035\0').slice().buffer)).toEqual(['Android DEX', 'version 035']);
+  expect(headWords(letters('cdex001\0').slice().buffer)).toEqual(['Android DEX', 'version 001']);
+  expect(headWords(letters('MZ').slice().buffer)).toEqual(['DOS program']);
+});
+
+it('names other files as their row in a list does', () => {
+  for (const [magic, name] of signatures) {
+    const bytes = letters(magic);
+    expect(headWords(bytes.slice().buffer)).toEqual([name]);
+    expect(kindOf(bytes)!.name).toBe(name);
+  }
 });

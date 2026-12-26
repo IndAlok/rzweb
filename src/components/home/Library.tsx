@@ -52,11 +52,15 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
   const [archived, setArchived] = useState(false);
   const [looking, setLooking] = useState<RzwebContext | null>(null);
   const all = projects ?? [];
-  const chosen = useMemo(() => filterProjects(projects ?? [], filter, archived, project => formatOf(project, cards.get(project.id)).join(' ') + ' ' + (project.notes ?? '')),
+  const [chosen, others] = useMemo(() => [archived, !archived].map(archive => filterProjects(projects ?? [], filter, archive, project => formatOf(project, cards.get(project.id)).join(' ') + ' ' + (project.notes ?? ''))),
     [projects, cards, filter, archived]);
   const shown = useMemo(() => sortProjects(chosen, cards, sort), [chosen, cards, sort]);
   const away = all.filter(project => project.archived).length;
   const here = archived ? away : all.length - away;
+  const searched = filter.trim();
+  // the same search would find these in the other list.
+  const elsewhere = searched && others.length ? `${counted(others.length, archived ? 'active project' : 'archived project')} ${others.length === 1 ? 'matches' : 'match'}` : '';
+  const other = <Button size="sm" variant="outline" className="shrink-0" onClick={() => setArchived(!archived)}>{archived ? 'Show active' : 'Show archived'}</Button>;
 
   // changes a project and reads the list again. the reason of a failure follows what was tried.
   const change = async (what: string, act: () => Promise<unknown>) => {
@@ -124,7 +128,7 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
         <h2 id="library-title" className="text-lg font-semibold">Library</h2>
         {!!all.length && <>
           <p role="status" className="min-w-0 flex-1 text-ink-3 max-md:basis-[180px]">
-            {filter.trim() ? `${shown.length} of ${counted(here, 'project')}` : archived ? counted(here, 'project') + ' in the archive' : `${counted(here, 'project')}, ${formatSize(size)} of files`}
+            {searched ? `${shown.length} of ${counted(here, 'project')}` : archived ? counted(here, 'project') + ' in the archive' : `${counted(here, 'project')}, ${formatSize(size)} of files`}
             {exporting && ', packing…'}
           </p>
           <label className="flex h-control w-[200px] items-center gap-2 rounded border border-edge bg-sheet pl-2 text-ink-3 focus-within:outline focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-ink max-xl:order-1 max-xl:w-full max-sm:h-11">
@@ -159,11 +163,13 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
       {!!shown.length && <ProjectTable projects={shown} cards={cards} sort={sort} opening={opening} onOpen={onOpen} entries={entries}
         onSort={by => setSort({ by, descending: sort.by === by ? !sort.descending : SORTS.find(([key]) => key === by)![2] })} />}
       {!!all.length && !shown.length && (
-        <div className="flex items-center gap-3 border-t border-rule py-3">
-          <p className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{filter.trim() ? `No ${archived ? 'archived ' : ''}project matches “${filter.trim()}”.` : archived ? 'No project is archived.' : 'Every project is archived.'}</p>
-          <Button size="sm" variant="outline" className="shrink-0" onClick={() => filter.trim() ? setFilter('') : setArchived(!archived)}>{filter.trim() ? 'Clear filter' : archived ? 'Show active' : 'Show archived'}</Button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-rule py-3">
+          <p className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{searched ? `No ${archived ? 'archived ' : elsewhere && 'active '}project matches “${searched}”.${elsewhere && ` ${elsewhere}.`}` : archived ? 'No project is archived.' : 'Every project is archived.'}</p>
+          {(!searched || elsewhere) && other}
+          {searched && <Button size="sm" variant="outline" className="shrink-0" onClick={() => setFilter('')}>Clear filter</Button>}
         </div>
       )}
+      {!!shown.length && elsewhere && <div className="flex items-center gap-3 py-3"><p className="min-w-0 text-ink-2">{elsewhere} as well.</p>{other}</div>}
       {!refused && <ProjectStorage box={storage} onChange={refresh} />}
       {looking && <Suspense fallback={null}><ProjectDialog project={looking} close={() => { setLooking(null); refresh(); }} /></Suspense>}
     </section>

@@ -103,8 +103,8 @@ const NO_TEXT: BlockText = { labels: [], rows: [] };
 // what is written in every block of a graph. rows are put together when they come into view.
 export function blocksOf({ nodes, edges }: GraphElements, texts: ReadonlyMap<string, BlockText>, { calls, text, addresses, known }: BlockOptions): Block[] {
   if (calls) return nodes.map(node => {
-    const name = cutText(visibleText(node.label) || '<unnamed>', NAME) + (node.expandable ? ' +' : '');
-    return { node, address: '', name, hue: isLibrary(node.label) ? 'lib' : 'func', rows: [], width: placesOf(name) };
+    const name = cutText(visibleText(node.label) || '<unnamed>', NAME) + (node.kind === 'data' ? ', data' : '') + (node.expandable ? ' +' : '');
+    return { node, address: '', name, hue: node.kind === 'import' || isLibrary(node.label) ? 'lib' : node.kind ? 'ext' : 'func', rows: [], width: placesOf(name) };
   });
   const cases = new Map<string, string[]>();
   const followed = new Set<string>();

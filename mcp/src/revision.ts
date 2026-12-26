@@ -1,5 +1,6 @@
 import { joinBytes, sameBytes } from './fileBytes.js';
 import { address64 } from './location.js';
+import { ToolError } from './toolError.js';
 
 export const noBase = '0xffffffffffffffff';
 
@@ -78,7 +79,11 @@ function rangeOf(rzdb: Uint8Array, path: string) {
 
 function findSection(rzdb: Uint8Array, path: string) {
   const range = rangeOf(rzdb, path);
-  return range && { ...range, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rzdb.subarray(range.start, range.end)) };
+  try {
+    return range && { ...range, text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rzdb.subarray(range.start, range.end)) };
+  } catch {
+    throw new ToolError('damaged-project', `${path} is not UTF-8.`);
+  }
 }
 
 export const readSection = (rzdb: Uint8Array, path: string) => findSection(rzdb, path)?.text;

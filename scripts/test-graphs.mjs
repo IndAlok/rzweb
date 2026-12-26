@@ -537,7 +537,11 @@ check('a narrow pane has the files and the parts of a graph in its menu', async 
   const part = await until(() => all('[data-menu] [role=menuitemradio]').find(node => node.dataset.label.startsWith('component 1 ')), 'the first part');
   const size = Number(/\((\d+)\)/.exec(part.dataset.label)[1]);
   part.click();
-  await until(() => says(`Showing ${size} of ${nodes.length} functions`), 'one part');
+  // imports and data are no functions.
+  const known = nodes.filter(({ kind }) => !kind).length;
+  const share = await until(() => all('[role=status]').map(node => node.textContent).find(text => text.startsWith('Showing ') && text.includes(` of ${known} functions`)), 'one part');
+  const drawn = /^Showing (\d+) of \d+ functions(?:, (\d+) imports?)?(?:, (\d+) other places?)? and /.exec(share)?.slice(1).reduce((sum, count) => sum + Number(count ?? 0), 0);
+  expect(known < nodes.length && drawn === size, `${size} places in the menu, but ${share}`);
   if (inspector) stroke(inspector, 'Enter');
   await pane('none');
   choose(await until(() => find('[aria-label="Connected component"]'), 'the parts again'), '');

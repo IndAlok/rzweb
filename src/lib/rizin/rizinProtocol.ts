@@ -43,6 +43,7 @@ import type { ErrorCode } from '../../../mcp/src/toolError';
 import type { ToolAnswer } from '../../../mcp/src/reply';
 import type { Aside, AsideResult, Changed, ListedTool, ToolScript } from './toolHost';
 import type { FilePart } from '../../../mcp/src/fileBytes';
+import type { KeptMarks } from './keptMarks';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
 
 export interface RizinFile {
@@ -435,7 +436,7 @@ export type RizinWorkerEvent =
 // each request has a slot in the shared flag. the page writes its id there to stop it, the worker the negative id
 // when it begins. the message reaches scripts that only wait.
 export type RizinControl = { control: 'init'; runtime?: LoadedRuntime } | { control: 'cancelSearch'; id: number }
-  | { control: 'stopFlag'; flag: Int32Array } | { control: 'stop'; id: number }
+  | { control: 'marks'; id: string; kept?: KeptMarks } | { control: 'stopFlag'; flag: Int32Array } | { control: 'stop'; id: number }
   | { control: 'aside'; id: number; result: AsideResult } | { control: 'aside'; id: number; error: string; code?: ErrorCode };
 
 export type RizinInbound = RizinRequest | RizinControl;

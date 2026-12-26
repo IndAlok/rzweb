@@ -69,6 +69,7 @@ const row = name => rows().find(node => node.title === name);
 const said = () => find('section[aria-label^="Files in "] [role=status]')?.textContent ?? '';
 const listed = name => until(() => row(name), name + ' in the list');
 const pick = async (data, name) => give(await until(upload, 'home page'), data, name);
+const preview = () => [...document.querySelectorAll('label > span')].find(line => line.textContent.startsWith('Header preview '))?.textContent.slice(15);
 const looked = () => until(() => field('File facts') || says('Rizin could not look'), 'what Rizin makes of the file');
 
 // what the page downloads, by its name.
@@ -368,9 +369,25 @@ check('a file of every format is recognized before it opens, and none is called 
     const shown = facts.querySelector('tbody td').textContent.split(', ')[0];
     if (shown !== kind) wrong.push(`${name} is ${shown}, not ${kind}`);
     if (says('This file was cut short')) wrong.push(name + ' is called damaged');
+    await until(() => !/^(?:No recognized header|Reading)/.test(preview()), `a word for ${name} in the field`);
     await dismiss();
   }
   expect(!wrong.length, wrong.join('; '));
+});
+
+check('the field names a container as the list of its files does', async () => {
+  await home();
+  const slice = type => word([4, 0xfeedfacf], [4, type], [4, 0], [4, 2], [48, 0]);
+  const types = [0x1000007, 0x100000c];
+  const swapped = value => new DataView(Uint8Array.from([0, 8, 16, 24], by => value >>> by & 255).buffer).getUint32(0);
+  const universal = await joined(word(...[0xcafebabe, 2, ...types.flatMap((type, i) => [type, 0, 64 + i * 64, 64, 0])].map(value => [4, swapped(value)])), zeros(16), ...types.map(slice));
+  const stored = await packed(await own('zlib'), 'deflate');
+  for (const [data, name, header, kind] of [[universal, 'both.dylib', 'Universal Mach-O, x86-64, ARM64', 'Universal Mach-O, 2 files'], [await samples(), 'several.zip', 'Zip', 'Zip, '], [stored, 'tiny.zz', 'Zlib']]) {
+    await pick(data, name);
+    await until(() => kind ? says(kind) : button(`Open ${name} as it is`), 'what is in ' + name);
+    await until(() => preview() === header, () => `${header} for ${name}, not ${preview()}`);
+    await dismiss();
+  }
 });
 
 check('a packed file that is known by the ending of its name is recognized', async () => {

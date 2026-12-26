@@ -7,7 +7,7 @@ import { ToolError, type ErrorCode } from '../../../mcp/src/toolError';
 import { hold } from './jobLock';
 import { openBytes } from './blobSource';
 import { computeFileHash, getArtifact, listContexts, partLock, removeStrayParts, storePart, type StoredFile } from './contextStore';
-import type { ProjectBundle } from './projectBundle';
+import { takeApart, type ProjectBundle } from './projectBundle';
 
 const PART = 32 * 2 ** 20;
 
@@ -64,9 +64,11 @@ async function readIn(file: File, id: string, onProgress: (done: number) => void
 // what a project holds beside its large file. the image is given as it is stored.
 async function readBeside(bundle: ProjectBundle, file: Blob | Uint8Array) {
   const original = await openBytes(file);
-  const { image = original, edits, ...rest } = await decodeExtras(bundle, original);
-  new EditHistory().restore(edits, image);
-  return { ...rest, edits, stored: packImage(bundle.metadata!.originalHash!, original, image) };
+  return takeApart(async () => {
+    const { image = original, edits, ...rest } = await decodeExtras(bundle, original);
+    new EditHistory().restore(edits, image);
+    return { ...rest, edits, stored: packImage(bundle.metadata!.originalHash!, original, image) };
+  });
 }
 
 interface Jobs {

@@ -14,7 +14,7 @@ import { changesRights, editMaps, endsLocked, lockText, lostText, rightsText } f
 import { findProvider, readVersions, libraryFile, type LibraryExports, type LinkedLibrary } from './libraries.js';
 import { lineAt, lineSamples, type LineSample } from './sourceLines.js';
 import { addFiles, afterWork, debugFile, fileRoles, projectPath, removeFile, type FileRole, type ProjectFile } from './projectFiles.js';
-import { hasWork, readRecord, takeRecord } from './analysisRecord.js';
+import { hasWork, readRecord, refuseNewer, takeRecord } from './analysisRecord.js';
 import { placeWork, startFrom, takeWork } from './ownWork.js';
 import { captureFunctions, compareFunctionEvidence } from './functionComparison.js';
 import {
@@ -72,7 +72,7 @@ import { checkFileSize, FileBytes, readWhole, wholeFileBytes } from './fileBytes
 import * as z from 'zod';
 import { mostRegions, placedTarget, presentTarget, type RawTarget } from './target.js';
 import {
-  isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin, notProject,
+  isProjectBundle, originPath, projectDamaged, projectLimit, readProject, takeApart, type ProjectBundle, type ProjectOrigin,
 } from './projectBundle.js';
 import { imageHash, packImage } from './revisionImage.js';
 import { readWorking, type HeldRevision, type WorkingBytes } from './workingBytes.js';
@@ -89,6 +89,7 @@ import { findFormats } from './formatSearch.js';
 import { proposeTargets } from './raw/propose.js';
 import { lookAt } from './containers/look.js';
 import { checkProjectFile, fileLayout, forRizin, howToOpen, savedHere } from './foreignProject.js';
+import { readDatabase, takeDatabase } from './rizinDatabase.js';
 import type { AttachedFile, DiskContextStore, FileContents, ImportPart, JobStatus, RevisionReason, StoredContext, StoredRevisionMeta } from './store.js';
 import type { WasmEngine } from './engine.js';
 import type { ClientFile, ClientFiles } from './fileScope.js';
@@ -684,11 +685,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     async ({ query = '', archived = false, offset, limit }) => {
       const { contexts, unreadable } = await store.list();
       const text = query.trim().toLowerCase();
-      const found = contexts.filter(ctx => Boolean(ctx.archived) === archived &&
+      const matches = contexts.filter(ctx =>
         [ctx.name, ctx.artifactHash, ctx.notes ?? '', ...(ctx.tags ?? []).map(tag => '#' + tag)].some(value => value.toLowerCase().includes(text)));
+      const found = matches.filter(ctx => Boolean(ctx.archived) === archived);
+      const others = matches.length - found.length;
+      const elsewhere = text && others ? `${others} ${archived ? 'active' : 'archived'} ${others === 1 ? 'project matches' : 'projects match'} as well. archived: ${!archived} lists ${others === 1 ? 'it' : 'them'}.` : undefined;
       found.sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
       const listed = found.map(({ notes: _notes, tags, ...ctx }) => brief({ ...ctx, tags: tags?.slice(0, mostTags).map(tag => tag.slice(0, longestTag)) }));
-      return jsonResult({ ...paginate(listed, offset, limit ?? 50), unreadable: unreadable.length ? unreadable : undefined });
+      return jsonResult({ ...paginate(listed, offset, limit ?? 50), elsewhere, unreadable: unreadable.length ? unreadable : undefined });
     }
   );
 
@@ -1027,10 +1031,13 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   // the file is the changed one, or a large one as it was opened.
   const addProject = async (bundle: ProjectBundle, file: FileBytes, from: string, artifactHash?: string) => {
     const { name, rzdb, metadata } = bundle;
-    const { original = file, image = file, edits, notes, tags, log, attached = [], ...workspace } = await decodeExtras(bundle, file);
-    const { target, options, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey, ending = endingOf(name) } = metadata ?? {};
     const history = new EditHistory();
-    history.restore(edits, image);
+    const { original = file, image = file, edits, notes, tags, log, attached = [], ...workspace } = await takeApart(async () => {
+      const extras = await decodeExtras(bundle, file);
+      history.restore(extras.edits, extras.image ?? file);
+      return extras;
+    });
+    const { target, options, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey, ending = endingOf(name) } = metadata ?? {};
     const opened = { id: crypto.randomUUID(), ending: ending || undefined, target, options, artifactHash: artifactHash ?? await store.hashBytes(original.whole()) };
     live = null;
     await openImage(opened, image, rzdb, original, attached);
@@ -1054,7 +1061,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     if (known) return addProject(bundle, known.data, name, hash);
     // the project file ends with it.
     return store.importFile(place, { offset: size - fileSize, size: fileSize }, reading(extra, fileSize), async (data, found) => {
-      if (found !== hash) throw new Error('The original file in the project does not match its hash.');
+      if (found !== hash) throw projectDamaged('The original file in the project does not match its hash.');
       return addProject(bundle, data, name, hash);
     }, opened);
   };
@@ -1066,6 +1073,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     const record = takeRecord(rzdb, engine.record);
     await openImage({ ...ctx, files: record.files, loadBase: ctx.target ? undefined : projectBase(rzdb) }, live!.image);
     const layout = own ? null : fileLayout(run);
+    refuseNewer(rzdb, engine.saveRzdb());
     engine.applyProject(rzdb);
     engine.record = record;
     if (layout) checkProjectFile(run, layout);
@@ -1092,15 +1100,13 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       if (isBundle && context_id !== undefined) {
         return errorResult('invalid-project', 'This file holds a complete project. Leave out context_id to import it as a new one.');
       }
-      const wrong = isBundle ? undefined : notProject(path.basename(chosen), data.slice(0, 256));
-      if (wrong) throw wrong;
-      if (!isBundle && context_id === undefined) {
+      const database = isBundle ? undefined : await readDatabase(path.basename(chosen), data);
+      if (database && context_id === undefined) {
         return errorResult('invalid-bundle', 'Not a .rzwebprj file. To load a .rzdb, pass the context_id of the project that has its file.');
       }
-      if (!isBundle && file.size > projectLimit) return errorResult('too-large', `A Rizin project can have up to ${projectLimit / 2 ** 20} MiB.`);
       const ctx = context_id === undefined ? undefined : await ensureLive(context_id);
       try {
-        if (ctx) return jsonResult({ context_id, revision_id: await importDatabase(ctx, data.whole()) });
+        if (ctx) return jsonResult({ context_id, revision_id: await takeDatabase(() => importDatabase(ctx, database!)) });
         const bundle = await readProject(data, async hash => {
           const known = (await store.getArtifact(hash).catch(nullIfDamaged))?.data;
           return known?.source.data ?? known;
@@ -1813,7 +1819,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     {
       description: 'Callers and callees of one function, or the calls between all functions. expandable marks functions with more neighbours. '
         + 'expand adds those of further functions, direction leaves only the callers or the callees. '
-        + 'outside_calls has the calls in code that belongs to no function, which are no edges.',
+        + 'outside_calls has the calls in code that belongs to no function, which are no edges. '
+        + 'kind marks a called place that is no function: the entry of an import, other data, or code that belongs to none.',
       inputSchema: {
         context_id: z.string(), address: hexAddress.optional(), direction: z.enum(['callers', 'callees']).optional(),
         expand: z.array(hexAddress).max(64).optional(), max_nodes: maxNodes,
@@ -1831,8 +1838,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         mode, expanded, nodeCap: max_nodes, edgeCap: max_nodes && max_nodes * 4,
       }), run), functions, run, { mode, open: [focus ?? 0, ...expanded] });
       return jsonResult({
-        nodes: graph.nodes.map(({ offset, label, size, expandable }) => (
-          { address: requireAddress(offset), name: label, size, expandable: expandable || undefined })),
+        nodes: graph.nodes.map(({ offset, label, size, kind, expandable }) => (
+          { address: requireAddress(offset), name: label, size, kind, expandable: expandable || undefined })),
         edges: edgeEnds(graph), truncated: graph.truncated, totals: graph.totals,
         outside_calls: graph.outside && { total: graph.outside.length,
           first: graph.outside.slice(0, 100).map(({ from, to }) => ({ from: requireAddress(from), to: requireAddress(to) })) },

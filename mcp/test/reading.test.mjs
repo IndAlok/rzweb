@@ -230,6 +230,8 @@ test('graphs match the blocks and calls of the native release', { skip }, async 
   const titles = new Map(native('debug-pie', 'aa', 'agC json').nodes.map(node => [hex(node.offset), node.title]));
   assert.deepEqual(all.nodes.map(node => node.name), all.nodes.map(node => titles.get(node.address)));
   assert.ok(all.nodes.some(node => !known.has(node.address) && node.name.startsWith('reloc.')));
+  assert.equal(all.totals.functions ?? all.totals.nodes, known.size);
+  for (const { address, name, kind } of all.nodes) assert.equal(kind, known.has(address) ? undefined : /^(reloc|sym\.imp)\./.test(name) ? 'import' : kind === 'data' ? 'data' : 'code');
   const near = await call('call_graph', { context_id, address: main });
   assert.equal(near.nodes[0].address, main);
   assert.ok(near.nodes.length < all.nodes.length && near.nodes.some(node => node.name === 'sym.sum'));

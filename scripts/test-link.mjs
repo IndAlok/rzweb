@@ -79,6 +79,22 @@ check('the answers are those of the server on this computer', async () => {
   }
 });
 
+check('the name, the notes and the bookmarks that a client writes stand in the page', async () => {
+  const { address: at } = read(await call('First client', 'list_functions', { query: 'main' })).items[0];
+  const update = async change => { const answer = await call('First client', 'context_update', change); expect(!answer.isError, 'the change failed: ' + JSON.stringify(answer)); };
+  const marks = () => find('section[aria-label="Bookmarks and notes"]');
+  const names = () => [...marks().querySelectorAll('[data-open]')].map(row => row.title).join();
+  const text = () => marks().querySelector('textarea');
+  if (!text()) marks().querySelector('[aria-expanded]').click();
+  await until(() => text() && !text().disabled && says('No address has a bookmark yet.'), 'an empty list');
+  await update({ name: 'harbour', notes: 'seen by the client', bookmarks: [{ address: at, name: 'quay' }] });
+  await until(() => tab('harbour') && !tab('linked'), 'the new name of the tab');
+  await until(() => names() === 'quay' && text().value === 'seen by the client', 'the marks of the client, but ' + names() + ' and ' + text().value);
+  await update({ name: 'linked', notes: '', bookmarks: [{ address: at }] });
+  await until(() => tab('linked') && !names() && !text().value, 'the marks taken back');
+  marks().querySelector('[aria-expanded]').click();
+});
+
 check('a client takes back its own change with a revision, and commands need a permission of their own', async () => {
   const { address: at, name } = read(await call('First client', 'list_functions', { query: 'main' })).items[0];
   const { id } = read(await call('First client', 'context_checkpoint'));

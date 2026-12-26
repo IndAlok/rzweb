@@ -4,7 +4,7 @@
 import {
   page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, ready, address, upload, saved,
   entered, resume, home, settled, analyzed, functions, named, view, line, select, comment, unlock, submit, history, dismiss, byteCommand,
-  request, store, fillDisk, workspace, longFunction, run, runCommand, openSettings, projectState, notices, projectChoice, projectRow, libraryChoice,
+  request, store, fillDisk, workspace, longFunction, rename, announced, run, runCommand, openSettings, projectState, notices, projectChoice, projectRow, libraryChoice,
 } from '/suite/page-kit.mjs';
 
 const files = new Map();
@@ -489,6 +489,80 @@ check('a file that does not fit opens after space is freed, or in memory', async
   }
 });
 
+check('without room every change stays in the tab, goes into its copy and is part of the next save', async () => {
+  page.fillable = true;
+  await workspace('crowded');
+  page.fillable = false;
+  const { id, currentRevisionId: head } = await project('crowded');
+  const main = await select('main');
+  await runCommand('Snapshot this project');
+  await until(() => states()[1].endsWith('as in the last snapshot') && states()[2] === 'Project: saved', 'the snapshot');
+  const notes = async () => {
+    await runCommand('Project history');
+    return until(() => {
+      const area = dialog()?.querySelector('textarea');
+      return area && !area.disabled && area;
+    }, 'the notes');
+  };
+  const shown = async () => {
+    await until(() => named('leaked') && says('kept without room') && find('[title="Remove bookmark"]'), 'the name, the comment and the bookmark');
+    expect((await notes()).value === 'look at main', 'the notes read ' + dialog().querySelector('textarea').value);
+    await dismiss();
+    await runCommand('Search workspace');
+    await until(() => [...dialog()?.querySelectorAll('option') ?? []].some(({ value }) => value === 'pushes'), 'the saved search');
+    await dismiss();
+  };
+  const { prompt } = window;
+  const empty = fillDisk(true);
+  let file;
+  try {
+    await rename('main', 'leaked');
+    await until(() => button('Retry save') && named('leaked'), 'the renamed function and the refused save');
+    expect(!states()[1].endsWith('as in the last snapshot') && states()[2] === 'Project: not saved yet', 'states ' + states());
+    await comment(main, 'kept without room');
+    await pressed('Save comment');
+    await until(() => !field('Instruction comment') && says('kept without room'), 'the comment');
+    window.prompt = () => 'entry';
+    await runCommand('Bookmark address');
+    await until(() => find('[title="Remove bookmark"]'), 'the bookmark');
+    type(await notes(), 'look at main');
+    await until(() => says('The last change is not saved.'), 'the notes without room');
+    await dismiss();
+    await runCommand('Search workspace');
+    type(await until(() => [...dialog()?.querySelectorAll('label') ?? []].find(({ textContent }) => textContent.startsWith('Search query'))?.control, 'the search'), 'push');
+    await pressed('Find', dialog());
+    window.prompt = () => 'pushes';
+    await pressed('Save search', dialog());
+    await dismiss();
+    await shown();
+    file = await download('crowded.rzwebprj', () => button('Export this copy').click());
+    const before = (await project('crowded')).currentRevisionId;
+    await pressed('Retry save');
+    await until(() => button('Retry save'), 'the end of the second try');
+    expect((await project('crowded')).currentRevisionId === before && !announced('Saved a new revision'), 'a save without room was reported');
+  } finally {
+    window.prompt = prompt;
+    empty();
+  }
+  await pressed('Retry save');
+  await until(() => !button('Retry save') && states()[2] === 'Project: saved', 'the save');
+  expect(states()[1].endsWith('as in the last snapshot'), 'states ' + states());
+  const saved = await project('crowded');
+  expect(saved.id === id && saved.currentRevisionId !== head && saved.notes === 'look at main', 'the stored project ' + JSON.stringify(saved));
+  expect(saved.bookmarks?.length === 1 && saved.searches?.[0].name === 'pushes', 'the stored marks ' + JSON.stringify(saved));
+
+  await home();
+  await workspace('crowded');
+  await select('leaked');
+  await shown();
+  await home();
+  give(find('input[accept*=".rzwebprj"]'), new Blob([file]), 'copy.rzwebprj');
+  await pressed('Keep both');
+  await settled(await entered('crowded'));
+  await select('leaked');
+  await shown();
+});
+
 check('an analysis of the old cache comes back from the file that was analyzed', async () => {
   const data = new Uint8Array(await new Blob([await fixture('stripped'), 'cached']).arrayBuffer());
   await workspace('cached', new Blob([data.slice(0, -6)]));
@@ -567,8 +641,14 @@ check('a project names where it came from', async () => {
   await search('states');
   await until(() => says('Imported from backup.rzwebprj'), 'the origin of the import');
   const before = (await library()).length;
-  for (const [name, data, reason] of [['empty.rzwebprj', '', 'empty.rzwebprj is empty'], ['noise.rzdb', new Uint8Array(400).fill(0x9c), 'noise.rzdb is no project'],
-    ['program', await fixture('tiny'), 'program is no project'], ['own.rzdb', '/\ntype=rizin rz-db project\nversion=29\n', 'A raw Rizin project needs its binary']]) {
+  const whole = new Uint8Array(await new Blob([file]).arrayBuffer());
+  // the first bytes of a project that was saved with prj.compress.
+  const packed = Uint8Array.from(atob('H4sIAAAAAAAC/9PnKqksSLUtyqzKzFMoqtJNSVIoKMrPSk0u4SpLLSrOzM=='), char => char.charCodeAt(0));
+  const damage = 'This project file was cut off or changed. Copy or download it again, or export the project again from an older snapshot.';
+  for (const [name, data, reason] of [['cut.rzwebprj', whole.subarray(0, -9), damage], ['changed.rzwebprj', whole.map((byte, i) => i === whole.length >> 1 ? byte ^ 1 : byte), damage],
+    ['empty.rzwebprj', '', 'empty.rzwebprj is empty'], ['noise.rzdb', new Uint8Array(400).fill(0x9c), 'noise.rzdb is no project'],
+    ['program', await fixture('tiny'), 'program is no project'], ['own.rzdb', '/\ntype=rizin rz-db project\nversion=29\n', 'A raw Rizin project needs its binary'],
+    ['half.rzdb', packed, 'This Rizin project was cut off or changed']]) {
     give(input(), new Blob([data]), name);
     await until(() => says(reason), 'the reason for ' + name);
   }
@@ -645,6 +725,17 @@ check('many projects are listed at once, renamed, archived and packed', async ()
   await until(() => counted(0) && says('No archived project matches'), 'an empty archive');
   await libraryChoice('Show active');
   await until(() => counted(20), 'all projects again');
+  await projectChoice(renamed, 'Archive');
+  await until(() => counted(19) && says('1 archived project matches as well.'), 'the archived match below the others');
+  await search('größer');
+  await until(() => counted(0) && says('No active project matches “größer”. 1 archived project matches.'), 'the archived match');
+  button('Show archived').click();
+  await until(() => counted(1) && saved(renamed), 'the match in the archive');
+  await projectChoice(renamed, 'Unarchive');
+  await until(() => counted(0) && says('No archived project matches “größer”. 1 active project matches.'), 'the active match');
+  button('Show active').click();
+  await search('many');
+  await until(() => counted(20), 'all projects after the archive');
 
   const packed = await download('rzweb-projects.zip', () => libraryChoice('Export matches'));
   for (const id of ids) await store('contexts', 'readwrite', rows => request(rows.delete(id)));
@@ -705,6 +796,7 @@ check('a storage that is really full makes room and takes the refused save and a
     await comment(at, 'typed before ' + action);
     await pressed('Save comment');
     await until(refused, 'the refused save');
+    await until(() => !field('Instruction comment') && says('typed before ' + action), 'the comment that waits for its save');
     await pressed('Free space');
     await until(dialog, 'the dialog');
     await answered(true, async () => {
@@ -714,8 +806,7 @@ check('a storage that is really full makes room and takes the refused save and a
         return !dialog() && !refused() && await head() !== before;
       }, 'the save after ' + action);
     });
-    await pressed('Save comment');
-    await until(() => !field('Instruction comment') && says('typed before ' + action), 'the comment after ' + action);
+    expect(says('typed before ' + action), 'the comment after ' + action);
   }
   // with a little room left the browser counts what was removed only after it has refused a write.
   await autosaves(8, 'filled');

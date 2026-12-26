@@ -21,7 +21,7 @@ export function hasUnsavedWork({ pendingSave, saveIssue, job, waiting }: Omit<Se
 export function describeChanges({ changes, pendingSave, temporary }: Pick<RizinInstance, 'changes' | 'pendingSave' | 'temporary'>) {
   return [
     'Bytes: ' + (!changes.bytes ? 'as in the original file' : changes.download ? 'edited, not downloaded yet' : 'edited and downloaded'),
-    'Analysis and notes: ' + (temporary ? 'only in memory' : changes.analysis ? 'changed since the last snapshot' : 'as in the last snapshot'),
+    'Analysis and notes: ' + (temporary ? 'only in memory' : changes.analysis || pendingSave ? 'changed since the last snapshot' : 'as in the last snapshot'),
     ...temporary ? [] : ['Project: ' + (pendingSave ? 'not saved yet' : 'saved')],
   ].join('\n');
 }

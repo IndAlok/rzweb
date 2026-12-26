@@ -103,6 +103,8 @@ import * as library from './contextStore';
 import type { CommitDetails, ToolHost } from './toolHost';
 import { holdJob } from './jobLock';
 import { checkProjectFile, fileLayout, forRizin, savedHere } from '../../../mcp/src/foreignProject';
+import { takeDatabase } from '../../../mcp/src/rizinDatabase';
+import { ToolError } from '../../../mcp/src/toolError';
 import { readBase, saveAtBase } from '../../../mcp/src/loadBase';
 import { placeStrings } from '../../../mcp/src/records';
 import { writeText, type TextLayout } from '../../../mcp/src/containers/hexText';
@@ -978,7 +980,7 @@ export class RizinSession {
     this.runNativeCommand(textListing, { context: 'metadata', commandLabel: 'Session settings', suppressNotice: true });
   }
 
-  private restoreNativeProject(projectData: Uint8Array | undefined, writeMode = false): boolean {
+  private restoreNativeProject(projectData: Uint8Array | undefined, writeMode = false, notify = true): boolean {
     if (!projectData || projectData.byteLength === 0 || !this.ensureNativeSession() || !this.projectPath || !this.nativeApi || this.nativeSessionId == null) {
       return false;
     }
@@ -1002,7 +1004,7 @@ export class RizinSession {
         restoreMaps(this.mapCommand, this.openedMaps, record.maps);
         return true;
       }
-      this.emitNotice({
+      if (notify) this.emitNotice({
         severity: 'warning',
         code: 'apply-project-failed',
         message: 'Could not apply the saved project onto the open binary.',
@@ -1028,9 +1030,9 @@ export class RizinSession {
   }
 
   // a project without any work is the program as it was opened just now.
-  private async resume(project: Uint8Array) {
+  private async resume(project: Uint8Array, notify = true) {
     this.applyDisplayDefaults();
-    if (hasWork(project, this.persistNativeProject())) return this.restoreNativeProject(project);
+    if (hasWork(project, this.persistNativeProject())) return this.restoreNativeProject(project, false, notify);
     this.record = readRecord(project);
     restoreMaps(this.mapCommand, this.openedMaps, this.record.maps);
     return true;
@@ -1179,7 +1181,12 @@ export class RizinSession {
   }
 
   // depth is given with an analysis of the open project.
-  async importProject(projectData: Uint8Array, revisionId?: string, depth?: number): Promise<void> {
+  async importProject(project: Uint8Array, revisionId?: string, depth?: number): Promise<void> {
+    const load = () => this.loadProject(project, revisionId, depth);
+    await (revisionId || depth ? load() : takeDatabase(load));
+  }
+
+  private async loadProject(projectData: Uint8Array, revisionId?: string, depth?: number): Promise<void> {
     if (!projectData || projectData.byteLength === 0) {
       throw new Error('The selected project file is empty.');
     }
@@ -1220,8 +1227,9 @@ export class RizinSession {
       this.loadBase = projectBase(project);
       const opened = this.openDescriptor(api, nativeSessionId, false);
       const layout = opened && !revision && !ownProject ? fileLayout(this.readView) : null;
-      if (!opened || !await this.resume(project)) {
-        throw new Error(this.getNativeLastError() || 'Rizin could not load this project.');
+      // the error says it.
+      if (!opened || !await this.resume(project, false)) {
+        throw new ToolError('damaged-project', this.getNativeLastError() || 'Rizin could not load this project.');
       }
       this.record = record;
       if (layout) {
@@ -3665,7 +3673,7 @@ export class RizinSession {
       const listed = reopen ? await this.relist(next).finally(() => { this.addsDebugFile = false; }) : next;
       this.record.files = listed;
       return {};
-    }, () => filesChange({ added, removed: files.find(file => !next.includes(file) && !added.length) }), reopen);
+    }, () => filesChange({ added, removed: files.find(file => !next.includes(file) && !added.length) }), reopen, true);
     return new Map(described.flatMap(({ file, note }) => note ? [[file.path, note] as const] : []));
   }
 
@@ -3750,7 +3758,7 @@ export class RizinSession {
   }
 
   private async commitAnnotation<T extends object>(
-    apply: () => T | Promise<T>, describe: (receipt: T) => string, refresh: boolean | 'file' = false,
+    apply: () => T | Promise<T>, describe: (receipt: T) => string, refresh: boolean | 'file' = false, mustSave = false,
   ): Promise<T> {
     const api = this.nativeApi;
     const id = this.nativeSessionId;
@@ -3774,8 +3782,14 @@ export class RizinSession {
       // a list above the output limit is reported on its own. the edit is still good.
       if (refresh) await this.refreshAnalysisData(this.refreshPlan(refresh === true ? 'analysis' : refresh), false);
       if (this.runtimeConfig.contextId) {
-        if (!await this.persistCurrentAnalysis('edits')) throw new Error('Could not save this edit.');
-        this.persistDirty = false;
+        let refused = false;
+        const saved = await this.persistCurrentAnalysis('edits').catch(error => {
+          // without room the edit stays for the next save and for a copy, if rizin can still write one. a file list needs the stored files.
+          if (mustSave || error instanceof ProjectConflict || !this.persistNativeProject()?.length) throw error;
+          return refused = true;
+        });
+        if (!saved) throw new Error('Could not save this edit.');
+        this.persistDirty = refused;
       } else if (this.runtimeConfig.enableCache) this.schedulePersist();
     } catch (error) {
       this.analysisData = previous;

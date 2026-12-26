@@ -1,6 +1,7 @@
 import { fileHeader } from '../fileHeader.js';
 import { sameText, viewOf } from './bytes.js';
 import { formats, isPacker } from './formats.js';
+import { signatures } from './signatures.js';
 
 // what the first bytes of a file say about it.
 export interface Kind {
@@ -14,27 +15,6 @@ export interface Kind {
 }
 
 const program = (name: string): Kind => ({ name, program: true });
-
-const signatures: [string, string][] = [
-  ['\x89PNG\r\n\x1a\n', 'PNG image'],
-  ['\xff\xd8\xff', 'JPEG image'],
-  ['GIF8', 'GIF image'],
-  ['RIFF', 'RIFF media'],
-  ['OggS', 'Ogg media'],
-  ['\x00\x00\x01\x00', 'Icon'],
-  ['%PDF-', 'PDF document'],
-  ['SQLite format 3\0', 'SQLite database'],
-  ['wOFF', 'Font'],
-  ['wOF2', 'Font'],
-  ['\0\x01\0\0\0', 'Font'],
-  ['OTTO', 'Font'],
-  ['\x03\0\x08\0', 'Android binary XML'],
-  ['\x02\0\x0c\0', 'Android resources'],
-  ['\xd0\x0d\xfe\xed', 'Device tree'],
-  ['bplist00', 'Property list'],
-  ['BC\xc0\xde', 'LLVM bitcode'],
-  ['-----BEGIN ', 'PEM text'],
-];
 
 export function kindOf(head: Uint8Array): Kind | undefined {
   if (!head.length) return { name: 'Empty' };
@@ -55,7 +35,6 @@ export function kindOf(head: Uint8Array): Kind | undefined {
   if (container) return { name: container.name, container: container.id, packs: container.wraps || isPacker(container) || undefined };
   const known = signatures.find(([magic]) => sameText(head, magic));
   if (known) return { name: known[1] };
-  if (sameText(head, '#!')) return { name: 'Script' };
   return isText(head) ? { name: 'Text' } : undefined;
 }
 

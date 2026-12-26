@@ -87,7 +87,7 @@ async function settle<Stores extends string[], Result>(tx: Write<Stores>, write:
     await dropEmptyRows(tx.db as unknown as IDBPDatabase, written).catch(() => undefined);
     // webkit gives no reason when the disk has no room at all, not even for a removal.
     throw (error as Error)?.name === 'AbortError'
-      ? new Error('The browser could not write to its storage. The disk may be full.') : error;
+      ? new DOMException('The browser could not write to its storage. The disk may be full.', 'UnknownError') : error;
   }
 }
 

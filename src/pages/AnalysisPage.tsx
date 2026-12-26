@@ -87,7 +87,7 @@ import { useFileStore, useRizinStore, useUIStore, useSettingsStore, useTabStore,
 import { tabName, type AnalysisTab, type Companion } from '@/stores/tabStore';
 import { createRizinWorker, destroyRizinWorker, RizinInstance, findFunctionAt, type RizinNotice, type RzwebContext } from '@/lib/rizin';
 import { useKeyboardRoom } from '@/hooks/useKeyboardRoom';
-import { rereadNotes, useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSourceLines, useSteady, useTabLimit, useWindowTitle, ViewMemory, type Bookmark, type Screen } from '@/hooks';
+import { dropMarks, rereadNotes, useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSourceLines, useSteady, useTabLimit, useWindowTitle, ViewMemory, type Bookmark, type Screen } from '@/hooks';
 import { RangeChoice } from '@/components/views/MappedRanges';
 import { SourceDialog } from '@/components/views/SourceText';
 import type { SourceLine } from '../../mcp/src/sourceLines';
@@ -694,6 +694,7 @@ export default function AnalysisPage() {
         if (!entry) continue;
         instancesRef.current.delete(id);
         if (lost.includes(entry.instance)) {
+          void dropMarks(id);
           entry.instance.abandon();
           recordInterrupted(id, entry.instance);
         } else releaseRuntime(entry);
@@ -1055,7 +1056,9 @@ export default function AnalysisPage() {
 
   const reloadSaved = () => {
     const owner = activeTabId ? instancesRef.current.get(activeTabId) : undefined;
-    if (activeTabId && owner && owner.instance === activeInstance) reopen(activeTabId, owner);
+    if (!activeTabId || !owner || owner.instance !== activeInstance) return;
+    void dropMarks(activeTabId);
+    reopen(activeTabId, owner);
   };
 
   // a private tab has no snapshot and starts again from its file.

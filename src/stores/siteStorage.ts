@@ -1,4 +1,5 @@
 import { createJSONStorage } from 'zustand/middleware';
+import { toast } from '@/lib/toast';
 
 export function keepsSettings() {
   try {
@@ -8,8 +9,16 @@ export function keepsSettings() {
   }
 }
 
+const notSaved = () => {
+  // the settings say it themselves where the browser keeps none.
+  if (keepsSettings()) toast.error('Settings not saved', {
+    id: 'settings-not-saved',
+    description: 'Browser storage is full. The change applies until you close this page.',
+  });
+};
+
 // a browser can refuse the storage of a site or have no room in it. what is lost then still counts in this window.
-export const siteStorage = <S>(lost: (error: unknown) => void = () => undefined) => createJSONStorage<S>(() => ({
+export const siteStorage = <S>(lost: (error: unknown) => void = notSaved) => createJSONStorage<S>(() => ({
   getItem(name) {
     try {
       return window.localStorage.getItem(name);

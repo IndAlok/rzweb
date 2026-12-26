@@ -10,6 +10,7 @@ import { EngineData } from './engineData';
 import { RizinSession } from './rizinSession';
 import { reasonOf } from './scripts';
 import type { RizinModule } from './RizinLoader';
+import { setKeptMarks } from './keptMarks';
 import { ListSender } from './longLists';
 import type { Aside, AsideResult, StartTabTools, TabTools, ToolScript } from './toolHost';
 import type {
@@ -570,6 +571,7 @@ ctx.addEventListener('message', event => {
   if ('control' in message) {
     if (message.control === 'init') init(message.runtime);
     else if (message.control === 'stopFlag') stopFlag = message.flag;
+    else if (message.control === 'marks') setKeptMarks(message.id, message.kept);
     else if (message.control === 'stop') {
       if (message.id === running) session?.endWait();
       calls.get(message.id)?.abort();

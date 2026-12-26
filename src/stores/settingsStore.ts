@@ -1,13 +1,12 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { toast } from '@/lib/toast';
 import { codeSizes, densities, type Appearance, type Density } from '@/lib/appearance';
 import { columnChoices, type ColumnChoice } from '@/lib/hex/shape';
 import { isThemeId } from '@/lib/themes';
 import type { FirstView } from '@/lib/views';
 import { stages } from '../../mcp/src/stages';
 import type { SymbolServers } from '../../mcp/src/symbolServers';
-import { flag, isText, keepsSettings, oneOf, recordOf, siteStorage, soundMerge, text, valuesOf, within } from './siteStorage';
+import { flag, isText, oneOf, recordOf, siteStorage, soundMerge, text, valuesOf, within } from './siteStorage';
 
 export type Theme = Appearance['theme'];
 
@@ -130,14 +129,6 @@ const defaultLayout = {
   librarySort: { by: 'opened', descending: true } as LibrarySort,
 };
 
-const storage = siteStorage<SettingsState>(() => {
-  // the settings say it themselves where the browser keeps none.
-  if (keepsSettings()) toast.error('Settings not saved', {
-    id: 'settings-not-saved',
-    description: 'Browser storage is full. The change applies until you close this page.',
-  });
-});
-
 const pixels = within(0, 10_000);
 const merge = soundMerge<SettingsState>({
   theme: value => isText(value) && (value === 'system' || isThemeId(value)) ? value : undefined,
@@ -208,7 +199,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: 'rzweb-settings',
       version: 1,
-      storage,
+      storage: siteStorage<SettingsState>(),
       merge,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<SettingsState>;
