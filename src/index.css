@@ -550,7 +550,7 @@
   background-color: rgb(var(--ink-3) / 0.8);
 }
 
-@supports not selector(::-webkit-scrollbar-thumb) {
+@supports not selector(::-webkit-scrollbar) {
   * {
     scrollbar-width: thin;
     scrollbar-color: rgb(var(--ink-3) / 0.6) transparent;

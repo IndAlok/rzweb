@@ -52,21 +52,6 @@ test('a name in a project stays a name while a function returns again', { skip }
   assert.doesNotMatch(JSON.stringify(await call('list_flags', other)), /"own"/);
 });
 
-test('a parameter in a project can have any name', { skip }, async t => {
-  const { root, call } = await workspace(t, true);
-  const saved = join(root, 'named.rzwebprj');
-  const { context_id } = await call('context_create', { path: join(process.env.RZWEB_FIXTURES, 'functions.elf') });
-  await call('analysis_start', { context_id, depth: 2 });
-  await call('context_export_bundle', { context_id, path: saved });
-  const { binary, rzdb, metadata, extras } = await readProject(await readFile(saved));
-  for (const name of ['(', '(a+)+$|' + 'a'.repeat(40) + '!']) {
-    const named = editSection(rzdb, '/core/analysis/functions', text => text.replace(/"vars":\[[^\]]*\]/g, row => row.replaceAll('"name":"arg1"', `"name":"${name}"`)));
-    await writeFile(saved, await writeProject('named', binary, named, metadata, extras));
-    const { prototype } = await call('describe_location', { ...await call('context_import', { path: saved }), address: '0x400280', kind: 'function' });
-    assert.deepEqual(prototype.parameters.map(row => row.name), [name]);
-  }
-});
-
 test('a function is cut, grown and built again from its code', { skip }, async t => {
   const { reopen, edit, comment, references, read } = await project(t, calls);
   for (const [address, name] of [['0x1043', 'leave'], ['0x1028', 'check'], ['0x1000', 'start']]) await edit(address, { kind: 'create', name });

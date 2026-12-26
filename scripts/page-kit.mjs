@@ -286,9 +286,6 @@ export async function settled(engine) {
   let quiet = 0;
   await until(() => (quiet = engine.sent.size ? 0 : quiet + 1) > 3, 'quiet engine');
 }
-// a view is there with all that it shows, neither its code nor its data on the way.
-export const complete = (name, limit) => until(() => !all('main [role=progressbar], main [aria-busy=true]').length
-  && !all('main p').some(node => /^(Loading|Reading)\b.*…$/.test(node.textContent)), name + ' without a sign that it still works', limit);
 export async function analyzed(engine) {
   await until(() => engine.count('startAnalysis'), 'finished analysis', 60000);
   await settled(engine);

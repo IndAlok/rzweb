@@ -3,7 +3,7 @@
 import {
   find, all, button, says, pause, log, check, expect, until, page, program, tab, active, workspace, launch, add, entered, show, home,
   settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer,
-  offers, stroke, openSettings, readTerminal, screen, mod, dismiss,
+  offers, stroke, openSettings, readTerminal, screen, mod, dismiss, fixture,
 } from '/suite/page-kit.mjs';
 import { command as menuCommand } from '/suite/frame-kit.mjs';
 
@@ -324,6 +324,29 @@ check('a command that needs the emulator offers to prepare it, and runs after th
   await until(() => prints('Enter runs aei; aeim; aeip and then this again.'), 'what enter does');
   button('Run aei; aeim; aeip first', offer).click();
   await until(() => !find('[role=group][aria-label="Run this first"]') && atPrompt() && /all registers|rsp|esp/i.test(screen().split('aea 4 @ entry0').at(-1)), 'the answer after the button');
+});
+
+check('the terminal drawer shows the lines of the file in front, and what is typed goes there', async () => {
+  await workspace('first file', await fixture('tables'));
+  find('[aria-label="Show terminal drawer"]').click();
+  await until(() => prints('afl lists functions') && atPrompt(), 'the first terminal');
+  await add('second file', await fixture('debug-pie'));
+  await analyzed(await entered('second file'));
+  await until(() => prints('second file') && atPrompt(), 'the terminal of the second file');
+  submit('?e only in the second');
+  await until(() => prints('only in the second') && atPrompt(), 'the answer of the second file');
+  const opened = find('.xterm');
+  await show('first file');
+  await until(() => prints('first file') && !prints('second'), 'the lines of the first file', 5000, () => ', but\n' + screen());
+  // a long output is on its way when the file changes.
+  submit('?e ' + 'long '.repeat(2000) + 'end of the first');
+  letters('?e half');
+  await show('second file');
+  await until(() => prints('only in the second') && atPrompt() && !prints('long'), 'the lines of the second file', 5000, () => ', but\n' + screen());
+  await show('first file');
+  await until(() => prints('end of the first') && lastLine().endsWith('?e half'), 'the lines and the typed text of the first file', 5000, () => ', but\n' + screen());
+  expect(find('.xterm') === opened, 'a change of file opens a new terminal');
+  find('[aria-label="Hide terminal drawer"]').click();
 });
 
 check('clear empties the terminal and leaves the prompt', async () => {

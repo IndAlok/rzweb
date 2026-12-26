@@ -14,7 +14,7 @@ from time import monotonic
 
 root = Path(__file__).resolve().parent.parent
 # parts that stay below ten minutes on a slow machine, all others are one.
-PARTS = dict(frame=2, console=2, data=2, metadata=2, analysis=2, formats=2, scripts=2, graphs=2, companions=2, navigation=3, page=3, code=3, library=3, panels=4, walk=7, menus=2, buttons=3)
+PARTS = dict(frame=2, console=2, data=2, metadata=2, analysis=2, formats=2, scripts=2, graphs=2, companions=2, navigation=3, page=3, code=3, library=3, panels=4)
 # these are started by a switch of the launcher, the others are files with named checks.
 # policy is a site with the content policy of the readme, plain one that sends neither the headers nor all types right,
 # dev the dev server.

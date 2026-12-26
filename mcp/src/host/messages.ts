@@ -12,8 +12,7 @@ export interface WorkerStart {
 }
 
 // everything else that such a process sends is an answer or a notification.
-// running is the number of the call that the engine works on.
-export type WorkerNote = { ready: true } | { over: 'time' | 'memory' } | { running: number | undefined };
+export type WorkerNote = { ready: true } | { over: 'time' | 'memory' };
 
 // where a call carries what its caller may do.
 export const rightsKey = 'rzweb/rights';

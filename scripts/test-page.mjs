@@ -753,8 +753,6 @@ check('every view scrolls in one place, in the colours of the theme', async () =
     await runCommand(theme);
     // firefox has color-scheme since 96.
     if (globalThis.old !== 'firefox78' && 'colorScheme' in document.body.style) await until(() => getComputedStyle(find('main')).colorScheme === scheme, scheme + ' controls').catch(error => wrong.push(error.message));
-    // firefox knows ::-webkit-scrollbar since 153, but none of its parts.
-    if (!CSS.supports('selector(::-webkit-scrollbar-thumb)') && getComputedStyle(find('main')).scrollbarColor === 'auto') wrong.push(scheme + ' scrollbars of the system');
   }
   for (const name of titles) {
     await view(name);

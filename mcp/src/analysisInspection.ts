@@ -200,9 +200,7 @@ function readPrototype(run: Run, fn: FunctionRecord): Prototype | null {
   // rizin made this one from the variables. the text has them in order.
   const start = shown.indexOf(fn.name + '(');
   if (start < 0) return null;
-  // a project can hold any text as a name.
-  const position = ({ name }: Variable) => shown.slice(start + fn.name.length)
-    .search(new RegExp((/^\w/.test(name) ? '\\b' : '') + name.replace(/[^\w ]/g, '\\$&') + '\\)?[,()]'));
+  const position = ({ name }: Variable) => shown.slice(start + fn.name.length).search(new RegExp('\\b' + name + '\\)?[,()]'));
   const parameters = functionVariables(fn).filter(item => item.arg && position(item) >= 0)
     .sort((a, b) => position(a) - position(b)).map(({ name, type }) => ({ name, type }));
   return { returns: shown.slice(0, start).trim() || 'void', parameters };

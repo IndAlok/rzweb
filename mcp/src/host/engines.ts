@@ -35,8 +35,7 @@ export interface CallOptions {
 }
 
 interface Call {
-  // nothing when the engine ended before it began with this call.
-  resolve(result: CallToolResult | undefined): void;
+  resolve(result: CallToolResult): void;
   progress: CallOptions['progress'];
 }
 
@@ -66,7 +65,6 @@ class Engine {
   private readonly child: ChildProcess;
   private readonly calls = new Map<number, Call>();
   private last = 0;
-  private current?: number;
   private over?: 'time' | 'memory' | 'turn';
 
   constructor(start: WorkerStart, engine: { dir: string; pin?: string }, readonly visitor: string, readonly steady: boolean, private readonly changed: () => void) {
@@ -89,14 +87,13 @@ class Engine {
         this.idleSince = Date.now();
         ready();
       } else if ('over' in message) this.over = message.over;
-      else if ('running' in message) this.current = message.running;
       else this.receive(message);
     });
     this.gone = new Promise(resolve => {
       const end = () => {
         this.ending = true;
         lost(new ToolError('unavailable', 'The engine of the server did not start. Try again later.'));
-        for (const id of this.calls.keys()) this.answer(id, this.current === undefined || this.current === id ? this.lost() : undefined);
+        for (const id of this.calls.keys()) this.answer(id, this.lost());
         resolve();
       };
       this.child.once('exit', end);
@@ -129,7 +126,7 @@ class Engine {
     }
   }
 
-  call(params: { name: string; arguments?: unknown }, rights: Rights, wait: number, { signal, progress }: CallOptions): Promise<CallToolResult | undefined> {
+  call(params: { name: string; arguments?: unknown }, rights: Rights, wait: number, { signal, progress }: CallOptions): Promise<CallToolResult> {
     const id = ++this.last;
     return new Promise(resolve => {
       let end: NodeJS.Timeout | undefined;
@@ -174,7 +171,7 @@ class Engine {
     return errorResult('failed', 'The engine ended while it worked on this call. ' + saved);
   }
 
-  private answer(id: number, result: CallToolResult | undefined) {
+  private answer(id: number, result: CallToolResult) {
     const call = this.calls.get(id);
     this.calls.delete(id);
     if (!this.calls.size) this.idleSince = Date.now();
@@ -237,10 +234,7 @@ export class Engines {
     if (pending >= calls) return errorResult('busy', `${calls} calls of this account wait for an answer already. Try again when one of them is done.`);
     this.counts.set(account.id, pending + 1);
     try {
-      let result: CallToolResult | undefined;
-      // a call that only waited goes on with the next engine.
-      while (!result) result = await (await this.of(account, options)).call(params, account.rights, callWait, options);
-      return result;
+      return await (await this.of(account, options)).call(params, account.rights, callWait, options);
     } catch (error) {
       return failure(error);
     } finally {
