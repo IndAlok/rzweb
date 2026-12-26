@@ -25,7 +25,6 @@ const names = {
   'analysis-level': ['analysis', 'Analysis level', 'Runs when a file is opened for the first time. An open project goes deeper with Run analysis.'],
   'skip-analysis': ['analysis', 'Open without analysis', 'For a quick look. Run analysis is in the Analysis menu.'],
   'max-output': ['analysis', 'Longest answer of a command', 'A larger limit shows more of a long listing and takes more memory.'],
-  'start-script': ['io', 'Start script', 'Runs before each new file is loaded, as .rizinrc does in rizin. -N in the options leaves it out. The project keeps its text.'],
   'open-writable': ['io', 'Open files for writing', 'As with rizin -w. Write commands, the hex editor and scripts work at once. The file on your disk is never changed.'],
   'io-cache': ['io', 'Write cache', 'Rizin keeps its writes in memory until they are committed.'],
   'assistant-provider': ['assistant', 'Provider of the assistant', 'Answers questions about the open program with a key of your own, or with a model on your computer.'],

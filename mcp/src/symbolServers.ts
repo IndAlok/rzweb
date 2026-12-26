@@ -1,5 +1,6 @@
 import { readerOf } from './answerReader.js';
 import { wantedDebug } from './debugMatch.js';
+import { companionByteLimit } from './elfCompanion.js';
 import { hexOf, isElf } from './elfNotes.js';
 import type { FileBytes } from './fileBytes.js';
 import { ToolError } from './toolError.js';
@@ -32,6 +33,8 @@ export class NoAnswer extends ToolError {
 const patience = 90_000;
 
 export const mebibytes = (size: number) => size < 2 ** 20 / 100 ? size + ' bytes' : (size / 2 ** 20).toFixed(size < 2 ** 20 ? 2 : 1) + ' MiB';
+export const tooLarge = (size: number) => size > companionByteLimit;
+export const limitNote = `RzWeb reads debug files up to ${companionByteLimit / 2 ** 20} MiB.`;
 
 // what a symbol server has to know about a program.
 export function debugQuery(program: FileBytes): DebugQuery {
@@ -135,12 +138,17 @@ export async function loadDebug({ address }: FoundDebug, signal: AbortSignal, on
     const pieces: Uint8Array[] = [];
     let done = 0;
     const cut = () => new ToolError('failed', `The download from ${host} was cut off after ${mebibytes(done)}${size ? ' of ' + mebibytes(size) : ''}. Try again.`);
+    const refuseSize = (size: number) => {
+      if (tooLarge(size)) throw new ToolError('too-large', `The file of ${host} is larger than ${companionByteLimit / 2 ** 20} MiB. ${limitNote}`);
+    };
+    refuseSize(size ?? 0);
     const reader = readerOf(response);
     while (reader) {
       const step = await reader.read().catch(() => { throw cut(); });
       if (step.done) break;
       alive();
       done += step.value.length;
+      refuseSize(done);
       pieces.push(step.value);
       onProgress(done, size);
     }

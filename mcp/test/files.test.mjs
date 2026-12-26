@@ -2,14 +2,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, readdir, truncate, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { FileBytes } from '../dist/fileBytes.js';
 import { readProject } from '../dist/projectBundle.js';
 import { decodeExtras } from '../dist/projectExtras.js';
 import { workspace } from './client.mjs';
-import { withLines } from '../../scripts/many-lines.mjs';
 
 const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE, RZWEB_CONTAINERS: containers } = process.env;
 const skip = !RZWEB_WASM_DIR || !fixtures || !containers;
@@ -120,59 +119,6 @@ test('a debug file gives the names, variables and lines of native rizin', { skip
   await call('analysis_start', { context_id: next, depth: 2 });
   assert.deepEqual(answersOf(engine), expected);
   assert.equal(engine.cmd('CC. @ ' + address).trim(), 'first');
-});
-
-test('a debug file with more lines than a project keeps is read from its bytes', { skip, timeout: 300000 }, async t => {
-  const { call, root } = await workspace(t, true);
-  const [program, lines] = withLines(150_000);
-  await writeFile(join(root, 'many'), program);
-  await writeFile(join(root, 'many.debug'), lines);
-  const on = { context_id: (await call('context_create', { path: join(root, 'many') })).context_id };
-  assert.equal((await call('attach_file', { ...on, path: join(root, 'many.debug') })).file.role, 'debug');
-  const last = { ...on, offset: 149_999, limit: 1 };
-  const read = async () => {
-    const { total, items: [row] } = await call('debug_companion_records', last);
-    assert.deepEqual([total, row.file, row.line, row.addr], [150_001, 'many.c', 150_001, 0x1000 + 150_000]);
-  };
-  await read();
-  const listed = await call('list_records', { ...last, table: 'ixj' });
-  assert.deepEqual([listed.total, listed.items[0].record.line], [150_001, 150_001]);
-  await call('context_checkpoint', on);
-  await call('context_close', on);
-  await read();
-  const [light, full] = [join(root, 'light.rzwebprj'), join(root, 'full.rzwebprj')];
-  await call('context_export_bundle', { ...on, path: light });
-  await call('context_export_bundle', { ...on, path: full, attached: true });
-  await call('context_delete', { ...on, name: 'many' });
-  on.context_id = last.context_id = (await call('context_import', { path: light })).context_id;
-  assert.match((await call('debug_companion_records', on, true)).message, /^The bytes of many\.debug are not stored here\. Call attach_file/);
-  assert.equal((await call('attach_file', { ...on, path: join(root, 'many.debug') })).found_again, true);
-  await read();
-  await call('context_delete', { ...on, name: (await call('context_get', on)).name });
-  last.context_id = (await call('context_import', { path: full })).context_id;
-  await read();
-});
-
-test('a debug file has no limit for its size', { skip, timeout: 300000 }, async t => {
-  const { call, engine, root } = await workspace(t, true);
-  const large = join(root, 'large.debug');
-  await copyFile(debug, large);
-  await truncate(large, 101 * 2 ** 20);
-  const on = { context_id: (await call('context_create', { path: stripped })).context_id };
-  const { items } = await call('debug_companion_records', { ...on, path: debug });
-  assert.deepEqual((await call('debug_companion_records', { ...on, path: large })).items, items);
-  assert.equal((await call('attach_file', { ...on, path: large })).file.role, 'debug');
-  await call('context_close', on);
-  await call('list_functions', on);
-  assert.deepEqual(engine.cmdj('ixj').map(({ addr }) => addr), items.map(({ addr }) => addr));
-  const { code, message } = await call('context_export_bundle', { ...on, path: join(root, 'x.rzwebprj'), attached: true }, true);
-  assert.deepEqual([code, message], ['too-large', 'The attached files have 101 MiB together. A project file can hold 100 MiB of them.']);
-  await call('context_export_bundle', { ...on, path: join(root, 'x.rzwebprj') });
-
-  // another file of that size has a project of its own.
-  await writeFile(join(root, 'other'), '');
-  await truncate(join(root, 'other'), 101 * 2 ** 20);
-  for (const role of [undefined, 'library']) assert.match((await call('attach_file', { ...on, path: join(root, 'other'), role }, true)).message, /^Choose a file up to 100 MiB\./);
 });
 
 for (const [program, file, lines] of [['point.exe', 'point.pdb', 0], ['point.macho', 'point.dsym', 10]]) {
@@ -342,17 +288,4 @@ test('an import is followed into the linked library, and not into another file w
   assert.equal(BigInt((await greet()).address), BigInt(exported.vaddr) + 0x700000n);
   await call('detach_file', { ...on, path: 'libgreet.so' });
   assert.equal(await greet(), undefined);
-});
-
-test('a debug file that needs more memory than there is leaves the project as it was', { skip, timeout: 600000 }, async t => {
-  const { call, root } = await workspace(t, true);
-  const [program, lines] = withLines(30_000_000);
-  await writeFile(join(root, 'many'), program);
-  await writeFile(join(root, 'many.debug'), lines);
-  const on = { context_id: (await call('context_create', { path: join(root, 'many') })).context_id };
-  const { code, message } = await call('attach_file', { ...on, path: join(root, 'many.debug') }, true);
-  assert.deepEqual([code, message], ['too-large', 'Rizin does not have enough memory here for this debug file. It can use 4 GiB at most. The project is as it was. '
-    + 'Rizin installed on a computer can read the file.']);
-  assert.equal((await call('project_files', on)).total, 0);
-  assert.equal((await call('read_bytes', { ...on, space: 'mapped', address: '0x1000', length: 4 })).hex, '90909090');
 });

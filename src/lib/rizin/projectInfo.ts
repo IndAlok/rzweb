@@ -27,10 +27,11 @@ export function parseTags(text: string) {
 export { reasonOf } from '../../../mcp/src/toolError';
 
 // how a project reads its file, when that was chosen.
-export function placeText({ target, loadBase, options }: Pick<RzwebContext, 'target' | 'loadBase' | 'options'>) {
-  const place = target ? `${targetLabel(target)} @ ${address64(target.base)}` + (target.regions ? `, ${target.regions.length} regions` : '')
-    : loadBase && 'Base ' + loadBase;
-  return [place, options?.line].filter(Boolean).join(', ') || undefined;
+export function placeText({ target, loadBase }: Pick<RzwebContext, 'target' | 'loadBase'>) {
+  if (loadBase) return 'Base ' + loadBase;
+  if (!target) return undefined;
+  const { base, regions } = target;
+  return `${targetLabel(target)} @ ${address64(base)}` + (regions ? `, ${regions.length} regions` : '');
 }
 
 const origins = { fork: 'Fork of ', member: 'From ', import: 'Imported from ' };

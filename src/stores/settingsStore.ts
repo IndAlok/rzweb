@@ -30,8 +30,6 @@ interface SettingsState extends Appearance {
   analysisDepth: number;
   // files open for writing, as with `rizin -w`.
   openWritable: boolean;
-  // the id of a saved script, as ~/.rizinrc of rizin.
-  startScript: string;
   ioCache: boolean;
   maxOutputSizeMb: number;
   showLineNumbers: boolean;
@@ -80,7 +78,6 @@ interface SettingsState extends Appearance {
   setCacheVersions: (cache: boolean) => void;
   setNoAnalysis: (enabled: boolean) => void;
   setOpenWritable: (enabled: boolean) => void;
-  setStartScript: (id: string) => void;
   // without an address it is the usual one again.
   setSymbolServer: (kind: keyof SymbolServers, address?: string) => void;
   toggleSidebar: () => void;
@@ -111,7 +108,6 @@ export const defaultSettings = {
   terminalScreenReader: false,
   analysisDepth: 2,
   openWritable: false,
-  startScript: '',
   ioCache: true,
   maxOutputSizeMb: 16,
   showLineNumbers: true,
@@ -145,7 +141,7 @@ const merge = soundMerge<SettingsState>({
   terminalFontSize: within(6, 72), terminalScrollback: within(1, 1_000_000), terminalAutocompleteMinChars: within(1, 10), terminalAutocompleteMaxResults: within(1, 100),
   terminalHistory: oneOf(['project', 'shared']), terminalScreenReader: flag, analysisDepth: within(1, stages.length), ioCache: flag, maxOutputSizeMb: within(1, 1024),
   showLineNumbers: flag, showBytes: flag, showSourceLines: flag, hexColumns: oneOf<ColumnChoice>([0, ...columnChoices]), hexText: oneOf([true, false, null]),
-  cacheVersions: flag, noAnalysis: flag, startScript: text, symbolServers: valuesOf(text), sidebarOpen: flag, inspectorOpen: flag, drawerOpen: flag, marksOpen: flag,
+  cacheVersions: flag, noAnalysis: flag, symbolServers: valuesOf(text), sidebarOpen: flag, inspectorOpen: flag, drawerOpen: flag, marksOpen: flag,
   docks: value => ({ ...defaultDocks, ...valuesOf(pixels)(value) }), columnWidths: valuesOf(valuesOf(within(1, 10_000))),
   librarySort: value => {
     const { by, descending } = recordOf(value);
@@ -192,7 +188,6 @@ export const useSettingsStore = create<SettingsState>()(
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),
       setNoAnalysis: (noAnalysis) => set({ noAnalysis }),
       setOpenWritable: (openWritable) => set({ openWritable }),
-      setStartScript: (startScript) => set({ startScript }),
       setSymbolServer: (kind, address) => set(({ symbolServers }) => ({ symbolServers: { ...symbolServers, [kind]: address } })),
       toggleSidebar: () => set(({ sidebarOpen }) => ({ sidebarOpen: !sidebarOpen })),
       setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),

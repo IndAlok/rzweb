@@ -9,7 +9,6 @@ import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } fro
 import { readBase, saveAtBase } from './loadBase.js';
 import { programPath } from './names.js';
 import type { ProjectFile } from './projectFiles.js';
-import { reportBytes } from './records.js';
 import { projectBase } from './revision.js';
 import { settingValues, textListing } from './settings.js';
 import { runtimeKey } from './stages.js';
@@ -22,8 +21,7 @@ import { checkAsset, checkSessionExports, hasPatch, parseManifest, type RuntimeF
 import { EngineFile, type EngineFiles } from './engineFile.js';
 import type { Progress } from './fileSearch.js';
 import type { FileBytes } from './fileBytes.js';
-import { configureTarget, rawBridge, type MapRaw, validateTarget, type RawTarget, type OpenRaw, type OpenWith } from './target.js';
-import { openStarted, type OpenedWith } from './startOptions.js';
+import { configureTarget, rawBridge, type MapRaw, validateTarget, type RawTarget, type OpenRaw } from './target.js';
 import { parseNativeJson } from './nativeJson.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +30,6 @@ import { compileFunction } from 'node:vm';
 export interface NativeApi {
   mapRaw?: MapRaw;
   openRaw?: OpenRaw;
-  openWith?: OpenWith;
   createSession: () => number;
   closeSession: (id: number) => number;
   openFile: (id: number, filePath: string, writeMode: number, ioCache: number) => number;
@@ -128,7 +125,6 @@ export interface OpenOptions {
   target?: RawTarget;
   // for a file without a saved project. a project names its own base.
   loadBase?: string;
-  options?: OpenedWith;
   // of the original file. it becomes part of the path that a project remembers.
   hash?: string;
   ending?: string;
@@ -312,7 +308,7 @@ export class WasmEngine {
     } catch { /* exists */ }
   }
 
-  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, options, hash, ending, debugFile }: OpenOptions = {}): Promise<void> {
+  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash, ending, debugFile }: OpenOptions = {}): Promise<void> {
     await this.ensureModule();
     this.close();
     const api = this.api!;
@@ -330,8 +326,7 @@ export class WasmEngine {
       this.file = new EngineFile(mod.FS, this.filePath, bytes);
       this.file.reading = (at, size) => this.reading(at, size);
       if (debugFile) stageFile(mod.FS, this.debugFile = debugFile);
-      if (options) this.openStarted(api, id, { target, loadBase: rzdb?.byteLength ? projectBase(rzdb) : loadBase, options }, bytes.size);
-      else if (target) this.openTarget(api, id, target, bytes.size);
+      if (target) this.openTarget(api, id, target, bytes.size);
       else this.openFile(api, id, rzdb?.byteLength ? projectBase(rzdb) : loadBase, Boolean(rzdb?.byteLength));
       this.openedSettings = settingValues(this.read);
       this.openedMaps = knownMaps(this.read);
@@ -385,17 +380,6 @@ export class WasmEngine {
     configureTarget(this.read, id, target, api.mapRaw);
   }
 
-  private openStarted(api: NativeApi, id: number, way: { target?: RawTarget; loadBase?: string; options: OpenedWith }, size: number) {
-    const { openWith } = api;
-    if (!openWith) throw new ToolError('unsupported', 'This runtime does not support start options.');
-    if (way.target) validateTarget(way.target, size);
-    Object.assign(this, openStarted({
-      files: this.module!.FS, base: () => readBase(this.read),
-      open: options => openWith(id, this.filePath, options, 0, 1) ? undefined : api.getLastError(id) || 'Rizin could not open this file.',
-    }, way));
-    if (way.target) configureTarget(this.read, id, way.target, api.mapRaw);
-  }
-
   private openFile(api: NativeApi, id: number, wanted: string | undefined, saved: boolean) {
     if (!api.openFile(id, this.filePath, 0, 1)) throw new ToolError('open-failed', api.getLastError(id) || 'rzweb_open_file failed');
     this.ownBase = readBase(this.read);
@@ -434,7 +418,7 @@ export class WasmEngine {
   readReport(command: string) {
     const known = this.lists.get(command);
     if (known) return known;
-    const result = this.commandResult(command, 'query', reportBytes(command, this.reportLimit));
+    const result = this.commandResult(command, 'query', this.reportLimit);
     // a stopped command has read only a part.
     if (result.interrupted) throw new Error('Stopped.');
     const report = withReason(result);

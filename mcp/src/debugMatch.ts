@@ -1,6 +1,6 @@
 import { cab } from './containers/cab.js';
 import { finish, Room, whole } from './containers/container.js';
-import { matchElfCompanion, readElfDebugIdentity, splitNote } from './elfCompanion.js';
+import { companionByteLimit, matchElfCompanion, readElfDebugIdentity, splitNote } from './elfCompanion.js';
 import { hexOf, isElf } from './elfNotes.js';
 import { FileBytes } from './fileBytes.js';
 import { cleanName } from './names.js';
@@ -78,7 +78,7 @@ function unpackedPdb(data: Uint8Array) {
   })());
   if (!member) throw new Error('This cabinet holds no PDB file.');
   if (member.closed) throw new Error('The PDB file in this cabinet cannot be read. ' + member.closed);
-  return whole(cabinet.open(member).unpack());
+  return whole(cabinet.open(member).unpack(), companionByteLimit);
 }
 
 // a pdb is a file system of its own: numbered streams in blocks, found through a directory.
@@ -154,10 +154,11 @@ export function debugNote(program: FileBytes) {
 }
 
 // a file with debug information of any build.
-export function mayBeDebugFile(file: FileBytes) {
+export function mayBeDebugFile(data: Uint8Array) {
+  const file = FileBytes.of(data);
   if (startsWith(file, hexOf(new TextEncoder().encode(pdbStart)))) return true;
   try {
-    if (cab.matches(file.slice(0, 64), file)) return !!unpackedPdb(file.whole());
+    if (cab.matches(data, file)) return !!unpackedPdb(data);
     if (isApple(file)) return appleFacts(file).hasDebugInfo;
     if (!isElf(file.slice(0, 5))) return false;
     const { hasDebugInfo, split } = readElfDebugIdentity(file);
@@ -170,6 +171,7 @@ export function mayBeDebugFile(file: FileBytes) {
 
 // proves that a debug file is of this very build. data is the part of it for this program.
 export function matchDebugFile(program: FileBytes, data: Uint8Array): { identity: DebugIdentity; data: Uint8Array } {
+  if (data.length > companionByteLimit) throw new Error('Choose a debug file up to 32 MiB.');
   if (isElf(program.slice(0, 5))) return { identity: matchElfCompanion(program, data), data };
   const windows = isWindows(program);
   if (!windows && !isApple(program)) throw new Error('Debug files belong to ELF, PE and Mach-O programs. This one has another format.');

@@ -124,13 +124,10 @@ export async function recoverCachedProject(
     'recovery:' + hash + ':' + digest);
 }
 
-// a browser cannot store that much in one piece, but a blob of any size.
-export const storable = (data: Uint8Array) => data.length > wholeFileBytes ? new Blob([data as Uint8Array<ArrayBuffer>]) : data;
-
 export async function putArtifact(fileName: string, data: Uint8Array): Promise<StoredArtifact> {
   const hash = await computeFileHash(data);
   const db = await getDB();
-  const artifact: StoredArtifact = { hash, data: storable(data), fileName, fileSize: data.byteLength };
+  const artifact: StoredArtifact = { hash, data, fileName, fileSize: data.byteLength };
   await atomicWrite(() => db.transaction('artifacts', 'readwrite'), tx => tx.store.put(artifact));
   return artifact;
 }
@@ -228,7 +225,7 @@ type RevisionDetails = {
   changes?: string[];
 };
 
-type NewContext = RevisionDetails & Workspace & Pick<RzwebContext, 'pinned' | 'archived' | 'editedFrom' | 'loadBase' | 'options' | 'origin' | 'files' | 'work'> & {
+type NewContext = RevisionDetails & Workspace & Pick<RzwebContext, 'pinned' | 'archived' | 'editedFrom' | 'loadBase' | 'origin' | 'files' | 'work'> & {
   target?: RzwebContext['target'];
   name: string;
   ending?: string;
@@ -280,7 +277,6 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
     name: projectName(params.name),
     target: params.target,
     loadBase: params.loadBase,
-    options: params.options,
     ending: params.ending ?? endingOf(projectName(params.name)) ?? '',
     artifactHash: hash,
     editedFrom: params.editedFrom,
@@ -745,7 +741,6 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
     data: { hash: source.artifactHash, size: source.fileSize },
     analysisDepth: source.analysisDepth,
     target: source.target,
-    options: source.options,
     loadBase: head ? baseOf(source, head) : source.loadBase,
     source: sourceId,
     files: current ? withoutWork(readRecord(current).files) : source.files,

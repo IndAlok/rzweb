@@ -7,7 +7,7 @@ interface Asset {
 // the digest covers the types of parameters and results too. older packages have no such declaration and get the older checks.
 export const sessionAbi = {
   version: 2,
-  sha256: '06b859ab36c2e085162d8dea11e10cfd798d072cc0cef9c5bedca8b284355c24',
+  sha256: '1957551d8ebde3224c8ccf0d8c3df727b6063cd462afccf9474e388f06fd2625',
   functions: [
     'rzweb_abi_version',
     'rzweb_apply_project',
@@ -31,7 +31,6 @@ export const sessionAbi = {
     'rzweb_open_file',
     'rzweb_open_raw',
     'rzweb_open_raw64',
-    'rzweb_open_with',
     'rzweb_query',
     'rzweb_save_project',
     'rzweb_set_write_mode',

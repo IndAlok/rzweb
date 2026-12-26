@@ -1,5 +1,4 @@
 import type { StagedFile } from './attachedFiles.js';
-import { OutputTooLarge } from './command.js';
 import type { DebugIdentity } from './debugMatch.js';
 import { readDebugRecords, type CompanionRecords } from './elfCompanion.js';
 import { parentPort, Worker, workerData } from 'node:worker_threads';
@@ -28,7 +27,6 @@ interface SavedInput {
   data: Uint8Array | { path: string; changes?: StoredImage };
   target?: RawTarget;
   loadBase?: string;
-  options?: import('./startOptions.js').OpenedWith;
   ending?: string;
   rzdb: Uint8Array | null;
   address?: Address;
@@ -70,8 +68,7 @@ export async function readSavedAnalysis({ data, ...input }: Omit<SavedInput, 'da
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await new Promise<SavedResult>((resolve, reject) => {
-      // a debug file takes as long as it is large.
-      if (!input.debug) timer = setTimeout(() => reject(new Error('Rizin did not finish with the copy of the project in 90 seconds.')), 90000);
+      timer = setTimeout(() => reject(new Error('Rizin did not finish with the copy of the project in 90 seconds.')), 90000);
       signal?.addEventListener('abort', () => reject(new Error('Stopped.')), { once: true });
       worker.once('message', (result: Reply) => result.ok ? resolve(result.value) : reject(new ToolError(result.code, result.error)));
       worker.once('error', reject);
@@ -115,7 +112,7 @@ if (parentPort && workerData?.data) {
     }
     result = { ok: true, value: { ...value, runtime: engine.runtimeKey } };
   } catch (error) {
-    result = { ok: false, error: error instanceof Error ? error.message : String(error), code: error instanceof OutputTooLarge ? 'too-large' : codeOf(error) };
+    result = { ok: false, error: error instanceof Error ? error.message : String(error), code: codeOf(error) };
   } finally {
     engine.close();
   }

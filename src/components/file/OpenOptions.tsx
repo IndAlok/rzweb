@@ -1,7 +1,7 @@
 import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from '@/lib/toast';
-import { Button, Check, Field, Input, Progress, Select } from '@/components/ui';
+import { Button, Check, Field, Progress, Select } from '@/components/ui';
 import { FreeSpace } from '@/components/file/FreeSpace';
 import { MemberList } from '@/components/file/MemberList';
 import { PrivateChoice } from '@/components/file/PrivateChoice';
@@ -17,7 +17,6 @@ import { hashBytes, importFile, storedAlike } from '@/lib/rizin/fileImport';
 import { placeText, reasonOf } from '@/lib/rizin/projectInfo';
 import { automatic, draftOf, emptyDraft, otherProcessor, readDraft, wayOf, type OpeningDraft } from '@/lib/rizin/rawMapping';
 import { type Beginning, startOf } from '@/lib/rizin/startAgain';
-import { readLine, takeOptions } from '@/lib/rizin/startLine';
 import { freeSpace } from '@/lib/rizin/storageSpace';
 import { TargetPreview } from '@/lib/rizin/targetPreview';
 import { isStorageFull } from '@/lib/rizin/transaction';
@@ -30,7 +29,6 @@ import { checkFileSize, wholeFileBytes } from '../../../mcp/src/fileBytes';
 import { projectName } from '../../../mcp/src/names';
 import { depths } from '../../../mcp/src/passes';
 import { stages } from '../../../mcp/src/stages';
-import { lineOfForm } from '../../../mcp/src/startOptions';
 import { codeOf } from '../../../mcp/src/toolError';
 
 // brings the saved projects into view when they are offered, and the enter key takes the first.
@@ -41,7 +39,7 @@ const depthText = (depth: number) => depth ? `${depths[stages[depth - 1]].name} 
 // a file and the way to open it.
 interface Wanted {
   file: File;
-  choice: ReturnType<typeof readDraft> & ReturnType<typeof takeOptions>;
+  choice: ReturnType<typeof readDraft>;
   member?: Member;
   // a project that has the bytes already.
   known?: RzwebContext;
@@ -78,14 +76,11 @@ interface Props {
 
 export function OpenOptions({ file: picked, temporary, onTemporary, source, beginning, onOpen, onLeft, openButton, children, frame, direct }: Props) {
   const usualDepth = useSettingsStore(({ noAnalysis, analysisDepth }) => noAnalysis ? 0 : analysisDepth);
-  const { openWritable: writable, setOpenWritable, startScript } = useSettingsStore();
+  const { openWritable: writable, setOpenWritable } = useSettingsStore();
   const tabs = useTabStore(state => state.tabs);
   const [chosenDepth, setDepth] = useState<number>();
   const depth = chosenDepth ?? source?.analysisDepth ?? usualDepth;
   const [draft, setDraft] = useState(() => wayOf(source));
-  // options of rizin that no other field has, and the line while it is typed.
-  const [rest, setRest] = useState(source?.options?.line ?? '');
-  const [line, setLine] = useState<string>();
   // a container or a proposal filled in the form. it knows only its own file.
   const [filled, setFilled] = useState(false);
   const members = useMembers(picked, !!source);
@@ -136,7 +131,6 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
 
   const change = useCallback((next: Partial<OpeningDraft>) => {
     setDraft(current => ({ ...current, ...next }));
-    setLine(undefined);
     setQuestion(undefined);
   }, []);
   const fillIn = useCallback((next: OpeningDraft) => {
@@ -171,37 +165,15 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
   useEffect(() => { if (place) fillIn(draftOf(place)); }, [place, fillIn]);
   const { choice, problem } = useMemo(() => {
     try {
-      return { choice: { ...readDraft(draft, size, ownBase), ...takeOptions(rest, source?.options?.before) } };
+      return { choice: readDraft(draft, size, ownBase) };
     } catch (error) {
       return { problem: (error as Error).message };
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, size, ownBase, rest, source, startScript]);
-  const typed = useMemo(() => {
-    if (line === undefined) return {};
-    try {
-      return { read: readLine(line, { draft, target: choice?.target, depth }) };
-    } catch (error) {
-      return { problem: (error as Error).message };
-    }
-  }, [line, draft, choice, depth]);
-  const type = (text: string) => {
-    setLine(text);
-    setQuestion(undefined);
-    try {
-      const { draft: next, depth: stages, writable: write, rest } = readLine(text, { draft, target: choice?.target, depth });
-      setDraft(next);
-      setDepth(stages);
-      setRest(rest);
-      if (write !== writable) setOpenWritable(write);
-    } catch {
-      // the reason stands under the field.
-    }
-  };
-  const differs = !!(choice?.target || choice?.loadBase || choice?.options);
-  const opened = useAnswer(preview, detected && differs ? JSON.stringify([choice?.target, choice?.loadBase, choice?.options]) : null,
-    engine => engine.describe(choice?.target, choice?.loadBase, choice?.options), 250);
-  const refusal = file && !size ? 'An empty file cannot be opened.' : typed.problem ?? problem ?? (detected?.value && opened?.problem);
+  }, [draft, size, ownBase]);
+  const differs = !!(choice?.target || choice?.loadBase);
+  const opened = useAnswer(preview, detected && differs ? JSON.stringify(choice) : null,
+    engine => engine.describe(choice?.target, choice?.loadBase), 250);
+  const refusal = file && !size ? 'An empty file cannot be opened.' : problem ?? (detected?.value && opened?.problem);
 
   // what had the focus is gone when a file is chosen or the list goes. the keys of the main button belong to the list as soon as it is there.
   useEffect(() => {
@@ -239,7 +211,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
   }
 
   // nothing when there is a question first.
-  async function load({ file, choice: { starting, ...choice }, member, known }: Wanted, { again = !!source, resume, inMemory = temporary, skip = skipping }: How = {}): Promise<LoadedFile | undefined> {
+  async function load({ file, choice, member, known }: Wanted, { again = !!source, resume, inMemory = temporary, skip = skipping }: How = {}): Promise<LoadedFile | undefined> {
     const { size } = file;
     const large = size > wholeFileBytes;
     const text = member ? member.place?.text : source?.text;
@@ -250,7 +222,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     if (inMemory || await storageRefused()) {
       const data = large ? file : new Uint8Array(await file.arrayBuffer());
       return { id: crypto.randomUUID(), name: projectName(file.name), data, tab: {}, size, loadedAt: Date.now(), temporary: true,
-        artifactHash: data instanceof Uint8Array ? await hashBytes(data) : undefined, analysisDepth, text, start, starting, ...choice };
+        artifactHash: data instanceof Uint8Array ? await hashBytes(data) : undefined, analysisDepth, text, start, ...choice };
     }
     const add = async (data: Uint8Array | StoredFile) => {
       const hash = data instanceof Uint8Array ? await hashBytes(data) : data.hash;
@@ -263,10 +235,10 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
         return undefined;
       }
       const origin = member?.origin ?? (source && { kind: 'fork' as const, name: source.name });
-      return { starting, ...savedFile(await createContext({
+      return savedFile(await createContext({
         name: file.name, data, hash, analysisDepth, origin, text, ...choice,
         notes: source?.notes, tags: source?.tags, searches: source?.searches, editedFrom: source?.editedFrom, ...start,
-      }), file) };
+      }), file);
     };
     // a file that is saved already needs room only for its new project.
     const needed = known ? 2 ** 20 : size;
@@ -309,15 +281,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
   const open = (how?: How) => attempt(async () => {
     if (!file || !choice) return undefined;
     // whether the file opens that way can still be open.
-    if (differs && !opened?.value) {
-      try {
-        await preview?.describe(choice.target, choice.loadBase, choice.options);
-      } catch (error) {
-        // the file was taken away meanwhile, and nothing was saved yet.
-        if (left()) return undefined;
-        throw error;
-      }
-    }
+    if (differs && !opened?.value) await preview?.describe(choice.target, choice.loadBase);
     return load({ file, choice, member, known }, how);
   });
   useEffect(() => {
@@ -334,7 +298,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     if (kind?.container && !(kind.packs && await browser!.wraps(row))) return void browser!.open([...browser!.view.level, row.index]).catch(() => undefined);
     const taken = await members.take(row);
     if (!taken) return undefined;
-    const loaded = kind && taken.program ? await load({ file: taken.file, choice: takeOptions(''), member: taken }, { skip }) : undefined;
+    const loaded = kind && taken.program ? await load({ file: taken.file, choice: {}, member: taken }, { skip }) : undefined;
     if (!loaded) members.show({ view: 'file', member: taken });
     return loaded;
   });
@@ -354,7 +318,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       const taken = await members.take(row);
       if (!taken || left()) break;
       const { file, place, program } = taken;
-      const choice = { ...takeOptions(''), ...place?.arch && !program ? readDraft(draftOf(place), file.size) : {} };
+      const choice = place?.arch && !program ? readDraft(draftOf(place), file.size) : {};
       // firmware text names no processor, so somebody has to.
       const added = place && !place.arch && !program ? undefined : await load({ file, choice, member: taken }, { resume: true, skip });
       if (!added) {
@@ -419,20 +383,12 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     <div ref={ways} className="grid gap-1">
       <TargetChoice draft={draft} onChange={change} preview={preview} ownBase={detected ? ownBase ?? null : undefined} mapped={mapped} length={size} disabled={busy}>
         <Field label="Analysis depth">
-          {about => <Select {...about} value={depth} disabled={busy} onChange={event => {
-            setLine(undefined);
-            setDepth(Number(event.target.value));
-          }}>
+          {about => <Select {...about} value={depth} disabled={busy} onChange={event => setDepth(Number(event.target.value))}>
             <option value={0}>Skip automatic analysis</option>
             {stages.map((id, i) => <option key={id} value={i + 1}>{depthText(i + 1)}</option>)}
           </Select>}
         </Field>
       </TargetChoice>
-      <Field label="Rizin options" hint="As typed after rizin, for example -e bin.strings=false. The other choices here follow the line.">
-        {about => <Input {...about} className="font-mono" autoComplete="off" autoCapitalize="off" spellCheck={false} disabled={busy}
-          value={line ?? lineOfForm({ ...choice, depth, writable, options: rest })} onChange={event => type(event.target.value)}
-          onBlur={() => { if (!typed.problem && !problem) setLine(undefined); }} />}
-      </Field>
       {refusal && <p role="alert" className="text-danger">{refusal}</p>}
     </div>
     <div>
@@ -452,10 +408,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     }} />
   );
   const writing = (
-    <Check label="Open for writing" checked={writable} disabled={busy} onChange={event => {
-      setLine(undefined);
-      setOpenWritable(event.target.checked);
-    }}
+    <Check label="Open for writing" checked={writable} disabled={busy} onChange={event => setOpenWritable(event.target.checked)}
       hint={(writable ? 'Write commands, the hex editor and scripts can change bytes at once.' : 'Bytes stay as they are until you unlock editing.') + ' The file on your disk is never changed. This choice is kept for the next file.'} />
   );
   const unsavedText = large ? 'open it without saving. It is then read from the disk, and your changes stay in memory until you export them.'

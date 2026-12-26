@@ -28,7 +28,6 @@ export interface StoredContext {
   target?: import('./target.js').RawTarget;
   // where a recognised file is loaded instead of at its own base.
   loadBase?: string;
-  options?: import('./startOptions.js').OpenedWith;
   id: string;
   name: string;
   // of the file's own name, where rizin goes by it.
@@ -457,7 +456,6 @@ export class DiskContextStore {
     rzdb?: Uint8Array;
     working?: WorkingBytes;
     loadBase?: string;
-    options?: StoredContext['options'];
     id?: string;
     editedFrom?: string;
     origin?: ProjectOrigin;
@@ -485,7 +483,6 @@ export class DiskContextStore {
         achievedDepth: params.achievedDepth ?? 0,
         artifactHash: artifact.hash,
         loadBase: params.loadBase,
-        options: params.options,
         editedFrom: params.editedFrom,
         origin: params.origin && { ...params.origin, name: projectName(params.origin.name) },
         files: params.rzdb?.length ? undefined : params.files,
@@ -885,7 +882,6 @@ export class DiskContextStore {
       log: revision ? (await this.getLog(sourceId)).filter(({ at }) => at <= revision.meta.createdAt) : undefined,
       analysisDepth: source.analysisDepth,
       target: source.target,
-      options: source.options,
       loadBase: !revision || selected === source.currentRevisionId || source.target ? source.loadBase : projectBase(revision.rzdb),
       analysisKey: revision?.meta.analysisKey,
       achievedDepth: revision?.meta.achievedDepth ?? 0,

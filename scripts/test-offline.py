@@ -437,7 +437,7 @@ IDBObjectStore.prototype.put = function(...args) {
             self.end_headers()
             self.wfile.write(data)
             return
-        elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs', '/suite/hostile-elf.mjs', '/suite/many-lines.mjs'):
+        elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs', '/suite/hostile-elf.mjs'):
             data = readable(Path(__file__).with_name(self.path[7:]).read_bytes())
             self.send_response(200)
             self.send_header('Content-Type', 'application/javascript')

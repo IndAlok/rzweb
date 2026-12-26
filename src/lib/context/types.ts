@@ -19,7 +19,6 @@ export interface RzwebContext {
   target?: import('../../../mcp/src/target').RawTarget;
   // where a recognised file is loaded instead of at its own base.
   loadBase?: string;
-  options?: import('../../../mcp/src/startOptions').OpenedWith;
   // of the file's name, for programName. a new name does not change it.
   ending?: string;
   pinned?: boolean;

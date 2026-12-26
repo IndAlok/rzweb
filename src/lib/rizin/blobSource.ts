@@ -42,13 +42,11 @@ function blobSource(blob: Blob, picked?: string): ByteSource {
   return { ...source, blob };
 }
 
-export const wholeBytes = async (data: Uint8Array | Blob) => data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
-
 // a blob is a stored file. what the user picked is a file with a name.
 export async function openBytes(data: Uint8Array | Blob) {
   if (data instanceof Uint8Array) return FileBytes.of(data);
   if (data.size > wholeFileBytes) return new FileBytes(blobSource(data, (data as Partial<File>).name));
-  return FileBytes.of(await wholeBytes(data));
+  return FileBytes.of(new Uint8Array(await data.arrayBuffer()));
 }
 
 // a new file made of the pieces of this one. the unchanged ones are not read for it.

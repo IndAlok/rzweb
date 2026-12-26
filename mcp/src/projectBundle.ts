@@ -2,7 +2,6 @@ import { checkFileSize, FileBytes, joinBytes, wholeFileBytes } from './fileBytes
 import { endingOf, projectName, shownName } from './names.js';
 import { sha256 } from './sha256.js';
 import { ToolError } from './toolError.js';
-import { checkOpenedWith, type OpenedWith } from './startOptions.js';
 import { validateTarget, type RawTarget } from './target.js';
 
 // a project file. a `.rzdb` of rizin names its file only by path, so this one brings the bytes with it.
@@ -174,7 +173,6 @@ export interface ProjectMetadata {
   origin?: ProjectOrigin;
   ending?: string;
   target?: RawTarget;
-  options?: OpenedWith;
   runtime: string;
   runtimeKey?: string;
   originalHash?: string;
@@ -209,7 +207,6 @@ function checkMetadata(value: ProjectMetadata) {
     throw new Error('Invalid project runtime identity.');
   if (value?.analysisKey !== undefined && !/^[a-f0-9]{64}$/.test(value.analysisKey)) throw new Error('Invalid analysis key.');
   if (value?.target !== undefined) validateTarget(value.target);
-  checkOpenedWith(value?.options);
   checkEnding(value?.ending);
   checkOrigin(value?.origin);
   if (!value || typeof value.runtime !== 'string' || !value.runtime.length ||

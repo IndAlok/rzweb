@@ -4,8 +4,7 @@ import type { FileBytes } from '../../../mcp/src/fileBytes';
 import { attachedTooLarge, type AttachedBytes } from '../../../mcp/src/projectExtras';
 import { debugFile, type FileRole, type ProjectFile } from '../../../mcp/src/projectFiles';
 import type { StoredArtifact } from '../context/types';
-import { wholeBytes } from './blobSource';
-import { getArtifact, hasArtifact, storable } from './contextStore';
+import { getArtifact, hasArtifact } from './contextStore';
 import type { RizinModule } from './RizinLoader';
 
 export interface NewFile {
@@ -50,7 +49,7 @@ export class SessionFiles {
   constructor(private readonly fs: RizinModule['FS']) {}
 
   add({ path, sha256, size }: ProjectFile, data: Uint8Array) {
-    this.saveLater([{ hash: sha256, data: storable(data), fileName: path, fileSize: size }]);
+    this.saveLater([{ hash: sha256, data, fileName: path, fileSize: size }]);
   }
 
   saveLater(files: StoredArtifact[]) {
@@ -81,9 +80,8 @@ export class SessionFiles {
   // reads the debug file of a list, so that stage can put it there without waiting.
   async prepare(files: ProjectFile[], program: FileBytes, programPath: string) {
     const file = debugFile(files);
-    const stored = file && !this.places.has(file.sha256) && await this.read(file.sha256);
-    if (!stored) return;
-    const data = await wholeBytes(stored);
+    const data = file && !this.places.has(file.sha256) && await this.read(file.sha256);
+    if (!file || !(data instanceof Uint8Array)) return;
     try {
       this.places.set(file.sha256, debugPlace(program, data, programPath));
     } catch { /* an imported list can name any file. this one does not belong to the program. */ }

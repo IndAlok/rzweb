@@ -1,14 +1,15 @@
 import { crc32 } from './containers/checksums.js';
 import { pdbPath, type DebugIdentity } from './debugMatch.js';
-import { hexOf, isElf, notesIn, openElf } from './elfNotes.js';
+import { hexOf, notesIn, openElf } from './elfNotes.js';
 import { FileBytes } from './fileBytes.js';
 import { addressValue } from './location.js';
 import { parseNativeJson } from './nativeJson.js';
 import { debugFile, type ProjectFile } from './projectFiles.js';
 import { cleanName } from './names.js';
-import { OutputTooLarge } from './command.js';
 import { commandOf, parseRecords } from './records.js';
 import { ToolError } from './toolError.js';
+
+export const companionByteLimit = 32 * 1024 * 1024;
 
 function aligned(size: number) {
   return Math.ceil(size / 4) * 4;
@@ -18,7 +19,7 @@ function aligned(size: number) {
 function splitNames(file: FileBytes, { offset, end }: { offset: number; end: number }) {
   const names = new Set<string>();
   // the names alone need far less. longer tables belong to complete debug information.
-  const strings = file.slice(offset, Math.min(end, offset + 32 * 2 ** 20));
+  const strings = file.slice(offset, Math.min(end, offset + companionByteLimit));
   for (let start = 0, stop; (stop = strings.indexOf(0, start)) >= 0; start = stop + 1) {
     if (stop - start < 256 && strings[stop - 1] === 0x6f && strings[stop - 4] === 0x2e) {
       const name = cleanName(new TextDecoder().decode(strings.subarray(start, stop)));
@@ -91,6 +92,7 @@ export function splitNote(program: FileBytes) {
 }
 
 export function matchElfCompanion(original: FileBytes, companion: Uint8Array) {
+  if (companion.length > companionByteLimit) throw new Error('Choose a debug file up to 32 MiB.');
   const binary = readElfDebugIdentity(original);
   const debug = readElfDebugIdentity(FileBytes.of(companion));
   if (binary.bits !== debug.bits || binary.endian !== debug.endian || binary.machine !== debug.machine) {
@@ -125,20 +127,15 @@ export interface CompanionRecords {
   identity: DebugIdentity;
 }
 
-// a project keeps this many of each kind. the others are read from the debug file again.
-export const mostKept = 100_000;
-
 const flat = (row: any) => !!row && typeof row === 'object' && Object.values(row).every(value => value === null || typeof value !== 'object')
   && [row.file, row.name].every(value => value == null || typeof value === 'string')
   && [row.addr, row.vaddr].every(value => value == null || /^\d{1,20}$/.test(String(value)));
 // these rows also come from project files of others. the source files are only names.
 export const soundReports = (reports: any) => (['ixfj', 'ixj', 'isj'] as const).every(name =>
-  Array.isArray(reports?.[name]) && reports[name].length <= mostKept && reports[name].every((row: unknown) => name === 'ixfj' && typeof row === 'string' || flat(row)));
+  Array.isArray(reports?.[name]) && reports[name].length <= 100000 && reports[name].every((row: unknown) => name === 'ixfj' && typeof row === 'string' || flat(row)));
 
 export const describeRecords = ({ path, sha256, size, addedAt }: ProjectFile, identity: CompanionRecords['identity'],
   reports: CompanionRecords['reports']): CompanionRecords => ({ schema: 2, role: 'debug', sha256, size, addedAt, reports, fileName: path, identity });
-
-export const keepsRecords = (reports: CompanionRecords['reports']) => Object.values(reports).every(rows => rows.length <= mostKept);
 
 // the records of the debug file that a project lists now. the first version did not list it.
 export function currentRecords(records: CompanionRecords | null | undefined, files: ProjectFile[]) {
@@ -164,31 +161,18 @@ function readPdbRecords(run: (command: string) => string, path: string): Compani
   return { ixfj: [], ixj: [], isj: symbols.map(({ address, section_name, gdata_name }) => ({ name: gdata_name, vaddr: address, section: section_name })) };
 }
 
-const noLines = 'Rizin found no usable source lines in the matched debug file.';
-
-// rizin goes on without a section when it cannot get the memory for it.
-function unpackedSize(data: Uint8Array) {
-  const file = FileBytes.of(data);
-  if (!isElf(file.slice(0, 5))) return 0;
-  return openElf(file).sections()?.rows.reduce((size, row) => size + (row.kind === 8 ? 0 : row.unpackedSize()), 0) ?? 0;
-}
-
-// what to say when a debug file was not read. an error of another engine only has its code and message.
-export function debugProblem(error: unknown, data?: Uint8Array) {
-  const { message, code } = error as Error & { code?: unknown };
-  if (code !== 'too-large' && !(error instanceof OutputTooLarge) && !(data && message === noLines && unpackedSize(data) >= 2 ** 29)) return error;
-  return new ToolError('too-large', 'Rizin does not have enough memory here for this debug file. It can use 4 GiB at most. The project is as it was. '
-    + 'Rizin installed on a computer can read the file.');
-}
-
 export function readDebugRecords(run: (command: string) => string, identity: DebugIdentity): CompanionRecords['reports'] {
   const pdb = pdbPath(identity);
-  return pdb ? readPdbRecords(run, pdb) : readDwarfRecords(run);
+  const reports = pdb ? readPdbRecords(run, pdb) : readDwarfRecords(run);
+  if (Object.values(reports).some(rows => rows.length > 100000)) {
+    throw new Error('The debug record list exceeds 100,000 records.');
+  }
+  return reports;
 }
 
 function readDwarfRecords(run: (command: string) => string): CompanionRecords['reports'] {
   const read = (table: 'ixfj' | 'ixj' | 'isj') => parseRecords(table, run(commandOf(table)));
   const actions = { ixfj: read('ixfj'), ixj: read('ixj'), isj: read('isj') };
-  if (!actions.ixj.length) throw new Error(noLines);
+  if (!actions.ixj.length) throw new Error('Rizin found no usable source lines in the matched debug file.');
   return actions;
 }

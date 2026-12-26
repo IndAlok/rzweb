@@ -358,8 +358,8 @@ export class RizinInstance {
     return requireComplete(await this.executeCommandDetailed(command));
   }
 
-  executeCommandDetailed(command: string, maxOutputBytes?: number) {
-    return this.send<'executeCommand'>({ id: ++this.nextId, method: 'executeCommand', command, maxOutputBytes });
+  executeCommandDetailed(command: string) {
+    return this.send<'executeCommand'>({ id: ++this.nextId, method: 'executeCommand', command });
   }
 
   // the page went to another address, where the next command runs.
@@ -876,7 +876,7 @@ export class RizinInstance {
   private handleEvent(event: RizinWorkerEvent): void {
     switch (event.event) {
       case 'progress':
-        if (event.message) this.workerFailed(Object.assign(new Error(event.message), { code: event.code }));
+        if (event.message) this.workerFailed(new Error(event.message));
         break;
       case 'persistence':
         if (event.issue && event.issue.kind !== this.saveIssue?.kind) noteFailure('save-' + event.issue.kind, event.issue.message);

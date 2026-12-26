@@ -101,7 +101,8 @@ const recordOf = (row: Described) => row.value;
 export function ExplorerView({
   wanted, onWantedTaken, rizin, revision, projectId, currentAddress, inspect, onSeek, onBeside, onHex, onPhysical, onDebug, onFindDebug, onOpen, onLibrary, onAnalyzeAgain, state: headers, onReload,
 }: ExplorerProps) {
-  const [read, setRead] = useState<{ of?: string; records: CompanionRecords | null }>();
+  // undefined until it is known whether there are any.
+  const [companion, setCompanion] = useState<CompanionRecords | null>();
   const [useCompanion, setUseCompanion] = useState(true);
   const [companionError, setCompanionError] = useState('');
   const attaching = useAttaching(rizin);
@@ -115,14 +116,12 @@ export function ExplorerView({
   const wide = useWiderThan(root, WIDE);
   const small = useMedia(SMALL);
 
-  const { value: known, error: unlisted, loading: listing } = useEngineData(rizin, 'files', revision, engine => engine.projectFiles());
+  const { value: known, error: unlisted } = useEngineData(rizin, 'files', revision, engine => engine.projectFiles());
   const files = known ?? noFiles;
   const ready = !!(known || unlisted);
   const { value: projects = [] } = useEngineData(rizin, 'projects', revision, () => listContexts(), table === 'ilj' && !rizin.temporary);
   const debug = debugFile(files);
   const debugKey = debug && debug.sha256 + debug.stored;
-  // undefined until it is known whether there are any.
-  const companion = read && read.of === debugKey ? read.records : undefined;
   const listed = useRef(files);
   listed.current = files;
   useEffect(() => {
@@ -130,10 +129,10 @@ export function ExplorerView({
     const operation = new AbortController();
     setCompanionError('');
     debugRecords(rizin, projectId, listed.current, operation.signal).then(records => {
-      if (!operation.signal.aborted) setRead({ of: debugKey, records });
+      if (!operation.signal.aborted) setCompanion(records);
     }, error => {
       if (operation.signal.aborted) return;
-      setRead({ of: debugKey, records: null });
+      setCompanion(null);
       setCompanionError(reasonOf(error));
     });
     return () => operation.abort();
@@ -144,9 +143,8 @@ export function ExplorerView({
   const debugRows = useMemo(() => companion && useCompanion && inDebugFile
     ? moveRecords(companion.reports[table], ownBase, loadBase) : undefined, [companion, useCompanion, inDebugFile, table, ownBase, loadBase]);
   const about = debugRows ?? table;
-  // the engine of the tab would list what a debug file says once more, for nothing.
   const { value: loaded, error, loading } = useEngineData(rizin, about, revision + refresh, async engine =>
-    debugRows ? { items: debugRows as unknown[], maps: (await engine.readRecords('omlj')).items } : engine.readRecords(table), !inDebugFile || (companion !== undefined && !listing && !attaching.busy));
+    debugRows ? { items: debugRows as unknown[], maps: (await engine.readRecords('omlj')).items } : engine.readRecords(table), !inDebugFile || companion !== undefined);
   const [described, setDescribed] = useState<{ about: unknown; rows: Described[] }>();
   useEffect(() => {
     if (loaded) return runInTurns(describeRecords(loaded.items, table, loaded.maps, rizin.imageSize, !!rizin.currentFile?.target),
@@ -169,7 +167,7 @@ export function ExplorerView({
   async function forgetRecords() {
     try {
       await rememberDebugCompanion(projectId, rizin.fileHash, null);
-      setRead({ of: debugKey, records: null });
+      setCompanion(null);
     } catch (error) {
       setCompanionError(reasonOf(error));
     }

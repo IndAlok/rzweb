@@ -57,7 +57,6 @@ the output of the terminal is read in **Screen reader mode**, a setting of the t
 | variant | state | how |
 | --- | --- | --- |
 | stock | tested | every answer compared with a native build of the same Rizin commit by `test-profile.sh` of [rzwasi](https://github.com/IndAlok/rzwasi#native-comparison-matrix) |
-| options of `rizin -h` | tested | four programs opened with each of 44 lines and compared with native (`test-start.cjs` of rzwasi), and through both servers and the page. what is not possible stands in the [readme](../README.md#options-of-rizin) |
 | jsdec | partly | an experiment to build yourself, the tests of the decompiler view run with it |
 | a newer Rizin | partly | `follow.py` of rzwasi builds it and compares it with a native build of its commit. the page is not tested with it |
 

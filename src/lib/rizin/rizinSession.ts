@@ -3,7 +3,7 @@ import { allMarks } from '../../../mcp/src/dataMarks';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import { findRecords } from '../../../mcp/src/instructionSearch';
 import { searchMapped, type MappedSearch } from '../../../mcp/src/mappedSearch';
-import { baseOf, commandOf, placeRelocations, readTable, reportBytes, selectFunctions, type Table } from '../../../mcp/src/records';
+import { baseOf, commandOf, placeRelocations, readTable, selectFunctions, type Table } from '../../../mcp/src/records';
 import { captureFunctions } from '../../../mcp/src/functionComparison';
 import { captureAnalysis } from '../../../mcp/src/semanticComparison';
 import { exportedProject, type ExportedProject } from '../../../mcp/src/exportManifest';
@@ -42,8 +42,7 @@ import { completionLine, scalarBoundary } from './terminalText';
 import { commandBridge, commandEffect, holdDecoder, onlyComments, OutputTooLarge, requireComplete, statements, textWindow, writesBytes, writesLocked, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
 import { address64, instructionPage, mappedPage, readableMapping, withMarkedData, type OpenFile } from './mappedPage';
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
-import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw, type OpenWith } from '../../../mcp/src/target';
-import { openStarted } from '../../../mcp/src/startOptions';
+import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
 import { scanBytes, stopper, type Progress, type SearchOptions } from './fileSearch';
 import { spliced } from './splice';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
@@ -115,7 +114,6 @@ import {
 
 interface CommandQueueItem {
   command: string;
-  maxOutputBytes?: number;
   resolve: (value: TimedCommand) => void;
   reject: (error: Error) => void;
 }
@@ -176,7 +174,6 @@ interface RuntimeConfig {
 interface NativeSessionApi {
   mapRaw?: MapRaw;
   openRaw?: OpenRaw;
-  openWith?: OpenWith;
   createSession: () => number;
   closeSession: (sessionId: number) => number;
   openFile: (sessionId: number, filePath: string, writeMode: number, ioCache: number) => number;
@@ -875,19 +872,6 @@ export class RizinSession {
     const target = this.file?.target;
     const cache = Number(this.runtimeConfig.ioCache);
     this.ownBase = undefined;
-    const options = this.file?.options;
-    if (options) {
-      const { openWith } = api;
-      if (!openWith) throw new Error('The loaded runtime does not support start options.');
-      const way = { target, loadBase: this.loadBase, options };
-      this.loadBase = undefined;
-      Object.assign(this, openStarted({
-        files: this.module.FS, base: () => readBase(this.readView),
-        open: lines => openWith(id, this.filePath, lines, Number(writeMode), cache) ? undefined : this.getNativeLastError() || 'Rizin could not open this file.',
-      }, way));
-      if (target) configureTarget(this.readView, id, target, api.mapRaw);
-      return 1;
-    }
     if (!target) {
       const wanted = this.loadBase;
       this.loadBase = undefined;
@@ -906,7 +890,7 @@ export class RizinSession {
   }
 
   private analysisKey() {
-    return keyOf(this.module.runtimeKey, this.file?.target, this.loadBase, this.file?.options);
+    return keyOf(this.module.runtimeKey, this.file?.target, this.loadBase);
   }
 
   // 'oob' in the terminal moves the file. nothing is analyzed at its new base.
@@ -1077,7 +1061,7 @@ export class RizinSession {
     const rzdb = await this.presentProject();
     const [context, workspace] = contextId ? await Promise.all([getContext(contextId), readWorkspace(contextId)]) : [];
     return packEarlier({
-      name: context?.name ?? file.name, rzdb, original, image, target: file.target, loadBase: this.loadBase, startOptions: file.options,
+      name: context?.name ?? file.name, rzdb, original, image, target: file.target, loadBase: this.loadBase,
       extras: { ...workspace, debug: currentRecords(workspace?.debug, this.record.files), edits: this.edits.snapshot() },
     });
   }
@@ -1088,7 +1072,7 @@ export class RizinSession {
     if (!this._isOpen || !file || !original || !image) throw new Error('Open a binary before saving a Rizin project.');
     const { origin } = (contextId && await getContext(contextId)) || {};
     return forRizin({
-      rzdb: await this.presentProject(), name: file.name, unsaved: image !== original || origin?.kind === 'member', fromText, target: file.target, loadBase: this.loadBase, startOptions: file.options,
+      rzdb: await this.presentProject(), name: file.name, unsaved: image !== original || origin?.kind === 'member', fromText, target: file.target, loadBase: this.loadBase,
     }, release);
   }
 
@@ -1116,7 +1100,6 @@ export class RizinSession {
       name, rzdb: data, original, image,
       metadata: {
         target: file.target,
-        options: file.options,
         analysisKey: await this.analysisKey(),
         runtime: import.meta.env.VITE_RIZIN_VERSION || 'unknown',
         runtimeKey: this.module.runtimeKey,
@@ -1152,7 +1135,7 @@ export class RizinSession {
     const parts = await packProject({
       name: 'program', original, image, rzdb: replaceRecord(unnamed, { ...this.record, files }),
       metadata: {
-        target: file.target, options: file.options, analysisKey: await this.analysisKey(), runtime: 'page', runtimeKey: this.module.runtimeKey,
+        target: file.target, analysisKey: await this.analysisKey(), runtime: 'page', runtimeKey: this.module.runtimeKey,
         originalHash: this._fileHash, ending: file.ending ?? endingOf(file.name), achievedDepth: this.achievedDepth, analysisDepth: this.runtimeConfig.analysisDepth,
       },
       extras: { edits: this.edits.snapshot(), attached: debug ? await this.files.collect([debug]) : [] },
@@ -2916,7 +2899,7 @@ export class RizinSession {
 
     // hashing a large file takes a minute, and a private one is known by nothing else.
     this._fileHash = context?.artifactHash ?? (isLarge(original) ? '' : await computeFileHash(original.whole()));
-    const { target, options, ending } = context ?? file;
+    const { target, ending } = context ?? file;
     this.buildStablePaths({ ...file, ending }, this._fileHash || 'private');
     this.ensureWorkDir();
     this.files.library = Boolean(contextId);
@@ -2937,7 +2920,7 @@ export class RizinSession {
       validateTarget(target, original.size);
       this.runtimeConfig.enableCache = false;
     }
-    this.file = { ...file, target, options, ending };
+    this.file = { ...file, target, ending };
     this.head = context?.currentRevisionId ?? null;
     const revision = this.head ? await getRevision(this.head, original) : undefined;
     if (this.head && (!revision || revision.contextId !== contextId)) throw new Error('Missing project revision.');
@@ -2952,7 +2935,7 @@ export class RizinSession {
 
     this.edits.restore(revision?.editHistory, image);
     const loadBase = context ? context.loadBase : file.loadBase;
-    const entry = !contextId && !restoreProjectData && !loadBase && !options && this.runtimeConfig.enableCache
+    const entry = !contextId && !restoreProjectData && !loadBase && this.runtimeConfig.enableCache
       ? await getCachedAnalysis(this._fileHash, this.runtimeConfig.analysisDepth)
       : null;
     const project = revision?.rzdb ?? restoreProjectData;
@@ -3103,14 +3086,14 @@ export class RizinSession {
   }
 
   // what the engine makes of a file that is no project yet. nothing is kept but its bytes, for the next question.
-  async describeTarget({ data, target, loadBase, options }: TargetQuestion) {
+  async describeTarget({ data, target, loadBase }: TargetQuestion) {
     const original = data || !this.original ? await openBytes(data ?? new Uint8Array()) : this.original;
     checkFileSize(original.size);
     if (target) validateTarget(target, original.size);
     // some formats are known only by the ending of the name.
     const name = data instanceof File ? data.name : !data && this.file?.name || 'preview';
     await this.close();
-    this.file = { name, target, options };
+    this.file = { name, target };
     this.original = original;
     this.loadBase = loadBase;
     this.buildStablePaths(this.file, 'preview');
@@ -3155,10 +3138,10 @@ export class RizinSession {
     return requireComplete(await this.executeCommandDetailed(command));
   }
 
-  async executeCommandDetailed(command: string, maxOutputBytes?: number): Promise<TimedCommand> {
+  async executeCommandDetailed(command: string): Promise<TimedCommand> {
     if (!this._isOpen || !this.file) throw new Error('No file loaded');
     return new Promise<TimedCommand>((resolve, reject) => {
-      this.commandQueue.push({ command, maxOutputBytes, resolve, reject });
+      this.commandQueue.push({ command, resolve, reject });
       void this.processQueue();
     });
   }
@@ -3194,7 +3177,7 @@ export class RizinSession {
         const result = this.runSessionCommand(finalCmd, {
           context: 'command',
           commandLabel: 'Command output',
-          returnFailure: true, direct: true, raw: true, maxOutputBytes: item.maxOutputBytes,
+          returnFailure: true, direct: true, raw: true,
         });
         const cleared = clears(originalCmd) ? result.output.lastIndexOf(ERASE) : -1;
         if (cleared >= 0) result.clearedAt = this.cleanText(result.output.slice(0, cleared)).length;
@@ -3396,7 +3379,7 @@ export class RizinSession {
   }
 
   async readRecords(table: Table) {
-    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id), reportBytes(id, this.runtimeConfig.maxOutputBytes)), this.file?.target,
+    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id)), this.file?.target,
       id === 'omlj' ? parseNativeJson(await this.executeCommand('olj')) as OpenFile[] : undefined);
     const items = await read(table);
     return { items: table === 'irj' ? placeRelocations(items, baseOf(await read('iIj'))) : items, maps: await read('omlj') };
@@ -3555,7 +3538,7 @@ export class RizinSession {
     if (!file || !image) throw new Error('Open a file first.');
     const attached = record.files.filter(({ role }) => role === 'data');
     const own = (await Promise.all(attached.map(async entry => attachedFormats(entry.path, await this.referenceData(entry))))).flat();
-    return { file: { name: file.name, ending: file.ending, target: file.target, loadBase, options: file.options, data: toBlob(image) }, own, maps: mapChanges(this.mapCommand, this.openedMaps)?.changes ?? record.maps };
+    return { file: { name: file.name, ending: file.ending, target: file.target, loadBase, data: toBlob(image) }, own, maps: mapChanges(this.mapCommand, this.openedMaps)?.changes ?? record.maps };
   }
 
   readFormats(own: DataFile[], query: FormatQuery, maps?: MapChanges) {
@@ -3595,8 +3578,6 @@ export class RizinSession {
     if (placed) this.note(workChange(placed, waiting?.items.length ?? 0));
   }
 
-  addsDebugFile = false;
-
   // the notes of the files that were added, by path.
   private async changeFiles(change: FilesChange): Promise<Map<string, string> | undefined> {
     const { files } = this.record;
@@ -3611,8 +3592,7 @@ export class RizinSession {
     await this.files.prepare(next, this.original!, this.filePath);
     const reopen = debugFile(files)?.sha256 !== debugFile(next)?.sha256;
     await this.commitAnnotation(async () => {
-      this.addsDebugFile = reopen && !!added.length;
-      const listed = reopen ? await this.relist(next).finally(() => { this.addsDebugFile = false; }) : next;
+      const listed = reopen ? await this.relist(next) : next;
       this.record.files = listed;
       return {};
     }, () => filesChange({ added, removed: files.find(file => !next.includes(file) && !added.length) }), reopen);
@@ -4085,7 +4065,7 @@ export class RizinSession {
       const rzdb = this.persistNativeProject();
       if (!rzdb?.length) throw new Error('Rizin could not create the project copy.');
       const copy = await createContext({
-        name: name.trim(), ending: file.ending ?? endingOf(file.name), data: { hash: this._fileHash, size: this.original!.size }, original: this.original!, target: file.target, options: file.options, rzdb,
+        name: name.trim(), ending: file.ending ?? endingOf(file.name), data: { hash: this._fileHash, size: this.original!.size }, original: this.original!, target: file.target, rzdb,
         source: contextId, seek: this.getCurrentAddress(),
         analysisDepth: this.runtimeConfig.analysisDepth,
         achievedDepth: this.achievedDepth, analysisKey: await this.analysisKey(),
