@@ -117,6 +117,23 @@ withEngine('leads from the relocations of a windows program to their bytes', asy
   }
 });
 
+withEngine('reads every table without a change to the project', async ({ onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  const file = { name: 'debug-pie', data: fixture('debug-pie') };
+  await session.open(file, { deferAnalysis: true, contextId: (await createContext(file)).id });
+  await session.startAnalysisJob();
+  await session.flush();
+  const before = session.snapshot();
+  expect(before).toMatchObject({ isDirty: false, pendingSave: false, analysisState: 'complete' });
+  for (const table of Object.keys(tables) as Table[]) {
+    await session.readRecords(table);
+    const { isDirty, pendingSave, analysisState, analyzed } = session.snapshot();
+    expect({ isDirty, pendingSave, analysisState, analyzed }, table)
+      .toEqual({ isDirty: false, pendingSave: false, analysisState: 'complete', analyzed: before.analyzed });
+  }
+});
+
 withEngine('gives a record a file offset only where the file holds the bytes of its address', async ({ onTestFinished }) => {
   const session = await startSession();
   onTestFinished(() => session.close());

@@ -35,6 +35,7 @@ function fakeEngine() {
     fail: (error: Error) => waiting.shift()!.reject(error),
     getCurrentAddress: () => '0x1000',
     setWriteMode: vi.fn(async (enable: boolean) => enable),
+    getCommandCatalog: () => ({ afl: { name: 'afl', summary: 'List all functions' }, s: { name: 's', summary: 'Print current address / Seek to address' } }),
     getAutocomplete: vi.fn(() => new Promise<RizinAutocompleteResult | null>((resolve) => { answers.push(resolve); })),
     suggest: async (options: string[], start: number, end: number, endString = '') => {
       answers.splice(0).pop()!({ options, start, end, endString });
@@ -517,6 +518,62 @@ it.each([['q', ['pd 250', 'afl']], ['\x03', ['pd 250']]])('sends the pasted comm
   session.key(key);
   expect((await screen()).includes('Not run: “afl”')).toBe(key === '\x03');
   expect(engine.sent).toEqual(sent);
+});
+
+it('lists, repeats and forgets the commands of the terminal with H', async () => {
+  const session = new TerminalSession();
+  let kept: string[] = [];
+  const { engine, type, settle, screen } = mount(session, undefined, {
+    history: () => kept, remember: command => { kept = [command, ...kept.filter(item => item !== command)]; }, forget: () => { kept = []; }, stored: () => true,
+  });
+  type('s main\r');
+  engine.reply();
+  await settle();
+  type('H~main\r');
+  expect(atob(/^%b64- (\S+)~main$/.exec(engine.sent[1])![1])).toBe('    1  s main\n    2  H~main');
+  engine.reply('    1  s main\n');
+  await settle();
+  type('H 1\r');
+  expect(engine.sent[2]).toBe('s main');
+  engine.reply();
+  await settle();
+  type('H 9\r');
+  type('H-\r');
+  await settle();
+  expect((await screen()).join('\n')).toContain('There is no command “9” in the history.');
+  expect((await screen()).join('\n')).toContain('The command history is empty now.');
+  expect(kept).toEqual([]);
+  expect(engine.sent).toHaveLength(3);
+});
+
+it('leaves the file with q and drops what was entered behind it', async () => {
+  const session = new TerminalSession();
+  const close = vi.fn();
+  const { engine, type, settle, screen } = mount(session, undefined, { close });
+  type('q\r');
+  type('afl\r');
+  engine.reply(report('', { status: 'exit', error: 'Command requested exit' }));
+  await settle();
+  expect(close).toHaveBeenCalledOnce();
+  expect(engine.sent).toEqual(['q']);
+  expect((await screen()).join('\n')).not.toContain('requested exit');
+});
+
+it('says when a question found nothing, and stays silent after a change', async () => {
+  const session = new TerminalSession();
+  const { engine, type, settle, screen } = mount(session);
+  type('s 4\r');
+  engine.reply();
+  await settle();
+  expect((await screen()).join('\n')).not.toContain('nothing');
+  type('afl\r');
+  engine.reply();
+  await settle();
+  expect((await screen()).join('\n')).toContain('There is nothing to show.');
+  type('afl~x\r');
+  engine.reply();
+  await settle();
+  expect((await screen()).join('\n')).toContain('No line is left after the filter.');
 });
 
 it('finds the commands in a pasted text', () => {

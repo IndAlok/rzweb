@@ -434,7 +434,7 @@ withEngine('refuses views and debugger commands that would wait forever', async 
   await engine('e scr.interactive=true').catch(() => undefined);
   await expect(engine('VV')).rejects.toThrow('Visual mode draws on a whole terminal');
   await expect(engine('(w; VV); .(w)')).rejects.toThrow('scr.interactive');
-  await expect(engine('dc')).rejects.toThrow('Live debugging is not available');
+  await expect(engine('dc')).rejects.toThrow('running process');
   expect(await engine('%v 41+1')).toBe('0x2a');
 });
 

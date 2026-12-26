@@ -387,14 +387,14 @@ async function listed(name) {
 // what failed is a notice, what worked is said in the line at the lower edge.
 const told = () => [...notices(), find('footer [aria-live]')].map(node => node?.innerText.replace(/\s+/g, ' ')).join('\n');
 const revisions = () => store('revisions', 'readonly', rows => request(rows.getAll()));
-async function autosaves(count) {
+async function autosaves(count, name = 'states') {
   const main = await select('main');
   for (let i = 0; i < count; i++) {
-    const { currentRevisionId } = await project('states');
+    const { currentRevisionId } = await project(name);
     // the same text again would save nothing.
     await comment(main, 'edit ' + crypto.randomUUID());
     await pressed('Save comment');
-    await until(async () => (await project('states')).currentRevisionId !== currentRevisionId, 'autosave ' + i);
+    await until(async () => (await project(name)).currentRevisionId !== currentRevisionId, 'autosave ' + i);
   }
 }
 
@@ -684,10 +684,11 @@ async function fillStorage(smallest = 2048) {
 
 const { quota } = await navigator.storage?.estimate?.() ?? {};
 check('a storage that is really full makes room and takes the refused save and a new file', async () => {
-  const head = async () => (await project('states')).currentRevisionId;
+  // a project of its own: the library can hold an imported copy of states with the same name.
+  const head = async () => (await project('filled')).currentRevisionId;
   const refused = () => says('The browser has no space for this revision.');
-  await workspace('states');
-  await autosaves(5);
+  await workspace('filled');
+  await autosaves(5, 'filled');
   const at = await select('main');
   for (const action of ['Remove autosaves', 'Remove files']) {
     await fillStorage();
@@ -708,7 +709,7 @@ check('a storage that is really full makes room and takes the refused save and a
     await until(() => !field('Instruction comment') && says('typed before ' + action), 'the comment after ' + action);
   }
   // with a little room left the browser counts what was removed only after it has refused a write.
-  await autosaves(8);
+  await autosaves(8, 'filled');
   await fillStorage(2 ** 23);
   const { quota, usage } = await navigator.storage.estimate();
   const rest = crypto.getRandomValues(new Uint8Array(65536));

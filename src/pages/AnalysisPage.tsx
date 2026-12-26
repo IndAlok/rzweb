@@ -1435,7 +1435,7 @@ export default function AnalysisPage() {
       ) : (!analysisReady || isLoading) && sessionReady && <OpeningNext size={currentFile?.size} phase={loadPhase} loaded={loaded} />}
       {currentView === 'terminal' && activeInstance && (
         <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand}
-          draft={activeTab?.draft} onDraftConsumed={clearDraft} onRestart={restartEngine} onOpenScript={on.openScript} />
+          draft={activeTab?.draft} onDraftConsumed={clearDraft} onRestart={restartEngine} onOpenScript={on.openScript} onClose={act.closeTab} />
       )}
       {currentView === 'disasm' && disassembly}
       {currentView === 'decompiler' && decompiled}
@@ -1482,7 +1482,7 @@ export default function AnalysisPage() {
         steps={readsCode && pane ? { back: neighbour(pane, -1) !== null, forward: neighbour(pane, 1) !== null, go: navigation.stepBeside } : undefined}
         place={companion === 'hex' ? <ByteStatus pane="second" /> : readsCode && pinned ? formatAddress(pinned.address, 0) : undefined} />}
       <div className="min-h-0 flex-1">
-        {companion === 'terminal' && <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" onRestart={restartEngine} onOpenScript={on.openScript}
+        {companion === 'terminal' && <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" onRestart={restartEngine} onOpenScript={on.openScript} onClose={act.closeTab}
           head={tools => <PaneHead title={titleOf(companion)} close={() => setCompanion(activeTabId, 'none')} closeLabel="Close pane">{tools}</PaneHead>} />}
         {companion === 'graph' && flowGraph && <Suspense fallback={<Opening>Loading the graph…</Opening>}><GraphView key={activeTabId} {...flowGraph} onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" /></Suspense>}
         {companion === 'disasm' && (pinned
@@ -1581,7 +1581,7 @@ export default function AnalysisPage() {
           {showDrawer && (
             <Drawer label="Terminal drawer" resize="Resize terminal drawer" height={docks.drawer} onHeight={height => setDock('drawer', height)}>
               <RizinTerminal ref={drawerRef} key={activeTabId} rizin={activeInstance} className="min-h-0 w-full flex-1" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand}
-                draft={activeTab?.draft} onDraftConsumed={clearDraft} onReady={on.drawerReady} onRestart={restartEngine} onOpenScript={on.openScript}
+                draft={activeTab?.draft} onDraftConsumed={clearDraft} onReady={on.drawerReady} onRestart={restartEngine} onOpenScript={on.openScript} onClose={act.closeTab}
                 head={tools => <PaneHead title="Terminal" close={() => setDrawerOpen(false)} closeLabel="Close terminal drawer">{tools}</PaneHead>} />
             </Drawer>
           )}

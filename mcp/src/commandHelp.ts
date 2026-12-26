@@ -1,3 +1,4 @@
+import { statements } from './command.js';
 import { whyUnavailable } from './unavailable.js';
 
 // rizin's help for one command, as `?*j` reports it.
@@ -49,4 +50,23 @@ export function findCommands(catalog: Record<string, CommandHelp>, query: string
     else if (words.every(word => text.includes(word))) ranked[begins() ? 2 : 3].push(help);
   }
   return ranked.flat();
+}
+
+const asks = /^(?:lists?|shows?|prints?|displays?|outputs?|gets?|queries|query|finds?|match|dumps?|search|info|information|describe|manage|alias)\b|\bsearch\b/i;
+const changes = /\b(?:sets?|adds?|changes?|modify|writes?|creates?|renames?|removes?|deletes?|defines?|assign|seek|run|save|manage|alias)\b/i;
+
+// what a finished command leaves unsaid: that it found nothing, or that only its help works here.
+// a command that changes something is silent when it worked, as in rizin.
+export function answerNote(catalog: Record<string, unknown>, source: string, output: string): string | undefined {
+  const [command, ...more] = statements(source);
+  if (!command || more.length || /[>|]/.test(command)) return;
+  const [, name, rest] = /^(?:\d+(?=\D))?\s*([^\s~@?]*)(.*)$/.exec(command)!;
+  if (rest.startsWith('?')) return whyUnavailable(name);
+  if (output.trim()) return;
+  if (/~/.test(rest)) return 'No line is left after the filter.';
+  const { summary = '' } = (catalog[name] ?? {}) as Pick<NativeHelp, 'summary'>;
+  if (/^%(?:btw|==?|lq)$/.test(name)) return 'The result is in $?, `%v` shows it.';
+  // `env NAME` asks, `env NAME=value` sets.
+  const value = /^gets?\b/i.test(summary) && !rest.includes('=');
+  if (asks.test(summary) && !(!value && changes.test(summary) && /^\s+[^@\s]/.test(rest))) return 'There is nothing to show.';
 }

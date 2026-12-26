@@ -199,6 +199,20 @@ it('finds the saved copy of a project file', async () => {
   expect(await savedCopy(bundle)).toBeUndefined();
 });
 
+it('finds the saved copy of a project file that was exported from another address', async () => {
+  const { savedCopy } = await import('../library');
+  const { readProject } = await import('../projectBundle');
+  const data = Uint8Array.of(203, 1);
+  const rzdb = (offset: string, name = 'main') => strToU8(`# project\n/core\noffset=${offset}\n\n/core/flags\n${name}=1\n\n/core/seek\n0=${offset}\n`);
+  const read = async (database: Uint8Array) => {
+    const { data: zip } = await exportLibrary([await createContext({ name: 'exported', data, rzdb: database })]);
+    return { ...(await readProject((await unzip(zip))[(await index(zip))[0].path]))!, name: 'moved' };
+  };
+  const saved = await createContext({ name: 'moved', data, rzdb: rzdb('0x0') });
+  expect((await savedCopy(await read(rzdb('0x40'))))?.id).toBe(saved.id);
+  expect(await savedCopy(await read(rzdb('0x40', 'start')))).toBeUndefined();
+});
+
 it('takes the bytes of attached files that a saved project only lists', async () => {
   const note = Uint8Array.of(204, 7);
   const sha256 = await computeFileHash(note);

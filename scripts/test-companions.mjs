@@ -53,7 +53,7 @@ check('files stay with a project, and a debug file has to belong to the program'
   await until(() => beside().innerText.includes('build ID differs'), 'the refused debug file');
   give(field('Add files'), await fixture('other.debug'), 'other.debug');
   await until(() => beside().innerText.includes('other.debug is not used as a debug file. The GNU build ID differs'), 'the reason for the other role');
-  find('[aria-label="Remove other.debug"]').click();
+  await linked('Remove other.debug');
   await until(() => beside().innerText.includes('No files beside the program'), 'the empty list again');
   give(field('Debug file'), await fixture('shapes.debug'), 'shapes.debug');
   await opened('shapes.c:5');

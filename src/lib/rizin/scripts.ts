@@ -181,7 +181,7 @@ export class ScriptRunner {
     // rizin blames the staged copy as well, and repeats all of a script that it cannot read.
     const log = reached === 'staged' ? '' : result.stderr.replace(/^ERROR: core: (?:Failed to run|Cannot find) script '[^'\n]*\/\.rzweb-script\.rz'$/gm, '').trim();
     // `q` ends a script as well, without a word about it.
-    const quit = !log && statements(source).some(command => /^q!*$/.test(command));
+    const quit = !log && statements(source).some(command => /^(?:q(?:!*|[yn]{2})|exit)$/.test(command));
     // rizin 0.10 gives `. file` the status of its last command, the log has the reason.
     if (result.status !== 'ok' && result.status !== 'unchecked') result.error = undefined;
     if (!result.error && failed && !(reached === 'started' && quit)) result.error = failures[reached];

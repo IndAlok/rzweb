@@ -70,23 +70,23 @@ check('the control with the keyboard is marked', async () => {
 });
 
 check('the page and its dialogs fill the window and no more', async () => {
-  await workspace('compat');
   // the runner for devices shows phones and tablets a wider page, which some measure wrongly.
   const wide = document.querySelector('meta[name=viewport]');
   const { content } = wide;
-  if (content === 'width=1280') {
-    wide.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
-    await until(() => innerWidth <= Math.max(screen.width, screen.height), 'the width of the device');
-    await pause(500);
-  }
   for (const open of [home, () => workspace('compat')]) {
     await open();
+    if (content === 'width=1280') {
+      wide.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
+      await until(() => innerWidth <= Math.max(screen.width, screen.height), 'the width of the device');
+      await pause(500);
+    }
     const app = find('.app-height').getBoundingClientRect();
-    expect(Math.abs(app.height - innerHeight) < 2 && document.documentElement.scrollHeight <= innerHeight, `the page is ${app.height} high in ${innerHeight}`);
-  }
-  if (wide.content !== content) {
-    wide.content = content;
-    await pause(500);
+    const [height, inner, whole] = [app.height, innerHeight, document.documentElement.scrollHeight];
+    if (wide.content !== content) {
+      wide.content = content;
+      await pause(500);
+    }
+    expect(Math.abs(height - inner) < 2 && whole <= inner, `the page is ${height} high in ${inner}, its content ${whole}`);
   }
   await openSettings();
   await pause(300);

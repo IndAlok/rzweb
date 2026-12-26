@@ -8,6 +8,7 @@ const PERSISTED_HISTORY_SIZE = 100;
 interface SessionState {
   commandHistory: string[];
   addToHistory: (command: string) => void;
+  clearHistory: () => void;
   // what the second pane showed last.
   pane?: Companion;
 }
@@ -22,6 +23,8 @@ const initialize: StateCreator<SessionState> = (set) => ({
       return { commandHistory: [command, ...filtered].slice(0, MAX_HISTORY_SIZE) };
     });
   },
+
+  clearHistory: () => set({ commandHistory: [] }),
 });
 
 export const createTemporarySession = () => createStore(initialize);

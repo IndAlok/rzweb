@@ -1,4 +1,5 @@
 import type { Terminal } from '@xterm/xterm';
+import { answerNote } from '../../../mcp/src/commandHelp';
 import { describeRequest } from '@/lib/rizin/closing';
 import { whyUnavailable } from '../../../mcp/src/unavailable';
 import { commandMarks, helpOf, markHelp, markText } from '@/lib/rizin/commandMarks';
@@ -17,10 +18,15 @@ const FIRST: Cell = { row: 0, column: 0 };
 
 export interface TerminalHost {
   term: Terminal;
-  engine: Pick<RizinInstance, 'getCurrentAddress' | 'executeCommandDetailed' | 'getAutocomplete' | 'ahead' | 'stop' | 'stopStep' | 'setWriteMode'>;
+  engine: Pick<RizinInstance, 'getCurrentAddress' | 'executeCommandDetailed' | 'getAutocomplete' | 'getCommandCatalog' | 'ahead' | 'stop' | 'stopStep' | 'setWriteMode'>;
   // newest first.
   history: () => string[];
   remember: (command: string) => void;
+  forget?: () => void;
+  // whether the history outlives the page.
+  stored?: () => boolean;
+  // leaves the file, after asking about unsaved work.
+  close?: () => void;
   completion: () => { minChars: number; maxResults: number };
   // asks whether to restart the engine.
   restart?: () => void;
@@ -45,6 +51,7 @@ interface Queued {
 
 const dim = (text: string) => color('90', text);
 const yellow = (text: string) => color('33', text);
+const base64 = (text: string) => btoa(Array.from(new TextEncoder().encode(text), byte => String.fromCharCode(byte)).join(''));
 const quote = (command: string) => '“' + (command.length > 60 ? command.slice(0, 60) + '…' : command) + '”';
 
 function sharedPrefix(values: string[]) {
@@ -348,10 +355,35 @@ export class TerminalSession {
     }
   }
 
+  // the history of rizin (`H`) is the one of this terminal. says what it did, or gives the command that lists it.
+  private ownHistory(command: string): { list: string } | { say: string } | { again: string } | undefined {
+    const [, change, index, rest = ''] = /^H(?:([-+])|\s+([^\s~|>@;]+))?\s*([~|>].*)?$/.exec(command) ?? [undefined];
+    if (rest === undefined || !this.host || !/^H/.test(command)) return;
+    const said = [...this.host.history()].reverse();
+    if (change === '-') {
+      this.host.forget?.();
+      return { say: 'The command history is empty now.' };
+    }
+    if (change) return { say: this.host.stored?.() ? 'The command history is saved after each command.' : 'The command history of this file is kept only until it closes.' };
+    if (index) {
+      const again = /^\d+$/.test(index) ? said[Number(index) - 1] : undefined;
+      if (!again) return { say: `There is no command ${quote(index)} in the history. H lists them with their numbers.` };
+      return /^H\s*\d/.test(again) ? { say: `Command ${index} calls the history itself. H lists the others.` } : { again };
+    }
+    // the engine prints the list, so that ~, | and > work on it.
+    return { list: '%b64- ' + base64(said.map((text, i) => String(i + 1).padStart(5) + '  ' + text).join('\n')) + rest };
+  }
+
   private async run({ command, group }: Queued) {
     const engine = this.engine!;
+    const own = this.ownHistory(command);
+    if (own && !('list' in own)) {
+      if ('say' in own) this.append([dim(own.say)]);
+      else this.queue.unshift({ command: own.again, group });
+      return this.next();
+    }
     const started = performance.now();
-    const answer = engine.executeCommandDetailed(command);
+    const answer = engine.executeCommandDetailed(own?.list ?? command);
     this.running = { command, id: answer.id };
     this.draw();
     this.host?.changed();
@@ -360,15 +392,19 @@ export class TerminalSession {
     let refused = false;
     let failed = false;
     let locked = false;
+    let leaves = false;
     try {
       const report = await answer;
       locked = !!report.locked;
-      notes = locked ? lockedNotes(command, report) : commandNotes(report);
+      leaves = report.status === 'exit' && !!this.host?.close;
+      notes = leaves ? [] : locked ? lockedNotes(command, report) : commandNotes(report);
       refused = !!report.error && !locked;
       // only for the command itself. a string of the file can hold the same bytes.
       const cleared = statements(command).some(part => /^(?:clear|cls)$/.test(part)) ? report.output.lastIndexOf('\x1b[2J') : -1;
       if (cleared >= 0) this.clear();
       const shown = cleared < 0 ? report.output : report.output.slice(cleared + 4).replace(cursorHome, '');
+      const note = !notes.length && !refused && cleared < 0 && answerNote(engine.getCommandCatalog(), command, report.output);
+      if (note) notes.push(dim(note));
       if (shown.trim()) output = shown.replace(erase, '').split('\n');
       const asked = helpOf(command);
       if (asked !== undefined && output.length) {
@@ -391,8 +427,9 @@ export class TerminalSession {
     this.running = null;
     this.elapsed = Math.round(performance.now() - started);
     this.append(notes);
-    if (failed) this.dropQueue();
+    if (failed || leaves) this.dropQueue();
     else if (refused && group) this.dropQueue(group);
+    if (leaves) this.host?.close?.();
     if (output.length > PAGE_LINES) {
       this.hideCompletion();
       this.pager = { lines: output, next: 0, all: false };

@@ -5,10 +5,11 @@ import { address64 } from '../../../mcp/src/location';
 import { projectName } from '../../../mcp/src/names';
 import { FileBytes } from '../../../mcp/src/fileBytes';
 import { validateTarget } from '../../../mcp/src/target';
+import { sameProject } from '../../../mcp/src/revision';
 import { isLarge } from '../../../mcp/src/revisionImage';
 import { computeFileHash } from './analysisCache';
 import { joinParts, toBlob } from './blobSource';
-import { createContext, getArtifact, getRevision, hasArtifact, listContextsForHash, listRevisionMeta, openOriginal, putArtifact, readWorkspace } from './contextStore';
+import { createContext, getArtifact, getProjectData, getRevision, hasArtifact, listContextsForHash, listRevisionMeta, openOriginal, putArtifact, readWorkspace } from './contextStore';
 import { inWorker, type ReadOptions } from './fileImport';
 import { checkEnding, checkOrigin, encodeProjectBundle, isDepth, type ProjectBundle } from './projectBundle';
 import { importProjectContext, openProject, storeFile, unpackProject } from './projectImport';
@@ -111,7 +112,7 @@ export const isLibrary = (zip: Blob) => readZip(zip).then(rowsOf).then(rows => !
 
 type Copies = ReadonlySet<string>;
 
-async function findCopy(name: string, hash: string, taken: Copies, saved?: { working: string; database: string }, place?: string) {
+async function findCopy(name: string, hash: string, taken: Copies, saved?: { working: string; database: string; rzdb: Uint8Array }, place?: string) {
   for (const ctx of await listContextsForHash(hash)) {
     if (ctx.name !== name || taken.has(ctx.id)) continue;
     if (!saved) {
@@ -120,7 +121,11 @@ async function findCopy(name: string, hash: string, taken: Copies, saved?: { wor
     }
     const head = (await listRevisionMeta(ctx.id)).find((row) => row.id === ctx.currentRevisionId);
     const identity = head?.identity;
-    if (identity && identity.databaseHash === saved.database && identity.workingHash === saved.working) return ctx;
+    if (identity?.workingHash !== saved.working) continue;
+    if (identity.databaseHash === saved.database) return ctx;
+    // going to another address changes the database but is no change of the project.
+    const database = await getProjectData(head!.id);
+    if (database && sameProject(database, saved.rzdb)) return ctx;
   }
   return undefined;
 }
@@ -130,7 +135,7 @@ export async function savedCopy({ name, binary, rzdb, metadata }: ProjectBundle,
   const working = metadata?.workingHash ?? await computeFileHash(binary!);
   const database = metadata?.databaseHash ?? await computeFileHash(rzdb);
   for (const hash of new Set([metadata?.originalHash ?? working, working])) {
-    const found = await findCopy(name, hash, taken, { working, database });
+    const found = await findCopy(name, hash, taken, { working, database, rzdb });
     if (found) return found;
   }
   return undefined;

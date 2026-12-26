@@ -59,7 +59,7 @@ import {
   analysisChange, annotationChange, bytesChange, commandChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
   settingChange, typeChange, typedAddressChange, workChange,
 } from './changeLog.js';
-import { findCommands, readCatalog } from './commandHelp.js';
+import { answerNote, findCommands, readCatalog } from './commandHelp.js';
 import { commandAdvice } from './commandAdvice.js';
 import { changedFirst, findSettings, prepareSetting, readSettings, refusedSetting, type SettingScope } from './settings.js';
 import { commandEffect, OutputTooLarge, textWindow, writesBytes, type CommandReport, requireComplete, holdDecoder } from './command.js';
@@ -2562,7 +2562,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs ' + wording.right('write') + '.' };
       } else if (!rights.write && writesBytes(command)) {
         failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
-      } else if (report.error) failed = { code: 'command-failed', message: (!report.log.trim() && refusedSetting(run, command)) || report.error };
+      } else if (report.status === 'exit') failed = { code: 'command-failed', message: 'There is no session to leave here. context_close closes the file and keeps the work on it.' };
+      else if (report.error) failed = { code: 'command-failed', message: (!report.log.trim() && refusedSetting(run, command)) || report.error };
       const advice = commandAdvice(run, command, report, report.log);
       if (rights.write && commandEffect(command, report) !== 'none') {
         // another call may replace the live core, so save an edit right away.
@@ -2577,9 +2578,10 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       if (rest.truncated) failed ??= { code: 'too-large', message: 'The output was cut, because it does not fit one reply.' };
       if (rest.invalidUtf8) failed ??= { code: 'command-failed', message: 'The output is not valid UTF-8.' };
       const lost = engine.lostMaps.filter(at => !lostMaps.includes(at));
+      const note = [lost.length && lostText(lost), !failed && !log && !advice && answerNote(engine.commandCatalog(), command, report.output)].filter(Boolean).join(' ');
       // the saved project that opens next has its own.
       const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
-      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, advice, note: lost.length ? lostText(lost) : undefined, seek, revision_id }), isError: Boolean(failed) };
+      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, advice, note: note || undefined, seek, revision_id }), isError: Boolean(failed) };
     })
   );
 

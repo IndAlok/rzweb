@@ -27,13 +27,48 @@ const reasons = new Map(Object.entries({
   pkill: 'Other programs of this computer are out of reach here, so none can be ended.',
 }));
 
-export const whyUnavailable = (name: string): string | undefined => reasons.get(name);
+// the same for whole families of names.
+const emulate = '`aei; aeim; aeip` starts the emulation at the current address';
+const families: [RegExp, string][] = [
+  [/^!!?$|^R!$/, 'Programs of the computer cannot be started here. `ls`, `cat` and `sort` are commands of Rizin, `~word` filters output and `> file` writes it.'],
+  [/^#!$/, 'Script interpreters are programs of the computer, which cannot be started here. The scripts of this app run JavaScript and Rizin commands.'],
+  [/^R/, 'There are no network connections here, so no remote sessions, web servers or gdb servers. Commands run on the open file.'],
+  [/^%(?:i[enykpm]?|_)$/, 'This command waits for a key or a typed answer, and commands here run without one. `%= 5` sets the value and `yw text` fills the clipboard.'],
+  [/^%if$/, 'Rizin only answers `%if` in an interactive session. `%= 1+1; %v` evaluates and shows a value, `%% <cmd>` runs a command when it is not 0.'],
+  [/^%[01]$/, 'These tabs belong to the visual mode of a terminal. The views of this app take its place.'],
+  [/^<$/, 'This command types keys into full-screen views, and there are none of those here.'],
+  [/^\?\*\*\*?e?$/, 'This search needs a full-screen terminal. `?*~word` searches all commands, `el~word` all settings.'],
+  [/^(?:ee|doe|\.-)$/, 'This command opens a text editor of the computer. `e key=value` changes a setting, `. file` runs a script.'],
+  [/^\.\.$/, 'This command starts the file as a program, which is not possible here. `. file` runs a Rizin script.'],
+  [/^dr(?![TR])/, 'This command reads the registers of a running process. `ar` shows and sets the registers of the emulation, ' + emulate + '.'],
+  [/^de(?!x)/, 'These watchpoints belong to a running process. `aes` steps the emulation, `aesue` steps until an expression matches, ' + emulate + '.'],
+  [/^ds[^u]|^dsu(?!o)/, 'This command steps a running process. `aes` steps the emulation, `aeso` steps over a call, `aesu` goes on to an address, ' + emulate + '.'],
+  [/^dc/, 'This command continues a running process. `aec` continues the emulation, `aecu` up to an address, ' + emulate + '.'],
+  [/^dm(?!i\.)/, 'This command reads the memory of a running process. `om` lists what is mapped here, `iS` the sections and `ii` the imports of the file.'],
+  [/^dbt(?![eds]$)/, 'A backtrace needs a running process. `axt` lists who calls an address and `agc` draws the calls.'],
+  [/^dtg/, 'This graph has the calls that a running process made. `agc` draws the calls of the open file.'],
+  [/^dbm$/, 'A module has no address before a process loads it. `db @ address` marks a place in the open file.'],
+  [/^(?:dbW|dW)/, 'Window messages need a running Windows process, and nothing runs here.'],
+  [/^dx/, 'This command runs code inside a process. `aex` runs an instruction in the emulation, ' + emulate + '.'],
+  [/^dd/, 'These are the open files of a running process. `ol` lists the files that are open here, `on` opens another one.'],
+  [/^(?:dp|dw|dk$|dg|do|dl$|di[jq]?$|dtc|dts)/, 'No process can be started, attached to or signalled here. The emulation runs code of the file instead, ' + emulate + '.'],
+];
+
+const pager = '`~..` and `~...` open a full-screen list, which rizin does not have here. Long output is shown page by page, `~word` filters it.';
+const pipe = 'Programs cannot be started here, so there is nothing to pipe into. `~word` filters lines, `~:0..9` takes some of them, `~?` counts them and `> file` writes them.';
+
+export const whyUnavailable = (name: string): string | undefined =>
+  reasons.get(name) ?? families.find(([rule]) => rule.test(name.trim()))?.[1];
 
 // the first command of a line that cannot run here. asking for its help is fine.
 export function unavailableIn(source: string): string | undefined {
+  if (/^\s*#!(?!\?)/m.test(source)) return whyUnavailable('#!');
   for (const command of statements(source)) {
-    const reason = whyUnavailable(/^[^\s@~|>]*/.exec(command)![0]);
+    const [, name = '', rest = ''] = /^(?:\d+\s*)?(!!?|<|\?\*{2,3}e?|\.\.(?=\s)|\.-|[^\s?~@|>]+)(.*)$/.exec(command) ?? [];
+    const reason = rest.startsWith('?') ? undefined : whyUnavailable(name);
     if (reason) return reason;
+    if (/~[^|>]*\.\.\.?$/.test(rest) && !/:-?\d*\.\.$/.test(rest)) return pager;
+    if (/\|\s*(?![HT.](?:\s|$))[^\s|]/.test(rest)) return pipe;
   }
 }
 

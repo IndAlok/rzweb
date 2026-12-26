@@ -88,6 +88,8 @@ interface RizinTerminalProps {
   // asks whether to restart the engine, for a command that nothing else ends.
   onRestart?: () => void;
   onOpenScript?: (text: string) => void;
+  // `q` leaves the file as its tab does.
+  onClose?: () => void;
   // the head of the pane around the tools. without one they get a line of their own.
   head?: (tools: ReactNode) => ReactNode;
 }
@@ -142,7 +144,7 @@ function describe({ textarea, options }: Terminal) {
 }
 
 export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
-  ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, draft, onDraftConsumed, onRestart, onOpenScript, head }, ref) => {
+  ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, draft, onDraftConsumed, onRestart, onOpenScript, onClose, head }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const terminalRef = useRef<Terminal | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
@@ -169,9 +171,9 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
     }, [tab, terminalHistory, project]);
 
     // the open terminal reads these when it needs them, so a new value does not reconnect it.
-    const latest = useRef({ options, history, onRestart, onReady });
+    const latest = useRef({ options, history, onRestart, onReady, onClose });
     useLayoutEffect(() => {
-      latest.current = { options, history, onRestart, onReady };
+      latest.current = { options, history, onRestart, onReady, onClose };
     });
     // the engine turns to a waiting command without a word to the session.
     useLayoutEffect(() => rizin?.onStateChanged(changed), [rizin]);
@@ -292,6 +294,9 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
             engine: rizin,
             history: () => latest.current.history?.getState().commandHistory ?? [],
             remember: (command) => latest.current.history?.getState().addToHistory(command),
+            forget: () => latest.current.history?.getState().clearHistory(),
+            stored: () => !rizin.temporary,
+            close: () => latest.current.onClose?.(),
             completion: () => {
               const { terminalAutocompleteMinChars, terminalAutocompleteMaxResults } = useSettingsStore.getState();
               return { minChars: terminalAutocompleteMinChars, maxResults: terminalAutocompleteMaxResults };
