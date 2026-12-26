@@ -406,6 +406,8 @@ class Handler(SimpleHTTPRequestHandler):
             name = self.path.rsplit('/', 1)[-1]
             tests = Path(__file__).parent.parent / 'mcp/test'
             folders = environ['RZWEB_CONTAINERS'], environ['RZWEB_FIXTURES'], tests / 'firmware', tests / 'formats'
+            if '/commands/' in self.path:
+                folders = tests / 'commands', tests / 'programs', *folders
             data = next((path.read_bytes() for folder in folders for path in Path(folder).iterdir() if path.is_file() and path.name == name), None)
             if data is None:
                 self.send_error(404)
@@ -437,7 +439,7 @@ IDBObjectStore.prototype.put = function(...args) {
             self.end_headers()
             self.wfile.write(data)
             return
-        elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs', '/suite/hostile-elf.mjs', '/suite/many-lines.mjs'):
+        elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs', '/suite/hostile-elf.mjs', '/suite/many-lines.mjs', '/suite/command-kit.mjs'):
             data = readable(Path(__file__).with_name(self.path[7:]).read_bytes())
             self.send_response(200)
             self.send_header('Content-Type', 'application/javascript')
@@ -445,6 +447,9 @@ IDBObjectStore.prototype.put = function(...args) {
             self.end_headers()
             self.wfile.write(data)
             return
+        elif self.path == '/suite/commands.json':
+            tests = Path(__file__).parent.parent / 'mcp/test'
+            data = json.dumps({'rows': json.loads((tests / 'commands.json').read_text()), 'files': sorted(path.name for path in (tests / 'commands').iterdir())}).encode()
         elif self.path == '/tiny':
             data = sample.read_bytes()
         elif self.path in ('/objects.a', '/high.elf', '/tiny.debug'):
