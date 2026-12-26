@@ -237,7 +237,7 @@ parity(
       });
       const read = vi.spyOn(session as unknown as { refreshAnalysisData: (plan: object) => Promise<object> }, 'refreshAnalysisData');
       expect(await session.executeCommandDetailed('zznotarealcommand @ main')).toMatchObject({
-        status: 'unknown', error: "Command 'zznotarealcommand' does not exist.", output: '',
+        status: 'unknown', error: "Command 'zznotarealcommand' does not exist. `?*~zznotarealcommand` searches the help.", output: '',
       });
       expect(read.mock.calls[0][0]).toMatchObject({ refreshFunctions: false, refreshStrings: false });
       await expect(session.executeCommand('zznotarealcommand')).rejects.toThrow('does not exist');

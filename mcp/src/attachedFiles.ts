@@ -1,5 +1,5 @@
 import { matchDebugFile, mayBeDebugFile, pdbPath, type DebugIdentity } from './debugMatch.js';
-import type { FileBytes } from './fileBytes.js';
+import { FileBytes } from './fileBytes.js';
 import { projectPath, type FileRole } from './projectFiles.js';
 import { parseRecords } from './records.js';
 import { isReferenceData, type DataFile } from './referenceData.js';
@@ -70,7 +70,7 @@ export function roleOf(path: string, data: Uint8Array, program: FileBytes, run: 
     matchDebugFile(program, data);
     return { role: 'debug' };
   } catch (error) {
-    if (mayBeDebugFile(data)) note = `${nameOf(path)} is not used as a debug file. ${error instanceof Error ? error.message : error}`;
+    if (mayBeDebugFile(FileBytes.of(data))) note = `${nameOf(path)} is not used as a debug file. ${error instanceof Error ? error.message : error}`;
   }
   const named = (command: 'ilj' | 'ixfj') => parseRecords(command, run(command)).some(row => nameOf(projectPath(String(row))) === nameOf(path));
   return named('ilj') ? { role: 'library' } : named('ixfj') ? { role: 'source' } : { role: 'other', note };

@@ -43,8 +43,9 @@ export function openElf(file: FileBytes) {
       }
       return { names, rows: Array.from({ length: count }, (_, i) => {
         const row = table + i * entrySize;
-        return { nameIndex: u32(row), kind: u32(row + 4), wideAlign: word(row + (wide ? 48 : 32)) === 8n,
-          bounds: () => bounds(row + (wide ? 24 : 16), row + (wide ? 32 : 20)) };
+        const place = () => bounds(row + (wide ? 24 : 16), row + (wide ? 32 : 20));
+        return { nameIndex: u32(row), kind: u32(row + 4), wideAlign: word(row + (wide ? 48 : 32)) === 8n, bounds: place,
+          unpackedSize: () => Number(word(row + 8) & 0x800n ? word(place().offset + (wide ? 8 : 4)) : place().size) };
       }) };
     },
     segments() {

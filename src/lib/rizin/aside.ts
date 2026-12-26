@@ -4,7 +4,7 @@ import { libraryExports } from './linkedLibraries';
 import type { RizinInstance } from './RizinInstance';
 import type { Aside, AsideResult } from './toolHost';
 
-type Probe = Pick<RizinInstance, 'evaluate' | 'readFormats' | 'executeCommand'>;
+type Probe = Pick<RizinInstance, 'evaluate' | 'readFormats' | 'executeCommand' | 'executeCommandDetailed'>;
 
 export const answerAside = async (probe: Probe, { start, format, exports, debug }: Omit<Aside, 'file' | 'project'>): Promise<AsideResult> => ({
   evaluated: start && await probe.evaluate(start),
@@ -14,4 +14,4 @@ export const answerAside = async (probe: Probe, { start, format, exports, debug 
 });
 
 export const readAside = ({ file, project, ...ask }: Aside, signal: AbortSignal) =>
-  withReadOnlyFile(file, probe => answerAside(probe, ask), signal, project);
+  withReadOnlyFile(file, probe => answerAside(probe, ask), signal, project, !ask.debug);

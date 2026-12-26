@@ -12,7 +12,7 @@ const kept: Record<string, Row> = {
   'rzweb-settings': {
     theme: 'nord', density: 'large', codeSize: 16, codeFont: 'Courier', firstView: 'hex', letterKeys: false, terminalFontSize: 18, terminalScrollback: 5000,
     terminalAutocompleteMinChars: 3, terminalAutocompleteMaxResults: 20, terminalHistory: 'shared', terminalScreenReader: true, analysisDepth: 3, ioCache: false,
-    maxOutputSizeMb: 32, showLineNumbers: false, showBytes: false, showSourceLines: true, hexColumns: 16, hexText: false, cacheVersions: false, noAnalysis: true, openWritable: true,
+    maxOutputSizeMb: 32, showLineNumbers: false, showBytes: false, showSourceLines: true, hexColumns: 16, hexText: false, cacheVersions: false, noAnalysis: true, openWritable: true, startScript: 'own',
     symbolServers: { elf: 'https://a.test' }, sidebarOpen: false, inspectorOpen: true, drawerOpen: true, marksOpen: true,
     docks: { functions: 300, inspector: 320, drawer: 210, sheet: 90 }, columnWidths: { Strings: { Text: 40 } }, librarySort: { by: 'name', descending: false },
   },

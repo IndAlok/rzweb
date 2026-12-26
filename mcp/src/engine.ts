@@ -2,12 +2,15 @@ import { engineFolder } from './engineFolder.js';
 import { ToolError } from './toolError.js';
 import { commandBridge, commandEffect, guardCalls, requireComplete, withReason, type CheckedCommand, type CommandReport } from './command.js';
 import { emptyRecord, hasWork, readRecord, writeRecord } from './analysisRecord.js';
+import { mendSignatures } from './earlierProject.js';
 import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
+import { CommandFiles } from './commandFiles.js';
 import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } from './fileMaps.js';
 import { readBase, saveAtBase } from './loadBase.js';
 import { programPath } from './names.js';
 import type { ProjectFile } from './projectFiles.js';
+import { reportBytes } from './records.js';
 import { projectBase } from './revision.js';
 import { settingValues, textListing } from './settings.js';
 import { runtimeKey } from './stages.js';
@@ -20,7 +23,8 @@ import { checkAsset, checkSessionExports, hasPatch, parseManifest, type RuntimeF
 import { EngineFile, type EngineFiles } from './engineFile.js';
 import type { Progress } from './fileSearch.js';
 import type { FileBytes } from './fileBytes.js';
-import { configureTarget, rawBridge, type MapRaw, validateTarget, type RawTarget, type OpenRaw } from './target.js';
+import { configureTarget, rawBridge, type MapRaw, validateTarget, type RawTarget, type OpenRaw, type OpenWith } from './target.js';
+import { openStarted, type OpenedWith } from './startOptions.js';
 import { parseNativeJson } from './nativeJson.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,6 +33,7 @@ import { compileFunction } from 'node:vm';
 export interface NativeApi {
   mapRaw?: MapRaw;
   openRaw?: OpenRaw;
+  openWith?: OpenWith;
   createSession: () => number;
   closeSession: (id: number) => number;
   openFile: (id: number, filePath: string, writeMode: number, ioCache: number) => number;
@@ -50,6 +55,10 @@ interface EmscriptenModule {
     mkdir: (path: string) => void;
     unlink: (path: string) => void;
     rmdir: (path: string) => void;
+    readdir: (path: string) => string[];
+    stat: (path: string) => { mode: number; mtime: Date | number };
+    utime: (path: string, atime: number, mtime: number) => void;
+    chdir: (path: string) => void;
   };
   cwrap: (name: string, returnType: string, argTypes: string[]) => (...args: unknown[]) => unknown;
   onRuntimeInitialized?: () => void;
@@ -124,6 +133,7 @@ export interface OpenOptions {
   target?: RawTarget;
   // for a file without a saved project. a project names its own base.
   loadBase?: string;
+  options?: OpenedWith;
   // of the original file. it becomes part of the path that a project remembers.
   hash?: string;
   ending?: string;
@@ -200,6 +210,7 @@ export class WasmEngine {
   private file: EngineFile | null = null;
   private filePath = '';
   private projectPath = '';
+  commandFiles?: CommandFiles;
   private debugFile: StagedFile | undefined;
   private target?: RawTarget;
   ownBase?: string;
@@ -305,9 +316,10 @@ export class WasmEngine {
     try {
       live.FS.mkdir('/work');
     } catch { /* exists */ }
+    this.commandFiles = new CommandFiles(live.FS);
   }
 
-  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash, ending, debugFile }: OpenOptions = {}): Promise<void> {
+  async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, options, hash, ending, debugFile }: OpenOptions = {}): Promise<void> {
     await this.ensureModule();
     this.close();
     const api = this.api!;
@@ -325,7 +337,8 @@ export class WasmEngine {
       this.file = new EngineFile(mod.FS, this.filePath, bytes);
       this.file.reading = (at, size) => this.reading(at, size);
       if (debugFile) stageFile(mod.FS, this.debugFile = debugFile);
-      if (target) this.openTarget(api, id, target, bytes.size);
+      if (options) this.openStarted(api, id, { target, loadBase: rzdb?.byteLength ? projectBase(rzdb) : loadBase, options }, bytes.size);
+      else if (target) this.openTarget(api, id, target, bytes.size);
       else this.openFile(api, id, rzdb?.byteLength ? projectBase(rzdb) : loadBase, Boolean(rzdb?.byteLength));
       this.openedSettings = settingValues(this.read);
       this.openedMaps = knownMaps(this.read);
@@ -360,7 +373,8 @@ export class WasmEngine {
     this.forget();
     const [api, id] = [this.api!, this.sessionId!];
     const record = readRecord(rzdb);
-    this.module!.FS.writeFile(this.projectPath, rzdb);
+    const whole = mendSignatures(rzdb, () => this.saveRzdb());
+    this.module!.FS.writeFile(this.projectPath, whole);
     dropChangedVariables(command => this.cmd(command), rzdb);
     const applied = api.applyProject ? api.applyProject(id, this.projectPath) : api.loadProject(id, this.projectPath, 1);
     if (!applied) throw new ToolError('damaged-project', api.getLastError(id) || 'Rizin could not load this project.');
@@ -376,6 +390,17 @@ export class WasmEngine {
       throw new ToolError('open-failed', api.getLastError(id) || 'Could not map raw input.');
     }
     configureTarget(this.read, id, target, api.mapRaw);
+  }
+
+  private openStarted(api: NativeApi, id: number, way: { target?: RawTarget; loadBase?: string; options: OpenedWith }, size: number) {
+    const { openWith } = api;
+    if (!openWith) throw new ToolError('unsupported', 'This runtime does not support start options.');
+    if (way.target) validateTarget(way.target, size);
+    Object.assign(this, openStarted({
+      files: this.module!.FS, base: () => readBase(this.read),
+      open: options => openWith(id, this.filePath, options, 0, 1) ? undefined : api.getLastError(id) || 'Rizin could not open this file.',
+    }, way));
+    if (way.target) configureTarget(this.read, id, way.target, api.mapRaw);
   }
 
   private openFile(api: NativeApi, id: number, wanted: string | undefined, saved: boolean) {
@@ -416,7 +441,7 @@ export class WasmEngine {
   readReport(command: string) {
     const known = this.lists.get(command);
     if (known) return known;
-    const result = this.commandResult(command, 'query', this.reportLimit);
+    const result = this.commandResult(command, 'query', reportBytes(command, this.reportLimit));
     // a stopped command has read only a part.
     if (result.interrupted) throw new Error('Stopped.');
     const report = withReason(result);
@@ -515,6 +540,7 @@ export class WasmEngine {
       if (!path) continue;
       try { this.module?.FS.unlink(path); } catch { /* File was never staged. */ }
     }
+    this.commandFiles?.clear();
     this.filePath = this.projectPath = '';
     this.file = null;
     this.debugFile = undefined;

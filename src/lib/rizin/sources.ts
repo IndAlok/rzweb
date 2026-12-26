@@ -2,14 +2,14 @@ import { projectPath, type ProjectFile } from '../../../mcp/src/projectFiles';
 import { matchSources, type SourceMatch } from '../../../mcp/src/sourceLines';
 import { moveRecords } from '../../../mcp/src/elfCompanion';
 import { debugRecords } from './debugCompanion';
-import { commandOf, readTable } from './records';
+import { commandOf, readTable, reportBytes } from './records';
 import type { RizinInstance } from './RizinInstance';
 
 export const sourceLimit = 4 * 2 ** 20;
 
 // what the debug information says. its records stay when the debug file itself is missing.
 async function readSources(rizin: RizinInstance, projectId: string, files: ProjectFile[], table: 'ixj' | 'ixfj') {
-  const rows = readTable(table, await rizin.executeCommandDetailed(commandOf(table)), rizin.currentFile?.target);
+  const rows = readTable(table, await rizin.executeCommandDetailed(commandOf(table), reportBytes(table)), rizin.currentFile?.target);
   if (rows.length) return rows;
   const records = await debugRecords(rizin, projectId, files, new AbortController().signal);
   return records ? moveRecords(records.reports[table], rizin.ownBase, rizin.loadBase) : [];

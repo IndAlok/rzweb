@@ -1,3 +1,4 @@
+import type { StartRun } from '../../../mcp/src/startOptions';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { downloadBytes } from '@/lib/utils/download';
@@ -83,6 +84,9 @@ interface RizinTerminalProps {
   onReady?: () => void;
   pendingCommand?: string | null;
   onPendingCommandConsumed?: () => void;
+  // what the file was opened with.
+  starting?: StartRun;
+  onStarted?: () => void;
   // text for the line, without running it.
   draft?: string;
   onDraftConsumed?: () => void;
@@ -152,7 +156,7 @@ async function visit(address: string) {
 }
 
 export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
-  ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, draft, onDraftConsumed, onRestart, onOpenScript, onClose, head }, ref) => {
+  ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, starting, onStarted, draft, onDraftConsumed, onRestart, onOpenScript, onClose, head }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const terminalRef = useRef<Terminal | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
@@ -386,6 +390,12 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       session.submit(pendingCommand);
       onPendingCommandConsumed?.();
     }, [terminalReady, session, pendingCommand, onPendingCommandConsumed]);
+
+    useEffect(() => {
+      if (!terminalReady || !session || !starting) return;
+      session.start(starting);
+      onStarted?.();
+    }, [terminalReady, session, starting, onStarted]);
 
     useEffect(() => {
       if (!terminalReady || !session || !draft) return;

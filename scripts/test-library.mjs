@@ -288,6 +288,15 @@ check('the original bytes come back in one step and changes go back to the snaps
   expect(rows[0].startsWith('Restore, current') && rows[0].includes('Restored from Snapshot of '), 'newest revision ' + rows[0]);
   expect(rows[1].startsWith('Edits'), 'the state before is gone: ' + rows[1]);
   expect(button('Export v1', dialog()), 'the older format is refused for an ordinary project');
+  for (const [label, ending, version] of [['Export .rzdb', '.rzdb', 29], ['Export .rzdb for 0.9', '.rizin-0.9.rzdb', 25]]) {
+    files.clear();
+    button(label, dialog()).click();
+    const [name, data] = await until(() => [...files].find(([file]) => file.endsWith(ending)), 'the file of ' + label);
+    const text = new TextDecoder().decode(data);
+    expect(text.includes(`\nversion=${version}\n`), label + ' has another version');
+    expect(/^raw=.+\nrelative=.+$/m.test(text), label + ' does not name its binary');
+    await until(() => says('rizin -p ' + name), 'the steps for ' + label);
+  }
   await dismiss();
 });
 

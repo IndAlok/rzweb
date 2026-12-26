@@ -50,6 +50,8 @@ withEngine('a command without a reason of its own gets one', async () => {
   expect(await advice('afbc 0x400248 1 @ main')).toContain('is at 0x00400248');
   expect(await advice('aat main')).toContain('avga <name>');
   expect(await advice('aau')).toContain('aau 1');
+  expect(await advice('pfs pair')).toContain('pfn pair');
+  expect(await advice('pfa pair')).toContain('pfn pair');
 }, 120_000);
 
 withEngine('a name that is not known leads to the list of the known ones', async () => {
@@ -114,6 +116,16 @@ withEngine('writing, the clipboard, marks, open files and seeks say what is miss
     ['o- 99', 'ol lists'],
     ['omp 99', 'oml lists'],
     ['sf main', 'No function is called main'],
+    ['wff nosuch.bin', 'Attach the file to the project first'],
+    ['mv nosuch.bin other.bin', 'Attach the file to the project first'],
+    ['cat nosuch.bin', 'Attach the file to the project first'],
+    ['obs', 'This file holds one program'],
+    ['c hi @ 0x99999999', 'Not all of these bytes are mapped'],
+    ['b 0x100000', undefined],
+    ['cu main @ main+4', '@!16 makes it 16 bytes'],
+    ['woe 1 5 @ main', 'the bytes before it were written'],
+    ['b 256', undefined],
+    ['sr nosuch', 'No register is called nosuch'],
     ['sh-', undefined],
     ['shu', 'no place to go back to'],
     ['sn hit', '/x <hex> and / <text> search'],

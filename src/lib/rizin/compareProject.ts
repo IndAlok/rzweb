@@ -25,9 +25,9 @@ async function withBaseline<R>({ contextId, revisionId, signal }: ComparisonSour
   if (revisionId && (!revision || revision.contextId !== context.id)) {
     throw new Error('The selected revision no longer belongs to the baseline project.');
   }
-  const { artifactHash: original, name, ending, target, loadBase } = context;
+  const { artifactHash: original, name, ending, target, loadBase, options } = context;
   const hash = await imageHash(original, revision?.stored, revision?.image);
-  return readCopy({ name, ending, data: revision?.image ? toBlob(revision.image) : artifact.data, target, loadBase }, instance => read(instance, {
+  return readCopy({ name, ending, data: revision?.image ? toBlob(revision.image) : artifact.data, target, loadBase, options }, instance => read(instance, {
     ...hashFields(hash), ...(hash !== original && { original }),
     revision: revisionId, depth: revision?.achievedDepth ?? 0, savedBy: revision?.identity?.runtimeKey,
   }), signal, revision?.rzdb);
@@ -78,10 +78,11 @@ export async function compareFunctions(current: RizinInstance, source: Compariso
 
 type Read<R> = (instance: RizinInstance) => Promise<R>;
 
-export const withReadOnlyFile = <R>(file: RizinFile, read: Read<R>, signal?: AbortSignal, project?: Uint8Array) =>
-  readCopy(file, read, signal, project, 90);
+// a debug file takes as long as it is large.
+export const withReadOnlyFile = <R>(file: RizinFile, read: Read<R>, signal?: AbortSignal, project?: Uint8Array, limited = true) =>
+  readCopy(file, read, signal, project, limited ? 90 : undefined);
 
-// without a limit only where the person can cancel.
+// without a limit only where the person can cancel, or where the memory ends it.
 async function readCopy<R>(file: RizinFile, read: Read<R>, signal?: AbortSignal, project?: Uint8Array, seconds?: number) {
   signal?.throwIfAborted();
   const instance = new RizinInstance(await createRizinWorker({ signal }));

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
-const pages = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'mcp/README.md', 'docs/design.md', 'docs/relay.md', 'docs/reproduce.md', 'docs/server.md', 'docs/support.md'];
+const pages = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'mcp/README.md', 'docs/commands.md', 'docs/design.md', 'docs/relay.md', 'docs/reproduce.md', 'docs/server.md', 'docs/support.md'];
 const anchors = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, title]) => title.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/ /g, '-'));
 
 it('every link, script and command in the documentation leads somewhere', () => {
@@ -30,7 +30,7 @@ it('every tested row of the support table names suites and samples that exist', 
   const samples = process.env.RZWEB_FIXTURES && process.env.RZWEB_CONTAINERS
     ? [...readdirSync(process.env.RZWEB_FIXTURES), ...readdirSync(process.env.RZWEB_CONTAINERS)] : undefined;
   // those that only the comparison of rzwasi has.
-  const elsewhere = ['test-profile.sh', 'follow.py', 'kinds', 'targets', 'mcp/test'];
+  const elsewhere = ['test-profile.sh', 'follow.py', 'test-start.cjs', 'kinds', 'targets', 'mcp/test'];
   const suites = readFileSync('scripts/run-suites.py', 'utf8');
   const missing: string[] = [];
   for (const row of read('docs/support.md').split('\n').filter(line => /\| (tested|partly) \|/.test(line))) {

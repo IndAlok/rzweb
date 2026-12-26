@@ -11,6 +11,8 @@ export interface ScriptResult {
   unlocked?: boolean;
   // it changes bytes and editing is locked. everything is as it was before the script.
   locked?: boolean;
+  // the files that it wrote, which now belong to the project.
+  written?: string[];
 }
 
 // the calls of `rz`: what completions, the api panel and the readme show, and what an extension may use.

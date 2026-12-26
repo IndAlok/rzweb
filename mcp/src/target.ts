@@ -150,7 +150,10 @@ interface Module {
 }
 
 // an older bridge takes safe integers only, and cwrap would convert an address in a string without a word.
-export function rawBridge(mod: Module): { openRaw?: OpenRaw; mapRaw?: MapRaw } {
+// options are lines, the letter and then its value.
+export type OpenWith = (id: number, path: string, options: string, writeMode: number, cache: number) => number;
+
+export function rawBridge(mod: Module): { openRaw?: OpenRaw; mapRaw?: MapRaw; openWith?: OpenWith } {
   const api = mod as Module & Record<string, unknown>;
   const has = (name: string) => typeof api['_' + name] === 'function';
   const exact = has('rzweb_open_raw64') && has('rzweb_map_raw64');
@@ -169,6 +172,8 @@ export function rawBridge(mod: Module): { openRaw?: OpenRaw; mapRaw?: MapRaw } {
   return {
     openRaw: open ? (id, path, arch, bits, big, base, cache) =>
       Number(open(id, path, arch, bits, big, pack(base), cache)) : undefined,
+    openWith: has('rzweb_open_with')
+      ? mod.cwrap('rzweb_open_with', 'number', ['number', 'string', 'string', 'number', 'number']) as OpenWith : undefined,
     mapRaw: map ? (id, offset, address, size) => Number(map(id, offset, pack(address), size)) : undefined,
   };
 }

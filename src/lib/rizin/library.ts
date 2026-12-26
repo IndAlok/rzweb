@@ -5,6 +5,7 @@ import { checkWorkspace, packProject } from '../../../mcp/src/projectExtras';
 import { address64 } from '../../../mcp/src/location';
 import { projectName } from '../../../mcp/src/names';
 import { FileBytes } from '../../../mcp/src/fileBytes';
+import { checkOpenedWith } from '../../../mcp/src/startOptions';
 import { validateTarget } from '../../../mcp/src/target';
 import { sameProject } from '../../../mcp/src/revision';
 import { isLarge } from '../../../mcp/src/revisionImage';
@@ -52,7 +53,7 @@ async function packSaved(ctx: RzwebContext, legacy: boolean) {
     name: ctx.name, rzdb: rev.rzdb, original, image, stored: rev.stored, extras: { ...workspace, edits: rev.editHistory, attached },
     metadata: {
       runtime: 'saved revision', runtimeKey: rev.identity?.runtimeKey, originalHash: ctx.artifactHash, editedFrom: ctx.editedFrom,
-      origin: ctx.origin, ending: ctx.ending, target: ctx.target, analysisKey: rev.analysisKey, achievedDepth: rev.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth,
+      origin: ctx.origin, ending: ctx.ending, target: ctx.target, options: ctx.options, analysisKey: rev.analysisKey, achievedDepth: rev.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth,
     },
   }));
   return { file, extension: '.rzwebprj', workspace: { tags: workspace.tags, bookmarks: workspace.bookmarks } };
@@ -81,8 +82,8 @@ export async function exportLibrary(contexts: RzwebContext[], { legacy = false, 
   const reduced: { name: string; lost: string[] }[] = [];
   for (const ctx of contexts) {
     signal?.throwIfAborted();
-    const { name, ending, origin, target, loadBase, analysisDepth, pinned, archived, seek, artifactHash: originalHash, currentRevisionId: revision } = ctx;
-    const entry = { name, ending, origin, target, loadBase, analysisDepth, pinned, archived, seek, originalHash, revision };
+    const { name, ending, origin, target, loadBase, options, analysisDepth, pinned, archived, seek, artifactHash: originalHash, currentRevisionId: revision } = ctx;
+    const entry = { name, ending, origin, target, loadBase, options, analysisDepth, pinned, archived, seek, originalHash, revision };
     let packed;
     try {
       packed = await packSaved(ctx, legacy);
@@ -184,13 +185,14 @@ async function addProject(row: any, file: Blob, analysisDepth: number, options: 
   }
   if (row.target) validateTarget(row.target, file.size);
   const loadBase = address64(row.loadBase) ?? undefined;
-  const copy = await findCopy(projectName(row.name), row.originalHash, taken, undefined, placeText({ target: row.target, loadBase }));
+  const startWith = checkOpenedWith(row.options);
+  const copy = await findCopy(projectName(row.name), row.originalHash, taken, undefined, placeText({ target: row.target, loadBase, options: startWith }));
   if (copy) return known(copy);
   const added = await storeFile(file, String(row.originalHash), row.name, options, async data => createContext({
     ...data instanceof Uint8Array ? checkWorkspace(row, FileBytes.of(data)) : await inWorker('workspace', { workspace: row, original: file }),
     ...place, name: row.name, ending: checkEnding(row.ending), data, target: row.target,
     analysisDepth: isDepth(row.analysisDepth) ? row.analysisDepth : analysisDepth,
-    loadBase, origin: checkOrigin(row.origin),
+    loadBase, options: startWith, origin: checkOrigin(row.origin),
   }));
   taken.add(added.id);
   return true;

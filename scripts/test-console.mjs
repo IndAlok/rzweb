@@ -353,6 +353,33 @@ check('ctrl-c copies selected output and ctrl-v pastes', async () => {
   await until(atPrompt, 'an empty line');
 });
 
+check('a typed command that cannot run here says why, H lists what was typed and q leaves the file', async () => {
+  await workspace('alpha');
+  await pane('terminal');
+  await until(atPrompt, 'prompt');
+  const typed = async (text, answer) => {
+    paste(text);
+    await until(() => lastLine().endsWith('> ' + text), text + ' on the line');
+    key('Enter');
+    await until(() => (answer.test?.(screen()) ?? prints(answer)) && atPrompt(), `“${answer}” after ${text}`, 5000, () => ', but\n' + screen());
+  };
+  await typed('!ls', 'Programs of the computer cannot be started here.');
+  await typed('rz-ax 10', '`% 10` shows a number in every form');
+  await typed('dcu main', '`aecu` up to an address');
+  await typed('%v 0x1110+1', '0x1111');
+  await typed('H', /^ +\d+  dcu main$/m);
+  letters('dc');
+  key('Tab');
+  await until(() => [...all('[aria-label="Completions"] [role="option"]')].some(row => /^dc.*Not possible here\./.test(row.textContent)), 'the mark in the completion');
+  key('Escape');
+  ctrlC();
+  await until(atPrompt, 'an empty line');
+  paste('q');
+  await until(() => lastLine().endsWith('> q'), 'q on the line');
+  key('Enter');
+  await until(() => find('[aria-label="File upload"]'), 'the start page');
+});
+
 check('the drawer keeps its terminal while the page moves', async () => {
   await workspace('alpha');
   await pane('none');
@@ -495,15 +522,20 @@ check('help finds a command by what it does and types it without running it', as
   await view('Disasm');
 });
 
+const report = (await (await fetch('/offline.js')).text()).includes('inventory.bin');
 check('completion, help and the command finder say what the comparison with native rizin left open', async () => {
-  if (!(await (await fetch('/offline.js')).text()).includes('inventory.bin')) return log('this engine has no report');
   await workspace('alpha');
   await pane('terminal');
   await until(atPrompt, 'the prompt');
-  letters('af');
+  letters('afl');
   key('Tab');
   const offered = name => all('[aria-label="Completions"] [role=option]').find(row => row.firstElementChild.firstChild.textContent === name);
   await until(() => offered('afl')?.lastElementChild.textContent === 'partial', 'the word behind afl');
+  ctrlC();
+  await until(atPrompt, 'a line without afl');
+  letters('afn');
+  key('Tab');
+  await until(() => offered('afn'), 'afn in the list');
   expect(!/verified|partial|unsupported/.test(offered('afn').lastElementChild.textContent), 'a word behind a command that is the same: ' + offered('afn').textContent);
   ctrlC();
   await until(atPrompt, 'an empty line');
@@ -517,7 +549,7 @@ check('completion, help and the command finder say what the comparison with nati
   const visual = await until(() => offer('VV'), 'a command that cannot run');
   expect(visual.textContent.includes('Not possible here') && !visual.textContent.includes('unsupported'), 'two marks in ' + visual.textContent);
   stroke(box, 'Escape');
-});
+}, !report && 'this engine has no report');
 
 check('a setting of the engine is changed, refused, kept with the project and reset', async () => {
   await workspace('alpha');
