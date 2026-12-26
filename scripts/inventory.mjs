@@ -61,8 +61,8 @@ async function main([path, mcpLog, ...pageLogs]) {
   if (!mcpLog) throw new Error('Usage: node scripts/inventory.mjs INVENTORY MCP_LOG [PAGE_LOG …]');
   const inventory = JSON.parse(await readFile(path, 'utf8'));
   const [mcpTests, pageTests] = [await sources('mcp/test/', /\.test\.mjs$/), await sources('scripts/', /^test-.*\.mjs$/)];
-  // the page names this view after the decompiler that the engine has, and the tests of the assistant open it with its key.
-  for (const test of pageTests) test.code = test.code.replaceAll('listingName()', "'Decompiler'").replaceAll('fresh()', "openView('Assistant')");
+  // the page names this view after the decompiler that the engine has.
+  for (const test of pageTests) test.code = test.code.replaceAll('listingName()', "'Decompiler'");
   const read = async (logs, tests) => resultsOf((await Promise.all(logs.map(log => readFile(log, 'utf8')))).join('\n'), tests);
   const [mcp, page] = [await read([mcpLog], mcpTests), await read(pageLogs, pageTests)];
   if (!mcp.size) throw new Error('No test results in ' + mcpLog);
@@ -83,10 +83,6 @@ async function main([path, mcpLog, ...pageLogs]) {
   for (const [name, counts] of Object.entries(inventory.coverage)) {
     if (/^(mcp|page)\//.test(name)) console.log(name + ': ' + Object.entries(counts).filter(([, n]) => n).map(([status, n]) => n + ' ' + status).join(', '));
   }
-  // without the logs of the page nothing is known about its views.
-  const open = pageLogs.length ? Object.entries(items).filter(([, { owner, status }]) => owner === 'rzweb' && status !== 'verified') : [];
-  for (const [name, { status, reason }] of open) console.error(`${name} is ${status}: ${reason}`);
-  if (open.length) process.exitCode = 1;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));

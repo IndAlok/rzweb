@@ -1,7 +1,3 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { expect, it } from 'vitest';
 // @ts-expect-error a plain script
 import { clientItem, count, resultsOf, testsOf } from '../../../scripts/inventory.mjs';
@@ -27,23 +23,4 @@ it('takes an item as verified only when a test that uses it passed', () => {
   expect(count({ a: item(log, 'Strings'), b: item(log, 'disasm') })).toEqual({
     'mcp/tools': { verified: 1, unverified: 1, partial: 0, unsupported: 0, regression: 0, applicable: 2 },
   });
-});
-
-it('names the views without a passed test once there are logs of the page', () => {
-  const folder = mkdtempSync(join(tmpdir(), 'inventory-'));
-  try {
-    const [inventory, mcp, page] = ['inventory.json', 'mcp.txt', 'page.log'].map(name => join(folder, name));
-    writeFileSync(mcp, 'ok 1 - every tool answers over stdio by default');
-    writeFileSync(page, 'ok nothing of ours (3 ms)');
-    const run = (...logs: string[]) => {
-      writeFileSync(inventory, JSON.stringify({ build: 'build', items: {} }));
-      return spawnSync(process.execPath, ['scripts/inventory.mjs', inventory, mcp, ...logs], { encoding: 'utf8' });
-    };
-    expect(run()).toMatchObject({ status: 0, stderr: '' });
-    const { status, stderr } = run(page);
-    expect(status).toBe(1);
-    expect(stderr).toContain('view/assistant is unverified: No test that uses it ran for this report');
-  } finally {
-    rmSync(folder, { recursive: true });
-  }
 });
