@@ -1,7 +1,8 @@
 // the mcp server of an ai client whose tools run in a tab of the page.
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, CallToolResultSchema, ListToolsRequestSchema, ToolSchema } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
 import { errorResult, type ToolAnswer } from './reply.js';
 import { linkedTool, linkVersion, type FromTab, type LinkedTool, type ToTab, type Wire } from './tabLink.js';
 import { tabList } from './tabTable.js';
@@ -16,6 +17,21 @@ export interface Door {
 const about = 'RzWeb in a browser tab. These tools work on the program that a person has open in the page. '
   + 'Until a tab is linked, every tool answers with a link that this person has to open. Changes may wait until the person allows them.';
 const beat = 5000;
+
+// a page of another version may send anything after its version.
+const fromTab = z.union([
+  z.object({ hello: z.object({ version: z.literal(linkVersion), tools: z.array(ToolSchema) }) }),
+  z.object({ hello: z.object({ version: z.number().refine(version => version !== linkVersion) }) }),
+  z.object({ id: z.number(), answer: CallToolResultSchema }), z.object({ id: z.number(), asks: z.literal(true) }), z.object({ bye: z.string() }),
+]);
+
+function readMessage(text: string): FromTab | null {
+  try {
+    return fromTab.parse(JSON.parse(text)) as FromTab;
+  } catch {
+    return null;
+  }
+}
 
 export async function serveTab(transport: Transport, open: (attach: (wire: Wire) => void) => Promise<Door>) {
   const offered = tabList().map(linkedTool);
@@ -53,12 +69,8 @@ export async function serveTab(transport: Transport, open: (attach: (wire: Wire)
     };
     wire.onclose = reason => leave(wire, reason);
     wire.onmessage = text => {
-      let message: FromTab;
-      try {
-        message = JSON.parse(text) as FromTab;
-      } catch {
-        return drop('The tab sent something that is no message.');
-      }
+      const message = readMessage(text);
+      if (!message) return drop('The tab sent something that is no message.');
       if ('hello' in message) {
         if (message.hello.version !== linkVersion) return drop('The page and this server have different versions. Update the older one.');
         greeted = true;

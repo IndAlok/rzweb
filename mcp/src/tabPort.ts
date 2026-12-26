@@ -81,8 +81,8 @@ export async function openPort(page: string, attach: (wire: Wire) => void): Prom
       if (tab) return refuse(409, 'another tab');
       return enter(req, res, body);
     }
-    if (tab?.id !== req.headers['rzweb-tab']) return refuse(409, 'the link has ended');
-    tab!.wire.onmessage(body);
+    if (!tab || tab.id !== req.headers['rzweb-tab']) return refuse(409, 'the link has ended');
+    tab.wire.onmessage(body);
     res.writeHead(204).end();
   });
   await new Promise<void>((resolve, reject) => {

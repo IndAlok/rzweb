@@ -120,8 +120,13 @@ export async function previewProject(data: Uint8Array) {
   const { notes, bookmarks } = extras ? readHeader(extras).header : {};
   if (!optional(notes, value => typeof value === 'string' && value.length <= notesLimit) || !optional(bookmarks, Array.isArray)) throw invalid();
   const rows = (section: string) => (readSection(rzdb, section) ?? '').split('\n').filter(line => /^0x[0-9a-f]+=/.test(line));
-  const comments = rows('/core/analysis/meta').flatMap(line => JSON.parse(line.slice(line.indexOf('=') + 1)) as { type: string; str?: string }[])
-    .filter(({ type, str = '' }) => type === 'C' && !nativeComment.test(str)).length;
+  const comments = rows('/core/analysis/meta').flatMap(line => {
+    try {
+      return JSON.parse(line.slice(line.indexOf('=') + 1)) as ({ type?: unknown; str?: string } | null)[];
+    } catch {
+      throw invalid();
+    }
+  }).filter(row => row?.type === 'C' && !nativeComment.test(row.str ?? '')).length;
   return {
     name, hash, size, comments, functions: rows('/core/analysis/functions').length, depth: metadata.achievedDepth,
     notes: notes as string | undefined, bookmarks: (bookmarks?.length ?? 0) as number,

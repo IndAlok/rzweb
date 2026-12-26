@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import relay, { ends, limits, Pair } from '../../relay/worker.js';
 import { randomText, sealedWire } from '../dist/sealedWire.js';
+import { randomFrom } from '../fuzz/random.mjs';
 
 class Socket extends EventTarget {
   readyState = 1;
@@ -133,4 +134,49 @@ test('only pages on the list, and only sockets', async () => {
   assert.equal((await ask(path, {})).status, 426);
   assert.equal((await ask(path, { Upgrade: 'websocket', Origin: 'https://evil.example' })).status, 403);
   assert.ok((await ask(path, { Upgrade: 'websocket', Origin: 'https://other.example' })).webSocket);
+});
+
+test('whatever a relay does to the messages, none arrives changed, twice or out of order', async () => {
+  const kinds = {
+    cut: (random, frame) => [frame.slice(0, random.below(frame.length))],
+    longer: (random, frame) => [Uint8Array.from([...frame, random.below(256)])],
+    bit: (random, frame) => { const changed = frame.slice(); changed[random.below(changed.length)] ^= 1 << random.below(8); return [changed]; },
+    twice: (_, frame) => [frame, frame],
+    gone: () => [],
+    late: (_, frame, held) => { held.push(frame); return []; },
+    foreign: (random, frame) => [Uint8Array.from({ length: random.below(80) }, () => random.below(256)), frame],
+    greeting: (_, frame) => [new Uint8Array(17), frame],
+    words: (_, frame) => ['pong', 'x'.repeat(5000), frame],
+  };
+  let whole = 0, ended = 0;
+  for (let seed = 1; seed <= 400; seed++) {
+    const random = randomFrom(seed), kind = random.pick(Object.keys(kinds)), when = random.below(8);
+    const { 0: a, 1: b } = new WebSocketPair();
+    let count = 0;
+    for (const socket of [a, b]) {
+      const held = [], take = socket.take;
+      socket.take = data => {
+        const frame = typeof data === 'string' ? data : new Uint8Array(data);
+        const next = count++ === when && typeof frame !== 'string' ? kinds[kind](random, frame, held) : [frame, ...held.splice(0)];
+        for (const part of next) take.call(socket, typeof part === 'string' ? part : part.slice().buffer);
+      };
+    }
+    const secret = randomText(32), sent = Array.from({ length: 1 + random.below(6) }, (_, at) => `${seed} ${at} ` + 'x'.repeat(random.few(300)));
+    const read = { server: [], tab: [] }, reasons = [];
+    const start = (socket, side) => sealedWire(socket, secret, side).then(wire => {
+      wire.onmessage = text => read[side].push(text);
+      wire.onclose = reason => reasons.push(reason);
+      for (const text of sent) wire.send(text);
+    }, error => { reasons.push(error.message); });
+    const ends = [start(a, 'server'), start(b, 'tab')];
+    // a greeting that never comes keeps an end waiting until the relay gives up.
+    setTimeout(() => { for (const socket of [a, b]) { socket.readyState = 3; socket.gone(1006); } }, 25);
+    await Promise.all(ends);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const what = `${kind} at ${when}, seed ${seed}`;
+    for (const got of Object.values(read)) assert.deepEqual(got, sent.slice(0, got.length), what);
+    for (const reason of reasons) assert.match(reason, /^The [\w ,]+\.$/, what);
+    if (read.server.length + read.tab.length === 2 * sent.length) whole++; else ended++;
+  }
+  assert.ok(whole > 40 && ended > 40, `${whole} whole, ${ended} ended`);
 });

@@ -1,0 +1,58 @@
+name: Broken input
+
+# changed files, arguments and messages for everything that reads what others wrote. a found input stands in the log and in the files of the run.
+on:
+  schedule:
+    - cron: '20 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds for each part
+        default: '900'
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    uses: ./.github/workflows/engine.yml
+    with:
+      commit: 704a8637c2fd95311d28007294345048873ef76f
+
+  fuzz:
+    name: ${{ matrix.part }}
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [readers, tools, protocol, orders]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci
+      - run: npm --prefix mcp run build
+      - name: Run
+        working-directory: mcp
+        env:
+          SECONDS_EACH: ${{ inputs.seconds || '900' }}
+        run: |
+          mkdir samples
+          tar -xf ../.github/samples.tar.xz -C samples
+          RZWEB_CONTAINERS=$PWD/samples/containers RZWEB_WASM_DIR=~/kit/engine node fuzz/index.mjs ${{ matrix.part }} --seconds "$SECONDS_EACH" --seed "$GITHUB_RUN_NUMBER" --out found
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: found-${{ matrix.part }}
+          path: mcp/found
+          if-no-files-found: ignore
+          retention-days: 30

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { matchElfCompanion, splitNote } from '../../../../mcp/src/elfCompanion';
+import { matchElfCompanion, readElfDebugIdentity, splitNote } from '../../../../mcp/src/elfCompanion';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { containers } from './engine';
 
@@ -41,4 +41,10 @@ it('names the split debug files of a program and refuses to read one', () => {
 it.skipIf(!containers || !existsSync(resolve(containers, 'split.dwo')))('refuses a split debug file of a compiler', () => {
   const [program, split] = ['shapes-stripped', 'split.dwo'].map(name => Uint8Array.from(readFileSync(resolve(containers!, name))));
   expect(() => matchElfCompanion(FileBytes.of(program), split)).toThrow('does not read split debug files');
+});
+
+it('reads a program whose section names are not utf-8', () => {
+  const data = elf('.debug_str?', 'a.dwo');
+  data[data.indexOf(0x3f)] = 0xff;
+  expect(readElfDebugIdentity(FileBytes.of(data))).toMatchObject({ debugLink: null, hasDebugInfo: false, strings: null });
 });

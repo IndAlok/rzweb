@@ -49,7 +49,9 @@ function* block(input: Input, length: number): Chunks {
   const size = flags & 128 ? number(next) : undefined;
   const filters = Array.from({ length: (flags & 3) + 1 }, () => {
     const id = number(next);
-    const properties = Array.from({ length: number(next) }, next);
+    const count = number(next);
+    check(count <= end - at, broken);
+    const properties = Array.from({ length: count }, next);
     return { id, properties };
   });
   const { id, properties: [dictionary] } = filters.pop()!;

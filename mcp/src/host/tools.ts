@@ -53,10 +53,10 @@ interface Catalog {
 
 // what is left of the account and until when.
 export async function accountState({ accounts }: Host, { id, space }: Pick<Caller, 'id' | 'space'>) {
-  const exists = await accounts.exists(id);
+  const end = await accounts.goesAt(id);
   return {
-    used: exists ? await folderSize(space.folder) : 0, limit: space.limit, file_limit: space.fileLimit,
-    kept_until: exists ? new Date(await accounts.goesAt(id)).toISOString() : undefined,
+    used: await folderSize(space.folder), limit: space.limit, file_limit: space.fileLimit,
+    kept_until: end === undefined ? undefined : new Date(end).toISOString(),
   };
 }
 

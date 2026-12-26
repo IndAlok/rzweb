@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { MadeLink } from '@/lib/server/sharing';
+import { isText, rowsOf, soundMerge, text } from './siteStorage';
 
 interface OnlineState {
   // the key is the account on the online server.
@@ -38,6 +39,12 @@ export const useOnlineStore = create<OnlineState>()(persist((set, get) => {
   };
 }, {
   name: STORAGE_KEY,
+  merge: soundMerge<OnlineState>({
+    key: value => value === null ? null : text(value),
+    // a link without its name can still be deleted.
+    links: rowsOf(({ id, remove, name, until }) => isText(id) && isText(remove) && isText(until) && !Number.isNaN(Date.parse(until))
+      ? { id, remove, until, name: text(name) ?? 'Project without a name' } : undefined),
+  }),
   partialize: ({ key, links }) => ({ key, links }),
 }));
 

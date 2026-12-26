@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -122,6 +123,19 @@ test('http tells the progress of a call and stops one that its client gave up', 
   assert.ok(JSON.parse((await other.callTool({ name: 'list_functions', arguments: { context_id } })).content[0].text).total);
   assert.ok(performance.now() - started < 20000);
   await Promise.all([client.close(), other.close()]);
+});
+
+test('a call without its params is refused, and the next one is answered', async t => {
+  const child = spawn(process.execPath, [entry], { stdio: ['pipe', 'pipe', 'ignore'] });
+  t.after(() => child.kill());
+  const lines = createInterface(child.stdout)[Symbol.asyncIterator]();
+  const ask = async message => {
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+    return JSON.parse((await lines.next()).value);
+  };
+  await ask(JSON.parse(initialize));
+  assert.match((await ask({ id: 2, method: 'tools/call' })).error.message, /params/);
+  assert.deepEqual(await ask({ id: 3, method: 'ping' }), { jsonrpc: '2.0', id: 3, result: {} });
 });
 
 test('an unusable http port is an error, not a silent stdio server', async () => {

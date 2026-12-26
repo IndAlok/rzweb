@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeRecord } from '../../../../mcp/src/analysisRecord';
-import { decodeExtras, encodeExtras, packProject, type ProjectExtras } from '../../../../mcp/src/projectExtras';
+import { decodeExtras, encodeExtras, packProject, previewProject, type ProjectExtras } from '../../../../mcp/src/projectExtras';
 import { computeFileHash } from '../analysisCache';
 import { openBytes } from '../blobSource';
 import { EditHistory } from '../../../../mcp/src/editHistory';
@@ -47,6 +47,16 @@ it('carries the ending of a renamed file and refuses any other text', async () =
   const written = (ending?: string) => writeProject('x', Uint8Array.of(1), Uint8Array.of(2), { runtime: 'test', achievedDepth: 0, ending });
   for (const ending of ['.bf', '.mdt', '', undefined]) expect((await readProject(await written(ending)))!.metadata!.ending).toBe(ending);
   for (const ending of ['.BF', '.exe', '/../x.bf', 'bf']) await expect(written(ending)).rejects.toThrow('Invalid ending');
+});
+
+it('says so when what a project tells about itself is no text or no json', async () => {
+  const bytes = await writeProject('x', Uint8Array.of(1), Uint8Array.of(2), { runtime: 'test', achievedDepth: 0 });
+  const at = bytes.indexOf('{'.charCodeAt(0));
+  for (const wrong of [0xff, 0x5b]) {
+    bytes[at] = wrong;
+    bytes.set(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.slice(0, -32))), bytes.length - 32);
+    await expect(readProject(bytes)).rejects.toThrow('Invalid project metadata.');
+  }
 });
 
 it('verifies the header, metadata and both payloads and still opens v1', async () => {
@@ -246,4 +256,14 @@ it('refuses a project of an earlier version that is larger than any of them coul
   const small = await writeProject('a', Uint8Array.of(1), Uint8Array.of(2), { runtime: 'test', achievedDepth: 0 });
   const file = new Blob([small as Uint8Array<ArrayBuffer>, largeFile(300 * 2 ** 20)]);
   await expect(readProject(file)).rejects.toThrow('A project file of this version can have up to 300 MiB.');
+});
+
+it('looks at a project whose comments are damaged without a fault of its own', async () => {
+  const original = FileBytes.of(Uint8Array.of(1, 2, 3));
+  const preview = async (rows: string) => previewProject((await packProject({
+    name: 'x', rzdb: new TextEncoder().encode(`\n/core/analysis/meta\n0x10=${rows}\n`), original, image: original,
+    metadata: { runtime: 'test', achievedDepth: 0, originalHash: await computeFileHash(original.whole()) }, extras: {},
+  }, false) as Uint8Array[])[0]);
+  expect((await preview('[null,{"type":"C","str":"note"}]')).comments).toBe(1);
+  await expect(preview('undefined')).rejects.toThrow('The project file has invalid workspace data.');
 });
