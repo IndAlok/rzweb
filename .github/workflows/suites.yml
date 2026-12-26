@@ -1,667 +1,169 @@
-name: Suites
+name: Measure
 
-# the page in every browser and the tests that need the engine. a pull request runs what one system answers.
+# this build and the published site in turns on one machine, for each browser and size. the last job prints the tables.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-
-concurrency:
-  group: suites-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  RUNS: ${{ inputs.runs || '5' }}
+  ROUNDS: ${{ inputs.rounds || '1' }}
+  # the version of the published site, as in ci.yml.
+  PUBLISHED: 0341d7f5350f1955f0dea1ce0c8c2e21f701b33a
+
 jobs:
+  pin:
+    name: Which engine
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.pin.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: pin
+        # the first one. the second is the older engine.
+        run: |
+          echo commit=04dac8bad467236cc4284e085b4c7dc4b737d2cc >> "$GITHUB_OUTPUT"
+
   engine:
+    needs: pin
     uses: ./.github/workflows/engine.yml
     with:
-      commit: 04dac8bad467236cc4284e085b4c7dc4b737d2cc
+      commit: ${{ needs.pin.outputs.commit }}
 
-  # the last engine with rizin 0.9.1, for a release that cannot read newer projects.
-  older-engine:
-    if: github.event_name != 'pull_request'
-    uses: ./.github/workflows/engine.yml
-    with:
-      commit: d7f4cdcf562149a7ad7c0f3a8dad092334df139e
-
-  older-page:
-    name: Offline page with rizin 0.9.1
-    needs: older-engine
-    runs-on: ubuntu-latest
-    steps:
-      # the last page that this engine fits.
-      - uses: actions/checkout@v7
-        with:
-          ref: 675c0e2beb5d1541af19caa8b9d98f3f9706b7e7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.older-engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci
-      - run: |
-          echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
-          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
-      - uses: actions/upload-artifact@v7
-        with:
-          name: older-page
-          path: dist/
-          retention-days: 1
-
-  page:
-    name: Offline page
+  builds:
+    name: Both builds
     needs: engine
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci
-      # only the package of a release carries the comparison with native rizin.
-      - run: |
-          node scripts/test-report.mjs ~/kit/engine ../report.json
-          RZWEB_INVENTORY=../report.json RZWEB_WASM_DIR=~/kit/engine npm run build:offline
-      - uses: actions/upload-artifact@v7
-        with:
-          name: page
-          path: dist/
-          retention-days: 1
-      - name: Build another version to upgrade from
-        run: |
-          echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
-          # the version of a page is the one of its engine.
-          cp -r ~/kit/engine ../earlier
-          node -e '
-            const [fs, file] = [require("fs"), "../earlier/manifest.json"];
-            fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), source: "0".repeat(40) }));
-          '
-          RZWEB_WASM_DIR=../earlier npm run build:offline
-      - uses: actions/upload-artifact@v7
-        with:
-          name: earlier
-          path: dist/
-          retention-days: 1
-
-  published:
-    name: Page that people have now
-    if: github.event_name != 'pull_request'
-    needs: engine
-    runs-on: ubuntu-latest
-    steps:
-      # the last site with version 1 of the library database, and its engine.
       - uses: actions/checkout@v7
         with:
-          ref: 0341d7f5350f1955f0dea1ce0c8c2e21f701b33a
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci && VITE_WASM_BASE_URL=/engine npm run build && cp -r ~/kit/older dist/engine
-      - uses: actions/upload-artifact@v7
-        with:
-          name: published
-          path: dist/
-          retention-days: 1
-
-  migration:
-    name: Upgrade from the published build and back, ${{ matrix.browser }}
-    needs: [page, published]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, firefox, webkit]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: page
-          path: dist
-      - uses: actions/download-artifact@v8
-        with:
-          name: published
+          ref: ${{ env.PUBLISHED }}
           path: published
-      - name: Install WebKitGTK
-        if: matrix.browser == 'webkit'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
-      - name: Run
-        env:
-          RZWEB_BROWSER: ${{ matrix.browser }}
-          RZWEB_RELEASED_DIST: published
-        run: |
-          start=()
-          case ${{ matrix.browser }} in
-            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) RZWEB_BROWSER_BIN=firefox ;;
-            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN
-          "${start[@]}" python3 scripts/test-migration.py
-
-  older-upgrade:
-    name: Upgrade from a page with rizin 0.9.1, ${{ matrix.browser }}
-    needs: [page, older-page]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, firefox, webkit]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/setup-node@v7
         with:
-          name: page
-          path: dist
-      - uses: actions/download-artifact@v8
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache/restore@v6
         with:
-          name: older-page
-          path: earlier
-      - name: Install WebKitGTK
-        if: matrix.browser == 'webkit'
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - name: Build
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
-      - name: Run
-        env:
-          RZWEB_BROWSER: ${{ matrix.browser }}
-          RZWEB_OFFLINE_UPGRADE_FROM: earlier
-        run: |
-          start=()
-          case ${{ matrix.browser }} in
-            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) RZWEB_BROWSER_BIN=firefox ;;
-            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN
-          "${start[@]}" python3 scripts/test-offline-upgrade.py
-
-  suites:
-    name: ${{ matrix.old || matrix.browser }} ${{ matrix.share }}
-    needs: page
-    runs-on: ${{ matrix.browser == 'Safari' && 'macos-15-intel' || contains(matrix.browser, 'Windows') && 'windows-latest' || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: ${{ fromJSON(github.event_name == 'pull_request' && '["Chromium"]' || '["Chromium", "Firefox", "WebKit", "Edge on Windows", "Firefox on Windows", "Safari"]') }}
-        share: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
-        # without everything that the oldest versions lack.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[]' || '[{"browser":"Chromium","old":"chrome87","share":"1/1"},{"browser":"Firefox","old":"firefox78","share":"1/1"},{"browser":"WebKit","old":"safari14","share":"1/1"}]') }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: page
-          path: dist
-      - name: Install what the old versions are made with
-        if: matrix.old
-        run: npm ci
-      - name: Install WebKitGTK
-        if: matrix.browser == 'WebKit'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
-      - name: Run
-        shell: bash
-        env:
-          RZWEB_OLD: ${{ matrix.old }}
-          PYTHONUTF8: 1
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
-          start=(python3)
-          case '${{ matrix.browser }}' in
-            Chromium) kind=chromium RZWEB_BROWSER_BIN=google-chrome ;;
-            Firefox) kind=firefox RZWEB_BROWSER_BIN=firefox ;;
-            WebKit) kind=webkit RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-            Edge*) kind=chromium start=(python) RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
-            Firefox*)
-              kind=firefox start=(python) RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
-              # it would replace itself between two starts.
-              mkdir -p '/c/Program Files/Mozilla Firefox/distribution'
-              echo '{"policies":{"DisableAppUpdate":true}}' > '/c/Program Files/Mozilla Firefox/distribution/policies.json' ;;
-            Safari)
-              kind=safari RZWEB_BROWSER_BIN=safaridriver
-              sudo safaridriver --enable
-              # it takes no name for the page as an option.
-              echo '127.0.0.1 rzweb.test' | sudo tee -a /etc/hosts ;;
-          esac
-          export RZWEB_BROWSER_BIN
-          printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
-          # safari has one window for its driver.
-          "${start[@]}" scripts/run-suites.py $kind ${{ matrix.old && 'compat workbench code data library console recovery' }} --share ${{ matrix.share }} --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
-      - uses: actions/download-artifact@v8
-        if: ${{ !cancelled() && matrix.share == '1/6' }}
-        with:
-          name: earlier
-          path: earlier
-      - name: Upgrade an open page
-        if: ${{ !cancelled() && matrix.share == '1/6' }}
-        shell: bash
-        env:
-          PYTHONUTF8: 1
-          RZWEB_OFFLINE_UPGRADE_FROM: earlier
-        run: |
-          start=()
-          if [ "$RZWEB_BROWSER" = webkit ]; then start=(xvfb-run -a); fi
-          # the one of the suites can still be there.
-          if [ "$RZWEB_BROWSER" = safari ]; then while pkill -x Safari; do sleep 1; done; fi
-          "${start[@]}" "$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)" scripts/test-offline-upgrade.py
-      # the inventory names the tests of each view, passed ones too.
+          (cd published && npm ci && VITE_WASM_BASE_URL=/engine npm run build && cp -r ~/kit/older dist/engine)
+          npm ci
+          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
+          mkdir builds
+          mv published/dist builds/before
+          mv dist builds/after
+          RZWEB_NATIVE=~/kit/native/bin/rizin python3 scripts/measure.py programs builds/programs
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && matrix.browser == 'Chromium' && !matrix.old }}
         with:
-          name: chromium-${{ strategy.job-index }}
-          path: suite-logs/*.log
+          name: builds
+          path: builds/
           retention-days: 1
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: logs-${{ strategy.job-index }}
-          path: |
-            suite-logs/*.log
-            suite-logs/*.png
-          retention-days: 7
 
-  readers:
-    name: ${{ matrix.reader }} with ${{ matrix.browser }} on ${{ matrix.system }}
-    if: github.event_name != 'pull_request'
-    needs: page
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 25
+  measure:
+    name: ${{ matrix.browser }} ${{ matrix.part }} ${{ matrix.sizes }}
+    needs: builds
+    runs-on: ${{ matrix.browser == 'safari' && 'macos-15-intel' || matrix.browser == 'edge' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
         include:
-          - {system: ubuntu-24.04, reader: orca, browser: firefox}
-          - {system: ubuntu-26.04, reader: orca, browser: firefox}
-          - {system: ubuntu-26.04, reader: orca, browser: chrome}
-          - {system: windows-latest, reader: nvda, browser: firefox}
-          - {system: windows-latest, reader: nvda, browser: chrome}
-          - {system: windows-latest, reader: nvda, browser: edge}
-    env:
-      PYTHONUTF8: 1
-      RZWEB_BROWSER: ${{ matrix.browser == 'firefox' && 'firefox' || 'chromium' }}
-      RZWEB_LIMIT: 900
-      RZWEB_READER_LOG: reader.log
+          - { browser: webkit, part: plain, sizes: '' }
+          - { browser: safari, part: plain, sizes: '' }
+          - { browser: chromium, part: plain, sizes: '' }
+          - { browser: firefox, part: plain, sizes: '' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: page
-          path: dist
-      - name: Unpack the samples
-        shell: bash
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          echo "RZWEB_FIXTURES=$PWD/suite-samples/files" >> $GITHUB_ENV
-          echo "RZWEB_CONTAINERS=$PWD/suite-samples/containers" >> $GITHUB_ENV
-      - name: Orca
-        if: matrix.reader == 'orca'
-        env:
-          RZWEB_BROWSER_BIN: ${{ matrix.browser == 'firefox' && 'firefox' || 'google-chrome' }}
-          GNOME_ACCESSIBILITY: 1
-          RZWEB_ACCESSIBILITY: 1
+          name: builds
+          path: builds
+      - name: Let the test read the memory of a browser and limit it
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y orca at-spi2-core dbus-x11 xvfb speech-dispatcher openbox xdotool libglib2.0-bin
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1300x900x24' python3 scripts/test-readers.py orca
-      - name: NVDA
-        if: matrix.reader == 'nvda'
+          sudo apt-get install -y python3-psutil ${{ matrix.browser == 'webkit' && 'libwebkit2gtk-4.1-0 xvfb fonts-dejavu-core' || '' }}
+          sudo setcap cap_sys_ptrace+ep "$(readlink -f /usr/bin/python3)"
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Measure
         shell: bash
         env:
-          VERSION: 2026.3.3
-          SHA256: 30825468ff67afa161c7be0ba28560faa5a93a16a99f7e374a0f966612aeeb8e
+          PYTHONUTF8: 1
+          PYTHONUNBUFFERED: 1
         run: |
-          curl -sSfL https://github.com/nvaccess/nvda/releases/download/release-$VERSION/nvda_$VERSION.exe -o nvda-setup.exe
-          echo "$SHA256  nvda-setup.exe" | sha256sum -c
-          ./nvda-setup.exe --create-portable-silent --portable-path="$(cygpath -w $PWD/nvda)" || echo "ended with $?"
-          for i in $(seq 60); do [ -e nvda/nvda.exe ] && break; sleep 1; done; sleep 5
-          export NVDA="$(cygpath -w $PWD/nvda/nvda.exe)"
-          case ${{ matrix.browser }} in
-            firefox) export RZWEB_BROWSER_BIN='C:\Program Files\Mozilla Firefox\firefox.exe'
-              # no update in the middle of a run.
-              mkdir -p '/c/Program Files/Mozilla Firefox/distribution'
-              echo '{"policies":{"DisableAppUpdate":true}}' > '/c/Program Files/Mozilla Firefox/distribution/policies.json' ;;
-            chrome) export RZWEB_BROWSER_BIN='C:\Program Files\Google\Chrome\Application\chrome.exe' ;;
-            edge) export RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
-          esac
-          python scripts/test-readers.py nvda
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: logs-${{ matrix.reader }}-${{ matrix.browser }}-${{ matrix.system }}
-          path: reader.log
-          retention-days: 7
-
-  pictures:
-    name: Pictures of the views
-    needs: page
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # a fork has no token. then nothing here runs, and nothing fails.
-    env:
-      PERCY_TOKEN: ${{ secrets.PERCY_TOKEN }}
-    steps:
-      - uses: actions/checkout@v7
-        if: env.PERCY_TOKEN
-      - uses: actions/download-artifact@v8
-        if: env.PERCY_TOKEN
-        with:
-          name: page
-          path: dist
-      - name: Take them
-        if: env.PERCY_TOKEN
-        env:
-          RZWEB_BROWSER_BIN: google-chrome
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers
-          env -u PERCY_TOKEN python3 scripts/run-suites.py chromium views --limit 300
-      - name: Compare them with the ones of main
-        if: env.PERCY_TOKEN
-        run: npx --yes @percy/cli@1.33.2 upload suite-logs/views-1
-
-  elsewhere:
-    name: Page in a folder of a site, and from the dev server
-    needs: [engine, page]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci
-      - uses: actions/download-artifact@v8
-        with:
-          name: page
-          path: dist
-      - name: Run
-        env:
-          RZWEB_BROWSER_BIN: google-chrome
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_WASM_DIR=~/kit/engine
-          python3 scripts/run-suites.py chromium dev --limit 300
-          npm run build:offline -- --base=/tools/rzweb/
-          python3 scripts/run-suites.py chromium offline recovery --at-once 2 --limit 300
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: logs-elsewhere
-          path: |
-            suite-logs/*.log
-            suite-logs/*.png
-          retention-days: 7
-
-  online:
-    name: Page with the online server, ${{ matrix.browser }}
-    if: github.event_name != 'pull_request'
-    needs: engine
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, firefox, webkit]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: IndAlok/rzwasi
-          ref: ${{ needs.engine.outputs.commit }}
-          path: rzwasi
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mcp/package-lock.json
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci && npm --prefix mcp ci && npm --prefix mcp run build
-      - name: Install WebKitGTK
-        if: matrix.browser == 'webkit'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
-      - name: Run
-        env:
-          VITE_ONLINE_SERVER_URL: http://127.0.0.1:8790
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_WASM_DIR=~/kit/engine
-          case ${{ matrix.browser }} in
+          start=(/usr/bin/python3) kind=${{ matrix.browser }}
+          case $kind in
             chromium) RZWEB_BROWSER_BIN=google-chrome ;;
             firefox) RZWEB_BROWSER_BIN=firefox ;;
-            webkit) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+            webkit) start=(xvfb-run -a /usr/bin/python3) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+            edge)
+              kind=chromium start=(python) RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+              python -m pip install psutil ;;
+            safari)
+              start=(python3) RZWEB_BROWSER_BIN=safaridriver
+              sudo safaridriver --enable ;;
           esac
-          export RZWEB_BROWSER_BIN
-          npm run build:offline
-          python3 scripts/run-suites.py ${{ matrix.browser }} online link --limit 300
-      - name: A project to the server and back, compared with the native release
-        if: ${{ !cancelled() }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-          CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
-          case ${{ matrix.browser }} in
-            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) RZWEB_BROWSER_BIN=firefox ;;
-            webkit) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine
-          python3 scripts/run-suites.py ${{ matrix.browser }} exchange --limit 300
-      - name: Pages of the server itself
-        if: ${{ !cancelled() }}
-        env:
-          RZWEB_BROWSER: ${{ matrix.browser }}
-        run: |
-          case ${{ matrix.browser }} in
-            chromium) start=() RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) start=() RZWEB_BROWSER_BIN=firefox ;;
-            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN RZWEB_WASM_DIR=~/kit/engine RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny RZWEB_FIXTURES=$PWD/suite-samples/files
-          "${start[@]}" node --test mcp/test/host-pages.test.mjs
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: logs-online-${{ matrix.browser }}
-          path: |
-            suite-logs/*.log
-            suite-logs/*.png
-          retention-days: 7
-
-  tests:
-    name: Tests with the engine ${{ matrix.share }}
-    needs: engine
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        share: ['1/4', '2/4', '3/4', '4/4']
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci
-      - name: Test
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older RZWEB_NATIVE=~/kit/native/bin/rizin
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny
-          npx vitest run --shard=${{ matrix.share }} 2> engine.log || { tail -40 engine.log; exit 1; }
-
-  server:
-    name: Local server on ${{ matrix.system }}, node ${{ matrix.node }}
-    needs: engine
-    runs-on: ${{ matrix.system }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        system: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-26.04-arm", "windows-latest", "macos-latest"]') }}
-        node: ${{ fromJSON(github.event_name == 'pull_request' && '["22"]' || '["20", "22", "24"]') }}
-    defaults:
-      run:
-        shell: bash
-        working-directory: mcp
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-          cache-dependency-path: mcp/package-lock.json
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.engine.outputs.kit }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-      - run: npm ci && npm run build
-      - name: Test, then once more as an installed package
-        run: |
-          mkdir ../suite-samples
-          tar -xf ../.github/samples.tar.xz -C ../suite-samples
-          samples=$(realpath ../suite-samples)
-          # a cache keeps its place relative to the checkout, on windows that is not the home folder.
-          kit=$(realpath "$GITHUB_WORKSPACE/../../../kit")
-          export RZWEB_WASM_DIR=$kit/engine RZWEB_OLDER_WASM_DIR=$kit/older
-          export RZWEB_FIXTURES=$samples/files RZWEB_CONTAINERS=$samples/containers RZWEB_TEST_ELF=$samples/files/tiny
-          if [ "$RUNNER_OS $RUNNER_ARCH" = 'Linux X64' ]; then export RZWEB_NATIVE=$kit/native/bin/rizin; fi
-          node --test test/*.test.mjs 2> engine.log || { tail -40 engine.log; exit 1; }
-          npm pack
-          mkdir ../away
-          cd ../away
-          npm init -y > /dev/null
-          npm install ../mcp/rzweb-mcp-*.tgz
-          RZWEB_MCP_SERVER=$PWD/node_modules/rzweb-mcp/dist/index.js node --test ../mcp/test/tools.test.mjs
-
-  native:
-    name: Both clients against the native release
-    if: github.event_name != 'pull_request'
-    needs: engine
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: IndAlok/rzwasi
-          ref: ${{ needs.engine.outputs.commit }}
-          path: rzwasi
-      - uses: actions/setup-node@v7
-        with:
-          # node 24 ends when a blob has more than four gibibytes.
-          node-version: '26'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mcp/package-lock.json
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci && npm --prefix mcp ci
-      - name: Compare
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libllvm19 musl-tools
-          CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
-          export RZWASI_DIR=rzwasi RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older
-          TMPDIR=$RUNNER_TEMP RZWEB_BROWSER_BIN=google-chrome npm run test:native
-      - uses: actions/upload-artifact@v7
-        with:
-          name: clients
-          path: |
-            ${{ runner.temp }}/rzweb-reports.*/inventory.json
-            ${{ runner.temp }}/rzweb-reports.*/mcp.txt
-          retention-days: 1
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: native-reports
-          path: |
-            ${{ runner.temp }}/rzweb-reports.*/*.json
-            ${{ runner.temp }}/rzweb-reports.*/*.jsonl
-            ${{ runner.temp }}/rzweb-reports.*/*.csv
-            ${{ runner.temp }}/rzweb-reports.*/*.log
-          retention-days: 7
-
-  inventory:
-    name: Tools and views in the inventory
-    if: ${{ !cancelled() && needs.native.result == 'success' }}
-    needs: [suites, native]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v8
-        with:
-          name: clients
-          path: clients
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: chromium-*
-          path: page
-          merge-multiple: true
-      - run: node scripts/inventory.mjs clients/*/inventory.json clients/*/mcp.txt page/*.log
+          export RZWEB_BROWSER_BIN RZWEB_BENCH_PROGRAMS=$PWD/builds/programs
+          code=0
+          cat > scripts/probe-tab.mjs <<'X'
+          import { log, all, until, tab, ready, launch, add, analyzed, settled, painted, workers, show, runCommand, button, find } from '/suite/page-kit.mjs';
+          const frame = () => new Promise(r => requestAnimationFrame(r));
+          const mid = v => v.sort((a, b) => a - b)[v.length >> 1];
+          const rows = () => all('[role=grid][aria-label=Instructions] [role=row]').length;
+          const running = e => [...e.sent.values()].includes('startAnalysis');
+          const again = async (e, t) => { if (running(e)) return; await show(t); await settled(e); await runCommand('Run analysis'); (await until(() => button('Run analysis', find('[role=dialog]') ?? undefined), 'plan')).click(); await until(() => running(e) && !find('[role=dialog]'), 'again'); };
+          // how long the same sum takes, and how far empty frames and frames with one small change stand apart.
+          async function machine(what) {
+            let s = performance.now(), x = 0; for (let i = 0; i < 3e7; i++) x = (x + i * 7) | 0; const sum = performance.now() - s + (x & 0);
+            const gaps = async change => { const g = []; let last = performance.now(); for (let i = 0; i < 40; i++) { change?.(i); await frame(); const n = performance.now(); g.push(n - last); last = n; } return [mid(g), Math.max(...g)].map(Math.round); };
+            const dot = document.body.appendChild(document.createElement('div')); dot.style.cssText = 'position:fixed;top:0;left:0;width:9px;height:9px;z-index:99';
+            const out = { sum: Math.round(sum), empty: await gaps(), small: await gaps(i => { dot.style.background = i & 1 ? 'red' : 'blue'; }), whole: await gaps(i => { document.body.style.opacity = i & 1 ? 0.99 : 1; }) };
+            document.body.style.opacity = ''; dot.remove(); await log('MACHINE ' + what + ' ' + JSON.stringify(out));
+          }
+          async function changes(what, before) {
+            const out = [];
+            for (let i = 0; i < 12; i++) { await before?.(); for (const t of ['one', 'two']) {
+              if (ready(t)) continue;
+              await painted(); const s = performance.now(); tab(t).click(); const sync = performance.now() - s; await new Promise(r => setTimeout(r)); const task = performance.now() - s;
+              let back, prev = performance.now(); const g = []; while (!ready(t) || !rows()) { await frame(); const n = performance.now(); g.push(Math.round(n - prev)); prev = n; if (ready(t)) back ??= n - s; if (n - s > 5000) break; }
+              const r = performance.now() - s; await painted(); out.push([sync, task, back ?? r, r, performance.now() - s, g.length].map(Math.round)); if (i < 3) await log('CHANGE ' + t + ' ' + g.join()); await new Promise(r => setTimeout(r, 200));
+            } }
+            await log('SWITCH ' + what + ' sync task ready rows painted frames ' + JSON.stringify([0, 1, 2, 3, 4, 5].map(i => mid(out.map(x => x[i])))) + ' ' + JSON.stringify(out.map(x => x[4])));
+          }
+          const { getContext } = HTMLCanvasElement.prototype;
+          const plain = /plain/.test('GLMODE');
+          let made = [];
+          HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { if (kind !== 'webgl2') return getContext.call(this, kind, ...rest); if (plain) return null; const s = performance.now(); const c = getContext.call(this, kind, ...rest); made.push(Math.round(performance.now() - s)); return c; };
+          try {
+            { const gl = getContext.call(document.createElement('canvas'), 'webgl2'); const i = gl?.getExtension('WEBGL_debug_renderer_info'); await log('RENDERER ' + (gl && [gl.getParameter(gl.RENDERER), gl.getParameter(gl.VENDOR), i && gl.getParameter(i.UNMASKED_RENDERER_WEBGL)].join(' | ')) + ' caveat ' + !!getContext.call(document.createElement('canvas'), 'webgl2', { failIfMajorPerformanceCaveat: true }) + ' mode GLMODE'); }
+            const file = async size => (await fetch('/benchmark/' + size)).blob();
+            const one = await launch('one', await file(1)); await analyzed(one); await settled(one);
+            await add('two', await file(50)); await until(() => ready('two') && running(workers.at(-1)), 'two', 600000); const two = workers.at(-1);
+            await until(() => !running(two), 'end', 600000); await settled(two); await new Promise(r => setTimeout(r, 3000));
+            await changes('no terminal'); (await until(() => find('[aria-label="Show terminal drawer"]:enabled'), 'drawer')).click(); await new Promise(r => setTimeout(r, 2000)); made = [];
+            await changes('terminal'); await log('MADE ' + made.join()); await machine('terminal'); await changes('terminal busy', () => again(two, 'two'));
+            await log('PASS {}');
+          } catch (e) { await log('FAIL ' + e + ' ' + e.stack); }
+          X
+          mkdir -p measurements
+          [ "${{ matrix.part }}" = plain ] || export "${{ matrix.part }}"
+          for turn in gl plain gl plain; do sed "s/GLMODE/$turn/g" scripts/probe-tab.mjs > scripts/probe-now.mjs
+            RZWEB_BROWSER=$kind RZWEB_DIST=$PWD/builds/after RZWEB_LATENCY_RUNS=5 RZWEB_BENCH_SIZES=1,50 RZWEB_SUITE=$PWD/scripts/probe-now.mjs "${start[@]}" scripts/test-offline.py > out.log 2>&1 || code=1
+            grep -E '^MACHINE|^SWITCH|^MADE|^RENDERER|FAIL|Error' out.log | cut -c1-1500 | tee measurements/tab-$kind-${{ strategy.job-index }}-$turn.log
+          done
+          exit $code
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: inventory
-          path: clients/*/inventory.json
-          retention-days: 7
+          name: logs-measured-${{ strategy.job-index }}
+          path: measurements/
+

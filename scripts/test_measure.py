@@ -59,6 +59,27 @@ class Measure(TestCase):
         self.assertIn('| search the whole file | none → 5.0 / 10 |', text)
         self.assertIn('- 10 MiB: AMD EPYC 7763, 4 cores, 16 GiB, Linux', text)
 
+    def test_table_names_stages_size_and_memory(self):
+        before, after = compared('before', 1, open=900, deepStageAndRefresh=700), compared('after', 1, open=800, basicStage=100, deepStageAndRefresh=70, checkpointBytes=1_500_000)
+        after['memory'] = [dict(step='10 MiB run 1', peak='1 MiB PSS across 9 processes', afterClose='1 MiB PSS across 9 processes'),
+                           dict(step='10 MiB run 20', peak='1300.4 MiB PSS across 9 processes', afterClose='PSS unavailable')]
+        text = measure.tables([before, after])
+        self.assertIn('| its third, `aaaa`, with the lists | none → 70 / 75 |', text)
+        self.assertIn('| a saved project | unknown → 1.50 MB |', text)
+        self.assertIn('| the most memory of the whole browser, last run | unknown → 1,300 MiB |', text)
+        self.assertIn('| its memory after the file is closed | unknown → unknown |', text)
+
+    def test_table_of_the_page(self):
+        def stat(value, runs=20): return dict(median=value, p95=value + 1, runs=runs)
+        stats = {'openFunction feedback': stat(20), 'other file busy: openFunction feedback': stat(30, 4), 'openFile longest gap': stat(40, 1)}
+        traffic = dict(openFunction=dict(sent=dict(values=141, buffers=0), received=dict(values=13_000, buffers=5), fetched=0, stored=None))
+        row = result('webkit-page', 'page', samples=[dict(sizeMiB=1, stats=stats, traffic=traffic), dict(blocks=3001, stats={'openGraph open': stat(600, 1)})], warnings=['1 MiB: slow'])
+        text = measure.tables([{**row, 'browser': 'Mozilla/5.0 (X11; Linux x86_64) Version/60.5 Safari/605.1.15'}])
+        for line in ('**WebKitGTK, chromium**', '| a function answers the click | 20 / 21 |', '| a function answers the click, while another file is analyzed | 30 / 31 (4 runs) |',
+                     '| longest pause while a file opens | 40 |', '| a function | 141, 13,005, 0, unknown |', '| a graph with 3,001 blocks | ms, median / 95th percentile |',
+                     '- over budget: 1 MiB: slow'):
+            self.assertIn(line, text)
+
     def test_table_of_many_files(self):
         stat = dict(median=100, p95=120, runs=50)
         text = measure.tables([result('chromium-less', 'less', cycles=50, requests=300, live=0, openMs=stat, switchMs=stat, closeMs=stat,
