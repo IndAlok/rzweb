@@ -23,6 +23,7 @@ import { addFiles, afterWork, debugFile, projectPath, removeFile, type ProjectFi
 import { debugNote, matchDebugFile } from '../../../mcp/src/debugMatch';
 import { debugQuery } from '../../../mcp/src/symbolServers';
 import { currentRecords } from '../../../mcp/src/elfCompanion';
+import { CommandFiles, missingFilesText } from '../../../mcp/src/commandFiles';
 import { SessionFiles, type FilesChange, type NewFile } from './sessionFiles';
 import { editMaps, knownMaps, lostText, mapChanges, readMaps, restoreMaps, type MapChanges, type MapEdit, type OpenMap } from '../../../mcp/src/fileMaps';
 import { readCatalog } from '../../../mcp/src/commandHelp';
@@ -475,6 +476,7 @@ export class RizinSession {
   private achievedDepth = 0;
   private record = emptyRecord();
   private readonly files: SessionFiles;
+  readonly commandFiles: CommandFiles;
   private imageChanged = false;
   private saving: Promise<boolean> = Promise.resolve(false);
   // an analysis that ended, but only in memory.
@@ -541,6 +543,7 @@ export class RizinSession {
     this.module = module;
     this.emit = emit;
     this.files = new SessionFiles(module.FS);
+    this.commandFiles = new CommandFiles(module.FS);
     this.nativeApi = this.resolveNativeApi();
     this.nativeApiChecked = true;
     this.module.breakRequested = () => {
@@ -1712,13 +1715,17 @@ export class RizinSession {
     const script = this.newScript();
     const removed = watchRemovals(this.readView, source, this.record.removed);
     const { fileImage: image, writeMode } = this;
+    await this.placeFiles(source);
     const result = await this.runScript(source, language, script);
     if (result.locked) {
       // it asks before anything has changed.
       if (script.before) this.returnTo(script.before);
+      await this.commandFiles.take(this.record.files, computeFileHash);
+      this.commandFiles.clear();
       return result;
     }
     this.record.removed = removed();
+    result.written = await this.takeWrittenFiles();
     this.followSeek();
     try {
       this.syncWrites();
@@ -3173,6 +3180,7 @@ export class RizinSession {
         const removed = this.hasNativeSession() ? watchRemovals(this.readView, originalCmd, this.record.removed) : null;
         // the bytes wait in the cache, which `oo` empties.
         if (this.writeMode && writesBytes(originalCmd)) finalCmd = finalCmd.replace(/;(?=\s*oo[bmn]?\s*(?:$|[;\s]))/g, ';wci;');
+        const missing = await this.placeFiles(originalCmd);
         const result = this.runSessionCommand(finalCmd, {
           context: 'command',
           commandLabel: 'Command output',
@@ -3202,8 +3210,10 @@ export class RizinSession {
           result.error = lockedReason(result);
           result.locked = true;
         }
+        if (result.error && missing.length) result.error += '\n' + missingFilesText(missing);
         if (this.hasNativeSession() && !result.interrupted && !result.locked) result.advice = commandAdvice(this.readPlain, originalCmd, result, result.stderr);
-        const effect = written ? 'file' : commandEffect(originalCmd, result);
+        result.written = await this.takeWrittenFiles();
+        const effect = written || result.written ? 'file' : commandEffect(originalCmd, result);
         if (!result.error) this.countStages(depthAfter(depth, originalCmd, result.stderr), written && !writesBytes(originalCmd));
 
         const refreshPlan = this.hasNativeSession() ? this.refreshPlan(effect) : this.buildRefreshPlan(originalCmd);
@@ -3227,6 +3237,22 @@ export class RizinSession {
     }
 
     this.processing = false;
+  }
+
+  private placeFiles(command: string) {
+    return this.commandFiles.place(command, this.record.files, async hash => {
+      const data = await this.files.read(hash);
+      return data instanceof Uint8Array ? data : undefined;
+    });
+  }
+
+  // what a command wrote or removed in its folder belongs to the project.
+  private async takeWrittenFiles(): Promise<string[] | undefined> {
+    const taken = await this.commandFiles.take(this.record.files, computeFileHash);
+    if (!taken) return undefined;
+    for (const { file, data } of taken.written) this.files.add(file, data);
+    this.record.files = taken.files;
+    return taken.written.map(({ file }) => file.path);
   }
 
   // bytes that a macro or a loop changed may have changed after the stages.
@@ -3746,6 +3772,7 @@ export class RizinSession {
       get ownBase() { return tab.ownBase; },
       get runtimeKey() { return tab.module.runtimeKey; },
       get runtime() { return tab.module; },
+      commandFiles: tab.commandFiles,
       get settingScope() { return tab.settingScope; },
       get pdb() { return tab.files.pdb; },
       get saveIssue() { return tab.saveIssue; },
@@ -4155,6 +4182,7 @@ export class RizinSession {
       }
 
       this.files.close();
+      this.commandFiles.clear();
       this.dropProjectFile();
 
       this.file = null;

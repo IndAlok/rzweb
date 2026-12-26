@@ -15,6 +15,9 @@ export interface RizinModule {
     unlink: (path: string) => void;
     rmdir: (path: string) => void;
     readdir: (path: string) => string[];
+    stat: (path: string) => { mode: number; mtime: Date | number };
+    utime: (path: string, atime: number, mtime: number) => void;
+    chdir: (path: string) => void;
     init: (
       stdin: (() => number | null) | null,
       stdout: ((code: number) => void) | null,

@@ -102,6 +102,7 @@ An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MC
 - Edits of functions, blocks, prototypes, variables and C types, and of how an instruction is decoded and shown
 - Comparison with a saved revision or another project: functions with their blocks, instructions and variables, references, comments, names, types, hints and marks
 - Terminal with catalog autocomplete. Several pasted lines are shown before they run
+- <!-- commands -->of the 1863 commands of rizin 1697 work, 8 need a step that the answer names, 49 cannot run in a browser and say what does the same, and 109 are left out. 64 forms of the syntax work.<!-- /commands --> [The list, with an example of each](docs/commands.md)
 - Command help that is searched by what a command does. Open the palette with Ctrl/Cmd+K and type `?rename`
 - Rizin's own settings for the open project in **Settings**, Engine. They are saved with the project
 - Work in other tabs is listed in the footer and can be cancelled there

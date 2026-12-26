@@ -289,3 +289,19 @@ test('an import is followed into the linked library, and not into another file w
   await call('detach_file', { ...on, path: 'libgreet.so' });
   assert.equal(await greet(), undefined);
 });
+
+test('commands read the files of a project, and what they write joins them', { skip, timeout: 300000 }, async t => {
+  const { call, root } = await workspace(t, true, true);
+  const on = { context_id: (await call('context_create', { path: join(fixtures, 'functions.elf') })).context_id };
+  const run = (command, failure) => call('command', { ...on, command }, failure);
+  await writeFile(join(root, 'types.h'), 'struct made { int first; };\n');
+  await call('attach_file', { ...on, path: join(root, 'types.h'), as: 'include/types.h' });
+  assert.equal((await run('to include/types.h')).status, 'ok');
+  assert.equal((await run('ts made')).output.trim(), 'pf "d4 first"');
+  assert.deepEqual((await run('echo hello > note.txt')).written, ['note.txt']);
+  await call('context_close', on);
+  assert.equal((await run('cat note.txt')).output.trim(), 'hello');
+  assert.deepEqual((await call('project_files', on)).items.map(({ path, stored }) => [path, stored]), [['include/types.h', true], ['note.txt', true]]);
+  await run('rm note.txt');
+  assert.equal((await call('project_files', on)).total, 1);
+});

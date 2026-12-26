@@ -9,7 +9,7 @@ import { companionByteLimit, currentRecords, describeRecords, moveRecords } from
 import { debugPlace, roleOf } from './attachedFiles.js';
 import { hexOf, readElfNotes } from './elfNotes.js';
 import { targetWarnings } from './comparedSide.js';
-import { editMaps, lostText } from './fileMaps.js';
+import { changesRights, editMaps, lostText, rightsText } from './fileMaps.js';
 import { findProvider, readVersions, libraryFile, type LibraryExports, type LinkedLibrary } from './libraries.js';
 import { lineAt, lineSamples, type LineSample } from './sourceLines.js';
 import { addFiles, afterWork, debugFile, fileRoles, projectPath, removeFile, type FileRole, type ProjectFile } from './projectFiles.js';
@@ -24,6 +24,7 @@ import { comparisonPart, findingColumns, findingsTable, readFindings } from './r
 import { tableContent } from './tableContent.js';
 import { evaluated, mostSteps } from './instructionState.js';
 import { readReferenceData } from './referenceData.js';
+import { missingFilesText } from './commandFiles.js';
 import { attachedFormats } from './formatDescriptions.js';
 import { applySignatures, type SignatureReceipt } from './signatures.js';
 import type { readSavedAnalysis } from './snapshotWorker.js';
@@ -169,7 +170,7 @@ export type ToolStore = Pick<DiskContextStore, 'reading' | 'autosaves' | 'budget
 };
 export type ToolEngine = Pick<WasmEngine, 'runtimeKey' | 'loadBase' | 'ownBase' | 'record' | 'lostMaps' | 'reportLimit' | 'stopRequested' | 'reading' | 'pdb'
   | 'currentContextId' | 'profile' | 'openContext' | 'close' | 'onlyReads' | 'saveRzdb' | 'savedRzdb' | 'applyProject' | 'cmd' | 'cmdj' | 'readReport' | 'commandResult'
-  | 'commandCatalog' | 'followBase' | 'showMaps' | 'importTypes' | 'withFiles'> & {
+  | 'commandCatalog' | 'commandFiles' | 'followBase' | 'showMaps' | 'importTypes' | 'withFiles'> & {
   readonly settingScope: SettingScope;
   editFile(...args: Parameters<WasmEngine['editFile']>): { report: ReturnType<WasmEngine['commandResult']>; image?: FileBytes };
 };
@@ -384,14 +385,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   };
 
   // bytes or a base that differ from the analyzed ones make the analysis outdated.
-  const saveCommand = async (ctx: StoredContext, command: string, { error, log }: { error?: string; log: string }, image?: FileBytes) => {
+  const saveCommand = async (ctx: StoredContext, command: string, { error, log }: { error?: string; log: string }, image?: FileBytes, attached?: AttachedFile[]) => {
     const project = engine.saveRzdb();
     const moved = engine.followBase();
     const changes = [commandChange(command)];
     const before = image || moved ? 0 : ctx.achievedDepth ?? 0;
     // bytes that a macro or a loop changed may have changed after the stages.
     const depth = error || moved || image && !writesBytes(command) ? before : depthAfter(before, command, log);
-    if (!image && !moved && depth === before) return saveLive(ctx.id, 'edits', changes);
+    if (!image && !moved && !attached && depth === before) return saveLive(ctx.id, 'edits', changes);
     if (image) {
       changes.push(bytesChange(live!.image, image));
       // the engine keeps the size with which it opened the file.
@@ -401,7 +402,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       live!.image = image;
     }
     const key = depth ? await analysisKey(engine.runtimeKey, ctx.target, engine.loadBase) : undefined;
-    return (await commit(ctx.id, engine.saveRzdb(), 'edits', { depth, key, changes })).id;
+    return (await commit(ctx.id, engine.saveRzdb(), 'edits', { depth, key, changes, attached })).id;
   };
 
   const saveEdit = async (id: string, edit: AnnotationEdit) => {
@@ -2567,12 +2568,18 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const before = rights.write || effect === 'none' ? undefined : await projectNow();
       const removed = watchRemovals(run, command, engine.record.removed);
       const { lostMaps } = engine;
+      const missing = await engine.commandFiles!.place(command, engine.record.files, async hash => {
+        const data = (await store.getArtifact(hash))?.data;
+        return data && data.size <= wholeFileBytes ? data.whole() : undefined;
+      });
       const restoreDecoder = holdDecoder(run, setting => engine.commandResult(setting), command);
       const { report, image } = effect === 'file' && rights.write ? engine.editFile(command, live!.image)
         : { report: engine.commandResult(command), image: undefined };
       if (report.interrupted) throw new Error('Stopped.');
       engine.record.removed = removed();
       restoreDecoder();
+      const taken = await engine.commandFiles!.take(engine.record.files, data => store.hashBytes(data));
+      if (taken) engine.record.files = taken.files;
       let revision_id = live!.head;
       let failed: { code: ErrorCode; message: string } | undefined;
       if (before && (engine.followBase() || await projectNow() !== before)) {
@@ -2582,12 +2589,12 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       } else if (!rights.write && writesBytes(command)) {
         failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
       } else if (report.status === 'exit') failed = { code: 'command-failed', message: 'There is no session to leave here. context_close closes the file and keeps the work on it.' };
-      else if (report.error) failed = { code: 'command-failed', message: (!report.log.trim() && refusedSetting(run, command)) || report.error };
-      const advice = commandAdvice(run, command, report, report.log);
-      if (rights.write && commandEffect(command, report) !== 'none') {
+      else if (report.error) failed = { code: 'command-failed', message: [(!report.log.trim() && refusedSetting(run, command)) || report.error, missing.length && missingFilesText(missing)].filter(Boolean).join('\n') };
+      const advice = report.error && missing.length ? undefined : commandAdvice(run, command, report, report.log);
+      if (rights.write && (taken || commandEffect(command, report) !== 'none')) {
         // another call may replace the live core, so save an edit right away.
         try {
-          revision_id = await saveCommand(ctx, command, report, image);
+          revision_id = await saveCommand(ctx, command, report, image, taken?.written.map(({ file, data }) => ({ name: file.path, data })));
         } catch (error) {
           engine.close();
           return failedStep('edit-failed', 'The command ran but its changes were not kept.', error);
@@ -2597,10 +2604,10 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       if (rest.truncated) failed ??= { code: 'too-large', message: 'The output was cut, because it does not fit one reply.' };
       if (rest.invalidUtf8) failed ??= { code: 'command-failed', message: 'The output is not valid UTF-8.' };
       const lost = engine.lostMaps.filter(at => !lostMaps.includes(at));
-      const note = [lost.length && lostText(lost), !failed && !log && !advice && answerNote(engine.commandCatalog(), command, report.output)].filter(Boolean).join(' ');
+      const note = [lost.length && lostText(lost), !failed && changesRights(command) && rightsText, !failed && !log && !advice && !taken?.written.length && answerNote(engine.commandCatalog(), command, report.output)].filter(Boolean).join(' ');
       // the saved project that opens next has its own.
       const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
-      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, advice, note: note || undefined, seek, revision_id }), isError: Boolean(failed) };
+      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, advice, written: taken?.written.map(({ file }) => file.path), note: note || undefined, seek, revision_id }), isError: Boolean(failed) };
     })
   );
 
