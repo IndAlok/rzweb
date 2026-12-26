@@ -103,7 +103,7 @@ import * as library from './contextStore';
 import type { CommitDetails, ToolHost } from './toolHost';
 import { holdJob } from './jobLock';
 import { checkProjectFile, fileLayout, forRizin, savedHere } from '../../../mcp/src/foreignProject';
-import { readBase, saveAtBase } from '../../../mcp/src/loadBase';
+import { openedBase, readBase, saveAtBase } from '../../../mcp/src/loadBase';
 import { placeStrings } from '../../../mcp/src/records';
 import { writeText, type TextLayout } from '../../../mcp/src/containers/hexText';
 import { describeProcessor, listProcessors, readDamage, readFacts } from '../../../mcp/src/targetFacts';
@@ -917,9 +917,9 @@ export class RizinSession {
 
   // 'oob' in the terminal moves the file. nothing is analyzed at its new base.
   private followBase(): void {
-    if (this.file?.target) return;
-    const base = readBase(this.readView);
-    if (base === (this.loadBase ?? this.ownBase)) return;
+    if (this.file?.target || !this.ownBase) return;
+    const base = openedBase(this.readView, this.filePath);
+    if (!base || base === (this.loadBase ?? this.ownBase)) return;
     this.loadBase = base === this.ownBase ? undefined : base;
     this.openedMaps = knownMaps(this.mapCommand);
     this.achievedDepth = 0;

@@ -70,7 +70,7 @@ export function answerNote(catalog: Record<string, unknown>, source: string, out
   const { summary = '' } = (catalog[name] ?? {}) as Pick<NativeHelp, 'summary'>;
   if (/^%(?:btw|==?|lq)$/.test(name)) return 'The result is in $?, `%v` shows it.';
   // `env NAME` asks, `env NAME=value` sets.
-  if (/^ec$/.test(name) && /^\s+\S+\s+\S/.test(rest)) return;
+  if (/^ec$/.test(name) && /^\s+\S+\s+\S/.test(rest) || /^afs$/.test(name) && /^\s+[^@\s]/.test(rest)) return;
   const value = /^gets?\b/i.test(summary) && !rest.includes('=');
   if (asks.test(summary) && !(!value && changes.test(summary) && /^\s+[^@\s]/.test(rest))) return 'There is nothing to show.';
 }
