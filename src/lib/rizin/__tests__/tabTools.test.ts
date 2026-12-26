@@ -16,7 +16,7 @@ async function openTab(saved: boolean) {
     files: { open: async () => { throw new Error('no files'); }, target: async () => '', save: async () => {} },
     platform: {
       about: {}, inventory: false, path: { basename: String, dirname: String, extname: String, join: (...parts) => parts.join('/') },
-      members: {} as never, readSaved: async () => { throw new Error('no second engine'); }, pause: async () => {}, fetch,
+      members: {} as never, readSaved: async () => { throw new Error('no second engine'); }, pause: async () => {},
     },
   });
   const call = async (name: string, args: object = {}) => {

@@ -60,6 +60,7 @@ import {
   settingChange, typeChange, typedAddressChange, workChange,
 } from './changeLog.js';
 import { findCommands, readCatalog } from './commandHelp.js';
+import { commandAdvice } from './commandAdvice.js';
 import { changedFirst, findSettings, prepareSetting, readSettings, refusedSetting, type SettingScope } from './settings.js';
 import { commandEffect, OutputTooLarge, textWindow, writesBytes, type CommandReport, requireComplete } from './command.js';
 import { EditHistory } from './editHistory.js';
@@ -183,8 +184,6 @@ export interface Platform {
   readSaved: typeof readSavedAnalysis;
   // lets waiting messages in.
   pause(): Promise<void>;
-  // asks a symbol server.
-  fetch: typeof fetch;
 }
 
 export interface ToolOptions {
@@ -2004,7 +2003,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         const query = debugQuery(program.data);
         const server = symbols[query.kind];
         const sent = query.kind === 'elf' ? { build_id: query.id } : { pdb_name: query.name, guid_and_age: query.id };
-        const found = await findDebug(server, query, signal, undefined, platform.fetch);
+        const found = await findDebug(server, query, signal);
         const about = { server, sent, ...found };
         if (!args.download) return jsonResult({ ...about, fits: found.size && !tooLarge(found.size), limit: companionByteLimit });
         let told = 0;
@@ -2012,7 +2011,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
           if (performance.now() - told < 250) return;
           told = performance.now();
           void report(extra, done, size ?? companionByteLimit, 'Downloading ' + found.name);
-        }, undefined, platform.fetch);
+        });
         return await exclusive(async () => attach(await ensureLive(args.context_id), found.name, data, 'debug'))(args, extra);
       } catch (error) {
         if (signal.aborted) return errorResult('cancelled', 'Stopped. Nothing was added to the project.');
@@ -2556,6 +2555,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       } else if (!rights.write && writesBytes(command)) {
         failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
       } else if (report.error) failed = { code: 'command-failed', message: (!report.log.trim() && refusedSetting(run, command)) || report.error };
+      const advice = commandAdvice(run, command, report, report.log);
       if (rights.write && commandEffect(command, report) !== 'none') {
         // another call may replace the live core, so save an edit right away.
         try {
@@ -2571,7 +2571,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const lost = engine.lostMaps.filter(at => !lostMaps.includes(at));
       // the saved project that opens next has its own.
       const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
-      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, note: lost.length ? lostText(lost) : undefined, seek, revision_id }), isError: Boolean(failed) };
+      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, advice, note: lost.length ? lostText(lost) : undefined, seek, revision_id }), isError: Boolean(failed) };
     })
   );
 

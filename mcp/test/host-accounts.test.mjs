@@ -1,7 +1,7 @@
 // files, links, room and the end of an account, over http.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { EventEmitter, once } from 'node:events';
+import { once } from 'node:events';
 import { createServer, request } from 'node:http';
 import { connect as open } from 'node:net';
 import { mkdtemp, readdir, readFile, rm, stat, truncate, writeFile } from 'node:fs/promises';
@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { newKey } from '../dist/host/accountKey.js';
 import { readConfig } from '../dist/host/config.js';
 import { startHost as startHere } from '../dist/host/host.js';
-import { arriving, sendError, sendStream, Visitors } from '../dist/host/web.js';
+import { arriving, sendError, Visitors } from '../dist/host/web.js';
 import { version } from './client.mjs';
 import { connect, modern, startHost } from './host.mjs';
 
@@ -509,54 +509,6 @@ test('one customer with many networks of ipv6 gets as much as four of them', () 
   assert.deepEqual([2, 3, 4, 5].flatMap(net => [from(`2001:db8:1:${net}::1`), from(`2001:db8:1:${net}::2`)]), [true, true, true, true, true, true, false, false]);
   assert.ok(from('2001:db8:2:1::1'));
   assert.ok(from('192.0.2.1'));
-});
-
-test('large calls have a limit for a customer and for all, small ones always find room', () => {
-  const visitors = new Visitors('x-real-ip');
-  const open = [];
-  const hold = (address, size) => {
-    const res = new EventEmitter();
-    const taken = visitors.hold({ headers: { 'x-real-ip': address } }, res, size, 200_000, 800_000);
-    if (taken) open.push(res);
-    return taken;
-  };
-  assert.deepEqual([hold('2001:db8:1:1::1', 200_000), hold('2001:db8:1:1::2', 1000), hold('2001:db8:1:2::1', 200_000), hold('2001:db8:1:3::1', 1000)], [true, false, true, false]);
-  assert.ok(hold('192.0.2.1', 200_000) && hold('192.0.2.2', 200_000));
-  assert.deepEqual([hold('192.0.2.3', 100_000), hold('192.0.2.3', 1000)], [false, true]);
-  for (const res of open) res.emit('close');
-  assert.ok(hold('2001:db8:1:3::1', 200_000));
-});
-
-test('an answer that nobody takes ends after its time', async t => {
-  const size = 80 * MiB;
-  const ended = [];
-  const server = createServer((req, res) => {
-    res.once('close', () => ended.push(res.writableFinished));
-    void sendStream(res, (function* () { for (let i = 0; i < 80; i++) yield Buffer.alloc(MiB); })(), size, { 'content-length': size });
-  }).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  t.after(() => { server.closeAllConnections(); server.close(); });
-  const until = async count => { while (ended.length < count) await new Promise(resolve => setImmediate(resolve)); };
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const ask = () => new Promise(resolve => request({ port: server.address().port, host: '127.0.0.1' }, resolve).on('error', () => {}).end());
-  const slow = await ask();
-  slow.on('error', () => {});
-  t.mock.timers.tick(60_000 + size / 8 - 1);
-  assert.deepEqual(ended, []);
-  t.mock.timers.tick(1);
-  await until(1);
-  (await ask()).resume();
-  await until(2);
-  assert.deepEqual(ended, [false, true]);
-});
-
-test('behind a web server only the machine itself reads how much room it has', { skip }, async t => {
-  const host = await startHost(t, { visitor_header: 'x-real-ip' });
-  const keys = async headers => Object.keys(await (await fetch(host.url + '/health', { headers })).json());
-  const room = ['memory_free_mb', 'disk_free_mb'];
-  const inside = await keys({});
-  assert.ok(room.every(key => inside.includes(key)));
-  assert.deepEqual(await keys({ 'x-real-ip': '192.0.2.1' }), inside.filter(key => !room.includes(key)));
 });
 
 test('a wrong setting stops the server with a reason', { skip }, async t => {

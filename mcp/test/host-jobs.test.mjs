@@ -105,16 +105,6 @@ test('the line shows a place, a stop frees it, and one network has a limit', { s
   assert.deepEqual(await stored(host), []);
 });
 
-test('all networks of one customer have four times the places of one', { skip }, async t => {
-  const { data } = await projectOf(t, join(RZWEB_FIXTURES, 'tiny'));
-  const host = await startHost(t, limits({ jobs: 1, jobs_waiting: 20, jobs_per_visitor: 1 }));
-  const send = from => visitor(host, from).send(data);
-  for (let net = 1; net <= 4; net++) assert.equal((await send(`2001:db8:1:${net}::1`)).status, 201);
-  assert.equal((await send('2001:db8:1:5::1')).status, 429);
-  assert.equal((await send('2001:db8:2:1::1')).status, 201);
-  assert.equal((await send('192.0.2.1')).status, 201);
-});
-
 test('time and memory have a limit that is told, and a page that is gone leaves nothing', { skip }, async t => {
   const { data } = await projectOf(t, sample);
   const { data: large } = await projectOf(t, program(20000));

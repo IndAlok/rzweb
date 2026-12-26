@@ -89,23 +89,6 @@ kill %1 %2
 [ "$(status --header 'cookie: rzweb_lab=old.run' https://server.test/)" = 503 ]
 [ "$(head -c 6000000 /dev/zero | status --data-binary @- https://server.test/mcp)" = 413 ]
 site --parallel --parallel-max 60 --output /dev/null --write-out '%{http_code}\n' 'https://server.test/health?[1-600]' | grep -qx 429
-# hosts <format of an address>: the statuses that 900 of these addresses get at the same time.
-hosts() {
-  local i
-  for ((i = 1; i <= 900; i++)); do
-    # shellcheck disable=SC2059
-    printf 'url = https://server.test/health\ninterface = "host!%s"\nresolve = "server.test:443:[::1]"\ninsecure\noutput = /dev/null\nwrite-out = "%%{http_code}\\n"\nnext\n' "$(printf "$1" "$i")"
-  done | sed '$d' | curl --silent --parallel --parallel-max 60 --config - | sort | uniq -c | tr -s ' \n' ' '
-}
-ip -6 route add local 2001:db8::/32 dev lo
-sysctl -q net.ipv6.ip_nonlocal_bind=1
-# all addresses of a network are one visitor, also when zeros are left out of them.
-for network in 2001:db8:5:6 2001:db8:5:0 2001:db8:0:0; do
-  hosts "$network:1:2:3:%x" > /tmp/said
-  grep -q ' 429 ' /tmp/said
-done
-hosts '2001:db8:7:%x:1:2:3:4' > /tmp/said
-grep -qx ' 900 200 ' /tmp/said
 ok 'limits of the web server'
 
 says 2 '1 to 72 hours' rzweb lab on 73

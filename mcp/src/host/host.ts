@@ -20,13 +20,12 @@ import { SharedProjects } from './shared.js';
 import { scopes, SignIn } from './signIn.js';
 import { AccountFiles, accountOf } from './space.js';
 import { accountState, deleteAccount, downloadLink, HostTools, type Caller, type Host } from './tools.js';
-import { arriving, mustLeave, readBody, readFields, Refused, sendError, sendJson, sendStream, Visitors } from './web.js';
+import { arriving, readBody, readFields, Refused, sendError, sendJson, sendStream, Visitors } from './web.js';
 import { hostedWording } from './wording.js';
 
 const jsonLimit = 5 * 2 ** 20;
 // bytes of the calls that one visitor has here at the same time.
 const heldLimit = 8 * jsonLimit;
-const heldByAll = 4 * heldLimit;
 const hour = 3_600_000;
 
 const instructions = 'RzWeb analyses programs with Rizin. Open or create a context, then call analysis_start and wait. Read tools take context_id. ';
@@ -113,7 +112,7 @@ export async function startHost(config: Config) {
   async function sendFile(res: ServerResponse, { space }: Pick<Caller, 'space'>, name: string) {
     const file = await new AccountFiles(space).read(name);
     try {
-      await sendStream(res, file.pieces(), file.size, {
+      await sendStream(res, file.pieces(), {
         'content-length': file.size,
         'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, letter => '%' + letter.charCodeAt(0).toString(16))}`,
       });
@@ -150,7 +149,7 @@ export async function startHost(config: Config) {
     if (req.method !== 'GET') throw notAllowed(part ? 'GET' : 'GET, DELETE');
     if (!part) return sendJson(res, 200, jobs.about(id));
     const file = await jobs.result(id);
-    await sendStream(res, file.pieces(), file.size, { 'content-encoding': 'gzip' }, createGzip()).finally(() => file.close());
+    await sendStream(res, file.pieces(), { 'content-encoding': 'gzip' }, createGzip()).finally(() => file.close());
   };
 
   const project: Handler = async (req, res, { pathname, searchParams }) => {
@@ -159,12 +158,7 @@ export async function startHost(config: Config) {
       if (pathname !== '/links') throw notFound();
       if (req.method !== 'POST') throw notAllowed('POST');
       const size = sizeOf(req);
-      // a link stays up to 30 days. with a fortieth of the room in a day one network alone never fills it.
-      const { one, all } = config.shared;
-      if (!visitors.allow(req, 'link', config.sharedPerDay, 24 * 3600)
-        || (size <= one && !visitors.allow(req, 'link bytes', Math.max(one, all / 40), 24 * 3600, 1, size))) {
-        throw new ToolError('busy', 'Too many links from your network today. Come back tomorrow, or save the project to a file and send that.');
-      }
+      if (!visitors.allow(req, 'link', config.sharedPerDay, 24 * 3600)) throw new ToolError('busy', 'Too many links from your network today. Come back tomorrow.');
       return sendJson(res, 201, await shared.add(Number(searchParams.get('days')), size, arriving(req)));
     }
     if (req.method === 'DELETE') {
@@ -173,7 +167,7 @@ export async function startHost(config: Config) {
     }
     if (req.method !== 'GET') throw notAllowed('GET, DELETE');
     const { data, size, until } = await shared.read(id);
-    await sendStream(res, data, size, { 'content-length': size, expires: until.toUTCString() });
+    await sendStream(res, data, { 'content-length': size, expires: until.toUTCString() });
   };
 
   const files: Handler = async (req, res, { pathname }) => {
@@ -266,7 +260,7 @@ export async function startHost(config: Config) {
     const caller = await callerOf(req);
     if (req.method !== 'POST') throw notAllowed('POST');
     if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new Refused(415, 'invalid-argument', 'Content-Type has to be application/json.');
-    if (!visitors.hold(req, res, Math.min(Number(req.headers['content-length'] ?? jsonLimit), jsonLimit), heldLimit, heldByAll)) {
+    if (!visitors.hold(req, res, Math.min(Number(req.headers['content-length'] ?? jsonLimit), jsonLimit), heldLimit)) {
       throw new Refused(429, 'busy', 'Too many large calls from your network at the same time. Try again when one of them is answered.', { 'retry-after': '10' });
     }
     const text = await readBody(req, jsonLimit);
@@ -274,9 +268,7 @@ export async function startHost(config: Config) {
   };
 
   const installed = distribution(engine.dir, engine.pin);
-  const health: Handler = async (req, res) => {
-    // only the machine itself asks without the header of the web server in front.
-    const inside = config.visitorHeader === undefined || req.headers[config.visitorHeader] === undefined;
+  const health: Handler = async (_, res) => {
     const { running, limit, waiting } = engines.state;
     const facts = { version: installed?.manifest.version, engine: installed?.build, runtime: installed && runtimeKey(installed.manifest), uptime_s: Math.floor(process.uptime()), sessions: running, session_limit: limit, waiting, jobs_waiting: jobs.waiting,
       file_limit_mb: config.space.fileLimit / 2 ** 20, link_limit_mb: config.shared.one / 2 ** 20 };
@@ -286,7 +278,7 @@ export async function startHost(config: Config) {
       const { bavail, bsize } = await fs.statfs(config.store);
       const free = bavail * bsize;
       sendJson(res, 200, {
-        ok: true, ...facts, ...inside && { memory_free_mb: Math.floor(os.freemem() / 2 ** 20), disk_free_mb: Math.floor(free / 2 ** 20) }, disk_full: free < config.space.reserve,
+        ok: true, ...facts, memory_free_mb: Math.floor(os.freemem() / 2 ** 20), disk_free_mb: Math.floor(free / 2 ** 20), disk_full: free < config.space.reserve,
       }, { 'access-control-allow-origin': '*' });
     } catch (error) {
       sendJson(res, 503, { ok: false, why: (error as { code?: string }).code ?? 'failed', ...facts }, { 'access-control-allow-origin': '*' });
@@ -343,10 +335,7 @@ export async function startHost(config: Config) {
 
   const server = createServer({ keepAliveTimeout: 65_000, headersTimeout: 15_000, requestTimeout: 0 }, (req, res) => {
     if (req.method === 'HEAD') req.method = 'GET';
-    handle(req, res).then(() => {
-      // a large answer waits here until the visitor took it.
-      if (!res.writableFinished) mustLeave(res, res.writableLength);
-    }).catch(error => {
+    handle(req, res).catch(error => {
       // a client that left needs no answer.
       if (error instanceof Refused && wantsPage(req)) pages.error(res, error);
       else if (!sendError(res, error) && !req.destroyed) log('failed', where(error));

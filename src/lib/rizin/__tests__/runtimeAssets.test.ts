@@ -70,7 +70,7 @@ it('writes every part to its place as it arrives, whatever size was announced', 
   const answer = () => {
     const part = new Uint8Array(4);
     let at = 0;
-    return { ok: true, body: { getReader: () => ({ read: async () => {
+    return { ok: true, body: { getReader: () => ({ closed: Promise.resolve(), read: async () => {
       if (at >= text.length) return { done: true, value: undefined };
       const { written } = new TextEncoder().encodeInto(text.slice(at, at + 4), part);
       at += 4;

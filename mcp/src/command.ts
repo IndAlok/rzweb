@@ -1,4 +1,5 @@
 import { ToolError } from './toolError.js';
+import { unavailableIn } from './unavailable.js';
 
 // RzCmdStatus is an enum, not a Boolean. A silent command can succeed.
 const statuses = ['ok', 'wrong-arguments', 'error', 'invalid', 'unknown', 'exit'] as const;
@@ -16,6 +17,8 @@ export interface TimedCommand extends CommandReport {
   stderr: string;
   // ended by the user. the output and effects so far were kept.
   interrupted?: boolean;
+  // what to do when it failed or had nothing to show.
+  advice?: string;
 }
 export type CheckedCommand = (id: number, command: string, limit: number) => CommandReport;
 
@@ -131,6 +134,8 @@ export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_qu
   const getSize = mod.cwrap('rzweb_get_output_size', 'number', ['number']);
   return (id, command, limit) => {
     checkCommand(command);
+    const reason = unavailableIn(command);
+    if (reason) return { output: '', outputBytes: 0, truncated: false, invalidUtf8: false, status: 'error', error: reason };
     const ptr = Number(checked(id, command, byteLimit(limit))) >>> 0;
     const status = statuses[Number(getStatus(id))];
     const size = Number(getSize(id));

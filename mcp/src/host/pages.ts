@@ -180,9 +180,8 @@ ${keyField('Connect', html`<fieldset><legend class="name">It may also</legend>
     });
   }
 
-  noSignIn(res: ServerResponse, message: string, back?: string) {
-    const way = back && html`<p><a href="${back}">Tell the app and go to ${new URL(back).host}</a></p>`;
-    this.send(res, { title: 'Connect an app to RzWeb', status: 400, body: html`<h1>This app cannot be connected</h1><p>${message}</p>${way}` });
+  noSignIn(res: ServerResponse, message: string) {
+    this.send(res, { title: 'Connect an app to RzWeb', status: 400, body: html`<h1>This app cannot be connected</h1><p>${message}</p>` });
   }
 
   upload(res: ServerResponse, { known, name, until }: { known: boolean; name?: string; until: number }) {

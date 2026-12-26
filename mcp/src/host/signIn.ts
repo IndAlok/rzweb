@@ -34,7 +34,7 @@ interface Code {
   rights: Rights;
   until: number;
   // the sign-in that came of it. a code that comes twice was copied.
-  made?: ReturnType<Grants['create']>;
+  grant?: { account: string; id: string };
 }
 
 const codeSeconds = 120;
@@ -197,8 +197,7 @@ export class SignIn {
       return this.pages.noSignIn(res, error.message);
     }
     const problem = this.problem(query, request);
-    // everybody can register an app, so the browser goes to its address only when the person wants that.
-    if (problem) return this.pages.noSignIn(res, problem[1], this.back(request, { error: problem[0], error_description: problem[1] }));
+    if (problem) return void res.writeHead(302, { location: this.back(request, { error: problem[0], error_description: problem[1] }), 'cache-control': 'no-store' }).end();
     const { client: { name }, redirect, scope } = request;
     this.pages.signIn(res, { name, ...landing(redirect), wants: scope.split(' ') });
   }
@@ -234,16 +233,18 @@ export class SignIn {
     }
     if (type !== 'authorization_code') throw new SignInError('unsupported_grant_type', 'Only authorization_code and refresh_token are supported.');
     const code = this.codes.get(String(fields.code));
-    if (code?.made) await this.grants.end(code.account, (await code.made).grant);
+    if (code?.grant) await this.grants.end(code.grant.account, code.grant.id);
     const { code_verifier: verifier, redirect_uri: redirect } = fields;
-    const wrong = !code || code.made || code.until < Date.now() || code.request.client.id !== client || (redirect !== undefined && redirect !== code.request.redirect)
+    const wrong = !code || code.grant || code.until < Date.now() || code.request.client.id !== client || (redirect !== undefined && redirect !== code.request.redirect)
       || typeof verifier !== 'string' || !/^[\w.~-]{43,128}$/.test(verifier) || createHash('sha256').update(verifier).digest('base64url') !== code.request.challenge;
     if (wrong) throw new SignInError('invalid_grant', 'This code was used before, is too old or belongs to another app.');
     const { request, account, key, rights } = code;
     // used before the first wait, so that two requests cannot both have it.
+    code.grant = { account, id: '' };
     code.key = new Uint8Array();
-    code.made = this.grants.create({ account, key, rights, client, name: request.client.name, site: landing(request.redirect).site });
-    return answer(await code.made);
+    const { grant, ...tokens } = await this.grants.create({ account, key, rights, client, name: request.client.name, site: landing(request.redirect).site });
+    code.grant.id = grant;
+    return answer(tokens);
   }
 
   // tells the pages of this server which account a browser belongs to. it opens nothing.

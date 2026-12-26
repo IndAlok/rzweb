@@ -84,6 +84,8 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     assert.deepEqual([args, summary], [' <new name>', 'Rename function at current seek']);
     const [setting] = (await call('command_help', { ...on, query: 'e', limit: 1 })).items;
     assert.deepEqual([setting.name, setting.details[0].title], ['e', 'Examples']);
+    const [visual] = (await call('command_help', { ...on, query: 'VV', limit: 1 })).items;
+    assert.match(visual.summary + visual.description, /^Not possible here\. .*Graph view/s);
     if (RZWEB_NATIVE) {
       const known = Object.values(nativeJson('?*j')).filter(row => /rename/i.test(row.summary) && /function/i.test(row.cmd + row.summary));
       assert.deepEqual(help.items.map(row => row.name).sort(), known.map(row => row.cmd).sort());

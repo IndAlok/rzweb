@@ -374,7 +374,6 @@ export const startTabTools: StartTabTools = (host, { aside, canStop }) => {
       path: { basename: String, dirname: String, extname: String, join: (...parts) => parts.join('/') },
       members: { open: noFiles, format: noFiles, hash: noFiles }, readSaved,
       pause: () => new Promise(done => setTimeout(done)),
-      fetch,
     },
   });
 

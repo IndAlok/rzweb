@@ -1,3 +1,4 @@
+import { readerOf } from '../../../mcp/src/answerReader';
 import { anthropic } from './anthropic';
 import { chat } from './chat';
 import { cannotAsk, Problem, problemFrom, unreachable } from './problems';
@@ -53,7 +54,7 @@ async function send(setup: Setup, url: string, init: RequestInit, signal: AbortS
       if (error instanceof SyntaxError) throw strange(setup);
       throw error;
     });
-    const reader = response.body!.getReader();
+    const reader = readerOf(response)!;
     try {
       for (;;) {
         const { done, value } = await reader.read();

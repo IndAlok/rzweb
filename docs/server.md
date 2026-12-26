@@ -90,7 +90,7 @@ nginx writes no log, because each line would name a visitor. everything else is 
 | `jobs_per_visitor`, `jobs_per_day` | 2, 50 | of one network at a time, and in a day |
 | `job_kept_s` | 600 | seconds that a program or result waits for its page |
 | `link_mb`, `links_mb` | 20, 4000 | the size of one shared project, and of all |
-| `links_per_day` | 20 | new links of one network in a day. together they have at most a fortieth of `links_mb` |
+| `links_per_day` | 20 | new links of one network in a day |
 
 one analysis gets the memory and the processor time of one call (`engine_mb`, `call_cpu_s`). if the time ends after a stage, the page gets the finished ones.
 

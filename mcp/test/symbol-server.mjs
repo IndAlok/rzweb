@@ -39,8 +39,6 @@ export async function startSymbolServer(folder) {
     const data = how === 'wrong' ? wanted === elf ? other : elf : how === 'packed' ? cabinet('point.pdb', pdb) : wanted;
     const open = how === 'closed' ? {} : { 'access-control-allow-origin': '*' };
     if (how === 'silent') return;
-    if (how === 'moved') return response.writeHead(302, { ...open, location: url.replace('moved', 'found') }).end();
-    if (how === 'circle') return response.writeHead(302, { ...open, location: url }).end();
     if (how === 'broken') return response.writeHead(503, open).end();
     if (how === 'missing' || how === 'packed' && !url.endsWith('_')) return response.writeHead(404, open).end('not found');
     response.writeHead(200, { ...open, ...how !== 'unsized' && { 'content-length': how === 'large' ? 2 ** 28 : data.length } });

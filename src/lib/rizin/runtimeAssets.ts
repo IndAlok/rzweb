@@ -1,3 +1,4 @@
+import { readerOf } from '../../../mcp/src/answerReader';
 import { parseInventory } from '../../../mcp/src/runtimeInventory';
 import { checkAsset, parseManifest, type RuntimeFile } from '../../../mcp/src/runtimeManifest';
 
@@ -12,7 +13,7 @@ export async function download(url: string, request = fetch, received: (bytes: n
   if (!response.ok) throw new Error('HTTP ' + response.status + ' fetching ' + url.slice(url.lastIndexOf('/') + 1));
   let bytes = new Uint8Array(size);
   let done = 0;
-  const reader = response.body?.getReader();
+  const reader = readerOf(response);
   for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) {
     const end = done + part.value.length;
     if (end > bytes.length) {
