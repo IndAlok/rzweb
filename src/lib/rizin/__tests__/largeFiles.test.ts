@@ -106,12 +106,9 @@ describe('a file that is too large for the memory', () => {
       return put.call(this, row, key);
     });
     onTestFinished(() => spy.mockRestore());
-    // safari 14 refuses it on the page only.
-    const worker = vi.spyOn(Worker.prototype, 'postMessage');
     const onProgress = vi.fn();
     await expect(importFile(largeFile(101 * MiB), { onProgress }, (data) => createContext({ name: 'a', data })))
       .rejects.toThrow('This private window cannot store files above 100 MiB. Open it as a private workspace, or save it in a normal window.');
-    expect(worker).not.toHaveBeenCalled();
     expect(onProgress).not.toHaveBeenCalled();
     expect(await storedFiles()).toEqual([]);
   }, 180_000);

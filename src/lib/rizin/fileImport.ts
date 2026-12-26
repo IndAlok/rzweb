@@ -135,11 +135,7 @@ export async function importFile<T>(file: File, options: ReadOptions, use: (stor
   await removeStrayParts();
   const id = crypto.randomUUID();
   try {
-    return await hold(partLock(id), async () => {
-      // in a private window of safari 14 and 15 a worker stores blobs that nobody can read later. the page is refused.
-      await storePart(id, 0, new Blob([id]));
-      return use(await inWorker('store', { file, id }, options));
-    });
+    return await hold(partLock(id), async () => use(await inWorker('store', { file, id }, options)));
   } finally {
     await removeStrayParts();
   }

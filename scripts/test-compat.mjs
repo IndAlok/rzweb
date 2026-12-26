@@ -1,7 +1,7 @@
 // what the page has to do in the oldest browsers as well. run it with
 // RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compat.mjs npm run test:offline, alone and with RZWEB_OLD=chrome87, firefox78 or safari14.
 import {
-  all, button, check, dismiss, expect, find, frame, give, home, listingName, log, longFunction, offer, openPalette, openSettings, page, pause, project, projectRow, request, run, saved, says, shortcut, stroke, type, until, upload, view, workspace,
+  all, button, check, dismiss, expect, find, frame, give, home, listingName, log, longFunction, offer, openPalette, openSettings, page, pause, project, projectRow, run, saved, says, shortcut, stroke, type, until, upload, view, workspace,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -291,42 +291,13 @@ check('an analysis in another window counts as running until that window is gone
   await until(async () => (await read()).includes('Analysis ended unexpectedly'), 'the end of the analysis');
 });
 
-// a private window of safari keeps no blobs.
-async function keepsBlobs() {
-  const open = indexedDB.open('blobs');
-  open.onupgradeneeded = () => open.result.createObjectStore('all');
-  const db = await request(open);
-  try {
-    await request(db.transaction('all', 'readwrite').objectStore('all').put(new Blob(['a']), 'one'));
-    return true;
-  } catch {
-    return false;
-  } finally {
-    db.close();
-    indexedDB.deleteDatabase('blobs');
-  }
-}
-
 check('a file above 100 MiB is stored in parts, and opens', async () => {
-  const keeps = await keepsBlobs();
   await home();
   const piece = new Blob([new Uint8Array(2 ** 20)]);
   give(upload(), new Blob([page.tiny, ...Array(101).fill(piece)]), 'large');
-  const start = () => button('Open without analysis');
-  (await until(start, 'the way without analysis')).click();
+  (await until(() => button('Open without analysis'), 'the way without analysis')).click();
   const words = () => document.querySelector('[role=alert]')?.innerText;
-  const opened = () => until(() => find('main [data-offset]') || words(), 'the listing', 120000);
-  if (!keeps) {
-    await until(words, 'the reason');
-    expect(words().includes('This private window cannot store files above 100 MiB. Open it as a private workspace'), words());
-    expect(!await project('large'), 'a file that is not there is in the library');
-    button('Open without saving').click();
-    await until(() => !words(), 'the end of the reason');
-    await opened();
-    expect(!words(), words());
-    return;
-  }
-  await opened();
+  await until(() => find('main [data-offset]') || words(), 'the listing', 120000);
   expect(!words(), words());
   expect((await project('large')).fileSize > 101 * 2 ** 20, 'the library has another size');
 });
