@@ -43,7 +43,7 @@ one json file, on the machine `/etc/rzweb/server.json`. no key is needed, and on
 | `engine_idle_s`, `engine_hold_s`, `engine_turn_s` | 300, 2, 60 | seconds that an engine stays after its last call, that it is safe from others after a call, and that it may work while others wait |
 | `call_cpu_s`, `call_wait_s` | 300, 900 | processor time of one call, and how long a call may take in all |
 | `calls_per_account`, `line_s` | 8, 45 | calls of one account at a time, and seconds that a call waits for a free engine |
-| `connections` | 512 | open connections |
+| `connections` | 512 | requests that are open at the same time. when more come, the network with the most slow uploads and downloads loses its oldest one |
 
 a network is one ipv4 address or one /64 of ipv6. all networks of one /48 together get four times as much, but no more new accounts than one.
 

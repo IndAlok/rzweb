@@ -109,10 +109,13 @@ export async function* arriving(req: IncomingMessage, slowest = 8 * 1024, patien
 // one customer can have the 65536 networks of a /48, which together get as much as so many networks.
 export const customerOf = (network: string) => network.includes(':') ? network.split(':').slice(0, 3).join(':') : network;
 
+const crowded = () => new Refused(429, 'busy', 'Too many requests from your network are open at the same time. Try again when some of them have ended.', { 'retry-after': '10' });
+
 // who is asking, kept in memory only and only to count. the owner of an ipv6 address has all 2^64 of its network.
 export class Visitors {
   private counts = new Map<string, { count: number; until: number }>();
   private readonly held = new Map<string, number>();
+  private readonly open = new Map<ServerResponse, string>();
 
   constructor(private readonly header: string | undefined) {}
 
@@ -140,6 +143,27 @@ export class Visitors {
     if (row.count + amount > most) return false;
     row.count += amount;
     return true;
+  }
+
+  // gives a request its place until it is answered. when all are taken, the customer with the most requests that wait for
+  // their sender, to send on or to take the answer, loses the oldest of them. a customer with as many gets no place.
+  enter(res: ServerResponse, places: number) {
+    const customer = customerOf(this.of(res.req));
+    if (this.open.size >= places) {
+      const waiting = new Map<string, ServerResponse[]>();
+      for (const [other, whose] of this.open) {
+        if (other.req.complete && !other.writableLength) continue;
+        const own = waiting.get(whose);
+        if (own) own.push(other);
+        else waiting.set(whose, [other]);
+      }
+      const largest = [...waiting.values()].reduce((most, own) => own.length > most.length ? own : most, []);
+      if (largest.length <= (waiting.get(customer)?.length ?? 0) + 1) throw crowded();
+      this.open.delete(largest[0]);
+      sendError(largest[0], crowded());
+    }
+    this.open.set(res, customer);
+    res.once('close', () => this.open.delete(res));
   }
 
   // counts the bytes of a request until it is answered. false when this visitor or all together have too many here already.

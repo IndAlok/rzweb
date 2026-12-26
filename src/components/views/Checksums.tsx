@@ -35,9 +35,12 @@ export function Checksums({ rizin, revision, from, to, size, close }: { rizin: R
           {error && <p role="alert" className="text-danger [overflow-wrap:anywhere]">{error}</p>}
           {loading && !rows && <p role="status">Calculating…</p>}
           {rows && <dl aria-label="Checksums" aria-busy={loading} className="grid gap-y-1.5">
-            {rows.map(({ algorithm, value }) => <div key={algorithm} className={`group/value grid grid-cols-[6rem_minmax(0,1fr)_auto] gap-x-3 ${COPIED}`}>
+            {rows.map(({ algorithm, value, usual }) => <div key={algorithm} className={`group/value grid grid-cols-[6rem_minmax(0,1fr)_auto] gap-x-3 ${COPIED}`}>
               <dt className="text-ink-2">{algorithm}</dt>
-              <dd translate="no" className="select-text font-mono text-xs leading-5 [overflow-wrap:anywhere]">{value}</dd>
+              <dd className="select-text text-xs leading-5 [overflow-wrap:anywhere]">
+                <span translate="no" className="font-mono">{value}</span>
+                {usual && <span className="block text-ink-2">Other tools show <span translate="no" className="font-mono">{usual}</span>. Rizin prints the bytes in reverse.</span>}
+              </dd>
               <CopyButton name={algorithm} text={value} />
             </div>)}
           </dl>}

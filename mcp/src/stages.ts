@@ -1,4 +1,5 @@
 import { statements, writesBytes } from './command.js';
+import { optionsInRizin, type OpenedWith } from './startOptions.js';
 import type { RawTarget } from './target.js';
 import type { RuntimeManifest } from './runtimeManifest.js';
 
@@ -26,7 +27,7 @@ export function runtimeKey(manifest: RuntimeManifest) {
 }
 
 // bytes and analysis belong to one revision. its marker only counts with the same engine, reading and base.
-export async function analysisKey(runtime: string | undefined, target?: RawTarget, loadBase?: string) {
+export async function analysisKey(runtime: string | undefined, target?: RawTarget, loadBase?: string, options?: OpenedWith) {
   if (!runtime) return undefined;
   const profile = target
     ? [
@@ -39,7 +40,7 @@ export async function analysisKey(runtime: string | undefined, target?: RawTarge
       ]
     : null;
   // the empty list was once for options, and saved projects have it in their keys.
-  const input = JSON.stringify([stages, runtime, profile, [], ...(loadBase ? [loadBase] : [])]);
+  const input = JSON.stringify([stages, runtime, profile, [], ...(loadBase || options ? [loadBase] : []), ...(options ? [optionsInRizin(options), options.before?.map(({ text }) => text)] : [])]);
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
 }

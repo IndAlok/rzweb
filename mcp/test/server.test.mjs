@@ -1,9 +1,13 @@
 // the stdio server as its owner and its client see it: what it may do, which files it reaches and what it tells.
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { existsSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
+import { FileBytes } from '../dist/fileBytes.js';
+import { chosenFolders, diskFiles } from '../dist/fileScope.js';
+import { DiskContextStore } from '../dist/store.js';
 import { start } from './stdio.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample } = process.env;
@@ -82,6 +86,46 @@ test('allowed folders limit what a client can read and write', { skip }, async t
   const { call } = await start(t, []);
   assert.equal((await call('runtime_info')).permissions.files, undefined);
   await call('context_create', { path: secret });
+});
+
+// `at` runs when the first byte of the data is asked for, after every path was checked.
+const later = (at, text) => new FileBytes({ size: text.length, read: (from, target) => target.set(Buffer.from(text).subarray(from, from + target.length)), get path() { at(); return undefined; } });
+
+test('a folder that becomes a link after its path was checked leads nowhere', { skip: process.platform !== 'linux' }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'rzweb-scope-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const [inside, outside, moved] = [join(root, 'samples'), join(root, 'private'), join(root, 'samples', 'moved')];
+  for (const folder of [join(inside, 'one'), join(inside, 'two'), outside]) await mkdir(folder, { recursive: true });
+  const swap = name => {
+    renameSync(join(inside, name), moved + '-' + name);
+    symlinkSync(outside, join(inside, name));
+  };
+  const files = diskFiles(await chosenFolders([inside]));
+  const write = (contents, replace = true) => files.save(contents, replace);
+  // while it is written, and before the next one is.
+  await write({ [join(inside, 'one', 'a.txt')]: later(() => swap('one'), 'kept') });
+  assert.equal(await readFile(join(moved + '-one', 'a.txt'), 'utf8'), 'kept');
+  for (const replace of [true, false]) {
+    await assert.rejects(write({ [join(inside, replace + '.txt')]: later(() => swap('two'), 'kept'), [join(inside, 'two', 'b.txt')]: Buffer.from('lost') }, replace), { code: 'not-permitted' });
+    await rm(join(inside, 'two'));
+    await rename(moved + '-two', join(inside, 'two'));
+  }
+  assert.deepEqual(await readdir(outside), []);
+  assert.deepEqual((await readdir(inside)).sort(), ['false.txt', 'moved-one', 'one', 'true.txt', 'two']);
+  // the same for a file that is read, or that is a link itself by then.
+  await writeFile(join(outside, 'c.bin'), 'secret');
+  const store = new DiskContextStore(join(root, 'library'));
+  for (const become of [() => swap('two'), () => { rmSync(join(inside, 'two', 'c.bin')); symlinkSync(join(outside, 'c.bin'), join(inside, 'two', 'c.bin')); }]) {
+    await writeFile(join(inside, 'two', 'c.bin'), 'public');
+    const file = await files.open(join(inside, 'two', 'c.bin'));
+    const taken = async () => String(await store.importFile(file.place, { offset: 0, size: file.size }, async () => {}, async data => data.whole(), file.opened));
+    assert.equal(Buffer.from((await taken()).split(',')).toString(), 'public');
+    become();
+    await assert.rejects(taken(), { code: 'not-permitted' });
+    assert.throws(() => new FileBytes(file.source()).whole(), { code: 'file-unavailable' });
+    await rm(join(inside, 'two'), { recursive: true });
+    if (existsSync(moved + '-two')) await rename(moved + '-two', join(inside, 'two'));
+  }
 });
 
 test('a server with a wrong folder does not start', { skip }, async t => {

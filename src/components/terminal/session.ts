@@ -1,3 +1,4 @@
+import type { StartRun } from '../../../mcp/src/startOptions';
 import type { Terminal } from '@xterm/xterm';
 import { answerNote } from '../../../mcp/src/commandHelp';
 import { describeRequest } from '@/lib/rizin/closing';
@@ -16,7 +17,7 @@ const FIRST: Cell = { row: 0, column: 0 };
 
 export interface TerminalHost {
   term: Terminal;
-  engine: Pick<RizinInstance, 'getCurrentAddress' | 'executeCommandDetailed' | 'getAutocomplete' | 'getCommandCatalog' | 'ahead' | 'stop' | 'stopStep' | 'setWriteMode'>;
+  engine: Pick<RizinInstance, 'getCurrentAddress' | 'executeCommandDetailed' | 'runScript' | 'getAutocomplete' | 'getCommandCatalog' | 'ahead' | 'stop' | 'stopStep' | 'setWriteMode'>;
   // newest first.
   history: () => string[];
   remember: (command: string) => void;
@@ -45,6 +46,12 @@ export interface Completion {
 interface Queued {
   command: string;
   group?: object;
+  // the text of a script that the command names.
+  script?: string;
+  // without messages.
+  silent?: boolean;
+  // when it fails its group goes on.
+  loose?: boolean;
   // what it needs ran right before.
   again?: boolean;
 }
@@ -216,6 +223,14 @@ export class TerminalSession {
     this.drawn = { text, columns: term.cols, caret };
   }
 
+  // the scripts and commands that a file was opened with. one that fails keeps the others, but with quiet a script ends them all.
+  start({ scripts, commands, silent, quiet }: StartRun) {
+    const group = {};
+    this.queue.push(...scripts.map(({ name, text }) => ({ command: '. ' + plainText(name), script: text, silent, ...quiet && { group } })),
+      ...commands.map(command => ({ command: plainText(command), silent, loose: true, ...quiet && { group } })));
+    if (!this.busy && !this.question) this.next();
+  }
+
   // unlocks editing, or runs what was missing, and then the command again.
   async agree() {
     const asked = this.question;
@@ -385,16 +400,17 @@ export class TerminalSession {
     return { list: '%b64- ' + base64(said.map((text, i) => String(i + 1).padStart(5) + '  ' + text).join('\n')) + rest };
   }
 
-  private async run({ command, group, again }: Queued) {
+  private async run(queued: Queued) {
+    const { command, group, script, silent, loose, again } = queued;
     const engine = this.engine!;
-    const own = this.ownHistory(command);
+    const own = script === undefined ? this.ownHistory(command) : undefined;
     if (own && !('list' in own)) {
       if ('say' in own) this.append([dim(own.say)]);
-      else this.queue.unshift({ command: own.again, group });
+      else this.queue.unshift({ ...queued, command: own.again });
       return this.next();
     }
     const started = performance.now();
-    const answer = engine.executeCommandDetailed(own?.list ?? command);
+    const answer = script === undefined ? engine.executeCommandDetailed(own?.list ?? command) : engine.runScript(script, 'rz');
     this.running = { command, id: answer.id };
     this.draw();
     this.host?.changed();
@@ -408,13 +424,16 @@ export class TerminalSession {
     try {
       const report = await answer;
       locked = !!report.locked;
-      leaves = report.status === 'exit' && !!this.host?.close;
-      notes = leaves ? [] : locked ? lockedNotes(command, report) : commandNotes(report);
+      leaves = 'status' in report && report.status === 'exit' && !!this.host?.close;
+      notes = leaves ? [] : 'stderr' in report ? locked ? lockedNotes(command, report) : commandNotes(report)
+        : report.error ? plainText(report.error).split('\n').map(line => color('31', line)) : [];
+      if (silent && !locked) notes = [];
       refused = !!report.error && !locked;
-      advice = report.advice;
-      if (report.clearedAt !== undefined) this.clear();
-      const shown = onlyColored(report.output.slice(report.clearedAt)).replace(/^\r/, '');
-      const note = !notes.length && !refused && report.clearedAt === undefined && answerNote(engine.getCommandCatalog(), command, report.output);
+      advice = 'advice' in report ? report.advice : undefined;
+      const clearedAt = 'clearedAt' in report ? report.clearedAt : undefined;
+      if (clearedAt !== undefined) this.clear();
+      const shown = onlyColored(report.output.slice(clearedAt)).replace(/^\r/, '');
+      const note = script === undefined && !silent && !notes.length && !refused && clearedAt === undefined && answerNote(engine.getCommandCatalog(), command, report.output);
       if (note) notes.push(dim(note));
       // a color of the file ends with its output.
       if (shown.trim()) output = (shown.includes('\x1b') ? shown.replace(/\n?$/, '\x1b[0m$&') : shown).split('\n');
@@ -440,7 +459,7 @@ export class TerminalSession {
     this.elapsed = Math.round(performance.now() - started);
     this.append(notes);
     if (failed || leaves) this.dropQueue();
-    else if (refused && group) this.dropQueue(group);
+    else if (refused && group && !loose) this.dropQueue(group);
     if (leaves) this.host?.close?.();
     if (output.length > PAGE_LINES) {
       this.hideCompletion();
@@ -451,7 +470,7 @@ export class TerminalSession {
       const first = locked || again || this.queue.length ? undefined : preparation(advice);
       if (first) this.append([dim(`Enter runs ${first.command} and then this again. Esc leaves it.`)]);
       if (locked || first) {
-        this.question = { command, group, first };
+        this.question = { ...queued, first };
         this.draw();
       } else this.next();
     }

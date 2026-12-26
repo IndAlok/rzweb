@@ -11,7 +11,8 @@ export interface DiskSource extends ByteSource {
 export const fileDamaged = () => new ToolError('damaged-project', 'The original file of this project was changed on disk.');
 
 // a file that is read in pieces. it is open only while it is read: on windows nobody could replace it otherwise.
-export function diskSource(path: string, changed = fileDamaged): DiskSource {
+// `opened` can refuse what the path led to.
+export function diskSource(path: string, changed = fileDamaged, opened?: (fd: number) => void): DiskSource {
   const { size, mtimeMs, ino } = statSync(path);
   const source: DiskSource = {
     path,
@@ -23,6 +24,7 @@ export function diskSource(path: string, changed = fileDamaged): DiskSource {
         let fd: number | undefined;
         try {
           fd = openSync(source.path, 'r');
+          opened?.(fd);
           const now = fstatSync(fd);
           if (now.mtimeMs === mtimeMs && now.ino === ino) {
             for (let count = 1; count && done < target.length; done += count) count = readSync(fd, target, done, target.length - done, at + done);

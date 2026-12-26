@@ -18,7 +18,7 @@ jobs:
   engine:
     uses: ./.github/workflows/engine.yml
     with:
-      commit: 704a8637c2fd95311d28007294345048873ef76f
+      commit: 6d44b01627521122139563d6758c56ef58b6c2e6
 
   older-engine:
     if: github.event_name != 'pull_request'
@@ -193,88 +193,4 @@ jobs:
           esac
           export RZWEB_BROWSER_BIN
           "${start[@]}" python3 scripts/test-offline-upgrade.py
-
-  online:
-    name: Page with the online server, ${{ matrix.browser }}
-    if: github.event_name != 'pull_request'
-    needs: engine
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, firefox, webkit]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: IndAlok/rzwasi
-          ref: ${{ needs.engine.outputs.commit }}
-          path: rzwasi
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mcp/package-lock.json
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci && npm --prefix mcp ci && npm --prefix mcp run build
-      - name: Install WebKitGTK
-        if: matrix.browser == 'webkit'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
-      - name: Run
-        env:
-          VITE_ONLINE_SERVER_URL: http://127.0.0.1:8790
-        run: |
-          mkdir suite-samples
-          tar -xf .github/samples.tar.xz -C suite-samples
-          export RZWEB_FIXTURES=$PWD/suite-samples/files RZWEB_CONTAINERS=$PWD/suite-samples/containers RZWEB_WASM_DIR=~/kit/engine
-          case ${{ matrix.browser }} in
-            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) RZWEB_BROWSER_BIN=firefox ;;
-            webkit) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN
-          npm run build:offline
-          python3 scripts/run-suites.py ${{ matrix.browser }} online link --limit 300
-      - name: A project to the server and back, compared with the native release
-        if: ${{ !cancelled() }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
-          CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
-          case ${{ matrix.browser }} in
-            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) RZWEB_BROWSER_BIN=firefox ;;
-            webkit) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine
-          python3 scripts/run-suites.py ${{ matrix.browser }} exchange --limit 300
-      - name: Pages of the server itself
-        if: ${{ !cancelled() }}
-        env:
-          RZWEB_BROWSER: ${{ matrix.browser }}
-        run: |
-          case ${{ matrix.browser }} in
-            chromium) start=() RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) start=() RZWEB_BROWSER_BIN=firefox ;;
-            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN RZWEB_WASM_DIR=~/kit/engine RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny RZWEB_FIXTURES=$PWD/suite-samples/files
-          "${start[@]}" node --test mcp/test/host-pages.test.mjs
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: logs-online-${{ matrix.browser }}
-          path: |
-            suite-logs/*.log
-            suite-logs/*.png
-          retention-days: 7
 

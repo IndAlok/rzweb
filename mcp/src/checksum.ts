@@ -16,6 +16,10 @@ export interface ChecksumRange {
 // rizin reads the whole range into memory.
 export const maxChecksumBytes = 1 << 26;
 
+// numbers whose bytes rizin prints as they lie in memory, the lowest first.
+// fletcher64 is not here: rizin drops its carries, so no order gives the value of other tools.
+const reversed = new Set(['adler32', 'fletcher16', 'fletcher32', 'xxhash32']);
+
 export const checksumAlgorithms = (run: Run) =>
   (list(run, 'phlj') as { name: string; description: string }[]).map(({ name, description }) => ({ name, description }));
 
@@ -42,7 +46,7 @@ export function checksums(run: Run, { space, address, length }: ChecksumRange, a
   const values = algorithms.map(algorithm => {
     const value = run(`ph ${algorithm} @e:io.va=${space === 'mapped'} @! ${size} @ ${at}`).trim();
     if (!value) throw new Error('Rizin returned no ' + algorithm + ' for this range.');
-    return { algorithm, value };
+    return { algorithm, value, usual: reversed.has(algorithm) ? value.match(/../g)!.reverse().join('') : undefined };
   });
   return { space, address: at, length: size, checksums: values };
 }

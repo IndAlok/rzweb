@@ -108,6 +108,19 @@ hosts '2001:db8:7:%x:1:2:3:4' > /tmp/said
 grep -qx ' 900 200 ' /tmp/said
 ok 'limits of the web server'
 
+# more requests than the server takes, none of which ever ends.
+$node -e '
+  const text = "POST /oauth/register HTTP/1.1\r\nHost: server.test\r\nContent-Type: application/json\r\nContent-Length: 60000\r\n\r\n{";
+  for (let i = 1; i <= 700; i++) {
+    const socket = require("node:tls").connect({ host: "::1", port: 443, servername: "server.test", rejectUnauthorized: false, localAddress: `2001:db8:8:${i % 8}::${i}` });
+    socket.on("secureConnect", () => socket.write(text)).on("error", () => {}).resume();
+  }
+' &
+sleep 5
+for _ in 1 2 3 4 5; do [ "$(status https://server.test/health)" = 200 ]; done
+kill $!
+ok 'a network with slow requests keeps nobody out'
+
 says 2 '1 to 72 hours' rzweb lab on 73
 says 0 LAB_KEY= rzweb lab on 1
 url=$(sed -n 's/^LAB_URL=//p' /tmp/said) key="authorization: Bearer $(sed -n 's/^LAB_KEY=//p' /tmp/said)"

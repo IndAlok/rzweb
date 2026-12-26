@@ -28,6 +28,7 @@ export interface StoredContext {
   target?: import('./target.js').RawTarget;
   // where a recognised file is loaded instead of at its own base.
   loadBase?: string;
+  options?: import('./startOptions.js').OpenedWith;
   id: string;
   name: string;
   // of the file's own name, where rizin goes by it.
@@ -187,7 +188,7 @@ const gib = (size: number) => (size / 2 ** 30).toFixed(1) + ' GiB';
 async function requireSpace(folder: string, size: number) {
   const { bavail, bsize } = await fs.statfs(folder);
   const free = bavail * bsize;
-  if (size > free) throw new ToolError('storage-full', `The file needs ${gib(size)}, and the disk of ${folder} has ${gib(free)} left.`);
+  if (size > free) throw new ToolError('storage-full', `The file needs ${gib(size)}, and the disk of ${await fs.realpath(folder)} has ${gib(free)} left.`);
 }
 
 // a copy that shares the blocks of the file. not every disk can do that.
@@ -311,7 +312,23 @@ export class DiskContextStore {
 
   // gives a file of the disk and its hash to a task that may make a project of it. a large one is copied into the
   // library first, and the copy goes away again when no project took it. step can throw to stop.
-  async importFile<T>(file: string, part: ImportPart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>): Promise<T> {
+  async importFile<T>(
+    file: string, part: ImportPart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>, opened?: (fd: number) => void,
+  ): Promise<T> {
+    if (!opened || 'unpack' in part) return this.importFrom(file, path.basename(file), part, step, use);
+    const source = await fs.open(file);
+    try {
+      opened(source.fd);
+      // the file that was opened, whatever its path leads to meanwhile.
+      return await this.importFrom('/proc/self/fd/' + source.fd, path.basename(file), part, step, use);
+    } finally {
+      await source.close();
+    }
+  }
+
+  private async importFrom<T>(
+    file: string, name: string, part: ImportPart, step: (done: number) => Promise<void>, use: (data: FileBytes, hash: string) => Promise<T>,
+  ): Promise<T> {
     const { size } = part;
     const packed = 'unpack' in part;
     const read = async function* (from: string) {
@@ -322,7 +339,7 @@ export class DiskContextStore {
         if (chunk.length) yield chunk;
         await step(done += chunk.length);
       }
-      if (size !== undefined && done !== size) throw fileGone(path.basename(file));
+      if (size !== undefined && done !== size) throw fileGone(name);
     };
     if (size !== undefined && size <= wholeFileBytes) {
       const data = new Uint8Array(size);
@@ -456,6 +473,7 @@ export class DiskContextStore {
     rzdb?: Uint8Array;
     working?: WorkingBytes;
     loadBase?: string;
+    options?: StoredContext['options'];
     id?: string;
     editedFrom?: string;
     origin?: ProjectOrigin;
@@ -483,6 +501,7 @@ export class DiskContextStore {
         achievedDepth: params.achievedDepth ?? 0,
         artifactHash: artifact.hash,
         loadBase: params.loadBase,
+        options: params.options,
         editedFrom: params.editedFrom,
         origin: params.origin && { ...params.origin, name: projectName(params.origin.name) },
         files: params.rzdb?.length ? undefined : params.files,
@@ -882,6 +901,7 @@ export class DiskContextStore {
       log: revision ? (await this.getLog(sourceId)).filter(({ at }) => at <= revision.meta.createdAt) : undefined,
       analysisDepth: source.analysisDepth,
       target: source.target,
+      options: source.options,
       loadBase: !revision || selected === source.currentRevisionId || source.target ? source.loadBase : projectBase(revision.rzdb),
       analysisKey: revision?.meta.analysisKey,
       achievedDepth: revision?.meta.achievedDepth ?? 0,

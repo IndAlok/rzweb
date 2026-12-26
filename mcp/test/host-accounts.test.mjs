@@ -628,3 +628,45 @@ test('the state of the server is public, the log keeps quiet', { skip }, async t
   const text = host.log.join('\n') + host.errors();
   for (const words of ['very secret', key, key.slice(4, 20), context_id, '127.0.0.1', '::1']) assert.ok(!text.includes(words), words);
 });
+
+test('a network that sends and takes slowly does not keep the others out', { skip }, async t => {
+  const host = await startHost(t, { visitor_header: 'x-real-ip', limits: { connections: 12 } });
+  const ask = (path, from, { headers, ...options } = {}) => {
+    const asked = request(host.url + path, { agent: false, ...options, headers: { 'x-real-ip': from, ...headers } });
+    t.after(() => asked.destroy());
+    return Object.assign(asked, { answer: once(asked, 'response').then(([response]) => response, () => null) });
+  };
+  const status = async (path, from, options) => {
+    const asked = ask(path, from, options);
+    asked.end();
+    const { statusCode, headers } = await asked.answer;
+    return [statusCode, headers['retry-after']];
+  };
+  const auth = { authorization: 'Bearer ' + newKey() };
+  const file = bytes(8 * MiB);
+  const put = (from, name) => ask('/files/' + name, from, { method: 'PUT', headers: { ...auth, 'content-length': file.length } });
+  const first = put('192.0.2.1', 'first');
+  first.end(file);
+  assert.equal((await first.answer).statusCode, 201);
+  // the oldest of all, but of a network with little else.
+  const honest = put('192.0.2.1', 'second');
+  honest.write(file.subarray(0, 1000));
+  await pause(200);
+  const half = i => {
+    const asked = ask('/oauth/register', `2001:db8:1:${i % 5}::${i + 1}`, { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': 60_000 } });
+    asked.write('{');
+    return asked;
+  };
+  const slow = Array.from({ length: 11 }, (_, i) => half(i));
+  await pause(200);
+  assert.deepEqual(await status('/health', '2001:db8:1:7::1'), [429, '10']);
+  assert.deepEqual(await status('/health', '192.0.2.2'), [200, undefined]);
+  assert.equal((await slow[0].answer).statusCode, 429);
+  // the same with answers that nobody takes.
+  const unread = Array.from({ length: 11 }, () => ask('/files/first', '192.0.2.3', { headers: auth }));
+  for (const asked of unread) asked.end();
+  await Promise.all(unread.map(({ answer }) => answer));
+  for (let i = 0; i < 4; i++) assert.deepEqual(await status('/health', '192.0.2.2'), [200, undefined]);
+  honest.end(file.subarray(1000));
+  assert.equal((await honest.answer).statusCode, 201);
+});

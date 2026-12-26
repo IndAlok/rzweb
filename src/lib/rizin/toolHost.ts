@@ -1,3 +1,4 @@
+import type { CommandFiles } from '../../../mcp/src/commandFiles';
 import type { CommandReport } from '../../../mcp/src/command';
 import type { DebugIdentity } from '../../../mcp/src/debugMatch';
 import type { CompanionRecords } from '../../../mcp/src/elfCompanion';
@@ -105,6 +106,7 @@ export interface ToolHost {
   readonly settingScope: SettingScope;
   readonly pdb?: string;
   readonly saveIssue: SaveIssue | null;
+  readonly commandFiles: CommandFiles;
   record: AnalysisRecord;
   analysisKey(): Promise<string | undefined>;
   stopRequested(): boolean;

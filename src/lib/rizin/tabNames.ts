@@ -2,7 +2,7 @@ import { address64 } from '../../../mcp/src/location';
 import { placeText } from './projectInfo';
 import type { LoadedFile } from '@/stores/fileStore';
 
-type File = Pick<LoadedFile, 'id' | 'name' | 'target' | 'loadBase' | 'artifactHash'>;
+type File = Pick<LoadedFile, 'id' | 'name' | 'target' | 'loadBase' | 'options' | 'artifactHash'>;
 
 const baseOf = ({ target, loadBase }: File) => target ? address64(target.base)! : loadBase ?? 'own base';
 const hashOf = ({ artifactHash = '' }: File) => artifactHash.slice(0, 8);

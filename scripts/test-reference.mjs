@@ -118,6 +118,11 @@ check('checksums of the file and of a selection', async () => {
   await shows('SHA-256', data, 'the checksum of the file');
   choose(await until(() => !labelled('Add another').disabled && labelled('Add another'), 'the algorithms'), 'sha512');
   await shows('SHA-512', data, 'another algorithm');
+  choose(labelled('Add another'), 'adler32');
+  let [low, high] = [1, 0];
+  for (const byte of new Uint8Array(data)) high = (high + (low = (low + byte) % 65521)) % 65521;
+  const adler = (high * 65536 + low).toString(16).padStart(8, '0');
+  await until(() => sums().includes(`Other tools show ${adler}.`), 'the usual order of adler-32');
   await dismiss();
   await byteCommand('Jump to start');
   const bytes = find('[role=grid][aria-label="File bytes"]');

@@ -1,8 +1,8 @@
 // the start page: what the host sends, its frame, menus, search, sizes and the line that says what happened, in the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-home.mjs npm run test:offline
 import {
-  all, analyzed, button, check, dismiss, entered, expect, find, functions, give, history as openHistory, home, log, named, page, project, projectChoice, projectRow, request, run, runCommand, saved,
-  says, mod, stroke, store, tab, type, until, upload, workers, workspace,
+  all, analyzed, button, check, choose, dismiss, entered, expect, find, functions, give, history as openHistory, home, log, named, openSettings, page, project, projectChoice, projectRow, readTerminal, request, run, runCommand, saved,
+  says, screen, mod, stroke, store, tab, type, until, upload, workers, workspace,
 } from '/suite/page-kit.mjs';
 
 const SPONSOR = 'Hosting sponsored by Simafri (managed VPS)';
@@ -230,6 +230,68 @@ check('a file opens without analysis, and as raw bytes with the processor that w
   const engine = await entered('raw way');
   expect(!engine.count('startAnalysis'), 'it was analyzed');
   expect((await project('raw way')).analysisDepth === 0, 'the project has another depth');
+});
+
+readTerminal();
+const options = () => all('label').find(node => node.textContent.startsWith('Rizin options'))?.control;
+
+check('the line of options and the other choices say the same', async () => {
+  await home();
+  give(upload(), new Blob([page.tiny, 'typed line']), 'typed line');
+  const facts = () => find('[aria-label="File facts"]')?.textContent ?? '';
+  await until(() => facts().includes('0x401020'), 'what the engine says');
+  type(options(), '-n -a mips -b 16 -m 0x8000');
+  await until(() => find('[aria-label=Processor]')?.value === 'mips' && find('[aria-label=Bits]').value === '16', 'the processor of the line');
+  expect(find('[aria-label="Raw base address"]').value === '0x8000', 'another base');
+  await until(() => facts().includes('0x8000'), 'the facts for raw bytes');
+  options().focus();
+  options().blur();
+  button('As raw bytes').click();
+  await until(() => !options().value.includes('-n'), 'the line without raw bytes, it has ' + options().value);
+  type(options(), '-Y');
+  await until(() => find('[role=alert]')?.textContent.startsWith('-Y: '), 'the reason under the field');
+  expect(button('Open without analysis')?.disabled !== false && button('Analyze')?.disabled !== false, 'it opens with a wrong line');
+  type(options(), '-e nosuch.name=1');
+  await until(() => says('-e nosuch.name=1: '), 'the refusal of the engine');
+});
+
+check('a file opens with the options of the line and keeps them, then -c runs', async () => {
+  await home();
+  give(upload(), new Blob([page.tiny, 'with options']), 'with options');
+  await until(() => find('[aria-label="File facts"]')?.textContent.includes('0x401020'), 'what the engine says');
+  type(options(), "-B 0x700000 -e asm.syntax=att -c 'e asm.syntax; s'");
+  await until(() => find('[aria-label="File facts"]').textContent.includes('0x701020'), 'the facts at the other base');
+  button('Open').click();
+  const engine = await entered('with options');
+  await until(() => /^att$/m.test(screen()) && /^0x701020$/m.test(screen()), 'the answers of -c');
+  expect(!engine.count('startAnalysis'), 'it was analyzed');
+  const kept = await until(() => project('with options'), 'the project');
+  expect(kept.options?.line === '-e asm.syntax=att' && BigInt(kept.loadBase) === 0x700000n, 'the project keeps ' + JSON.stringify([kept.options, kept.loadBase]));
+});
+
+check('the start script of the settings runs before each new file, -N leaves it out', async () => {
+  localStorage.setItem('rzweb-scripts', JSON.stringify({ state: { scripts: [{ id: 'own', name: 'my start.rz', content: 'e asm.syntax=att\nf begun @ 0x40', updatedAt: 1 }] }, version: 0 }));
+  dispatchEvent(new StorageEvent('storage', { key: 'rzweb-scripts' }));
+  await home();
+  await openSettings('Storage');
+  const choice = () => document.getElementById('start-script');
+  expect(choice().value === '', 'a start script is chosen from the beginning');
+  choose(choice(), 'own');
+  await dismiss();
+  for (const [name, line, wanted] of [['begun', "-c 'e asm.syntax; fl~begun~?'", 'att 1'], ['bare', "-N -c 'e asm.syntax; fl~begun~?'", 'intel 0']]) {
+    await home();
+    give(upload(), new Blob([page.tiny, name]), name);
+    await until(() => find('[aria-label="File facts"]')?.textContent.includes('0x401020'), 'what the engine says');
+    type(options(), line);
+    await until(() => button('Open'), 'a file that opens');
+    button('Open').click();
+    await entered(name);
+    await until(() => screen().replace(/\s+/g, ' ').includes(` ${wanted} `), wanted);
+    expect((await project(name)).options?.line === (name === 'begun' ? "-I 'my start.rz'" : undefined), 'the project keeps something else');
+  }
+  await openSettings('Storage');
+  choose(choice(), '');
+  await dismiss();
 });
 
 check('the code of a file stands before its analysis begins, which keeps the engine busy', async () => {

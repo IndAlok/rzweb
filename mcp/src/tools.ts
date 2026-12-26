@@ -1,11 +1,12 @@
+import { checkOpenedWith, formOf, keptOptions, readBesideFile, requireBeside } from './startOptions.js';
 import { checksums } from './checksum.js';
 import { needsAnalysis, recordDomains, recordPageSize, type RecordDomain } from './workspaceSearch.js';
 import { findRecords } from './instructionSearch.js';
 import { searchMapped } from './mappedSearch.js';
 import { bytePattern, scanBytes, stopper, textEncodings, PAGE_HITS, type Progress, type TextEncoding } from './fileSearch.js';
-import { debugNote, matchDebugFile, pdbPath } from './debugMatch.js';
-import { debugQuery, findDebug, loadDebug, tooLarge, type SymbolServers } from './symbolServers.js';
-import { companionByteLimit, currentRecords, describeRecords, moveRecords } from './elfCompanion.js';
+import { debugNote, matchDebugFile, mayBeDebugFile, pdbPath } from './debugMatch.js';
+import { debugQuery, findDebug, loadDebug, type SymbolServers } from './symbolServers.js';
+import { currentRecords, debugProblem, describeRecords, keepsRecords, moveRecords, type CompanionRecords } from './elfCompanion.js';
 import { debugPlace, roleOf } from './attachedFiles.js';
 import { hexOf, readElfNotes } from './elfNotes.js';
 import { targetWarnings } from './comparedSide.js';
@@ -24,6 +25,7 @@ import { comparisonPart, findingColumns, findingsTable, readFindings } from './r
 import { tableContent } from './tableContent.js';
 import { evaluated, mostSteps } from './instructionState.js';
 import { readReferenceData } from './referenceData.js';
+import { missingFilesText } from './commandFiles.js';
 import { attachedFormats } from './formatDescriptions.js';
 import { applySignatures, type SignatureReceipt } from './signatures.js';
 import type { readSavedAnalysis } from './snapshotWorker.js';
@@ -52,12 +54,12 @@ import { dispositions, filterInventory } from './runtimeInventory.js';
 import { address64, addressValue, location, requireAddress } from './location.js';
 import { alsoRemoved, requireRange, stillRemoved, takeStep, watchRemovals } from './analysisRun.js';
 import { countAnalysis } from './functionBlocks.js';
-import { missingText, passes as analysisPasses, passIds, planSteps, type Step } from './passes.js';
+import { missingText, passes as analysisPasses, passIds, planSteps, type PassId, type Step } from './passes.js';
 import { analysisKey, depthAfter, reusableDepth, stages } from './stages.js';
 import { projectBase, projectKey, sameProject, type RevisionOrigin } from './revision.js';
 import { packEarlier } from './earlierProject.js';
 import {
-  analysisChange, annotationChange, bytesChange, commandChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
+  analysisChange, annotationChange, bytesChange, commandChange, scriptChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
   settingChange, typeChange, typedAddressChange, workChange,
 } from './changeLog.js';
 import { answerNote, findCommands, readCatalog } from './commandHelp.js';
@@ -107,19 +109,23 @@ const hex = (address: string) => /^0x/i.test(address) ? address : '0x' + address
 const brief = <Row extends object>(row: Row) => ({ ...row, ending: undefined, files: undefined, work: undefined });
 
 // a failed step keeps the code of its cause, such as a conflict or a full disk.
-function failedStep(step: ErrorCode, message: string, error: unknown) {
+function stepFailure(step: ErrorCode, message: string, error: unknown) {
   const code = codeOf(error);
   const cause = reasonOf(error);
-  return errorResult(code === 'failed' ? step : code, message || cause, message ? cause : undefined);
+  return { code: code === 'failed' ? step : code, message: message || cause, detail: message ? cause : undefined };
+}
+function failedStep(...how: Parameters<typeof stepFailure>) {
+  const { code, message, detail } = stepFailure(...how);
+  return errorResult(code, message, detail);
 }
 
-// cuts the output until it fits one reply and leaves room for the other fields.
-function fitOutput<T extends CommandReport>(report: T): T {
-  const room = replyLimit - 64 * 1024;
+// cuts the output until it fits its part of one reply and leaves room for the other fields.
+function fitOutput<T extends CommandReport>(report: T, parts = 1): T {
+  const room = (replyLimit - 64 * 1024) / parts;
   const size = lineSize(JSON.stringify(report.output));
   if (size <= room) return report;
   const { output } = textWindow(report.output, Math.floor(textSize(report.output) * room / size));
-  return fitOutput({ ...report, output, truncated: true });
+  return fitOutput({ ...report, output, truncated: true }, parts);
 }
 
 // tells which request runs and whether its client still wants the answer.
@@ -169,7 +175,7 @@ export type ToolStore = Pick<DiskContextStore, 'reading' | 'autosaves' | 'budget
 };
 export type ToolEngine = Pick<WasmEngine, 'runtimeKey' | 'loadBase' | 'ownBase' | 'record' | 'lostMaps' | 'reportLimit' | 'stopRequested' | 'reading' | 'pdb'
   | 'currentContextId' | 'profile' | 'openContext' | 'close' | 'onlyReads' | 'saveRzdb' | 'savedRzdb' | 'applyProject' | 'cmd' | 'cmdj' | 'readReport' | 'commandResult'
-  | 'commandCatalog' | 'followBase' | 'showMaps' | 'importTypes' | 'withFiles'> & {
+  | 'commandCatalog' | 'commandFiles' | 'followBase' | 'showMaps' | 'importTypes' | 'withFiles'> & {
   readonly settingScope: SettingScope;
   editFile(...args: Parameters<WasmEngine['editFile']>): { report: ReturnType<WasmEngine['commandResult']>; image?: FileBytes };
 };
@@ -208,7 +214,7 @@ export interface Extra {
   requestId: string | number;
   _meta?: { progressToken?: string | number };
   sendNotification(notification: {
-    method: 'notifications/progress'; params: { progressToken: string | number; progress: number; total: number; message: string };
+    method: 'notifications/progress'; params: { progressToken: string | number; progress: number; total?: number; message: string };
   }): Promise<void>;
 }
 
@@ -220,7 +226,7 @@ export interface Tool {
   run(args: unknown, extra: Extra): Promise<ToolAnswer>;
 }
 
-type Opened = Pick<StoredContext, 'id' | 'ending' | 'target' | 'loadBase' | 'artifactHash' | 'files' | 'work'>;
+type Opened = Pick<StoredContext, 'id' | 'ending' | 'target' | 'loadBase' | 'options' | 'artifactHash' | 'files' | 'work'>;
 
 interface Live {
   head: string | null;
@@ -338,7 +344,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     try {
       place = debug && !ctx.target ? debugPlace(original, debug, programPath(ctx.id, ctx.artifactHash, ctx.ending)) : undefined;
     } catch { /* debug_companion_records tells why it is not used */ }
-    await engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, hash: ctx.artifactHash, ending: ctx.ending, debugFile: place, files: ctx.files });
+    await engine.openContext(ctx.id, image, { rzdb, target: ctx.target, loadBase: ctx.loadBase, options: ctx.options, hash: ctx.artifactHash, ending: ctx.ending, debugFile: place, files: ctx.files });
     if (!rzdb?.length) engine.record = { ...engine.record, files: ctx.files ?? [], work: ctx.work };
     if (live) live.headersOutdated = false;
   };
@@ -384,14 +390,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   };
 
   // bytes or a base that differ from the analyzed ones make the analysis outdated.
-  const saveCommand = async (ctx: StoredContext, command: string, { error, log }: { error?: string; log: string }, image?: FileBytes) => {
+  const saveCommand = async (ctx: StoredContext, command: string, change: string, { error, log }: { error?: string; log: string }, image?: FileBytes, attached?: AttachedFile[]) => {
     const project = engine.saveRzdb();
     const moved = engine.followBase();
-    const changes = [commandChange(command)];
+    const changes = [change];
     const before = image || moved ? 0 : ctx.achievedDepth ?? 0;
     // bytes that a macro or a loop changed may have changed after the stages.
     const depth = error || moved || image && !writesBytes(command) ? before : depthAfter(before, command, log);
-    if (!image && !moved && depth === before) return saveLive(ctx.id, 'edits', changes);
+    if (!image && !moved && !attached && depth === before) return saveLive(ctx.id, 'edits', changes);
     if (image) {
       changes.push(bytesChange(live!.image, image));
       // the engine keeps the size with which it opened the file.
@@ -400,8 +406,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       live!.history.record(live!.image, image);
       live!.image = image;
     }
-    const key = depth ? await analysisKey(engine.runtimeKey, ctx.target, engine.loadBase) : undefined;
-    return (await commit(ctx.id, engine.saveRzdb(), 'edits', { depth, key, changes })).id;
+    const key = depth ? await analysisKey(engine.runtimeKey, ctx.target, engine.loadBase, ctx.options) : undefined;
+    return (await commit(ctx.id, engine.saveRzdb(), 'edits', { depth, key, changes, attached })).id;
   };
 
   const saveEdit = async (id: string, edit: AnnotationEdit) => {
@@ -454,7 +460,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     }
   };
 
-  const report = async (extra: Extra, progress: number, total: number, message: string) => {
+  const report = async (extra: Extra, progress: number, total: number | undefined, message: string) => {
     const progressToken = extra._meta?.progressToken;
     if (progressToken === undefined) return;
     await extra.sendNotification({ method: 'notifications/progress', params: { progressToken, progress, total, message } }).catch(() => undefined);
@@ -544,14 +550,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
 
   // the baseline of a comparison, as it is in the library.
   const savedSide = async (id: string, wanted?: string) => {
-    const { name, ending, artifactHash, target, loadBase, currentRevisionId } = await requireContext(id);
+    const { name, ending, artifactHash, target, loadBase, options, currentRevisionId } = await requireContext(id);
     const revision = wanted ?? currentRevisionId;
     const artifact = await store.getArtifact(artifactHash);
     if (!artifact) throw new ToolError('not-found', 'Missing baseline artifact.');
     const other = revision ? await store.getRevision(id, revision) : null;
     if (revision && !other) throw new ToolError('not-found', 'Missing baseline revision.');
     const { image: data } = other ? await readWorking(other, artifact.data) : { image: artifact.data };
-    return { data, rzdb: other?.rzdb ?? null, ending, target, loadBase, savedBy: other?.meta.identity?.runtimeKey,
+    return { data, rzdb: other?.rzdb ?? null, ending, target, loadBase, options, savedBy: other?.meta.identity?.runtimeKey,
       facts: { name, hash: await hashOf(artifactHash, artifact.data, data), original: artifactHash, revision, depth: other?.meta.achievedDepth ?? 0 } };
   };
 
@@ -718,8 +724,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
 
   // an empty list from a file that was never analyzed is no finding.
   const unknownFunctions = ({ achievedDepth }: StoredContext, known: number) => known || achievedDepth ? {} : needsAnalysis;
-  const summary = ({ id, name, target, loadBase, achievedDepth, updatedAt }: StoredContext) => (
-    { context_id: id, name, target, loadBase, achievedDepth, updatedAt });
+  const summary = ({ id, name, target, loadBase, options, achievedDepth, updatedAt }: StoredContext) => (
+    { context_id: id, name, target, loadBase, options: options?.line, achievedDepth, updatedAt });
 
   // containers are read here, and not by the engine.
   const drive = (extra: Extra): Drive => async (work, message) => {
@@ -802,19 +808,35 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       description: 'Create a context from ' + wording.source + '. A container, such as an archive, a package or a universal binary, answers with its members first. '
         + 'Repeat the call with the index or the name of one, or with a list of them for files in files. An empty list opens the container itself. '
         + 'existing lists saved projects of the same file. detected tells what Rizin makes of the file: '
-        + 'its format, processor, base, entries, maps and the resources that exist for it. With a target or load_base, opened_as tells the same for the chosen way. '
+        + 'its format, processor, base, entries, maps and the resources that exist for it. options is a line as typed after rizin, such as -e bin.strings=false -M or -n -a arm -b 32 -m 0x8000. -A analyzes at once, then the files of -i and the commands of -c run, and ran has their output. With a target, load_base or options, opened_as tells the same for the chosen way. '
         + 'target_from takes the target of a saved project, such as the one of an earlier build, with the ranges as they are mapped there now.',
       inputSchema: {
         path: z.string(), name: z.string().trim().min(1).max(255).optional(),
         analysis_depth: z.number().int().min(1).max(3).optional(),
         member: memberPath.optional(), allow_growth: z.boolean().optional(), load_base: hexAddress.optional(),
-        target: rawTarget.optional(), target_from: z.string().optional(),
+        target: rawTarget.optional(), target_from: z.string().optional(), options: z.string().max(65536).optional(),
       },
     },
-    exclusive(async ({ path: chosen, name, analysis_depth, target: given, target_from, member, allow_growth, load_base }, extra) => {
+    exclusive(async ({ path: chosen, name, analysis_depth, target: given, target_from, member, allow_growth, load_base, options: line }, extra) => {
+      const typed = line === undefined ? undefined : readBesideFile(line);
+      const form = typed && formOf(typed);
+      if (typed && (given || target_from !== undefined)) requireBeside(typed, 'the target');
+      if (load_base && typed?.engine.some(line => line[0] === 'B')) return errorResult('invalid-argument', '-B: Leave it out, load_base says it already.');
+      if (analysis_depth && typed?.depth) return errorResult('invalid-argument', '-A: Leave it out, analysis_depth says it already.');
+      const { before: early = [], scripts: late = [], commands = [], silent, quiet } = typed ?? {};
+      const wants = early.length ? '-I' : late.length ? '-i' : commands.length && '-c';
+      if (wants && !rights.raw) return errorResult('not-permitted', `${wants}: This needs ${wording.right('raw')}. ${wording.grant('raw')}`);
+      if (typed?.writable && !rights.write) return errorResult('not-permitted', `-w: This needs ${wording.right('write')}. ${wording.grant('write')}`);
+      const readScripts = (option: string, names: string[]) => Promise.all(names.map(async name => {
+        const script = await files.open(name);
+        if (script.size > 256 * 1024) throw new ToolError('too-large', `${option}: ${name} is longer than 256 KiB.`);
+        return { name, text: new TextDecoder().decode(new FileBytes(script.source()).whole()) };
+      }));
+      const before = await readScripts('-I', early);
+      const scripts = await readScripts('-i', late);
       if (given && target_from !== undefined) return errorResult('invalid-argument', 'Give either target or target_from.');
       const source = target_from === undefined ? undefined : await requireContext(target_from);
-      const wanted = source ? source.target : given;
+      const wanted = source ? source.target : given ?? form?.target;
       if (source && !wanted) return errorResult('invalid-argument', 'This project was not opened with a target.');
       const saved = source && await store.getCurrentRzdb(source.id);
       const maps = saved?.length ? readRecord(saved).maps : undefined;
@@ -888,13 +910,16 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         return errorResult('invalid-argument', 'The file names its addresses, but no processor. Repeat the call with a target of arch, bits and bigEndian.',
           { base: place.base, regions: place.regions?.length ?? 1, entry: place.entry });
       }
-      const loadBase = load_base && address64(hex(load_base))!;
+      const loadBase = load_base ? address64(hex(load_base))! : form?.loadBase;
       if (named && loadBase) return errorResult('invalid-base', 'A raw target has its own base.');
-      return store.importFile(file.place, from, reading(extra, from.size ?? 0), async (data, hash) => {
+      const kept = typed && keptOptions(typed, form);
+      const options = kept ? checkOpenedWith({ line: kept, before }) : undefined;
+      let id = '';
+      const opened = await store.importFile(file.place, from, reading(extra, from.size ?? 0), async (data, hash) => {
         // only unpacking told the size of some.
         checkFileSize(data.size);
         const target = maps ? presentTarget(named!, maps, source!.fileSize, data.size) : named;
-        const opened = { id: crypto.randomUUID(), ending, target, loadBase, artifactHash: hash };
+        const opened = { id: crypto.randomUUID(), ending, target, loadBase, options, artifactHash: hash };
         type Facts = TargetFacts | { error: string };
         const describe = async (as: Opened): Promise<Facts> => {
           await openImage(as, data);
@@ -910,7 +935,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         let facts: { detected: Facts; opened_as?: Facts };
         try {
           // a file that rizin cannot load by itself can still be mapped.
-          facts = target || loadBase ? {
+          facts = target || loadBase || options ? {
             detected: await describe({ id: opened.id, ending, artifactHash: hash }).catch(error => ({ error: String(error) })),
             opened_as: await describe(opened),
           } : { detected: await describe(opened) };
@@ -921,7 +946,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         const existing = (await store.list()).contexts.filter(ctx => ctx.artifactHash === hash).map(summary);
         try {
           await store.createContext({
-            id: opened.id, name: name ?? title, ending, data, analysisDepth: analysis_depth, target, loadBase: engine.loadBase, origin,
+            id: opened.id, name: name ?? title, ending, data, analysisDepth: analysis_depth ?? form?.depth, target, options, loadBase: engine.loadBase, origin,
             extras: place?.text && encodeExtras({ text: place.text }, data),
           });
         } catch (error) {
@@ -931,8 +956,25 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         live = { head: null, original: data, image: data, history: new EditHistory() };
         const unknown = !target && 'look' in facts.detected && facts.detected.look
           ? 'Rizin does not recognize this file and opened it as raw bytes at 0. propose_targets looks for its processor and its base, list_members for files inside it.' : undefined;
-        return jsonResult({ context_id: opened.id, job: 'idle', existing, ...facts, suggested_target: target || !place ? undefined : place, behind, unknown });
-      });
+        id = opened.id;
+        return { context_id: opened.id, job: 'idle', existing, ...facts, suggested_target: target || !place ? undefined : place, behind, unknown };
+      }, file.opened);
+      if ('content' in opened) return opened;
+      // like rizin: -A, then each -i, then each -c. only a failed script ends it, and only with -q.
+      const analysis = typed?.depth ? await analyze({ context_id: id }, extra).then(({ content: [{ text }] }) => JSON.parse(text), error => {
+        if (unwanted(extra)) throw error;
+        return stepFailure('failed', '', error);
+      }) : undefined;
+      const ran = [];
+      for (const typed of [...scripts, ...commands]) {
+        if (unwanted(extra)) throw new Error('Stopped.');
+        const of = typeof typed === 'string' ? { command: typed } : { script: typed.name };
+        const { log, ...answer } = await runCommand(id, typed, scripts.length + commands.length + 1) as { log?: string; code?: string };
+        ran.push({ ...of, ...answer, log: silent ? undefined : log });
+        if (quiet && answer.code && typeof typed !== 'string') break;
+      }
+      const skipped = ran.length < scripts.length + commands.length ? 'With -q nothing runs after a failed script.' : undefined;
+      return jsonResult({ ...opened, analysis, ran: ran.length ? ran : undefined, skipped });
     })
   );
 
@@ -940,16 +982,16 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   const addProject = async (bundle: ProjectBundle, file: FileBytes, from: string, artifactHash?: string) => {
     const { name, rzdb, metadata } = bundle;
     const { original = file, image = file, edits, notes, log, attached = [], ...workspace } = await decodeExtras(bundle, file);
-    const { target, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey, ending = endingOf(name) } = metadata ?? {};
+    const { target, options, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey, ending = endingOf(name) } = metadata ?? {};
     const history = new EditHistory();
     history.restore(edits, image);
-    const opened = { id: crypto.randomUUID(), ending: ending || undefined, target, artifactHash: artifactHash ?? await store.hashBytes(original.whole()) };
+    const opened = { id: crypto.randomUUID(), ending: ending || undefined, target, options, artifactHash: artifactHash ?? await store.hashBytes(original.whole()) };
     live = null;
     await openImage(opened, image, rzdb, original, attached);
     const names = new Map(engine.record.files.map(({ sha256, path }) => [sha256, path]));
     const imported = await store.createContext({
       attached: attached.map(({ hash, data }) => ({ name: names.get(hash)!, data })),
-      id: opened.id, name, ending: opened.ending, data: original, rzdb, target, analysisKey, achievedDepth, analysisDepth, runtimeKey, loadBase: engine.loadBase,
+      id: opened.id, name, ending: opened.ending, data: original, rzdb, target, options, analysisKey, achievedDepth, analysisDepth, runtimeKey, loadBase: engine.loadBase,
       notes, extras: encodeExtras(workspace, original), log, working: original !== image || edits ? { image, edits } : undefined,
       origin: metadata?.origin ?? { kind: 'import', name: from },
       editedFrom: editedFrom ?? (original === image && originalHash !== workingHash ? originalHash : undefined),
@@ -959,7 +1001,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   };
 
   // the original of a large project is copied out of the project file, if the library does not have it.
-  const importBundle = async (bundle: ProjectBundle, { name, place, size }: ClientFile, extra: Extra) => {
+  const importBundle = async (bundle: ProjectBundle, { name, place, size, opened }: ClientFile, extra: Extra) => {
     if (bundle.binary) return addProject(bundle, FileBytes.of(bundle.binary), name);
     const { originalHash: hash, fileSize = 0 } = bundle.metadata!;
     const known = await store.getArtifact(hash!).catch(nullIfDamaged);
@@ -968,7 +1010,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     return store.importFile(place, { offset: size - fileSize, size: fileSize }, reading(extra, fileSize), async (data, found) => {
       if (found !== hash) throw new Error('The original file in the project does not match its hash.');
       return addProject(bundle, data, name, hash);
-    });
+    }, opened);
   };
 
   // a project file of rizin names no file, so it can only go into the project of its own one.
@@ -1106,7 +1148,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const { bookmarks, tags, searches, text } = await store.readExtras(ctx.id, original);
       const loadBase = load_base ? address64(hex(load_base))! : target ? undefined : engine.loadBase;
       const start = startFrom(listed, takeWork(run, rzdb, { base: engine.loadBase ?? ownBase, target: ctx.target }, bookmarks, engine.record.work), { base: loadBase ?? ownBase, target });
-      const next = { id: crypto.randomUUID(), ending: ctx.ending, target, loadBase, artifactHash: ctx.artifactHash, files: start.files, work: start.work };
+      const next = { id: crypto.randomUUID(), ending: ctx.ending, target, loadBase, options: ctx.options, artifactHash: ctx.artifactHash, files: start.files, work: start.work };
       live = null;
       try {
         await openImage(next, original);
@@ -1195,7 +1237,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       if (format === 'raw' || format === 'raw-0.9') {
         const { text } = await decodeExtras({ extras: await store.getExtras(ctx.id) ?? undefined }, original);
         const { rzdb: data, lost, ...inRizin } = forRizin({
-          rzdb, name: ctx.name, unsaved: image !== original || ctx.origin?.kind === 'member', fromText: !!text, target: ctx.target, loadBase: engine.loadBase,
+          rzdb, name: ctx.name, unsaved: image !== original || ctx.origin?.kind === 'member', fromText: !!text, target: ctx.target, loadBase: engine.loadBase, startOptions: ctx.options,
         }, format === 'raw' ? undefined : '0.9');
         await files.save({ [outPath]: data }, rights.write);
         return jsonResult({
@@ -1206,7 +1248,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const listed = engine.record.files;
       if (format === 'legacy') {
         const { data, lost } = packEarlier({
-          name: ctx.name, rzdb, original, image, target: ctx.target, loadBase: engine.loadBase,
+          name: ctx.name, rzdb, original, image, target: ctx.target, loadBase: engine.loadBase, startOptions: ctx.options,
           extras: { ...workspace, debug: currentRecords(workspace.debug, listed), notes: ctx.notes, log: await store.getLog(ctx.id), edits: history.snapshot() },
         });
         await files.save({ [outPath]: data }, rights.write);
@@ -1221,7 +1263,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         name: ctx.name, rzdb, original, image,
         metadata: {
           runtime: 'local-mcp', originalHash: ctx.artifactHash, editedFrom: ctx.editedFrom, origin: ctx.origin, ending: ctx.ending ?? '',
-          runtimeKey: engine.runtimeKey, analysisKey: ctx.analysisKey, achievedDepth: ctx.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth, target: ctx.target,
+          runtimeKey: engine.runtimeKey, analysisKey: ctx.analysisKey, achievedDepth: ctx.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth, target: ctx.target, options: ctx.options,
         },
         extras: {
           ...workspace, debug: currentRecords(workspace.debug, listed), notes: ctx.notes, log: await store.getLog(ctx.id),
@@ -1230,6 +1272,79 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       }, format !== 'without-file'));
     })
   );
+
+  const analyze = async ({ context_id, depth, again, passes, range }: {
+    context_id: string; depth?: number; again?: boolean; passes?: PassId[]; range?: { from: string; to: string };
+  }, extra: Extra) => {
+    if ((passes || range) && (depth || again)) return errorResult('invalid-argument', 'Use either depth or passes.');
+    const ctx = await ensureLive(context_id);
+    const { loadBase } = engine;
+    const job = { id: context_id, cancelled: false };
+    const jobId = crypto.randomUUID();
+    const requested = depth ?? (ctx.analysisDepth || 2);
+    const key = await analysisKey(engine.runtimeKey, ctx.target, loadBase, ctx.options);
+    let reached = reusableDepth(key, ctx);
+    const steps = planSteps({ depth, again, passes, range }, reached, engine.record.runs, requested);
+    if (range) requireRange(run, range);
+    const cancelled = () => job.cancelled || unwanted(extra);
+    const record = (status: JobStatus, stage?: string) => store.recordAnalysisJob(context_id, jobId, status, requested, stage);
+    engine.record.removed = stillRemoved(run, engine.record.removed);
+    const before = countAnalysis(run);
+    const finished: Step[] = [];
+    let saved: Uint8Array | null = null;
+    let failure: unknown;
+    running = job;
+    try {
+      for (const [progress, id] of steps.entries()) {
+        if (!await record('analyzing', id)) return errorResult('not-found', 'Project no longer exists.');
+        await report(extra, progress, steps.length, 'Running ' + id + '.');
+        await platform.pause();
+        if (cancelled()) break;
+        try {
+          const step = takeStep(run, id, engine.record.removed, range, engine.pdb);
+          if (!range) engine.record.runs[id] = step.result;
+          const rzdb = engine.saveRzdb();
+          if (!rzdb?.length) throw new Error('Rizin could not save the results.');
+          saved = rzdb;
+          finished.push(step);
+        } catch (error) {
+          // the core holds a part of this step. the next call opens the saved head.
+          engine.close();
+          if (!cancelled()) failure = error;
+          break;
+        }
+        reached = Math.max(reached, stages.findIndex(stage => stage === id) + 1);
+      }
+      if (saved) {
+        const changes = [analysisChange(finished, range)];
+        if (!failure && engine.record.work) {
+          const line = await placeOwnWork(ctx);
+          if (line) changes.push(line);
+          saved = engine.saveRzdb() ?? saved;
+        }
+        await commit(context_id, saved, 'analysis', { depth: reached, key, loadBase, analysisJobId: failure ? undefined : jobId, changes });
+      }
+      if (failure) {
+        const reason = failure instanceof Error ? failure.message : String(failure);
+        throw new Error(`${steps[finished.length]} failed: ${reason}.` + (saved ? ` The results of ${finished.at(-1)!.id} were saved.` : ''));
+      }
+      if (!saved && steps.length) await record('idle');
+    } catch (error) {
+      engine.close();
+      await record('failed').catch(() => undefined);
+      throw error;
+    } finally {
+      running = null;
+    }
+    const { functions, references, coverage } = finished.at(-1)?.result ?? before;
+    return jsonResult({
+      context_id, job_id: jobId, status: 'idle', job: 'idle', phases: finished.map(({ id }) => id), depth: reached,
+      functions, references, coverage, before,
+      steps: finished.map(({ id, again, result: { at: _, ...result } }) => ({ id, ...result, removed_again: again.length ? again : undefined })),
+      missing: missingText(reached, requested) || undefined,
+      cancelled: finished.length < steps.length,
+    });
+  };
 
   tool(
     'analysis_start',
@@ -1245,76 +1360,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         range: z.strictObject({ from: codeAddress, to: codeAddress }).optional().describe('Addresses in executable memory. The end is exclusive.'),
       },
     },
-    exclusive(async ({ context_id, depth, again, passes, range }, extra) => {
-      if ((passes || range) && (depth || again)) return errorResult('invalid-argument', 'Use either depth or passes.');
-      const ctx = await ensureLive(context_id);
-      const { loadBase } = engine;
-      const job = { id: context_id, cancelled: false };
-      const jobId = crypto.randomUUID();
-      const requested = depth ?? (ctx.analysisDepth || 2);
-      const key = await analysisKey(engine.runtimeKey, ctx.target, loadBase);
-      let reached = reusableDepth(key, ctx);
-      const steps = planSteps({ depth, again, passes, range }, reached, engine.record.runs, requested);
-      if (range) requireRange(run, range);
-      const cancelled = () => job.cancelled || unwanted(extra);
-      const record = (status: JobStatus, stage?: string) => store.recordAnalysisJob(context_id, jobId, status, requested, stage);
-      engine.record.removed = stillRemoved(run, engine.record.removed);
-      const before = countAnalysis(run);
-      const finished: Step[] = [];
-      let saved: Uint8Array | null = null;
-      let failure: unknown;
-      running = job;
-      try {
-        for (const [progress, id] of steps.entries()) {
-          if (!await record('analyzing', id)) return errorResult('not-found', 'Project no longer exists.');
-          await report(extra, progress, steps.length, 'Running ' + id + '.');
-          await platform.pause();
-          if (cancelled()) break;
-          try {
-            const step = takeStep(run, id, engine.record.removed, range, engine.pdb);
-            if (!range) engine.record.runs[id] = step.result;
-            const rzdb = engine.saveRzdb();
-            if (!rzdb?.length) throw new Error('Rizin could not save the results.');
-            saved = rzdb;
-            finished.push(step);
-          } catch (error) {
-            // the core holds a part of this step. the next call opens the saved head.
-            engine.close();
-            if (!cancelled()) failure = error;
-            break;
-          }
-          reached = Math.max(reached, stages.findIndex(stage => stage === id) + 1);
-        }
-        if (saved) {
-          const changes = [analysisChange(finished, range)];
-          if (!failure && engine.record.work) {
-            const line = await placeOwnWork(ctx);
-            if (line) changes.push(line);
-            saved = engine.saveRzdb() ?? saved;
-          }
-          await commit(context_id, saved, 'analysis', { depth: reached, key, loadBase, analysisJobId: failure ? undefined : jobId, changes });
-        }
-        if (failure) {
-          const reason = failure instanceof Error ? failure.message : String(failure);
-          throw new Error(`${steps[finished.length]} failed: ${reason}.` + (saved ? ` The results of ${finished.at(-1)!.id} were saved.` : ''));
-        }
-        if (!saved && steps.length) await record('idle');
-      } catch (error) {
-        engine.close();
-        await record('failed').catch(() => undefined);
-        throw error;
-      } finally {
-        running = null;
-      }
-      const { functions, references, coverage } = finished.at(-1)?.result ?? before;
-      return jsonResult({
-        context_id, job_id: jobId, status: 'idle', job: 'idle', phases: finished.map(({ id }) => id), depth: reached,
-        functions, references, coverage, before,
-        steps: finished.map(({ id, again, result: { at: _, ...result } }) => ({ id, ...result, removed_again: again.length ? again : undefined })),
-        missing: missingText(reached, requested) || undefined,
-        cancelled: finished.length < steps.length,
-      });
-    })
+    exclusive(analyze)
   );
 
   tool(
@@ -1666,7 +1712,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     'checksum',
     {
       description: 'Checksum or entropy of a range, by file offset or by mapped address, as rz-hash computes it for the same bytes. '
-        + 'Without a length it reads to the end of the file or of the mapping. algorithms are names of Rizin such as sha256, md5, crc32 or entropy.',
+        + 'Without a length it reads to the end of the file or of the mapping. algorithms are names of Rizin such as sha256, md5, crc32 or entropy. '
+        + 'Rizin prints the bytes of adler32, fletcher16, fletcher32 and xxhash32 in reverse: usual is the value as other tools write it. Its fletcher64 drops carries and can differ from theirs.',
       inputSchema: {
         context_id: z.string(), space: z.enum(['file', 'mapped']), address: hexAddress, length: z.number().int().min(1).optional(),
         algorithms: z.array(z.string().max(40)).min(1).max(16).default(['sha256']),
@@ -1818,40 +1865,50 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     }),
   );
 
-  const readChosen = async (chosen: string, limit = wholeFileBytes) => {
-    const file = await files.open(chosen);
-    if (file.size > limit) {
+  const refuseLarge = (size: number, limit = wholeFileBytes) => {
+    if (size > limit) {
       throw new ToolError('too-large', `Choose a file up to ${limit / 2 ** 20} MiB.`
         + (limit === wholeFileBytes ? ' Open a larger library with context_create and link its project with link_library.' : ''));
     }
+  };
+  const readChosen = async (chosen: string, limit?: number) => {
+    const file = await files.open(chosen);
+    refuseLarge(file.size, limit);
     return readWhole(file.source());
   };
 
-  const readCompanion = async (data: Uint8Array, target?: RawTarget) => {
+  // what was read last. a large debug file takes a minute.
+  let companion: { of: string; records: Pick<CompanionRecords, 'identity' | 'reports'> } | undefined;
+  const readCompanion = async (data: Uint8Array, signal: AbortSignal, target?: RawTarget) => {
     if (target) throw new ToolError('unsupported', 'Debug files require a program that was opened with its detected target.');
     try {
       const { original } = live!;
+      const of = [engine.currentContextId, await store.hashBytes(data)].join();
+      if (companion?.of === of) return companion.records;
+      companion = undefined;
       const match = matchDebugFile(original, data);
       const { identity } = match;
       const { debug } = await readSaved({ rzdb: null, debug: identity, ...(pdbPath(identity)
-        ? { data: original, debugFile: debugPlace(original, data, '') } : { data: FileBytes.of(match.data) }) });
+        ? { data: original, debugFile: debugPlace(original, data, '') } : { data: FileBytes.of(match.data) }) }, signal);
       if (!debug) throw new Error('No debug records were returned.');
-      return { identity, reports: debug };
-    } catch (error) {
+      companion = { of, records: { identity, reports: debug } };
+      return companion.records;
+    } catch (problem) {
+      const error = debugProblem(problem, data);
       if (error instanceof ToolError) throw error;
       throw new ToolError('invalid-debug-file', 'This debug file cannot be used.', String(error));
     }
   };
 
   // the records of the attached debug file. they stay with the project when its bytes do not.
-  const attachedRecords = async (ctx: StoredContext) => {
+  const attachedRecords = async (ctx: StoredContext, signal: AbortSignal) => {
     const listed = debugFile(engine.record.files);
     const saved = currentRecords((await store.readExtras(ctx.id, live!.original)).debug, engine.record.files);
     if (saved) return saved;
     if (!listed) throw new ToolError('not-found', 'This project has no debug file. Give the path of one, or attach it with attach_file.', debugNote(live!.original) ?? undefined);
     const stored = await store.getArtifact(listed.sha256);
     if (!stored) throw new ToolError('not-found', `The bytes of ${listed.path} are not stored here. Call attach_file with the file that has the SHA-256 ${listed.sha256}.`);
-    const { identity, reports } = await readCompanion(stored.data.whole(), ctx.target);
+    const { identity, reports } = await readCompanion(stored.data.whole(), signal, ctx.target);
     return describeRecords(listed, identity, reports);
   };
 
@@ -1906,10 +1963,10 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         offset: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(100).optional(),
       },
     },
-    exclusive(async ({ context_id, path: chosen, table = 'ixj', offset, limit }) => {
+    exclusive(async ({ context_id, path: chosen, table = 'ixj', offset, limit }, { signal }) => {
       const ctx = await ensureLive(context_id);
-      const { reports, ...about } = chosen === undefined ? await attachedRecords(ctx)
-        : await readCompanion(await readChosen(chosen, companionByteLimit), ctx.target);
+      const { reports, ...about } = chosen === undefined ? await attachedRecords(ctx, signal)
+        : await readCompanion(await readChosen(chosen, Infinity), signal, ctx.target);
       return jsonResult({ ...about, table, ...paginate(moveRecords(reports[table], engine.ownBase, engine.loadBase), offset, limit ?? 50) });
     }),
   );
@@ -1958,7 +2015,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     }
   };
 
-  const attach = async (ctx: StoredContext, fileName: string, data: Uint8Array, role?: FileRole, as?: string) => {
+  const attach = async (ctx: StoredContext, fileName: string, data: Uint8Array, signal: AbortSignal, role?: FileRole, as?: string) => {
     const sha256 = await store.hashBytes(data);
     const missing = engine.record.files.find(file => file.sha256 === sha256);
     if (missing && !await store.hasArtifact(sha256)) {
@@ -1971,15 +2028,18 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     if (!name) return errorResult('invalid-path', 'A file needs a name in the project.');
     const { note, ...found } = role ? { role, note: undefined } : roleOf(name, data, live!.original, run, ctx.target);
     const file: ProjectFile = { path: name, ...found, sha256, size: data.length, addedAt: Date.now() };
+    if (file.role !== 'debug') refuseLarge(data.length);
     if (file.role === 'data') {
       const { pack, signatures } = await readReferenceData(name, data, engine.profile().version);
       if (pack) file.pack = pack;
       file.signatures = signatures.length;
     }
-    const records = file.role === 'debug' ? await readCompanion(data, ctx.target) : undefined;
+    const records = file.role === 'debug' ? await readCompanion(data, signal, ctx.target) : undefined;
     return commitAnnotation(ctx, async () => {
-      await relist(ctx, addFiles(engine.record.files, [file]), [{ hash: sha256, data }]);
-      if (records) await store.updateExtras(ctx.id, workspace => ({ ...workspace, debug: describeRecords(file, records.identity, records.reports) }));
+      await relist(ctx, addFiles(engine.record.files, [file]), [{ hash: sha256, data }]).catch(error => {
+        throw records ? debugProblem(error) : error;
+      });
+      if (records) await store.updateExtras(ctx.id, workspace => ({ ...workspace, debug: keepsRecords(records.reports) ? describeRecords(file, records.identity, records.reports) : undefined }));
       return { file: engine.record.files.find(entry => entry.path === name)!, note };
     }, () => filesChange({ added: [file] }), [{ name, data }]);
   };
@@ -1997,9 +2057,11 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       needs: 'write',
       inputSchema: { context_id: z.string(), path: z.string(), role: z.enum(fileRoles).optional(), as: z.string().max(1024).optional() },
     },
-    exclusive(async ({ context_id, path: chosen, role, as }) => {
+    exclusive(async ({ context_id, path: chosen, role, as }, { signal }) => {
       const ctx = await ensureLive(context_id);
-      return attach(ctx, path.basename(chosen), await readChosen(chosen), role, as);
+      // a debug file takes the memory that rizin needs for it, and has no other limit.
+      const debug = role ? role === 'debug' : mayBeDebugFile(new FileBytes((await files.open(chosen)).source()));
+      return attach(ctx, path.basename(chosen), await readChosen(chosen, debug ? Infinity : undefined), signal, role, as);
     }),
   );
 
@@ -2029,14 +2091,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         const sent = query.kind === 'elf' ? { build_id: query.id } : { pdb_name: query.name, guid_and_age: query.id };
         const found = await findDebug(server, query, signal, undefined, platform.fetch);
         const about = { server, sent, ...found };
-        if (!args.download) return jsonResult({ ...about, fits: found.size && !tooLarge(found.size), limit: companionByteLimit });
+        if (!args.download) return jsonResult(about);
         let told = 0;
         const data = await loadDebug(found, signal, (done, size) => {
           if (performance.now() - told < 250) return;
           told = performance.now();
-          void report(extra, done, size ?? companionByteLimit, 'Downloading ' + found.name);
+          void report(extra, done, size ?? undefined, 'Downloading ' + found.name);
         }, undefined, platform.fetch);
-        return await exclusive(async () => attach(await ensureLive(args.context_id), found.name, data, 'debug'))(args, extra);
+        return await exclusive(async () => attach(await ensureLive(args.context_id), found.name, data, signal, 'debug'))(args, extra);
       } catch (error) {
         if (signal.aborted) return errorResult('cancelled', 'Stopped. Nothing was added to the project.');
         throw error;
@@ -2240,12 +2302,12 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       },
     },
     exclusive(async ({ context_id, address, registers = [], memory = [], steps }, { signal }) => {
-      const { ending, target } = await ensureLive(context_id);
+      const { ending, target, options } = await ensureLive(context_id);
       const start = {
         address: hex(address), registers: registers.map(({ name, value }) => ({ name, value: hex(value) })),
         memory: memory.map(block => ({ ...block, address: hex(block.address) })), steps,
       };
-      const copy = { data: live!.image, rzdb: engine.saveRzdb(), ending, target, loadBase: engine.loadBase, start };
+      const copy = { data: live!.image, rzdb: engine.saveRzdb(), ending, target, loadBase: engine.loadBase, options, start };
       return jsonResult((await readSaved(copy, signal)).evaluated!);
     }),
   );
@@ -2277,11 +2339,11 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       },
     },
     exclusive(async ({ context_id, source, name, address }, { signal }) => {
-      const { target, loadBase } = await ensureLive(context_id);
+      const { target, loadBase, options } = await ensureLive(context_id);
       const attached = engine.record.files.filter(({ role }) => role === 'data');
       const own = (await Promise.all(attached.map(async file => attachedFormats(file.path, await readData(file))))).flat();
       const { format } = await readSaved({
-        data: live!.image, rzdb: null, target, loadBase: engine.loadBase ?? loadBase,
+        data: live!.image, rzdb: null, target, loadBase: engine.loadBase ?? loadBase, options,
         format: { own, maps: engine.record.maps, source, name, address: address && hex(address) },
       }, signal);
       if (!format) throw new Error('No format was returned.');
@@ -2551,6 +2613,66 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     })
   );
 
+  interface StartScript {
+    name: string;
+    text: string;
+  }
+  // one of several shares the reply with the others.
+  const runCommand = async (context_id: string, typed: string | StartScript, parts = 1) => {
+    const script = typeof typed === 'string' ? undefined : typed;
+    // the ending tells rizin what it is.
+    const file = script && '0' + (/\.\w+$/.exec(script.name)?.[0] ?? '');
+    const source = typeof typed === 'string' ? typed : typed.text;
+    const call = <Result,>(use: (command: string) => Result) => script
+      ? engine.withFiles([{ path: file!, data: new TextEncoder().encode(source) }], folder => use(`. ${folder}/${file}`)) : use(source);
+    const ctx = await ensureLive(context_id);
+    const effect = script ? 'file' : commandEffect(source);
+    const projectNow = async () => projectKey(engine.saveRzdb() ?? new Uint8Array());
+    const before = rights.write || effect === 'none' ? undefined : await projectNow();
+    const removed = watchRemovals(run, source, engine.record.removed);
+    const { lostMaps } = engine;
+    const missing = await engine.commandFiles!.place(source, engine.record.files, async hash => {
+      const data = (await store.getArtifact(hash))?.data;
+      return data && data.size <= wholeFileBytes ? data.whole() : undefined;
+    });
+    const restoreDecoder = holdDecoder(run, setting => engine.commandResult(setting), source);
+    const { report, image } = call(command => effect === 'file' && rights.write ? engine.editFile(command, live!.image)
+      : { report: engine.commandResult(command), image: undefined });
+    if (report.interrupted) throw new Error('Stopped.');
+    engine.record.removed = removed();
+    restoreDecoder();
+    const taken = await engine.commandFiles!.take(engine.record.files, data => store.hashBytes(data));
+    if (taken) engine.record.files = taken.files;
+    let revision_id = live!.head;
+    let failed: { code: ErrorCode; message: string } | undefined;
+    if (before && (engine.followBase() || await projectNow() !== before)) {
+      // the next call opens the saved head again.
+      engine.close();
+      failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs ' + wording.right('write') + '.' };
+    } else if (!rights.write && writesBytes(source)) {
+      failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
+    } else if (report.status === 'exit') failed = { code: 'command-failed', message: 'There is no session to leave here. context_close closes the file and keeps the work on it.' };
+    else if (report.error) failed = { code: 'command-failed', message: [(!report.log.trim() && refusedSetting(run, source)) || report.error, missing.length && missingFilesText(missing)].filter(Boolean).join('\n') };
+    const advice = report.error && missing.length ? undefined : commandAdvice(run, source, report, report.log);
+    if (rights.write && (script || taken || commandEffect(source, report) !== 'none')) {
+      // another call may replace the live core, so save an edit right away.
+      try {
+        revision_id = await saveCommand(ctx, source, script ? scriptChange(source) : commandChange(source), report, image, taken?.written.map(({ file, data }) => ({ name: file.path, data })));
+      } catch (error) {
+        engine.close();
+        return stepFailure('edit-failed', 'The command ran but its changes were not kept.', error);
+      }
+    }
+    const { interrupted: _, error: __, log, ...rest } = fitOutput(report, parts);
+    if (rest.truncated) failed ??= { code: 'too-large', message: 'The output was cut, because it does not fit one reply.' };
+    if (rest.invalidUtf8) failed ??= { code: 'command-failed', message: 'The output is not valid UTF-8.' };
+    const lost = engine.lostMaps.filter(at => !lostMaps.includes(at));
+    const note = [lost.length && lostText(lost), !failed && !log && !advice && !script && !taken?.written.length && answerNote(engine.commandCatalog(), source, report.output)].filter(Boolean).join(' ');
+    // the saved project that opens next has its own.
+    const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
+    return { ...failed, ...rest, log: log || undefined, advice, written: taken?.written.map(({ file }) => file.path), note: note || undefined, seek, revision_id };
+  };
+
   tool(
     'command',
     {
@@ -2561,46 +2683,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       inputSchema: { context_id: z.string(), command: z.string() },
     },
     exclusive(async ({ context_id, command }) => {
-      const ctx = await ensureLive(context_id);
-      const effect = commandEffect(command);
-      const projectNow = async () => projectKey(engine.saveRzdb() ?? new Uint8Array());
-      const before = rights.write || effect === 'none' ? undefined : await projectNow();
-      const removed = watchRemovals(run, command, engine.record.removed);
-      const { lostMaps } = engine;
-      const restoreDecoder = holdDecoder(run, setting => engine.commandResult(setting), command);
-      const { report, image } = effect === 'file' && rights.write ? engine.editFile(command, live!.image)
-        : { report: engine.commandResult(command), image: undefined };
-      if (report.interrupted) throw new Error('Stopped.');
-      engine.record.removed = removed();
-      restoreDecoder();
-      let revision_id = live!.head;
-      let failed: { code: ErrorCode; message: string } | undefined;
-      if (before && (engine.followBase() || await projectNow() !== before)) {
-        // the next call opens the saved head again.
-        engine.close();
-        failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs ' + wording.right('write') + '.' };
-      } else if (!rights.write && writesBytes(command)) {
-        failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
-      } else if (report.status === 'exit') failed = { code: 'command-failed', message: 'There is no session to leave here. context_close closes the file and keeps the work on it.' };
-      else if (report.error) failed = { code: 'command-failed', message: (!report.log.trim() && refusedSetting(run, command)) || report.error };
-      const advice = commandAdvice(run, command, report, report.log);
-      if (rights.write && commandEffect(command, report) !== 'none') {
-        // another call may replace the live core, so save an edit right away.
-        try {
-          revision_id = await saveCommand(ctx, command, report, image);
-        } catch (error) {
-          engine.close();
-          return failedStep('edit-failed', 'The command ran but its changes were not kept.', error);
-        }
-      }
-      const { interrupted: _, error: __, log, ...rest } = fitOutput(report);
-      if (rest.truncated) failed ??= { code: 'too-large', message: 'The output was cut, because it does not fit one reply.' };
-      if (rest.invalidUtf8) failed ??= { code: 'command-failed', message: 'The output is not valid UTF-8.' };
-      const lost = engine.lostMaps.filter(at => !lostMaps.includes(at));
-      const note = [lost.length && lostText(lost), !failed && !log && !advice && answerNote(engine.commandCatalog(), command, report.output)].filter(Boolean).join(' ');
-      // the saved project that opens next has its own.
-      const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
-      return { ...jsonResult({ ...failed, ...rest, log: log || undefined, advice, note: note || undefined, seek, revision_id }), isError: Boolean(failed) };
+      const answer = await runCommand(context_id, command);
+      return { ...jsonResult(answer), isError: 'code' in answer && Boolean(answer.code) };
     })
   );
 

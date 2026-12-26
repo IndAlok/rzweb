@@ -381,6 +381,22 @@ check('a column sorts in three steps and keeps the width that somebody gives it'
   await until(() => width() === usual, 'the usual width');
 });
 
+check('the strings of a program whose first segment starts later in the file lead to their bytes', async () => {
+  await opened('zero.elf');
+  await view('Strings');
+  await until(() => table('Strings') && rowOf('Strings', '__bss_start'), 'the strings');
+  // the kit puts the name behind the file.
+  const file = await bytesOf(new Blob([await fixture('zero.elf'), 'zero.elf']));
+  const rows = [...table('Strings').tBodies[0].rows].filter(row => cell('Strings', row, 'Encoding').textContent === 'ascii');
+  const wrong = rows.map(row => [cell('Strings', row, 'File offset').textContent, new TextEncoder().encode(cell('Strings', row, 'String').textContent)])
+    .filter(([at, text]) => !text.includes(92) && text.some((byte, i) => file[Number(at) + i] !== byte));
+  expect(rows.length > 10 && !wrong.length, `of ${rows.length} strings these are not at their offset: ` + wrong.map(([at]) => at));
+  const found = () => rowOf('Strings', '__bss_start');
+  const at = cell('Strings', found(), 'File offset').textContent;
+  await rowChoice(found, `Show ${at} in hex`);
+  await until(() => bytesAt()?.split(' ')[0] === at && byteAtCursor() === hex([95]), 'the first byte of the string');
+});
+
 check('the menu of a row opens by mouse, key, button and finger', async () => {
   await opened('debug-pie');
   await view('Strings');

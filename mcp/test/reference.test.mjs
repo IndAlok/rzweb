@@ -254,6 +254,19 @@ test('the engine says which reference data it has', { skip, timeout }, async t =
   assert.match(signatures.note, /Not in this build/);
 });
 
+test('checksums that rizin prints in reverse also come in the usual order', { skip, timeout }, async t => {
+  const { call, root } = await workspace(t);
+  writeFileSync(join(root, 'digits'), '123456789');
+  const { context_id } = await call('context_create', { path: join(root, 'digits') });
+  // the check values that the authors of each one publish.
+  const usual = { adler32: '091e01de', fletcher16: '1ede', fletcher32: 'df09d509', xxhash32: '937bad67' };
+  const { checksums } = await call('checksum', { context_id, space: 'file', address: '0x0', algorithms: [...Object.keys(usual), 'crc32', 'xxhash64'] });
+  assert.deepEqual(Object.fromEntries(checksums.map(row => [row.algorithm, row.usual ?? row.value])), { ...usual, crc32: 'cbf43926', xxhash64: '8cb841db40e6ae83' });
+  for (const { algorithm, value } of checksums) {
+    assert.equal(value, execFileSync(join(dirname(RZWEB_NATIVE), 'rz-hash'), ['-qq', '-a', algorithm, join(root, 'digits')], { encoding: 'utf8' }).trim());
+  }
+});
+
 test('the checksum of a range equals rz-hash on the same bytes', { skip, timeout }, async t => {
   const { call, root } = await workspace(t);
   const hashed = (bytes, algorithm) => {

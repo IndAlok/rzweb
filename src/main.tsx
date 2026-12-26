@@ -9,6 +9,7 @@ import { ErrorFallback } from '@/components/ErrorFallback';
 import { noteFailure } from '@/lib/failures';
 import { watchInstall, watchUpdate } from '@/lib/installed';
 import { watchKeys } from '@/lib/keys';
+import { watchMemory } from '@/lib/memory';
 import { startRouter } from '@/lib/router';
 import { watchHeight } from '@/lib/screens';
 import { watchTranslation } from '@/lib/translation';
@@ -32,6 +33,7 @@ watchUpdate();
 watchHeight();
 // safari 14 to 18 refuse a font that a sheet asks for after the offline copy took over the open page.
 document.fonts.forEach(face => void face.load().catch(() => undefined));
+watchMemory();
 createRoot(container).render(
   <ErrorBoundary FallbackComponent={ErrorFallback} onError={error => noteFailure('page', error)}>
     <ThemeProvider>

@@ -10,6 +10,8 @@ const CYAN = '36';
 const repeated = (line: string) =>
   !line.startsWith('ERROR:') && /Neither hash nor gnu_hash exist|Cannot open directory/.test(line);
 
+export const writtenText = (files: string[]) => `Wrote ${files.join(', ')}. The Explorer view has ${files.length === 1 ? 'it' : 'them'} for download.`;
+
 // what the engine said about a finished command, besides its output.
 export function commandNotes(report: TimedCommand): string[] {
   const notes: string[] = [];
@@ -26,6 +28,7 @@ export function commandNotes(report: TimedCommand): string[] {
     notes.push(color(/^(Usage:|\|)/.test(line) ? CYAN : shade, line));
   }
   if (report.advice) notes.push(color(CYAN, plainText(report.advice)));
+  if (report.written?.length) notes.push(plainText(writtenText(report.written)));
   return notes;
 }
 

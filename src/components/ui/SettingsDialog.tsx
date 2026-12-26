@@ -13,7 +13,7 @@ import { composes } from '@/lib/shortcuts';
 import { VIEWS, type FirstView } from '@/lib/views';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { resetLayout, useSettingsStore, useUIStore } from '@/stores';
+import { resetLayout, useScriptStore, useSettingsStore, useUIStore } from '@/stores';
 import { defaultSettings as usual } from '@/stores/settingsStore';
 import { keepsSettings } from '@/stores/siteStorage';
 import { OnlineSettings } from '@/components/online/OnlineSettings';
@@ -136,6 +136,7 @@ function OpenSettings({ project }: SettingsProps) {
   const settingsRow = useUIStore(state => state.settingsRow);
   const { setSettingsDialogOpen } = useUIStore.getState();
   const settings = useSettingsStore();
+  const starters = useScriptStore(state => state.scripts).filter(({ name }) => !name.endsWith('.js'));
   const [versions, setVersions] = useState<string[]>([]);
   const wide = useMedia('(min-width: 700px)');
   const [page, setPage] = useState(settingsPage);
@@ -272,6 +273,8 @@ function OpenSettings({ project }: SettingsProps) {
             </>)}
             {pane('io', <>
               <Scope>These count when a file is opened.</Scope>
+              <Choice {...setting('start-script')} value={starters.some(({ id }) => id === settings.startScript) ? settings.startScript : ''} usual={usual.startScript}
+                options={[['', 'None'], ...starters.map(({ id, name }): [string, string] => [id, name])]} onChange={settings.setStartScript} />
               <Switch {...setting('open-writable')}
                 checked={settings.openWritable} usual={usual.openWritable} onChange={settings.setOpenWritable} />
               <Switch {...setting('io-cache')}

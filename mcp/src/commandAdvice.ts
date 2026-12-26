@@ -1,4 +1,5 @@
 import type { CommandReport } from './command.js';
+import { plugins } from './unavailable.js';
 
 type Run = (command: string) => string;
 interface Asked { name: string; args: string; at: string; run: Run; said: string; failed: boolean }
@@ -12,6 +13,7 @@ const analyzed = (run: Run) => Number(run('aflc').trim()) > 0;
 const unanalyzed = 'The file is not analyzed yet, aaa does that.';
 const find = ({ run }: Asked) => analyzed(run) ? '' : ' ' + unanalyzed;
 
+const noSignatures = 'This build brings no signatures of library functions. Attach a signature file (.sig or .pat) to the project, then Fs <file> applies it.';
 const ready = 'aei; aeim; aeip prepares the emulator at the current address. Then run this again.';
 
 export interface Preparation { command: string; reason: string }
@@ -127,13 +129,32 @@ const rules: Rule[] = [
   [/^pds/, quiet, ({ at }) => `No strings, calls or comments were found at ${at}. pdsf goes through the whole function.`],
   [/^ps/, quiet, ({ at }) => `No text was found at ${at}. izz lists the strings of the whole file.`],
   [/^p(?!f[-now]|r$|c\*)/, quiet, ({ name, at }) => `Nothing was found to print at ${at}. ${name}? shows what the command reads.`],
-  [/^[abcCgmoprsuwxy]/, unexplained, ({ name }) => `Rizin gives no reason. ${name}? shows what the command takes.`],
+  [/^L/, says(/dynamic linking not enabled/), plugins],
+  [/^idp[ij]?$/, says(/cannot find the right pdb/i), 'Attach the pdb file to the project, then run this with its name.'],
+  [/^id[jq]?$/, unexplained, 'This file has no debug information. Attach its debug file to the project to get it.'],
+  [/^icc$/, unexplained, ({ args }) => args ? `There is no class ${args}. ic lists the classes.` : 'ic lists the classes, icc <class> shows one.'],
+  [/^iM/, unexplained, 'Rizin knows no main function in this file.'],
+  [/^Fa$/, says(/no signature file found/i), noSignatures],
+  [/^Fl[jt]?$/, silent, noSignatures],
+  [/^Ff$/, says(/invalid address|cannot find function/i), ({ at }) => `No function is at ${at}. af creates one there, aa finds them all.`],
+  [/^fe$/, silent, ({ args }) => `The flag ${args} exists.`],
+  [/^fs-\*$/, unexplained, 'There are no flag spaces to remove.'],
+  [/^fss-$/, unexplained, 'No flag space is on the stack. fss+ <name> puts one there.'],
+  [/^Lacj?$/, silent, 'This plugin names no processors. La lists the plugins.'],
+  [/^\/r/, says(/cannot find null references/i), ({ args }) => `${args || 'This'} is no known name, or it stands for address 0. fl lists the names.`],
+  [/^(?:tos?|ko|idp[ijx]?|F[sd]|\/F[jqt]?)$/, asked => says(/cannot|can't|does not exist|no such file|failed to/i)(asked) && !asked.said.startsWith('Command '),
+    'Commands read the files of the project. ls lists them by name. Attach the file to the project first when it is not among them.'],
+  [/^[abcCfgikmoprstuwxyFL/]/, unexplained, ({ name }) => `Rizin gives no reason. ${name}? shows what the command takes.`],
 ];
 
 // only for one plain command. what a filter or a file took away is not missing.
 export function commandAdvice(run: Run, command: string, report: Pick<CommandReport, 'output' | 'error'>, log: string): string | undefined {
+  if (report.error) {
+    if (/^\s*"?td\s/.test(command) && /while parsing/.test(report.error)) return 'Quotes keep a definition together: td "struct name { int a; };"';
+    if (/^\s*\/ad\S*\s[^"]*;/.test(command)) return 'A ; ends the command. Quotes keep the instructions together: /ad "push;mov"';
+  }
   const [, name, args = '', where] = /^\s*([^\s@~;|>"'`\\?]+)(?:\s+([^@~;|>"'`\\]*?))?\s*(?:@\s*([^@~;|>"'`\\\s]+))?\s*$/.exec(command) ?? [];
-  if (!name || !/^[abcCgmoprsuwxy]/.test(name)) return undefined;
+  if (!name) return undefined;
   const found = report.output.trim();
   const said = [report.error, log].filter(Boolean).join('\n');
   if (found && found !== '[]' && found !== '{}' && !said) return undefined;

@@ -339,6 +339,7 @@ export async function startHost(config: Config) {
       }).end();
       return;
     }
+    visitors.enter(res, config.connections);
     await handler(req, res, url);
   }
 
@@ -358,7 +359,8 @@ export async function startHost(config: Config) {
       setTimeout(() => { if (!req.complete) req.destroy(); }, 5000).unref();
     });
   });
-  server.maxConnections = config.connections;
+  // many can come before the first of them is read.
+  server.maxConnections = config.connections * 4;
   const port = () => {
     const at = server.address();
     return typeof at === 'object' && at ? at.port : 0;

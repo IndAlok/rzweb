@@ -2,7 +2,7 @@ import { describe, offsetsIn, type Described, type Table } from '../../../mcp/sr
 import { shortPaths } from '../../../mcp/src/sourceLines';
 import type { Work } from '../idle';
 export {
-  baseOf, commandOf, tables, tableSources, describe, fromHeaders, hasPlace, linkImports, placeRelocations, membersOf, offsetsIn, parseRecords, readTable, searchedIn, selectRecords, versionSummary,
+  baseOf, commandOf, tables, tableSources, describe, fromHeaders, hasPlace, linkImports, placeRelocations, reportBytes, membersOf, offsetsIn, parseRecords, readTable, searchedIn, selectRecords, versionSummary,
   type Described, type Table,
 } from '../../../mcp/src/records';
 

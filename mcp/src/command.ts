@@ -23,6 +23,8 @@ export interface TimedCommand extends CommandReport {
   clearedAt?: number;
   // it changes bytes of a file that is open for reading only. a line that says so by itself was not run.
   locked?: boolean;
+  // the files that it wrote, which now belong to the project.
+  written?: string[];
 }
 export type CheckedCommand = (id: number, command: string, limit: number) => CommandReport;
 
@@ -105,9 +107,9 @@ export function guardCalls(mod: Pick<Module, 'cwrap'> & { HEAPU8?: Uint8Array },
         return call(...values.map(value => typeof value === 'string' ? wellFormed(value) : value));
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        fault = new Error(reason === 'out of memory'
-          ? `Rizin used all of its ${(mod.HEAPU8!.length / 2 ** 30).toFixed(1)} GiB of memory and stopped. Reopen the last saved revision and analyze or list less at once.`
-          : 'Rizin stopped unexpectedly (' + reason + '). Reopen the last saved revision.');
+        fault = reason === 'out of memory' ? new ToolError('too-large',
+          `Rizin used all of its ${(mod.HEAPU8!.length / 2 ** 30).toFixed(1)} GiB of memory and stopped. Reopen the last saved revision and analyze or list less at once.`)
+          : new Error('Rizin stopped unexpectedly (' + reason + '). Reopen the last saved revision.');
         stopped(fault);
         throw fault;
       }

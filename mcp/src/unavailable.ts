@@ -3,6 +3,7 @@ import { statements } from './command.js';
 
 const visual = 'Visual mode draws on a whole terminal, which rizin does not have here.';
 const panels = 'Panels draw on a whole terminal, which rizin does not have here. In the page, the View menu puts a second pane beside the view.';
+export const plugins = 'Plug-ins from files are native libraries, which cannot be loaded here.';
 const editor = 'An editor program cannot be started here.';
 
 // commands of rizin that nothing here can run, and what does the same.
@@ -24,6 +25,11 @@ const reasons = new Map(Object.entries({
   wfs: 'This writes what arrives over a network connection, which commands cannot open here. wff <file> writes the bytes of a file and wx those you type.',
   'afs!': `${editor} afs shows the signature of a function and afs <signature> changes it.`,
   ...Object.fromEntries(['aeli', 'aelir'].map(name => [name, 'Interrupt handlers of the emulator are native libraries, which cannot be loaded here, so there is none to list or remove. aeip @ <address> sets the emulator behind an interrupt.'])),
+  ...Object.fromEntries(['L', 'L-'].map(name => [name, `${plugins} La lists the processors that are built in, Lc the extensions, Ld the debuggers and Lo the ways to open files.`])),
+  toe: `${editor} tc <type> shows a type as C code and td "struct name { int a; };" defines one. In the page, the Types view edits them.`,
+  ks: 'A query shell waits for typed lines, and commands here run without them. k <name>/* lists what is in a namespace, k <name>/<key> reads a value and k <name>/<key>=<value> sets one.',
+  ...Object.fromEntries(['idpd', 'idpdj'].map(name => [name, 'Rizin has no network connection here. Attach the pdb file to the project, then idp <file> loads it. In the page, Find debug file in the Explorer view looks for it.'])),
+  fortune: 'The tips of Rizin are not in this build. ? lists its commands, and ?*~<word> searches their help.',
   pkill: 'Other programs of this computer are out of reach here, so none can be ended.',
 }));
 

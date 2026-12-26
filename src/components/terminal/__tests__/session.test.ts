@@ -1,3 +1,4 @@
+import type { ScriptResult } from '@/lib/rizin/scriptApi';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Terminal } from '@xterm/xterm';
 import type { TimedCommand } from '../../../../mcp/src/command';
@@ -44,6 +45,10 @@ function fakeEngine() {
     executeCommandDetailed: (command: string) => {
       const id = sent.push(command);
       return Object.assign(new Promise<TimedCommand>((resolve, reject) => waiting.push({ resolve, reject })), { id });
+    },
+    runScript: (source: string) => {
+      const id = sent.push('script ' + source);
+      return Object.assign(new Promise<ScriptResult>((resolve, reject) => waiting.push({ resolve: resolve as (value: TimedCommand) => void, reject })), { id });
     },
   };
 }
@@ -734,4 +739,24 @@ it('lets the bytes of a file color the terminal and nothing else', async () => {
   for (const text of ['first', 'shownfalse', 'asked', 'link', 'end', 'open', 'after it']) expect(shown).toContain(text);
   expect(shown).toMatch(/overred +tab/);
   expect(shown.split('\n').at(-1)).toBe('[0x1000]>');
+});
+
+const failed = () => report('', { status: 'error', error: 'It failed.', stderr: '' });
+
+it.each([
+  [false, ['script a', 'script b', 'nosuch', 's'], '[0x1000]> s'],
+  [true, ['script a'], 'Not run: “. b.rz”, “nosuch”, “s”'],
+])('runs what a file was opened with, and -q %s decides about a failed script', async (quiet, sent, last) => {
+  const session = new TerminalSession();
+  const { engine, screen, settle } = mount(session);
+  session.start({ scripts: [{ name: 'a.rz', text: 'a' }, { name: 'b.rz', text: 'b' }], commands: ['nosuch', 's'], silent: false, quiet });
+  for (let i = 0; i < sent.length; i++) {
+    engine.reply(i === 0 || i === 2 ? failed() : 'fine');
+    await settle();
+  }
+  expect(engine.sent).toEqual(sent);
+  const shown = await screen();
+  expect(shown).toContain('[0x1000]> . a.rz');
+  expect(shown).toContain('It failed.');
+  expect(shown).toContain(last);
 });

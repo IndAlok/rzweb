@@ -184,13 +184,15 @@ interface PresentProject {
   image: FileBytes;
   target?: RawTarget;
   loadBase?: string;
+  startOptions?: object;
   extras?: ProjectExtras;
 }
 
 // a project file for the releases with rizin 0.9.1, which names what is missing in it.
-export function packEarlier({ name, rzdb, original, image, target, loadBase, extras = {} }: PresentProject) {
+export function packEarlier({ name, rzdb, original, image, target, loadBase, startOptions, extras = {} }: PresentProject) {
   const refuse = (reason: string): never => { throw new ToolError('unsupported', reason); };
   if (target || loadBase) refuse('The older format cannot store the address mapping of this project.');
+  if (startOptions) refuse('The older format cannot store the start options of this project.');
   if (isLarge(original, image)) refuse('The older format can hold a file of up to 100 MiB.');
   const arch = projectSetting(rzdb, 'asm.arch');
   if (arch === 'luac' || arch === 'pyc') refuse(`Older releases cannot open saved projects of ${arch === 'pyc' ? 'Python' : 'Lua'} files.`);

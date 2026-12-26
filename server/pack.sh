@@ -19,7 +19,9 @@ done
 for file in rizin.js rizin.wasm manifest.json LICENSES.txt; do cp "$engine/$file" "$work/engine/"; done
 # the comparison with native rizin. an own build may have none.
 [ ! -f "$engine/inventory.bin" ] || cp "$engine/inventory.bin" "$work/engine/"
-tar -C "$root" -c --exclude=server/test --exclude=server/dist server engine.json LICENSE COPYING COPYING.LESSER docs/server.md | tar -C "$work" -x
+unknown=$(git -C "$root" ls-files --others --exclude=/server/dist/ server)
+[ -z "$unknown" ] || printf 'not packed, git does not know these files:\n%s\n' "$unknown" >&2
+git -C "$root" ls-files -z server ':!server/test' engine.json LICENSE COPYING COPYING.LESSER docs/server.md | tar -C "$root" -c --null --files-from=- | tar -C "$work" -x
 chmod -R u=rwX,go=rX "$work"
 
 version=$(date -u +%Y.%m.%d)-$(cd "$work" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-8)

@@ -2,6 +2,7 @@ import { address64 } from './location.js';
 import { forEarlier } from './earlierProject.js';
 import { asFileName, changedName } from './names.js';
 import { parseNativeJson } from './nativeJson.js';
+import { optionsInRizin, type OpenedWith } from './startOptions.js';
 import type { RawTarget } from './target.js';
 import { editSection, readSection } from './revision.js';
 
@@ -23,18 +24,22 @@ export interface ForRizin {
   fromText: boolean;
   target?: RawTarget;
   loadBase?: string;
+  startOptions?: OpenedWith;
 }
 export type OpenInRizin = Omit<ReturnType<typeof forRizin>, 'rzdb' | 'lost'>;
 
 // rizin looks for the binary beside the project first. binary is the name that it needs there, options what it cannot take from the project.
-export function forRizin({ rzdb: project, name, unsaved, fromText, target, loadBase }: ForRizin, release?: '0.9') {
+export function forRizin({ rzdb: project, name, unsaved, fromText, target, loadBase, startOptions }: ForRizin, release?: '0.9') {
   const { rzdb, lost } = release ? forEarlier(project) : { rzdb: project, lost: undefined };
   const binary = unsaved || fromText ? changedName(name, fromText) : asFileName(name);
+  const started = startOptions && optionsInRizin(startOptions);
   const regions = target?.regions?.length ?? 1;
   return {
     binary, lost, regions,
     saved: binary === asFileName(name),
-    options: target && (release || regions > 1) ? `-n -m ${target.base}` : release && loadBase ? '-B ' + loadBase : undefined,
+    options: [
+      target && (started || release || regions > 1) ? `-n -m ${target.base}` : (started || release) && loadBase ? '-B ' + loadBase : undefined, started,
+    ].filter(Boolean).join(' ') || undefined,
     rzdb: editSection(rzdb, '/core/file', text => {
       const hash = hashStart(text);
       return text.replace(/^(?:absolute|raw|relative|rzweb)=.*\n/gm, '')
@@ -54,7 +59,7 @@ export function howToOpen(file: string, { binary, saved, options, regions }: Ope
   const quoted = (name: string) => /^[\w.+-]+$/.test(name) ? name : `'${name.replace(/'/g, "'\\''")}'`;
   const [project, program] = [quoted(file), quoted(binary)];
   return (saved ? '' : save + ' ') + (options
-    ? `Rizin does not take the base from this project. Open the binary with "rizin ${options} ${program}"${regions > 1 ? ', map its other regions with om' : ''} and run "Poo ${project}".`
+    ? `Rizin does not take from this project how the file was loaded. Open the binary with "rizin ${options} ${program}"${regions > 1 ? ', map its other regions with om' : ''} and run "Poo ${project}".`
     : `Put ${binary} into the same folder and open both with "rizin -p ${project}". If the binary has another name, open it in Rizin and run "Poo ${project}".`);
 }
 

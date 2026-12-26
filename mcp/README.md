@@ -66,7 +66,7 @@ Optional env:
 
 More go in `args`:
 
-- `--files /path/to/samples` limits which files the tools read and write. repeat it for more folders, or list them in `RZWEB_FILES`. links that lead outside are refused. without it the tools reach every file that you can read
+- `--files /path/to/samples` limits which files the tools read and write. repeat it for more folders, or list them in `RZWEB_FILES`. links that lead outside are refused. on Linux a folder that somebody turns into a link in the middle of a call is refused too. on other systems choose folders that only you can write to. without it the tools reach every file that you can read
 - `--keep-revisions 20` sets how many automatic revisions a project keeps. The default is 10. The last analysis before the first change stays as well, also under a storage budget
 - `--storage-budget 4096` limits all projects together to that many MiB. The oldest automatic revisions go first. Originals, checkpoints and pinned revisions stay, so the total can still be higher. `storage_report` shows it
 - `--debuginfod https://debuginfod.elfutils.org` and `--pdb-server https://msdl.microsoft.com/download/symbols` are the usual servers of `find_debug_file`, for ELF and for PE programs. give another address to ask that one
@@ -149,6 +149,8 @@ For an archive, a package, a disc or firmware image or a universal binary, `cont
 There is no limit for the size of a file. Above 100 MiB it is copied into the library in pieces, read from there and never held in memory. The disk needs room for the copy, unless its file system shares blocks, as btrfs and xfs do. Revisions then hold only the changed blocks, and their `workingHash` reads `changed-blocks:<sha-256>`. A call that reads such a file for long reports its position as progress and ends when it is cancelled.
 
 `list_formats` lists the file formats, containers and processors that can be opened.
+
+`options` takes a line as typed after `rizin`, such as `-e bin.strings=false -M` or `-A -c afl`. The [table of options](../README.md#options-of-rizin) says what each one does here.
 
 For raw input, pass an optional `target` to `context_create`. For example, `{"arch":"arm","bits":32,"bigEndian":false,"base":16384}` maps a little-endian ARM image at 0x4000. Any architecture that Rizin lists works, and `cpu` picks one of its variants. Omitting the target keeps automatic detection. For separate mappings, add `"regions":[{"offset":0,"address":16384,"size":64},{"offset":96,"address":32768,"size":128}]` inside the target. This example requires at least 224 file bytes. The first region starts at offset zero and its address must equal the base. Supply up to 4,096 regions ordered by file offset without overlapping address or file ranges. A region with `"overlay":true`, such as a memory bank, may lie over the others and use any part of the file. The last one is on top. `entry` is the address where the code begins, if you know it. `target_from` takes the target of another project, with the ranges as they are mapped there now.
 
@@ -281,7 +283,7 @@ To import headers that include each other, give `edit_type` all of them as `file
 
 `package_data.py` of [rzwasi](https://github.com/IndAlok/rzwasi) writes such a pack. a pack for another release of Rizin, or with a file that does not match its hash, is refused. from a pack rizin applies the signatures for the format, processor and bits of the program, and those of C++ libraries only to C++ and Rust.
 
-a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. `debug_companion_records` reads its lines and symbols, also from a `path` without attaching it. rizin reads no lines from a PDB, and takes names and types only into a program that was not analyzed yet. `context_start_again` makes that new project and moves comments, highlights and the names and signatures that were set by hand along. with `load_base` or `target` they move to the other addresses.
+a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. `debug_companion_records` reads its lines and symbols, also from a `path` without attaching it. a debug file has no size limit but the memory. one of 25 MB with 1.5 million source lines took 19 seconds and about 3 GB for the whole server, 5.9 million lines were more than the 4 GiB that rizin can use. rizin reads no lines from a PDB, and takes names and types only into a program that was not analyzed yet. `context_start_again` makes that new project and moves comments, highlights and the names and signatures that were set by hand along. with `load_base` or `target` they move to the other addresses.
 
 `describe_location` names the source line of an instruction, and `source_lines` reads its text from an attached file or below the folder in `root`.
 

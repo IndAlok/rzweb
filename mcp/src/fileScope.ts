@@ -1,3 +1,4 @@
+import { constants, readlinkSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { diskSource } from './diskSource.js';
@@ -6,11 +7,12 @@ import { checkFileName, isHeld } from './move.js';
 import { atomicWrite, type FileContents } from './store.js';
 import { ToolError } from './toolError.js';
 
-
 // a file that a client named.
 export interface ClientFile {
   // where the library takes it from.
   readonly place: string;
+  // fails when its path led out of the folders by the time it was opened. only for a server with folders, on linux.
+  readonly opened?: (fd: number) => void;
   readonly name: string;
   readonly size: number;
   source(): ByteSource;
@@ -54,19 +56,39 @@ export const holds = (folder: string, file: string, { relative, sep, isAbsolute 
   return way !== '..' && !way.startsWith('..' + sep) && !isAbsolute(way);
 };
 
+const onlyIn = (folders: string[]) => new ToolError('not-permitted', 'This server only uses files in ' + folders.join(' and ') + '.');
+
+// somebody else can put a link in the place of a folder after its path was checked. linux tells what was opened in the end.
+const checkOpened = (folders?: string[]) => folders && process.platform === 'linux' ? (fd: number) => {
+  if (!folders.some(folder => holds(folder, readlinkSync('/proc/self/fd/' + fd)))) throw onlyIn(folders);
+} : undefined;
+
+// writes in the folder that was checked, whatever its path leads to meanwhile.
+async function write(file: string, data: FileContents, replace: boolean, opened: ClientFile['opened']) {
+  if (!opened) return atomicWrite(file, data, replace);
+  const folder = await fs.open(path.dirname(file), constants.O_RDONLY | constants.O_DIRECTORY);
+  try {
+    opened(folder.fd);
+    await atomicWrite(`/proc/self/fd/${folder.fd}/${path.basename(file)}`, data, replace);
+  } finally {
+    await folder.close();
+  }
+}
+
 // the path to use for a file that a client named.
 async function permittedPath(file: string, folders?: string[]): Promise<string> {
   if (file.includes('\0')) throw new ToolError('invalid-path', 'A path cannot contain NUL.');
   if (!folders) return file;
   const target = await resolved(path.resolve(file));
   if (folders.some(folder => holds(folder, target))) return target;
-  throw new ToolError('not-permitted', 'This server only uses files in ' + folders.join(' and ') + '.');
+  throw onlyIn(folders);
 }
 
 const failedWith = (error: unknown, ...codes: string[]) => error instanceof Error && 'code' in error && codes.includes(String(error.code));
 
 export function diskFiles(folders?: string[]): ClientFiles {
   const target = (name: string) => permittedPath(name, folders);
+  const opened = checkOpened(folders);
   return {
     folders,
     target,
@@ -77,7 +99,7 @@ export function diskFiles(folders?: string[]): ClientFiles {
       });
       if (!stat.isFile()) throw new ToolError('invalid-path', 'Choose a file.');
       const file = path.basename(name);
-      return { place, name: file, size: stat.size, source: () => diskSource(place, () => fileGone(file)) };
+      return { place, opened, name: file, size: stat.size, source: () => diskSource(place, () => fileGone(file), opened) };
     },
     async save(contents, replace) {
       const taken = () => new ToolError('file-exists', 'That file exists. Choose another path or start with --allow-write.');
@@ -87,7 +109,7 @@ export function diskFiles(folders?: string[]): ClientFiles {
       }));
       if (!replace) for (const { file } of places) if (await fs.lstat(file).catch(() => null)) throw taken();
       for (const { file, data } of places) {
-        await atomicWrite(file, data, replace).catch(error => {
+        await write(file, data, replace, opened).catch(error => {
           if (isHeld(error) || failedWith(error, 'EACCES', 'EROFS')) throw new ToolError('file-unavailable', file + ' could not be written. Another program has it open, or its folder is protected. Close it there or choose another path.');
           if (failedWith(error, 'ENOENT', 'ENOTDIR')) throw new ToolError('file-unavailable', `There is no folder "${path.dirname(file)}". Create it or choose another path.`);
           throw failedWith(error, 'EEXIST') ? taken() : error;
