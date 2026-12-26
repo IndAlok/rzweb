@@ -234,12 +234,13 @@ async function seal(version: number, name: string, binary: Uint8Array, rzdb: Uin
 const needsFile = () => new ToolError('unsupported',
   'This project has changed bytes, which are only complete with its file. Undo the changes or export it with the file.');
 
+// knownHash is the digest of binary, when it was counted before. the one in metadata may be of an older state.
 export async function writeProject(
-  name: string, binary: Uint8Array, rzdb: Uint8Array, metadata: ProjectMetadata, extras?: Uint8Array, withFile = true,
+  name: string, binary: Uint8Array, rzdb: Uint8Array, metadata: ProjectMetadata, extras?: Uint8Array, withFile = true, knownHash?: string,
 ) {
   if (metadata.target) validateTarget(metadata.target, binary.length);
   checkBinarySize(binary.length);
-  const [workingHash, databaseHash] = await Promise.all([sha256(binary), sha256(rzdb)]);
+  const [workingHash, databaseHash] = await Promise.all([knownHash ?? sha256(binary), sha256(rzdb)]);
   if (!withFile && metadata.originalHash !== workingHash) throw needsFile();
   return seal(!withFile ? 4 : extras ? 3 : 2, name, withFile ? binary : new Uint8Array(1), rzdb,
     { ...metadata, workingHash, databaseHash, ...(!withFile && { fileSize: binary.length }) }, extras);

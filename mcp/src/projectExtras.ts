@@ -216,7 +216,10 @@ export async function packProject({ name, rzdb, original, image, stored, metadat
   // the undo list needs the file.
   const { edits, ...rest } = extras;
   const kept = withFile ? { ...rest, edits } : rest;
-  if (!isLarge(original, image)) return [await writeProject(name, image.whole(), rzdb, metadata, encodeExtras({ ...kept, original }, image), withFile)];
+  if (!isLarge(original, image)) {
+    const knownHash = image === original ? metadata.originalHash : undefined;
+    return [await writeProject(name, image.whole(), rzdb, metadata, encodeExtras({ ...kept, original }, image), withFile, knownHash)];
+  }
   const changes = (stored ?? packImage(metadata.originalHash, original, image)) as BlockDelta | undefined;
   const head = await writeLargeProject(name, rzdb, {
     ...metadata, workingHash: await imageHash(metadata.originalHash, changes), fileSize: original.size,

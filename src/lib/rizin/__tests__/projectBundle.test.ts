@@ -267,3 +267,23 @@ it('looks at a project whose comments are damaged without a fault of its own', a
   expect((await preview('[null,{"type":"C","str":"note"}]')).comments).toBe(1);
   await expect(preview('undefined')).rejects.toThrow('The project file has invalid workspace data.');
 });
+
+it('counts the digest of a file without changes only once, and again of a changed one', async () => {
+  const original = FileBytes.of(new Uint8Array(5000).fill(7));
+  const originalHash = await computeFileHash(original.whole());
+  const digest = vi.spyOn(crypto.subtle, 'digest');
+  const pack = async (image: FileBytes) => {
+    digest.mockClear();
+    const [file] = await packProject({ name: 'x', rzdb: Uint8Array.of(3), original, image, metadata: { runtime: 'test', achievedDepth: 0, originalHash }, extras: {} }) as Uint8Array[];
+    const large = digest.mock.calls.filter(([, bytes]) => bytes.byteLength >= 5000).length;
+    return [large, (await readProject(file))!.metadata!.workingHash];
+  };
+  expect(await pack(original)).toEqual([1, originalHash]);
+  const changed = original.copy().write(9, Uint8Array.of(1));
+  const changedHash = await computeFileHash(changed.whole());
+  expect(await pack(changed)).toEqual([2, changedHash]);
+  digest.mockRestore();
+  const older = { runtime: 'test', achievedDepth: 0, originalHash, workingHash: originalHash };
+  const project = await readProject(await writeProject('x', changed.whole(), Uint8Array.of(3), older));
+  expect(project!.metadata!.workingHash).toBe(changedHash);
+});
