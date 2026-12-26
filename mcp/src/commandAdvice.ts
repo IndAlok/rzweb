@@ -125,6 +125,7 @@ const rules: Rule[] = [
   [/^sr$/, ({ args, run }) => Boolean(args) && /^0xf{16}$/.test(run('s').trim()), ({ args }) => `No register is called ${args}. ar lists the registers, shu goes back.`],
   [/^sa$/, unexplained, 'The alignment has to be 2 or more, for example sa 16.'],
   [/^pfw$/, says(/write mode requires|write mode: field/), 'It takes a named format, one of its fields and a value, as in pfn pair d4d4 x y and then pfw pair.x 7. pfn lists the formats.'],
+  [/^pf[as]$/, says(/could not be found|name not found/), ({ args }) => `No format is called ${args}. pfn ${args} x4d4 one two makes one with these fields, pfn lists the known ones.`],
   [/^pf\.[^jq]/, says(/does not exist/), ({ name }) => `The name of the format follows after a space, as in pf. ${name.slice(3)}.`],
   [/^C(?:[Csdfhmt]?l[jlq]*|j)?$/, silent, ({ name }) => {
     const [marks, how] = kinds[name[1] ?? ''] ?? ['notes or marks', 'CC <text> adds a comment'];

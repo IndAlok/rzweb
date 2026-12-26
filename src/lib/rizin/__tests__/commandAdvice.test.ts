@@ -50,6 +50,8 @@ withEngine('a command without a reason of its own gets one', async () => {
   expect(await advice('afbc 0x400248 1 @ main')).toContain('is at 0x00400248');
   expect(await advice('aat main')).toContain('avga <name>');
   expect(await advice('aau')).toContain('aau 1');
+  expect(await advice('pfs pair')).toContain('pfn pair');
+  expect(await advice('pfa pair')).toContain('pfn pair');
 }, 120_000);
 
 withEngine('a name that is not known leads to the list of the known ones', async () => {

@@ -1,0 +1,83 @@
+// writes docs/commands.md and the counts in readme.md and docs/support.md from mcp/test/commands.json. with --check it only says whether they fit.
+// npm --prefix mcp run build && node scripts/command-list.mjs [--check]
+import { readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
+const families = [
+  [/^a/, 'a, analysis'], [/^p/, 'p, print'], [/^x/, 'x, hexdump'], [/^i/, 'i, about the file'], [/^\//, '/, search'], [/^w/, 'w, write'], [/^y/, 'y, clipboard'],
+  [/^o/, 'o, open files and maps'], [/^s/, 's, seek'], [/^b/, 'b, block size'], [/^f/, 'f, flags'], [/^F/, 'F, signatures'], [/^t/, 't, types'], [/^C/, 'C, comments and data marks'],
+  [/^z/, 'z, signatures and strings'], [/^e/, 'e, settings'], [/^d/, 'd, debugger'], [/^[vVg]/, 'v V g, visual modes and shellcode'], [/^c/, 'c, compare'], [/^[~@>|`]/, 'syntax: filters, addresses, loops and redirections'], [/^/, 'the others'],
+];
+const familyOf = command => families.find(([names]) => names.test(command))[1];
+const shown = ['works', 'needs a step', 'not here', 'open'];
+const heads = { open: 'left out' };
+const syntax = ({ command }) => /^[~@>|`]/.test(command);
+
+// text that stands in a cell of a table.
+const code = text => {
+  const fence = text.includes('`') ? '``' : '`', gap = /^`|`$/.test(text) ? ' ' : '';
+  return fence + gap + text.replaceAll('|', '\\|').replaceAll('\n', ' ') + gap + fence;
+};
+const table = (head, rows) => ['| ' + head.join(' | ') + ' |', '|' + ' --- |'.repeat(head.length), ...rows.map(row => '| ' + row.join(' | ') + ' |'), ''].join('\n');
+
+export function countsOf(rows) {
+  const commands = new Map();
+  for (const row of rows) if (!syntax(row)) commands.set(row.command, row.verdict);
+  const count = verdict => [...commands.values()].filter(each => each === verdict).length;
+  return { all: commands.size, forms: new Set(rows.filter(syntax).map(({ command }) => command)).size, ...Object.fromEntries(shown.map(verdict => [verdict, count(verdict)])) };
+}
+
+export function sentence(rows) {
+  const { all, works, open, forms, 'needs a step': step, 'not here': not } = countsOf(rows);
+  return `of the ${all} commands of rizin ${works} work, ${step} need a step that the answer names, ${not} cannot run in a browser and say what does the same, and ${open} are left out. ${forms} forms of the syntax work.`;
+}
+
+export function pageOf(rows, why) {
+  const of = verdict => rows.filter(row => row.verdict === verdict);
+  const groups = families.map(([, name]) => [name, rows.filter(({ command }) => familyOf(command) === name)]).filter(([, each]) => each.length);
+  const count = (each, verdict) => new Set(each.filter(row => row.verdict === verdict).map(({ command }) => command)).size || '';
+  const reasons = Map.groupBy(of('not here'), ({ command }) => why(command));
+  const example = ({ call, before = [] }) => [...before, call].map(code).join(', then ');
+  return [
+    '# commands', '',
+    'written by `scripts/command-list.mjs` from `mcp/test/commands.json`. the page, its terminal, the local and the online server type each of these commands in the tests and look at what it answers or changes.', '',
+    sentence(rows), '',
+    table(['family', ...shown.map(verdict => heads[verdict] ?? verdict)], groups.map(([name, each]) => [name, ...shown.map(verdict => count(each, verdict))])),
+    '## needs a step', '',
+    table(['command', 'what the answer names', 'after it'], of('needs a step').map(row => [code(row.command), row.step.replaceAll('|', '\\|'), example(row)])),
+    '## not here', '',
+    table(['commands', 'why, and what does the same'], [...reasons].map(([reason, each]) => [each.map(({ command }) => code(command)).join(' '), reason.replaceAll('|', '\\|')])),
+    ...rows.some(({ only }) => only) ? ['## only in the page', '', table(['commands', 'why'], [...Map.groupBy(rows.filter(({ only }) => only), ({ reason }) => reason)].map(([reason, each]) => [each.map(({ command }) => code(command)).join(' '), reason]))] : [],
+    '## left out', '',
+    [...Map.groupBy(of('open'), ({ reason }) => reason)].map(([reason, each]) => `${reason}\n\n${each.map(({ command }) => code(command)).join(' ')}\n`).join('\n'),
+    '## works', '',
+    'an example of each. the last column names the command that shows what it changed.', '',
+    ...groups.map(([name, each]) => [name, each.filter(({ verdict }) => verdict === 'works')]).filter(([, each]) => each.length).flatMap(([name, each]) =>
+      ['### ' + name, '', table(['command', 'example', 'seen with'], each.map(row => [code(row.command), row.call ? example(row) : row.reason, row.after ? code(row.after) : '']))]),
+  ].join('\n').trimEnd() + '\n';
+}
+
+// the sentence with the counts stands between two marks.
+export function withSentence(page, rows, name) {
+  const place = /(?<=<!-- commands -->)[\s\S]*?(?=<!-- \/commands -->)/;
+  if (!place.test(page)) throw new Error(name + ' has no place for the counts of the commands.');
+  return page.replace(place, () => sentence(rows));
+}
+
+export async function filesOf(why) {
+  const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
+  const rows = JSON.parse(await read('mcp/test/commands.json'));
+  return { 'docs/commands.md': pageOf(rows, why), ...Object.fromEntries(await Promise.all(['README.md', 'docs/support.md'].map(async path => [path, withSentence(await read(path), rows, path)]))) };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { whyUnavailable } = await import('../mcp/dist/unavailable.js');
+  for (const [path, text] of Object.entries(await filesOf(whyUnavailable))) {
+    const file = new URL('../' + path, import.meta.url);
+    if (await readFile(file, 'utf8').catch(() => '') === text) continue;
+    if (process.argv.includes('--check')) {
+      console.error(path + ' does not fit mcp/test/commands.json. Run node scripts/command-list.mjs');
+      process.exitCode = 1;
+    } else await writeFile(file, text);
+  }
+}
