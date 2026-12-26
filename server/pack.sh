@@ -17,8 +17,6 @@ cp -r "$root/mcp/dist" "$root/mcp/package.json" "$work/mcp/"
   cp -rL "$root/mcp/$package" "$work/mcp/$(dirname "$package")/"
 done
 for file in rizin.js rizin.wasm manifest.json LICENSES.txt; do cp "$engine/$file" "$work/engine/"; done
-# the signatures. an engine from before has none.
-[ ! -d "$engine/data" ] || cp -r "$engine/data" "$work/engine/"
 # the comparison with native rizin. an own build may have none.
 [ ! -f "$engine/inventory.bin" ] || cp "$engine/inventory.bin" "$work/engine/"
 unknown=$(git -C "$root" ls-files --others --exclude=/server/dist/ server)

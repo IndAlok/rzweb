@@ -7,8 +7,7 @@ import { askText, confirmed } from '@/lib/ask';
 import type { RzwebContext } from '@/lib/context/types';
 import type { ProjectCard } from '@/lib/rizin/contextList';
 import type { updateContext } from '@/lib/rizin/contextStore';
-import { namedText, reasonOf } from '@/lib/reasons';
-import { filterProjects, originalOf, parseTags } from '@/lib/rizin/projectInfo';
+import { filterProjects, originalOf, parseTags, reasonOf } from '@/lib/rizin/projectInfo';
 import { toast } from '@/lib/toast';
 import { counted, formatSize } from '@/lib/utils/format';
 import { projectName } from '../../../mcp/src/names';
@@ -67,26 +66,23 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
       toast.error([what, reasonOf(error)].filter(Boolean).join(' '));
     }
   };
-  const rename = (project: RzwebContext) => askText('Project name', {
-    accept: 'Rename', value: project.name, take: async text => {
-      const name = namedText(text);
+  const rename = async (project: RzwebContext) => {
+    const name = (await askText('Project name', { accept: 'Rename', value: project.name }))?.trim();
+    if (name) await change('Unable to rename project.', async () => {
       await update(project.id, { name });
       // its tab may still be open.
       const { tabs, replaceProject } = useTabStore.getState();
       const tab = tabs.find(({ id }) => id === project.id);
       if (tab) replaceProject(tab.id, { ...tab.file, name: projectName(name) });
-      refresh();
-    },
-  });
+    });
+  };
   const fork = (project: RzwebContext) => change('Unable to fork project.', async () => {
     if (!await (await store()).forkContext(project.id)) throw new Error('The project or its original file is no longer stored.');
   });
-  const editTags = ({ id, tags }: RzwebContext) => askText('Tags separated by commas', {
-    value: tags?.join(', ') ?? '', take: async text => {
-      await update(id, { tags: parseTags(text) });
-      refresh();
-    },
-  });
+  const editTags = async ({ id, tags }: RzwebContext) => {
+    const text = await askText('Tags separated by commas', { value: tags?.join(', ') ?? '' });
+    if (text !== null) await change('', () => update(id, { tags: parseTags(text) }));
+  };
   const remove = async ({ id }: RzwebContext) => {
     if (!await confirmed('Delete this project and its snapshots?', { accept: 'Delete', danger: true, text: 'The binary stays if another project still uses it.' })) return;
     await change('Unable to delete that project.', async () => {

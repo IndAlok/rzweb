@@ -17,9 +17,6 @@ export function commandNotes(report: TimedCommand): string[] {
   const notes: string[] = [];
   let shade = YELLOW;
   const log = report.stderr.replace(/\r/g, '').split('\n').filter(line => line.trim() && !repeated(line));
-  // the error can add a hint to what the log says.
-  const said = log.findIndex(line => /^ERROR: ./.test(line) && report.error?.startsWith(line.slice(7).trimEnd()));
-  if (said >= 0) log[said] = 'ERROR: ' + report.error;
   if (report.error && !log.some(line => line.trimEnd().endsWith(report.error!.trimEnd()))) {
     notes.push(...report.error.split('\n').map(line => color(report.interrupted ? YELLOW : RED, plainText(line))));
   }

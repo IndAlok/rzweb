@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Check, Dialog, DialogPanel, Input } from '@/components/ui';
-import { VisibleText } from '@/components/ui/VisibleText';
 import { copyText } from '@/lib/copy';
 import type { RizinInstance } from '@/lib/rizin';
 import { reasonOf } from '@/lib/rizin/projectInfo';
@@ -56,7 +55,7 @@ export function ShareDialog({ instance, name, close }: { instance: RizinInstance
   );
   return (
     <Dialog open onOpenChange={leave}>
-      <DialogPanel title={<>Share a link to <span translate="no"><VisibleText text={title} /></span></>} focusFirst={make} submit={() => void run()}
+      <DialogPanel title={<>Share a link to <span translate="no">{title}</span></>} focusFirst={make} submit={() => void run()}
         text="Whoever opens it gets the names, comments, types, bookmarks, notes and the analysis. The program is not sent: they need the same file."
         actions={<><Button type="button" variant="outline" onClick={leave}>Cancel</Button><Button ref={make} type="submit" loading={!!stop}>Make link</Button></>}>
         <div className="grid grid-cols-1 gap-4">

@@ -22,8 +22,7 @@ const middle = node => {
 async function real(from, to, ms) {
   globalThis.fingers = 'busy';
   await log('finger ' + JSON.stringify({ from, to, ms }));
-  // longer than the runner waits for the driver, which is slow with its first touch at times.
-  await until(() => globalThis.fingers === 'free', 'finger', 120000);
+  await until(() => globalThis.fingers === 'free', 'finger', 60000);
 }
 // ios counts from below the clock and not from the top of the page. a touch on a glass over the page tells how far that is.
 async function above() {
@@ -31,13 +30,9 @@ async function above() {
   document.body.append(glass);
   const landed = new Promise(resolve => { glass.onpointerdown = ({ clientY }) => resolve(clientY); });
   const at = Math.round(innerHeight / 2);
-  let seen;
-  try {
-    await real([100, at], [100, at], 60);
-    seen = await Promise.race([landed, pause(5000)]);
-  } finally {
-    glass.remove();
-  }
+  await real([100, at], [100, at], 60);
+  const seen = await Promise.race([landed, pause(5000)]);
+  glass.remove();
   expect(seen, 'the finger did not arrive');
   return Math.round(at - seen);
 }

@@ -3,7 +3,6 @@ import { fileOffset, tableAddress, type Column } from '@/lib/rizin/tableData';
 import { formatField, formatSize } from '@/lib/utils/format';
 import { rightsOf } from './planLayout';
 import type { readElfNotes } from '../../../mcp/src/elfNotes';
-import type { RuntimePlugin } from '../../../mcp/src/runtimeManifest';
 
 type Fields = Record<string, unknown>;
 
@@ -143,16 +142,8 @@ function columnsOf(rows: Fields[], titles: Titled[], size: number, bits: number,
 }
 
 const pluginTitles: Titled[] = [['name', 'Name'], ['version', 'Version'], ['license', 'License'], ['commands', 'Command'], ['description', 'What it does'], ['author', 'Author']];
-// a linked plugin without a version is named by its commit.
-export const pluginTable = (rows: unknown[], linked: RuntimePlugin[]): InfoTable => {
-  const listed = rows as Fields[];
-  const plugins = [
-    ...linked.map(({ name, commit, license, commands }): Fields => {
-      const row = listed.find(row => row.name === name);
-      return { ...row, name, version: row?.version || commit.slice(0, 8), license, commands: row?.commands ?? commands[0] };
-    }),
-    ...listed.filter(row => !linked.some(({ name }) => name === row.name)),
-  ];
+export const pluginTable = (rows: unknown[]): InfoTable => {
+  const plugins = rows as Fields[];
   return { title: 'Plugins', rows: plugins, columns: columnsOf(plugins, pluginTitles, 0, 64), table: 'Lcj', note: 'Built into this engine. A command with ? behind it lists all of its kind.' };
 };
 

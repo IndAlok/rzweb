@@ -1,5 +1,5 @@
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { Decoration, EditorView, MatchDecorator, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import type { Extension } from '@codemirror/state';
 import { tags as t } from '@lezer/highlight';
 import { javascript } from '@codemirror/lang-javascript';
@@ -7,7 +7,6 @@ import type { Completion, CompletionContext, CompletionResult } from '@codemirro
 import { cssVarHex } from '@/lib/utils';
 import type { RizinCommandHelpEntry } from '@/lib/rizin';
 import { apiNames, scriptApi, type ScriptLanguage } from '@/lib/rizin/scriptApi';
-import { escape, hiddenSign } from '@/lib/visibleText';
 
 export function languageOf(name: string): ScriptLanguage {
   return name.trim().toLowerCase().endsWith('.js') ? 'js' : 'rz';
@@ -44,30 +43,6 @@ export function languageExtension(language: ScriptLanguage): Extension {
   return language === 'js' ? javascript() : rizinStream;
 }
 
-class Escaped extends WidgetType {
-  constructor(readonly text: string) { super(); }
-  eq(other: Escaped) { return other.text === this.text; }
-  toDOM() {
-    const span = document.createElement('span');
-    span.className = 'cm-escaped';
-    span.textContent = this.text;
-    return span;
-  }
-  ignoreEvent() { return false; }
-}
-
-const signs = new MatchDecorator({
-  regexp: hiddenSign,
-  decoration: ([, sign]) => sign ? Decoration.replace({ widget: new Escaped(escape(sign)) }) : null,
-});
-
-// a script can look like another one through characters that turn a line around or have no width. they show as escapes.
-export const hiddenSigns: Extension = ViewPlugin.fromClass(class {
-  decorations: DecorationSet;
-  constructor(view: EditorView) { this.decorations = signs.createDeco(view); }
-  update(update: ViewUpdate) { this.decorations = signs.updateDeco(update, this.decorations); }
-}, { decorations: value => value.decorations });
-
 // always matches app theme.
 export function editorTheme(dark: boolean): Extension {
   const highlight = HighlightStyle.define([
@@ -94,7 +69,6 @@ export function editorTheme(dark: boolean): Extension {
       },
       '.cm-gutters': { backgroundColor: cssVarHex('--sheet'), color: cssVarHex('--ink-3'), border: 'none' },
       '.cm-activeLineGutter': { backgroundColor: 'transparent', color: cssVarHex('--ink') },
-      '.cm-escaped': { color: cssVarHex('--ink-3') },
       '.cm-activeLine': { backgroundColor: 'transparent' },
       '.cm-panels': { backgroundColor: cssVarHex('--chrome'), color: cssVarHex('--ink'), fontFamily: 'inherit' },
       '.cm-panels.cm-panels-bottom': { borderTop: `1px solid ${cssVarHex('--rule')}` },

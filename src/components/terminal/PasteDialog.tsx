@@ -1,6 +1,4 @@
-import { Fragment } from 'react';
 import { Button, Dialog, DialogPanel } from '@/components/ui';
-import { VisibleText } from '@/components/ui/VisibleText';
 
 interface PasteDialogProps {
   commands: string[];
@@ -24,9 +22,7 @@ export function PasteDialog({ commands, run, insert, openScript, close }: PasteD
           <Button variant="outline" onClick={closeAnd(insert)}>Insert as one line</Button>
           <Button onClick={closeAnd(run)}>Run {commands.length} commands</Button>
         </>}>
-        <pre tabIndex={0} dir="ltr" translate="no" role="region" aria-label="Pasted commands" className="mono whitespace-pre-wrap leading-normal [overflow-wrap:anywhere]">
-          {commands.map((command, i) => <Fragment key={i}>{i > 0 && '\n'}<span className="[unicode-bidi:isolate]"><VisibleText text={command} /></span></Fragment>)}
-        </pre>
+        <pre tabIndex={0} role="region" aria-label="Pasted commands" className="mono whitespace-pre-wrap leading-normal [overflow-wrap:anywhere]">{commands.join('\n')}</pre>
       </DialogPanel>
     </Dialog>
   );

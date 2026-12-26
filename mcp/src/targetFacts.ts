@@ -1,6 +1,6 @@
 import { OutputTooLarge } from './command.js';
 import { lookAt, type Look } from './containers/look.js';
-import { decompilerNames, listingEngines, reads, type DecompilerChoice } from './decompiler.js';
+import { listingEngines } from './decompiler.js';
 import type { ByteSource } from './fileBytes.js';
 import { address64, compareAddresses, mappingOf } from './location.js';
 import { list, parseNativeJson } from './nativeJson.js';
@@ -114,7 +114,7 @@ export function readFacts(run: Run, commands: Record<string, unknown>, bytes: By
       conventions: count('afcl'), syscalls: count('asl'), types: count('tl'), prototypes: count('tf'),
       // the setting keeps its value for a processor that has no syntax of its own.
       pseudocode: setting('asm.parser') === arch + '.pseudo',
-      decompilers: listingEngines(commands).filter(engine => reads(engine, arch)),
+      decompilers: listingEngines(commands),
     },
   };
 }
@@ -178,7 +178,7 @@ const amount = (count: number, one: string, many = one + 's') => (count ? count.
 export function resourceText({ conventions, syscalls, types, prototypes, pseudocode, decompilers }: Resources) {
   const text = [
     amount(conventions, 'calling convention'), amount(syscalls, 'syscall'), amount(types, 'type'), amount(prototypes, 'prototype'),
-    pseudocode ? 'pseudocode' : 'no pseudocode', decompilers.length ? 'decompiler ' + decompilers.map(name => decompilerNames[name as DecompilerChoice] ?? name).join(', ') : 'no decompiler',
+    pseudocode ? 'pseudocode' : 'no pseudocode', decompilers.length ? 'decompiler ' + decompilers.join(', ') : 'no decompiler',
   ].join(', ');
   return text[0].toUpperCase() + text.slice(1);
 }

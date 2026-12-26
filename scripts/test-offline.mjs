@@ -772,21 +772,14 @@ try {
   await log('server online');
   (await until(() => btn('Remove offline files'), 'listed installation')).click();
   await until(() => btn('Install for offline use'), 'removed installation');
-  // safari starts no worker for a page whose own one was unregistered, so no file opened until a reload.
-  const engine = new Worker(new URL(workerUrl).pathname, { type: 'module' });
-  await new Promise((resolve, reject) => {
-    engine.onmessage = resolve;
-    engine.onerror = () => reject(Error('no engine starts after the removal'));
-    engine.postMessage({ control: 'init' });
-  });
-  engine.terminate();
   const later = document.createElement('iframe');
   later.src = base + 'index.html';
   document.body.append(later);
   await until(() => later.contentDocument?.querySelector('#root')?.childElementCount, 'later visit');
   later.remove();
   const releases = async () => (await caches.keys()).filter((k) => /^rzweb-offline-[a-f0-9]{64}/.test(k));
-  if ((await caches.keys()).some(name => name.startsWith('rzweb-offline-'))) throw Error('removed offline files came back');
+  if ((await releases()).length || (await navigator.serviceWorker.getRegistrations()).length)
+    throw Error('removed offline files came back');
   btn('Install for offline use').click();
   await until(() => btn('Remove offline files') && document.body.innerText.includes(version), 'installed again', 300000);
   const [again] = await releases();

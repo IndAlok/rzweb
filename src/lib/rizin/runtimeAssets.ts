@@ -29,7 +29,7 @@ export async function download(url: string, request = fetch, received: (bytes: n
 }
 
 // a mismatch can come from a damaged cached copy. ask the server once before giving up.
-export async function readAsset(
+async function readAsset(
   base: string, name: string, request: typeof fetch,
   check: (size: number, digest: string) => void, received?: (bytes: number) => void, size?: number, arrived?: (bytes: ArrayBuffer) => void,
 ) {

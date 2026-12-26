@@ -274,7 +274,7 @@ To import headers that include each other, give `edit_type` all of them as `file
 
 `find_debug_file` asks a symbol server for the debug file of this very build, by the build ID or by the PDB name with GUID and age. the first call shows which address gets which id, and the size. with `download: true` it is downloaded, checked and attached. a PDB can come as a cabinet (`.pd_`). this server can ask Microsoft's, a web page can't. it is off without `--allow-network`.
 
-`apply_signatures` names functions by their code, with a signature file (`.sig`, `.pat`) or pack that `attach_file` added. an analysis (`aaa`) applies the signatures of the official release by itself, the installer puts them into `~/.rzweb/engine/data`. `runtime_info` lists in `data` what the engine has. a pack is a zip file with signatures in `sigdb/<format>/<processor>/<bits>/`, format files in `format/` and this `manifest.json`:
+`apply_signatures` names functions by their code, with a signature file (`.sig`, `.pat`) or pack that `attach_file` added. nothing is downloaded, and `runtime_info` lists in `data` what the engine has itself. a pack is a zip file with signatures in `sigdb/<format>/<processor>/<bits>/`, format files in `format/` and this `manifest.json`:
 
 ```json
 { "format": "rzweb-data", "schema": 1, "name": "…", "version": "…", "engine": "0.10.0", "license": "…",
@@ -291,7 +291,7 @@ a debug file must be of the very same build: an ELF file with the build ID or de
 
 Prompts: `triage_binary`, `analyze_function`, `find_vulnerabilities`. They take `context_id`.
 
-`decompile` accepts `selected` with `auto`, `pdg`, `pdd`, `pdc` or `pseudo`. `pdd` is jsdec, which is built into the engine. `auto` answers with pseudo-disassembly when jsdec cannot read a function. A selected decompiler that the engine does not have returns `unavailable`, an address outside of every function `not-found`. The response includes a matching address or null for every line. `notice` says why another engine answered, or that Rizin has no pseudo syntax for the architecture and the listing is plain disassembly.
+`decompile` accepts `selected` with `auto`, `pdg`, `pdd`, `pdc` or `pseudo`. Stock uses pseudo-disassembly. The optional jsdec build supports `pdd`. An explicitly selected missing plugin returns `unavailable`, an address outside of every function `not-found`. The response includes a matching address or null for every line. `notice` says why another engine answered, or that Rizin has no pseudo syntax for the architecture and the listing is plain disassembly.
 
 `context_list` is a page like the other lists, pinned projects first. `context_update` sets the name, notes, tags, bookmarks and saved searches of a project, and `context_get` returns them. The query of `context_list` matches names, `#tags`, notes and file hashes. A saved search has the `tool` and the `arguments` that repeat it. `context_delete` asks for the exact name of the project. `context_fork` accepts an optional `revision_id`. `context_pin_revision` protects an automatic save. In `context_get`, the `change` of a revision says what was edited. `log` keeps the last 1,000 edits by name, also those whose revision is gone, in pages of 50 from `log_offset`.
 

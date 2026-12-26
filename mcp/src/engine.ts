@@ -19,7 +19,7 @@ import { dropChangedVariables } from './typedAddress.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { engineFacts, type DataFile } from './referenceData.js';
 import { inventoryFile, inventoryText, parseInventory, type RuntimeInventory } from './runtimeInventory.js';
-import { checkAsset, checkSessionExports, hasPatch, laterFolder, parseManifest, type RuntimeFile } from './runtimeManifest.js';
+import { checkAsset, checkSessionExports, hasPatch, parseManifest, type RuntimeFile } from './runtimeManifest.js';
 import { EngineFile, type EngineFiles } from './engineFile.js';
 import type { Progress } from './fileSearch.js';
 import type { FileBytes } from './fileBytes.js';
@@ -91,21 +91,11 @@ function requireGiven(name: string) {
   return given[name];
 }
 
-// the engine asks for a signature file when it opens it. what is not the file of the manifest does not reach it.
-function readLater(dir: string, digest: string) {
-  const file = [dir, path.dirname(dir)].map(folder => path.join(folder, laterFolder, digest)).find(place => fs.existsSync(place));
-  if (!file) throw new Error('it is not beside the engine. Install the engine again.');
-  const bytes = fs.readFileSync(file);
-  if (createHash('sha256').update(bytes).digest('hex') !== digest) throw new Error(`${file} is damaged. Install the engine again.`);
-  return bytes;
-}
-
 // the glue reads its settings from a variable Module, if there is one.
 function runGlue(source: string, file: string, code: WebAssembly.Module) {
   const settings = {
     // the engine shows it in its environment.
     thisProgram: './this.program',
-    readLater: (digest: string) => readLater(path.dirname(file), digest),
     instantiateWasm(imports: WebAssembly.Imports, receive: (instance: WebAssembly.Instance, code: WebAssembly.Module) => void) {
       void WebAssembly.instantiate(code, imports).then(instance => receive(instance, code));
       return {};

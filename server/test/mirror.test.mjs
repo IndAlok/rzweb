@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -37,13 +37,10 @@ test('the copy follows the pinned engine, in every encoding', async t => {
   const run = () => new Promise(resolve => execFile(process.execPath, [path.join(home, 'server/mirror.mjs'), folder],
     { env: { ...process.env, MIRROR_PIN: address + '/engine.json' } },
     (error, out, err) => resolve({ code: error?.code ?? 0, text: (out + err).trim() })));
-  const signature = number => `names ${number}`;
   const publish = number => {
     const files = { 'rizin.js': `runtime(${number})`, 'rizin.wasm': 'module '.repeat(1e5) + number };
     const assets = Object.fromEntries(Object.entries(files).map(([name, data]) => [name, { bytes: data.length, sha256: digest(data) }]));
-    files['manifest.json'] = JSON.stringify({ version: '1', source: '0'.repeat(40), variant: 'stock', assets,
-      later: Object.fromEntries([0, number].map(at => [`sigdb/elf/x86/64/${at}.sig`, { bytes: signature(at).length, sha256: digest(signature(at)) }])) });
-    for (const at of [0, number]) site['/engine/data/' + digest(signature(at))] = signature(at);
+    files['manifest.json'] = JSON.stringify({ version: '1', source: '0'.repeat(40), variant: 'stock', assets });
     files['LICENSES.txt'] = 'terms';
     const manifest = digest(files['manifest.json']), id = manifest.slice(0, 16);
     files['inventory.bin'] = JSON.stringify({ schema: 1, version: '1', source: '0'.repeat(40), variant: 'stock', build: manifest, fixtures: {},
@@ -53,16 +50,7 @@ test('the copy follows the pinned engine, in every encoding', async t => {
     site['/engine.json'] = JSON.stringify({ url: 'http://elsewhere.test', manifest });
     return { id, files };
   };
-  const kept = async (encoding = 'plain') => (await readdir(path.join(folder, encoding, 'engine')).catch(() => [])).filter(name => name !== 'data').sort();
-  const signatures = async numbers => {
-    const data = path.join(folder, 'plain/engine/data');
-    assert.deepEqual((await readdir(data)).sort(), numbers.map(at => digest(signature(at))).sort());
-    for (const at of numbers) {
-      const name = path.join(data, digest(signature(at)));
-      assert.equal(await readFile(name, 'utf8'), signature(at));
-      assert.equal((await stat(name)).mode & 0o777, 0o644);
-    }
-  };
+  const kept = async (encoding = 'plain') => (await readdir(path.join(folder, encoding, 'engine')).catch(() => [])).sort();
 
   assert.deepEqual(await run(), { code: 0, text: 'the site pins no engine yet.' });
   site['/engine.json'] = '{"manifest":""}';
@@ -79,7 +67,6 @@ test('the copy follows the pinned engine, in every encoding', async t => {
     }
   }
   assert.deepEqual(await run(), { code: 0, text: '' });
-  await signatures([0, 1]);
 
   const broken = publish(2);
   site[`/engine/${broken.id}/rizin.wasm`] = 'module '.repeat(1e5) + 3;
@@ -96,8 +83,6 @@ test('the copy follows the pinned engine, in every encoding', async t => {
     assert.equal((await run()).code, 0);
   }
   for (const encoding of Object.keys(unpack)) assert.deepEqual(await kept(encoding), [...later].sort());
-  // the signatures of engines that are gone go too.
-  await signatures([0, 3, 4, 5, 6, 7]);
 });
 
 test('packing a small file takes little memory', async t => {

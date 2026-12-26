@@ -97,11 +97,10 @@ export async function checkSite(address, folder) {
     if (!found) return;
     if (foreign && !['*', site.origin].includes(found.response.headers.get('access-control-allow-origin')))
       note(where, 'may not be read by another site, it needs the header access-control-allow-origin');
-    const { assets, licenses, later = {} } = JSON.parse(found.text);
+    const { assets, licenses } = JSON.parse(found.text);
     // an app loads these two, the command line tools lie beside them on a host of their own.
     const named = foreign ? Object.entries(assets) : ['rizin.js', 'rizin.wasm'].map(name => [name, assets[name]]);
     for (const [name, asset] of [...named, ['LICENSES.txt', licenses]]) await get(new URL(name, where).href, asset.sha256);
-    for (const { sha256 } of Object.values(later)) await get(new URL('../data/' + sha256, where).href, sha256);
   }
   return { wrong: [...new Set(wrong)], files: expected.size };
 }

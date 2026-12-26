@@ -56,8 +56,9 @@ the output of the terminal is read in **Screen reader mode**, a setting of the t
 
 | variant | state | how |
 | --- | --- | --- |
-| with all plugins | tested | every answer compared with a native build of the same Rizin commit and the same plugins by `test-profile.sh` of [rzwasi](https://github.com/IndAlok/rzwasi#native-comparison-matrix) |
+| stock | tested | every answer compared with a native build of the same Rizin commit by `test-profile.sh` of [rzwasi](https://github.com/IndAlok/rzwasi#native-comparison-matrix) |
 | options of `rizin -h` | tested | four programs opened with each of 44 lines and compared with native (`test-start.cjs` of rzwasi), and through both servers and the page. what is not possible stands in the [readme](../README.md#options-of-rizin) |
+| jsdec | partly | an experiment to build yourself, the tests of the decompiler view run with it |
 | a newer Rizin | partly | `follow.py` of rzwasi builds it and compares it with a native build of its commit. the page is not tested with it |
 
 the comparison goes through every command, setting, processor, plug-in and data file. it is part of each engine package, and **Settings, Runtime** shows each entry with its reason. a word behind a command in help and completion says when it is not verified. `node scripts/support-counts.mjs <inventory.bin>` writes this table:
@@ -69,13 +70,20 @@ the comparison goes through every command, setting, processor, plug-in and data 
 
 | variant, engine | part | verified | partial | unverified | unsupported |
 | --- | --- | --- | --- | --- | --- |
-| full, `f1989c78` | commands | 1646 | 159 | 182 | 148 |
-| full, `f1989c78` | settings | 587 | 17 | 9 | 3 |
-| full, `f1989c78` | processors | 64 | 2 | 0 | 4 |
-| full, `f1989c78` | plug-ins | 198 | 24 | 1 | 26 |
-| full, `f1989c78` | data files | 355 | 0 | 0 | 0 |
-| full, `f1989c78` | programs such as rz-bin | 7 | 0 | 0 | 5 |
-| full, `f1989c78` | all | 2884 | 202 | 192 | 186 |
+| stock, `0dbd02f6` | commands | 1584 | 106 | 353 | 82 |
+| stock, `0dbd02f6` | settings | 433 | 5 | 166 | 2 |
+| stock, `0dbd02f6` | processors | 63 | 2 | 5 | 0 |
+| stock, `0dbd02f6` | plug-ins | 220 | 3 | 0 | 25 |
+| stock, `0dbd02f6` | data files | 355 | 0 | 0 | 0 |
+| stock, `0dbd02f6` | programs such as rz-bin | 7 | 0 | 0 | 5 |
+| stock, `0dbd02f6` | all | 2688 | 116 | 524 | 114 |
+| jsdec, `b9b21c88` | commands | 1579 | 112 | 362 | 82 |
+| jsdec, `b9b21c88` | settings | 433 | 5 | 175 | 3 |
+| jsdec, `b9b21c88` | processors | 63 | 2 | 5 | 0 |
+| jsdec, `b9b21c88` | plug-ins | 220 | 3 | 1 | 25 |
+| jsdec, `b9b21c88` | data files | 355 | 0 | 0 | 0 |
+| jsdec, `b9b21c88` | programs such as rz-bin | 7 | 0 | 0 | 5 |
+| jsdec, `b9b21c88` | all | 2683 | 122 | 543 | 115 |
 
 ## formats
 

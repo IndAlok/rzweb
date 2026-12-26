@@ -1,8 +1,7 @@
 // keeps the engine that the published site uses, packed once for each encoding that browsers know.
-// usage: node mirror.mjs <folder>. nginx serves <folder>/<encoding>/engine/<id>/<file>. the signatures are packed inside, so
-// <folder>/plain/engine/data has them once for all engines and encodings.
+// usage: node mirror.mjs <folder>. nginx serves <folder>/<encoding>/engine/<id>/<file>.
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -26,7 +25,6 @@ const unpackers = { plain: packers.plain, gzip: promisify(zlib.gunzip), br: prom
 
 const exists = name => stat(name).then(() => true, () => false);
 const place = (encoding, id = '') => path.join(folder, encoding, 'engine', id);
-const shared = place('plain', 'data');
 
 // only the digest comes from outside. where the engine lies is part of this release.
 async function wanted() {
@@ -42,12 +40,7 @@ async function wanted() {
 // the installer of the local server checks every file against the manifest.
 async function load(pin, work) {
   await writeFile(path.join(work, 'engine.json'), JSON.stringify(pin));
-  await mkdir(shared, { recursive: true });
-  await mkdir(path.join(work, '.rzweb/engine'), { recursive: true });
-  // what is here already is not loaded again.
-  await symlink(shared, path.join(work, '.rzweb/engine/data'));
   await promisify(execFile)(process.execPath, [near('../mcp/dist/fetchEngine.js'), path.join(work, 'engine.json')], { env: { HOME: work } });
-  for (const name of await readdir(shared)) await chmod(path.join(shared, name), 0o644);
   return path.join(work, '.rzweb', 'engine', pin.manifest.slice(0, 16));
 }
 
@@ -66,18 +59,11 @@ async function pack(encoding, source, target) {
 }
 
 async function forget() {
-  const names = (await readdir(place('plain'))).filter(name => name !== 'data');
-  const ids = await Promise.all(names.map(async id => ({ id, at: (await stat(place('plain', id))).mtimeMs })));
+  const ids = await Promise.all((await readdir(place('plain'))).map(async id => ({ id, at: (await stat(place('plain', id))).mtimeMs })));
   for (const { id } of ids.sort((a, b) => b.at - a.at).slice(kept)) {
     for (const encoding of Object.keys(packers)) await rm(place(encoding, id), { recursive: true, force: true });
     console.log('removed the engine ' + id);
   }
-  const used = new Set();
-  for (const { id } of ids.slice(0, kept)) {
-    const { later = {} } = JSON.parse(await readFile(path.join(place('plain', id), 'manifest.json'), 'utf8'));
-    for (const { sha256 } of Object.values(later)) used.add(sha256);
-  }
-  for (const name of await readdir(shared)) if (!used.has(name)) await rm(path.join(shared, name));
 }
 
 async function copy() {

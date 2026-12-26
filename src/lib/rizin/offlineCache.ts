@@ -1,5 +1,3 @@
-import { dataCache } from './engineData';
-
 const base = import.meta.env.BASE_URL;
 // the same names as in scripts/offline-worker.js.
 const place = base === '/' ? '' : base;
@@ -79,10 +77,8 @@ function requestInstall(worker: ServiceWorker): Promise<string> {
 export async function onWaitingUpdate(ready: () => void) {
   const registration = await globalThis.navigator?.serviceWorker?.ready;
   if (!registration) return;
-  // after a removal the server has the new version already.
-  const tell = async () => { if ((await getCachedVersions()).length) ready(); };
-  const watch = (worker: ServiceWorker | null) => worker?.addEventListener('statechange', () => { if (worker.state === 'installed') void tell(); });
-  if (registration.waiting) void tell();
+  const watch = (worker: ServiceWorker | null) => worker?.addEventListener('statechange', () => { if (worker.state === 'installed') ready(); });
+  if (registration.waiting) ready();
   watch(registration.installing);
   registration.addEventListener('updatefound', () => watch(registration.installing));
 }
@@ -105,10 +101,8 @@ async function install(): Promise<void> {
   await (await caches.open(controlName)).delete(failurePath);
   const registration = await navigator.serviceWorker.register(base + 'offline.js');
   if (registration.active) await registration.update();
-  const arrived = registration.installing;
-  let failure = arrived ? await finished(registration) : await recordedFailure();
-  // after a removal an update arrives without its files.
-  if (!failure && !(arrived && (await getCachedVersions()).length)) failure = await requestInstall((registration.waiting ?? registration.active)!);
+  const failure = registration.installing ? await finished(registration)
+    : await recordedFailure() ?? await requestInstall((registration.waiting ?? registration.active)!);
   if (failure) throw new Error(failure);
 }
 
@@ -123,15 +117,12 @@ export async function clearCache(): Promise<void> {
     for (const registration of await navigator.serviceWorker.getRegistrations()) {
       const script = registration.active ?? registration.waiting ?? registration.installing;
       if (script && script.scriptURL === new URL(base + 'offline.js', location.origin).href) {
-        // safari starts no worker for a page whose own one was unregistered. without files it leaves the page to the server.
-        if (!registration.active) await registration.unregister();
-        // an update that still arrives would store its files after the removal.
-        else if (registration.installing) await finished(registration);
+        await registration.unregister();
       }
     }
   }
   if (!globalThis.caches) return;
   for (const name of await caches.keys()) {
-    if (isRelease(name) || name === controlName || name === dataCache) await caches.delete(name);
+    if (isRelease(name) || name === controlName) await caches.delete(name);
   }
 }

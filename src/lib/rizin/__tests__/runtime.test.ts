@@ -255,7 +255,7 @@ it.skipIf(!dir || !sample)('verifies flag names, aliases, scoped spaces and rest
     await expect(session.flags('notebook', edit)).rejects.toThrow(/already in use/);
     await expect(session.flags('notebook', { kind: 'remove', name: 'note_one' })).rejects.toThrow(/alias/);
     await expect(session.flags('notebook', { kind: 'remove-space' })).rejects.toThrow(/empty/);
-    await expect(session.flags('notebook', { ...edit, name: 'bad name' })).rejects.toThrow('Rizin keeps only the letters a to z');
+    await expect(session.flags('notebook', { ...edit, name: 'bad name' })).rejects.toThrow(/Invalid/);
     await session.flags('notebook', { kind: 'remove', name: 'note_two' });
     const changed = await session.flags('notebook', { kind: 'rename', name: 'note_one', next: 'updated' });
     expect(changed.flags).toMatchObject([{ name: 'updated', offset: 0, size: 3 }]);

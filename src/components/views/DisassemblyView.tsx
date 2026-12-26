@@ -12,7 +12,6 @@ import { ARROWS, columnsFor, lineAt, listingRows, widestText, type Sources } fro
 import { listingText, type RowText } from '@/lib/rizin/listingText';
 import { useRowActions } from '@/lib/rowActions';
 import { SMALL } from '@/lib/screens';
-import { reasonOf } from '@/lib/reasons';
 import { codeCommand, latinKey, opensBeside } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
 import { formatAddressShort } from '@/lib/utils/format';
@@ -46,8 +45,7 @@ export interface DisassemblyViewProps {
   // opens a target on the other side of the split.
   onBeside: (address: Address) => void;
   besideTitle?: string;
-  // refuses with the reason.
-  onComment: (address: Address, text: string) => Promise<void>;
+  onComment: (address: Address, text: string) => Promise<boolean>;
   // an empty colour removes the highlight.
   onHighlight: (address: Address, color: string) => void;
   onRead: (address: Address, length: number) => Promise<Uint8Array>;
@@ -167,19 +165,15 @@ export function DisassemblyView(props: DisassemblyViewProps) {
     });
     if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
   };
-  const [refused, setRefused] = useState<{ at: Address; reason: string } | null>(null);
   const newest = useRef(read);
   useLayoutEffect(() => { newest.current = read; }, [read]);
   const submitComment = async (at: Address, text: string) => {
     if (saving) return;
     setSaving(true);
     try {
-      setRefused(null);
-      await onComment(at, text);
+      if (!await onComment(at, text)) return;
       setSaved({ read: newest.current, at, text });
       closeEditor(at);
-    } catch (error) {
-      setRefused({ at, reason: reasonOf(error) });
     } finally {
       setSaving(false);
     }
@@ -291,8 +285,8 @@ export function DisassemblyView(props: DisassemblyViewProps) {
             <ListingLine key={rowsByAddress(lines).get(lines[index].offset) === index ? lines[index].offset : 'again ' + index} line={lines[index]} index={index} top={rows.starts[index]} height={rows.starts[index + 1] - rows.starts[index]}
               lead={rows.lead[index]} above={rows.above.get(index)} look={look} current={index === current} picked={several && index >= from && index <= to}
               color={highlights?.get(lines[index].offset)} editor={index === edited && editing !== null ? (
-                <CommentField value={text} saving={saving} problem={refused?.at === editing ? refused.reason : undefined} {...fieldFor(index)} room={room} rowHeight={rowHeight}
-                  onChange={value => { setRefused(null); store.setState(new Map(typed).set(editing, value), true); }} onSave={() => void submitComment(editing, text)} onCancel={() => closeEditor(editing)} />
+                <CommentField value={text} saving={saving} {...fieldFor(index)} room={room} rowHeight={rowHeight}
+                  onChange={value => store.setState(new Map(typed).set(editing, value), true)} onSave={() => void submitComment(editing, text)} onCancel={() => closeEditor(editing)} />
               ) : undefined} />
           ))}
           {arrows && <JumpArrows {...arrows} firstLine={firstLine} lastLine={lastLine} />}

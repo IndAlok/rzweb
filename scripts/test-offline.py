@@ -388,7 +388,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             pictures.reload(kind, tmp)
             return
-        held = late and (f'/assets/{late}-' in self.path or late == 'signatures' and '/runtime/data/' in self.path)
+        held = late and f'/assets/{late}-' in self.path
         if held:
             arrives.wait(60)
         if measured and self.path.startswith('/benchmark/'):

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { Button, Check, Dialog, DialogPanel, Field, Input } from '@/components/ui';
 import type { RizinInstance } from '@/lib/rizin';
-import { reasonOf } from '@/lib/reasons';
 import { useSettingsStore } from '@/stores';
 import { address64 } from '../../../mcp/src/location';
 import { countText, depths, passes, passIds, planSteps, timeText, type AnalysisPlan, type PassId, type StepResult } from '../../../mcp/src/passes';
@@ -76,7 +75,7 @@ export function AnalysisDialog({ instance, start, report, close }: Props) {
       stop();
       if (closed.current) return report(error);
       setWaiting(false);
-      setRefusal(reasonOf(error));
+      setRefusal(error instanceof Error ? error.message : String(error));
     });
   }
 

@@ -3,7 +3,7 @@
 import {
   find, all, button, says, pause, log, check, expect, until, page, program, tab, active, workspace, launch, add, entered, show, home,
   settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer,
-  offers, stroke, openSettings, readTerminal, screen, mod, dismiss,
+  offers, stroke, openSettings, readTerminal, screen, mod,
 } from '/suite/page-kit.mjs';
 import { command as menuCommand } from '/suite/frame-kit.mjs';
 
@@ -224,20 +224,6 @@ const pasted = () => find('[role=dialog] [aria-label="Pasted commands"]')?.textC
 const lastLine = () => screen().trimEnd().split('\n').pop();
 const atPrompt = () => /^\[0x[0-9a-f]+\]>$/.test(lastLine());
 
-check('pasted lines show the characters that nobody would see', async () => {
-  await workspace('alpha');
-  await pane('terminal');
-  await until(atPrompt, 'prompt');
-  terminalInput().focus();
-  paste('?e مرحبا \u202egnp.exe\n?e zero\u200bwidth\n');
-  await until(() => pasted() === '?e مرحبا \\u202egnp.exe\n?e zero\\u200bwidth', 'the escapes, not ' + pasted());
-  // what stands behind the arabic word is drawn behind it.
-  const [line] = find('[aria-label="Pasted commands"]').children;
-  const at = text => { const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT); for (let node; (node = walk.nextNode());) { const from = node.data.indexOf(text); if (from >= 0) { const range = document.createRange(); range.setStart(node, from); range.setEnd(node, from + text.length); return range.getBoundingClientRect(); } } };
-  expect(at('?e').left < at('مرحبا').left && at('مرحبا').right <= at('\\u202e').left + 1 && at('\\u202e').right <= at('gnp.exe').left + 1, 'the signs of the line have changed places');
-  await dismiss();
-});
-
 check('several pasted lines are shown first and run only when that is confirmed', async () => {
   const engine = await workspace('alpha');
   await pane('terminal');
@@ -365,33 +351,6 @@ check('ctrl-c copies selected output and ctrl-v pastes', async () => {
   // nothing is selected any more.
   expect(ctrlC().defaultPrevented, 'the second key did not reach the terminal');
   await until(atPrompt, 'an empty line');
-});
-
-check('a typed command that cannot run here says why, H lists what was typed and q leaves the file', async () => {
-  await workspace('alpha');
-  await pane('terminal');
-  await until(atPrompt, 'prompt');
-  const typed = async (text, answer) => {
-    paste(text);
-    await until(() => lastLine().endsWith('> ' + text), text + ' on the line');
-    key('Enter');
-    await until(() => (answer.test?.(screen()) ?? prints(answer)) && atPrompt(), `“${answer}” after ${text}`, 5000, () => ', but\n' + screen());
-  };
-  await typed('!ls', 'Programs of the computer cannot be started here.');
-  await typed('rz-ax 10', '`% 10` shows a number in every form');
-  await typed('dcu main', '`aecu` up to an address');
-  await typed('%v 0x1110+1', '0x1111');
-  await typed('H', /^ +\d+  dcu main$/m);
-  letters('dc');
-  key('Tab');
-  await until(() => [...all('[aria-label="Completions"] [role="option"]')].some(row => /^dc.*Not possible here\./.test(row.textContent)), 'the mark in the completion');
-  key('Escape');
-  ctrlC();
-  await until(atPrompt, 'an empty line');
-  paste('q');
-  await until(() => lastLine().endsWith('> q'), 'q on the line');
-  key('Enter');
-  await until(() => find('[aria-label="File upload"]'), 'the start page');
 });
 
 check('the drawer keeps its terminal while the page moves', async () => {

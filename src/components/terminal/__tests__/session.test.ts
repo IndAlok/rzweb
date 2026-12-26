@@ -543,13 +543,9 @@ it('lists, repeats and forgets the commands of the terminal with H', async () =>
   engine.reply();
   await settle();
   type('H 9\r');
-  type('H+\r');
-  await settle();
-  expect(kept).toContain('s main');
   type('H-\r');
   await settle();
   expect((await screen()).join('\n')).toContain('There is no command “9” in the history.');
-  expect((await screen()).join('\n')).toContain('The command history is saved after each command.');
   expect((await screen()).join('\n')).toContain('The command history is empty now.');
   expect(kept).toEqual([]);
   expect(engine.sent).toHaveLength(3);

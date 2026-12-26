@@ -38,7 +38,7 @@ export const flagName = /^[a-zA-Z0-9_.:][a-zA-Z0-9_.:-]{0,254}$/;
 const aliasExpression = /^([a-zA-Z0-9_.:]+)(?:[+-](0x[0-9a-fA-F]+|[0-9]+))?$/;
 
 function checkName(name: string) {
-  if (!flagName.test(name)) throw new ToolError('invalid-name', 'Rizin keeps only the letters a to z and A to Z, digits, dots, colons, dashes and underscores in the name of a flag or a flag space. A dash cannot come first.');
+  if (!flagName.test(name)) throw new ToolError('invalid-name', 'Invalid flag or space name. Use letters, digits, dots, colons, dashes or underscores.');
   return name;
 }
 

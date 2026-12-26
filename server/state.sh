@@ -69,7 +69,7 @@ updated=$(stat -c %Y /var/lib/apt/periodic/unattended-upgrades-stamp 2>/dev/null
 row updates "last run $([ "$updated" = 0 ] && echo never || date -d "@$updated" '+%F %H:%M')"
 [ $(($(date +%s) - updated)) -lt 259200 ] || [ "$(cut -d. -f1 /proc/uptime)" -lt 259200 ] || bad+=('the daily security updates did not run for three days. see systemctl status apt-daily-upgrade.timer')
 
-engines=$(find /var/lib/rzweb-mirror/plain/engine -mindepth 1 -maxdepth 1 ! -name data -printf '%f %TY-%Tm-%Td, ' 2>/dev/null) look=$(shown rzweb-mirror ExecMainExitTimestamp)
+engines=$(find /var/lib/rzweb-mirror/plain/engine -mindepth 1 -maxdepth 1 -printf '%f %TY-%Tm-%Td, ' 2>/dev/null) look=$(shown rzweb-mirror ExecMainExitTimestamp)
 row engines "${engines:-none, }last look ${look:-never}"
 [ "$(shown rzweb-mirror Result)" = success ] || bad+=("$(journalctl _SYSTEMD_UNIT=rzweb-mirror.service -n 1 -o cat)")
 

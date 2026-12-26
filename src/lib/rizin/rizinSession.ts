@@ -14,7 +14,6 @@ import { countAnalysis } from '../../../mcp/src/functionBlocks';
 import { emptyRecord, hasWork, readRecord, replaceRecord, takeRecord, writeRecord } from '../../../mcp/src/analysisRecord';
 import { roleOf, withFiles } from '../../../mcp/src/attachedFiles';
 import { readReferenceData, type DataFile } from '../../../mcp/src/referenceData';
-import { appliesSignatures, signatureNames, type EngineData } from './engineData';
 import { applySignatures } from '../../../mcp/src/signatures';
 import { attachedFormats, readFormats, stagedFormats, type FormatQuery } from '../../../mcp/src/formatDescriptions';
 import { calculate } from '../../../mcp/src/calculator';
@@ -447,7 +446,6 @@ export class RizinSession {
   stop: StopSignal = { requested: () => false, clear: () => {} };
   // is told how far the running request has read a large file.
   reading: Progress = () => {};
-  engineData?: EngineData;
   // a stop only reaches the command that runs, never a save or a report read at the end of a job.
   private stoppable = false;
   private finishing = false;
@@ -1589,27 +1587,6 @@ export class RizinSession {
         }
       })),
     ];
-  }
-
-  // the signatures of these commands arrive before rizin asks for them, so a person sees how far it is and can stop.
-  async loadSignatures(source: string, cancelled = () => false): Promise<void> {
-    const data = this.engineData;
-    if (!data?.names.length || !this.hasNativeSession()) return;
-    const whole = [source, ...this.called(source)].join('\n');
-    if (!appliesSignatures(whole) || ['flirt.sigdb.load.system', 'analysis.apply.signature'].some(name => this.readPlain('e ' + name).trim() === 'false')) return;
-    const { bintype, lang } = (parseNativeJson(this.readView('iIj')) ?? {}) as { bintype?: string; lang?: string };
-    const names = signatureNames(whole, data.names, {
-      bin: bintype, arch: this.readPlain('e asm.arch').trim(), bits: this.readPlain('e asm.bits').trim(), cxx: /^(?:c\+\+|rust)/i.test(lang ?? ''),
-    });
-    await data.load(names, () => cancelled() || this.stop.requested(), (done, total) => this.reading(done, total));
-  }
-
-  // rizin goes on without a file that does not come.
-  signaturesMissing(reason: string): void {
-    this.emitNotice({
-      severity: 'warning', code: 'signatures-missing', message: 'Library functions may have no names, because signatures could not be loaded.',
-      detail: `${reason[0].toUpperCase()}${reason.slice(1)}. Connect to the internet and run the analysis again.`,
-    });
   }
 
   // whether these commands need the file unlocked. another file that can be written may be the one they mean.
@@ -3099,7 +3076,6 @@ export class RizinSession {
 
     if (nativeSessionReady) {
       for (const stage of analysisStages(this.runtimeConfig.analysisDepth)) {
-        await this.loadSignatures(stage);
         const result = this.runNativeCommand(stage, { context: 'analysis', commandLabel: stage });
         truncated ||= result.truncated;
         this.achievedDepth = stage.length - 1;
@@ -3230,7 +3206,6 @@ export class RizinSession {
         // the bytes wait in the cache, which `oo` empties.
         if (this.writeMode && writesBytes(originalCmd)) finalCmd = finalCmd.replace(/;(?=\s*oo[bmn]?\s*(?:$|[;\s]))/g, ';wci;');
         const { missing, note } = await this.placeFiles(originalCmd);
-        await this.loadSignatures(finalCmd);
         const result = this.runSessionCommand(finalCmd, {
           context: 'command',
           commandLabel: 'Command output',
@@ -3998,10 +3973,6 @@ export class RizinSession {
           status: 'analyzing',
         });
         if (savedContext) await recordAnalysisStage(savedContext, jobId, id);
-        if (appliesSignatures(id)) {
-          await this.loadSignatures(id, () => this.analysisCancelRequested);
-          if (this.analysisCancelRequested) break;
-        }
         try {
           const step = takeStep(this.annotationCommand, id, this.record.removed, range, this.files.pdb);
           if (!range) this.record.runs[id] = step.result;

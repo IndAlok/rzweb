@@ -5,9 +5,6 @@ const place = base === '/' ? '' : base;
 const isRelease = name => typeof name === 'string' && name.endsWith(place)
   && /^rzweb-offline-[a-f0-9]{64}$/.test(name.slice(0, name.length - place.length));
 const controlName = 'rzweb-offline-control-v1' + place;
-// the page keeps signatures here too, src/lib/rizin/engineData.ts.
-const dataName = 'rzweb-engine-data' + place;
-const dataPath = base + 'runtime/data/';
 const selectionPath = base + '.rzweb/offline-selection';
 const statusPath = base + '.rzweb/offline-status';
 const contentsPath = base + '.rzweb/offline-contents';
@@ -119,12 +116,9 @@ async function installRelease() {
   }
 }
 
-// the worker of an open page outlives a removal. after that only the user installs again.
-const removed = async () => Boolean(self.registration.active) && !(await caches.keys()).some(isRelease);
+self.addEventListener('install', event => event.waitUntil(installRelease()));
 
-self.addEventListener('install', event => event.waitUntil(removed().then(gone => gone || installRelease())));
-
-// a worker that stayed after a removal gets no other install event.
+// chromium brings back the worker of an open page after a removal without another install event.
 self.addEventListener('message', event => {
   if (event.data !== 'install') return;
   const [port] = event.ports;
@@ -153,15 +147,6 @@ self.addEventListener('activate', event => {
     await self.clients.claim();
   })());
 });
-
-// they come when rizin opens them and stay for the next time.
-async function signatures(request, path) {
-  const cached = request.cache === 'reload' ? undefined : await caches.match(path, { cacheName: dataName });
-  if (cached) return cached;
-  const response = await verifiedResponse(path, path.slice(dataPath.length));
-  await caches.open(dataName).then(cache => cache.put(path, response.clone())).catch(() => {});
-  return response;
-}
 
 let selectionQueue = Promise.resolve();
 
@@ -197,10 +182,6 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (request.method !== 'GET') return;
-  if (url.pathname.startsWith(dataPath)) {
-    event.respondWith(signatures(request, url.pathname));
-    return;
-  }
   const route = request.mode === 'navigate' && ['', 'analyze', 'analyze/'].some(name => url.pathname === base + name);
   const path = route ? base + 'index.html' : url.pathname;
   if (!(path in resources) && !path.startsWith(base + 'assets/') && !path.startsWith(base + 'runtime/')) return;

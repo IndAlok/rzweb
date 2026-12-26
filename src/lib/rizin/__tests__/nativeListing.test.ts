@@ -215,7 +215,7 @@ parity('lists the instructions of an architecture without pseudo syntax as nativ
   for (const name of ['rv.o', 'sparc.o', 'msp430.o', 'answer.class']) {
     const { session } = await open(name);
     for (const { addr } of session.listFunctions().items) {
-      const listing = session.getDecompilation(addr, 'pseudo');
+      const listing = session.getDecompilation(addr);
       const [native] = reference(resolve(fixtures!, name), ['aa;' + settings + 'pdf @ ' + requireAddress(addr)], ['-e', 'scr.utf8=false']);
       const rows = native.trimEnd().split('\n').map(line => /^(?:(0x[0-9a-f]+) {2,})?(.*)$/.exec(line)!);
       expect(listing.addresses, name).toEqual(rows.map(([, at]) => at ? requireAddress(at) : null));

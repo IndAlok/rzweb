@@ -58,7 +58,7 @@ class OldResponse extends Response {}
 Object.defineProperty(OldResponse, 'json', { value: undefined });
 
 // one worker script of a release. several can share a storage, like the browser's.
-function worker(app: Site, caches: Storage, options: { active?: boolean; server?: (path: string) => Response | Promise<Response>; quota?: number; estimate?: () => Promise<StorageEstimate> } = {}) {
+function worker(app: Site, caches: Storage, options: { server?: (path: string) => Response | Promise<Response>; quota?: number; estimate?: () => Promise<StorageEstimate> } = {}) {
   const handlers = new Map<string, (event: object) => void>();
   const requested: string[] = [];
   const claim = vi.fn();
@@ -67,7 +67,7 @@ function worker(app: Site, caches: Storage, options: { active?: boolean; server?
     release: app.release, resources: app.resources, releaseBytes: app.bytes, caches, crypto, URL, Response: OldResponse, Headers,
     setInterval, clearInterval, setTimeout,
     self: {
-      registration: { active: options.active ? {} : null }, clients: { claim }, skipWaiting, addEventListener: (name: string, run: (event: object) => void) => handlers.set(name, run),
+      clients: { claim }, skipWaiting, addEventListener: (name: string, run: (event: object) => void) => handlers.set(name, run),
       navigator: { storage: { estimate: options.estimate ?? (async () => ({ usage: caches.usage, quota: options.quota ?? Infinity })) } },
     },
     location: new URL(app.base + 'offline.js', origin),
@@ -330,23 +330,6 @@ it('keeps offline files removed until the user installs them again', async () =>
   }
 });
 
-it('leaves the worker of an open page after a removal, and an update brings no files back', async () => {
-  const caches = new Storage();
-  const active = await installed(first, caches);
-  page(caches, active, { revived: true });
-  await clearCache();
-  // safari starts no engine for a page whose worker was unregistered.
-  expect(await navigator.serviceWorker.getRegistrations()).toHaveLength(1);
-  const update = worker(second, caches, { active: true });
-  await update.send('install');
-  expect(update.requested).toEqual([]);
-  expect(await caches.keys()).toEqual([]);
-  // what is stored gets its update.
-  await active.send('install');
-  await update.send('install');
-  expect(caches.names(second.release)).toEqual(files(second));
-});
-
 it('reports an install whose worker the browser stopped', async () => {
   const caches = new Storage();
   const active = await installed(first, caches);
@@ -441,23 +424,4 @@ it('drops the last reason once another attempt runs', async () => {
   expect(await offlineFailure()).toMatch('Unavailable');
   void worker(first, caches, { server: () => new Promise(() => {}) }).send('install');
   await vi.waitFor(async () => expect(await offlineFailure()).toBeUndefined());
-});
-
-it('keeps signatures after their first use, apart from the release', async () => {
-  const caches = new Storage();
-  const file = '/runtime/data/' + digest('names');
-  const app = { ...first, files: { ...first.files, [file]: 'names' } };
-  const active = await installed(app, caches);
-  expect(active.requested).not.toContain(file);
-  for (let use = 0; use < 2; use++) expect(await (await active.get(file)).text()).toBe('names');
-  expect(active.requested.filter(path => path === file)).toHaveLength(1);
-  // the next release finds them.
-  const next = await installed(second, caches);
-  expect(await (await next.get(file)).text()).toBe('names');
-  const damaged = worker(app, new Storage(), { server: () => new Response('other') });
-  await expect(damaged.get(file)).rejects.toThrow('changed');
-  vi.stubGlobal('caches', caches);
-  vi.stubGlobal('navigator', {});
-  await clearCache();
-  expect(await caches.keys()).toEqual([]);
 });

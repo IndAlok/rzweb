@@ -1,5 +1,4 @@
 import { address64, addressValue } from './location.js';
-import { literal } from './command.js';
 import { parseNativeJson } from './nativeJson.js';
 
 type Run = (command: string) => string;
@@ -39,9 +38,8 @@ export function commentArgument(text: string) {
   return 'base64:' + btoa(String.fromCharCode(...bytes));
 }
 
-// rizin takes any text, but drops blanks before it, and a quoted backslash stays doubled.
 export function checkFunctionName(name: string) {
-  if (!/^(?!\s)[^\p{Cc}\\]{1,255}$/u.test(name)) throw new Error('A function name has 1 to 255 characters, no backslash, no control characters and no blank at its start.');
+  if (!/^[a-zA-Z0-9_.]{1,255}$/.test(name)) throw new Error('Use 1 to 255 letters, digits, dots or underscores in a function name.');
   return name;
 }
 
@@ -78,7 +76,7 @@ export function prepareAnnotation(run: Run, edit: AnnotationEdit) {
         if (previous) run('CC- @ ' + address);
         if (argument) run('CCu ' + argument + ' @ ' + address);
       } else if (kind === 'highlight') run((value ? 'ecHi ' + value : 'ecH-') + ' @ ' + address);
-      else run('afn ' + literal(value) + ' @ ' + address);
+      else run('afn ' + argument + ' @ ' + address);
       if (read() !== value) throw new Error('Rizin did not retain the requested ' + (kind === 'function' ? 'function name' : kind) + '.');
     },
   };
