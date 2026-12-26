@@ -245,6 +245,12 @@ check('the listing: each button and each item of the menu of an instruction', as
     })],
     ['Inspect selection', clicks(dialog('Analysis at'))],
     ['More for this instruction', async get => { (await get()).click(); await until(() => find('[data-menu]'), 'the menu'); await closed(); }],
+    ['Search instructions', async get => {
+      type(await get(), 'ret');
+      (await until(() => main().querySelector('[aria-label="Next matching line"]:enabled'), 'a hit')).click();
+      type(await get(), '');
+      await until(() => !main().querySelector('[aria-label="Next matching line"]'), 'no search');
+    }],
   ]);
   await menu(async () => { (await until(() => find('main [aria-label="More for this instruction"]'), 'the button of the row')).click(); }, there, [
     ['Copy address', then(async () => { await until(() => given.copied === place, 'the address, not ' + given.copied); })],
@@ -330,7 +336,7 @@ check('the call graph: each button', async () => {
   const back = async () => { await drawn('Call graph')(); if (button('Neighborhood', main()).getAttribute('aria-pressed') !== 'true') { button('Neighborhood', main()).click(); await calm(); await drawn('Call graph')(); } };
   await press(back, main, [
     ...ofGraphs(),
-    ['Neighborhood', kind], ['Callers', kind], ['Callees', kind], ['Global (capped)', kind],
+    ['Neighborhood', kind], ['Callers', kind], ['Callees', kind], ['Whole program', kind],
     ['Open', clicks(async () => { await until(() => !find('main[aria-label="Call graph"]') || address(), 'the function'); })],
     ['Center here', clicks(async () => { await calm(); await until(() => button('Fit', main()), 'the graph around it'); })],
   ]);
@@ -623,6 +629,11 @@ check('the terminal and the scripts: each button', async () => {
       await until(() => !button('Clear', main()), 'no output');
     }],
     ['New script', clicks(() => loaded(''))],
+    ['Find', async get => {
+      (await get()).click();
+      stroke(await until(() => find('.cm-search [name=search]'), 'the field'), 'Escape');
+      await until(() => !find('.cm-search'), 'no field');
+    }],
     [/^Delete /, async (get, name) => {
       const script = name.slice(7);
       (await get()).click();

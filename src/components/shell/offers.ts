@@ -23,11 +23,12 @@ export interface Offer {
 export interface OfferGroup {
   title: string;
   offers: Offer[];
-  // the text is the whole name of the first one.
-  whole?: boolean;
+  // of the best one, as `nearness` counts.
+  near?: number;
   // said below the offers when there are more.
   rest?: string;
 }
+export type RankedGroup = OfferGroup & { near: number };
 
 export interface Named {
   name: string;
@@ -89,7 +90,7 @@ export interface Found {
 
 // what has the text in its name or address. a long list takes several turns.
 export function* foundIn({ functions, strings, places }: Lists, text: string): Work<Found> {
-  const code = yield* finding({ rows: functions, name: fn => fn.name, at: fn => fn.offset }, text);
+  const code = yield* finding({ rows: functions, name: fn => fn.name, other: fn => fn.original, at: fn => fn.offset }, text);
   const texts = text.length < LEAST_TEXT ? [] : yield* finding({ rows: strings, name: row => row.string, at: row => row.vaddr }, text);
   const groups = [];
   for (const list of places) {
@@ -100,7 +101,7 @@ export function* foundIn({ functions, strings, places }: Lists, text: string): W
   return { text, functions: code, strings: texts, places: withoutRepeats(groups, above, MOST_PLACES) };
 }
 
-// a whole name comes before parts of others.
-export const wholeFirst = (groups: readonly OfferGroup[]) => [...groups.filter(({ whole }) => whole), ...groups.filter(({ whole }) => !whole)];
+// whole names, then beginnings, parts and texts.
+export const nearestFirst = (groups: readonly RankedGroup[]) => [...groups].sort((a, b) => a.near - b.near);
 
 export const restOf = (count: number) => count > MAX_RESULTS ? `${count - MAX_RESULTS} more. Add a word to narrow them down.` : undefined;

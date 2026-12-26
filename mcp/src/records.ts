@@ -371,9 +371,9 @@ function matcher(query: string) {
     addresses.some(at => at === address || (partial && at.startsWith(term)));
 }
 
-export function selectFunctions<T extends { name: string; address: string }>(rows: T[], query = '') {
+export function selectFunctions<T extends { name: string; original?: string; address: string }>(rows: T[], query = '') {
   const matches = matcher(query);
-  return rows.filter(row => matches(row.name.toLowerCase(), [row.address]));
+  return rows.filter(row => matches([row.name, row.original].join('\n').toLowerCase(), [row.address]));
 }
 
 export function selectRecords(rows: Described[], query = '', order: RecordSort = 'native') {

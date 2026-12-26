@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createStore } from 'zustand';
 import type { LineActions } from '@/components/shell/menus';
-import { Button, ContextMenu, type ContextMenuState, type MenuEntry } from '@/components/ui';
+import { Button, ContextMenu, OriginalName, type ContextMenuState, type MenuEntry } from '@/components/ui';
 import { useHandedFocus, useKept, useMedia, useWiderThan } from '@/hooks';
 import { blocksOf, rowText } from '@/lib/graph/blocks';
 import { addressAt, lineFrom, shapeOf, spotOf, type Spot } from '@/lib/graph/picture';
@@ -11,6 +11,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import { CALL_GRAPH_NODE_CAP, type Address } from '@/lib/rizin/analysisModel';
 import type { FlowGraph } from '@/lib/rizin/flowGraph';
 import { chooseGraph, graphShare, type GraphChoice } from '@/lib/rizin/graphIndex';
+import { originalsOf, withOriginals } from '@/lib/rizin/originals';
 import { cutGraph, graphSelection, type GraphElements } from '@/lib/rizin/graphs';
 import { leadsTo } from '@/lib/rizin/listing';
 import { listingText, type RowText } from '@/lib/rizin/listingText';
@@ -129,14 +130,14 @@ export function GraphView({
     const timer = window.setTimeout(() => setChoice(choice => choice.query === query ? choice : { ...choice, query }), 250);
     return () => window.clearTimeout(timer);
   }, [query]);
-  const { rows, sizes, matches, from, to, path, part } = useMemo(() => chooseGraph(graph, choice), [graph, choice]);
+  const { rows, sizes, matches, from, to, path, part } = useMemo(() => chooseGraph(withOriginals(graph, functions), choice), [graph, functions, choice]);
 
   // the diagram has room for the part around the current address.
   const drawn = useMemo(() => cutGraph(part, MOST[variant], graphSelection(part.nodes, center)?.id), [part, variant, center]);
   const current = useMemo(() => graphSelection(part.nodes, at)?.id, [part, at]);
   if (current && drawn.truncated && !drawn.nodes.some(node => node.id === current)) setCenter(at);
 
-  const known = useMemo<Known>(() => ({ names, strings }), [names, strings]);
+  const known = useMemo<Known>(() => ({ names, strings, originals: originalsOf(functions) }), [names, strings, functions]);
   const wanted = useMemo(() => {
     const blocks = blocksOf(drawn, graph.texts ?? NO_TEXTS, { calls, text, addresses, known });
     const { group, query, start, end } = choice;
@@ -307,7 +308,7 @@ export function GraphView({
               {overview && <GraphOverview picture={picture} screen={screen} current={spot?.block} />}
               {picked?.offset != null && (
                 <div role="group" aria-label="Selected function" className="flex min-w-0 items-center rounded border border-edge bg-raised pl-3">
-                  <span translate="no" className="min-w-0 truncate font-mono text-xs">{visibleText(picked.label)}</span>
+                  <span translate="no" className="min-w-0 truncate font-mono text-xs">{visibleText(picked.label)}<OriginalName name={picked.original} /></span>
                   <span className="ml-3 flex shrink-0 divide-x divide-rule border-l border-rule">
                     <GraphTool onClick={() => onSeek(picked.offset!)}>Open</GraphTool>
                     {picked.expandable && onExpand && <GraphTool onClick={() => act(() => onExpand(picked.offset!))}>Expand neighbors</GraphTool>}

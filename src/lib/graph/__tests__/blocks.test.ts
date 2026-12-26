@@ -34,6 +34,16 @@ describe('the text of a block', () => {
     expect(rows[2].runs().map(({ hue }) => hue)).toEqual(['ink-3', 'flow', 'data']);
   });
 
+  it('has the name in the file behind one that has lost signs, in its head and behind a call', () => {
+    const known = { ...options.known, originals: new Map([[0x2000, 'größe']]) };
+    const { rows, name, width } = block({ rows: [{ line: call, remarks: ['twice'] }], labels: ['here'] }, { known }, { original: '計算' });
+    expect(name).toBe('sym.start “計算”, here');
+    expect(rows.map(rowText)).toEqual(['1006  call   sym.check  ; twice, “größe”']);
+    expect(width).toBeGreaterThanOrEqual(rowText(rows[0]).length);
+    const [called] = blocksOf(graph([node('sym.', 0x1000, { original: '計算' })]), new Map(), { ...options, calls: true });
+    expect([called.name, called.width]).toEqual(['sym. “計算”', 11]);
+  });
+
   it('can do without addresses, and without all of its rows', () => {
     const rows = [{ line: push, remarks: [] }];
     expect(block({ rows }, { addresses: false }).rows.map(rowText)).toEqual(['push   rbp']);

@@ -18,7 +18,7 @@ import { locate, neighbour, noTrail, visit, type Located } from '@/lib/rizin/nav
 import { navigate, useBlocker } from '@/lib/router';
 import { useShownRow } from '@/lib/rowActions';
 import { LARGE, MEDIUM, ROOMY, ROOMY_SPLIT, SHORT, SMALL } from '@/lib/screens';
-import { historyKey, type CodeCommand } from '@/lib/shortcuts';
+import { KEYS, keyText, historyKey, type CodeCommand } from '@/lib/shortcuts';
 import { askText, confirmed } from '@/lib/ask';
 import { copyText } from '@/lib/copy';
 import type { InspectorPart } from '@/components/views/AnalysisInspector';
@@ -64,6 +64,7 @@ import { holdsProjects, useProjectFiles } from '@/components/file/ProjectFiles';
 import { Reading } from '@/components/file/Reading';
 import { useWork } from '@/components/file/Work';
 import { ProjectNotes } from '@/components/file/ProjectNotes';
+import { ProjectExports } from '@/components/file/ProjectExports';
 import { RevisionHistory } from '@/components/file/RevisionHistory';
 import type { ProjectFormat } from '@/lib/rizin/projectBundle';
 import { namedText, reasonOf } from '@/lib/reasons';
@@ -80,7 +81,8 @@ import { tabState } from '@/lib/utils/tabState';
 import { memo, useEffect, useLayoutEffect, useReducer, useRef, useState, useCallback, useMemo, Suspense, type ChangeEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
-import { toast } from '@/lib/toast';
+import { draftAt, keepDraft, noDrafts } from '@/lib/commentDrafts';
+import { followProjects, toast } from '@/lib/toast';
 import { listingEngines } from '../../mcp/src/decompiler';
 import { hexOf } from '../../mcp/src/elfNotes';
 import { useFileStore, useRizinStore, useUIStore, useSettingsStore, useTabStore, type ActivePanel } from '@/stores';
@@ -117,6 +119,7 @@ const ExplorerView = lazyView(() => import('@/components/views/ExplorerView').th
 const AssistantView = lazyView(() => import('@/components/assistant/AssistantView').then(m => m.AssistantView));
 const ScriptsView = lazyView(() => import('@/components/views/ScriptsView').then((m) => m.ScriptsView));
 import { Button, Dialog, DialogPanel, Sheet } from '@/components/ui';
+import { NoticePlace } from '@/components/ui/Notices';
 import { SettingsDialog } from '@/components/ui/SettingsDialog';
 import { ShortcutsDialog } from '@/components/ui/ShortcutsDialog';
 import { ProblemDialog } from '@/components/ui/ProblemReport';
@@ -144,6 +147,7 @@ type TabRuntime = {
 
 const SAVE_LIMIT_MS = 5000;
 const MOST_COPIED = 1 << 20;
+const nothingTyped = noDrafts();
 const keptViews = tabState(() => new Map<string, unknown>());
 const NO_GRAPH = emptyGraph();
 const NOWHERE: readonly number[] = [];
@@ -255,7 +259,7 @@ export default function AnalysisPage() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [sessionReady, setSessionReady] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [withFiles, setWithFiles] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [questions, setQuestions] = useState<LeaveQuestion[]>([]);
   const debugInput = useRef<HTMLInputElement>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
@@ -465,7 +469,7 @@ export default function AnalysisPage() {
       const trouble = !failed ? undefined : instance.failure ? 'Rizin stopped' : 'Analysis failed';
       if (trouble !== tab.trouble) {
         workspace.updateTab(tab.id, { trouble });
-        if (failed && tab.id !== workspace.activeTabId) toast.error(`${trouble} in ${tabName(tab)}: ${failed.message}`, { id: 'trouble-' + tab.id });
+        if (failed && tab.id !== workspace.activeTabId) toast.error(`${trouble} in ${tabName(tab)}: ${failed.message}`, { id: 'trouble-' + tab.id, project: tab.id });
       }
       if (instance.failure && instance.job?.status === 'analyzing') {
         workspace.updateTab(tab.id, { stopped: true });
@@ -476,6 +480,8 @@ export default function AnalysisPage() {
 
   // the status line says it in the tab itself.
   useEffect(() => { if (activeTabId) toast.dismiss('trouble-' + activeTabId); }, [activeTabId]);
+  useLayoutEffect(() => followProjects(activeTabId, tabs.map(({ id }) => id)), [activeTabId, tabs]);
+  useLayoutEffect(() => () => followProjects(null, []), []);
 
   // follows the shown engine before its next event can arrive.
   useLayoutEffect(() => {
@@ -512,7 +518,7 @@ export default function AnalysisPage() {
       setLoading(false);
       const message = tabById(id)?.file.temporary
         ? 'Reopening starts again with the original bytes. Private edits were in memory.'
-        : 'Retry to open the last saved revision. Unsaved changes may have been lost.';
+        : 'Retry to open the last saved version. Unsaved changes may have been lost.';
       setError('Rizin stopped. ' + message + ' ' + activeInstance.failure.message);
     });
 
@@ -538,7 +544,7 @@ export default function AnalysisPage() {
     setSearchOpen(false);
     setHistoryOpen(false);
     setLinkOpen(false);
-    setWithFiles(false);
+    setExporting(false);
     setSourceAt(null);
     const tabId = currentFile.id;
     const file = currentFile;
@@ -1112,9 +1118,9 @@ export default function AnalysisPage() {
     onXrefs: (address: Address) => navigation.seek(address, 'xrefs'),
     onFlags: (address: Address) => navigation.seek(address, 'flags', formatAddress(address, 0)),
   });
-  const rowActions = { functions: functionsByStart, names: functionNames, strings: stringTexts, highlights, ...onRow };
+  const rowActions = { functions: functionsByStart, names: functionNames, strings: stringTexts, highlights, drafts: activeTab?.comments ?? nothingTyped, ...onRow };
   const written = { sourceLines: currentFile?.target ? undefined : sourceLines, onSource: setSourceAt };
-  const disassembly = <CodeView key={activeTabId} code={code} address={currentAddress} jump={seeks} keepAs="Disasm/comments" {...rowActions}
+  const disassembly = <CodeView key={activeTabId} code={code} address={currentAddress} jump={seeks} keepAs="Disasm" {...rowActions}
     onSelect={navigation.select} onNavigate={navigation.openCode} onBeside={navigation.openBeside}
     onPage={navigation.openPage} onInspect={() => setInspector({})} {...written} />;
   const graphs = { ...rowActions, onListing: navigation.openCode, onBeside: navigation.openBeside };
@@ -1198,10 +1204,13 @@ export default function AnalysisPage() {
     if (!activeInstance) return;
     const address = address64(at)!;
     const wanted = asksFor(activeInstance);
-    const value = await activeInstance.readComment(at);
-    if (!wanted()) return;
+    const stored = await activeInstance.readComment(at);
+    if (!wanted() || !activeTab) return;
+    const { comments } = activeTab;
     await askText('Comment at ' + address, {
-      value, lines: true, hint: 'An empty text removes the comment.', take: text => text === value ? undefined : handleSetComment(at, text),
+      value: draftAt(comments.getState(), at)?.text ?? stored, lines: true, hint: 'An empty text removes the comment.',
+      draft: { stored, keep: text => keepDraft(comments, at, text === null ? null : { text }) },
+      take: text => text === stored ? undefined : handleSetComment(at, text),
     });
   };
   const inCode = currentView === 'disasm' || currentView === 'graph' || currentView === 'decompiler';
@@ -1287,7 +1296,7 @@ export default function AnalysisPage() {
     }).catch(report),
     lock: () => void handleToggleWriteMode(), rename: () => void renameAt(here).catch(report), comment: () => void commentAt(here).catch(report),
     type: () => typeAt(here), copyAddress: () => void copyText(addressText), references: () => openReferences(), bytes: () => navigation.openHex(here),
-    copyBytes: () => void copyBytes().catch(report), ask: () => askAbout(here), find: () => { if (mainRef.current) findIn(mainRef.current); }, hideHits: () => activeInstance?.markHits([]),
+    copyBytes: () => void copyBytes().catch(report), ask: () => askAbout(here), find: () => find(), hideHits: () => activeInstance?.markHits([]),
     view, splitWith: pane => { if (activeTabId) setCompanion(activeTabId, pane); }, toggle: togglePart,
     appearance: change => { if (change.theme) setTheme(change.theme); if (change.density) setDensity(change.density); }, resetLayout,
     column: name => {
@@ -1420,6 +1429,13 @@ export default function AnalysisPage() {
     ...codeKeys, graph: () => pinned ? navigation.seek(here, 'graph') : turnPane('graph'),
     decompiler: () => turnPane('decompiler'), back: () => pane ? navigation.stepBeside(-1) : navigation.step(-1),
   };
+  // the part with the focus searches, and where the frame around the views has it, the main view. the browser itself would only find what is drawn.
+  const find = (part?: HTMLElement | null) => {
+    if (!activeInstance) return false;
+    const places = part === secondRef.current ? [part] : [part?.matches('header') ? null : part, mainRef.current];
+    if (!places.some(place => place && findIn(place))) toast.info(`Nothing to search in this view. ${keyText(KEYS.workspace)} searches the whole program.`);
+    return true;
+  };
   // the browser's own answer to these keys is held back, so they never do nothing.
   const sayOr = (why: string | undefined, run: () => void) => { if (why) toast.info(why); else run(); };
   useKeyboardShortcuts({
@@ -1435,7 +1451,7 @@ export default function AnalysisPage() {
       view(id);
     },
     undo: () => toast.info(currentView === 'hex' && !writeMode ? 'Unlock editing first.' : 'Only byte edits can be undone, in the Hex view or the Edit menu.'),
-    step: navigation.step, find: () => !!activeInstance && !!mainRef.current && findIn(mainRef.current), code: (command, inPane) => { if (activeInstance) (inPane ? paneKeys : codeKeys)[command](); },
+    step: navigation.step, find, code: (command, inPane) => { if (activeInstance) (inPane ? paneKeys : codeKeys)[command](); },
   });
 
   const fileName = currentFile?.name;
@@ -1652,6 +1668,7 @@ export default function AnalysisPage() {
         )}
       </div>
 
+      <NoticePlace />
       <AssistantAsks current={activeTabId} onScreen={currentView === 'assistant' || (showCompanion && companion === 'assistant') ? activeTabId : null} nameOf={nameOf} open={openAssistant} />
       <LinkQuestions current={activeTabId} nameOf={nameOf} />
       {small ? <>
@@ -1766,28 +1783,20 @@ export default function AnalysisPage() {
       <Shortcuts />
       {problemOpen && <ProblemDialog close={() => setProblemOpen(false)} />}
       {formatsOpen && <Suspense fallback={null}><FormatsDialog close={() => setFormatsOpen(false)} /></Suspense>}
-      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogPanel title="Project history" width="lg" className="grid content-start gap-4"
-          text={activeInstance ? 'Restore creates a new revision with the saved analysis and file bytes.' : 'This project is not open. Fork a revision to continue from it in a separate project.'}>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={!activeInstance || savingProject} onClick={() => void handleSaveProject('bundle', withFiles)}>Export project</Button>
-            <Button variant="outline" size="sm" disabled={!activeInstance || savingProject} onClick={() => void handleSaveProject('without-file')}>Export without file</Button>
-            <Button variant="outline" size="sm" disabled={!activeInstance || savingProject || !!placed}
-              onClick={() => void handleSaveProject('legacy')}>Export v1</Button>
-            <Button variant="outline" size="sm" disabled={!activeInstance || savingProject} onClick={() => void handleSaveProject('raw')}>Export .rzdb</Button>
-            <Button variant="outline" size="sm" disabled={!activeInstance || savingProject} onClick={() => void handleSaveProject('raw-0.9')}>Export .rzdb for 0.9</Button>
-            <Button variant="outline" size="sm" title="Another processor, base or depth for the original file, as a new project"
-              onClick={() => void openAnotherWay()}>Open in another way</Button>
-          </div>
-          {listedFiles.length > 0 && <label className="flex items-start gap-1.5">
-            <input type="checkbox" className="mt-0.5" checked={withFiles} onChange={event => setWithFiles(event.target.checked)} />
-            <span>Put the attached files into the project file. <span className="text-ink-2">Without them it only names them with their SHA-256.</span></span>
-          </label>}
-          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions. They leave out references to addresses outside the file and save only the last parameter of a signature. This version restores the other parameters where it can.'} A .rzdb opens in Rizin with the binary beside it.</p>
-          {activeTabId && <ProjectNotes key={'notes:' + activeTabId} contextId={activeTabId} temporary={currentFile?.temporary} />}
+      <Dialog open={historyOpen} onOpenChange={open => { setHistoryOpen(open); if (!open) setExporting(false); }}>
+        <DialogPanel title={exporting ? 'Export project' : 'Project history'} width="lg" className="grid content-start gap-4"
+          text={exporting ? undefined : activeInstance ? 'Restore brings back names, analysis and bytes as they were then. The history keeps every state in between.' : 'This project is not open. Fork a snapshot to continue from it in a separate project.'}
+          actions={<>
+            {!exporting && <Button variant="outline" title="Another processor, base or depth for the original file, as a new project"
+              onClick={() => void openAnotherWay()}>Open in another way</Button>}
+            <Button variant="outline" onClick={() => setExporting(!exporting)}>{exporting ? 'Back to the history' : 'Export'}</Button>
+          </>}>
+          {exporting && activeTabId ? <ProjectExports contextId={activeTabId} open={!!activeInstance} disabled={savingProject} placed={placed} attached={listedFiles.length > 0} onExport={(kind, withFiles) => void handleSaveProject(kind, withFiles)} /> : <>
           {activeTabId && <RevisionHistory key={activeTabId} contextId={activeTabId}
             disabled={analyzing || savingProject}
             restore={activeInstance ? handleRestoreRevision : undefined} openFork={activeInstance ? undefined : openCopy} />}
+          {activeTabId && <ProjectNotes key={'notes:' + activeTabId} contextId={activeTabId} temporary={currentFile?.temporary} />}
+          </>}
         </DialogPanel>
       </Dialog>
       {sourceAt && activeInstance && activeTabId && <SourceDialog rizin={activeInstance} projectId={activeTabId} revision={analysisRevision}

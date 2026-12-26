@@ -21,7 +21,7 @@ const byAddress = (a: Address, b: Address) => typeof a === 'number' && typeof b 
 export function functionRows(functions: readonly RzFunction[], filter: string, order: FunctionOrder): RzFunction[] {
   const term = filter.trim().toLowerCase();
   const rows = functions.filter(fn => typeof fn?.name === 'string'
-    && (!term || fn.name.toLowerCase().includes(term) || formatAddressShort(fn.offset).includes(term)));
+    && (!term || fn.name.toLowerCase().includes(term) || fn.original?.toLowerCase().includes(term) || formatAddressShort(fn.offset).includes(term)));
   if (order === 'name') return rows.sort((a, b) => a.name.localeCompare(b.name));
   if (order === 'size') return rows.sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
   if (order === 'callers') return rows.sort((a, b) => (b.calls ?? 0) - (a.calls ?? 0));

@@ -81,7 +81,7 @@ export function chooseGraph(graph: GraphElements, { group, query, start, end }: 
   const text = query.trim().toLowerCase();
   const only = (nodes: GraphNode[]) => partOfGraph(graph, new Set(nodes.map(node => node.id)));
   const matches = !group && !text ? graph : only(graph.nodes.filter(node => (!group || membership.get(node.id) === Number(group)) &&
-    [node.label, node.id, node.body, node.offset == null ? '' : formatAddressShort(node.offset)]
+    [node.label, node.original, node.id, node.body, node.offset == null ? '' : formatAddressShort(node.offset)]
       .some(field => field?.toLowerCase().includes(text))));
   const from = graphSelection(graph.nodes, start);
   const to = from && graphSelection(graph.nodes, end);

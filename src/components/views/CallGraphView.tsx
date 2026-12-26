@@ -33,7 +33,7 @@ const stateOf = tabState(() => createStore<CallGraphState>(() => (
   { mode: 'neighborhood', expanded: NONE, graph: emptyGraph(), drawn: 'neighborhood' })));
 
 const MODES: [CallGraphMode, string][] = [
-  ['neighborhood', 'Neighborhood'], ['callers', 'Callers'], ['callees', 'Callees'], ['global', 'Global (capped)'],
+  ['neighborhood', 'Neighborhood'], ['callers', 'Callers'], ['callees', 'Callees'], ['global', 'Whole program'],
 ];
 
 export function CallGraphView({ rizin, revision, address, ...page }: CallGraphViewProps) {
@@ -81,7 +81,7 @@ export function CallGraphView({ rizin, revision, address, ...page }: CallGraphVi
   const shown = !failure && (stays || around === center);
   return (
     <GraphView {...page} rizin={rizin} variant="call" graph={shown ? graph : NO_GRAPH} scope={drawn + around} currentAddress={owner} loading={loading}
-      problem={failure} emptyHint="Select a function to view callers and callees. The global program graph is never dumped in full."
+      problem={failure} emptyHint="Select a function to view callers and callees. “Whole program” draws a part of a large program and says how much."
       onExpand={mode === 'global' ? undefined : target => {
         if (!expanded.includes(target)) store.setState({ expanded: [...expanded, target] });
       }}

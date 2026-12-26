@@ -13,6 +13,7 @@ const notSaved = () => {
   // the settings say it themselves where the browser keeps none.
   if (keepsSettings()) toast.error('Settings not saved', {
     id: 'settings-not-saved',
+    project: null,
     description: 'Browser storage is full. The change applies until you close this page.',
   });
 };

@@ -109,8 +109,8 @@ export function guardCalls(mod: Pick<Module, 'cwrap'> & { HEAPU8?: Uint8Array },
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         fault = reason === 'out of memory' ? new ToolError('too-large',
-          `Rizin used all of its ${(mod.HEAPU8!.length / 2 ** 30).toFixed(1)} GiB of memory and stopped. Reopen the last saved revision and analyze or list less at once.`)
-          : new Error('Rizin stopped unexpectedly (' + reason + '). Reopen the last saved revision.');
+          `Rizin used all of its ${(mod.HEAPU8!.length / 2 ** 30).toFixed(1)} GiB of memory and stopped. Reopen the last saved version and analyze or list less at once.`)
+          : new Error('Rizin stopped unexpectedly (' + reason + '). Reopen the last saved version.');
         stopped(fault);
         throw fault;
       }

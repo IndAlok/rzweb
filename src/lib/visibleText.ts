@@ -26,6 +26,9 @@ export function visibleParts(text: string) {
 
 export const visibleText = (text: string) => visibleParts(text).join('');
 
+// the name that something has in the file, behind the one that rizin gave it. straight signs would make it a string.
+export const quotedOriginal = (name: string) => `“${visibleText(name)}”`;
+
 // a line of code or of a comment. its tabs are only space.
 export const visibleLine = (line: string) => line.trim() && visibleText(line.replace(/\t/g, ' '));
 

@@ -236,8 +236,8 @@ try {
   await switchPanel('Call graph');
   (await until(() => btn('List and paths'), 'call graph')).click();
   await until(() => btn('Site ' + site), 'linked call graph site');
-  btn('Global (capped)').click();
-  await until(() => btn('Global (capped)').getAttribute('aria-pressed') === 'true' && btn('Export') && btn('Diagram'), 'global graph');
+  btn('Whole program').click();
+  await until(() => btn('Whole program').getAttribute('aria-pressed') === 'true' && btn('Export') && btn('Diagram'), 'global graph');
   await log('function and instruction scopes, linked site, references export and call graph OK');
   const listingTab = await until(() => btn('Pseudo-disassembly') || btn('Decompiler'), 'listing tab');
   const expectedEngine = listingTab.textContent.trim() === 'Decompiler' ? 'pdd' : 'pseudo';
@@ -391,18 +391,20 @@ try {
   await command('Project history');
   const projectNotes = 'about the whole file π\n' + note;
   set(await until(() => sel('[role="dialog"] textarea:not(:disabled)'), 'project notes'), projectNotes);
+  (await until(() => btn('Export', sel('[role=dialog]')), 'the exports')).click();
   (await until(() => btn('Export history'), 'revision history')).click();
   const historyData = JSON.parse(await until(() => downloads.get('revision-history.json'), 'history export'));
   const identity = historyData.revisions[0]?.identity;
   if (identity?.format !== 2 || identity.workingHash !== identity.originalHash ||
       !identity.databaseHash || !identity.runtimeKey || 'rzdb' in historyData.revisions[0])
     throw Error('missing revision metadata');
+  btn('Back to the history').click();
   (await until(() => btn('Pin'), 'snapshot to pin')).click();
   (await until(() => btn('Unpin'), 'protected snapshot')).click();
   await until(() => !btn('Unpin'), 'remove pin');
   sel('[role="dialog"] button[aria-label="Close"]')?.click();
-  if (btn('Export history')) document.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true }));
-  await until(() => !btn('Export history'), 'history closed');
+  if (sel('[role="dialog"]')) document.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true }));
+  await until(() => !sel('[role="dialog"]'), 'history closed');
   await log('revision hashes and protection OK');
   const give = (input, file) => {
     const chosen = new DataTransfer();

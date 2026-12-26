@@ -37,6 +37,7 @@ import { dropChangedVariables, editTypedAddress, type TypedAddressEdit } from '.
 import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, type FunctionEdit, type InstructionEdit } from '../../../mcp/src/analysisInspection';
 import { evaluateInstructions, type StartState } from '../../../mcp/src/instructionState';
 import { describeAddress } from '../../../mcp/src/locationPath';
+import { readOriginals } from '../../../mcp/src/originalName';
 import { editFlags, readFlags, type FlagEdit } from '../../../mcp/src/flags';
 import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotation';
 import { functionListing, listingEngines, type DecompilerChoice } from '../../../mcp/src/decompiler';
@@ -464,6 +465,8 @@ export class RizinSession {
   private analysisData: AnalysisData | null = null;
   private sentStrings?: unknown[];
   private listed?: { from: unknown[]; rows: unknown[] };
+  // the names in the file of functions whose names have lost signs.
+  private originals: ReadonlyMap<Address, string> = new Map();
   private reportsRead: { image: FileBytes | null; source?: string } | null = null;
   // rizin reads the headers only when it opens a file.
   private headersOutdated = false;
@@ -834,7 +837,7 @@ export class RizinSession {
   private rollBack(project: Uint8Array | null): void {
     if (!this.reopenProject(project)) {
       this._isOpen = false;
-      throw new Error('Could not undo the unfinished stage. Reopen the last saved revision.');
+      throw new Error('Could not undo the unfinished stage. Reopen the last saved version.');
     }
   }
 
@@ -1390,7 +1393,7 @@ export class RizinSession {
     this.stageImage(image);
     if (!this.reopenProject(project, seek)) {
       this._isOpen = false;
-      throw new Error('Could not go back to the project as it was. Reopen the last saved revision.');
+      throw new Error('Could not go back to the project as it was. Reopen the last saved version.');
     }
     this.followSeek();
   }
@@ -1487,7 +1490,7 @@ export class RizinSession {
         reopen(previous);
       } catch {
         this._isOpen = false;
-        throw new Error('Resize rollback failed. Reopen the last saved revision.');
+        throw new Error('Resize rollback failed. Reopen the last saved version.');
       }
       throw error;
     }
@@ -1526,7 +1529,7 @@ export class RizinSession {
     if (projectId && !project) throw new Error('The comparison project was removed.');
     const revision = revisionId ? await getRevision(revisionId, projectId ? null : this.original) : null;
     if (revisionId && (!revision || revision.contextId !== (projectId ?? current))) {
-      throw new Error('Comparison revision no longer available.');
+      throw new Error('The version to compare with is no longer stored.');
     }
     const baseline = revision?.image ?? (project ? await openOriginal(project.artifactHash) : this.original);
     if (!baseline) throw new Error('Comparison bytes unavailable.');
@@ -2012,13 +2015,26 @@ export class RizinSession {
     return { ...rest as Omit<AnalysisData, 'strings'>, functions: this.listedFunctions(), functionDetails: {}, ...!known && { strings } };
   }
 
+  private findOriginals(): void {
+    this.listed = undefined;
+    this.originals = this.hasNativeSession() ? readOriginals(this.analysisData!.functions as FunctionLike[], command => {
+      const { value } = this.readJsonValue([command], 'Original names');
+      return Array.isArray(value) ? value : [];
+    }) : new Map();
+  }
+
+  private originalOf(address: unknown) {
+    const original = this.originals.get(addressValue(address)!);
+    return original === undefined ? {} : { original };
+  }
+
   // without references and variables, which are most of a row. the page asks for those of one function.
   private listedFunctions() {
     const from = this.analysisData!.functions as FunctionLike[];
     if (this.listed?.from !== from) {
       const calls = new Map<Address, number>();
       for (const { target } of from.flatMap(outgoingCalls)) calls.set(target, (calls.get(target) ?? 0) + 1);
-      this.listed = { from, rows: from.map(fn => ({ ...listedFunction(fn), calls: calls.get(fn.offset!) ?? 0 })) };
+      this.listed = { from, rows: from.map(fn => ({ ...listedFunction(fn), ...this.originalOf(fn.offset), calls: calls.get(fn.offset!) ?? 0 })) };
     }
     return this.listed.rows;
   }
@@ -2406,6 +2422,7 @@ export class RizinSession {
     let state: ReportState;
     if (valid) {
       this.analysisData[key] = value;
+      if (key === 'functions') this.findOriginals();
       state = command === commands[0] ? this.headersOutdated && headerReports.includes(key) ? { status: 'stale', command, message: fileChanged } : { status: 'ready', command } : {
         status: 'partial', command,
         message: commands[0] + (truncated ? ` is above the ${formatSize(this.runtimeConfig.maxOutputBytes)} output limit.`
@@ -2691,7 +2708,7 @@ export class RizinSession {
     if (this.headersOutdated && headerReports.includes(name)) {
       if (!this.reopenProject(this.projectText.save())) {
         this._isOpen = false;
-        throw new Error('Rizin could not open the changed file. Reopen the last saved revision.');
+        throw new Error('Rizin could not open the changed file. Reopen the last saved version.');
       }
       for (const key of headerReports) this.loadArrayIntoAnalysis(key, ...reportCommands[key]);
       this.loadInfoIntoAnalysis();
@@ -2788,7 +2805,7 @@ export class RizinSession {
   private failedSave(error: unknown) {
     if (error instanceof ProjectConflict) this.reportSave({ kind: 'conflict', message: error.message });
     else if (error instanceof Error && error.name === 'QuotaExceededError') {
-      this.reportSave({ kind: 'quota', message: 'The browser has no space for this revision.' });
+      this.reportSave({ kind: 'quota', message: 'The browser has no space for this version.' });
     } else {
       this.reportSave({ kind: 'storage', message: error instanceof Error ? error.message : String(error) });
     }
@@ -3019,7 +3036,7 @@ export class RizinSession {
         if (nativeSessionReady) checkTypeDatabases(this.annotationCommand, this.module.databases);
         this.record = { ...this.record, files, work: start?.work };
       } else if (!nativeSessionReady || !await this.resume(restored)) {
-        throw new Error('Project restore failed. The saved revision was left unchanged.');
+        throw new Error('Project restore failed. The saved version was left unchanged.');
       }
     } catch (error) {
       await this.close();
@@ -3474,11 +3491,13 @@ export class RizinSession {
   }
 
   describeFunction(address: Address) {
-    return describeFunction(this.annotationCommand, address);
+    const facts = describeFunction(this.annotationCommand, address);
+    return facts && { ...facts, ...this.originalOf(facts.address) };
   }
 
   describeAddress(address: Address) {
-    return describeAddress(this.readView, address);
+    const { fn, ...place } = describeAddress(this.readView, address);
+    return { ...place, fn: fn && { ...fn, ...this.originalOf(fn.address) } };
   }
 
   readComment(address: Address) {
@@ -3818,7 +3837,7 @@ export class RizinSession {
       this.changes = changes;
       if (!this.reopenProject(backup, seek)) {
         this._isOpen = false;
-        throw new Error('The edit and rollback failed. Reopen the last saved revision.');
+        throw new Error('The edit and rollback failed. Reopen the last saved version.');
       }
       if (this.persistDirty) this.schedulePersist();
       throw error;
@@ -3900,7 +3919,7 @@ export class RizinSession {
         }
         Object.assign(tab, { fileImage: state.image, loadBase: previous, imageChanged: state.imageChanged });
         tab._isOpen = false;
-        throw new Error('Could not go back to the project as it was. Reopen the last saved revision.');
+        throw new Error('Could not go back to the project as it was. Reopen the last saved version.');
       },
       openFresh: files => tab.openFresh(files),
       showMaps: maps => {
@@ -4133,7 +4152,7 @@ export class RizinSession {
 
   listFunctions(query: { offset?: number; limit?: number; query?: string } = {}): Paginated<FunctionSummary> {
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
-    const mapped = functions.filter(fn => addressValue(fn.offset) != null).map(fn => mapFunctionSummary(fn));
+    const mapped = functions.filter(fn => addressValue(fn.offset) != null).map(fn => ({ ...mapFunctionSummary(fn), ...this.originalOf(fn.offset) }));
     return paginate(selectFunctions(mapped, query.query), query.offset, query.limit, Infinity);
   }
 

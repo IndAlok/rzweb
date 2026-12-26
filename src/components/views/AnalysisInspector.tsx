@@ -187,7 +187,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
         edit = { kind: action, value: !fn?.record.noreturn };
         break;
       case 'remove':
-        if (!await confirmed('Remove the analysis for ' + fn?.record.name + '?', { accept: 'Remove', danger: true, text: 'You can restore an older revision.' })) return;
+        if (!await confirmed('Remove the analysis for ' + fn?.record.name + '?', { accept: 'Remove', danger: true, text: 'The bytes stay as they are. You can restore an older snapshot.' })) return;
         edit = { kind: 'remove' };
         break;
       case 'create':

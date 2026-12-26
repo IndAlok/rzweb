@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { readProject, writeProject } from '../dist/projectBundle.js';
 import { editSection } from '../dist/revision.js';
+import { hostileElf } from '../../scripts/hostile-elf.mjs';
 import { later, workspace } from './client.mjs';
 
 const skip = !process.env.RZWEB_WASM_DIR;
@@ -31,6 +32,24 @@ async function project(t, hex) {
     read: address => call('describe_location', { context_id, address, kind: 'function' }),
   };
 }
+
+test('a function whose name has lost signs has the one of the file beside it, and is found by it', { skip }, async t => {
+  const { root, call } = await workspace(t, true);
+  const path = join(root, 'signs.elf');
+  await writeFile(path, hostileElf(['計算', '計算二', 'größe', 'حساب', 'Foo<int>(char)', 'plain_name']));
+  const { context_id } = await call('context_create', { path });
+  await call('analysis_start', { context_id });
+  const spaces = async () => (await call('list_flags', { context_id })).spaces.map(({ name }) => name);
+  const before = await spaces();
+  const { items } = await call('list_functions', { context_id, limit: 100 });
+  assert.deepEqual(items.map(({ name, original }) => [name, original]), [['entry0', undefined], ['sym.', '計算'], ['sym._0x401060', '計算二'], ['sym.gr____e', 'größe'],
+    ['sym._0x401080', 'حساب'], ['sym.Foo_int__char', 'Foo<int>(char)'], ['sym.plain_name', undefined]]);
+  assert.deepEqual(await spaces(), before);
+  const found = async query => (await call('list_functions', { context_id, query })).items.map(({ name }) => name);
+  assert.deepEqual([await found('GRÖSSE'), await found('GRÖße'), await found('gr____e')], [[], ['sym.gr____e'], ['sym.gr____e']]);
+  await call('rename_function', { context_id, address: items[1].address, name: 'compute' });
+  assert.deepEqual((await call('list_functions', { context_id, query: 'compute' })).items.map(({ name, original }) => [name, original]), [['compute', undefined]]);
+});
 
 test('a name in a project stays a name while a function returns again', { skip }, async t => {
   const { root, call } = await workspace(t, true);

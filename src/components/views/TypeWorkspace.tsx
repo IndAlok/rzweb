@@ -219,7 +219,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         className="space-y-3"
         actions={info && <>
           {editType && <Button variant="outline" className="mr-auto" disabled={busy} onClick={async () => {
-            if (await confirmed('Remove type ' + current.name + ' from this project?', { accept: 'Remove', danger: true })) void edit({ kind: 'remove', name: current.name });
+            if (await confirmed('Remove type ' + current.name + ' from this project?', { accept: 'Remove', danger: true, text: 'The other types stay.' })) void edit({ kind: 'remove', name: current.name });
           }}>Remove type</Button>}
           <Button variant="outline" onClick={() => downloadBytes(
             new TextEncoder().encode(JSON.stringify(info, null, 2)), 'type-details.json')}>Export type details</Button>

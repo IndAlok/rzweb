@@ -159,9 +159,9 @@ try {
   const baseline = await until(() => labeled('Baseline project', 'select'), 'comparison project');
   const tiny = await until(() => [...baseline.options].find(option => option.textContent.trim().startsWith('tiny,')), 'saved tiny baseline');
   choose(baseline, tiny.value);
-  const revision = await until(() => [...labeled('Baseline revision', 'select').options]
+  const revision = await until(() => [...labeled('Saved version', 'select').options]
     .find(option => option.textContent.trim().startsWith('analysis,')), 'baseline analysis revision');
-  choose(labeled('Baseline revision', 'select'), revision.value);
+  choose(labeled('Saved version', 'select'), revision.value);
   await press('Compare');
   await until(() => labeled('Scope', 'select'), 'analysis differences');
   choose(labeled('Scope', 'select'), 'functions');

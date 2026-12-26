@@ -230,7 +230,7 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
             setEdited(row);
             showForm();
           } },
-          { label: 'Remove flag ' + row.name, blocked, danger: true, run: () => void confirmed('Remove flag ' + row.name + '?', { accept: 'Remove' }).then(yes => {
+          { label: 'Remove flag ' + row.name, blocked, danger: true, run: () => void confirmed('Remove flag ' + row.name + '?', { accept: 'Remove', text: 'Only the name is removed. What is at its address stays.' }).then(yes => {
             if (yes) void refresh(page.space, { kind: 'remove', name: row.name });
           }) },
         ];

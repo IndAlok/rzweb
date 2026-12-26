@@ -12,6 +12,8 @@ export function distance(from: Address, to: Address) {
 
 export interface PathPart {
   name: string;
+  // of a function whose name has lost signs.
+  original?: string;
   address: Address;
 }
 

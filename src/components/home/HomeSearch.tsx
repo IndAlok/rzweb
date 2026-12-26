@@ -1,7 +1,8 @@
 import { Search, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { nearness } from '@/components/ui/paletteSearch';
 import { commandsOf } from '@/components/shell/menus';
-import { findCommandsNamed, wholeFirst, type Offer } from '@/components/shell/offers';
+import { findCommandsNamed, nearestFirst, type Offer } from '@/components/shell/offers';
 import { Kbd } from '@/components/ui/Kbd';
 import type { BarMenu } from '@/components/ui/Menu';
 import { useCloseRequest } from '@/hooks/useCloseRequest';
@@ -57,12 +58,12 @@ export function HomeSearch({ projects, menus, onOpen }: Props) {
 
   const found = [false, true].flatMap(archived => filterProjects(projects, text, archived));
   const wanted = text ? findCommandsNamed(commands, text) : FIRST.flatMap(name => commands.filter(({ label }) => label === name));
-  const whole = (name?: string) => name?.toLowerCase() === text.toLowerCase();
-  const groups = !open ? [] : wholeFirst([
-    { title: 'Projects', whole: whole(found[0]?.name), offers: found.slice(0, MOST).map((project): Offer => ({
+  const near = (name = '') => Math.min(2, nearness(text, name));
+  const groups = !open ? [] : nearestFirst([
+    { title: 'Projects', near: near(found[0]?.name), offers: found.slice(0, MOST).map((project): Offer => ({
       id: project.id, label: projectName(project.name), code: true, note: project.archived ? 'archived' : undefined, run: () => finish(() => onOpen(project)),
     })) },
-    { title: 'Commands', whole: whole(wanted[0]?.label), offers: wanted.map(({ menu, label, keys, blocked, run }): Offer => ({
+    { title: 'Commands', near: near(wanted[0]?.label), offers: wanted.map(({ menu, label, keys, blocked, run }): Offer => ({
       id: menu + label, label, note: keys ?? menu, more: blocked, blocked, run: () => finish(run),
     })) },
   ]).filter(({ offers }) => offers.length);

@@ -40,6 +40,9 @@ export function enter(view: HTMLElement): () => void {
   return () => wait.disconnect();
 }
 
+// a dialog is about something else, so the page behind it stays as it is.
+export const covering = () => [...document.querySelectorAll('[role=dialog][data-state=open], [role=alertdialog]')].pop();
+
 const searches = '[data-find], input[type=search], input[aria-label^="Filter "], input[aria-label^="Search "]';
 
 // what searches in a view: its field, or a button that opens one.

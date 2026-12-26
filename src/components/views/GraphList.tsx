@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent, type RefObject } from 'react';
-import { Button } from '@/components/ui';
+import { Button, OriginalName } from '@/components/ui';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
 import type { GraphNode } from '@/lib/rizin/graphs';
 import type { indexGraph } from '@/lib/rizin/graphIndex';
@@ -11,7 +11,7 @@ export function NodeLink({ node, onSeek, className }: { node: GraphNode; onSeek:
   const offset = addressValue(node.offset);
   return (
     <button type="button" translate="no" className={cn('max-w-full truncate text-left align-bottom font-mono text-xs underline-offset-2 enabled:hover:underline pointer-coarse:py-2', className)} disabled={offset == null} onClick={() => onSeek(offset!)}>
-      {visibleText(node.label)}
+      {visibleText(node.label)}<OriginalName name={node.original} />
     </button>
   );
 }

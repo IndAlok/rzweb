@@ -40,6 +40,8 @@ export interface RzBinInfo {
 export interface RzFunction {
   offset: Address;
   name: string;
+  // the name in the file, when rizin's has lost signs of it.
+  original?: string;
   size: number;
   is_pure: string;
   realsz: number;
