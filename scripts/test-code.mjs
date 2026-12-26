@@ -540,7 +540,8 @@ check('the listing and the assembly beside it follow each other', async () => {
   const marked = () => [...new Set(all('[aria-label="Function listing"] [aria-current] ' + lineTitle).map(node => node.title.split(' ').pop()))].join();
   const visible = (node, frame) => {
     const [inner, outer] = [node, node.closest(frame)].map(element => element.getBoundingClientRect());
-    return inner.top >= outer.top && inner.bottom <= outer.bottom;
+    // a phone scrolls in pixels of its screen, which are fractions of these.
+    return inner.top > outer.top - 1 && inner.bottom < outer.bottom + 1;
   };
   // the instruction is selected in the assembly, its line is marked in the listing, and both are on screen.
   const both = at => address() === at && marked() === at && line(at)?.getAttribute('aria-selected') === 'true'
@@ -595,7 +596,7 @@ check('a pane that becomes lower keeps the selected line on screen', async () =>
   const drawer = async does => (await until(() => find(`[aria-label="${does} terminal drawer"]:enabled`), 'the button of the drawer')).click();
   for (const [name, box, row] of [['Disasm', () => find('[data-scroll]'), '[data-offset]'], [listingName(), decompiled, '[role=row]']]) {
     await view(name);
-    const inside = node => node.getBoundingClientRect().bottom <= box().getBoundingClientRect().bottom;
+    const inside = node => node.getBoundingClientRect().bottom < box().getBoundingClientRect().bottom + 1;
     const at = node => node.dataset.offset ? '0x' + BigInt(node.dataset.offset).toString(16) : node.querySelector(lineTitle)?.title.split(' ').pop();
     const last = await until(() => box() && [...box().querySelectorAll(row)].filter(node => at(node) && inside(node)).pop(), 'the last line on screen');
     // a scroll bar that comes late takes a part of clientHeight.
