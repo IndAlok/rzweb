@@ -149,6 +149,13 @@ describe('decoders', () => {
     expect(() => source.read(data.length - 10, new Uint8Array(20))).toThrow(/cut off/);
   });
 
+  it('refuses an xz filter that names more properties than its header has', () => {
+    const sum = (part: Uint8Array) => { const out = Buffer.alloc(4); out.writeUInt32LE(crc32(part)); return out; };
+    const flags = Uint8Array.of(0, 0), header = Uint8Array.of(2, 0, 33, 0xff, 0xff, 0xff, 0xff, 0x7f);
+    const packed = Buffer.concat([Uint8Array.of(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0), flags, sum(flags), header, sum(header)]);
+    expect(() => whole(unxz(new Input(sourceOf(packed))))).toThrow(/damaged/);
+  });
+
   it.skipIf(!has('xz') || !has('bzip2'))('read several streams in a row, filters and every checksum', () => {
     const run = (tool: string, args: string[], input: Uint8Array) => new Uint8Array(execFileSync(tool, args, { input, maxBuffer: 1 << 26 }));
     for (const check of ['none', 'crc32', 'crc64', 'sha256']) {
@@ -195,6 +202,7 @@ describe('containers of common tools', () => {
       expect(archive.notes).toEqual([]);
       const link = archive.members.findIndex((member) => /bin\/link$/.test(member.name));
       expect(archive.row(link).link).toBe('../one');
+      if (format === undefined && name.endsWith('.cpio')) expect(text(whole(archive.content(link).unpack()))).toBe('../one');
       expect(text(whole(archive.content(archive.resolve(archive.members[link].name)).unpack()))).toBe('x');
     });
   }

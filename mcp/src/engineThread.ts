@@ -29,7 +29,7 @@ export const isAnswer = (message: JSONRPCMessage) => !('method' in message) && '
 // the project of a call to one tool.
 function projectOf(message: JSONRPCMessage, tool: string) {
   if (!('method' in message) || message.method !== 'tools/call') return undefined;
-  const { name, arguments: input } = message.params as { name?: string; arguments?: { context_id?: string } };
+  const { name, arguments: input } = (message.params ?? {}) as { name?: string; arguments?: { context_id?: string } | null };
   return name === tool ? input?.context_id : undefined;
 }
 

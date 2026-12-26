@@ -99,7 +99,7 @@ test('an hour without a call ends the link', async () => {
 });
 
 test('a client that sends one number twice, or no call at all, is let go', async () => {
-  for (const second of [{ id: 1, call: { name: 'rename', args: { name: 'other' } } }, { id: 2, call: { name: 'rename', args: null } }, { id: 2, call: null }, null]) {
+  for (const second of [{ id: 1, call: { name: 'rename', args: { name: 'other' } } }, { id: 2, call: { name: 'rename', args: null } }, { id: 2, call: null }, null, {}, [], { bye: null }]) {
     const { tab, say, call, callTool, link, states } = await linked();
     call(1, 'rename', { name: 'shown' });
     await vi.waitFor(() => expect(states()).toEqual(['asks']));

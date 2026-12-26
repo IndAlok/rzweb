@@ -10,6 +10,7 @@ import { FileBytes, wholeFileBytes } from '../../../mcp/src/fileBytes';
 import { withoutWork, type ProjectFile } from '../../../mcp/src/projectFiles';
 import { endingOf, projectName } from '../../../mcp/src/names';
 import { checkRevision, functionCount, projectBase, untouchedAnalysis, type RevisionOrigin } from '../../../mcp/src/revision';
+import { isFileUse, requireSound, soundContext, works } from './soundRecord';
 import { cardKey, getContext, getDB, hasArtifact, listContexts, type ProjectCard, type StoredContext } from './contextList';
 import { heldOf } from './jobLock';
 import { address64 } from './mappedPage';
@@ -75,7 +76,7 @@ async function attachedTo<Mode extends IDBTransactionMode>(contexts: StoredConte
 }
 
 async function neededFiles<Mode extends IDBTransactionMode>(tx: Transaction<Mode>): Promise<FileUse[]> {
-  const contexts = await tx.objectStore('contexts').getAll() as StoredContext[];
+  const contexts = (await tx.objectStore('contexts').getAll() as StoredContext[]).map(soundContext);
   return [...contexts.map(({ artifactHash, fileSize }) => ({ hash: artifactHash, size: fileSize })), ...await attachedTo(contexts, tx)];
 }
 
@@ -301,7 +302,7 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
       }
       await index.put({ contextId: recoveryKey, recoveredId: id });
     }
-    const source: StoredContext | undefined = params.source && await tx.objectStore('contexts').get(params.source);
+    const source: StoredContext | undefined = params.source ? soundContext(await tx.objectStore('contexts').get(params.source)) : undefined;
     let { log } = params;
     if (source) {
       const { notes, tags, searches, bookmarks, text, seek, editedFrom } = source;
@@ -370,7 +371,7 @@ export async function updateContext(
 ): Promise<void> {
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
-    const current = await tx.store.get(id);
+    const current = soundContext(await tx.store.get(id));
     if (!current) throw new Error('Project no longer exists.');
     const name = projectName(patch.name ?? current.name);
     const ending = current.ending ?? endingOf(current.name) ?? '';
@@ -382,7 +383,7 @@ export async function updateContext(
 async function remember(id: string, state: Pick<RzwebContext, 'seek' | 'downloadedHash' | 'loadBase'>) {
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
-    const ctx = await tx.store.get(id);
+    const ctx = soundContext(await tx.store.get(id));
     if (!ctx) return false;
     await tx.store.put({ ...ctx, ...state });
     return true;
@@ -403,7 +404,7 @@ export async function recordAnalysisJob(
 ) {
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
-    const ctx = await tx.store.get(contextId);
+    const ctx = soundContext(await tx.store.get(contextId));
     if (!ctx || (status !== 'analyzing' && ctx.analysisJobId !== jobId)) return false;
     await tx.store.put({
       ...ctx, job: status, jobDetail, analysisJobId: status === 'analyzing' ? jobId : undefined,
@@ -417,7 +418,7 @@ export async function recordAnalysisJob(
 export async function recordAnalysisStage(contextId: string, jobId: string, stage: string) {
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
-    const ctx = await tx.store.get(contextId);
+    const ctx = soundContext(await tx.store.get(contextId));
     if (ctx?.analysisJobId !== jobId) return false;
     await tx.store.put({ ...ctx, jobDetail: stage });
     return true;
@@ -430,7 +431,7 @@ export async function deleteContext(id: string): Promise<void> {
   return atomicRemoval(() => db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readwrite'), async tx => {
     const contexts = tx.objectStore('contexts');
     const index = tx.objectStore('analysisIndex');
-    const ctx: StoredContext | undefined = await contexts.get(id);
+    const ctx: StoredContext | undefined = soundContext(await contexts.get(id));
     const attached = ctx ? await attachedTo([ctx], tx) : [];
     const revisions = tx.objectStore('revisions');
     for (const key of await revisions.index('contextId').getAllKeys(id)) await revisions.delete(key);
@@ -491,7 +492,7 @@ export async function commitRevision(
   return atomicWrite(() => db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readwrite'), async tx => {
     const contexts = tx.objectStore('contexts');
     const revisions = tx.objectStore('revisions');
-    const ctx = await contexts.get(contextId);
+    const ctx = soundContext(await contexts.get(contextId));
     if (!ctx) return null;
     if (options.analysisJobId !== undefined && ctx.analysisJobId !== options.analysisJobId) {
       throw new ProjectConflict();
@@ -564,8 +565,8 @@ export async function listRevisions(contextId: string): Promise<ContextRevision[
 
 function currentHistory(index: { history?: RevisionMeta[] } | undefined, head: string | null):
   index is { history: RevisionMeta[] } {
-  return Array.isArray(index?.history) && (head === null || index.history.some((entry) => entry.id === head)) &&
-    index.history.every((entry) => Number.isSafeInteger(entry.payloadBytes));
+  return Array.isArray(index?.history) && (head === null || index.history.some((entry) => entry?.id === head)) &&
+    index.history.every((entry) => Number.isSafeInteger(entry?.payloadBytes) && (entry.files === undefined || Array.isArray(entry.files) && entry.files.every(isFileUse)));
 }
 
 // a state that the user can name, not an automatic save.
@@ -593,7 +594,7 @@ async function scanHistory<Stores extends string[], Mode extends IDBTransactionM
 export async function listRevisionMeta(contextId: string): Promise<RevisionMeta[]> {
   const db = await getDB();
   return atomicWrite(() => db.transaction(['analysisIndex', 'contexts', 'revisions'], 'readwrite'), async tx => {
-    const context = await tx.objectStore('contexts').get(contextId);
+    const context = soundContext(await tx.objectStore('contexts').get(contextId));
     if (!context) return [];
     const index = tx.objectStore('analysisIndex');
     const existing = await index.get(contextId);
@@ -628,7 +629,7 @@ export async function pinRevision(contextId: string, revisionId: string, pinned:
 export async function deleteRevision(contextId: string, revisionId: string) {
   const db = await getDB();
   await atomicRemoval(() => db.transaction(['revisions', 'contexts', 'analysisIndex', 'artifacts'], 'readwrite'), async (tx, only) => {
-    const ctx = await tx.objectStore('contexts').get(contextId);
+    const ctx = soundContext(await tx.objectStore('contexts').get(contextId));
     const revisions = tx.objectStore('revisions');
     const row: StoredRevision | undefined = await revisions.get(revisionId);
     if (!ctx || !row || row.contextId !== contextId) throw new Error('Unknown project revision.');
@@ -682,6 +683,7 @@ export async function getRevision(id: string, original?: FileBytes | null): Prom
 }
 
 async function materialize(row: StoredRevision, original?: FileBytes | null): Promise<ContextRevision> {
+  requireSound(row);
   const ctx = await getContext(row.contextId);
   if (!ctx) throw new Error('Missing revision context.');
   const stored = row.image;
@@ -755,7 +757,7 @@ export async function toggleBookmark(id: string, input: number | string, name: s
   const address = Number.isSafeInteger(Number(exact)) ? Number(exact) : exact;
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
-    const ctx = (await tx.store.get(id)) as StoredContext | undefined;
+    const ctx = soundContext(await tx.store.get(id) as StoredContext | undefined);
     if (!ctx) throw new Error('Project no longer exists.');
     const bookmarks = (ctx.bookmarks ?? []).filter((m) => address64(m.address) !== exact);
     if (name) bookmarks.push({ name, address });
@@ -768,7 +770,7 @@ export async function toggleBookmark(id: string, input: number | string, name: s
 export async function saveNotes(id: string, notes: string, seen: string): Promise<void> {
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
-    const ctx = (await tx.store.get(id)) as StoredContext | undefined;
+    const ctx = soundContext(await tx.store.get(id) as StoredContext | undefined);
     if (!ctx) throw new Error('Project no longer exists.');
     if ((ctx.notes ?? '') !== seen) throw new Error('These notes were changed in another tab. Copy your text, then open them again.');
     await tx.store.put({ ...ctx, notes, updatedAt: Math.max(Date.now(), ctx.updatedAt + 1) });
@@ -791,7 +793,9 @@ export async function savedCounts(revisionId: string): Promise<ProjectCard> {
 
 // counts the data only. what the browser adds to it differs.
 function revisionSize(row: StoredRevision) {
-  const { image, editHistory } = row;
+  const { rzdb, image, editHistory } = row;
+  // its history still lists a damaged state.
+  if (!works(() => requireSound(row))) return 0;
   const changes =
     image instanceof Uint8Array
       ? image.byteLength
@@ -799,7 +803,7 @@ function revisionSize(row: StoredRevision) {
         ? image.bytes.byteLength + image.pages.byteLength + ('blocks' in image ? image.blocks.byteLength : 0)
         : 0;
   const history = editHistory?.edits.reduce((n, e) => n + e.before.byteLength + e.after.byteLength, 0) ?? 0;
-  return row.rzdb.byteLength + changes + history;
+  return rzdb.byteLength + changes + history;
 }
 
 // earlier builds saved another 'open' revision each time a project was reopened. only the first has no parent.
@@ -819,7 +823,7 @@ export async function storageReport() {
   const db = await getDB();
   // all heads and their histories are read at one moment. only old records without sizes are read whole, once.
   const tx = db.transaction(['contexts', 'revisions', 'analysisIndex', 'artifacts'], 'readonly');
-  const contexts = await tx.objectStore('contexts').getAll() as StoredContext[];
+  const contexts = (await tx.objectStore('contexts').getAll() as StoredContext[]).map(soundContext);
   const index = tx.objectStore('analysisIndex');
   const histories = await Promise.all(contexts.map(ctx => index.get(ctx.id)));
   const debug = await Promise.all(contexts.map(ctx => index.get('debug:' + ctx.id)));
@@ -912,7 +916,7 @@ export async function applyStorageCleanup(groups: TrimGroup[]) {
     const changed = () => new Error('Project changed. Refresh storage before removing revisions.');
     let removed = 0;
     for (const { contextId, head, ids } of groups) {
-      const ctx = await tx.objectStore('contexts').get(contextId);
+      const ctx = soundContext(await tx.objectStore('contexts').get(contextId));
       if (!ctx || ctx.currentRevisionId !== head || ctx.pinned) throw changed();
       const existing = await index.get(contextId);
       const history = currentHistory(existing, head) ? existing.history : await scanHistory(revisions, contextId);
@@ -969,7 +973,7 @@ export async function readDebugCompanion(id: string): Promise<CompanionRecords |
   const [context, saved] = await Promise.all([tx.objectStore('contexts').get(id),
     tx.objectStore('analysisIndex').get('debug:' + id)]);
   await tx.done;
-  return context && saved?.artifactHash === context.artifactHash ? saved.records : null;
+  return context && saved && saved.artifactHash === context.artifactHash ? saved.records : null;
 }
 
 export async function readWorkspace(id: string): Promise<Workspace> {
@@ -984,7 +988,7 @@ export async function readLog(id: string): Promise<LogEntry[] | undefined> {
 export async function rememberDebugCompanion(id: string, artifactHash: string, records: CompanionRecords | null) {
   const db = await getDB();
   return atomicWrite(() => db.transaction(['analysisIndex', 'contexts'], 'readwrite'), async tx => {
-    const ctx = await tx.objectStore('contexts').get(id);
+    const ctx = soundContext(await tx.objectStore('contexts').get(id));
     if (!ctx || ctx.artifactHash !== artifactHash) throw new Error('The project changed. Reopen it before attaching debug information.');
     const index = tx.objectStore('analysisIndex');
     const key = 'debug:' + id;
@@ -998,7 +1002,7 @@ export async function saveSearch(id: string, name: string, query: SavedQuery['qu
   if (!clean || clean.length > 80) throw new Error('Use a name of up to 80 characters.');
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
-    const ctx: StoredContext | undefined = await tx.store.get(id);
+    const ctx: StoredContext | undefined = soundContext(await tx.store.get(id));
     if (!ctx) throw new Error('The project no longer exists.');
     const next = (ctx.searches ?? []).filter(item => item.name !== clean);
     if (query) {

@@ -237,3 +237,17 @@ test('a save that ends in the middle leaves the old file', async t => {
   assert.deepEqual(await files.list(), { files: [], damaged: 1 });
   await files.remove('notes');
 });
+
+test('a file that arrives while its account is deleted does not bring it back', async t => {
+  const room = await space(t);
+  const files = new AccountFiles(room);
+  async function* late() {
+    yield randomBytes(100000);
+    await rm(room.folder, { recursive: true, force: true, maxRetries: 5 });
+    yield randomBytes(100000);
+  }
+  for (const content of [late(), [randomBytes(200000)]]) {
+    await assert.rejects(files.put('late', 200000, content), code('not-found'));
+    await assert.rejects(stat(room.folder), { code: 'ENOENT' });
+  }
+});

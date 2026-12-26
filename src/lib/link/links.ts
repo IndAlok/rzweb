@@ -164,8 +164,9 @@ export function serve(tab: string, wire: Wire, tools: ListedTool[], program: Too
       } else if ('cancel' in message) {
         open.get(message.cancel)?.stop.abort();
       } else {
+        if (typeof message.bye !== 'string') return wrong();
         wire.close();
-        finish(cutText(visibleText(String(message.bye)), LONGEST_REASON));
+        finish(cutText(visibleText(message.bye), LONGEST_REASON));
       }
     };
     running.set(tab, { end, decide: (id, yes) => open.get(id)?.decide?.(yes) });

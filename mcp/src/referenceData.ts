@@ -105,22 +105,22 @@ export async function readReferenceData(path: string, data: Uint8Array, engine?:
   if (info.engine !== engine) {
     throw invalid(`${info.name} ${info.version} was made for Rizin ${info.engine}, and this engine is ${engine ? 'Rizin ' + engine : 'of an unknown version'}.`);
   }
-  const listed = Object.entries(manifest.files ?? {}) as [string, { bytes?: unknown; sha256?: unknown }][];
+  const listed = Object.entries(manifest.files ?? {}) as [string, { bytes?: unknown; sha256?: unknown } | null][];
   if (!listed.length || listed.length > packFiles) throw invalid(`A pack holds between 1 and ${packFiles} files.`);
   const named = new Set(listed.map(([name]) => name));
   const extra = [...members.keys()].find(name => name !== manifestName && !named.has(name));
-  if (extra) throw invalid('The manifest does not list ' + extra + '.');
+  if (extra) throw invalid('The manifest does not list ' + (extra.trim() || JSON.stringify(extra)) + '.');
   if (listed.reduce((sum, [name]) => sum + (members.get(name)?.size ?? 0), 0) > packBytes) throw invalid('This pack has more than 256 MiB of files.');
   const found: ReferenceData = { pack: info, signatures: [], formats: [] };
-  for (const [name, { bytes, sha256: expected }] of listed) {
+  for (const [name, entry] of listed) {
     const member = members.get(name);
     if (!member) throw invalid('The pack lacks ' + name + '.');
     const isSignature = signaturePath.test(name);
     if (!isSignature && !formatPath.test(name)) {
       throw invalid(name + ' is in the wrong place. Signatures belong in sigdb/<format>/<processor>/<bits>, format files in format.');
     }
-    const content = member.size === bytes ? whole(pack.open(member).unpack(), packBytes) : undefined;
-    if (!content || await sha256(content) !== expected) throw invalid(name + ' is not the file that the manifest describes. The pack is damaged or was changed.');
+    const content = member.size === entry?.bytes ? whole(pack.open(member).unpack(), packBytes) : undefined;
+    if (!content || await sha256(content) !== entry?.sha256) throw invalid(name + ' is not the file that the manifest describes. The pack is damaged or was changed.');
     const wrong = isSignature ? undefined : readDefinitions(content);
     if (wrong) throw invalid(name + ' cannot be used. ' + wrong);
     (isSignature ? found.signatures : found.formats).push({ path: name, data: content });
