@@ -1,6 +1,6 @@
 // a picture of the start page and of every view, in both themes. a person compares them, nothing here does.
 // run it with RZWEB_SUITE=scripts/test-views.mjs npm run test:offline, or with run-suites.py: then the pictures are in suite-logs/views-1/
-import { analyzed, check, closeNotices, expect, fixture, home, launch, log, notices, open, painted, pause, run, runCommand, settled, view, views } from '/suite/page-kit.mjs';
+import { analyzed, check, closeNotices, complete, expect, fixture, home, launch, log, notices, open, painted, pause, run, runCommand, settled, view, views } from '/suite/page-kit.mjs';
 
 // nothing moves, and the status line does not say how long something took and when it was saved.
 const still = document.createElement('style');
@@ -10,6 +10,7 @@ still.textContent = `*, ::before, ::after { animation: none !important; transiti
 async function picture(name) {
   if (notices().length) await closeNotices();
   await document.fonts.ready;
+  await complete(name);
   await painted();
   await pause(300);
   const file = document.documentElement.dataset.theme + '-' + name.toLowerCase().replace(/\W+/g, '-');
