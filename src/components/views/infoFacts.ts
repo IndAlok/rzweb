@@ -143,15 +143,16 @@ function columnsOf(rows: Fields[], titles: Titled[], size: number, bits: number,
 }
 
 const pluginTitles: Titled[] = [['name', 'Name'], ['version', 'Version'], ['license', 'License'], ['commands', 'Command'], ['description', 'What it does'], ['author', 'Author']];
-// a linked plugin without a version is named by its commit.
+// a linked plugin without a version is named by its commit. rz-svd comes from the package svd.
 export const pluginTable = (rows: unknown[], linked: RuntimePlugin[]): InfoTable => {
   const listed = rows as Fields[];
+  const isRow = (row: Fields, { name }: RuntimePlugin) => row.name === name || row.name === 'rz-' + name;
   const plugins = [
-    ...linked.map(({ name, commit, license, commands }): Fields => {
-      const row = listed.find(row => row.name === name);
+    ...linked.map((plugin): Fields => {
+      const { name, commit, license, commands } = plugin, row = listed.find(row => isRow(row, plugin));
       return { ...row, name, version: row?.version || commit.slice(0, 8), license, commands: row?.commands ?? commands[0] };
     }),
-    ...listed.filter(row => !linked.some(({ name }) => name === row.name)),
+    ...listed.filter(row => !linked.some(plugin => isRow(row, plugin))),
   ];
   return { title: 'Plugins', rows: plugins, columns: columnsOf(plugins, pluginTitles, 0, 64), table: 'Lcj', note: 'Built into this engine. A command with ? behind it lists all of its kind.' };
 };

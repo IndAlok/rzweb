@@ -33,5 +33,7 @@ withEngine('lists every plugin of the engine, and the command of each that has s
   const { columns, rows } = pluginTable((await session.readRecords('Lcj')).items, linked);
   expect(columns.map(({ title }) => title).slice(0, 4)).toEqual(['Name', 'Version', 'License', 'Command']);
   expect(rows.map(row => row.name)).toEqual(expect.arrayContaining(['dex', 'java', ...linked.map(({ name }) => name)]));
+  const names = rows.map(row => String(row.name).replace(/^rz-/, ''));
+  expect(names).toEqual([...new Set(names)]);
   for (const { name, commit, license } of linked) expect(rows.find(row => row.name === name)).toMatchObject({ license, version: expect.stringMatching(new RegExp(`^(${commit.slice(0, 8)}|\\d+\\.)`)) });
 });

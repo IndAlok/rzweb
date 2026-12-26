@@ -76,6 +76,8 @@ the output of the terminal is read in **Screen reader mode**, a setting of the t
 | options of `rizin -h` | tested | four programs opened with each of 44 lines and compared with native (`test-start.cjs` of rzwasi), and through both servers and the page. what is not possible stands in the [readme](../README.md#options-of-rizin) |
 | a newer Rizin | partly | `follow.py` of rzwasi builds it and compares it with a native build of its commit. the page is not tested with it |
 
+<!-- commands -->of the 2135 commands of rizin 1858 work, 6 need a step that the answer names and 271 cannot run in a browser and say what does the same. 73 forms of the syntax work.<!-- /commands --> each is typed in the page, its terminal and both servers: [the list](commands.md).
+
 the comparison goes through every command, setting, processor, plug-in and data file. it is part of each engine package, and **Settings, Runtime** shows each entry with its reason. a word behind a command in help and completion says when it is not verified. `node scripts/support-counts.mjs <inventory.bin>` writes this table:
 
 - verified: the same answer as native Rizin on the samples
