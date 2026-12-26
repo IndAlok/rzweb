@@ -317,7 +317,10 @@ check('one component of a call graph is drawn alone', async () => {
   const whole = await drawing('call');
   choose(parts, '1');
   const size = Number(/\((\d+)\)/.exec(parts.selectedOptions[0].textContent)[1]);
-  await until(() => says('Showing ' + size + ' of ' + whole.nodes + ' functions'), 'one component');
+  // an import is drawn too and counted by itself.
+  const share = () => /Showing (\d+) of (\d+) functions?(?:, (\d+) imports?)? and/.exec(document.body.textContent)?.slice(1).map(count => Number(count ?? 0));
+  const [functions, known, imports] = await until(share, 'one component');
+  expect(functions + imports === size && known === whole.nodes - 1, `${functions} of ${known} functions and ${imports} imports for ${size} of ${whole.nodes} nodes`);
   const part = await drawing('call');
   if (!find('[aria-label="Graph overview"]')) button('Map').click();
   await until(() => all('[aria-label="Graph overview"] g rect').length === size, 'the map of the component');

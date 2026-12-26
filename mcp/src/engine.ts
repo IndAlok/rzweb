@@ -224,6 +224,8 @@ export class WasmEngine {
   private filePath = '';
   private projectPath = '';
   commandFiles?: CommandFiles;
+  // how many plugins the engine had linked when the project started.
+  private linked?: number;
   private debugFile: StagedFile | undefined;
   private target?: RawTarget;
   ownBase?: string;
@@ -337,6 +339,7 @@ export class WasmEngine {
     const id = api.createSession();
     if (!id) throw new Error(api.getLastError(0) || 'rzweb_create_session failed');
     this.sessionId = id;
+    this.linked = mod.linkedPlugins?.length;
     this.target = target;
     this.filePath = programPath(contextId, hash, ending);
     this.projectPath = `/work/${contextId}.rzdb`;
@@ -559,6 +562,6 @@ export class WasmEngine {
     this.target = this.loadBase = this.ownBase = undefined;
     this.record = emptyRecord();
     // the code of a plugin that a command loaded can have changed the engine, so the next project starts a new one.
-    if (this.module?.linkedPlugins?.some(path => !path.startsWith('/home/'))) this.module = this.api = null;
+    if (this.module?.linkedPlugins?.length !== this.linked) this.module = this.api = null;
   }
 }

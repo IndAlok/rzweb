@@ -236,7 +236,7 @@ check('the plugins of the engine are a list with license and command, and lead t
   const lead = () => sheet()?.querySelector('[aria-label="Open in Explorer, Plugins"]');
   await until(lead, 'the list of plugins');
   // a narrow page shows a row as lines.
-  const row = [...sheet().querySelectorAll('[aria-label="Plugins"] :is(tbody tr, li)')].find(node => node.textContent.startsWith('jsdec'))?.textContent;
+  const row = [...sheet().querySelectorAll('[aria-label="Plugins"] tbody tr, [aria-label="Plugins"] li')].find(node => node.textContent.startsWith('jsdec'))?.textContent;
   expect(/^jsdec.*?([0-9a-f]{8}|\d+\.\d).*BSD-3-Clause.*pdd/.test(row) && !/Bits/.test(row), 'jsdec reads ' + row);
   lead().click();
   await until(() => [...document.querySelectorAll('table tbody tr')].some(node => node.getClientRects().length && node.textContent.includes('java')), 'the plugins in the explorer');

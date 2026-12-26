@@ -80,11 +80,12 @@ const steps = [
   ['context_create', known => ({ context_id: undefined, path: known.file('sample.gz') })], ['context_create', known => ({ context_id: undefined, path: known.file('cut.gz') })],
   ['context_create', known => ({ context_id: undefined, path: known.file('noise'), target: { arch: 'arm', bits: 32, bigEndian: false, base: '0x8000' } })],
   ['context_create', known => ({ context_id: undefined, path: known.file('sample'), options: `-w -A -B 0x700000 -I '${known.file('early.rz')}' -i '${known.file('late.rz')}' -c 's; afl~?'` })],
-  ['analysis_cancel'], ['context_delete', known => ({ context_id: known.second, name: 'second' })], ['context_list', { context_id: undefined }],
+  ['analysis_cancel'], ['context_update', { archived: true }], ['context_list', { context_id: undefined, query: 'renamed' }, ({ elsewhere }) => assert.match(elsewhere, /archived: true/)],
+  ['context_delete', known => ({ context_id: known.second, name: 'second' })], ['context_list', { context_id: undefined }],
 ];
 // what cannot be answered.
 const refused = [
-  ['context_export_bundle', known => ({ path: known.file('project.zip') })], ['context_import', known => ({ context_id: undefined, path: known.file('sample') })],
+  ['context_export_bundle', known => ({ path: known.file('project.zip') })], ['context_import', known => ({ context_id: undefined, path: known.file('sample') })], ['context_import', known => ({ context_id: undefined, path: known.file('cut.rzwebprj') })],
   ['context_create', known => ({ context_id: undefined, path: known.file('empty') })], ['debug_companion_records', known => ({ path: known.file('noise') })],
   ['context_create', known => ({ context_id: undefined, path: known.file('sample'), options: '-b 77' })],
   ['binary_info', { context_id: unknown }], ['disasm', { address: 'somewhere' }], ['disasm', { address: '0xffffffffffff', count: 3 }], ['decompile', { address: '0x404010' }],
@@ -101,7 +102,7 @@ test('every tool answers what the local server answers', { skip, timeout: 900_00
   const local = await start(t, ['--allow-write', '--allow-raw']);
   const program = await readFile(sample);
   const noise = Buffer.from(Array.from({ length: 4096 }, (_, at) => at * 7919 >> 3 & 255));
-  const files = { sample: program, 'early.rz': Buffer.from('e asm.syntax=att\n'), 'late.rz': Buffer.from('e asm.syntax\ns 0x701106\n'), 'sample.gz': gzipSync(program), 'cut.gz': gzipSync(program).subarray(0, 3000), empty: Buffer.alloc(0), noise,
+  const files = { sample: program, 'early.rz': Buffer.from('e asm.syntax=att\n'), 'late.rz': Buffer.from('e asm.syntax\ns 0x701106\n'), 'sample.gz': gzipSync(program), 'cut.gz': gzipSync(program).subarray(0, 3000), 'cut.rzwebprj': Buffer.from('RZWEBPRJ\x04' + '\0'.repeat(200)), empty: Buffer.alloc(0), noise,
     shapes: await readFile(join(RZWEB_FIXTURES, 'dwarf4')), 'own.pat': Buffer.from('4883EC084883C408C3' + '.'.repeat(46) + ' 00 0000 0009 :0000 _fini \n'), 'chip.svd': Buffer.from(chip), 'shapes.c': Buffer.from('one\ntwo\nthree\nfour\nfive\nsix\nseven\n') };
   for (const [name, data] of Object.entries(files)) {
     await writeFile(join(local.root, name), data);

@@ -212,12 +212,16 @@ test('a plugin that a command loaded ends with its project', { skip: !RZWEB_WASM
   const { module } = engine;
   await engine.openContext('two', program);
   assert.ok(engine.module === module);
-  engine.module.FS.writeFile('/files/hello.so', hello);
-  engine.module.FS.writeFile('/files/start.rz', 'L /files/hello.so\n');
-  engine.cmd('. /files/start.rz');
-  assert.match(engine.cmd('hello you'), /^hello you, 0x/);
-  await engine.openContext('three', program);
-  assert.ok(engine.module !== module);
-  assert.equal(engine.module.linkedPlugins, undefined);
-  assert.match(engine.cmd('iI'), /^arch /m);
+  // from each folder that a command can write.
+  for (const folder of ['/files', '/home/web_user', '/tmp']) {
+    const { module } = engine;
+    module.FS.writeFile(`${folder}/hello.so`, hello);
+    module.FS.writeFile('/files/start.rz', `L ${folder}/hello.so\n`);
+    engine.cmd('. /files/start.rz');
+    assert.match(engine.cmd('hello you'), /^hello you, 0x/);
+    await engine.openContext('next', program);
+    assert.ok(engine.module !== module, folder);
+    assert.equal(engine.module.linkedPlugins, undefined);
+    assert.match(engine.cmd('iI'), /^arch /m);
+  }
 });

@@ -71,7 +71,8 @@ check('the answers are those of the server on this computer', async () => {
   const bytes = new Uint8Array(await new Blob([page.tiny, 'linked']).arrayBuffer());
   const data = btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
   const local = await order('local', { file: 'linked', data, calls: [['set_comment', { address: at, text: 'without a question' }], ...calls] });
-  const plain = answer => JSON.stringify(answer).replace(/"milliseconds\\*":\s*[\d.]+/g, '');
+  // jsdec writes the path of the file into its listing: behind the hash the page has the name there and the server the id of the project.
+  const plain = answer => JSON.stringify(answer).replace(/"milliseconds\\*":\s*[\d.]+/g, '').replace(/(\/work\/[0-9a-f]{16})-[^"\\\s]+/g, '$1');
   for (const [index, [name, args]] of calls.entries()) {
     const mine = plain(await call('First client', name, args)), other = plain(local[index + 1]);
     const from = Math.max(0, [...mine].findIndex((letter, at) => letter !== other[at]) - 120);

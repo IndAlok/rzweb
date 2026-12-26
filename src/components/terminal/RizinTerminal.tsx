@@ -1,5 +1,6 @@
 import type { StartRun } from '../../../mcp/src/startOptions';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { downloadBytes } from '@/lib/utils/download';
 import type { FitAddon } from '@xterm/addon-fit';
@@ -312,7 +313,8 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         };
         resizeObserver = new ResizeObserver(refit);
         resizeObserver.observe(container);
-        setTerminalReady(true);
+        // the session listens before a key can come.
+        flushSync(() => setTerminalReady(true));
       };
 
       setupFrame = requestAnimationFrame(setup);
@@ -322,13 +324,13 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         cancelAnimationFrame(setupFrame);
         cancelAnimationFrame(fitFrame);
         resizeObserver?.disconnect();
-        // xterm 5.5 starts a timer on open that nothing can cancel. it ends before the renderer goes.
+        // xterm 5.5 draws what was written in the next frame, which nothing can cancel. the renderer goes after it.
         const previous = term;
         if (previous) {
           previous.element?.remove();
-          setTimeout(() => {
+          previous.write('', () => requestAnimationFrame(() => setTimeout(() => {
             try { previous.dispose(); } catch { /* GPU context already lost. */ }
-          }, 0);
+          })));
         }
         terminalRef.current = null;
         fitAddonRef.current = null;
