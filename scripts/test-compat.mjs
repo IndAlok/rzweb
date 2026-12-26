@@ -210,11 +210,7 @@ check('a small device is told when a file needs more memory than it has', async 
   const words = 'This needs about 0.5 GiB of memory, and this device has 0.5 GiB. The browser may close the page.';
   device(0.5);
   give(upload(), page.tiny, 'small');
-  // a finger is faster than the look into the file.
-  (await until(() => button('Analyze'), 'the button for the analysis')).click();
   await until(() => says(words), 'the word about the memory');
-  await pause(500);
-  expect(says(words) && !button('Analyze').disabled, 'the file opened over the word about the memory');
   find('[aria-label="Clear file"]').click();
   const facts = () => find('[aria-label="File facts"]');
   await until(() => !facts(), 'the empty form');

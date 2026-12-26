@@ -1098,8 +1098,8 @@ export default function AnalysisPage() {
     return instance.startAnalysis(plan);
   };
 
-  const placed = currentFile?.target || activeInstance?.loadBase ? 'The older format cannot store where this file was loaded.'
-    : currentFile?.options ? 'The older format cannot store the options that this file was opened with.' : undefined;
+  const placed = currentFile?.target || activeInstance?.loadBase || currentFile?.options
+    ? 'The older format cannot store how this file was loaded.' : undefined;
 
   const onRow = useSteady({
     menu: (address: Address, row?: LineActions) => addressEntries(actionsAt(address), undefined, row),

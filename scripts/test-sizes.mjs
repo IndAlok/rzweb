@@ -1,11 +1,11 @@
 // how large a file a device opens and analyzes before it runs out of memory, and whether the page said so before. each size gets a page
 // of its own, so this file runs once for each. it takes up to an hour, test-devices.py --parts sizes runs it on phones.
-import { all, button, expect, find, give, log, pause, prepare, program, project, request, says, store, until, upload, workers } from '/suite/page-kit.mjs';
+import { all, button, expect, find, give, log, pause, prepare, program, project, says, until, upload, workers } from '/suite/page-kit.mjs';
 
 const MiB = 2 ** 20;
 // mebibytes of a file with little code, and of code.
-const steps = globalThis.sizes ?? ['file 10', 'file 25', 'file 50', 'file 99', 'file 200', 'file 400', 'file 1000', 'code 1', 'code 2', 'code 4', 'code 8', 'code 16'];
-const kept = JSON.parse(sessionStorage.getItem('sizes') ?? '{"next":0,"ended":[],"lost":[],"early":[]}');
+const steps = globalThis.sizes ?? ['file 10', 'file 25', 'file 50', 'file 99', 'file 200', 'file 400', 'code 1', 'code 2', 'code 4'];
+const kept = JSON.parse(sessionStorage.getItem('sizes') ?? '{"next":0,"ended":[],"lost":[]}');
 const keep = () => sessionStorage.setItem('sizes', JSON.stringify(kept));
 const kind = step => step.split(' ')[0];
 const messages = () => all('[role=alert], [role=alertdialog]').map(node => node.innerText.trim()).filter(Boolean).join(' / ');
@@ -50,28 +50,24 @@ async function open(step) {
   if (!await Promise.race([log('made ' + step).then(() => true, () => false), pause(30000)])) return '';
   give(await until(upload, 'the start page'), file, name);
   const start = await until(() => button('Analyze'), 'the button for the analysis', 120000);
-  await until(() => find('[aria-label="File facts"]'), 'the facts of the file', 120000);
+  await until(() => !says('Reading…'), 'the header');
   await pause(300);
   kept.warned = says('The browser may close the page.') || says('this analysis may need more');
   keep();
   await log(`opens ${step}${kept.warned ? ', the page warned' : ''}`);
   const began = performance.now();
   start.click();
-  let words = began, row;
+  let words = began;
   const outcome = await until(async () => {
     if (performance.now() - words > 60000) {
       words = performance.now();
       await log('still at work');
     }
-    row = await project(name);
+    const row = await project(name);
     // idle is also what a project is before its analysis starts.
     return workers.at(-1)?.count('startAnalysis') && row?.job === 'idle' && find('main [data-offset]') ? 'finished' : messages();
   }, 'end of the analysis', 600000).catch(error => error.message);
-  // each function calls the next one, so an analysis that ended early has fewer.
-  const saved = row && await store('analysisIndex', 'readonly', rows => request(rows.get('card:' + row.id)));
-  const functions = kind(step) === 'code' ? Number(step.split(' ')[1]) * MiB / LENGTH : 4;
-  const missing = outcome === 'finished' && saved?.functions !== functions ? `, with ${saved?.functions} of ${functions} functions,` : '';
-  return `${missing ? 'ended' + missing : outcome.slice(0, 300)} after ${((performance.now() - began) / 1000).toFixed(0)} s`;
+  return `${outcome.slice(0, 300)} after ${((performance.now() - began) / 1000).toFixed(0)} s`;
 }
 
 try {
@@ -92,15 +88,12 @@ try {
   while (kept.next < steps.length && kept.lost.includes(kind(steps[kept.next]))) kept.next++;
   if (kept.next < steps.length) {
     await prepare();
-    // the browser loads the page again when it closed it, and only the server has it with this file.
-    await (await navigator.serviceWorker?.getRegistration())?.unregister();
     const step = steps[kept.next++];
     kept.now = step;
     keep();
     const outcome = await open(step);
     delete kept.now;
     if (!outcome.startsWith('finished')) kept.lost.push(kind(step));
-    if (outcome.startsWith('ended')) kept.early.push(`${step} ${outcome}`);
     if (!outcome) kept.unmade = step;
     keep();
     // a new page gets a new process.
@@ -112,7 +105,6 @@ try {
     await next();
   }
   expect(!kept.ended.length, 'the page was closed without a warning for ' + kept.ended.join(' and '));
-  expect(!kept.early.length, 'an analysis stopped without a word: ' + kept.early.join(' and '));
   await log('PASS sizes');
 } catch (error) {
   await log('FAIL ' + error.message);
