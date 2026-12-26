@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { createStore, useStore } from 'zustand';
 import type { LineActions } from '@/components/shell/menus';
@@ -102,7 +102,7 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
   const code = useMemo<CodeNames>(() => ({ ...words, labels: labelLines(lines), places: new Set([...own, ...names.keys()]), assembly: result?.engine === 'pseudo' }), [words, lines, own, names, result]);
   const query = useStore(store, state => state.start === shown?.start ? state.query : '');
   const term = query.toLowerCase();
-  const hits = useMemo(() => term ? lines.flatMap((line, i) => line.toLowerCase().includes(term) ? [i] : []) : [], [lines, term]);
+  const texts = useCallback(() => lines.map(line => line.toLowerCase()), [lines]);
 
   const rowHeight = useRowHeight();
   const phone = useMedia(SMALL);
@@ -155,22 +155,6 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
     if (range) setRange(null);
     reveal(line, line + 1, AROUND);
   };
-  const search = (text: string) => {
-    store.setState({ start: shown?.start, query: text });
-    const wanted = text.toLowerCase();
-    // the next line from the cursor on, or the first one of all.
-    const has = (line: string) => line.toLowerCase().includes(wanted);
-    const from = Math.max(0, current);
-    const next = wanted ? lines.findIndex((line, i) => i >= from && has(line)) : -1;
-    const line = next >= 0 || !wanted ? next : lines.findIndex(has);
-    if (line >= 0) find(line);
-  };
-  const turn = (direction: 1 | -1) => {
-    if (!hits.length) return;
-    const next = direction > 0 ? hits.find(line => line > current) ?? hits[0] : [...hits].reverse().find(line => line < current) ?? hits[hits.length - 1];
-    find(next);
-  };
-
   // functions open here, and what is no code of a function in the listing.
   const follow = (at: Address) => (code.places.has(at) ? onFollow : onSeek)(at);
   const act = (link: HTMLElement, _line: number, beside: boolean) => {
@@ -256,8 +240,8 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
   ];
   const problem = lost ?? error;
   const name = visibleText(shown?.name || requireAddress(shown?.start ?? address));
-  const finder = lines.length > 0 && <FindLine field={field} query={query} hits={hits.length} hit={hits.indexOf(current)} onChange={search} onStep={turn}
-    onLeave={() => { search(''); box.current!.focus({ preventScroll: true }); }}
+  const finder = lines.length > 0 && <FindLine field={field} label="Search listing" query={query} texts={texts} current={current} onShow={find} nowhere="No match in this function."
+    onChange={text => store.setState({ start: shown?.start, query: text })} onLeave={() => { store.setState({ query: '' }); box.current!.focus({ preventScroll: true }); }}
     className={middle ? 'max-w-64 flex-[1_0_9rem] border-l border-rule' : 'h-[26px] shrink-0 border-b border-rule pointer-coarse:h-10'} />;
 
   const shownLines = character && lines.length ? Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i) : [];

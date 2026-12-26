@@ -304,7 +304,7 @@ withEngine('keeps an analysis pending when its save has no space', async ({ onTe
   const opened = (await getContext(id))!.currentRevisionId!;
   const full = fullStorage();
   onTestFinished(() => full.mockRestore());
-  const message = 'Saving the analysis failed. The browser has no space for this revision.';
+  const message = 'Saving the analysis failed. The browser has no space for this version.';
   expect(await session.startAnalysisJob()).toMatchObject({ status: 'failed', message });
   expect(session.snapshot()).toMatchObject({ analysisState: 'complete', pendingSave: true, saveIssue: { kind: 'quota' } });
   await expect(session.flush()).rejects.toThrow('There is no room left in this browser');

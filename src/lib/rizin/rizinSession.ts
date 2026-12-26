@@ -833,7 +833,7 @@ export class RizinSession {
   private rollBack(project: Uint8Array | null): void {
     if (!this.reopenProject(project)) {
       this._isOpen = false;
-      throw new Error('Could not undo the unfinished stage. Reopen the last saved revision.');
+      throw new Error('Could not undo the unfinished stage. Reopen the last saved version.');
     }
   }
 
@@ -1389,7 +1389,7 @@ export class RizinSession {
     this.stageImage(image);
     if (!this.reopenProject(project, seek)) {
       this._isOpen = false;
-      throw new Error('Could not go back to the project as it was. Reopen the last saved revision.');
+      throw new Error('Could not go back to the project as it was. Reopen the last saved version.');
     }
     this.followSeek();
   }
@@ -1486,7 +1486,7 @@ export class RizinSession {
         reopen(previous);
       } catch {
         this._isOpen = false;
-        throw new Error('Resize rollback failed. Reopen the last saved revision.');
+        throw new Error('Resize rollback failed. Reopen the last saved version.');
       }
       throw error;
     }
@@ -1525,7 +1525,7 @@ export class RizinSession {
     if (projectId && !project) throw new Error('The comparison project was removed.');
     const revision = revisionId ? await getRevision(revisionId, projectId ? null : this.original) : null;
     if (revisionId && (!revision || revision.contextId !== (projectId ?? current))) {
-      throw new Error('Comparison revision no longer available.');
+      throw new Error('The version to compare with is no longer stored.');
     }
     const baseline = revision?.image ?? (project ? await openOriginal(project.artifactHash) : this.original);
     if (!baseline) throw new Error('Comparison bytes unavailable.');
@@ -2690,7 +2690,7 @@ export class RizinSession {
     if (this.headersOutdated && headerReports.includes(name)) {
       if (!this.reopenProject(this.projectText.save())) {
         this._isOpen = false;
-        throw new Error('Rizin could not open the changed file. Reopen the last saved revision.');
+        throw new Error('Rizin could not open the changed file. Reopen the last saved version.');
       }
       for (const key of headerReports) this.loadArrayIntoAnalysis(key, ...reportCommands[key]);
       this.loadInfoIntoAnalysis();
@@ -2787,7 +2787,7 @@ export class RizinSession {
   private failedSave(error: unknown) {
     if (error instanceof ProjectConflict) this.reportSave({ kind: 'conflict', message: error.message });
     else if (error instanceof Error && error.name === 'QuotaExceededError') {
-      this.reportSave({ kind: 'quota', message: 'The browser has no space for this revision.' });
+      this.reportSave({ kind: 'quota', message: 'The browser has no space for this version.' });
     } else {
       this.reportSave({ kind: 'storage', message: error instanceof Error ? error.message : String(error) });
     }
@@ -3018,7 +3018,7 @@ export class RizinSession {
         if (nativeSessionReady) checkTypeDatabases(this.annotationCommand, this.module.databases);
         this.record = { ...this.record, files, work: start?.work };
       } else if (!nativeSessionReady || !await this.resume(restored)) {
-        throw new Error('Project restore failed. The saved revision was left unchanged.');
+        throw new Error('Project restore failed. The saved version was left unchanged.');
       }
     } catch (error) {
       await this.close();
@@ -3796,7 +3796,7 @@ export class RizinSession {
       this.changes = changes;
       if (!this.reopenProject(backup, seek)) {
         this._isOpen = false;
-        throw new Error('The edit and rollback failed. Reopen the last saved revision.');
+        throw new Error('The edit and rollback failed. Reopen the last saved version.');
       }
       if (this.persistDirty) this.schedulePersist();
       throw error;
@@ -3878,7 +3878,7 @@ export class RizinSession {
         }
         Object.assign(tab, { fileImage: state.image, loadBase: previous, imageChanged: state.imageChanged });
         tab._isOpen = false;
-        throw new Error('Could not go back to the project as it was. Reopen the last saved revision.');
+        throw new Error('Could not go back to the project as it was. Reopen the last saved version.');
       },
       openFresh: files => tab.openFresh(files),
       showMaps: maps => {

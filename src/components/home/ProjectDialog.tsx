@@ -15,7 +15,7 @@ export function ProjectDialog({ project, close }: { project: RzwebContext; close
           <p className="text-ink-2">SHA-256 <span translate="no" className="font-mono text-xs text-ink [overflow-wrap:anywhere]">{project.artifactHash}</span></p>
           <ProjectNotes contextId={project.id} />
           <RevisionHistory contextId={project.id} disabled={project.job === 'analyzing'} restore={async id => {
-            if (!await restoreRevision(project.id, id)) throw new Error('This revision is no longer stored.');
+            if (!await restoreRevision(project.id, id)) throw new Error('This version is no longer stored.');
           }} />
         </div>
       </DialogPanel>

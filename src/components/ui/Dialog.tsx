@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { useCloseRequest } from '@/hooks/useCloseRequest';
 import { cn } from '@/lib/utils';
 import { visibleText } from '@/lib/visibleText';
+import { NoticePlace } from './Notices';
 
 const Dialog = DialogPrimitive.Root;
 const DialogPortal = DialogPrimitive.Portal;
@@ -101,6 +102,7 @@ const DialogPanel = ({ title, text, width = 'md', tall, actions, submit, focusFi
       {text && <DialogPrimitive.Description asChild><div className="mt-1 max-w-prose text-ink-2 [overflow-wrap:anywhere]">{text}</div></DialogPrimitive.Description>}
     </div>
     {children && <div className={cn('scroll-edges min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-1 low:flex-none low:overflow-visible', className)}>{children}</div>}
+    <NoticePlace className="mx-5 mb-3 rounded border-x empty:hidden [&:not(:empty)]:border-b" />
     {actions && <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 px-5 pb-5 pt-1 max-sm:pb-3 short:pb-2">{actions}</div>}
   </>;
   const inside = 'flex min-h-0 flex-1 flex-col low:flex-none';

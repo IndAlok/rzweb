@@ -423,6 +423,7 @@ check('notes are saved as they are typed, and go with the project', async () => 
   await until(async () => (await stored()).notes === text, 'the saved notes');
   const { id } = await stored();
   expect((await notes()).value === text, 'the notes read ' + field('Notes', 'textarea').value);
+  await press(dialog, 'Export');
   await press(dialog, 'Export project');
   await until(() => files.has('noted.rzwebprj'), 'the project file');
   await dismiss();

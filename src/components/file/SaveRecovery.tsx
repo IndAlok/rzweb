@@ -42,7 +42,7 @@ export function SaveRecovery({ instance, id, name, exportProject, fork, reload }
         if (!active || head !== instance.head || instance.saveIssue) return;
         if (!project) setProblem({ kind: 'missing', message: 'This saved project was removed in another window.' });
         else if (project.currentRevisionId !== head) {
-          setProblem({ kind: 'conflict', message: 'Another window has saved a newer revision of this project.' });
+          setProblem({ kind: 'conflict', message: 'Another window has saved a newer version of this project.' });
         }
       } catch (error) {
         if (active) setProblem({ kind: 'storage', message: reasonOf(error) });
@@ -74,7 +74,7 @@ export function SaveRecovery({ instance, id, name, exportProject, fork, reload }
   }
   async function retry() {
     const saved = await instance.checkpoint();
-    if (saved) toast.success('Saved a new revision');
+    if (saved) toast.success('Saved a new version');
     return saved;
   }
   // the size of the revision that did not fit is not known. the last one is close to it.
@@ -96,8 +96,8 @@ export function SaveRecovery({ instance, id, name, exportProject, fork, reload }
         <Button disabled={busy} size="sm" variant="outline" onClick={() => void run(async () => { await retry(); })}>Retry save</Button>}
       {problem.kind !== 'missing' &&
         <Button disabled={busy} size="sm" variant="outline" onClick={() => void run(async () => {
-          if (await confirmed('Reopen the latest saved revision?', { accept: 'Discard changes', danger: true, text: 'The changes in this window are lost.' })) reload();
-        })}>Reload saved revision</Button>}
+          if (await confirmed('Reopen the latest saved version?', { accept: 'Discard changes', danger: true, text: 'The changes in this window are lost.' })) reload();
+        })}>Reload saved version</Button>}
       {needed !== null && <FreeSpace needed={needed} retry={retry} exportCopy={exportProject} onClose={() => setNeeded(null)} />}
     </section>
   );

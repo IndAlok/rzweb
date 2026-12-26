@@ -44,20 +44,25 @@ function rank(query: string, text: string) {
   if (at < 0) return null;
   if (text === query) return 0;
   if (text.endsWith('.' + query)) return 1;
-  const wordStart = at === 0 || !/[a-z0-9]/.test(text[at - 1]);
-  if (wordStart && at + query.length === text.length) return 2;
-  return at === 0 ? 3 : wordStart ? 4 : 5;
+  if (at === 0) return 2;
+  if (text.includes('.' + query)) return 3;
+  if (/[a-z0-9]/.test(text[at - 1])) return 6;
+  return at + query.length === text.length ? 4 : 5;
 }
+const isAddress = (query: string) => /^(?:0x)?[0-9a-f]+$/.test(query);
 
-export function isWhole(query: string, name: string) {
-  const [wanted, text] = [query.toLowerCase(), name.toLowerCase()];
-  return text === wanted || text.endsWith('.' + wanted);
+// how well a name or its address answers: 0 is the whole name, 1 its beginning, 2 a part, 4 only its letters. 3 is left for texts.
+export function nearness(query: string, name: string, at?: unknown): number {
+  const wanted = query.toLowerCase();
+  const place = rank(wanted, name.toLowerCase());
+  if (place !== null) return Math.min(2, place >> 1);
+  return isAddress(wanted) && tableAddress(at)?.includes(wanted) ? 2 : 4;
 }
 
 // the best rows for the query. it stops now and then, so that the page stays quick with some hundred thousand names.
 export function* finding<T>({ rows, name, at }: Names<T>, input: string): Work<T[]> {
   const query = input.toLowerCase();
-  const addresses = /^(?:0x)?[0-9a-f]+$/.test(query);
+  const addresses = isAddress(query);
   // the next letter goes on where the last one was.
   const entries = indexes.get(rows) ?? [];
   indexes.set(rows, entries);
@@ -72,13 +77,13 @@ export function* finding<T>({ rows, name, at }: Names<T>, input: string): Work<T
   let seen = 0;
   for (const entry of entries) {
     if (++seen % BATCH === 0) yield;
-    let place = rank(query, entry.text) ?? (addresses && addressOf(entry)?.includes(query) ? 4 : null);
+    let place = rank(query, entry.text) ?? (addresses && addressOf(entry)?.includes(query) ? 5 : null);
     if (place !== null) good++;
     else {
       if (good >= MAX_RESULTS) continue;
       const score = looseScore(query, entry.text);
       if (score < 0) continue;
-      place = 6 + 3 * query.length - score;
+      place = 7 + 3 * query.length - score;
     }
     const same = ranked[place] ??= [];
     if (same.length < MAX_RESULTS && addressOf(entry)) same.push(entry.row as T);

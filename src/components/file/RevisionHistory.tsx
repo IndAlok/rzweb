@@ -8,7 +8,6 @@ import {
 import { originText, reasonOf } from '@/lib/rizin/projectInfo';
 import type { RzwebContext } from '@/lib/rizin';
 import { counted, formatSize, plainText } from '@/lib/utils/format';
-import { downloadBytes } from '@/lib/utils/download';
 
 const labels = {
   open: 'Initial project', analysis: 'Analysis', edits: 'Edits',
@@ -76,24 +75,21 @@ export function RevisionHistory({ contextId, disabled, restore, openFork }: Prop
   const sourceOf = ({ kind, contextId: owner, revisionId }: NonNullable<NonNullable<RevisionMeta['identity']>['derivedFrom']>) => {
     if (kind === 'fork') return 'Copied from ' + plainText(projects.find(({ id }) => id === owner)?.name ?? project?.origin?.name ?? 'a deleted project');
     const saved = history.find(({ id }) => id === revisionId);
-    return 'Restored from ' + (saved ? `${labels[saved.reason]} of ${new Date(saved.createdAt).toLocaleString()}` : 'a revision that was removed since');
+    return 'Restored from ' + (saved ? `${labels[saved.reason]} of ${new Date(saved.createdAt).toLocaleString()}` : 'a version that was removed since');
   };
   const start = page * 20;
   return (
     <div className="grid grid-cols-1 gap-2">
       <p className="text-ink-2">
-        {from && plainText(from) + '. '}RzWeb keeps the last {autosaves === 1 ? 'autosave' : <>{autosaves} autosaves</>}, all snapshots and pinned revisions, the initial project, and the analysis before the first change.
+        {from && plainText(from) + '. '}RzWeb keeps the last {autosaves === 1 ? 'autosave' : <>{autosaves} autosaves</>}, all snapshots and pinned versions, the initial project, and the analysis before the first change.
         {log.length > 0 && ' Older edits stay by name under All edits.'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-auto" role="status">{counted(history.length, 'revision')}, {formatSize(history.reduce((n, r) => n + r.payloadBytes, 0))}</span>
+        <span className="mr-auto" role="status">{counted(history.length, 'saved version')}, {formatSize(history.reduce((n, r) => n + r.payloadBytes, 0))}</span>
         {history.length > 20 && <>
           <Button size="sm" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>Previous</Button>
           <Button size="sm" variant="outline" disabled={start + 20 >= history.length} onClick={() => setPage(page + 1)}>Next</Button>
         </>}
-        <Button size="sm" variant="outline" onClick={() => downloadBytes(
-          new TextEncoder().encode(JSON.stringify({ contextId, revisions: history, log }, null, 2)), 'revision-history.json',
-        )}>Export history</Button>
       </div>
       <div className="border-t border-rule" aria-busy={busy}>
         {history.slice(start, start + 20).map((rev) => {
@@ -129,12 +125,14 @@ export function RevisionHistory({ contextId, disabled, restore, openFork }: Prop
                   <Button size="sm" variant="outline" disabled={locked} onClick={() =>
                     void run(() => pinRevision(contextId, rev.id, !rev.pinned))}>{rev.pinned ? 'Unpin' : 'Pin'}</Button>}
                 {!head && !rev.pinned && <Button size="sm" variant="ghost" disabled={locked} onClick={async () => {
-                  if (await confirmed('Delete this saved revision?', { accept: 'Delete', danger: true, text: 'This cannot be undone.' }))
+                  if (await confirmed(`Delete “${labels[rev.reason]}” of ${new Date(rev.createdAt).toLocaleString()}?`, {
+                    accept: 'Delete', danger: true, text: 'This cannot be undone. The project and its other snapshots stay.',
+                  }))
                     void run(() => deleteRevision(contextId, rev.id));
                 }}>Delete</Button>}
               </div>
               <details>
-                <summary className="w-fit cursor-pointer py-0.5 text-ink-2 pointer-coarse:py-3">Revision details</summary>
+                <summary className="w-fit cursor-pointer py-0.5 text-ink-2 pointer-coarse:py-3">Details</summary>
                 <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-xs [&>dd]:font-mono [&>dt]:text-ink-2 [overflow-wrap:anywhere]">
                   <dt>ID</dt><dd>{rev.id}</dd>
                   {rev.parentId && <><dt>Parent</dt><dd>{rev.parentId}</dd></>}

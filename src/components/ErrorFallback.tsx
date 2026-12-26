@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { FallbackProps } from 'react-error-boundary';
 import { Button } from '@/components/ui';
+import { NoticePlace } from '@/components/ui/Notices';
 import { ProblemReport } from '@/components/ui/ProblemReport';
 import { noteFailure } from '@/lib/failures';
 import { OfflineRecoveryLink } from './OfflineRecoveryLink';
@@ -43,9 +44,10 @@ export function ErrorFallback({ error, resetErrorBoundary, title = 'Something we
 
 export function RouteError({ error }: { error: unknown }) {
   useEffect(() => noteFailure('page', error), [error]);
-  return (
+  return <>
     <ErrorFallback error={error} title="This page could not be opened" retry="Reload"
       advice="Reload the page or go home. A lost connection or a newer version of the app can cause this. Saved projects are kept."
       resetErrorBoundary={() => window.location.reload()} />
-  );
+    <NoticePlace className="sticky bottom-0" />
+  </>;
 }
