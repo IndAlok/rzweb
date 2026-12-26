@@ -36,10 +36,10 @@ type Shape = { size: number | null; align: number } & (
 type RecordShape = Extract<Shape, { kind: 'record' }>;
 
 // rizin knows these only by one of their names.
-export const spellings: Record<string, string> = {
+export const spellings: ReadonlyMap<string, string> = new Map(Object.entries({
   unsigned: 'unsigned int', signed: 'int', 'signed int': 'int', 'int signed': 'int', 'int unsigned': 'unsigned int',
   'char unsigned': 'unsigned char', 'char signed': 'signed char',
-};
+}));
 
 const maxValues = 1024;
 // a listing page reads this many bytes at most.
@@ -101,7 +101,7 @@ export function typeReader(run: Command, project?: () => string) {
   }
 
   function named(spelling: string, depth: number): Shape {
-    const name = spellings[spelling] ?? spelling;
+    const name = spellings.get(spelling) ?? spelling;
     const known = records.get(name);
     if (known) return known;
     const text = depth > 32 ? '' : run('tj ' + literal(name));

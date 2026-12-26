@@ -128,7 +128,7 @@ const includeOf = (line: string) => /^\s*#\s*include\s*(["<])([^">]+)[">]\s*$/.e
             macros.set(macro, { body, call: Boolean(call) });
           } else if (word === 'undef') macros.delete(rest);
           else if (word === 'pragma' && rest === 'once') once.add(name);
-          else fail(at, 'RzWeb cannot apply #' + word + ' ' + rest + '. Leave the line out if the declarations do not depend on it.');
+          else fail(at, 'RzWeb cannot apply ' + shortened('#' + word + ' ' + rest) + '. Leave the line out if the declarations do not depend on it.');
         }
         emit('');
       }

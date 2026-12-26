@@ -46,7 +46,7 @@ import { parseNativeJson } from './nativeJson.js';
 import { longestMinimum, stringEncodings, withScan } from './stringScan.js';
 import { highlightColors, prepareAnnotation, type AnnotationEdit } from './annotation.js';
 import { errorResult, failure, jsonResult, lineSize, replyLimit, textSize, type ToolAnswer } from './reply.js';
-import { codeOf, reasonOf, ToolError, type ErrorCode } from './toolError.js';
+import { codeOf, nullIfDamaged, reasonOf, ToolError, type ErrorCode } from './toolError.js';
 import { functionListing, type DecompilerChoice } from './decompiler.js';
 import { dispositions, filterInventory } from './runtimeInventory.js';
 import { address64, addressValue, location, requireAddress } from './location.js';
@@ -678,7 +678,11 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       inputSchema: { context_id: z.string(), name: z.string() },
     },
     exclusive(async ({ context_id, name }) => {
-      const ctx = await requireContext(context_id);
+      const ctx = await requireContext(context_id).catch(error => {
+        // the list shows a damaged project by the name of its record.
+        if (name === context_id + '.json') return nullIfDamaged(error) ?? { name, job: 'idle' };
+        throw error;
+      });
       if (ctx.name !== name) return errorResult('name-mismatch', 'Nothing was deleted. The name of this project is ' + JSON.stringify(ctx.name) + '.');
       if (ctx.job === 'analyzing') return errorResult('busy', 'Nothing was deleted. This project is being analyzed.');
       if (engine.currentContextId === context_id) engine.close();
@@ -953,7 +957,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   const importBundle = async (bundle: ProjectBundle, { name, place, size }: ClientFile, extra: Extra) => {
     if (bundle.binary) return addProject(bundle, FileBytes.of(bundle.binary), name);
     const { originalHash: hash, fileSize = 0 } = bundle.metadata!;
-    const known = await store.getArtifact(hash!);
+    const known = await store.getArtifact(hash!).catch(nullIfDamaged);
     if (known) return addProject(bundle, known.data, name, hash);
     // the project file ends with it.
     return store.importFile(place, { offset: size - fileSize, size: fileSize }, reading(extra, fileSize), async (data, found) => {
@@ -999,7 +1003,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       try {
         if (ctx) return jsonResult({ context_id, revision_id: await importDatabase(ctx, data.whole()) });
         const bundle = await readProject(data, async hash => {
-          const known = (await store.getArtifact(hash))?.data;
+          const known = (await store.getArtifact(hash).catch(nullIfDamaged))?.data;
           return known?.source.data ?? known;
         });
         return jsonResult({ context_id: await importBundle(bundle!, file, extra) });

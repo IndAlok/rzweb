@@ -73,6 +73,9 @@ export function textWindow(text: string, limit: number) {
 export class OutputTooLarge extends Error {}
 
 export function requireComplete(report: CommandReport): string {
+  // after commands such as `r 10` or `ob-*` only the bytes are left.
+  if (/No binary object currently selected/.test(report.error ?? ''))
+    throw new ToolError('unsupported', 'This project has no program loaded any more, only its bytes. To list what is in the program, undo the last change or open an earlier revision.');
   if (report.error) throw new Error(report.error);
   if (report.truncated) throw new OutputTooLarge('Command output was truncated (' + report.outputBytes + ' bytes).');
   if (report.invalidUtf8) throw new Error('Command returned invalid UTF-8.');
