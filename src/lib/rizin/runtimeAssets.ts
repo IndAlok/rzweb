@@ -1,5 +1,5 @@
 import { readerOf } from '../../../mcp/src/answerReader';
-import { parseInventory } from '../../../mcp/src/runtimeInventory';
+import { inventoryFile, inventoryText, parseInventory } from '../../../mcp/src/runtimeInventory';
 import { checkAsset, parseManifest, type RuntimeFile } from '../../../mcp/src/runtimeManifest';
 
 export async function sha256(data: BufferSource) {
@@ -66,10 +66,11 @@ export async function verifiedManifest(base: string, pin: string, request = fetc
 export async function runtimeReport(base: string, pin: string, evidence?: string, request = fetch) {
   const { manifest, raw } = await verifiedManifest(base, pin, request);
   if (!evidence) return { manifest, raw };
-  const report = await readAsset(base, 'inventory.json', request, (_, digest) => {
+  const packed = await readAsset(base, inventoryFile, request, (_, digest) => {
     if (digest !== evidence) throw new Error('Native report digest mismatch.');
   });
-  return { manifest, raw, inventory: parseInventory(new TextDecoder().decode(report), manifest, pin), report };
+  const report = inventoryText(new Uint8Array(packed));
+  return { manifest, raw, inventory: parseInventory(report, manifest, pin), report };
 }
 
 // checks the bytes that the worker runs, on first use and offline.

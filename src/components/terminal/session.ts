@@ -1,5 +1,7 @@
 import type { Terminal } from '@xterm/xterm';
 import { describeRequest } from '@/lib/rizin/closing';
+import { whyUnavailable } from '../../../mcp/src/unavailable';
+import { commandMarks, helpOf, markHelp, markText } from '@/lib/rizin/commandMarks';
 import { PATIENCE, type RizinInstance } from '@/lib/rizin/RizinInstance';
 import { moveCaret } from '@/lib/rizin/terminalText';
 import { statements } from '../../../mcp/src/command';
@@ -368,6 +370,19 @@ export class TerminalSession {
       if (cleared >= 0) this.clear();
       const shown = cleared < 0 ? report.output : report.output.slice(cleared + 4).replace(cursorHome, '');
       if (shown.trim()) output = shown.replace(erase, '').split('\n');
+      const asked = helpOf(command);
+      if (asked !== undefined && output.length) {
+        const reason = whyUnavailable(asked);
+        if (reason) notes.push(dim(reason));
+        try {
+          const marks = await commandMarks();
+          output = markHelp(output, marks);
+          const mark = marks.get(asked);
+          if (mark) notes.push(dim(markText(asked, mark)));
+        } catch (error) {
+          notes.push(yellow(plainText((error as Error).message)));
+        }
+      }
     } catch (error) {
       failed = true;
       notes = [error instanceof DOMException ? yellow(error.message) : color('31', plainText(String(error)))];

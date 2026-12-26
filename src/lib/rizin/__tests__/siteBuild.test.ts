@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import { build, resolveConfig, type Rollup } from 'vite';
 import { afterEach, expect, it, vi } from 'vitest';
 import config, { pinEngine } from '../../../../vite.config';
@@ -33,7 +34,17 @@ const manifest = JSON.stringify({
 });
 const digest = createHash('sha256').update(manifest).digest('hex');
 const url = 'https://engines.test/engine';
-const serve = (body: string, status = 200) => vi.fn(async (_: RequestInfo | URL) => new Response(body, { status }));
+// an engine of today without a report beside it.
+const serve = (body: string, status = 200) => vi.fn(async (target: RequestInfo | URL) =>
+  String(target).endsWith('/inventory.bin') ? new Response('', { status: 404 }) : new Response(body, { status }));
+const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
+const reportOf = (raw: string, item: object = { status: 'unverified' }, counts: object = { unverified: 1 }) => JSON.stringify({
+  schema: 1, version: '0.9.1', variant: 'stock', source: 'a'.repeat(40), build: sha256(raw), fixtures: {},
+  items: { 'command/ij': { family: 'command.i', interface: 'session', reason: 'Compared', ...item } },
+  coverage: { 'session/command.i': {
+    verified: 0, partial: 0, unverified: 0, unsupported: 0, regression: 0, applicable: 1, ...counts,
+  } },
+});
 
 it('pins a normal build to the engine that engine.json names', async () => {
   const request = serve(manifest);
@@ -41,6 +52,7 @@ it('pins a normal build to the engine that engine.json names', async () => {
   expect(await pinEngine({}, { url, manifest: digest }, request)).toEqual({
     VITE_WASM_BASE_URL: `${url}/${id}`,
     VITE_RIZIN_MANIFEST_SHA256: digest,
+    VITE_RIZIN_INVENTORY_SHA256: '',
     VITE_RIZIN_VERSION: `0.9.1 stock (${id})`,
   });
   expect(await pinEngine({}, { url, manifest: digest, mirror: 'https://second.test/engine' }, request))
@@ -50,7 +62,21 @@ it('pins a normal build to the engine that engine.json names', async () => {
   expect(await pinEngine({}, { url, manifest: pinned }, serve(dev)))
     .toMatchObject({ VITE_RIZIN_VERSION: `0.10.0 dev 2026-12-23 stock (${pinned.slice(0, 16)})` });
   // the second place may be away while the site is built.
-  expect(new Set(request.mock.calls.map(([target]) => target))).toEqual(new Set([`${url}/${id}/manifest.json`]));
+  expect(new Set(request.mock.calls.map(([target]) => target))).toEqual(new Set(['manifest.json', 'inventory.bin'].map(name => `${url}/${id}/${name}`)));
+});
+
+it('pins the report beside the engine, says when there is none, and refuses the one of another engine', async () => {
+  const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const host = (report: Uint8Array | undefined, status = 200) => vi.fn(async (target: RequestInfo | URL) =>
+    String(target).endsWith('/manifest.json') ? new Response(manifest) : new Response(report as BodyInit, { status }));
+  const packed = new Uint8Array(gzipSync(reportOf(manifest)));
+  expect(await pinEngine({}, { url, manifest: digest }, host(packed))).toMatchObject({ VITE_RIZIN_INVENTORY_SHA256: sha256(packed) });
+  expect(said).not.toHaveBeenCalled();
+  expect(await pinEngine({}, { url, manifest: digest }, serve(manifest))).toMatchObject({ VITE_RIZIN_INVENTORY_SHA256: '' });
+  expect(said.mock.calls.flat().join()).toContain('no comparison with native Rizin');
+  await expect(pinEngine({}, { url, manifest: digest }, host(new Uint8Array(gzipSync(reportOf(manifest + ' ')))))).rejects.toThrow('does not identify this runtime');
+  await expect(pinEngine({}, { url, manifest: digest }, host(undefined, 503))).rejects.toThrow(/inventory\.bin.*503/);
+  said.mockRestore();
 });
 
 it('stops a build whose engine is missing, unpublished or different', async () => {
@@ -103,7 +129,6 @@ it('ships the terms of every package that the app and its worker bundle', async 
 });
 
 it('stops an offline build at an engine without license texts or a report that the app would refuse', async () => {
-  const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
   const asset = (text: string) => ({ bytes: text.length, sha256: sha256(text) });
   const engine: Record<string, unknown> = {
     version: '0.9.1', variant: 'stock', source: 'a'.repeat(40),
@@ -119,16 +144,13 @@ it('stops an offline build at an engine without license texts or a report that t
   expect(await stop()).toContain('LICENSES.txt');
   const raw = JSON.stringify({ ...engine, licenses: asset('terms') });
   await writeFile(join(pkg, 'manifest.json'), raw);
-  const report = (item: object, counts: object) => writeFile(join(pkg, 'report.json'), JSON.stringify({
-    schema: 1, version: '0.9.1', variant: 'stock', source: 'a'.repeat(40), build: sha256(raw), fixtures: {},
-    items: { 'command/ij': { family: 'command.i', interface: 'session', reason: 'Compared', ...item } },
-    coverage: { 'session/command.i': {
-      verified: 0, partial: 0, unverified: 0, unsupported: 0, regression: 0, applicable: 1, ...counts,
-    } },
-  }));
+  const report = (item: object, counts: object) => writeFile(join(pkg, 'report.json'), reportOf(raw, item, counts));
   const inventory = { RZWEB_INVENTORY: join(pkg, 'report.json') };
   await report({ status: 'unverified' }, { unverified: 501 });
   expect(await stop(inventory)).toContain('Coverage mismatch for session/command.i');
   await report({ status: 'regression' }, { regression: 1 });
   expect(await stop(inventory)).toContain('unresolved regressions');
+  // without a report of its own the build takes the one of the package.
+  await writeFile(join(pkg, 'inventory.bin'), gzipSync(reportOf(raw + ' ')));
+  expect(await stop()).toContain('does not identify this runtime');
 }, 60000);

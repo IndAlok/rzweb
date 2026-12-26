@@ -39,7 +39,7 @@ import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotat
 import { functionListing, listingEngines, type DecompilerChoice } from '../../../mcp/src/decompiler';
 import { formatSize } from '../utils/format';
 import { completionLine, scalarBoundary } from './terminalText';
-import { commandBridge, commandEffect, onlyComments, OutputTooLarge, requireComplete, textWindow, writesBytes, writesLocked, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
+import { commandBridge, commandEffect, holdDecoder, onlyComments, OutputTooLarge, requireComplete, textWindow, writesBytes, writesLocked, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
 import { address64, instructionPage, mappedPage, readableMapping, withMarkedData, type OpenFile } from './mappedPage';
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
@@ -1255,10 +1255,6 @@ export class RizinSession {
   // --- Raw file access (hex editor) -----------------------------------------
   // The hex view works on the raw file image at physical offsets, so search and
   // edits are like HxD (hehe) (every byte, mapped or not).
-
-  private decoder(): string {
-    return ['asm.arch', 'asm.bits'].map(name => `e ${name}=${this.readView('e ' + name).trim()}`).join(';');
-  }
 
   private readView = (cmd: string) => {
     const result = this.runSessionCommand(cmd, {
@@ -3148,9 +3144,8 @@ export class RizinSession {
           finalCmd = `${this.getConfiguredAnalysisCommand()};${finalCmd}`;
         }
 
-        const known = commandEffect(originalCmd);
-        // listing code beside a bits hint leaves the hint's width selected.
-        const decoder = this.hasNativeSession() && known !== 'file' && !originalCmd.includes('asm.') ? this.decoder() : '';
+        const restoreDecoder = this.hasNativeSession() ? holdDecoder(this.readView, setting =>
+          this.runNativeCommand(setting, { context: 'metadata', commandLabel: 'Decoder', suppressNotice: true, direct: true }), originalCmd) : null;
         const removed = this.hasNativeSession() ? watchRemovals(this.readView, originalCmd, this.record.removed) : null;
         // the bytes wait in the cache, which `oo` empties.
         if (this.writeMode && writesBytes(originalCmd)) finalCmd = finalCmd.replace(/;(?=\s*oo[bmn]?\s*(?:$|[;\s]))/g, ';wci;');
@@ -3159,9 +3154,7 @@ export class RizinSession {
           commandLabel: 'Command output',
           returnFailure: true, direct: true,
         });
-        if (decoder && decoder !== this.decoder()) {
-          this.runNativeCommand(decoder, { context: 'metadata', commandLabel: 'Decoder', suppressNotice: true, direct: true });
-        }
+        restoreDecoder?.();
 
         // before the refresh below runs commands of its own.
         this.lastCommandStderr = result.stderr;

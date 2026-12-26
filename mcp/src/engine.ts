@@ -15,7 +15,7 @@ import { checkTypeDatabases } from './typeWorkspace.js';
 import { dropChangedVariables } from './typedAddress.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { engineFacts, type DataFile } from './referenceData.js';
-import { parseInventory, type RuntimeInventory } from './runtimeInventory.js';
+import { inventoryFile, inventoryText, parseInventory, type RuntimeInventory } from './runtimeInventory.js';
 import { checkAsset, checkSessionExports, hasPatch, parseManifest, type RuntimeFile } from './runtimeManifest.js';
 import { EngineFile, type EngineFiles } from './engineFile.js';
 import type { Progress } from './fileSearch.js';
@@ -162,6 +162,14 @@ function keepsLists(command: string) {
   return besideLists.test(read) || commandEffect(read) === 'none';
 }
 
+// the report of the comparison with native rizin, of a run of its own or of the package.
+export function inventoryPath() {
+  const { RZWEB_INVENTORY: own } = process.env;
+  const { dir } = own ? {} : engineFolder();
+  const packed = dir && path.join(dir, inventoryFile);
+  return own || (packed && fs.existsSync(packed) ? packed : undefined);
+}
+
 export class WasmEngine {
   runtimeKey?: string;
   private loaded?: ReturnType<typeof distribution>;
@@ -171,9 +179,9 @@ export class WasmEngine {
     const runtime = this.module ? this.loaded : dir ? distribution(dir, pin) : undefined;
     if (!runtime) return { installed: Boolean(dir), loaded: Boolean(this.module), pinned: false };
     const { manifest, build, pinned } = runtime;
-    const filename = process.env.RZWEB_INVENTORY;
+    const filename = inventoryPath();
     const inventory = withInventory && filename
-      ? parseInventory(fs.readFileSync(filename, 'utf8'), manifest, build)
+      ? parseInventory(inventoryText(fs.readFileSync(filename)), manifest, build)
       : undefined;
     return {
       installed: true, loaded: Boolean(this.module), pinned, build,

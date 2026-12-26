@@ -15,6 +15,7 @@ import { tabState } from '@/lib/utils/tabState';
 import { useTheme } from '@/providers';
 import { useReducedMotion } from '@/hooks';
 import { ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { markText, useCommandMarks } from '@/lib/rizin/commandMarks';
 import type { RizinInstance } from '@/lib/rizin';
 import { Button } from '@/components/ui';
 import { engineWords } from '@/lib/rizin/projectCard';
@@ -408,6 +409,9 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       else node.style.top = (line + 1) * row + 4 + 'px';
     }, []);
     const catalog = completion ? rizin?.getCommandCatalog() : undefined;
+    const { marks, problem } = useCommandMarks(!!completion);
+    const chosen = completion?.options[completion.selected];
+    const chosenMark = chosen !== undefined && catalog?.[chosen] && marks.get(chosen);
 
     const screen = (
       <div className="relative min-h-[60px] flex-1">
@@ -432,6 +436,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
               {completion.options.map((option, index) => {
                 const isSelected = index === completion.selected;
                 const help = catalog?.[option];
+                const mark = help && marks.get(option);
                 return (
                   <div
                     key={`${option}-${index}`}
@@ -446,10 +451,12 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
                   >
                     <span translate="no" className="max-w-[60%] shrink-0 truncate font-mono">{option}{help?.args && <span className={isSelected ? '' : 'text-ink-3'}> {help.args}</span>}</span>
                     <span className={cn('min-w-0 truncate', !isSelected && 'text-ink-2')}>{help?.summary || help?.description}</span>
+                    {mark && <span className={cn('ml-auto shrink-0', !isSelected && 'text-ink-3')}>{mark.status}</span>}
                   </div>
                 );
               })}
             </div>
+            {(chosenMark || problem) && <p className="shrink-0 border-t border-rule px-3 py-1 text-xs text-ink-2">{chosenMark ? markText(chosen!, chosenMark) : problem}</p>}
             <p className="shrink-0 border-t border-rule px-3 py-1 text-xs text-ink-3">
               {completion.options.length === 1 ? '1 match' : completion.options.length + ' matches'}. Tab completes, up and down choose one for Enter.
             </p>

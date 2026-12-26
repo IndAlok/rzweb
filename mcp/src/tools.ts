@@ -62,7 +62,7 @@ import {
 import { findCommands, readCatalog } from './commandHelp.js';
 import { commandAdvice } from './commandAdvice.js';
 import { changedFirst, findSettings, prepareSetting, readSettings, refusedSetting, type SettingScope } from './settings.js';
-import { commandEffect, OutputTooLarge, textWindow, writesBytes, type CommandReport, requireComplete } from './command.js';
+import { commandEffect, OutputTooLarge, textWindow, writesBytes, type CommandReport, requireComplete, holdDecoder } from './command.js';
 import { EditHistory } from './editHistory.js';
 import { checkFileSize, FileBytes, readWhole, wholeFileBytes } from './fileBytes.js';
 import * as z from 'zod';
@@ -590,8 +590,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   tool(
     'runtime_inventory',
     {
-      description: (platform.inventory ? '' : 'Unavailable. Set RZWEB_INVENTORY. ')
-        + 'Search the native verification report configured by the server owner. Opens no project.',
+      description: (platform.inventory ? '' : 'Unavailable, this engine has no report. ')
+        + 'Search the report that compares this engine with native Rizin: which commands, settings and plug-ins are verified, partial, unverified or unsupported, and why. Opens no project.',
       inputSchema: {
         query: z.string().max(200).optional(), status: z.enum(dispositions).optional(),
         family: z.string().max(100).optional(), offset: z.number().int().nonnegative().optional(),
@@ -600,7 +600,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     },
     async ({ query, status, family, offset, limit, include_checks }) => {
       const { inventory } = engine.profile(true);
-      if (!inventory) return errorResult('unavailable', 'Set RZWEB_INVENTORY to a matching native comparison report.');
+      if (!inventory) return errorResult('unavailable', 'This engine comes without a report of its comparison with native Rizin. The owner of the server can name one with RZWEB_INVENTORY.');
       const matches = filterInventory(inventory, query, status, family);
       const page = paginate(matches, offset, limit ?? 25);
       return jsonResult({
@@ -2548,10 +2548,12 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const before = rights.write || effect === 'none' ? undefined : await projectNow();
       const removed = watchRemovals(run, command, engine.record.removed);
       const { lostMaps } = engine;
+      const restoreDecoder = holdDecoder(run, setting => engine.commandResult(setting), command);
       const { report, image } = effect === 'file' && rights.write ? engine.editFile(command, live!.image)
         : { report: engine.commandResult(command), image: undefined };
       if (report.interrupted) throw new Error('Stopped.');
       engine.record.removed = removed();
+      restoreDecoder();
       let revision_id = live!.head;
       let failed: { code: ErrorCode; message: string } | undefined;
       if (before && (engine.followBase() || await projectNow() !== before)) {

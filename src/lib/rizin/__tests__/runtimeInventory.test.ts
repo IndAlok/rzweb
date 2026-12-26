@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { parseManifest, checkSessionExports, sessionAbi } from '../../../../mcp/src/runtimeManifest';
-import { filterInventory, parseInventory, type RuntimeInventory } from '../../../../mcp/src/runtimeInventory';
+import { commandMarks, filterInventory, parseInventory, type RuntimeInventory } from '../../../../mcp/src/runtimeInventory';
 import { runtimeReport } from '../runtimeAssets';
 
-const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+const digest = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex');
 const hash = digest('test');
 const databases = ['types/cc-x86-64.sdb', 'types/types-atomic.sdb'];
 const asset = { sha256: hash, bytes: 1 };
@@ -55,16 +56,23 @@ const report: RuntimeInventory = {
 };
 
 it('checks both pins without fetching a second engine and filters by declaration, status and family', async () => {
-  const contents = JSON.stringify(report);
+  const text = JSON.stringify(report);
+  const packed = new Uint8Array(gzipSync(text));
   const request = vi.fn(async (url: RequestInfo | URL) =>
-    new Response(String(url).endsWith('manifest.json') ? JSON.stringify(legacy) : contents));
-  const data = await runtimeReport('/runtime', legacyId, digest(contents), request);
-  expect(request.mock.calls.map(([name]) => name)).toEqual(['/runtime/manifest.json', '/runtime/inventory.json']);
+    new Response(String(url).endsWith('manifest.json') ? JSON.stringify(legacy) : packed));
+  const data = await runtimeReport('/runtime', legacyId, digest(packed), request);
+  expect(data.report).toBe(text);
+  expect(request.mock.calls.map(([name]) => name)).toEqual(['/runtime/manifest.json', '/runtime/inventory.bin']);
   expect(data.inventory).toEqual(report);
   expect(filterInventory(report, 'FiLE ij', 'verified', 'session/command.i').map(([id]) => id)).toEqual(['command/ij']);
   expect(filterInventory(report, 'metadata', 'unverified')).toHaveLength(0);
   expect(filterInventory(report, 'ij', undefined, 'cli/tools')).toHaveLength(0);
   await expect(runtimeReport('/runtime', legacyId, hash, request)).rejects.toThrow('digest');
+});
+
+it('marks the commands that are not verified and could run, and nothing else', () => {
+  expect(commandMarks({ ...report, items: { ...report.items, 'command/VV': report.items['command/il'], 'setting/asm.bits': { ...report.items['command/il'], family: 'setting' } } }))
+    .toEqual([['il', { status: 'unverified', reason: 'Catalog only' }]]);
 });
 
 it('takes a test of a client by its name instead of a sample', () => {

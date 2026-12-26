@@ -124,3 +124,16 @@ test('a command that has nothing to show says what to do first', { skip }, async
   assert.equal(await advice('afl'), undefined);
   assert.match(await advice('an @ main', true), /uses no name\. an <name> gives one/);
 });
+
+test('a listing that passes a bits hint leaves the decoder of the next command alone', { skip }, async t => {
+  const { call } = await workspace(t, true, true);
+  const { context_id } = await call('context_create', { path: join(fixtures, 'functions.elf') });
+  const ask = async command => (await call('command', { context_id, command })).output.trim();
+  await ask('aa; afB 32 @ main');
+  assert.equal(await ask('afi @ main~bits'), 'bits: 32');
+  assert.equal(await ask('e asm.bits'), '64');
+  await ask('afvrs rdi 0x400254 @ sym.choose');
+  assert.match(await ask('afvW @ sym.choose'), /0x400254/);
+  await ask('e asm.bits=32');
+  assert.equal(await ask('e asm.bits'), '32');
+});

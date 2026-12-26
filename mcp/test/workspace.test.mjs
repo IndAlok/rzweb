@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DiskContextStore } from '../dist/store.js';
-import { WasmEngine } from '../dist/engine.js';
+import { inventoryPath, WasmEngine } from '../dist/engine.js';
 import { createRzwebMcpServer } from '../dist/server.js';
 import { readProject, writeProject } from '../dist/projectBundle.js';
 import { sameProject } from '../dist/revision.js';
@@ -26,6 +26,7 @@ test('manual snapshots survive retention and retain the original analysis depth'
 });
 
 const skip = !process.env.RZWEB_WASM_DIR || !process.env.RZWEB_TEST_ELF;
+const reported = !skip && Boolean(inventoryPath());
 test('raw profiles survive an SDK fork, checkpoint, export and import', { skip }, async (t) => {
   const { call, root } = await workspace(t);
   const target = {
@@ -342,14 +343,14 @@ test('discovers effective permissions and disabled tools without opening a conte
   for (const name of ['command', 'rename_function', 'set_comment', 'edit_flag', 'context_pin_revision']) {
     assert.match(tools.find((tool) => tool.name === name).description, /^Disabled/);
   }
-  if (!process.env.RZWEB_INVENTORY) {
+  if (!reported) {
     assert.equal((await call('runtime_inventory', {}, true)).code, 'unavailable');
   }
   assert.equal(engine.currentContextId, null);
 });
 
 test('SDK searches the native report with exact pagination and optional checks',
-  { skip: !process.env.RZWEB_INVENTORY }, async (t) => {
+  { skip: !reported }, async (t) => {
     const { engine, call } = await workspace(t);
     const info = await call('runtime_info', {});
     const result = await call('runtime_inventory', { family: 'session/abi', status: 'verified', limit: 2 });

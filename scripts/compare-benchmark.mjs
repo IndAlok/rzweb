@@ -64,12 +64,22 @@ export function compareRounds(pairs) {
   };
 }
 
+// what a table of these numbers has to name.
+export function belongsTo({ day, build, host, concurrency, browser, samples }) {
+  const runs = [...new Set(samples.flatMap(({ stats }) => Object.values(stats).map(row => row.runs)))].sort((a, b) => a - b);
+  if (!build) return 'the result does not say which build it belongs to';
+  const [[file, digest]] = Object.entries(build.engine);
+  return [`rizin ${build.version}, ${file} ${digest.slice(0, 8)}`, build.commit ? 'page ' + build.commit : 'page with the digest ' + build.page.slice(0, 8),
+    `${host}, ${concurrency} threads`, browser, runs.join(' or ') + ' runs', day].join('; ');
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const results = process.argv.slice(2).map(path => JSON.parse(readFileSync(path, 'utf8')));
   const pairs = [];
   for (let k = 0; k < results.length; k += 2) pairs.push(results.slice(k, k + 2));
   if (!pairs.length || results.length % 2) throw new Error('Give a result before and one after for each round.');
   const { refused, grown, once, few, compared } = compareRounds(pairs);
+  results.forEach((result, i) => console.log((i % 2 ? 'after: ' : 'before: ') + belongsTo(result)));
   if (few.length) console.log('fewer than ' + enoughRuns + ' runs, not compared: ' + few.join(', '));
   for (const reason of refused) console.log('not comparable: ' + reason);
   if (!refused.length) {

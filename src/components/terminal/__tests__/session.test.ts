@@ -5,6 +5,9 @@ import type { RizinInstance } from '../../../lib/rizin/RizinInstance';
 import type { RizinAutocompleteResult } from '../../../lib/rizin/rizinProtocol';
 import { pastedCommands } from '../pastedCommands';
 import { TerminalSession, type TerminalHost } from '../session';
+import { commandMarks, type CommandMarks } from '../../../lib/rizin/commandMarks';
+
+vi.mock('../../../lib/rizin/commandMarks', async load => ({ ...await load<object>(), commandMarks: vi.fn(async () => new Map()) }));
 
 const report = (output = '', more: Partial<TimedCommand> = {}): TimedCommand => ({
   output, stderr: '', status: 'ok', outputBytes: output.length, truncated: false, invalidUtf8: false, durationMs: 1, ...more,
@@ -576,4 +579,32 @@ it('empties the terminal for clear, and not for a string of the file that asks f
   const shown = (await screen()).join('\n');
   expect(shown).toContain('third');
   expect(shown).not.toMatch(/first|second/);
+});
+
+it('says in a help text what the comparison with native rizin left open', async () => {
+  const session = new TerminalSession();
+  const { engine, type, screen } = mount(session, fakeEngine(), { cols: 90 });
+  const marks: CommandMarks = new Map([
+    ['afl', { status: 'partial', reason: 'Differs on purpose' }], ['aflj', { status: 'unverified', reason: 'No example' }],
+    ['af-', { status: 'unverified', reason: 'Not compared: undoes.' }],
+  ]);
+  vi.mocked(commandMarks).mockResolvedValueOnce(marks);
+  type('afl?\r');
+  engine.reply('Usage: afl[jq]   # List functions\n| \x1b[32mafl\x1b[0m[jq] # List all functions\n| af-     # Delete\n| af+ <name> # Create');
+  expect(await screen()).toEqual(['[0x1000]> afl?', 'afl is partial. Differs on purpose.', 'Usage: afl[jq]   # List functions',
+    '| afl[jq] # List all functions  partial; unverified: aflj', '| af-     # Delete  unverified', '| af+ <name> # Create', '[0x1000]>']);
+  // one that cannot run says so instead.
+  type('CCe?\r');
+  engine.reply('Usage: CCe <addr>   # Edit\n| CCe <addr> # Edit');
+  expect((await screen()).slice(-5).join(' ')).toMatch(/> CCe\? An editor program cannot be started here\..* \| CCe <addr> # Edit {2}not possible here \[0x1000\]>$/);
+  // what a command prints is no help text.
+  vi.mocked(commandMarks).mockClear();
+  type('afl\r');
+  engine.reply('| af- <x>');
+  expect((await screen()).at(-2)).toBe('| af- <x>');
+  expect(commandMarks).not.toHaveBeenCalled();
+  vi.mocked(commandMarks).mockRejectedValueOnce(new Error('Could not read which commands are verified. HTTP 503'));
+  type('s?\r');
+  engine.reply('| s [<addr>] # Seek');
+  expect((await screen()).slice(-3)).toEqual(['Could not read which commands are verified. HTTP 503', '| s [<addr>] # Seek', '[0x1000]>']);
 });

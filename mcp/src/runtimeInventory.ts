@@ -1,4 +1,10 @@
+import { whyUnavailable } from './unavailable.js';
+import { Input } from './containers/bytes.js';
+import { gunzip } from './containers/packed.js';
 import type { RuntimeManifest } from './runtimeManifest.js';
+
+// beside the engine. the ending keeps web servers from unpacking it on the way.
+export const inventoryFile = 'inventory.bin';
 
 export const dispositions = ['verified', 'partial', 'unverified', 'unsupported', 'regression'] as const;
 export type Disposition = (typeof dispositions)[number];
@@ -40,6 +46,16 @@ export interface RuntimeInventory {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+// the file of a package is packed, the one of a comparison run is not. the oldest browsers have no unpacker of their own.
+export function inventoryText(data: Uint8Array): string {
+  if (data[0] !== 0x1f) return new TextDecoder().decode(data);
+  const decoder = new TextDecoder();
+  let text = '';
+  const source = { size: data.length, read: (at: number, target: Uint8Array) => target.set(data.subarray(at, at + target.length)) };
+  for (const chunk of gunzip(new Input(source))) text += decoder.decode(chunk, { stream: true });
+  return text + decoder.decode();
 }
 
 export function parseInventory(text: string, manifest: RuntimeManifest, build: string): RuntimeInventory {
@@ -86,6 +102,18 @@ export function parseInventory(text: string, manifest: RuntimeManifest, build: s
     if (!report.items[id]) throw new Error('Missing runtime record for ' + id);
   }
   return report;
+}
+
+export interface CommandMark {
+  status: Exclude<Disposition, 'verified'>;
+  reason: string;
+}
+
+// the commands that nobody may take for verified. those that cannot run here say so themselves.
+export function commandMarks(report: RuntimeInventory) {
+  const kind = 'command/';
+  return Object.entries(report.items).flatMap(([id, { status, reason }]): [string, CommandMark][] =>
+    id.startsWith(kind) && status !== 'verified' && !whyUnavailable(id.slice(kind.length)) ? [[id.slice(kind.length), { status, reason }]] : []);
 }
 
 export function filterInventory(

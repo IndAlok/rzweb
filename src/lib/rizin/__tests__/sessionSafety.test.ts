@@ -268,6 +268,10 @@ withEngine('keeps the decoder of a file when a listing passes a bits hint', asyn
   await engine('pdj 32 @ entry0');
   expect(await engine('e asm.bits')).toBe('64');
   expect(listed()).toEqual(before);
+  // the place that is read right after the listing.
+  await engine('afB 32 @ main; s entry0');
+  expect(await engine('afi @ main~bits')).toContain('32');
+  expect(await engine('e asm.bits')).toBe('64');
   await engine('e asm.bits=32');
   expect(await engine('e asm.bits')).toBe('32');
 });
@@ -732,6 +736,16 @@ withEngine('stops a terminal command and runs the next one', async ({ onTestFini
   expect(stopped).toMatchObject({ interrupted: true, error: 'Stopped before it finished.' });
   expect(stopped.output.split('\n').length).toBeGreaterThan(10);
   expect(await session.executeCommandDetailed('pd 20')).toMatchObject({ status: 'ok', error: undefined });
+});
+
+withEngine.for(['aesu 0x400900', 'aecu 0x400900', 'aeC 8 @ main', 'aec'])('stops an emulation that never arrives: %s', async (command, { onTestFinished }) => {
+  const { session } = await open({}, 'functions.elf');
+  onTestFinished(() => session.close());
+  // jumps to itself.
+  await session.executeCommandDetailed('oo+; wx ebfe @ main; aei; aeim; aeip @ main');
+  stopAfter(session, 2_000);
+  expect(await session.executeCommandDetailed(command)).toMatchObject({ interrupted: true, error: 'Stopped before it finished.' });
+  expect(await session.executeCommandDetailed('ar rip')).toMatchObject({ error: undefined, output: expect.stringContaining('0x') });
 });
 
 withEngine('does not keep a graph that was stopped', async ({ onTestFinished }) => {

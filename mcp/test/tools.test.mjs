@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { inventoryPath } from '../dist/engine.js';
 import { parseNativeJson } from '../dist/nativeJson.js';
 import { errorCodes } from '../dist/toolError.js';
 import { start } from './stdio.mjs';
@@ -41,8 +42,8 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     const { root, client, call, called } = await start(t, flags);
     const { permissions } = await call('runtime_info');
     assert.deepEqual(permissions, { editAnnotations: !!flags.length, rawCommands: !!flags.length });
-    const inventory = await call('runtime_inventory', { query: 'aflj' }, process.env.RZWEB_INVENTORY ? undefined : 'unavailable');
-    if (process.env.RZWEB_INVENTORY) assert.ok(inventory.items.length);
+    const inventory = await call('runtime_inventory', { query: 'aflj' }, inventoryPath() ? undefined : 'unavailable');
+    if (inventoryPath()) assert.ok(inventory.items.length);
     assert.ok((await call('list_formats', { filter: 'mips' })).processors.length);
 
     const { context_id } = await call('context_create', { path: sample });

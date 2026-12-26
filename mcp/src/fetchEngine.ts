@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { engineRoot } from './engineFolder.js';
 import { move } from './move.js';
+import { inventoryFile, inventoryText, parseInventory } from './runtimeInventory.js';
 import { checkAsset, parseManifest, runtimeFiles } from './runtimeManifest.js';
 import { atomicWrite } from './store.js';
 
@@ -33,7 +34,7 @@ async function download(from: string, name: string): Promise<Uint8Array> {
   const response = await fetch(`${from}/${name}`, { redirect: 'error' }).catch((error: Error) => {
     throw new Error(`Could not download ${name} from ${from}: ${(error.cause as Error)?.message ?? error.message}`);
   });
-  if (!response.ok) throw new Error(`Could not download ${name} from ${from}: HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`Could not download ${name} from ${from}: HTTP ${response.status}`, { cause: response.status });
   return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -65,6 +66,11 @@ async function install(places: string[], digest: string): Promise<string> {
       await fs.writeFile(path.join(temporary, file), await load(file, data => checkAsset(manifest, file, data.length, sha256(data))));
     }
     await fs.writeFile(path.join(temporary, 'LICENSES.txt'), await load('LICENSES.txt'));
+    const report = await load(inventoryFile, data => { parseInventory(inventoryText(data), manifest, digest); }).catch((error: Error) => {
+      if (error.cause !== 404) throw error;
+      console.log('This engine comes without a report of its comparison with native Rizin.');
+    });
+    if (report) await fs.writeFile(path.join(temporary, inventoryFile), report);
     // only an incomplete folder can be there.
     await fs.rm(folder, { recursive: true, force: true });
     await move(temporary, folder, 60000);

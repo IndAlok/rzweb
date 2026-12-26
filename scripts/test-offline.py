@@ -1,4 +1,5 @@
 """Run the production offline build in a fresh browser profile on loopback."""
+from datetime import date
 from errno import ENOBUFS
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -21,6 +22,7 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import Request, urlopen
 
 import benchmark_program
+from measure import build_of
 import pictures
 
 repository = Path(__file__).resolve().parents[1]
@@ -107,6 +109,13 @@ shots, taken, session = environ.get('RZWEB_PICTURES'), 0, None
 # the content policy that the readme gives to hosts: a line for pages and one for the engine.
 page_policy, engine_policy = re.findall(r'^ +Content-Security-Policy: (.+)$', (repository / 'README.md').read_text(), re.M)
 broken_rules = set()
+# which build the numbers belong to. a folder from elsewhere does not say what it was built from.
+def measured_build():
+    commit = None if environ.get('RZWEB_DIST') else run(
+        ['git', 'describe', '--always', '--abbrev=40', '--exclude=*', '--dirty'], cwd=repository, stdout=PIPE, text=True).stdout.strip() or None
+    return {'day': date.today().isoformat(), 'build': build_of(root, commit)}
+
+
 # a part of the app that comes only when a check lets it go.
 late, arrives = None, Event()
 offline = False
@@ -345,7 +354,7 @@ class Handler(SimpleHTTPRequestHandler):
                 print(row, flush=True)
             if (measured or cycles) and message.startswith('PASS ') and environ.get('RZWEB_BENCH_RESULT'):
                 result = json.loads(message[5:])
-                result.update(host=platform.platform(), **(dict(cycleMemory=cycle_memory) if cycles else dict(referenceFiles=bench_inputs, memory=benchmark_memory)))
+                result.update(measured_build(), host=platform.platform(), **(dict(cycleMemory=cycle_memory) if cycles else dict(referenceFiles=bench_inputs, memory=benchmark_memory)))
                 Path(environ['RZWEB_BENCH_RESULT']).write_text(json.dumps(result, indent=2) + '\n')
             if message.startswith('cached '):
                 # without a worker that keeps the page its later parts come from here.

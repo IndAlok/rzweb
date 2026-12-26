@@ -22,6 +22,8 @@ const reasons = new Map(Object.entries({
   oc: 'Another program cannot take the place of the open one here. Open the other file as a project of its own, or beside this one with o <file> <address>.',
   ye: `${editor} ywx <hex> puts bytes into the clipboard and yx shows them.`,
   wfs: 'This writes what arrives over a network connection, which commands cannot open here. wff <file> writes the bytes of a file and wx those you type.',
+  'afs!': `${editor} afs shows the signature of a function and afs <signature> changes it.`,
+  ...Object.fromEntries(['aeli', 'aelir'].map(name => [name, 'Interrupt handlers of the emulator are native libraries, which cannot be loaded here, so there is none to list or remove. aeip @ <address> sets the emulator behind an interrupt.'])),
   pkill: 'Other programs of this computer are out of reach here, so none can be ended.',
 }));
 

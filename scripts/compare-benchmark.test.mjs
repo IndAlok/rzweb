@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compare, compareRounds } from './compare-benchmark.mjs';
+import { belongsTo, compare, compareRounds } from './compare-benchmark.mjs';
 
 const result = ({ open = 1000, p95 = 1200, runs = 20, peak = 400, ...rest } = {}) => ({
   schema: 1, browser: 'one', concurrency: 4, host: 'here',
@@ -43,4 +43,12 @@ test('more functions are not slower', () => {
 test('the frames of a graph are compared without a file', () => {
   const page = median => ({ ...result(), memory: [], samples: [{ blocks: 3001, stats: { 'dragGraph whole frame': { runs: 80, median, p95: 60 } } }] });
   assert.deepEqual(compare(page(17), page(40)).grown, [{ name: 'dragGraph whole frame median', was: 17, is: 40 }]);
+});
+
+test('a result names build, machine, browser, runs and day', () => {
+  const day = '2026-12-26';
+  const build = { commit: 'c'.repeat(40), version: '0.10.0', page: 'd'.repeat(64), engine: { 'manifest.json': 'f'.repeat(64) } };
+  assert.equal(belongsTo(result({ day, build })), `rizin 0.10.0, manifest.json ffffffff; page ${'c'.repeat(40)}; here, 4 threads; one; 20 runs; 2026-12-26`);
+  assert.match(belongsTo(result({ day, build: { ...build, commit: null } })), /; page with the digest dddddddd; /);
+  assert.match(belongsTo(result()), /does not say which build/);
 });

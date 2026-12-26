@@ -43,6 +43,9 @@ test('the copy follows the pinned engine, in every encoding', async t => {
     files['manifest.json'] = JSON.stringify({ version: '1', source: '0'.repeat(40), variant: 'stock', assets });
     files['LICENSES.txt'] = 'terms';
     const manifest = digest(files['manifest.json']), id = manifest.slice(0, 16);
+    files['inventory.bin'] = JSON.stringify({ schema: 1, version: '1', source: '0'.repeat(40), variant: 'stock', build: manifest, fixtures: {},
+      items: { 'command/s': { family: 's', interface: 'session', status: 'unverified', reason: 'No example' } },
+      coverage: { 'session/s': { verified: 0, partial: 0, unverified: 1, unsupported: 0, regression: 0, applicable: 1 } } });
     for (const [name, data] of Object.entries(files)) site[`/engine/${id}/${name}`] = data;
     site['/engine.json'] = JSON.stringify({ url: 'http://elsewhere.test', manifest });
     return { id, files };

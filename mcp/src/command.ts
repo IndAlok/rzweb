@@ -178,6 +178,15 @@ export const statements = (source: string): string[] => source
   .replace(nested, part => part.startsWith('#') ? '' : '""')
   .split(/[;\r\n]/).map(part => part.trim()).filter(Boolean);
 
+// a listing that passes a bits hint leaves the width of the hint selected for everything after it.
+// a query puts settings back, so setting them takes a way of its own.
+export function holdDecoder(read: (command: string) => string, set: (command: string) => unknown, command: string): () => void {
+  if (commandEffect(command) === 'file' || command.includes('asm.')) return () => {};
+  const selected = () => ['asm.arch', 'asm.bits'].map(name => `e ${name}=${read('e ' + name).trim()}`).join(';');
+  const before = selected();
+  return () => { if (selected() !== before) set(before); };
+}
+
 // commands that change bytes of the open file. some report nothing when it is locked.
 const writes = (command: string) => /^(?:w(?!hich|[cm]|t[^s]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b)/.test(command);
 export const writesBytes = (source: string): boolean => statements(source).some(writes);

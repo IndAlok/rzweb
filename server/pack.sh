@@ -17,6 +17,8 @@ cp -r "$root/mcp/dist" "$root/mcp/package.json" "$work/mcp/"
   cp -rL "$root/mcp/$package" "$work/mcp/$(dirname "$package")/"
 done
 for file in rizin.js rizin.wasm manifest.json LICENSES.txt; do cp "$engine/$file" "$work/engine/"; done
+# the comparison with native rizin. an own build may have none.
+[ ! -f "$engine/inventory.bin" ] || cp "$engine/inventory.bin" "$work/engine/"
 tar -C "$root" -c --exclude=server/test --exclude=server/dist server engine.json LICENSE COPYING COPYING.LESSER docs/server.md | tar -C "$work" -x
 chmod -R u=rwX,go=rX "$work"
 

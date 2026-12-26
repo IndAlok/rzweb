@@ -303,7 +303,7 @@ A successful edit reports the previous and current values, the revision and whet
 
 ## Runtime and saved analysis
 
-`runtime_info` reports the actual build, session ABI and permissions. Set `RZWEB_INVENTORY` to the `inventory.json` from a matching native comparison run to enable `runtime_inventory`. Filter by `status`, `family` or `query`, page with `offset` and `limit` and request individual results via `include_checks`.
+`runtime_info` reports the actual build, session ABI and permissions. `runtime_inventory` searches the comparison with native Rizin that comes with the engine as `inventory.bin`. set `RZWEB_INVENTORY` to the `inventory.json` of a run of your own to use that one instead. Filter by `status`, `family` or `query`, page with `offset` and `limit` and request individual results via `include_checks`.
 
 When `RZWEB_WASM_DIR` contains a manifest, the server verifies both runtime files before loading them. Set `RZWEB_MANIFEST_SHA256` to the expected lowercase SHA-256 of the exact manifest file to require a particular release. A bare file pair can still load without a pin.
 

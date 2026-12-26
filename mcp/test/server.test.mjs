@@ -1,5 +1,6 @@
 // the stdio server as its owner and its client see it: what it may do, which files it reaches and what it tells.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
@@ -10,6 +11,7 @@ const skip = !RZWEB_WASM_DIR || !sample;
 const noReport = { RZWEB_INVENTORY: '' };
 
 test('a client learns what each tool may change', { skip }, async t => {
+  const reported = existsSync(join(RZWEB_WASM_DIR, 'inventory.bin'));
   for (const flags of [[], ['--allow-write'], ['--allow-write', '--allow-raw']]) {
     const { client } = await start(t, flags, noReport);
     const tools = Object.fromEntries((await client.listTools()).tools.map(tool => [tool.name, tool]));
@@ -18,7 +20,7 @@ test('a client learns what each tool may change', { skip }, async t => {
       'edit_function_analysis', 'edit_mapping', 'edit_setting', 'edit_type', 'edit_typed_address', 'link_library', 'rename_function', 'set_comment', 'set_highlight'];
     assert.deepEqual(names(tool => tool.description.startsWith('Disabled')),
       ['find_debug_file', ...flags.length === 2 ? [] : flags.length ? ['command'] : ['command', ...edits]].sort());
-    assert.deepEqual(names(tool => tool.description.startsWith('Unavailable')), ['runtime_inventory']);
+    assert.deepEqual(names(tool => tool.description.startsWith('Unavailable')), reported ? [] : ['runtime_inventory']);
     assert.deepEqual(names(tool => tool.annotations.openWorldHint !== false), ['find_debug_file']);
     const library = ['analysis_cancel', 'analysis_start', 'context_checkpoint', 'context_close', 'context_create',
       'context_export_bundle', 'context_fork', 'context_import', 'context_restore_revision', 'context_start_again', 'export_report', 'export_table', 'find_debug_file'];

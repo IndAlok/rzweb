@@ -9,6 +9,7 @@ import type { Address } from '@/lib/rizin/analysisModel';
 import { address64 } from '@/lib/rizin/mappedPage';
 import type { Located } from '@/lib/rizin/navigation';
 import { readLine } from '@/lib/rizin/calculation';
+import { markText, useCommandMarks } from '@/lib/rizin/commandMarks';
 import { hasPlace } from '@/lib/rizin/records';
 import { copyText } from '@/lib/copy';
 import { runInTurns } from '@/lib/idle';
@@ -143,6 +144,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   }), [functions, strings, marks, imports, exports, sections, flags]);
   useLayoutEffect(() => searching ? runInTurns(foundIn(lists, text), answer => setFound({ ...answer, lists })) : undefined, [searching, lists, text]);
   const foundHelp = useMemo(() => help && wantedHelp ? findCommands(help, wantedHelp) : [], [help, wantedHelp]);
+  const { marks: unproven, problem: unreadMarks } = useCommandMarks(!!foundHelp.length);
   const recent = open && !text ? props.recent() : [];
   const menuCommands = searching ? props.commands() : [];
 
@@ -202,7 +204,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   const groups: OfferGroup[] = !open ? []
     : command !== null ? [{ title: 'Run in the terminal', offers: command ? [{ id: 'run-command', label: command, more: failed ? closed : undefined, blocked: failed ? closed : undefined, code: true, run: () => finish(() => props.onRunCommand(command)) }] : [] }]
     : wantedHelp !== null ? [{ title: 'Rizin commands', rest: restOf(foundHelp.length), offers: foundHelp.slice(0, MAX_RESULTS).map(({ name, args, summary }) => ({
-      id: 'help-' + name, label: name + (args ?? ''), more: summary, code: true, run: () => finish(() => props.onTypeCommand(args ? name + ' ' : name)),
+      id: 'help-' + name, label: name + (args ?? ''), more: summary, note: unproven.get(name)?.status, code: true, run: () => finish(() => props.onTypeCommand(args ? name + ' ' : name)),
     })) }]
     : line !== null ? (read?.readings ?? []).map(({ title, rows }) => ({ title, offers: rows.map(({ name, text: written }) => ({
       id: 'line-' + title + name, label: written, note: name, code: true, run: () => finish(() => void copyText(written)),
@@ -222,6 +224,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   const offers = shown.flatMap(group => group.offers);
   const at = Math.max(offers.length ? 0 : -1, offers.findIndex(({ id }) => id === chosen));
   const described = foundHelp.find(({ name }) => offers[at]?.id === 'help-' + name);
+  const mark = described && unproven.get(described.name);
   // the flags are read with the first letter, and a file that is still opening has no names yet.
   const complete = !searching && !(line && reading) || chosen !== null || !!shown[0]?.whole && found.text === text
     || (failed || !closed) && (placeOnTop || !loading && found.text === text && found.lists === lists);
@@ -315,8 +318,9 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
             ))}
             {note && <p className="px-3 py-2 text-ink-2">{note}</p>}
           </div>
-          {described && (described.description || described.details) && (
+          {described && (described.description || described.details || mark || unreadMarks) && (
             <div role="region" aria-label={'Help for ' + described.name} tabIndex={0} className="max-h-40 overflow-y-auto border-t border-rule px-3 py-2 text-ink-2">
+              {(mark || unreadMarks) && <p>{mark ? markText(described.name, mark) : unreadMarks}</p>}
               {described.description && <p className="whitespace-pre-wrap">{described.description}</p>}
               {described.details?.map(({ title, lines }, i) => (
                 <Fragment key={i}>

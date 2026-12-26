@@ -24,7 +24,11 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
     () => filterInventory(inventory, search, status || undefined, family),
     [inventory, search, status, family],
   );
-  const counts = family ? inventory.coverage[family] : undefined;
+  const counts = useMemo(() => {
+    const chosen = family ? [inventory.coverage[family]] : Object.values(inventory.coverage);
+    const sum = (key: keyof typeof chosen[number]) => chosen.reduce((all, row) => all + row[key], 0).toLocaleString('en');
+    return { verified: sum('verified'), applicable: sum('applicable'), partial: sum('partial'), unverified: sum('unverified'), unsupported: sum('unsupported'), regression: sum('regression') };
+  }, [inventory, family]);
   return (
     <section className="space-y-2">
       <h4 className="font-semibold">Native comparison</h4>
@@ -47,10 +51,10 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
           {dispositions.map((name) => <option key={name}>{name}</option>)}
         </select>
       </div>
-      {counts && <p>
+      <p role="status">
         {counts.verified} of {counts.applicable} applicable entries verified, {counts.partial} partial,{' '}
         {counts.unverified} unverified, {counts.unsupported} unsupported, {counts.regression} regressions
-      </p>}
+      </p>
       <div className="flex flex-wrap items-center justify-between gap-1">
         <span className="tabular-nums text-ink-2" role="status">
           {rows.length ? (start + 1) + '–' + Math.min(start + pageSize, rows.length) + ' of ' + rows.length : 'No matches'}
@@ -128,7 +132,7 @@ function PinnedReport() {
       </dl>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" onClick={() => downloadBytes(new Uint8Array(data.raw), 'manifest.json')}>Save manifest</Button>
-        {report && <Button size="sm" variant="outline" onClick={() => downloadBytes(new Uint8Array(report), 'inventory.json')}>Save native report</Button>}
+        {report && <Button size="sm" variant="outline" onClick={() => downloadBytes(new TextEncoder().encode(report), 'inventory.json')}>Save native report</Button>}
       </div>
       {inventory ? <Evidence inventory={inventory} /> :
         <p className="text-ink-2">This package includes no native comparison report.</p>}

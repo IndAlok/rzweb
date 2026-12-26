@@ -1,7 +1,7 @@
 // terminal, stopping, running work, command help and engine settings of the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-console.mjs npm run test:offline
 import {
-  find, all, button, says, pause, check, expect, until, page, program, tab, active, workspace, launch, add, entered, show, home,
+  find, all, button, says, pause, log, check, expect, until, page, program, tab, active, workspace, launch, add, entered, show, home,
   settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer,
   offers, stroke, openSettings, readTerminal, screen, mod,
 } from '/suite/page-kit.mjs';
@@ -15,7 +15,7 @@ const prints = text => screen().replace(/\s/g, '').includes(text.replace(/\s/g, 
 const terminalInput = () => find('.xterm-helper-textarea');
 const key = (name, options) => {
   const event = new KeyboardEvent('keydown', {
-    key: name, keyCode: { Enter: 13, Escape: 27 }[name] ?? name.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true, ...options,
+    key: name, keyCode: { Tab: 9, Enter: 13, Escape: 27 }[name] ?? name.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true, ...options,
   });
   terminalInput().dispatchEvent(event);
   return event;
@@ -482,6 +482,30 @@ check('help finds a command by what it does and types it without running it', as
   await until(() => lastLine().endsWith('> afn begin'), 'its argument');
   ctrlC();
   await view('Disasm');
+});
+
+check('completion, help and the command finder say what the comparison with native rizin left open', async () => {
+  if (!(await (await fetch('/offline-worker.js')).text()).includes('inventory.bin')) return log('this engine has no report');
+  await workspace('alpha');
+  await pane('terminal');
+  await until(atPrompt, 'the prompt');
+  letters('af');
+  key('Tab');
+  const offered = name => all('[aria-label="Completions"] [role=option]').find(row => row.firstElementChild.firstChild.textContent === name);
+  await until(() => offered('afl')?.lastElementChild.textContent === 'partial', 'the word behind afl');
+  expect(!/verified|partial|unsupported/.test(offered('afn').lastElementChild.textContent), 'a word behind a command that is the same: ' + offered('afn').textContent);
+  ctrlC();
+  await until(atPrompt, 'an empty line');
+  submit('afl?');
+  await until(() => prints('afl is partial. ') && /\| afl\b.*partial/.test(screen()), 'the word and the reason in the help');
+  const box = await openPalette();
+  type(box, '?afl');
+  await until(() => offer('afl')?.textContent.includes('partial'), 'the word in the command finder');
+  await until(() => find('[aria-label="Help for afl"]')?.textContent.startsWith('afl is partial. '), 'the reason in the command finder');
+  type(box, '?VV');
+  const visual = await until(() => offer('VV'), 'a command that cannot run');
+  expect(visual.textContent.includes('Not possible here') && !visual.textContent.includes('unsupported'), 'two marks in ' + visual.textContent);
+  stroke(box, 'Escape');
 });
 
 check('a setting of the engine is changed, refused, kept with the project and reset', async () => {

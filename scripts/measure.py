@@ -7,7 +7,6 @@ measure.py tables <folder>                    the tables of all results below th
 
 RZWEB_BROWSER_BIN is the browser, RZWEB_BENCH_PROGRAMS the folder of the first command."""
 from argparse import ArgumentParser
-from datetime import date
 from hashlib import sha256
 from json import dumps, loads
 from os import cpu_count, environ
@@ -74,7 +73,7 @@ def measured(name, build, settings, leak=False):
 
 def note(name, build, result, **more):
     """one line in the log for each result: a run without its files still has the numbers."""
-    row = dict(name=name, part=options.part, label=options.label or options.browser, day=str(date.today()), build=build, machine=machine(), **more, **result)
+    row = {'name': name, 'part': options.part, 'label': options.label or options.browser, 'machine': machine(), **more, **result, 'build': build}
     (options.out / f'{name}.json').write_text(dumps(row, indent=2) + '\n')
     print('RESULT ' + dumps(row), flush=True)
 

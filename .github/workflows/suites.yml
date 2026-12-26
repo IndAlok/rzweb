@@ -36,7 +36,10 @@ jobs:
           key: ${{ needs.engine.outputs.kit }}
           fail-on-cache-miss: true
       - run: npm ci
-      - run: RZWEB_WASM_DIR=~/kit/engine npm run build:offline
+      # only the package of a release carries the comparison with native rizin.
+      - run: |
+          node scripts/test-report.mjs ~/kit/engine ../report.json
+          RZWEB_INVENTORY=../report.json RZWEB_WASM_DIR=~/kit/engine npm run build:offline
       - uses: actions/upload-artifact@v7
         with:
           name: page

@@ -60,6 +60,30 @@ the output of the terminal is read in **Screen reader mode**, a setting of the t
 | jsdec | partly | an experiment to build yourself, the tests of the decompiler view run with it |
 | a newer Rizin | partly | `follow.py` of rzwasi builds it and compares it with a native build of its commit. the page is not tested with it |
 
+the comparison goes through every command, setting, processor, plug-in and data file. it is part of each engine package, and **Settings, Runtime** shows each entry with its reason. a word behind a command in help and completion says when it is not verified. `node scripts/support-counts.mjs <inventory.bin>` writes this table:
+
+- verified: the same answer as native Rizin on the samples
+- partial: differs on purpose, or printed nothing on any sample
+- unverified: not compared, or known only by its name
+- unsupported: cannot run here
+
+| variant, engine | part | verified | partial | unverified | unsupported |
+| --- | --- | --- | --- | --- | --- |
+| stock, `0dbd02f6` | commands | 1584 | 106 | 353 | 82 |
+| stock, `0dbd02f6` | settings | 433 | 5 | 166 | 2 |
+| stock, `0dbd02f6` | processors | 63 | 2 | 5 | 0 |
+| stock, `0dbd02f6` | plug-ins | 220 | 3 | 0 | 25 |
+| stock, `0dbd02f6` | data files | 355 | 0 | 0 | 0 |
+| stock, `0dbd02f6` | programs such as rz-bin | 7 | 0 | 0 | 5 |
+| stock, `0dbd02f6` | all | 2688 | 116 | 524 | 114 |
+| jsdec, `b9b21c88` | commands | 1579 | 112 | 362 | 82 |
+| jsdec, `b9b21c88` | settings | 433 | 5 | 175 | 3 |
+| jsdec, `b9b21c88` | processors | 63 | 2 | 5 | 0 |
+| jsdec, `b9b21c88` | plug-ins | 220 | 3 | 1 | 25 |
+| jsdec, `b9b21c88` | data files | 355 | 0 | 0 | 0 |
+| jsdec, `b9b21c88` | programs such as rz-bin | 7 | 0 | 0 | 5 |
+| jsdec, `b9b21c88` | all | 2683 | 122 | 543 | 115 |
+
 ## formats
 
 each format that Rizin lists has a small file that the page opens (suite `formats`) and whose reports are compared with native Rizin (suite `kinds` of rzwasi). most of these files are written by hand from the reader of Rizin. compiled programs are compared in depth, with analysis, edits and saved projects:

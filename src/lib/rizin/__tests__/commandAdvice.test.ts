@@ -26,11 +26,11 @@ withEngine('the advice of a command that could not work leads to one that does',
   await ask('aei; aeim; aeip');
   expect((await ask('aea 4')).output).toContain('rsp');
 
-  expect((await ask('aesb')).advice).toContain('aets+');
+  expect((await ask('aecb')).advice).toContain('aets+');
   await ask('aets+');
   await ask('aeip');
   await ask('aes');
-  await ask('aesb');
+  expect((await ask('aesb')).advice).toBeUndefined();
   expect((await ask('ar rip')).output).toContain('400200');
 
   expect((await ask('aek *')).advice).toContain('e esil.stats=true; aei');
@@ -47,15 +47,55 @@ withEngine('a command without a reason of its own gets one', async () => {
   expect(await advice('abt main+0x1c @ main')).toContain('first address of a block');
   expect(await advice('agw dataref made.png @ main')).toContain('No picture was written');
   expect(await advice('agf mermaid @ main')).toContain('The formats are ascii');
-  expect(await advice('afs! @ main')).toContain('afs <signature> changes it');
   expect(await advice('axt @ 0x400201')).toBe('Nothing is known to refer to 0x400201.');
   expect(await advice('afbc 0x400248 1 @ main')).toContain('is at 0x00400248');
-  expect(await advice('aeli')).toContain('cannot be loaded here');
+  expect(await advice('aat main')).toContain('avga <name>');
+  expect(await advice('aau')).toContain('aau 1');
+}, 120_000);
+
+withEngine('a name that is not known leads to the list of the known ones', async () => {
+  const session = await open('functions.elf', 2);
+  const ask = (command: string) => session.executeCommandDetailed(command);
+
+  expect((await ask('acil Missing')).advice).toContain('ac <name> adds one');
+  await ask('ac Missing');
+  expect((await ask('acl')).output).toContain('Missing');
+  expect((await ask('acmn Missing one two')).advice).toContain('aci <class>');
+
+  expect((await ask('avgp counter')).advice).toContain('avga <name>');
+  await ask('avga counter int @ 0x401370');
+  expect((await ask('avgl')).output).toContain('counter');
+
+  expect((await ask('afv- counter')).advice).toContain('afvl lists');
+  expect((await ask('af+ again @ main')).advice).toContain('afn <name>');
+  expect((await ask('afbet main int')).advice).toContain('afbe adds a case');
+  expect((await ask('aLc nothing')).advice).toBe('aL lists the plugins.');
+  expect((await ask('aalg')).advice).toContain('written in Go');
+  expect((await ask('aalos')).advice).toContain('Objective-C');
+}, 120_000);
+
+withEngine('an emulator that is not ready says how to start it, in an unlocked file too', async () => {
+  const session = await open('functions.elf', 1);
+  const ask = (command: string) => session.executeCommandDetailed(command);
+  await ask('s main');
+
+  expect((await ask('aezs')).advice).toContain('aei; aeim gives the emulator a stack');
+  await ask('aei; aeim; aezi');
+  expect((await ask('aezs')).error).toBeUndefined();
+  await ask('aeim-; aei-');
+
+  session.setWriteMode(true);
+  const lost = await ask('aes');
+  expect(lost.error).toMatch(/^Cannot write at 0x/);
+  expect(lost.advice).toContain('aei; aeim; aeip');
+  await ask('aei; aeim; aeip');
+  expect((await ask('aes')).error).toBeUndefined();
+  expect(session.snapshot().changedBytes).toBe(false);
 }, 120_000);
 
 withEngine('an answer, a filter and a silent change get no advice', async () => {
   const session = await open('functions.elf', 2);
-  for (const command of ['afl', 'aflj', 'afl~nothing_like_this', 'af @ main', 'aei', 'aa', 'pd 1', 'ahb 32 @ main', 'aesue rip,0x40020b,= @ main'])
+  for (const command of ['afl', 'aflj', 'afl~nothing_like_this', 'af @ main', 'aei', 'aa', 'pd 1', 'ahb 32 @ main', 'aesue rip,0x40020b,= @ main', 'agn one'])
     expect((await session.executeCommandDetailed(command)).advice, command).toBeUndefined();
 }, 120_000);
 

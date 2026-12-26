@@ -134,13 +134,13 @@ try {
   await command('Settings');
   (await until(() => btn('Runtime'), 'runtime settings')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
   await until(() => btn('Save manifest'), 'verified manifest details');
-  if (urls.some(({ url }) => url.endsWith('/inventory.json'))) {
+  if (urls.some(({ url }) => url.endsWith('/inventory.bin'))) {
     const query = await until(() => sel('[aria-label="Search runtime inventory"]'), 'native evidence');
     set(query, 'abi/rzweb_load_project');
     const record = await until(() => [...document.querySelectorAll('summary')].find((row) =>
       row.textContent.includes('abi/rzweb_load_project') && row.textContent.includes('verified')), 'verified load');
     record.click();
-    await until(() => document.body.innerText.includes('tiny · smoke · equal'), 'fixture evidence');
+    await until(() => document.body.innerText.includes('tiny, smoke, equal'), 'fixture evidence');
     await log('runtime inventory and native evidence OK');
   } else await log('skipped native evidence, this build has no inventory');
   btn('Close').click();

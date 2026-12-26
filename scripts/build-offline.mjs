@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import { build, runnerImport } from 'vite';
 import { checkSyntax } from './check-syntax.mjs';
 
@@ -9,7 +10,7 @@ import { checkSyntax } from './check-syntax.mjs';
 process.env.NODE_ENV ??= 'production';
 const fromApp = async name => (await runnerImport(resolve('mcp/src', name))).module;
 const { parseManifest, versionText } = await fromApp('runtimeManifest.ts');
-const { parseInventory } = await fromApp('runtimeInventory.ts');
+const { inventoryFile, inventoryText, parseInventory } = await fromApp('runtimeInventory.ts');
 
 const { base } = parseArgs({ options: { base: { type: 'string', default: '/' } } }).values;
 if (!/^\/([\w.~-]+\/)*$/.test(base)) throw new Error('Give --base as a path that begins and ends with a slash, like /tools/rzweb/.');
@@ -34,15 +35,21 @@ for (const file of ['rizin.js', 'rizin.wasm', 'LICENSES.txt']) {
 
 process.env.VITE_RIZIN_MANIFEST_SHA256 = buildId;
 process.env.VITE_RIZIN_INVENTORY_SHA256 = '';
-if (process.env.RZWEB_INVENTORY) {
-  const raw = await readFile(process.env.RZWEB_INVENTORY);
-  const report = parseInventory(raw.toString(), manifest, buildId);
+// a comparison run knows the tools and views of the app too, the report of the package only the engine.
+const given = process.env.RZWEB_INVENTORY;
+const found = await readFile(given || resolve(root, inventoryFile)).catch(error => {
+  if (given || error.code !== 'ENOENT') throw error;
+});
+if (found) {
+  const text = inventoryText(found);
+  const report = parseInventory(text, manifest, buildId);
   if (Object.values(report.items).some(row => row.status === 'regression')) {
     throw new Error('The native report contains unresolved regressions.');
   }
-  assets.set('inventory.json', raw);
-  process.env.VITE_RIZIN_INVENTORY_SHA256 = createHash('sha256').update(raw).digest('hex');
-}
+  const packed = given ? gzipSync(text, { level: 9 }) : found;
+  assets.set(inventoryFile, packed);
+  process.env.VITE_RIZIN_INVENTORY_SHA256 = createHash('sha256').update(packed).digest('hex');
+} else console.log(`${root} has no ${inventoryFile}, so the app shows no comparison with native Rizin.`);
 // manifest and report are part of the address, so two cached versions cannot mean different files by one.
 const id = createHash('sha256')
   .update(buildId)

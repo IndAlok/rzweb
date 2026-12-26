@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WasmEngine } from '../dist/engine.js';
 import { start } from './stdio.mjs';
@@ -88,6 +89,27 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
   requests.length = 0;
   assert.match(await fetchEngine(digest), /already/);
   assert.deepEqual(requests, []);
+
+  // the report of another engine is refused, the right one comes along.
+  const { version, variant, source, databases, sessionAbi } = JSON.parse(files['manifest.json']);
+  const reported = { 'manifest.json': Buffer.concat([files['manifest.json'], Buffer.from('\n\n\n')]) };
+  const reportFor = build => {
+    const rows = [...databases.map(name => 'data/' + name), ...sessionAbi.functions.map(name => 'abi/' + name)];
+    const counts = { verified: 0, partial: 0, unverified: rows.length, unsupported: 0, regression: 0, applicable: rows.length };
+    return gzipSync(JSON.stringify({ schema: 1, version, variant, source, build, fixtures: {}, coverage: { 'session/x': counts },
+      items: Object.fromEntries(rows.map(id => [id, { family: 'x', interface: 'session', status: 'unverified', reason: 'No example' }])) }));
+  };
+  const withReport = publish(reported);
+  const place = `/engine/${withReport.slice(0, 16)}/inventory.bin`;
+  site[place] = reportFor(digest);
+  await fetchEngine(withReport, /does not identify this runtime/);
+  site[place] = reportFor(withReport);
+  assert.doesNotMatch(await fetchEngine(withReport), /without a report/);
+  const own = await serve();
+  assert.equal((await own.call('runtime_inventory', { query: 'abi/rzweb_load_project' })).items[0].reason, 'No example');
+  await rm(join(engines, withReport.slice(0, 16)), { recursive: true });
+  assert.match(await fetchEngine(digest), /already/);
+  await (await serve()).call('runtime_inventory', {}, 'unavailable');
 
   const newer = publish(next);
   await fetchEngine(newer);

@@ -24,13 +24,21 @@ export async function pinEngine(
   const raw = await response.text();
   if (!response.ok || createHash('sha256').update(raw).digest('hex') !== engine.manifest)
     throw new Error(`The engine in engine.json is not at ${base} (HTTP ${response.status}).`);
-  const { module } = await runnerImport<{ parseManifest(raw: string): object; versionText(manifest: object): string }>(
-    path.resolve(__dirname, 'mcp/src/runtimeManifest.ts'));
+  const load = async <T>(name: string) => (await runnerImport<T>(path.resolve(__dirname, 'mcp/src', name))).module;
+  const { parseManifest, versionText } = await load<typeof import('./mcp/src/runtimeManifest')>('runtimeManifest.ts');
+  const { inventoryFile, inventoryText, parseInventory } = await load<typeof import('./mcp/src/runtimeInventory')>('runtimeInventory.ts');
+  const manifest = parseManifest(raw);
+  const answer = await request(`${base}/${inventoryFile}`, { redirect: 'manual' });
+  if (!answer.ok && answer.status !== 404) throw new Error(`Could not read ${base}/${inventoryFile} (HTTP ${answer.status}).`);
+  const report = answer.ok && new Uint8Array(await answer.arrayBuffer());
+  if (report) parseInventory(inventoryText(report), manifest, engine.manifest);
+  else console.warn(`${base} has no ${inventoryFile}, so the app shows no comparison with native Rizin.`);
   return {
     VITE_WASM_BASE_URL: base,
     ...engine.mirror && { VITE_WASM_MIRROR_URL: `${engine.mirror}/${id}` },
     VITE_RIZIN_MANIFEST_SHA256: engine.manifest,
-    VITE_RIZIN_VERSION: `${module.versionText(module.parseManifest(raw))} (${id})`,
+    VITE_RIZIN_INVENTORY_SHA256: report ? createHash('sha256').update(report).digest('hex') : '',
+    VITE_RIZIN_VERSION: `${versionText(manifest)} (${id})`,
   };
 }
 

@@ -379,13 +379,13 @@ RZWEB_NATIVE=/path/to/native/bin/rizin npm run test:native
 
 The command verifies the runtime, generates fresh fixtures, runs the packaged tools and both client suites, then compares native CLI, native session and restored project results. It prints the directory containing the JSON lines, CSV files and fixtures. Offline browser tests run separately (see [below](#upgrade-and-benchmark)). The generated `inventory.json` ties each recorded check to a specific runtime manifest. Set `RZWEB_PREVIOUS_INVENTORY` to a prior report to detect regressions.
 
-To include the report in Settings, point the offline build at the report and the same runtime used for the comparison.
+An engine package brings the report of its own comparison as `inventory.bin`, and every build takes it along. A run as above also covers the MCP tools and the views of the page. To show that one in Settings, point the offline build at it and at the same runtime.
 
 ```sh
 RZWEB_INVENTORY=/path/to/reports/inventory.json npm run build:offline
 ```
 
-The build verifies the runtime digest, report schema and status counts. The app verifies the report's digest on first use.
+The build verifies the runtime digest, report schema and status counts, and says when there is no report. The app verifies the report's digest on first use.
 
 #### Running individual checks
 
@@ -435,7 +435,7 @@ with `RZWEB_NATIVE` set, the benchmark opens, analyzes, saves and reopens genera
 RZWEB_BENCH_RUNS=20 RZWEB_BENCH_RESULT=benchmark.json npm run test:offline
 ```
 
-`node scripts/compare-benchmark.mjs before.json benchmark.json` lists every median, p95 and memory peak that grew by more than 10 %. it refuses results of another machine or browser and leaves out measures with fewer than 20 runs. give it a second pair of files for another round, and only what grew in both is listed.
+`node scripts/compare-benchmark.mjs before.json benchmark.json` lists every median, p95 and memory peak that grew by more than 10 %. it refuses results of another machine or browser and leaves out measures with fewer than 20 runs. give it a second pair of files for another round, and only what grew in both is listed. each result keeps its day, the commit of the page, the digest of the engine, machine and browser, and the first lines say them for a table.
 
 `RZWEB_LATENCY_RUNS=20` measures the page instead: opening a function, going back to it, switching views and files, scrolling and filtering, also while this or another file is analyzed. it warns when the first feedback takes more than 100 ms or something shown before takes more than 200 ms. the result also has the bytes copied between page and worker and the storage used. `RZWEB_BENCH_RESULT=page.json` keeps it for `compare-benchmark.mjs`. a release is compared with the one before it, both measured on the same quiet machine.
 
