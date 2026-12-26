@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { reasonOf } from '@/lib/reasons';
 import type { RizinInstance } from '@/lib/rizin';
 
 interface Answer<T> {
@@ -58,7 +59,7 @@ export function useEngineData<T>(
       });
     };
     reader.current(rizin).then(value => finish({ value }),
-      error => finish({ error: error instanceof Error ? error.message : String(error) }));
+      error => finish({ error: reasonOf(error) }));
   }, [rizin, key, revision, loading, place]);
 
   useEffect(() => () => { waiting.current = null; }, []);

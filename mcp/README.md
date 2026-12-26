@@ -293,13 +293,31 @@ Prompts: `triage_binary`, `analyze_function`, `find_vulnerabilities`. They take 
 
 `decompile` accepts `selected` with `auto`, `pdg`, `pdd`, `pdc` or `pseudo`. Stock uses pseudo-disassembly. The optional jsdec build supports `pdd`. An explicitly selected missing plugin returns `unavailable`, an address outside of every function `not-found`. The response includes a matching address or null for every line. `notice` says why another engine answered, or that Rizin has no pseudo syntax for the architecture and the listing is plain disassembly.
 
-`context_list` is a page like the other lists, pinned projects first. `context_update` sets the name, notes and tags of a project. `context_get` returns the notes. `context_delete` asks for the exact name of the project. `context_fork` accepts an optional `revision_id`. `context_pin_revision` protects an automatic save. In `context_get`, the `change` of a revision says what was edited. `log` keeps the last 1,000 edits by name, also those whose revision is gone, in pages of 50 from `log_offset`.
+`context_list` is a page like the other lists, pinned projects first. `context_update` sets the name, notes, tags, bookmarks and saved searches of a project, and `context_get` returns them. The query of `context_list` matches names, `#tags`, notes and file hashes. A saved search has the `tool` and the `arguments` that repeat it. `context_delete` asks for the exact name of the project. `context_fork` accepts an optional `revision_id`. `context_pin_revision` protects an automatic save. In `context_get`, the `change` of a revision says what was edited. `log` keeps the last 1,000 edits by name, also those whose revision is gone, in pages of 50 from `log_offset`.
 
 `export_table` writes the rows of `list_records` to a file. The ending of `path` picks JSON, CSV or Markdown. The file says where the rows come from: SHA-256 and size of the binary, revision, analysis depth, changed settings, target and engine build, with the filter and the order. A CSV has that beside it in `<path>.manifest.json`. A text in it that a spreadsheet would take for a formula has a `'` before it, also behind a `;`, a tab or a line break inside a text. The same project gives the same bytes again.
 
 `export_report` collects what people added to a project: its notes, comments, bookmarks and the functions they named, with the instruction, function, section and file offset of each address. Comments that Rizin wrote itself are left out. `baseline_id` adds what differs from another project or a saved revision, as in `compare_contexts`. Without a `path` the answer is the report as JSON.
 
 `context_export_bundle` writes a `.rzwebprj` by default. `format: without-file` leaves the binary out, to share names, notes and analysis but not the program. `context_import` takes it when the library has the same file, and otherwise tells its name, size and SHA-256. `format: legacy` writes a file for older RzWeb releases, and `not_kept` lists what they cannot read. they leave out references to addresses outside the file and save only the last parameter of a signature. an import here restores the other parameters where it can. `format: raw` writes the `.rzdb` for Rizin 0.10, `format: raw-0.9` one for Rizin 0.9. `open_with` says where the binary belongs and what to run. `format: binary` writes the file with its changed bytes, and `format: text` does the same for a file that came as Intel hex, S-record or TI-TXT. `context_import` takes a `.rzwebprj` as a new project. With `context_id` it loads a `.rzdb` that Rizin saved from the same file.
+
+What a project file holds, and where the page and this server show it. Both write every line.
+
+| in the file | page | server |
+| --- | --- | --- |
+| name, target, options of opening, base, depth of the analysis | Library, Open in another way | `context_get` |
+| origin | Library | `context_get` |
+| notes | Notes and history | `context_get`, `context_update`, `context_list`, `export_report` |
+| tags | Library | `context_get`, `context_update`, `context_list` |
+| bookmarks | Explorer, Findings report | `context_get`, `context_update`, `export_report` |
+| saved searches | Search | `context_get`, `context_update` |
+| list of edits | Project history | `context_get` |
+| names, comments, types, settings and the other work of Rizin | all views | all tools |
+| changed bytes and their undo history | Hex | `read_bytes`, `format: binary` |
+| attached files, records of the debug file | Files | `project_files`, `debug_companion_records` |
+| layout of an Intel hex, S-record or TI-TXT file | Export as text | `format: text` |
+
+Scripts and the layout of the page belong to the browser and are in no project file. Pin and archive belong to the library. The library export of the page keeps those two.
 
 `command` runs any Rizin command with `--allow-raw`. without `--allow-write` it only reads: what a command changes is dropped and the answer says so. next to the `output`, a failure has its `code`, the `status` that Rizin gave the command and its `log`. `seek` is the address where the next command starts, or null after a dropped change, because the saved project opens again. so does work on another project in between.
 

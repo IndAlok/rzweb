@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Button, Check, Dialog, DialogPanel } from '@/components/ui';
+import { VisibleText } from '@/components/ui/VisibleText';
 import type { RizinInstance } from '@/lib/rizin';
 import { reasonOf } from '@/lib/rizin/projectInfo';
 import { keptDays, sendFile } from '@/lib/server/account';
@@ -44,7 +45,7 @@ export function SendDialog({ instance, name, close }: { instance: RizinInstance;
 
   return (
     <Dialog open onOpenChange={leave}>
-      <DialogPanel title={<>Send <span translate="no">{title}</span> to the online server?</>} focusFirst={key ? send : undefined}
+      <DialogPanel title={<>Send <span translate="no"><VisibleText text={title} /></span> to the online server?</>} focusFirst={key ? send : undefined}
         text={`It goes to ${new URL(onlineServer()!).host}, is stored encrypted with your key, and AI apps that you connect can work on it.`} submit={() => void run()}
         actions={<><Button type="button" variant="outline" onClick={leave}>Cancel</Button><Button ref={send} type="submit" loading={!!stop} disabled={!key}>Send</Button></>}>
         <div className="grid grid-cols-1 gap-4">

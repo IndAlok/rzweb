@@ -434,7 +434,7 @@ async function editFunctionAt(run: Run, project: ProjectText, at: string, change
     if (before) throw new Error('This address belongs to an analyzed function.');
     mappedRange(run, at, 1, 'x');
     await dropLostBlocks(run, project);
-    run('af ' + checkFunctionName(change.name) + suffix);
+    run('af ' + literal(checkFunctionName(change.name)) + suffix);
     const after = verify();
     if (after?.address !== at || after.record.name !== change.name || after.record.size <= 0) {
       throw new Error('Rizin did not create a nonempty function at this address.');

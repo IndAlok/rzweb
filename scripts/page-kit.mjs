@@ -38,7 +38,7 @@ export async function until(probe, step, limit = 60000) {
   for (;;) {
     const value = await probe();
     if (value) return value;
-    if (performance.now() > end) throw Error('no ' + step);
+    if (performance.now() > end) throw Error('no ' + (typeof step === 'function' ? step() : step));
     await pause(25);
   }
 }

@@ -1,6 +1,6 @@
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { createTools } from '../../../../mcp/src/tools';
-import { commitRevision, createContext, getContext, listRevisionMeta, readLog } from '../contextStore';
+import { commitRevision, createContext, getContext, listRevisionMeta, readLog, updateContext } from '../contextStore';
 import { TabStore } from '../tabTools';
 import { fixture, startSession, withEngine } from './engine';
 
@@ -57,6 +57,23 @@ withEngine('answers tools about the project that the tab shows', async () => {
   await session.editAnnotation({ kind: 'function', address: main.address, value: 'again' });
   expect((await call('list_functions', { query: 'again' })).items).toHaveLength(1);
   expect((await listRevisionMeta(project!.id)).length).toBeGreaterThan(2);
+  await session.close();
+});
+
+withEngine('sets notes, tags, bookmarks and saved searches of the open project, and the page reads them again', async () => {
+  const { session, call, project } = await openTab(true);
+  await updateContext(project!.id, { tags: ['old'] }, { bookmarks: [{ address: 4096, name: 'start' }], searches: [
+    { name: 'mains', query: { mode: 'records', search: { domain: 'functions', query: 'main', caseSensitive: false } } }] });
+  const events: string[] = [];
+  vi.spyOn(session as unknown as { emit(event: { event: string }): void }, 'emit').mockImplementation(({ event }) => { events.push(event); });
+  expect(await call('context_update', {
+    notes: 'from outside', tags: ['new'], bookmarks: [{ address: '0x1000' }, { address: '0x2000', name: 'data' }], searches: [{ name: 'elf', tool: 'search_file', arguments: { query: 'ELF', kind: 'string' } }],
+  })).toMatchObject({
+    failed: false, notes: 'from outside', tags: ['new'], bookmarks: [{ address: '0x2000', name: 'data' }],
+    searches: [{ name: 'mains', tool: 'search_records', arguments: { domain: 'functions', query: 'main' } }, { name: 'elf', tool: 'search_file' }],
+  });
+  expect(events).toContain('analysisChanged');
+  expect(await getContext(project!.id)).toMatchObject({ notes: 'from outside', tags: ['new'], bookmarks: [{ address: 8192, name: 'data' }] });
   await session.close();
 });
 

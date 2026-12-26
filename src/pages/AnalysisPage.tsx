@@ -66,7 +66,7 @@ import { useWork } from '@/components/file/Work';
 import { ProjectNotes } from '@/components/file/ProjectNotes';
 import { RevisionHistory } from '@/components/file/RevisionHistory';
 import type { ProjectFormat } from '@/lib/rizin/projectBundle';
-import { reasonOf } from '@/lib/rizin/projectInfo';
+import { namedText, reasonOf } from '@/lib/reasons';
 import { address64 } from '@/lib/rizin/mappedPage';
 import { stringsByAddress } from '@/lib/rizin/operands';
 import { fileLinks } from '../../mcp/src/fileLinks';
@@ -87,7 +87,7 @@ import { useFileStore, useRizinStore, useUIStore, useSettingsStore, useTabStore,
 import { tabName, type AnalysisTab, type Companion } from '@/stores/tabStore';
 import { createRizinWorker, destroyRizinWorker, RizinInstance, findFunctionAt, type RizinNotice, type RzwebContext } from '@/lib/rizin';
 import { useKeyboardRoom } from '@/hooks/useKeyboardRoom';
-import { useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSourceLines, useSteady, useTabLimit, useWindowTitle, ViewMemory, type Bookmark, type Screen } from '@/hooks';
+import { rereadNotes, useBookmarks, useEngineData, useEngineState, useFileBytes, useFrontPane, useKeptFocus, useKeyboardShortcuts, useListing, useMedia, useNavigation, useOnline, useRunning, useSourceLines, useSteady, useTabLimit, useWindowTitle, ViewMemory, type Bookmark, type Screen } from '@/hooks';
 import { RangeChoice } from '@/components/views/MappedRanges';
 import { SourceDialog } from '@/components/views/SourceText';
 import type { SourceLine } from '../../mcp/src/sourceLines';
@@ -387,7 +387,7 @@ export default function AnalysisPage() {
   // an engine that was ended on purpose has nothing to report.
   const reportFailure = useCallback((instance: RizinInstance, error: unknown) => {
     if (!instance.failure && [...instancesRef.current.values()].some(entry => entry.instance === instance)) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(reasonOf(error));
     }
   }, []);
 
@@ -611,7 +611,7 @@ export default function AnalysisPage() {
         }
         if (!cancelled) {
           console.error('Failed to load Rizin:', error);
-          setError(error instanceof Error ? error.message : String(error));
+          setError(reasonOf(error));
           setLoading(false);
         }
         return;
@@ -764,23 +764,18 @@ export default function AnalysisPage() {
 
   // the engine reports the change to every open view.
   const annotate = useCallback(async (edit: AnnotationEdit, message: string) => {
-    if (!activeInstance) return false;
-    try {
-      const { changed } = await activeInstance.editAnnotation(edit);
-      if (changed) succeeded(activeInstance, message);
-      return true;
-    } catch (error) {
-      reportFailure(activeInstance, error);
-      return false;
-    }
-  }, [activeInstance, succeeded, reportFailure]);
+    if (!activeInstance) return;
+    const { changed } = await activeInstance.editAnnotation(edit);
+    if (changed) succeeded(activeInstance, message);
+  }, [activeInstance, succeeded]);
   const handleRenameFunction = useCallback((address: Address, value: string) =>
     annotate({ kind: 'function', address, value }, 'Function renamed'), [annotate]);
   const handleSetComment = useCallback((address: Address, value: string) =>
     annotate({ kind: 'comment', address, value }, value ? 'Comment set' : 'Comment removed'), [annotate]);
 
   const handleHighlight = useCallback((address: Address, value: string) =>
-    void annotate({ kind: 'highlight', address, value }, value ? 'Highlight set' : 'Highlight removed'), [annotate]);
+    void annotate({ kind: 'highlight', address, value }, value ? 'Highlight set' : 'Highlight removed')
+      .catch(error => reportFailure(activeInstance!, error)), [annotate, activeInstance, reportFailure]);
 
   const showDrawer = drawerOpen && !small && !!activeInstance && currentView !== 'terminal' && companion !== 'terminal';
   const handleRunCommand = useCallback((command: string) => {
@@ -857,7 +852,7 @@ export default function AnalysisPage() {
         : readFirst('Reading ' + file.name, async (signal, report) =>
           save(await hashFile(file, { signal, onProgress: done => report(done, file.size) }))));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to save project.');
+      toast.error(reasonOf(error));
     }
   }, [activeInstance, currentFile, during, readFirst]);
 
@@ -879,7 +874,7 @@ export default function AnalysisPage() {
       downloadBytes(data, changedName(name || 'binary', !!text && !asText));
       toast.success(asText ? 'Download requested' : 'Binary download requested');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save binary');
+      toast.error(reasonOf(error));
     }
   }, [activeInstance, during, text]);
 
@@ -931,7 +926,7 @@ export default function AnalysisPage() {
       }
       if (project && address !== undefined && tabById(project.id)) setArrival({ id: project.id, address });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(reasonOf(error));
     }
   };
 
@@ -983,7 +978,7 @@ export default function AnalysisPage() {
       setOpening({ source, beginning, file: await originalOf(source) });
       setHistoryOpen(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(reasonOf(error));
     }
   };
 
@@ -1009,7 +1004,7 @@ export default function AnalysisPage() {
       if (ok) succeeded(activeInstance, 'Snapshot saved');
       else toast.error('Snapshot failed');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Snapshot failed');
+      toast.error(reasonOf(error));
     }
   }, [activeInstance, succeeded, during]);
 
@@ -1038,7 +1033,7 @@ export default function AnalysisPage() {
       if (!copy) throw new Error('The original file is no longer stored.');
       openCopy(copy);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(reasonOf(error));
     }
   };
 
@@ -1140,16 +1135,13 @@ export default function AnalysisPage() {
   const removeBookmark = ({ name, address }: Bookmark) => setBookmark(address, null).then(() => toast('Bookmark removed', {
     description: name, action: { label: 'Undo', onClick: () => void setBookmark(address, name).catch(report) },
   }), report);
-  const renameBookmark = async ({ name, address }: Bookmark) => {
-    const next = (await askText('Bookmark name', { value: name, accept: 'Rename' }))?.trim();
-    if (next) await setBookmark(address, next).catch(report);
-  };
+  const renameBookmark = ({ name, address }: Bookmark) =>
+    askText('Bookmark name', { value: name, accept: 'Rename', take: text => setBookmark(address, namedText(text)) });
   const toggleBookmark = async (address: Address) => {
     const at = address64(address)!;
     const known = marks.find(mark => address64(mark.address) === at);
     if (known) return removeBookmark(known);
-    const name = (await askText('Bookmark name', { value: at }))?.trim();
-    if (name) await setBookmark(address, name).catch(report);
+    await askText('Bookmark name', { value: at, take: text => setBookmark(address, namedText(text)) });
   };
   // the engine can be slow. a question belongs to the last key and to the file on screen.
   const lastAsked = useRef(0);
@@ -1163,18 +1155,22 @@ export default function AnalysisPage() {
     const wanted = asksFor(rizin);
     const known = functionsByStart.get(at);
     if (known) {
-      const name = (await askText('New function name', { accept: 'Rename', value: known.name, code: true }))?.trim();
-      if (name) await handleRenameFunction(at, name);
+      await askText('New function name', { accept: 'Rename', value: known.name, code: true, take: text => handleRenameFunction(at, namedText(text)) });
       return;
     }
     const address = address64(at)!;
     const { flag } = await rizin.describeAddress(at);
     if (!wanted()) return;
     const old = flag && addressValue(flag.address) === at ? flag.name : '';
-    const name = (await askText('Name of ' + address, { accept: old ? 'Rename' : 'Save', value: old, code: true, hint: 'Letters, digits, dots, colons, dashes and underscores.' }))?.trim();
-    if (!name || name === old) return;
-    await rizin.flags('*', old ? { kind: 'rename', name: old, next: name } : { kind: 'add', name, address, size: 1 });
-    succeeded(rizin, old ? 'Renamed' : 'Named ' + address);
+    await askText('Name of ' + address, {
+      accept: old ? 'Rename' : 'Save', value: old, code: true, hint: 'Letters, digits, dots, colons, dashes and underscores.',
+      take: async text => {
+        const name = namedText(text);
+        if (name === old) return;
+        await rizin.flags('*', old ? { kind: 'rename', name: old, next: name } : { kind: 'add', name, address, size: 1 });
+        succeeded(rizin, old ? 'Renamed' : 'Named ' + address);
+      },
+    });
   };
   const commentAt = async (at: Address) => {
     if (!activeInstance) return;
@@ -1182,8 +1178,9 @@ export default function AnalysisPage() {
     const wanted = asksFor(activeInstance);
     const value = await activeInstance.readComment(at);
     if (!wanted()) return;
-    const next = await askText('Comment at ' + address, { value, lines: true, hint: 'An empty text removes the comment.' });
-    if (next !== null && next !== value) await handleSetComment(at, next);
+    await askText('Comment at ' + address, {
+      value, lines: true, hint: 'An empty text removes the comment.', take: text => text === value ? undefined : handleSetComment(at, text),
+    });
   };
   const inCode = currentView === 'disasm' || currentView === 'graph' || currentView === 'decompiler';
   // where the instruction on screen leads.
@@ -1332,9 +1329,21 @@ export default function AnalysisPage() {
     if (!entry?.ready || entry.instance.failure) throw new Error('This file is not open at the moment. Its engine is starting, or it has to be opened again in the page.');
     return entry.instance;
   };
+  // the name and the notes, the rest follows the revision of the engine.
+  const showChanged = async (id: string) => {
+    const project = await getContext(id);
+    const { tabs, replaceProject } = useTabStore.getState();
+    const tab = tabs.find(tab => tab.id === id);
+    if (project && tab && project.name !== tab.file.name) replaceProject(id, { ...tab.file, name: project.name });
+    await rereadNotes(id);
+  };
   const programOf = (id: string) => ({
     listTools: async () => engineOf(id).listTools(),
-    callTool: async (...call: Parameters<RizinInstance['callTool']>) => engineOf(id).callTool(...call),
+    callTool: async (...call: Parameters<RizinInstance['callTool']>) => {
+      const answer = await engineOf(id).callTool(...call);
+      if (call[0] === 'context_update' && !answer.isError) await showChanged(id);
+      return answer;
+    },
     changeTool: async (...call: Parameters<RizinInstance['changeTool']>) => engineOf(id).changeTool(...call),
     undoScript: async () => engineOf(id).undoScript(),
   });

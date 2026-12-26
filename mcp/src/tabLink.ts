@@ -41,7 +41,7 @@ export interface Wire {
 
 export type Invite = { way: 'near'; port: number; secret: string } | { way: 'far'; pair: string; secret: string };
 
-const mark = '#link=';
+export const mark = '#link=';
 const near = /^near\.(\d{1,5})\.([\w-]{43})$/;
 const far = /^far\.([\w-]{22})\.([\w-]{43})$/;
 

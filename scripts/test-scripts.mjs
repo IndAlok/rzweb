@@ -245,6 +245,21 @@ check('ctrl-s in the name of a script saves the script, not the project', async 
   await until(() => all('[aria-label="Saved scripts"] button').some(node => node.textContent === 'named.rz'), 'the script in the list');
 });
 
+check('the editor shows the characters that nobody would see, and keeps them in the script', async () => {
+  await workspace('alpha');
+  await view('Scripts');
+  const source = '# \u202egnp.exe\necho\u200b a\tb \u{1f600}';
+  give(await until(() => find('input[type=file][accept*=".js"]'), 'script upload'), source, 'hidden.rz');
+  await until(() => text() === '# \\u202egnp.exe\necho\\u200b a\tb \u{1f600}', 'the escapes');
+  editor().focus();
+  document.getSelection().selectAllChildren(all('.cm-line').at(-1));
+  document.getSelection().collapseToEnd();
+  document.execCommand('insertText', false, '\u2066');
+  await until(() => text().endsWith('\\u2066'), 'the escape of what was typed');
+  const taken = await saved(() => choice(() => find('[title="More for scripts"]'), 'Download script'));
+  expect(taken.text === source + '\u2066', 'the script is saved as ' + JSON.stringify(taken.text));
+});
+
 check('a script is downloaded as it stands in the editor, with an ending', async () => {
   await workspace('taken');
   for (const [name, file, source] of [['words.js', 'words.js', "console.log('größe');"], ['plain', 'plain.rz', 'afl']]) {
@@ -481,9 +496,9 @@ check('the edits of an extension are made together, and only when it ends well',
   expect(engine.count('scriptCall') > 3, 'the calls went another way');
   await press('Undo script changes');
   await until(() => named('main') && !named('by_extension'), 'the old name');
-  await load('edits.js', extension('Edits', header, code + ' rz.rename("main", "no spaces"); return { columns: ["name"], rows: [] };'));
+  await load('edits.js', extension('Edits', header, code + ' rz.rename("main", "a\\nb"); return { columns: ["name"], rows: [] };'));
   await start(true);
-  await until(() => said().includes('Error: Use 1 to 255 letters'), 'a refused edit that nobody waited for');
+  await until(() => said().includes('Error: A function name has 1 to 255 characters'), 'a refused edit that nobody waited for');
   expect(named('main') && !button('Undo script changes') && !ran('Edits'), 'a refused edit left the others');
 });
 

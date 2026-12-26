@@ -1,24 +1,54 @@
-import { useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useQuestions, type Question } from '@/lib/ask';
+import { reasonOf } from '@/lib/reasons';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { visibleLines, visibleText } from '@/lib/visibleText';
 import { Button } from './Button';
 import { Dialog, DialogPanel } from './Dialog';
+import { HiddenNote } from './HiddenNote';
 
-function Asked({ question: { title, text, accept, danger, field, answer } }: { question: Question }) {
+function Asked({ question: { title, text, accept, danger, field, take, answer } }: { question: Question }) {
   const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const id = useId();
+  const [typed, setTyped] = useState(field?.value ?? '');
   const yes = useRef<HTMLButtonElement>(null);
   const no = useRef<HTMLButtonElement>(null);
-  const submit = () => answer(input.current?.value ?? '');
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  const submit = async () => {
+    if (busy) return;
+    const text = input.current?.value ?? '';
+    if (take) {
+      setBusy(true);
+      setProblem('');
+      try {
+        await take(text);
+      } catch (error) {
+        if (!open.current) return void toast.error(reasonOf(error));
+        setProblem(reasonOf(error));
+        setBusy(false);
+        return input.current?.focus();
+      }
+    }
+    answer(text);
+  };
   const props = field && {
     'aria-label': field.label, defaultValue: field.value, maxLength: field.most, autoComplete: 'off', spellCheck: !field.code, className: cn('field w-full', field.code && 'font-mono text-xs'),
+    readOnly: busy, 'aria-invalid': problem ? true as const : undefined, 'aria-describedby': problem ? id + 'problem' : undefined,
+    onInput: (event: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => { setTyped(event.currentTarget.value); setProblem(''); },
     onFocus: (event: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => event.currentTarget.select(),
   };
   return (
     <Dialog open onOpenChange={open => { if (!open) answer(null); }}>
       {/* what cannot be taken back is not under the enter key */}
       <DialogPanel data-question="" role={field ? 'dialog' : 'alertdialog'} width="sm" title={visibleText(title)} text={text && <span className="whitespace-pre-line">{visibleLines(text)}</span>}
-        focusFirst={field ? input : danger ? no : yes} submit={submit} actions={<>
+        focusFirst={field ? input : danger ? no : yes} submit={() => void submit()} actions={<>
           <Button ref={no} type="button" variant="outline" onClick={() => answer(null)}>Cancel</Button>
           <Button ref={yes} type="submit" variant={danger ? 'destructive' : 'default'}>{accept}</Button>
         </>}>
@@ -27,9 +57,11 @@ function Asked({ question: { title, text, accept, danger, field, answer } }: { q
             ? <textarea ref={input} rows={5} {...props} onKeyDown={event => {
               if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
               event.preventDefault();
-              submit();
+              void submit();
             }} />
             : <input ref={input} {...props} />}
+          {problem && <p id={id + 'problem'} role="alert" className="mt-1 text-xs text-danger [overflow-wrap:anywhere]">{visibleText(problem)}</p>}
+          <HiddenNote text={typed} />
           {field.hint && <p className="mt-1 text-xs text-ink-2">{field.hint}</p>}
         </>}
       </DialogPanel>

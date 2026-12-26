@@ -7,6 +7,7 @@ import { useRowWindow } from '@/hooks/useRowWindow';
 import { copyText } from '@/lib/copy';
 import { composes, latinKey } from '@/lib/shortcuts';
 import { addressValue, type Address } from '@/lib/rizin/analysisModel';
+import { namedText, reasonOf } from '@/lib/reasons';
 import { cn } from '@/lib/utils';
 import { formatAddressShort, formatSize, isLibrary } from '@/lib/utils/format';
 import { visibleText } from '@/lib/visibleText';
@@ -23,7 +24,8 @@ interface FunctionsViewProps {
   opened: boolean;
   selected?: Address | null;
   onSelect?: (fcn: RzFunction) => void;
-  onRename?: (offset: Address, name: string) => Promise<boolean | undefined>;
+  // refuses with the reason.
+  onRename?: (offset: Address, name: string) => Promise<void>;
   onShowInHex?: (offset: Address) => void;
   onReferences?: (offset: Address) => void;
   onAsk?: (offset: Address) => void;
@@ -85,7 +87,7 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
   const rowHeight = useRowHeight();
   const [filter, setFilter] = useState(place?.filter ?? '');
   const [order, setOrder] = useState<FunctionOrder>(place?.order ?? 'address');
-  const [renaming, setRenaming] = useState<{ offset: Address; value: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ offset: Address; value: string; problem?: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   // the row that was used last, until another function opens.
@@ -145,7 +147,10 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
     if (!renaming || !onRename || saving) return;
     setSaving(true);
     try {
-      if (await onRename(renaming.offset, renaming.value)) endRename(renaming.offset);
+      await onRename(renaming.offset, namedText(renaming.value));
+      endRename(renaming.offset);
+    } catch (error) {
+      setRenaming({ ...renaming, problem: reasonOf(error) });
     } finally {
       setSaving(false);
     }
@@ -239,7 +244,8 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
               const address = formatAddressShort(offset);
               if (renaming?.offset === offset) return (
                 <li key={element} data-function-address={address} data-function-name={name} className="absolute inset-x-0 z-10 flex items-center gap-1 bg-line px-1" style={{ top, height: rowHeight }}>
-                  <input aria-label="New function name" autoFocus value={renaming.value} disabled={saving} spellCheck={false} autoComplete="off"
+                  <input aria-label="New function name" autoFocus value={renaming.value} readOnly={saving} spellCheck={false} autoComplete="off"
+                    aria-invalid={renaming.problem ? true : undefined} aria-describedby={renaming.problem ? 'rename-problem' : undefined}
                     className="h-full min-w-0 flex-1 border border-edge bg-sheet px-1 text-ink outline-none focus-visible:border-ink"
                     onFocus={event => event.currentTarget.select()} onChange={event => setRenaming({ offset, value: event.target.value })}
                     onKeyDown={event => {
@@ -250,6 +256,8 @@ export const FunctionsView = memo(function FunctionsView({ functions, tab, analy
                     }} />
                   <button type="button" disabled={saving} className="h-full px-1.5 font-sans hover:bg-press" onClick={() => void submitRename()}>Save</button>
                   <button type="button" disabled={saving} className="h-full px-1.5 font-sans hover:bg-press" onClick={() => endRename(offset)}>Cancel</button>
+                  {renaming.problem && <p id="rename-problem" role="alert" className={cn('absolute inset-x-0 z-10 border border-edge bg-raised px-2 py-1 font-sans text-xs text-danger [overflow-wrap:anywhere]',
+                    top - position.current > view / 2 ? 'bottom-full' : 'top-full')}>{visibleText(renaming.problem)}</p>}
                 </li>
               );
               return (
