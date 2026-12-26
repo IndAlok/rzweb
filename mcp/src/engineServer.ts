@@ -58,6 +58,6 @@ export async function answerInThread(
 }
 
 if (!isMainThread && workerData?.options) {
-  const { rights, files, limits, symbols } = (workerData as { options: ThreadOptions }).options;
-  await answerInThread({ store: new DiskContextStore(undefined, limits), engine: new WasmEngine(), rights, files: diskFiles(files), symbols });
+  const { rights, files, limits, symbols, plugins } = (workerData as { options: ThreadOptions }).options;
+  await answerInThread({ store: new DiskContextStore(undefined, limits), engine: new WasmEngine(plugins, (name, reason) => console.error(`rzweb-mcp did not load the plugin ${name}. ${reason}`)), rights, files: diskFiles(files), symbols });
 }

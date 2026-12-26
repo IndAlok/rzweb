@@ -24,9 +24,10 @@ if (!manifest.licenses) {
 }
 const buildId = createHash('sha256').update(manifestBytes).digest('hex');
 const assets = new Map();
-for (const file of ['rizin.js', 'rizin.wasm', 'LICENSES.txt']) {
+const more = { 'LICENSES.txt': manifest.licenses, ...manifest.kit && { 'plugin-kit.zip': manifest.kit } };
+for (const file of ['rizin.js', 'rizin.wasm', ...Object.keys(more)]) {
   const data = await readFile(resolve(root, file));
-  const expected = manifest.assets[file] ?? manifest.licenses;
+  const expected = manifest.assets[file] ?? more[file];
   if (data.length !== expected.bytes || createHash('sha256').update(data).digest('hex') !== expected.sha256) {
     throw new Error(`Runtime does not match the manifest: ${file}`);
   }

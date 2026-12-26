@@ -50,7 +50,7 @@ check('an analysis can be cancelled while its signatures load, and goes on later
   await log('hold signatures');
   await home();
   const engine = await launch('slow', library);
-  await until(() => says('Running aaa.'), 'the stage with signatures');
+  await until(() => says('Loading signatures for aaa.'), 'the stage with signatures');
   (await until(() => button('Cancel', find('[aria-label="Analysis"]')), 'the button to cancel')).click();
   const more = await until(() => button('Continue analysis'), 'the end of the analysis');
   expect(functions().length === 3 && !names.some(named) && !missing(), 'the functions are ' + functions().map(row => row.textContent));

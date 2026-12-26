@@ -33,6 +33,7 @@ import { commandAdvice } from '../../../mcp/src/commandAdvice';
 import { prepareSetting, readSettings, refusedSetting, settingValues, textListing } from '../../../mcp/src/settings';
 import { countText, planSteps, stepsText, type AnalysisPlan, type Step, type StepId } from '../../../mcp/src/passes';
 import { endingOf, programName } from '../../../mcp/src/names';
+import { putPlugins, refusal, type PluginFile } from '../../../mcp/src/ownPlugins';
 import { dropChangedVariables, editTypedAddress, type TypedAddressEdit } from '../../../mcp/src/typedAddress';
 import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, type FunctionEdit, type InstructionEdit } from '../../../mcp/src/analysisInspection';
 import { evaluateInstructions, type StartState } from '../../../mcp/src/instructionState';
@@ -106,7 +107,7 @@ import { holdJob } from './jobLock';
 import { checkProjectFile, fileLayout, forRizin, savedHere } from '../../../mcp/src/foreignProject';
 import { takeDatabase } from '../../../mcp/src/rizinDatabase';
 import { ToolError } from '../../../mcp/src/toolError';
-import { readBase, saveAtBase } from '../../../mcp/src/loadBase';
+import { openedBase, readBase, saveAtBase } from '../../../mcp/src/loadBase';
 import { placeStrings } from '../../../mcp/src/records';
 import { writeText, type TextLayout } from '../../../mcp/src/containers/hexText';
 import { describeProcessor, listProcessors, readDamage, readFacts } from '../../../mcp/src/targetFacts';
@@ -122,6 +123,7 @@ import {
 interface CommandQueueItem {
   command: string;
   maxOutputBytes?: number;
+  typed: boolean;
   resolve: (value: TimedCommand) => void;
   reject: (error: Error) => void;
 }
@@ -552,7 +554,7 @@ export class RizinSession {
     this.module = module;
     this.emit = emit;
     this.files = new SessionFiles(module.FS);
-    this.commandFiles = new CommandFiles(module.FS);
+    this.commandFiles = new CommandFiles(module.FS, module.plugins?.files);
     this.nativeApi = this.resolveNativeApi();
     this.nativeApiChecked = true;
     this.module.breakRequested = () => {
@@ -755,6 +757,27 @@ export class RizinSession {
     return true;
   }
 
+  private tellPlugins(): void {
+    const { plugins, ownPlugins } = this.module;
+    if (plugins?.problem) this.emitNotice({
+      severity: 'warning', code: 'plugins-unread', message: 'Your plugins could not be read, so this file opened without them.', detail: plugins.problem,
+    });
+    for (const { name } of plugins?.files ?? []) {
+      const reason = refusal(name, ownPlugins);
+      if (reason) this.emitNotice({ severity: 'warning', code: 'plugin-refused', message: `The plugin ${name} was not loaded.`, detail: reason });
+    }
+  }
+
+  // the plugin that is tried at the moment.
+  checking = '';
+
+  checkPlugin(plugin: PluginFile): string {
+    this.checking = plugin.name;
+    putPlugins(this.module.FS, [plugin]);
+    if (!this.ensureNativeSession()) throw new Error('The engine did not start.');
+    return refusal(plugin.name, this.module.ownPlugins);
+  }
+
   private getNativeLastError(): string {
     if (!this.nativeApi || this.nativeSessionId == null) return '';
     try {
@@ -912,9 +935,9 @@ export class RizinSession {
 
   // 'oob' in the terminal moves the file. nothing is analyzed at its new base.
   private followBase(): void {
-    if (this.file?.target) return;
-    const base = readBase(this.readView);
-    if (base === (this.loadBase ?? this.ownBase)) return;
+    if (this.file?.target || !this.ownBase) return;
+    const base = openedBase(this.readView, this.filePath);
+    if (!base || base === (this.loadBase ?? this.ownBase)) return;
     this.loadBase = base === this.ownBase ? undefined : base;
     this.openedMaps = knownMaps(this.mapCommand);
     this.achievedDepth = 0;
@@ -936,6 +959,7 @@ export class RizinSession {
       return false;
     }
 
+    this.tellPlugins();
     const opened = this.openDescriptor(this.nativeApi, this.nativeSessionId, writeMode);
     if (!opened && this.file?.target) throw new Error(this.getNativeLastError() || 'Could not map raw input.');
     if (!opened && this.loadBase) throw new Error(`This file cannot be loaded at base ${this.loadBase}.`);
@@ -1609,7 +1633,7 @@ export class RizinSession {
   signaturesMissing(reason: string): void {
     this.emitNotice({
       severity: 'warning', code: 'signatures-missing', message: 'Library functions may have no names, because signatures could not be loaded.',
-      detail: `${reason[0].toUpperCase()}${reason.slice(1)}. Connect to the internet and run the analysis again.`,
+      detail: `${reason[0].toUpperCase()}${reason.slice(1).replace(/\.$/, '')}. Connect to the internet and run the analysis again.`,
     });
   }
 
@@ -3192,10 +3216,10 @@ export class RizinSession {
     return requireComplete(await this.executeCommandDetailed(command));
   }
 
-  async executeCommandDetailed(command: string, maxOutputBytes?: number): Promise<TimedCommand> {
+  async executeCommandDetailed(command: string, maxOutputBytes?: number, typed = true): Promise<TimedCommand> {
     if (!this._isOpen || !this.file) throw new Error('No file loaded');
     return new Promise<TimedCommand>((resolve, reject) => {
-      this.commandQueue.push({ command, maxOutputBytes, resolve, reject });
+      this.commandQueue.push({ command, maxOutputBytes, typed, resolve, reject });
       void this.processQueue();
     });
   }
@@ -3233,7 +3257,7 @@ export class RizinSession {
         const result = this.runSessionCommand(finalCmd, {
           context: 'command',
           commandLabel: 'Command output',
-          returnFailure: true, direct: true, raw: true, maxOutputBytes: item.maxOutputBytes,
+          returnFailure: true, direct: item.typed, raw: true, maxOutputBytes: item.maxOutputBytes,
         });
         const cleared = clears(originalCmd) ? result.output.lastIndexOf(ERASE) : -1;
         if (cleared >= 0) result.clearedAt = this.cleanText(result.output.slice(0, cleared)).length;
@@ -3242,6 +3266,10 @@ export class RizinSession {
 
         // before the refresh below runs commands of its own.
         this.lastCommandStderr = result.stderr;
+        if (statements(originalCmd).some(one => /^L-?\s/.test(one))) {
+          this.commandCatalogCache = null;
+          this.emit({ event: 'catalog', commandCatalog: this.getCommandCatalog() });
+        }
 
         if (removed) this.record.removed = removed();
         if (this.hasNativeSession()) this.followSeek();
@@ -3454,8 +3482,8 @@ export class RizinSession {
   }
 
   async readRecords(table: Table) {
-    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id), reportBytes(id, this.runtimeConfig.maxOutputBytes)), this.file?.target,
-      id === 'omlj' ? parseNativeJson(await this.executeCommand('olj')) as OpenFile[] : undefined);
+    const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id), reportBytes(id, this.runtimeConfig.maxOutputBytes), false), this.file?.target,
+      id === 'omlj' ? parseNativeJson(this.readView('olj')) as OpenFile[] : undefined);
     const items = await read(table);
     if (isStringTable(table)) return { items: markGuesses(items as FoundString[], readScan(this.readPlain).encoding !== standardScan.encoding), maps: await read('omlj') };
     return { items: table === 'irj' ? placeRelocations(items, baseOf(await read('iIj'))) : items, maps: await read('omlj') };
@@ -4015,21 +4043,24 @@ export class RizinSession {
       let failure: unknown;
       for (const [i, id] of steps.entries()) {
         if (this.analysisCancelRequested) break;
-        this.emitJob({
+        const announce = (what: string) => this.emitJob({
           id: jobId,
           contextId,
           phase: id,
           progress: Math.round(((i + 0.2) / steps.length) * 100),
-          message: `Running ${id}.` + (finished.length ? ` So far ${countText(finished[finished.length - 1].result)}.` : ''),
+          message: what + (finished.length ? ` So far ${countText(finished[finished.length - 1].result)}.` : ''),
           status: 'analyzing',
         });
+        const loads = appliesSignatures(id) && this.engineData?.names.length;
+        announce(loads ? `Loading signatures for ${id}.` : `Running ${id}.`);
         if (savedContext) await recordAnalysisStage(savedContext, jobId, id);
-        if (appliesSignatures(id)) {
+        if (loads) {
           await this.loadSignatures(id, () => this.analysisCancelRequested);
           if (this.analysisCancelRequested) {
             undone = id;
             break;
           }
+          announce(`Running ${id}.`);
         }
         try {
           const step = takeStep(this.annotationCommand, id, this.record.removed, range, this.files.pdb);

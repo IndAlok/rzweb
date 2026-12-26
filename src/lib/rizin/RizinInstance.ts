@@ -355,6 +355,10 @@ export class RizinInstance {
     return (await this.send<'proposeTargets'>({ id: ++this.nextId, method: 'proposeTargets' })).proposals;
   }
 
+  checkPlugin(name: string, data: Uint8Array) {
+    return this.send<'checkPlugin'>({ id: ++this.nextId, method: 'checkPlugin', name, data });
+  }
+
   async listProcessors() {
     return (await this.send<'listProcessors'>({ id: ++this.nextId, method: 'listProcessors' })).processors;
   }
@@ -387,8 +391,9 @@ export class RizinInstance {
     return requireComplete(await this.executeCommandDetailed(command));
   }
 
-  executeCommandDetailed(command: string, maxOutputBytes?: number) {
-    return this.send<'executeCommand'>({ id: ++this.nextId, method: 'executeCommand', command, maxOutputBytes });
+  // rizin remembers what a person types, for `_` and `_s`.
+  executeCommandDetailed(command: string, maxOutputBytes?: number, typed?: boolean) {
+    return this.send<'executeCommand'>({ id: ++this.nextId, method: 'executeCommand', command, maxOutputBytes, typed });
   }
 
   // the page went to another address, where the next command runs.
@@ -938,6 +943,10 @@ export class RizinInstance {
         this.notices = [...this.notices, event.notice];
         if (event.notice.severity !== 'info') noteFailure(event.notice.code, event.notice.message);
         this.noticeCallbacks.forEach(cb => cb(event.notice));
+        break;
+      case 'catalog':
+        this.commandCatalog = event.commandCatalog;
+        this.changed();
         break;
       case 'searched':
         this.searching.get(event.request)?.(event.done);

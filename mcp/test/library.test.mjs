@@ -285,6 +285,15 @@ test('a file keeps the base it was opened at', { skip }, async t => {
   assert.equal(await entryOf(call, imported.context_id), entry);
   assert.deepEqual((await call('list_functions', imported)).items.map(row => row.address), functions);
 
+  const extra = join(root, 'four.bin');
+  await writeFile(extra, 'four');
+  await call('attach_file', { context_id, path: extra });
+  await call('command', { context_id, command: 'o+ four.bin 0xa00000' });
+  await call('command', { context_id, command: 'o- 7' });
+  assert.equal((await call('context_get', { context_id })).loadBase, base);
+  assert.match((await call('command', { context_id, command: 'iI' }, true)).advice, /ou <number>/);
+  await call('command', { context_id, command: 'ou 3' });
+
   const moved = '0x900000';
   await call('command', { context_id, command: 'oob ' + moved });
   await call('context_create', { path: at('tiny') });

@@ -3,6 +3,7 @@ import { reasonOf } from '@/lib/rizin/projectInfo';
 import { runtimeReport } from '@/lib/rizin/runtimeAssets';
 import { downloadBytes } from '@/lib/utils/download';
 import { Button } from './Button';
+import { OwnPlugins } from './OwnPlugins';
 import { ProblemReport } from './ProblemReport';
 import { installedData } from '../../../mcp/src/referenceData';
 import { versionText } from '../../../mcp/src/runtimeManifest';
@@ -149,10 +150,11 @@ export function RuntimeReport() {
     <section className="space-y-4">
       <h3 className="font-semibold">Rizin runtime</h3>
       <p className="text-ink-2">
-        Browser sessions use a virtual file system. Host processes, system shells and native dynamic libraries are unavailable.
+        Browser sessions use a virtual file system. Programs of this computer, system shells and libraries for an operating system are out of its reach.
       </p>
       {manifestPin && base ? <PinnedReport /> :
         <p>This build has no pinned manifest. Runtime verification details are available in the offline package.</p>}
+      {manifestPin && base && <OwnPlugins />}
       <h3 className="font-semibold">Problem report</h3>
       <ProblemReport />
     </section>

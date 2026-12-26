@@ -1,5 +1,4 @@
 import type { CommandReport } from './command.js';
-import { plugins } from './unavailable.js';
 
 type Run = (command: string) => string;
 interface Asked { name: string; args: string; at: string; run: Run; said: string; failed: boolean }
@@ -13,6 +12,7 @@ const analyzed = (run: Run) => Number(run('aflc').trim()) > 0;
 const unanalyzed = 'The file is not analyzed yet, aaa does that.';
 const find = ({ run }: Asked) => analyzed(run) ? '' : ' ' + unanalyzed;
 
+const unselected = 'No program is selected, its file was closed. ol lists the open files with their numbers, ou <number> selects one.';
 const noSignatures = ({ run }: Asked) => run('e flirt.sigdb.load.system').trim() === 'false'
   ? 'The signatures of the engine are turned off. e flirt.sigdb.load.system=true turns them on.'
   : 'Rizin has no signatures for this processor and file format. Attach a signature file (.sig or .pat) to the project, then Fs <file> applies it.';
@@ -113,6 +113,9 @@ const rules: Rule[] = [
   [/^ob/, says(/binary file (?:with|for)/i), 'obl lists the binary files with their numbers.'],
   [/^obs$/, () => true, ({ args, run }) => run('obs').trim()
     ? `No program of this file is called ${args}. obs lists them.` : 'This file holds one program. obs chooses between the programs of a universal binary.'],
+  [/^i/, says(/no binary object currently selected/i), unselected],
+  [/^ij?$/, unexplained, unselected],
+  [/^oob?$/, says(/no file opened to reopen/i), 'The selected file was closed. ol lists the open files with their numbers, ou <number> selects one.'],
   [/^op[npr]$/, says(/wrong file descriptor/i), 'No other file follows in this direction. ol lists them, op <fd> goes to one.'],
   [/^o[pux-]$/, says(/\bfd\b|file descriptor/i), 'ol lists the open files with their numbers.'],
   [/^om/, says(/\b(?:io )?map\b/i), 'oml lists the mapped ranges with their numbers.'],
@@ -127,6 +130,7 @@ const rules: Rule[] = [
   [/^sr$/, ({ args, run }) => Boolean(args) && /^0xf{16}$/.test(run('s').trim()), ({ args }) => `No register is called ${args}. ar lists the registers, shu goes back.`],
   [/^sa$/, unexplained, 'The alignment has to be 2 or more, for example sa 16.'],
   [/^pfw$/, says(/write mode requires|write mode: field/), 'It takes a named format, one of its fields and a value, as in pfn pair d4d4 x y and then pfw pair.x 7. pfn lists the formats.'],
+  [/^pf[as]$/, says(/could not be found|name not found/), ({ args }) => `No format is called ${args}. pfn ${args} x4d4 one two makes one with these fields, pfn lists the known ones.`],
   [/^pf\.[^jq]/, says(/does not exist/), ({ name }) => `The name of the format follows after a space, as in pf. ${name.slice(3)}.`],
   [/^C(?:[Csdfhmt]?l[jlq]*|j)?$/, silent, ({ name }) => {
     const [marks, how] = kinds[name[1] ?? ''] ?? ['notes or marks', 'CC <text> adds a comment'];
@@ -142,7 +146,8 @@ const rules: Rule[] = [
   [/^pds/, quiet, ({ at }) => `No strings, calls or comments were found at ${at}. pdsf goes through the whole function.`],
   [/^ps/, quiet, ({ at }) => `No text was found at ${at}. izz lists the strings of the whole file.`],
   [/^p(?!f[-now]|r$|c\*)/, quiet, ({ name, at }) => `Nothing was found to print at ${at}. ${name}? shows what the command reads.`],
-  [/^L/, says(/dynamic linking not enabled/), plugins],
+  [/^L/, says(/no such file/), projectFiles],
+  [/^L/, says(/dynamic linking not enabled/), 'Plugins from files cannot be loaded here, because this engine was built without them.'],
   [/^idp[ij]?$/, says(/cannot find the right pdb/i), 'Attach the pdb file to the project, then run this with its name.'],
   [/^id[jq]?$/, unexplained, 'This file has no debug information. Attach its debug file to the project to get it.'],
   [/^icc$/, unexplained, ({ args }) => args ? `There is no class ${args}. ic lists the classes.` : 'ic lists the classes, icc <class> shows one.'],

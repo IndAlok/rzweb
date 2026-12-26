@@ -2740,7 +2740,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     if (rest.truncated) failed ??= { code: 'too-large', message: 'The output was cut, because it does not fit one reply.' };
     if (rest.invalidUtf8) failed ??= { code: 'command-failed', message: 'The output is not valid UTF-8. p8 prints bytes as hex, yx those of the clipboard.' };
     const lost = engine.lostMaps.filter(at => !lostMaps.includes(at));
-    const note = [lost.length && lostText(lost), !failed && changesRights(source) && rightsText, !failed && rights.write && endsLocked(source) && lockText, !failed && !log && !advice && !script && !taken?.written.length && answerNote(engine.commandCatalog(), source, report.output)].filter(Boolean).join(' ');
+    const note = [lost.length && lostText(lost), !failed && changesRights(source) && rightsText, !failed && rights.write && endsLocked(source) && lockText, !failed && !log && !advice && !script && !taken?.written.length && answerNote(() => engine.commandCatalog(), source, report.output)].filter(Boolean).join(' ');
     // the saved project that opens next has its own.
     const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
     return { ...failed, ...rest, log: log || undefined, advice, written: rights.write ? taken?.written.map(({ file }) => file.path) : undefined, note: note || undefined, seek, revision_id };

@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<device schemaVersion="1.3">
+  <name>MADE</name>
+  <peripherals>
+    <peripheral>
+      <name>TIM1</name>
+      <baseAddress>0x40000000</baseAddress>
+      <registers>
+        <register><name>COUNT</name><description>ticks since the start</description><addressOffset>0x4</addressOffset><size>32</size></register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

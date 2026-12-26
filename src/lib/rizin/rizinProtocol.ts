@@ -230,6 +230,8 @@ export type RizinRequest =
   | { id: number; method: 'open'; file: RizinFile; config?: RizinInstanceConfig; restoreProjectData?: Uint8Array }
   | { id: number; method: 'describeTarget'; question: TargetQuestion }
   | { id: number; method: 'proposeTargets' }
+  // for an engine that opens nothing.
+  | { id: number; method: 'checkPlugin'; name: string; data: Uint8Array }
   | { id: number; method: 'listProcessors' }
   | { id: number; method: 'describeProcessor'; arch: string }
   | { id: number; method: 'flags'; space: string; change?: FlagEdit }
@@ -237,7 +239,7 @@ export type RizinRequest =
   | { id: number; method: 'settings' }
   | { id: number; method: 'editSetting'; name: string; value: string }
   | { id: number; method: 'editAnnotation'; edit: AnnotationEdit }
-  | { id: number; method: 'executeCommand'; command: string; maxOutputBytes?: number }
+  | { id: number; method: 'executeCommand'; command: string; maxOutputBytes?: number; typed?: boolean }
   | { id: number; method: 'seek'; address: Address }
   | { id: number; method: 'reloadReport'; name: ReportName; scan?: StringScan }
   | { id: number; method: 'searchRecords'; search: RecordSearch }
@@ -317,6 +319,8 @@ export interface RizinResultMap {
     commandCatalog: Record<string, RizinCommandHelpEntry>;
   };
   describeTarget: TargetFacts;
+  // why the engine refuses it, or nothing.
+  checkPlugin: { reason: string };
   proposeTargets: { proposals: Proposal[] };
   listProcessors: { processors: Processor[] };
   describeProcessor: ProcessorOptions;
@@ -425,6 +429,8 @@ export type RizinWorkerEvent =
   | { event: 'progress'; phase: RizinLoadPhase; loaded?: LoadedBytes; message?: string; code?: ErrorCode }
   | { event: 'persistence'; issue: SaveIssue | null; head: string | null; pending: boolean }
   | { event: 'notice'; notice: RizinNotice }
+  // a plugin has added or taken commands.
+  | { event: 'catalog'; commandCatalog: Record<string, RizinCommandHelpEntry> }
   // the work of the running request is done, only lists are read for it.
   | { event: 'ended' }
   // how many bytes a search has looked at.

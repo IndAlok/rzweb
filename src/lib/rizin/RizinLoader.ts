@@ -1,6 +1,7 @@
 import type { RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 import type { EngineFiles } from '../../../mcp/src/engineFile';
 import RizinWorker from './rizin.worker.ts?worker';
+import type { PluginAnswers, PluginFile } from '../../../mcp/src/ownPlugins';
 import type { LoadedBytes, LoadedRuntime, RizinControl, RizinLoadPhase, RizinOutbound } from './rizinProtocol';
 
 export interface RizinModule {
@@ -30,6 +31,9 @@ export interface RizinModule {
   runtimeKey?: string;
   hasHeaderImport?: boolean;
   databases?: string[];
+  // of the person, and why they could not be read.
+  plugins?: { files: PluginFile[]; problem?: string };
+  ownPlugins?: PluginAnswers;
   manifest?: RuntimeManifest;
   profile?: { version: string; variant: RuntimeManifest['variant']; sessionAbi?: number; build: string };
   // asked at every point where a running command can stop.

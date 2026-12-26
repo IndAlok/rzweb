@@ -19,7 +19,7 @@ export function createRzwebMcpServer(options: ServerOptions): McpServer {
     platform: {
       about: { node: process.version, system: process.platform + ' ' + process.arch },
       inventory: Boolean(inventoryPath()),
-      path, members: new Members(), readSaved: (input, signal) => readSavedAnalysis(input, signal, options.engine.shared),
+      path, members: new Members(), readSaved: (input, signal) => readSavedAnalysis(input, signal, options.engine),
       pause: () => new Promise(resolve => setImmediate(resolve)),
       fetch: outsideFetch,
     },

@@ -102,6 +102,7 @@ An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MC
 - Edits of functions, blocks, prototypes, variables and C types, and of how an instruction is decoded and shown
 - Comparison with a saved revision or another project: functions with their blocks, instructions and variables, references, comments, names, types, hints and marks
 - Terminal with catalog autocomplete. Several pasted lines are shown before they run
+- <!-- commands -->of the 2135 commands of rizin 1858 work, 6 need a step that the answer names and 271 cannot run in a browser and say what does the same. 73 forms of the syntax work.<!-- /commands --> [The list, with an example of each](docs/commands.md)
 - Command help that is searched by what a command does. Open the palette with Ctrl/Cmd+K and type `?rename`
 - Rizin's own settings for the open project in **Settings**, Engine. They are saved with the project
 - Work in other tabs is listed in the footer and can be cancelled there
@@ -206,6 +207,16 @@ Give it a name that ends in `.js`. A new list of scripts already has two more, `
 An extension runs in a worker of its own and cannot reach the network, browser storage or the page. Browsers cannot limit its memory, so one that fills it can end the tab. It has the calls above that its access covers, never the ones marked commands. Each call returns a promise, so write `await` before it. Its renames and comments are made together once it has ended without an error, and **Undo script changes** takes them back.
 
 RzWeb asks before the first run of an extension, and again when its text has changed. **Settings**, General lists the ones you allowed, with a switch for each and one for all.
+
+### Plugins of your own
+
+A plugin of Rizin written in C or C++ works here once it is compiled to WebAssembly: commands, processors, file formats, everything that Rizin loads. The kit has the headers of this engine, the options for the compiler and two examples with their source. Its readme names the compiler and the command.
+
+- page: **Settings**, Runtime, Plugins of your own. **Get the kit** downloads it, **Add plugin** tries the file in an engine of its own and keeps it when Rizin takes it. From then on every file opens with it, until you switch it off or remove it
+- [local server](mcp/README.md): `--plugin /path/to/hello.so`
+- for one session: attach the file under **Files** and type `L hello.so` in the terminal. `L-` unloads it by its name
+
+A plugin reads and changes what the session holds. It has no network, no other program and no file of your computer. It fits one version of Rizin, so compile it again with the kit of the new one after an update. A plugin compiled for an operating system does not load, and the message says so.
 
 ## Limits
 
@@ -634,7 +645,7 @@ the form that opens a file has the line "Rizin options". it takes what you would
 | `-h -v -V -H -L --cmd-catalog -e q` | only print something. the message names the command that shows it |
 | `-d -D -r -R`, a process id | nothing is run here, so there is nothing to debug. use emulation (`ae`) |
 | `-C -=` | no connection to other computers |
-| `-l` | no plug-ins |
+| `-l` | [plugins of your own](#plugins-of-your-own) load with `L`, or with each file from the settings |
 | `=` | choose a file with zeroes |
 
 rizin goes on with its defaults after an unknown processor, size, loader, setting, address or name. here the file is not opened, and the message has the option.

@@ -43,12 +43,14 @@ RZWEB_UNPINNED_ENGINE=1 npm run build
 
 Click through UI changes in the running app. Keep the diff to the thing you came to change. No dead code, no leaked listeners, no `any`. Match the surrounding style.
 
+`mcp/test/commands.json` has a row for every command of Rizin. after a change run `node scripts/command-list.mjs`, which writes [docs/commands.md](docs/commands.md), and `npm --prefix mcp run test:commands` with the variables below, which types all of them through both servers.
+
 ## What GitHub runs
 
 | workflow | pull request | `main`, or by hand |
 | --- | --- | --- |
 | [ci.yml](.github/workflows/ci.yml) | lint, types, the tests without an engine, the build on node 20 and 22, the online server on an empty machine | the same |
-| [suites.yml](.github/workflows/suites.yml) | the tests with the engine, the local server and the page suites in Chromium, all on Linux | also the upgrade from the published build and back, Firefox, WebKit and Safari, Edge and Firefox on Windows, the server on Windows, macOS and ARM with node 20, 22 and 24, and both clients against native Rizin |
+| [suites.yml](.github/workflows/suites.yml) | the tests with the engine, the local server, every command through the local and the online server, and the page suites in Chromium, all on Linux | also the upgrade from the published build and back, Firefox, WebKit and Safari, Edge and Firefox on Windows, the server on Windows, macOS and ARM with node 20, 22 and 24, and both clients against native Rizin |
 
 `gh workflow run suites.yml --ref <branch>` starts the long list by hand. a newer commit stops the runs of the one before.
 

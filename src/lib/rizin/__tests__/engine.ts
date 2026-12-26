@@ -31,10 +31,13 @@ export async function startSession(folder = runtime!, fresh = false) {
   // the engine keeps the console of its load for errors. the page gives them to the session.
   const { error } = console;
   console.error = (text: string) => mod._printErrHandler?.(text);
+  // node keeps an engine for ever that listens for the errors of the process.
+  const events = ['uncaughtException', 'unhandledRejection'], before = events.map(event => process.listeners(event as 'uncaughtException'));
   const load = createRequire(import.meta.url);
   if (fresh) delete load.cache[load.resolve(resolve(folder, 'rizin.js'))];
   const mod = load(resolve(folder, 'rizin.js')) as RizinModule & { calledRun?: boolean };
   console.error = error;
+  events.forEach((event, at) => process.listeners(event as 'uncaughtException').filter(own => !before[at].includes(own)).forEach(own => process.removeListener(event, own)));
   if (!mod.calledRun) await new Promise<void>(done => { mod.onRuntimeInitialized = done; });
   const description = resolve(folder, 'manifest.json');
   if (!existsSync(description)) return new RizinSession(mod, () => {});

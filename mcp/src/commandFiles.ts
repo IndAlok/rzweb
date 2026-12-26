@@ -1,5 +1,6 @@
 import { makeFolders, stageFile } from './attachedFiles.js';
 import { shownName } from './names.js';
+import { putPlugins, type PluginFile } from './ownPlugins.js';
 import { addFiles, projectPath, type ProjectFile } from './projectFiles.js';
 import { reasonOf } from './toolError.js';
 
@@ -41,11 +42,12 @@ export class CommandFiles {
   private readonly known = new Map<string, { sha256: string; size: number }>();
   private used = false;
 
-  constructor(private readonly fs: FileSystem) {
+  constructor(private readonly fs: FileSystem, private readonly plugins: readonly PluginFile[] = []) {
     for (const folder of OPEN) makeFolders(fs, folder);
     for (const folder of ['/usr', '/home']) this.protect(folder);
     fs.chmod('/', 0o555);
     this.clear();
+    putPlugins(fs, plugins);
   }
 
   // the bytes are read once a command names one of the files or lists the folder. when all are too many, only the named ones are here.
@@ -137,10 +139,11 @@ export class CommandFiles {
     this.used = false;
   }
 
-  // after the project was closed. the engine goes on with another one, which gets nothing of what a command wrote.
+  // after the project was closed. the engine goes on with another one, which gets nothing of what a command wrote, only the plugins again.
   close() {
     this.clear();
     for (const folder of OPEN) this.empty(folder);
+    putPlugins(this.fs, this.plugins);
   }
 
   // all projects read the data of the engine, so no command changes it. a person may not write there on a computer either.

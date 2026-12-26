@@ -32,7 +32,7 @@ const network = 'RzWeb does not connect to other computers. Open the file here.'
 const impossible: Record<string, string> = {
   C: network, '=': network,
   d: debugging, D: debugging, r: debugging, R: debugging,
-  l: 'RzWeb cannot load plugins. Everything it can use is built in.',
+  l: 'The settings under Runtime take plugins of your own, and so does --plugin of the local server. For one session, attach the file and use the L command with its name.',
   H: 'RzWeb has no folders of an installed Rizin to show. The settings are listed by the e command.',
   L: 'This only lists the I/O plugins. Open the file and use the oL command.',
   h: 'This only shows the help. The supported options are listed in the documentation.',

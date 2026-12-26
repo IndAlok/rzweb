@@ -2,11 +2,13 @@ import '../compat';
 import { guardCalls } from '../../../mcp/src/command';
 import { debugProblem } from '../../../mcp/src/elfCompanion';
 import { codeOf, type ErrorCode } from '../../../mcp/src/toolError';
+import { stoppedBy } from '../../../mcp/src/ownPlugins';
 import { runtimeKey } from '../../../mcp/src/stages';
 import { download, verifiedRuntime } from './runtimeAssets';
 import { checkSessionExports, hasPatch, laterFolder, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 
 import { EngineData } from './engineData';
+import { pluginsInUse } from './pluginStore';
 import { RizinSession } from './rizinSession';
 import { reasonOf } from './scripts';
 import type { RizinModule } from './RizinLoader';
@@ -144,8 +146,10 @@ function createModuleConfig(): Record<string, unknown> {
     onRuntimeInitialized: () => {
       try {
         if (runtimeManifest) checkSessionExports(ctx.Module as Record<string, unknown>, runtimeManifest);
-        guardCalls(ctx.Module as RizinModule, error => {
-          const { message } = session?.addsDebugFile ? debugProblem(error) as Error : error;
+        const mod = ctx.Module as RizinModule;
+        guardCalls(mod, error => {
+          const plugin = stoppedBy(mod.ownPlugins);
+          const { message } = plugin ? stoppedPlugin(plugin) : session?.addsDebugFile ? debugProblem(error) as Error : error;
           notifyFailure(message, codeOf(error));
         });
         session = new RizinSession(ctx.Module as RizinModule, emit);
@@ -173,11 +177,17 @@ function createModuleConfig(): Record<string, unknown> {
   };
 }
 
+// one that is tried now is not in the settings yet.
+const stoppedPlugin = (name: string) => new Error(`The plugin ${name} stopped the engine while it was loaded.`
+  + (name === session?.checking ? '' : ' Switch it off in the settings under Runtime, then open the file again.'));
+
 function init(runtime?: LoadedRuntime): void {
   if (ctx.Module) return;
   notifyProgress('initializing');
   ctx.Module = createModuleConfig();
-  void (runtime ? startRuntime(runtime) : loadRuntime())
+  // read while the engine arrives.
+  const plugins = pluginsInUse().then(files => ({ files }), error => ({ files: [], problem: reasonOf(error) }));
+  void (runtime ? startRuntime(runtime, plugins) : loadRuntime(plugins))
     .then(() => { if (!session && !failed) notifyProgress('processing'); })
     .catch((error) => {
       notifyFailure(`Rizin could not be loaded. ${error instanceof Error ? error.message : String(error)}`);
@@ -203,14 +213,16 @@ const mirror = import.meta.env.VITE_WASM_MIRROR_URL;
 const cachedFetch: typeof fetch = async (url, init) =>
   (init?.cache ? undefined : await globalThis.caches?.match(url).catch(() => undefined)) ?? fetch(url, init);
 
-async function loadRuntime(): Promise<void> {
+type Plugins = Promise<RizinModule['plugins']>;
+
+async function loadRuntime(plugins: Plugins): Promise<void> {
   notifyProgress('downloading');
   const received = downloadProgress();
   const scriptOf = (glue: ArrayBuffer) => new Blob([glue], { type: 'text/javascript' });
   if (!pin) {
     const [glue, wasm] = await Promise.all(['rizin.js', 'rizin.wasm']
       .map(name => download(`${WASM_BASE_URL}/${name}`, fetch, received)));
-    return startRuntime({ script: scriptOf(glue), module: await WebAssembly.compile(wasm) });
+    return startRuntime({ script: scriptOf(glue), module: await WebAssembly.compile(wasm) }, plugins);
   }
   const compiled = new WeakMap<ArrayBuffer, Promise<WebAssembly.Module>>();
   const { manifest, glue, wasm } = await verifiedRuntime(mirror ? [WASM_BASE_URL, mirror] : WASM_BASE_URL, pin, cachedFetch, received, bytes => {
@@ -221,7 +233,7 @@ async function loadRuntime(): Promise<void> {
   });
   const runtime = { manifest, script: scriptOf(glue), module: await compiled.get(wasm)! };
   emit({ event: 'runtime', runtime });
-  return startRuntime(runtime);
+  return startRuntime(runtime, plugins);
 }
 
 // the build makes a classic worker, which has importScripts. the dev server makes a module worker, where the script runs in global scope and
@@ -255,7 +267,7 @@ async function runScript(script: Blob, path: string, classic = true): Promise<vo
   }
 }
 
-async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'manifest'> & Partial<LoadedRuntime>): Promise<void> {
+async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'manifest'> & Partial<LoadedRuntime>, plugins: Plugins): Promise<void> {
   const mod = ctx.Module as RizinModule & Record<string, unknown>;
   mod.instantiateWasm = (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) => {
     WebAssembly.instantiate(module, imports).then(instance => done(instance, module))
@@ -272,6 +284,7 @@ async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'm
   // the engines of a site share the folder beside them, a package of one's own has it inside.
   engineData = new EngineData((pin ? [WASM_BASE_URL, ...mirror ? [mirror] : []].map(place => place.replace(/[^/]+$/, laterFolder)) : [`${WASM_BASE_URL}/${laterFolder}`]),
     manifest?.later);
+  mod.plugins = await plugins;
   return runGlue(script);
 }
 
@@ -323,6 +336,8 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
       return active.describeTarget(request.question);
     case 'proposeTargets':
       return { proposals: active.proposeTargets() };
+    case 'checkPlugin':
+      return { reason: active.checkPlugin({ name: request.name, data: request.data }) };
     case 'listProcessors':
       return { processors: await active.listProcessors() };
     case 'describeProcessor':
@@ -338,7 +353,7 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'editAnnotation':
       return active.editAnnotation(request.edit);
     case 'executeCommand':
-      return active.executeCommandDetailed(request.command, request.maxOutputBytes);
+      return active.executeCommandDetailed(request.command, request.maxOutputBytes, request.typed ?? false);
     case 'seek':
       active.seek(request.address);
       return {};

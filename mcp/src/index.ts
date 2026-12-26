@@ -31,7 +31,7 @@ function httpPort(): number | null {
 // the page whose tabs may link, without anything behind its path.
 function tabPage(): string | null {
   if (!flag('--tab')) return null;
-  const without = ['--files', '--allow-write', '--allow-raw', '--keep-revisions', '--storage-budget', '--allow-network', '--debuginfod', '--pdb-server'].filter(flag);
+  const without = ['--files', '--plugin', '--allow-write', '--allow-raw', '--keep-revisions', '--storage-budget', '--allow-network', '--debuginfod', '--pdb-server'].filter(flag);
   if (without.length) throw new Error(`${without.join(', ')} cannot be used with --tab. The page asks for changes and keeps the project.`);
   const value = argValue('--tab');
   if (!value || !/^https?:\/\//.test(value) || !URL.canParse(value)) throw new Error('--tab needs the address of the RzWeb page, such as https://rzweb.example/.');
@@ -67,9 +67,26 @@ async function symbolServers() {
   return { elf: server('--debuginfod', usualServers.elf), pdb: server('--pdb-server', usualServers.pdb) };
 }
 
+// read here once, so a wrong path ends the start.
+async function ownPlugins() {
+  const paths = given.get('--plugin')?.map(file => file && path.resolve(file));
+  if (!paths) return undefined;
+  const [{ access }, { requirePluginName }] = await Promise.all([import('node:fs/promises'), import('./ownPlugins.js')]);
+  const names = new Set<string>();
+  for (const file of paths) {
+    if (!file) throw new Error('--plugin needs the path of a file.');
+    const name = path.basename(file);
+    requirePluginName(name);
+    if (names.has(name)) throw new Error(`--plugin names two files ${name}. Give one of them another name.`);
+    names.add(name);
+    await access(file).catch(error => { throw new Error(`--plugin ${file} cannot be read (${error.code}).`); });
+  }
+  return paths;
+}
+
 async function main(): Promise<void> {
   given = readOptions(process.argv.slice(2), {
-    '--files': 'values', '--allow-write': 'switch', '--allow-raw': 'switch', '--allow-network': 'switch', '--keep-revisions': 'value', '--storage-budget': 'value',
+    '--files': 'values', '--plugin': 'values', '--allow-write': 'switch', '--allow-raw': 'switch', '--allow-network': 'switch', '--keep-revisions': 'value', '--storage-budget': 'value',
     '--debuginfod': 'value', '--pdb-server': 'value', '--http': 'maybe', '--tab': 'value', '--relay': 'value',
   }, ' RZWEB_CONTEXT_DIR in the environment names the folder of the projects.');
   const page = tabPage();
@@ -83,7 +100,7 @@ async function main(): Promise<void> {
   const limits = { autosaves: count('--keep-revisions', 100), budget: megabytes && megabytes * 2 ** 20 };
   const folders = given.get('--files') ?? process.env.RZWEB_FILES?.split(path.delimiter).filter(Boolean) ?? [];
   const files = folders.length ? await (await import('./fileScope.js')).chosenFolders(folders) : undefined;
-  const thread: ThreadOptions = { rights, files, limits, symbols: await symbolServers() };
+  const thread: ThreadOptions = { rights, files, limits, symbols: await symbolServers(), plugins: await ownPlugins() };
 
   let end: ((reason: string) => Promise<void>) | undefined;
   const serve = async (transport: Transport | Promise<Transport>) => {

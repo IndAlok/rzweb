@@ -11,6 +11,8 @@ export interface ThreadOptions {
   files?: string[];
   limits: StoreLimits;
   symbols?: ServerOptions['symbols'];
+  // files that the engine loads with each session.
+  plugins?: string[];
 }
 
 // what runs in the thread at the moment. stop makes the engine give up at the next place where it asks.

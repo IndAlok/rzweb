@@ -32,14 +32,15 @@ withEngine('flags, types, files and searches that fail name the way that works',
   for (const command of ['Fa', 'Flj']) expect(await advice(command), command).toContain('e flirt.sigdb.load.system=true');
   expect(await advice('fe main')).toBe('The flag main exists.');
   expect(await advice('/r nobody')).toContain('nobody is no known name');
-  expect(await advice('Lo missing.so')).toContain('cannot be loaded here');
+  // an engine without the kit loads none at all.
+  for (const command of ['Lo missing.so', 'L missing.so']) expect(await advice(command), command).toMatch(/Commands read the files of the project|cannot be loaded here/);
   expect(await advice('fss-')).toContain('fss+ <name>');
   for (const command of ['fr nobody other', 'te absent', 'fd', 'tcc absent'])
     expect(await advice(command), command).toBeUndefined();
   for (const command of ['f two 4 @ main+4', 'fl', 'iI', 'Lc', '/x 5548', 'k a=1', 'fs mine'])
     expect(await advice(command), command).toBeUndefined();
 
-  for (const command of ['L x.so', 'L- x', 'toe int', 'ks a', 'idpd', 'fortune']) {
+  for (const command of ['toe int', 'ks a', 'idpd', 'fortune']) {
     const report = await session.executeCommandDetailed(command);
     expect(report.error, command).toBe(unavailableIn(command));
   }

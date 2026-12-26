@@ -303,7 +303,8 @@ test('the engine says which reference data it has', { skip, timeout }, async t =
   assert.ok(data.find(row => row.name === 'System calls').files > 0);
   const signatures = data.find(row => row.name === 'Function signatures');
   const { later } = JSON.parse(readFileSync(join(RZWEB_WASM_DIR, 'manifest.json'), 'utf8'));
-  assert.equal(signatures.files, Object.keys(later).length);
+  // plugins and processor descriptions are read later too.
+  assert.equal(signatures.files, Object.keys(later).filter(path => path.startsWith('sigdb/')).length);
 });
 
 test('checksums that rizin prints in reverse also come in the usual order', { skip, timeout }, async t => {

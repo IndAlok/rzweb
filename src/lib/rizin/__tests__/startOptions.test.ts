@@ -33,7 +33,7 @@ describe('a line as typed after rizin', () => {
       ['-Q', '-Q: Rizin has no such option'], ['-n --foo', '--foo: Rizin has no'], ['-:', '-:: Rizin'], ['-a', '-a: A value is missing'], ['-n -s ""', '-s: A value'],
       ['-E middle', '-E: Write big or little'], ['-b x', '-b: x is no number'], ['-e asm.bits=32', '-e: Use -b'], ['-e io.va', '-e: Write io.va as name=value'],
       ['-e q', 'eq command'], ['-d 12', '-d: RzWeb runs no programs'], ['-C host:1', '-C: RzWeb does not connect'], ['-=', '-=: RzWeb does not connect'],
-      ['-l x.so', '-l: RzWeb cannot load plugins'], ['-r p', '-r:'], ['-R p', '-R:'], ['-D gdb', '-D:'], ['-H', '-H:'], ['-L', 'oL command'], ['-qv', '-v:'], ['-V', '-V:'],
+      ['-l x.so', '-l: The settings under Runtime take plugins of your own'], ['-r p', '-r:'], ['-R p', '-R:'], ['-D gdb', '-D:'], ['-H', '-H:'], ['-L', 'oL command'], ['-qv', '-v:'], ['-V', '-V:'],
       ['-hh', '-h:'], ['--cmd-catalog json', '--cmd-catalog:'], ['-p a.rzdb', '-p: Import'], ['=', '=: This opens 512'],
     ]) expect(() => readStartOptions(line), line).toThrow(reason);
   });

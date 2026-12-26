@@ -7,10 +7,11 @@ import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
 import { CommandFiles } from './commandFiles.js';
 import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } from './fileMaps.js';
-import { readBase, saveAtBase } from './loadBase.js';
+import { openedBase, readBase, saveAtBase } from './loadBase.js';
 import { programPath } from './names.js';
 import type { ProjectFile } from './projectFiles.js';
 import { reportBytes } from './records.js';
+import { refusal, stoppedBy, type PluginAnswers } from './ownPlugins.js';
 import { projectBase } from './revision.js';
 import { settingValues, textListing } from './settings.js';
 import { runtimeKey } from './stages.js';
@@ -71,6 +72,7 @@ interface EmscriptenModule {
   messages?: string[];
   // the files of the plugins that it has loaded.
   linkedPlugins?: string[];
+  ownPlugins?: PluginAnswers;
 }
 
 // the glue binds the console when it loads. stdout belongs to the protocol.
@@ -163,6 +165,7 @@ export interface EngineProfile extends Partial<ReturnType<typeof engineFacts>> {
   build?: string;
   inventoryConfigured?: boolean;
   inventory?: RuntimeInventory;
+  ownPlugins?: { name: string; loaded: boolean; reason?: string }[];
 }
 
 export function distribution(dir: string, pin?: string) {
@@ -197,10 +200,14 @@ export class WasmEngine {
   runtimeKey?: string;
   private loaded?: ReturnType<typeof distribution>;
 
+  // files of the person that each session loads. refused is told once why one was not.
+  constructor(readonly plugins: readonly string[] = [], private readonly refused: (name: string, reason: string) => void = () => {}) {}
+
   profile(withInventory = false): EngineProfile {
     const { dir, pin } = engineFolder();
     const runtime = this.module ? this.loaded : dir ? distribution(dir, pin) : undefined;
-    if (!runtime) return { installed: Boolean(dir), loaded: Boolean(this.module), pinned: false };
+    const own = this.plugins.length ? { ownPlugins: this.ownPlugins() } : {};
+    if (!runtime) return { installed: Boolean(dir), loaded: Boolean(this.module), pinned: false, ...own };
     const { manifest, build, pinned } = runtime;
     const filename = inventoryPath();
     const inventory = withInventory && filename
@@ -209,9 +216,21 @@ export class WasmEngine {
     return {
       installed: true, loaded: Boolean(this.module), pinned, build,
       ...engineFacts(manifest),
-      inventoryConfigured: Boolean(filename), inventory,
+      inventoryConfigured: Boolean(filename), inventory, ...own,
     };
   }
+
+  // the answers of the engine stay when a plugin ended it.
+  private answers?: PluginAnswers | null;
+
+  private ownPlugins() {
+    return this.plugins.map(file => {
+      const name = path.basename(file);
+      const reason = this.answers === undefined ? 'The engine loads it with the first file that is opened.' : refusal(name, this.answers ?? undefined);
+      return { name, loaded: !reason, ...reason && { reason } };
+    });
+  }
+
   private module: EmscriptenModule | null = null;
   // the compiled code of the engine with this manifest. a thread that gets it need not read, check and compile it again.
   shared?: { build: string; code: WebAssembly.Module };
@@ -328,7 +347,20 @@ export class WasmEngine {
     this.loaded = identity;
     this.shared = identity && { build: identity.build, code };
     this.runtimeKey = manifest && runtimeKey(manifest);
-    this.commandFiles = new CommandFiles(live.FS);
+    this.commandFiles = new CommandFiles(live.FS, this.plugins.map(file => ({ name: path.basename(file), data: fs.readFileSync(file) })));
+  }
+
+  private createSession(api: NativeApi, live: EmscriptenModule) {
+    try {
+      return api.createSession();
+    } catch (error) {
+      const name = stoppedBy(live.ownPlugins);
+      throw name ? new ToolError('no-runtime', `The plugin ${name} stopped the engine while it was loaded. Start the server without it.`) : error;
+    } finally {
+      const first = this.answers === undefined;
+      this.answers = live.ownPlugins ?? null;
+      if (first) for (const { name, reason } of this.ownPlugins()) if (reason) this.refused(name, reason);
+    }
   }
 
   async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, options, hash, ending, debugFile }: OpenOptions = {}): Promise<void> {
@@ -336,7 +368,7 @@ export class WasmEngine {
     await this.ensureModule();
     const api = this.api!;
     const mod = this.module!;
-    const id = api.createSession();
+    const id = this.plugins.length ? this.createSession(api, mod) : api.createSession();
     if (!id) throw new Error(api.getLastError(0) || 'rzweb_create_session failed');
     this.sessionId = id;
     this.linked = mod.linkedPlugins?.length;
@@ -493,9 +525,9 @@ export class WasmEngine {
 
   // 'oob' in a raw command moves the file. true if it did.
   followBase(): boolean {
-    if (this.target) return false;
-    const base = readBase(this.read);
-    if (base === (this.loadBase ?? this.ownBase)) return false;
+    if (this.target || !this.ownBase) return false;
+    const base = openedBase(this.read, this.filePath);
+    if (!base || base === (this.loadBase ?? this.ownBase)) return false;
     this.loadBase = base === this.ownBase ? undefined : base;
     this.openedMaps = knownMaps(this.read);
     return true;

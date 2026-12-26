@@ -69,6 +69,7 @@ More go in `args`:
 - `--files /path/to/samples` limits which files the tools read and write. repeat it for more folders, or list them in `RZWEB_FILES`. links that lead outside are refused. on Linux a folder that somebody turns into a link in the middle of a call is refused too. on other systems choose folders that only you can write to. without it the tools reach every file that you can read
 - `--keep-revisions 20` sets how many automatic revisions a project keeps. The default is 10. The last analysis before the first change stays as well, also under a storage budget
 - `--storage-budget 4096` limits all projects together to that many MiB. The oldest automatic revisions go first. Originals, checkpoints and pinned revisions stay, so the total can still be higher. `storage_report` shows it
+- `--plugin /path/to/hello.so` loads a plugin that you compiled yourself with each file. repeat it for more. `plugin-kit.zip` beside the engine has the headers, the options for the compiler and an example. `runtime_info` lists each one and says why one was not loaded. a plugin reads and changes what the tools open, and reaches no network and no file of your computer
 - `--debuginfod https://debuginfod.elfutils.org` and `--pdb-server https://msdl.microsoft.com/download/symbols` are the usual servers of `find_debug_file`, for ELF and for PE programs. give another address to ask that one
 
 An option that the server does not know ends the start, and so does one without its value. The message names it. A tool refuses an argument that it does not know in the same way.
