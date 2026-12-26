@@ -131,13 +131,6 @@ jobs:
           # the one of the suites can still be there.
           if [ "$RZWEB_BROWSER" = safari ]; then while pkill -x Safari; do sleep 1; done; fi
           "${start[@]}" "$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)" scripts/test-offline-upgrade.py
-      # the inventory names the tests of each view, passed ones too.
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && matrix.browser == 'Chromium' && !matrix.old }}
-        with:
-          name: chromium-${{ strategy.job-index }}
-          path: suite-logs/*.log
-          retention-days: 1
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -464,13 +457,6 @@ jobs:
           export RZWASI_DIR=rzwasi RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older
           TMPDIR=$RUNNER_TEMP RZWEB_BROWSER_BIN=google-chrome npm run test:native
       - uses: actions/upload-artifact@v7
-        with:
-          name: clients
-          path: |
-            ${{ runner.temp }}/rzweb-reports.*/inventory.json
-            ${{ runner.temp }}/rzweb-reports.*/mcp.txt
-          retention-days: 1
-      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: native-reports
@@ -479,31 +465,4 @@ jobs:
             ${{ runner.temp }}/rzweb-reports.*/*.jsonl
             ${{ runner.temp }}/rzweb-reports.*/*.csv
             ${{ runner.temp }}/rzweb-reports.*/*.log
-          retention-days: 7
-
-  inventory:
-    name: Tools and views in the inventory
-    if: ${{ !cancelled() && needs.native.result == 'success' }}
-    needs: [suites, native]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v8
-        with:
-          name: clients
-          path: clients
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: chromium-*
-          path: page
-          merge-multiple: true
-      - run: node scripts/inventory.mjs clients/*/inventory.json clients/*/mcp.txt page/*.log
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: inventory
-          path: clients/*/inventory.json
           retention-days: 7

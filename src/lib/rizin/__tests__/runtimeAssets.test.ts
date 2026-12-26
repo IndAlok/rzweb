@@ -38,6 +38,24 @@ it('checks the manifest before requesting either runtime asset and rejects modif
   expect(() => checkSessionExports({})).toThrow('_rzweb_cmd');
 });
 
+it('hands out the module while its digest is still counted, and only checked bytes come back', async () => {
+  const order: string[] = [];
+  vi.stubGlobal('crypto', { subtle: { digest: async (_: string, data: ArrayBuffer) => {
+    await new Promise(done => setTimeout(done));
+    if (new TextDecoder().decode(data) === 'module') order.push('digest');
+    return createHash('sha256').update(new Uint8Array(data)).digest();
+  } } });
+  const files: Record<string, string> = { ...assets, 'manifest.json': manifest };
+  const arrived: ArrayBuffer[] = [];
+  const load = (damaged: boolean) => verifiedRuntime('/runtime', digest(manifest), async (url, init) => {
+    const name = String(url).split('/').pop()!;
+    return new Response(damaged && name === 'rizin.wasm' && init?.cache !== 'reload' ? 'X' : files[name]);
+  }, undefined, bytes => { order.push('arrived'); arrived.push(bytes); });
+  expect((await load(false)).wasm).toBe(arrived[0]);
+  expect(order).toEqual(['arrived', 'digest']);
+  expect((await load(true)).wasm).toBe(arrived[2]);
+});
+
 it('finds a patch in packages with and without a version in its name', () => {
   const patched = (name: string) => ({ ...parseManifest(manifest), provenance: { inputs: { [`patches/${name}.patch`]: 'a' } } as never });
   expect(hasPatch(patched('header-status'), 'header-status')).toBe(true);

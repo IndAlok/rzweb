@@ -208,7 +208,9 @@ try {
         validateFileSlice(last.value, expected.last);
         const selection = opened.value.state.currentAddress;
         const disasm = await measure(() => core.ask('getFunctionDetails', { address: address(selection), linear: true }));
-        if (!published && !disasm.value.result.detail.disasm?.length) throw new Error('No first instruction page.');
+        // 0.9.1 has no instructions before the analysis.
+        const listed = !!disasm.value.result.detail.disasm?.length;
+        if (!published && !listed) throw new Error('No first instruction page.');
         const stages = await measure(() => core.ask('startAnalysis'));
         if (stages.value.result.job?.phase !== 'idle') throw new Error(stages.value.result.job?.message || 'Analysis failed.');
         const [basic, full, deep, completed] = ['aa', 'aaa', 'aaaa', 'idle']
@@ -229,13 +231,13 @@ try {
         const patch = await measure(() => core.ask('patchFile', { offset: binary.byteLength - 16, hex: 'c3' }));
         const patched = await core.ask('readFileSlice', { offset: binary.byteLength - 16, length: 16 });
         validateFileSlice(patched, [0xc3, ...expected.last.slice(1)]);
-        // a blob is read as well, 0.9.1 answers with the bytes.
-        const exported = await measure(async () => new Response((await core.ask('exportBinary')).result.data).arrayBuffer());
+        // until the browser could write it. 0.9.1 answers with bytes, which its page puts into a blob.
+        const exported = await measure(async () => new Blob([(await core.ask('exportBinary')).result.data]).arrayBuffer());
         if (exported.value.byteLength !== binary.byteLength) throw new Error('The exported program has another size.');
         const shutdown = await measure(() => core.ask('close'));
         project = snap ? snap.value.result.data : projectIn(bundle.value.result.data);
         row = { pageStart: started, warmStart, open: opened.duration, firstBytes: first.duration,
-          lastBytes: last.duration, page: disasm.duration, analysis: stages.duration,
+          lastBytes: last.duration, page: listed ? disasm.duration : undefined, analysis: stages.duration,
           basicStage: full - basic, fullStage: deep - full, deepStageAndRefresh: completed - deep,
           functions, lastRows: lastRows.duration, seek: seek.duration,
           search: search.duration, comment: comment.duration, patch: patch.duration, exportFile: exported.duration,

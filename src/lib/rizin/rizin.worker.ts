@@ -189,16 +189,21 @@ const cachedFetch: typeof fetch = async (url, init) =>
 async function loadRuntime(): Promise<void> {
   notifyProgress('downloading');
   const received = downloadProgress();
-  const compile = async (glue: ArrayBuffer, wasm: ArrayBuffer) =>
-    ({ script: new Blob([glue], { type: 'text/javascript' }), module: await WebAssembly.compile(wasm) });
+  const scriptOf = (glue: ArrayBuffer) => new Blob([glue], { type: 'text/javascript' });
   if (!pin) {
     const [glue, wasm] = await Promise.all(['rizin.js', 'rizin.wasm']
       .map(name => download(`${WASM_BASE_URL}/${name}`, fetch, received)));
-    return startRuntime(await compile(glue, wasm));
+    return startRuntime({ script: scriptOf(glue), module: await WebAssembly.compile(wasm) });
   }
   const mirror = import.meta.env.VITE_WASM_MIRROR_URL;
-  const { manifest, glue, wasm } = await verifiedRuntime(mirror ? [WASM_BASE_URL, mirror] : WASM_BASE_URL, pin, cachedFetch, received);
-  const runtime = { manifest, ...await compile(glue, wasm) };
+  const compiled = new WeakMap<ArrayBuffer, Promise<WebAssembly.Module>>();
+  const { manifest, glue, wasm } = await verifiedRuntime(mirror ? [WASM_BASE_URL, mirror] : WASM_BASE_URL, pin, cachedFetch, received, bytes => {
+    const module = WebAssembly.compile(bytes);
+    // damaged bytes are told by their digest.
+    module.catch(() => undefined);
+    compiled.set(bytes, module);
+  });
+  const runtime = { manifest, script: scriptOf(glue), module: await compiled.get(wasm)! };
   emit({ event: 'runtime', runtime });
   return startRuntime(runtime);
 }

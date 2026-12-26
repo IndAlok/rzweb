@@ -31,10 +31,11 @@ export async function download(url: string, request = fetch, received: (bytes: n
 // a mismatch can come from a damaged cached copy. ask the server once before giving up.
 async function readAsset(
   base: string, name: string, request: typeof fetch,
-  check: (size: number, digest: string) => void, received?: (bytes: number) => void, size?: number,
+  check: (size: number, digest: string) => void, received?: (bytes: number) => void, size?: number, arrived?: (bytes: ArrayBuffer) => void,
 ) {
   async function read(cache?: RequestCache) {
     const bytes = await download(base + '/' + name, request, received, { redirect: 'error', cache }, size);
+    arrived?.(bytes);
     const digest = await sha256(bytes);
     return { bytes, verify: () => check(bytes.byteLength, digest) };
   }
@@ -73,12 +74,13 @@ export async function runtimeReport(base: string, pin: string, evidence?: string
 
 // checks the bytes that the worker runs, on first use and offline.
 async function runtimeFrom(
-  base: string, pin: string, request: typeof fetch, received?: (bytes: number, total: number) => void,
+  base: string, pin: string, request: typeof fetch, received?: (bytes: number, total: number) => void, arrived?: (wasm: ArrayBuffer) => void,
 ) {
   const { manifest } = await verifiedManifest(base, pin, request);
   const total = manifest.assets['rizin.js'].bytes + manifest.assets['rizin.wasm'].bytes;
   const asset = (name: RuntimeFile) => readAsset(base, name, request,
-    (size, digest) => checkAsset(manifest, name, size, digest), bytes => received?.(bytes, total), manifest.assets[name].bytes);
+    (size, digest) => checkAsset(manifest, name, size, digest), bytes => received?.(bytes, total), manifest.assets[name].bytes,
+    name === 'rizin.wasm' ? arrived : undefined);
   const [glue, wasm] = await Promise.all([asset('rizin.js'), asset('rizin.wasm')]);
   return { glue, wasm, manifest };
 }
@@ -88,8 +90,9 @@ const patience = 10_000;
 const slow = 2 * 2 ** 20;
 
 // the next place is asked when one fails or hardly moves. the first complete engine counts.
+// `arrived` gets the module before its digest is known, to compile it meanwhile. nothing of it may run before this resolves.
 export function verifiedRuntime(
-  places: string | string[], pin: string, request = fetch, received?: (bytes: number, total: number) => void,
+  places: string | string[], pin: string, request = fetch, received?: (bytes: number, total: number) => void, arrived?: (wasm: ArrayBuffer) => void,
 ) {
   const waiting = [places].flat();
   const running = new Set<AbortController>();
@@ -115,7 +118,7 @@ export function verifiedRuntime(
         if (size <= most) return;
         received?.(size - most, total);
         most = size;
-      }).then(resolve, error => {
+      }, arrived).then(resolve, error => {
         failure ??= error;
         own.abort();
         running.delete(own);

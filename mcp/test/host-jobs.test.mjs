@@ -123,9 +123,12 @@ test('time and memory have a limit that is told, and a page that is gone leaves 
   const ended = await slow.end(id);
   if (ended.state === 'done') assert.ok(!ended.complete && ended.depth < 3);
   else assert.match(ended.message, /more time than this server gives/);
-  const small = visitor(await startHost(t, limits({ engine_mb: 8 })));
-  const poor = await small.send(large);
-  assert.match((await small.end(poor.id)).message, /more memory than this server gives/);
+  // the process passes its limit first, or the engine is refused more.
+  for (const engine_mb of [8, 70]) {
+    const small = visitor(await startHost(t, limits({ engine_mb })));
+    const poor = await small.send(large);
+    assert.match((await small.end(poor.id)).message, /more memory than this server gives/);
+  }
   const host = await startHost(t, limits({ job_kept_s: 1 }));
   assert.equal((await visitor(host).send(data)).status, 201);
   // a folder that is on its way out can't be read into.
