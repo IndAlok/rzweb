@@ -7,7 +7,7 @@ import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
 import { CommandFiles } from './commandFiles.js';
 import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } from './fileMaps.js';
-import { readBase, saveAtBase } from './loadBase.js';
+import { openedBase, readBase, saveAtBase } from './loadBase.js';
 import { programPath } from './names.js';
 import type { ProjectFile } from './projectFiles.js';
 import { reportBytes } from './records.js';
@@ -490,9 +490,9 @@ export class WasmEngine {
 
   // 'oob' in a raw command moves the file. true if it did.
   followBase(): boolean {
-    if (this.target) return false;
-    const base = readBase(this.read);
-    if (base === (this.loadBase ?? this.ownBase)) return false;
+    if (this.target || !this.ownBase) return false;
+    const base = openedBase(this.read, this.filePath);
+    if (!base || base === (this.loadBase ?? this.ownBase)) return false;
     this.loadBase = base === this.ownBase ? undefined : base;
     this.openedMaps = knownMaps(this.read);
     return true;

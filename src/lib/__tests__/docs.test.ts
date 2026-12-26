@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
-const pages = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'mcp/README.md', 'docs/design.md', 'docs/relay.md', 'docs/reproduce.md', 'docs/server.md', 'docs/support.md'];
+const pages = ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'mcp/README.md', 'docs/commands.md', 'docs/design.md', 'docs/relay.md', 'docs/reproduce.md', 'docs/server.md', 'docs/support.md'];
 const anchors = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, title]) => title.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/ /g, '-'));
 
 it('every link, script and command in the documentation leads somewhere', () => {

@@ -587,6 +587,40 @@ jobs:
           npm install ../mcp/rzweb-mcp-*.tgz
           RZWEB_MCP_SERVER=$PWD/node_modules/rzweb-mcp/dist/index.js node --test ../mcp/test/tools.test.mjs
 
+  commands:
+    name: Every command through the ${{ matrix.server }} server
+    needs: engine
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [local, online]
+    defaults:
+      run:
+        shell: bash
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci && npm run build
+      - name: Test
+        run: |
+          mkdir ../suite-samples
+          tar -xf ../.github/samples.tar.xz -C ../suite-samples
+          samples=$(realpath ../suite-samples)
+          export RZWEB_WASM_DIR=~/kit/engine RZWEB_FIXTURES=$samples/files RZWEB_CONTAINERS=$samples/containers
+          node --test test/suites/commands-${{ matrix.server }}.test.mjs 2> engine.log || { tail -40 engine.log; exit 1; }
+
   native:
     name: Both clients against the native release
     if: github.event_name != 'pull_request'

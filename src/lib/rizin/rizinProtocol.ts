@@ -237,7 +237,7 @@ export type RizinRequest =
   | { id: number; method: 'settings' }
   | { id: number; method: 'editSetting'; name: string; value: string }
   | { id: number; method: 'editAnnotation'; edit: AnnotationEdit }
-  | { id: number; method: 'executeCommand'; command: string; maxOutputBytes?: number }
+  | { id: number; method: 'executeCommand'; command: string; maxOutputBytes?: number; typed?: boolean }
   | { id: number; method: 'seek'; address: Address }
   | { id: number; method: 'reloadReport'; name: ReportName; scan?: StringScan }
   | { id: number; method: 'searchRecords'; search: RecordSearch }

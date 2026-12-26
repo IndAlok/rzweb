@@ -401,3 +401,14 @@ withEngine('every command that leaves rizin is told apart from a failure, and th
     expect(await engine('%v 0x1110+1')).toBe('0x1111');
   }
 });
+
+withEngine('keeps the last output of a person when a view reads', async () => {
+  const { session, engine } = await openTiny();
+  await engine('echo kept');
+  await session.readRecords('omlj');
+  await session.executeCommandDetailed('no-such-command', undefined, false);
+  expect(await engine('_')).toBe('kept');
+  await engine('echo kept');
+  await session.executeCommandDetailed('no-such-command', undefined, false);
+  expect(await engine('_s')).toBe('OK');
+});

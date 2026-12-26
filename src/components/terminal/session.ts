@@ -410,7 +410,7 @@ export class TerminalSession {
       return this.next();
     }
     const started = performance.now();
-    const answer = script === undefined ? engine.executeCommandDetailed(own?.list ?? command) : engine.runScript(script, 'rz');
+    const answer = script === undefined ? engine.executeCommandDetailed(own?.list ?? command, undefined, true) : engine.runScript(script, 'rz');
     this.running = { command, id: answer.id };
     this.draw();
     this.host?.changed();
@@ -433,7 +433,7 @@ export class TerminalSession {
       const clearedAt = 'clearedAt' in report ? report.clearedAt : undefined;
       if (clearedAt !== undefined) this.clear();
       const shown = onlyColored(report.output.slice(clearedAt)).replace(/^\r/, '');
-      const note = script === undefined && !silent && !notes.length && !refused && clearedAt === undefined && answerNote(engine.getCommandCatalog(), command, report.output);
+      const note = script === undefined && !silent && !notes.length && !refused && clearedAt === undefined && answerNote(() => engine.getCommandCatalog(), command, report.output);
       if (note) notes.push(dim(note));
       // a color of the file ends with its output.
       if (shown.trim()) output = (shown.includes('\x1b') ? shown.replace(/\n?$/, '\x1b[0m$&') : shown).split('\n');

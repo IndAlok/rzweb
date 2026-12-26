@@ -53,11 +53,11 @@ export function findCommands(catalog: Record<string, CommandHelp>, query: string
 }
 
 const asks = /^(?:lists?|shows?|prints?|displays?|outputs?|gets?|queries|query|finds?|computes?|match|dumps?|search|info|information|describe|manage|alias)\b|\bsearch\b/i;
-const changes = /\b(?:sets?|adds?|changes?|modify|writes?|creates?|renames?|removes?|deletes?|defines?|assign|seek|run|save|manage|alias)\b/i;
+const changes = /\b(?:sets?|adds?|changes?|modify|writes?|creates?|renames?|removes?|deletes?|defines?|assign|seek|run|save|manage|alias)\b|\bto file\b/i;
 
 // what a finished command leaves unsaid: that it found nothing, or that only its help works here.
 // a command that changes something is silent when it worked, as in rizin.
-export function answerNote(catalog: Record<string, unknown>, source: string, output: string): string | undefined {
+export function answerNote(catalog: () => Record<string, unknown>, source: string, output: string): string | undefined {
   const [command, ...more] = statements(source);
   if (!command || more.length || /[>|]/.test(command)) return;
   const [, name, rest] = /^(?:\d+(?=\D))?\s*([^\s~@?]*)(.*)$/.exec(command)!;
@@ -67,10 +67,10 @@ export function answerNote(catalog: Record<string, unknown>, source: string, out
   if (name === '%' && /^hex +0x0$/m.test(output) && /^\s+[a-z_][\w.]*\s*$/i.test(rest)) return 'A name that does not exist counts as 0. `fl~word` looks for a flag.';
   if (output.trim()) return;
   if (/~/.test(rest)) return 'No line is left after the filter.';
-  const { summary = '' } = (catalog[name] ?? {}) as Pick<NativeHelp, 'summary'>;
+  const { summary = '' } = (catalog()[name] ?? {}) as Pick<NativeHelp, 'summary'>;
   if (/^%(?:btw|==?|lq)$/.test(name)) return 'The result is in $?, `%v` shows it.';
   // `env NAME` asks, `env NAME=value` sets.
-  if (/^ec$/.test(name) && /^\s+\S+\s+\S/.test(rest)) return;
+  if (/^ec$/.test(name) && /^\s+\S+\s+\S/.test(rest) || /^afs$/.test(name) && /^\s+[^@\s]/.test(rest)) return;
   const value = /^gets?\b/i.test(summary) && !rest.includes('=');
   if (asks.test(summary) && !(!value && changes.test(summary) && /^\s+[^@\s]/.test(rest))) return 'There is nothing to show.';
 }

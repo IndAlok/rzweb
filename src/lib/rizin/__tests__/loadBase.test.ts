@@ -105,6 +105,21 @@ withEngine('follows a file that was moved in the terminal', async () => {
   await moved.close();
 });
 
+withEngine('knows the base of the program when another file is selected or closed', async () => {
+  const context = await createContext({ name: 'debug-pie', data: fixture('debug-pie'), loadBase: base });
+  const { session, engine, close } = await open(context.id, 'debug-pie');
+  await session.projectFiles({ add: [{ path: 'four.bin', data: new Uint8Array(4) }] });
+  await engine('o+ four.bin 0xa00000');
+  expect(session.snapshot().loadBase).toBe(base);
+  const closed = await session.executeCommandDetailed('o- 7');
+  expect(closed.error).toBeUndefined();
+  expect(session.snapshot().loadBase).toBe(base);
+  expect((await session.executeCommandDetailed('iI')).advice).toContain('ou <number>');
+  await engine('ou 3');
+  expect(JSON.parse(await engine('iIj')).baddr).toBe(Number(base));
+  await close();
+});
+
 withEngine('keeps the base of the open file when only the setting was changed', async () => {
   const context = await createContext({ name: 'debug-pie', data: fixture('debug-pie') });
   const first = await open(context.id, 'debug-pie');

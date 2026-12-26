@@ -5,7 +5,7 @@ import { whyUnavailable, unavailableIn } from '../../../mcp/src/unavailable';
 describe('commands that a browser cannot run', () => {
   it.each(['!ls', '!!ls~txt', '#!python', 'R', 'R+ localhost:80', 'Rh', '%i name', '%_ hello', '?**', '?***', '?**e', 'ee asm.arch', '.-', '.. s.rz', '<a',
     'dr', 'dr rax=5', 'drr', 'dc', 'dcu main', 'dso', 'dsu main', 'dm', 'dmhg', 'dp', 'dk 9', 'dbt', 'dbt=', 'ddl', 'dx 90', 'pi 1; dc', '3dc', 'de r reg rax', 'des 1',
-    'pi 1 | cat', 'pi 3~..', 'pi 3~...', 'pdj 1~{}..', 'pdj 1~{:..', 'pdj 1~{:...', 'pi 1 @@t', 'pi 1 @@dbta', 'pi 1 @@dm', 'pi 1 @@@dm', 'rizin -h', 'rz-ax 10', '!rz-bin -I a'])('%s is refused with another way', command => {
+    'abll', 'pi 1 | cat', 'pi 3~..', 'pi 3~...', 'pdj 1~{}..', 'pdj 1~{:..', 'pdj 1~{:...', 'pi 1 @@t', 'pi 1 @@dbta', 'pi 1 @@dm', 'pi 1 @@@dm', 'rizin -h', 'rz-ax 10', '!rz-bin -I a'])('%s is refused with another way', command => {
     expect(unavailableIn(command)).toMatch(/\.$/);
   });
 
@@ -24,6 +24,6 @@ describe('commands that a browser cannot run', () => {
 
 it('a name that counted as 0 is told in every way to calculate', () => {
   const zero = 'int32   0\nhex     0x0\n';
-  for (const [line, output] of [['%v nosuch', '0x0\n'], ['% nosuch', zero]]) expect(answerNote({}, line, output), line).toContain('does not exist');
-  for (const line of ['% 0', '% 1-1']) expect(answerNote({}, line, zero), line).toBeUndefined();
+  for (const [line, output] of [['%v nosuch', '0x0\n'], ['% nosuch', zero]]) expect(answerNote(() => ({}), line, output), line).toContain('does not exist');
+  for (const line of ['% 0', '% 1-1']) expect(answerNote(() => ({}), line, zero), line).toBeUndefined();
 });
