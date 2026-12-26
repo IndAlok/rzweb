@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-companions.mjs npm run test:offline
 import {
   find, all, button, says, workers, check, expect, until, type, choose, give, fixture, project, ready, address, upload,
-  entered, launch, resume, home, settled, analyzed, functions, named, view, line, select, comment, history, dismiss, go, run,
+  entered, launch, resume, home, settled, analyzed, functions, named, view, line, select, comment, history, showExports, dismiss, go, run,
   details, places, recordType, rowChoice, runCommand, log,
 } from '/suite/page-kit.mjs';
 import { withLines } from '/suite/many-lines.mjs';
@@ -78,6 +78,7 @@ check('files stay with a project, and a debug file has to belong to the program'
   await until(() => beside()?.innerText.includes('about.txt') && !button('Analyze again with this debug file'), 'the files of the new project');
 
   await history();
+  await showExports();
   (await until(() => all('[role=dialog] label').find(node => node.innerText.includes('Put the attached files')), 'the choice of the attached files')).querySelector('input').click();
   downloads.clear();
   await pressed('Export project', dialog());

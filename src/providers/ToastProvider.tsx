@@ -3,5 +3,6 @@ import { Questions } from '@/components/ui';
 import { Notices } from '@/components/ui/Notices';
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  return <>{children}<Questions /><Notices /></>;
+  // its keys come before those of the page.
+  return <><Notices />{children}<Questions /></>;
 }

@@ -1,7 +1,7 @@
 import { Search, Star, X } from 'lucide-react';
 import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Busy, Kbd } from '@/components/ui';
-import { isNumber, isPlace, isWhole, MAX_RESULTS } from '@/components/ui/paletteSearch';
+import { isNumber, isPlace, MAX_RESULTS, nearness } from '@/components/ui/paletteSearch';
 import { useEngineData, type Bookmark } from '@/hooks';
 import { useCloseRequest } from '@/hooks/useCloseRequest';
 import type { RizinInstance } from '@/lib/rizin';
@@ -22,7 +22,7 @@ import { useUIStore, type ActivePanel } from '@/stores';
 import type { RzExport, RzFunction, RzImport, RzSection, RzString } from '@/types/rizin';
 import { findCommands, type CommandHelp } from '../../../mcp/src/commandHelp';
 import type { NamedCommand } from './menus';
-import { findCommandsNamed, foundIn, LEAST_TEXT, restOf, viewMatches, wholeFirst, type Found, type Lists, type Offer, type OfferGroup } from './offers';
+import { findCommandsNamed, foundIn, LEAST_TEXT, restOf, viewMatches, nearestFirst, type Found, type Lists, type Offer, type OfferGroup, type RankedGroup } from './offers';
 import type { NamedPlace } from './places';
 
 interface OmnibarProps {
@@ -60,7 +60,7 @@ interface OmnibarProps {
   onRunCommand: (command: string) => void;
   onTypeCommand: (text: string) => void;
   onSearch: (text: string) => void;
-  // where the keyboard goes when nothing had it before.
+  // where the keyboard goes after a jump, and when nothing had it before.
   main: () => void;
 }
 
@@ -99,11 +99,11 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
     setQuery(text);
   };
 
-  // the keyboard goes on where it was.
-  const goBack = () => {
+  // the keyboard goes on where it was, or where the page went.
+  const goBack = (jumped = false) => {
     const back = before.current;
     before.current = null;
-    if (back?.isConnected && back !== document.body) back.focus({ preventScroll: true });
+    if (!jumped && back?.isConnected && back !== document.body) back.focus({ preventScroll: true });
     else props.main();
   };
 
@@ -148,11 +148,14 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   const recent = open && !text ? props.recent() : [];
   const menuCommands = searching ? props.commands() : [];
 
-  const finish = (act: () => void) => {
+  const finish = (act: () => void, jumps = false) => {
     closePalette();
-    goBack();
+    goBack(jumps);
     act();
   };
+  const jump = (act: () => void) => finish(act, true);
+  // a menu is no place to go on after a command.
+  const work = (act: () => void) => finish(act, !!before.current?.closest('[role=menubar]'));
 
   useCloseRequest(open, () => finish(() => undefined));
 
@@ -164,7 +167,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
     setProblem('');
     try {
       const place = await props.locate(text);
-      if (!asked.signal.aborted) finish(() => use(place));
+      if (!asked.signal.aborted) jump(() => use(place));
     } catch (error) {
       if (!asked.signal.aborted) setProblem(error instanceof Error ? error.message : String(error));
     } finally {
@@ -177,29 +180,30 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   };
 
   const row = (id: string, name: string, at: Address, run: () => void): Offer =>
-    ({ id, label: visibleText(name) || '<unnamed>', note: formatAddressShort(at), code: true, run: () => finish(run) });
-  const typed = found.text.toLowerCase();
-  const whole = (name?: string) => name !== undefined && isWhole(typed, name);
-  const placeGroup: OfferGroup = { title: 'Go to', offers: [
+    ({ id, label: visibleText(name) || '<unnamed>', note: formatAddressShort(at), code: true, run: () => jump(run) });
+  // what matches in another way, such as by the name of its menu, is a part.
+  const nearestOf = (name?: string, at?: unknown) => name === undefined ? 4 : nearness(found.text, name, at);
+  const near = (names: (string | undefined)[]) => Math.min(2, ...names.map(name => nearness(text, name ?? '')));
+  const placeGroup: OfferGroup = { title: 'Go to', near: 0, offers: [
     { id: 'place', label: text, more: closed, blocked: closed, code: true, run: () => void look(props.open) },
     ...isPlace(text) ? [{ id: 'memory', label: 'Inspect mapped bytes there', more: closed, blocked: closed, run: () => void look(inspect) }] : [],
   ] };
-  const functionGroup: OfferGroup = { title: 'Functions', whole: whole(found.functions[0]?.name),
+  const functionGroup: RankedGroup = { title: 'Functions', near: nearestOf(found.functions[0]?.name, found.functions[0]?.offset),
     offers: found.functions.map(fn => row(`fn-${fn.offset}-${fn.name}`, fn.name, fn.offset, () => props.onSelectFunction(fn))) };
-  const nameGroups = found.places.map(({ title, rows }): OfferGroup => ({ title, whole: whole(rows[0]?.name),
+  const nameGroups = found.places.map(({ title, rows }): RankedGroup => ({ title, near: nearestOf(rows[0]?.name, rows[0]?.address),
     offers: rows.map(({ name, address: at }, i) => row(`${title}-${at}-${i}`, name, at, () => props.open({ address: at }))) }));
-  const shownViews = views.filter(view => viewMatches(text, view));
-  const viewGroup: OfferGroup = { title: 'Views', whole: shownViews.some(({ title, alias }) => [title, alias].some(name => name?.toLowerCase() === typed)),
+  const nearView = ({ title, alias }: View) => near([title, alias]);
+  const shownViews = views.filter(view => viewMatches(text, view)).sort((a, b) => nearView(a) - nearView(b));
+  const viewGroup: RankedGroup = { title: 'Views', near: Math.min(2, ...shownViews.map(nearView)),
     offers: shownViews.map(({ id: view, title, alias, digit }) => ({
-      id: 'nav-' + view, label: title, note: digit ? keyText([ALT_KEY, String(digit)]) : alias, keys: !!digit, run: () => finish(() => props.onSelectView(view)),
+      id: 'nav-' + view, label: title, note: digit ? keyText([ALT_KEY, String(digit)]) : alias, keys: !!digit, run: () => jump(() => props.onSelectView(view)),
     })) };
   const foundCommands = findCommandsNamed(menuCommands.filter(({ choice, menu }) => !choice || menu !== 'View'), text);
-  const commandGroup: OfferGroup = { title: 'Commands', whole: foundCommands[0]?.label.toLowerCase() === typed,
-    offers: foundCommands.map(({ menu, label, keys, hint, blocked, run }, i) => ({ id: `command-${i}-${menu}-${label}`, label, note: keys ?? hint ?? menu, keys: !!keys, more: blocked, blocked, run: () => finish(run!) })) };
-  // what the page can do comes before a text of the file.
-  const stringGroup: OfferGroup = { title: 'Strings', whole: found.strings[0]?.string.toLowerCase() === typed && !viewGroup.whole && !commandGroup.whole,
+  const commandGroup: RankedGroup = { title: 'Commands', near: near([foundCommands[0]?.label]),
+    offers: foundCommands.map(({ menu, label, keys, hint, blocked, run }, i) => ({ id: `command-${i}-${menu}-${label}`, label, note: keys ?? hint ?? menu, keys: !!keys, more: blocked, blocked, run: () => work(run!) })) };
+  const stringGroup: RankedGroup = { title: 'Strings', near: Math.max(3, nearestOf(found.strings[0]?.string, found.strings[0]?.vaddr)),
     offers: found.strings.map((text, i) => row(`str-${text.vaddr}-${i}`, text.string, text.vaddr!, () => props.onString(text.vaddr!))) };
-  const placeOnTop = isPlace(text) && !(functionGroup.whole && found.text === text);
+  const placeOnTop = isPlace(text) && !(functionGroup.near === 0 && found.text === text);
 
   const groups: OfferGroup[] = !open ? []
     : command !== null ? [{ title: 'Run in the terminal', offers: command ? [{ id: 'run-command', label: command, more: failed ? closed : undefined, blocked: failed ? closed : undefined, code: true, run: () => finish(() => props.onRunCommand(command)) }] : [] }]
@@ -210,13 +214,13 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
       id: 'line-' + title + name, label: written, note: name, code: true, run: () => finish(() => void copyText(written)),
     })) }))
     : !text ? [
-      { title: 'Recent locations', offers: recent.slice(0, MOST_RECENT).map(({ index, name, where }) => ({ id: 'recent-' + index, label: visibleText(name), note: where, code: true, run: () => finish(() => props.revisit(index)) })) },
+      { title: 'Recent locations', offers: recent.slice(0, MOST_RECENT).map(({ index, name, where }) => ({ id: 'recent-' + index, label: visibleText(name), note: where, code: true, run: () => jump(() => props.revisit(index)) })) },
       { title: 'Bookmarks', offers: marks.map(({ name, address: at }, i) => row('Bookmarks-' + i, name, at, () => props.open({ address: at }))) },
       viewGroup,
     ]
     : [
       ...placeOnTop ? [placeGroup] : [],
-      ...wholeFirst([functionGroup, ...nameGroups, stringGroup, viewGroup, commandGroup]),
+      ...nearestFirst([functionGroup, ...nameGroups, viewGroup, commandGroup, stringGroup]),
       ...placeOnTop ? [] : [placeGroup],
       { title: 'Everything in this project', offers: [{ id: 'workspace', label: `Search the workspace for ${text}`, note: keyText(KEYS.workspace), keys: true, more: closed, blocked: closed, run: () => finish(() => props.onSearch(text)) }] },
     ];
@@ -226,7 +230,7 @@ export const Omnibar = memo(function Omnibar(props: OmnibarProps) {
   const described = foundHelp.find(({ name }) => offers[at]?.id === 'help-' + name);
   const mark = described && unproven.get(described.name);
   // the flags are read with the first letter, and a file that is still opening has no names yet.
-  const complete = !searching && !(line && reading) || chosen !== null || !!shown[0]?.whole && found.text === text
+  const complete = !searching && !(line && reading) || chosen !== null || shown[0]?.near === 0 && found.text === text
     || (failed || !closed) && (placeOnTop || !loading && found.text === text && found.lists === lists);
 
   const choose = (offer?: Offer) => { if (offer && offer.blocked === undefined) offer.run(); };

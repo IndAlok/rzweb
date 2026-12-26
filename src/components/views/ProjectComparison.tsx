@@ -57,7 +57,7 @@ interface Props {
 export function ComparisonDialog({ close, seek, ...props }: Props & { close: () => void }) {
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <DialogPanel title="Compare analysis" text="Compare this session with a saved revision or the original file of another project." width="xl" tall className="flex flex-col gap-3">
+      <DialogPanel title="Compare analysis" text="Compare this session with a saved version or the original file of another project." width="xl" tall className="flex flex-col gap-3">
         <ProjectComparison {...props} seek={address => { seek(address); close(); }} />
       </DialogPanel>
     </Dialog>
@@ -201,7 +201,7 @@ export function ProjectComparison({ id, rizin, seek, openBeside }: Props) {
             </option>)}
           </Select>}
         </Field>
-        <Field label="Baseline revision" className="flex-[1_1_15rem]">
+        <Field label="Saved version" className="flex-[1_1_15rem]">
           {props => <Select {...props} value={revision} disabled={busy}
             onChange={event => { setRevision(event.target.value); changeBaseline(); }}>
             <option value="">Original file, no saved analysis</option>

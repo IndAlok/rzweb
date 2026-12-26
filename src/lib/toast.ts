@@ -8,12 +8,15 @@ export interface NoticeOptions {
   // milliseconds, or Infinity to stay until it is closed.
   duration?: number;
   action?: { label: string; onClick: () => void };
+  // the open project it is about, null for the app itself. without one it is the project in front.
+  project?: string | null;
 }
 
 export interface Notice extends NoticeOptions {
   id: string | number;
   kind: 'plain' | 'warning' | 'error';
   title: ReactNode;
+  place?: string;
 }
 
 export interface Message {
@@ -29,14 +32,17 @@ interface Messages {
   offer?: Notice['id'];
   // the last thing that worked, shown in the status line.
   message: Message | null;
+  // where notices show: in the page, then in each dialog above it.
+  places: string[];
 }
 
-export const useMessages = create<Messages>()(() => ({ notices: [], message: null }));
+export const useMessages = create<Messages>()(() => ({ notices: [], message: null, places: [] }));
 
 // names of files and functions stand in these messages.
 const shown = (text: ReactNode) => typeof text === 'string' ? visibleLines(text) : text;
 
 let next = 0;
+let front: string | null = null;
 let held = false;
 const timers = new Map<string | number, ReturnType<typeof setTimeout>>();
 
@@ -62,10 +68,25 @@ function expire(id: string | number, duration: number) {
 function notify(kind: Notice['kind'], title: ReactNode, options: NoticeOptions = {}, duration = Infinity) {
   const id = options.id ?? 'notice-' + ++next;
   dismiss(id);
-  useMessages.setState(({ notices, offer }) => ({ notices: [...notices, { duration, ...options, description: shown(options.description), id, kind, title: shown(title) }], offer: kind === 'plain' ? id : offer }));
+  useMessages.setState(({ notices, offer, places }) => ({ notices: [...notices, { duration, project: front, place: places[places.length - 1], ...options, description: shown(options.description), id, kind, title: shown(title) }], offer: kind === 'plain' ? id : offer }));
   if (!held) expire(id, options.duration ?? duration);
   return id;
 }
+
+// which project is in front and which are open. what was said about another one goes with it.
+export function followProjects(shown: string | null, open: readonly string[]) {
+  front = shown;
+  for (const { id, project } of useMessages.getState().notices) if (project && !open.includes(project)) dismiss(id);
+}
+
+export function openPlace(place: string) {
+  useMessages.setState(({ places }) => ({ places: [...places, place] }));
+  return () => useMessages.setState(({ places }) => ({ places: places.filter(other => other !== place) }));
+}
+
+// what a closed dialog leaves behind shows in the page.
+export const noticesAt = ({ notices, places }: Messages, place: string) =>
+  notices.filter(notice => (notice.place && places.includes(notice.place) ? notice.place : places[0]) === place);
 
 // no notice goes while someone points at one or has the keyboard there. after that each has its full time again.
 export function holdNotices(hold: boolean) {

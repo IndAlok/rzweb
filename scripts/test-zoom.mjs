@@ -257,6 +257,19 @@ for (const [width, height] of [[320, 256], [640, 400]]) {
     }
     await report();
   });
+
+  check(`${where}a graph of a larger window can still be read`, async () => {
+    const scale = () => Number(/\d+/.exec(q('[title="Actual size"]')?.textContent)?.[0]);
+    Object.assign(frame.style, { width: '1280px', height: '1000px' });
+    await view('Graph', doc());
+    await until(() => q('[data-graph]')?.getAttribute('aria-busy') === 'false' && scale() === 100, 'the whole graph');
+    await pause(200);
+    Object.assign(frame.style, { width: width + 'px', height: height + 'px' });
+    await until(() => frame.contentWindow.innerWidth === width && q('[data-graph]').clientWidth <= width, 'the small window');
+    await pause(500);
+    expect(scale() >= 70, 'the graph stands at ' + scale() + ' %');
+    await view('Disasm', doc());
+  });
 }
 
 await run('zoom');

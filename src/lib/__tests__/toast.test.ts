@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { holdNotices, toast, useMessages } from '../toast';
+import { followProjects, holdNotices, noticesAt, openPlace, toast, useMessages } from '../toast';
 
 const state = () => useMessages.getState();
 
@@ -92,4 +92,34 @@ it('shows the characters of a name that would turn its line around', () => {
   expect(state().notices[0]).toMatchObject({ title: String.raw`Could not read invoice\u202efdp.exe`, description: 'line one\n' + String.raw`line \x07two` });
   toast.success('Saved \u202ea');
   expect(state().message?.text).toBe(String.raw`Saved \u202ea`);
+});
+
+it('drops a notice together with its project', () => {
+  followProjects('a', ['a', 'b']);
+  toast.error('Byte not changed');
+  toast.error('Rizin stopped in b', { project: 'b' });
+  toast.warning('A new version is ready', { project: null });
+  const titles = () => state().notices.map(({ title }) => title);
+  followProjects('b', ['a', 'b']);
+  expect(titles()).toEqual(['Byte not changed', 'Rizin stopped in b', 'A new version is ready']);
+  followProjects('b', ['b']);
+  expect(titles()).toEqual(['Rizin stopped in b', 'A new version is ready']);
+  followProjects(null, []);
+  toast.error('Not a project');
+  followProjects('c', ['c']);
+  expect(titles()).toEqual(['A new version is ready', 'Not a project']);
+});
+
+it('shows a notice where it was made, and in the page when that dialog is gone', () => {
+  const closePage = openPlace('page');
+  const closeDialog = openPlace('dialog');
+  toast.error('Not saved');
+  const at = (place: string) => noticesAt(state(), place).length;
+  expect([at('page'), at('dialog')]).toEqual([0, 1]);
+  closeDialog();
+  expect(at('page')).toBe(1);
+  closePage();
+  const closeNext = openPlace('next page');
+  expect(at('next page')).toBe(1);
+  closeNext();
 });

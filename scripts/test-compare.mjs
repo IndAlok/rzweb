@@ -1,7 +1,7 @@
 // comparisons and reports in the production ui, with two builds whose differences are known.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compare.mjs npm run test:offline
 import {
-  page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, store, project, show, entered, launch, resume, add, analyzed, settled, home, history,
+  page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, store, project, show, entered, launch, resume, add, analyzed, settled, home, history, showExports,
   rename, named, dismiss, select, comment, line, address, view, run, runCommand, choice, rowChoice, records, listing, frame, projectChoice,
 } from '/suite/page-kit.mjs';
 import { after, before, elf, expected } from '/suite/known-builds.mjs';
@@ -59,8 +59,8 @@ async function compare(baseline, revision = 'analysis,') {
   const id = await until(() => option(projects, baseline + ','), 'project ' + baseline);
   // the dialog keeps its baseline, and a list only reports a change when there is one.
   if (projects.value !== id) choose(projects, id);
-  if (revision) choose(labeled('Baseline revision', 'select'), await until(() => option(labeled('Baseline revision', 'select'), revision), 'its analysis'));
-  else choose(labeled('Baseline revision', 'select'), '');
+  if (revision) choose(labeled('Saved version', 'select'), await until(() => option(labeled('Saved version', 'select'), revision), 'its analysis'));
+  else choose(labeled('Saved version', 'select'), '');
   button('Compare').click();
   choose(await until(() => labeled('Scope', 'select'), 'differences'), 'functions');
 }
@@ -106,7 +106,7 @@ check('a revision that is saved beside an open comparison can be chosen at once'
   await compare('compared-beside');
   await until(() => says('No differences.'), 'the project against its own analysis');
   button('Open in second pane').click();
-  const revisions = () => [...labeled('Baseline revision', 'select')?.options ?? []].map(node => node.textContent);
+  const revisions = () => [...labeled('Saved version', 'select')?.options ?? []].map(node => node.textContent);
   await until(() => !find('[role=dialog]') && revisions().length > 1, 'the comparison beside the code');
   const before = revisions().length;
   await rename('pick', 'chosen_later');
@@ -274,6 +274,7 @@ check('a project exported without its file opens where that file is known', asyn
   await rename('pick', 'chosen');
   await until(() => named('chosen'), 'new name');
   await history();
+  await showExports();
   button('Export without file').click();
   const bare = await until(() => files.get('shared.without-file.rzwebprj'), 'the project');
   const code = [...before().subarray(0x1000, 0x1010)].join();

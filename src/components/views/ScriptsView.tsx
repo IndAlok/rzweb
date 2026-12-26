@@ -6,7 +6,7 @@ import { EditorState, Compartment } from '@codemirror/state';
 import { history, historyField, historyKeymap, defaultKeymap, indentWithTab } from '@codemirror/commands';
 import { foldGutter, foldKeymap, bracketMatching, indentOnInput, syntaxTree } from '@codemirror/language';
 import { autocompletion, completionKeymap } from '@codemirror/autocomplete';
-import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
+import { openSearchPanel, searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
 import { useScriptStore, useSettingsStore, type SavedScript } from '@/stores';
@@ -257,6 +257,13 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
     runRef.current();
   }, [beside, getSource, language, panel, rizin, runExtension]);
 
+  const findText = () => {
+    flushSync(() => panel.setState({ shown: 'script', api: beside && api }));
+    // the first call opens the field, the second one gives it the keyboard.
+    openSearchPanel(viewRef.current!);
+    openSearchPanel(viewRef.current!);
+  };
+
   const goToLine = () => {
     flushSync(() => panel.setState({ shown: 'script', api: beside && api }));
     const view = viewRef.current!;
@@ -371,6 +378,7 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
           {props => <Button variant="ghost" size="icon-sm" title="More for scripts" {...props}><Ellipsis {...icon} /></Button>}
         </MenuButton>
         {!single && <Button size="sm" variant="ghost" aria-pressed={api} onClick={() => panel.setState({ api: !api })} title="The calls that a script has">API</Button>}
+        <Button data-find="" size="sm" variant="ghost" onClick={findText} title="Find in the script">Find</Button>
         <Button size="sm" variant="ghost" onClick={save} title="Save (Ctrl/Cmd+S)">Save</Button>
         {running && (
           <Button size="sm" variant="outline" disabled={step === 'wait'}

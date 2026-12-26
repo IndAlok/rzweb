@@ -76,8 +76,10 @@ async function openType(table, name) {
 }
 async function removeType(table, name) {
   await openType(table, name);
-  window.confirm = () => true;
+  let asked;
+  window.confirm = text => { asked = text; return true; };
   await press('Remove type');
+  await until(() => asked === `Remove type ${name} from this project? The other types stay.`, 'the question, not ' + asked);
   await until(() => !dialog(), 'the removed type');
 }
 
@@ -371,9 +373,9 @@ check('a corrected function stays corrected in a deep analysis, and the comparis
   await until(() => !dialog() && says('Analysis complete. 3 functions, 3 references'), 'the deep analysis');
 
   await runCommand('Compare analysis');
-  const revision = await until(() => [...field('Baseline revision', 'select')?.options ?? []]
+  const revision = await until(() => [...field('Saved version', 'select')?.options ?? []]
     .find(option => option.textContent.includes('Comment at 0x401015')), 'the revision before the edit');
-  choose(field('Baseline revision', 'select'), revision.value);
+  choose(field('Saved version', 'select'), revision.value);
   await press('Compare');
   await until(() => says('Differences and moves: functions 1, references 1, marks 1.'), 'the differences');
   const rows = title => records(title).map(cells => cells.map(text => text.replace(/0x0+/g, '0x')).join('|'));

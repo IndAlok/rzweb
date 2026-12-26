@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { OfflineRecoveryLink } from '@/components/OfflineRecoveryLink';
 import { Busy, Button, Progress } from '@/components/ui';
+import { NoticePlace } from '@/components/ui/Notices';
 import { takeFocus } from '@/lib/panes';
 import type { LoadedBytes } from '@/lib/rizin/rizinProtocol';
 import { cn } from '@/lib/utils';
@@ -60,6 +61,7 @@ export function FirstLoad({ name = '', cancel, ...load }: Load & { name?: string
           {cancel && <Button variant="outline" className="justify-self-start" onClick={cancel}>Cancel opening</Button>}
         </div>
       </main>
+      <NoticePlace className="safe-bottom" />
     </div>
   );
 }
@@ -78,7 +80,7 @@ export function OpenFailed({ name = '', problem, phase, temporary, retry, openAn
           {engine ? HOST.origin === location.origin ? 'The engine comes from this site. Check the connection, then retry.' : <>
             The engine comes from <a href={HOST.href + '/manifest.json'} target="_blank" rel="noopener" translate="no" className="underline underline-offset-2">{HOST.host}</a>. Open that address to see whether this browser reaches it, then retry. An old system may not trust its certificate. Firefox brings its own.</>
             : temporary ? 'Retry, or choose another processor or base address.'
-              : 'Retry, or continue from an older revision or the original file in a separate project.'}
+              : 'Retry, or continue from an older version or the original file in a separate project.'}
           {' '}The file {temporary ? 'stays in this tab.' : 'is still in the library.'}
         </p>
         <div className="flex flex-wrap gap-2">

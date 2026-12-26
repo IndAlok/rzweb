@@ -1,6 +1,6 @@
 // a conversation in the page, before and after a reload. the providers are played by the page itself.
 // this file runs a second time after it. run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-assistant.mjs npm run test:offline
-import { active, add, all, analyzed, announced, asked, button, check, choice, dialogTab, engines, expect, find, launch, listing, log, named, history, openSettings, page, pane, pause, project, readDownloads, ready, request, resume, run, runCommand, show, store, submit, type, choose, until, workers, workspace } from '/suite/page-kit.mjs';
+import { active, add, all, analyzed, announced, asked, button, check, choice, dialogTab, engines, expect, find, launch, listing, log, named, history, showExports, openSettings, page, pane, pause, project, readDownloads, ready, request, resume, run, runCommand, show, store, submit, type, choose, until, workers, workspace } from '/suite/page-kit.mjs';
 
 const reloaded = sessionStorage.getItem('reloaded') === '1';
 // providers that never leave the page: one speaks the chat dialect, the other that of anthropic.
@@ -407,6 +407,7 @@ check('a kept key is in no project, export, log, address or report', async () =>
   await ask('what is this?', Response.json({ error: { message: 'Incorrect API key provided: ' + KEY } }, { status: 401 }));
   await ended(1, 'problem');
   await history();
+  await showExports();
   button('Export project', find('[role=dialog]')).click();
   const file = new TextDecoder('latin1').decode(await saved());
   expect(file.includes('orders'), 'the export does not name its file');

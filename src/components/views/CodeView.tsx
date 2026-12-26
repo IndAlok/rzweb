@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Button, type MenuItem } from '@/components/ui';
 import { useWiderThan, type Listing, type SourceNotes } from '@/hooks';
 import type { Address } from '@/lib/rizin/analysisModel';
@@ -10,7 +10,7 @@ import { HeadActions } from './HeadActions';
 import { headLine } from './headLook';
 import { WaitingRows } from './WaitingRows';
 
-interface CodeViewProps extends Omit<DisassemblyViewProps, 'lines'> {
+interface CodeViewProps extends Omit<DisassemblyViewProps, 'lines' | 'finder' | 'nowhere'> {
   code: Listing;
   onPage: (address: Address) => void;
   onInspect?: () => void;
@@ -18,13 +18,16 @@ interface CodeViewProps extends Omit<DisassemblyViewProps, 'lines'> {
   onRetry: () => void;
 }
 
-// a narrower pane has the actions of the head in a menu.
-const ROOM = 640;
+// a narrower pane has the actions of the head in a menu, and a narrow one the search in a line of its own.
+const WIDE = 680;
+const ROOM = 600;
 
 // a function or a page of instructions, with the way to the next page.
 export function CodeView({ code: { fn, whole, reading, lines, report, problem, loading }, onPage, onInspect, onRetry, ...rows }: CodeViewProps) {
   const head = useRef<HTMLDivElement>(null);
-  const wide = useWiderThan(head, ROOM);
+  const wide = useWiderThan(head, WIDE);
+  const middle = useWiderThan(head, ROOM);
+  const [finder, setFinder] = useState<HTMLElement | null>(null);
   const shown = lines.length > 0;
   const name = fn ? visibleText(fn.name) : 'Linear';
   const actions: MenuItem[] = [
@@ -35,6 +38,7 @@ export function CodeView({ code: { fn, whole, reading, lines, report, problem, l
   ];
   const { sourceLines } = rows;
   const count = `${lines.length.toLocaleString()} ${lines.length === 1 ? 'instruction' : 'instructions'}`;
+  const nowhere = !whole || reading ? 'No match so far, the rest is still loading.' : fn ? 'No match in this function.' : `No match in ${lines.length === 1 ? 'this instruction' : `these ${count}`}.`;
   return (
     <div className="flex h-full flex-col bg-sheet">
       <div ref={head} data-head="" className={cn(headLine, 'pl-3')}>
@@ -43,14 +47,16 @@ export function CodeView({ code: { fn, whole, reading, lines, report, problem, l
           {shown ? whole ? count : `first ${count}${reading ? ', loading the rest' : ''}` : loading && 'Loading disassembly'}
           {shown && whole && reading && <span className="late">, updating</span>}
         </span>
+        {shown && middle && <span ref={setFinder} className="flex max-w-64 flex-[1_0_9rem] border-l border-rule" />}
         <HeadActions wide={wide} actions={actions} />
       </div>
+      {shown && !middle && <div ref={setFinder} className="flex h-[26px] shrink-0 border-b border-rule pointer-coarse:h-10" />}
       {problem && shown && <CodeProblem text={problem} onRetry={onRetry} />}
       {sourceLines?.problem && shown && <div role="status" className="flex shrink-0 items-center gap-3 border-b border-rule px-3 py-1.5">
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{sourceLines.problem}</span>
         <Button size="sm" variant="outline" onClick={() => sourceLines.setOn(false)}>Hide source lines</Button>
       </div>}
-      {shown ? <DisassemblyView lines={lines} {...rows} /> : loading ? <WaitingRows /> : (
+      {shown ? <DisassemblyView lines={lines} finder={finder} nowhere={nowhere} {...rows} /> : loading ? <WaitingRows /> : (
         <NoCode failed={!!problem} text={problem || 'No instructions here. Choose a function or go to another address.'}>
           {problem && <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>}
           <Button size="sm" variant="outline" onClick={() => onPage(rows.address)}>Linear from here</Button>

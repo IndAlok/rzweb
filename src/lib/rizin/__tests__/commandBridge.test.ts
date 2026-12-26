@@ -67,7 +67,7 @@ it('refuses every call after the engine crashed inside one', () => {
   const [crash, save] = ['crash', 'save'].map(name => mod.cwrap(name));
   expect(save()).toBe(1);
   expect(crash).toThrow('Rizin stopped unexpectedly (unreachable)');
-  expect(save).toThrow('Reopen the last saved revision');
+  expect(save).toThrow('Reopen the last saved version');
   expect(calls).toEqual(['save', 'crash']);
   expect(faults).toHaveLength(1);
 });
@@ -85,7 +85,7 @@ it('says how much memory the engine had when it ran out of it', () => {
   const told: string[] = [];
   guardCalls(mod, error => told.push(error.message));
   expect(mod.cwrap()).toThrow();
-  expect(told).toEqual(['Rizin used all of its 2.0 GiB of memory and stopped. Reopen the last saved revision and analyze or list less at once.']);
+  expect(told).toEqual(['Rizin used all of its 2.0 GiB of memory and stopped. Reopen the last saved version and analyze or list less at once.']);
 });
 
 it('labels legacy output as unchecked and refuses to round raw bases', () => {

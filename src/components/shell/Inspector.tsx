@@ -68,7 +68,7 @@ function Bits({ bytes, mask }: { bytes: string; mask: string }) {
       {rows.map((row, i) => (
         <span key={i} className="grid gap-0.5">
           <span className="flex gap-0.5">{row.map(({ on, fixed }, bit) => (
-            <i key={bit} className={cn('h-[11px] w-[11px] border', fixed ? 'border-ink-3' : 'border-fill-data', on && (fixed ? 'bg-ink-2' : 'bg-fill-data'))} />
+            <i key={bit} className={cn('h-[11px] w-[11px] border', fixed ? 'border-ink-3' : 'border-fill-data forced-colors:border-[Highlight]', on && (fixed ? 'bg-ink-2' : 'bg-fill-data forced-colors:bg-[Highlight]'))} />
           ))}</span>
           <span translate="no" className="font-mono text-2xs text-ink-3">{bytes.slice(i * 2, i * 2 + 2)}</span>
         </span>

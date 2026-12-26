@@ -23,7 +23,7 @@ async function withBaseline<R>({ contextId, revisionId, signal }: ComparisonSour
   if (!artifact) throw new Error('The baseline file is missing.');
   const revision = revisionId ? await getRevision(revisionId) : null;
   if (revisionId && (!revision || revision.contextId !== context.id)) {
-    throw new Error('The selected revision no longer belongs to the baseline project.');
+    throw new Error('The chosen version no longer belongs to the baseline project.');
   }
   const { artifactHash: original, name, ending, target, loadBase, options } = context;
   const hash = await imageHash(original, revision?.stored, revision?.image);

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { finding, isPlace, isWhole, matches, MAX_RESULTS, type Names } from '../paletteSearch';
+import { finding, isPlace, matches, MAX_RESULTS, nearness, type Names } from '../paletteSearch';
 
 function find<T>(names: Names<T>, query: string): T[] {
   const work = finding(names, query);
@@ -11,14 +11,15 @@ function find<T>(names: Names<T>, query: string): T[] {
 const named = (rows: { name: string; at: number | string }[]) => ({ rows, name: (row: (typeof rows)[number]) => row.name, at: (row: (typeof rows)[number]) => row.at });
 const names = (query: string, list: string[]) => find(named(list.map((name, i) => ({ name, at: 0x401000 + i * 16 }))), query).map(row => row.name);
 
-it('lists the name itself first, then the same name after a prefix, then other matches', () => {
+it('lists the name itself first, then the same name after a prefix, then beginnings and other matches', () => {
   expect(names('add', ['sym.address', 'loadd', 'do_add', 'sym.imp.add', 'add_item', 'sym.a_d_d', 'ADD', 'mul']))
-    .toEqual(['ADD', 'sym.imp.add', 'do_add', 'add_item', 'sym.address', 'loadd', 'sym.a_d_d']);
+    .toEqual(['ADD', 'sym.imp.add', 'add_item', 'sym.address', 'do_add', 'loadd', 'sym.a_d_d']);
 });
 
-it('tells a whole name from a part of one', () => {
-  expect(['usage', 'Usage', 'sym.usage', 'obj.app.usage', 'print_usage', 'usage_text', 'sym.usages'].map(name => isWhole('usage', name)))
-    .toEqual([true, true, true, true, false, false, false]);
+it('tells a whole name from a beginning, a part and only the letters', () => {
+  expect(['usage', 'Usage', 'sym.usage', 'obj.app.usage', 'usage_text', 'sym.usages', 'print_usage', 'misusages', 'us_a_g_e'].map(name => nearness('usage', name)))
+    .toEqual([0, 0, 0, 0, 1, 1, 2, 2, 4]);
+  expect([nearness('401', 'main', 0x401000), nearness('402', 'main', 0x401000)]).toEqual([2, 4]);
 });
 
 it('prefers whole matches when there are more hits than places, wherever they are in the list', () => {

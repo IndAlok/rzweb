@@ -93,6 +93,11 @@ export class TerminalSession {
   // the prompt and the typed text, below everything printed.
   private drawn = { text: '', columns: 0, caret: FIRST };
 
+  // a key belongs to what is open here.
+  get waits() {
+    return !!(this.completion || this.question || this.pager);
+  }
+
   get busy() {
     return this.running !== null;
   }

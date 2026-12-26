@@ -29,8 +29,12 @@ const names = {
   'open-writable': ['io', 'Open files for writing', 'As with rizin -w. Write commands, the hex editor and scripts work at once. The file on your disk is never changed.'],
   'io-cache': ['io', 'Write cache', 'Rizin keeps its writes in memory until they are committed.'],
   'assistant-provider': ['assistant', 'Provider of the assistant', 'Answers questions about the open program with a key of your own, or with a model on your computer.'],
+<<<<<<< HEAD
   'kept-autosaves': ['io', 'Autosaves per project', 'Older ones are removed. Snapshots, pinned revisions, the initial project and the analysis before the first change stay.'],
   'own-plugins': ['runtime', 'Plugins of your own', 'Adds commands, processors or file formats that you compiled with the kit, which has an example. A plugin can read and change each file you open. Files that are open already keep the plugins they started with.'],
+=======
+  'kept-autosaves': ['io', 'Autosaves per project', 'Older ones are removed. Snapshots, pinned versions, the initial project and the analysis before the first change stay.'],
+>>>>>>> 8bd16b9 (repair-people: the page speaks of saved versions, the check of the exports waits for each button)
   'storage-limit': ['io', 'Storage limit (MiB)', 'Above it, the oldest autosaves of all projects that are not pinned go first. Empty means no limit.'],
 } satisfies Record<string, [page: keyof typeof settingsPages, label: string, hint?: string]>;
 
