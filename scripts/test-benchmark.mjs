@@ -84,19 +84,21 @@ async function offlineWorker() {
   return url;
 }
 
-// a fresh page in a frame, until it takes a file.
+// a fresh page in a frame, until it takes a file and until that is drawn. 0.9.1 takes one before its first layout.
 async function pageStart() {
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
   frame.src = location.href;
-  const { duration } = await measure(async () => {
-    document.body.append(frame);
-    while (!frame.contentDocument?.querySelector('input[type=file]')) {
-      await new Promise(resolve => setTimeout(resolve, 5));
-    }
-  });
+  const start = now();
+  document.body.append(frame);
+  while (!frame.contentDocument?.querySelector('input[type=file]')) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  const pageStart = now() - start;
+  await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => setTimeout(resolve)));
+  const pageDrawn = now() - start;
   frame.remove();
-  return duration;
+  return { pageStart, pageDrawn };
 }
 
 // the project of a bundle of 0.9.1: magic, version, then name, program and project with their lengths.
@@ -238,7 +240,7 @@ try {
         if (exported.value.byteLength !== binary.byteLength) throw new Error('The exported program has another size.');
         const shutdown = await measure(() => core.ask('close'));
         project = snap ? snap.value.result.data : projectIn(bundle.value.result.data);
-        row = { pageStart: started, warmStart, open: opened.duration, firstBytes: first.duration,
+        row = { ...started, warmStart, open: opened.duration, firstBytes: first.duration,
           lastBytes: last.duration, page: listed ? disasm.duration : undefined, analysis: stages.duration,
           basicStage: full - basic, fullStage: deep - full, deepStageAndRefresh: completed - deep,
           functions, lastRows: lastRows.duration, seek: seek.duration,

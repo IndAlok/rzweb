@@ -22,7 +22,7 @@ root = Path(__file__).resolve().parent.parent
 SIZES = '1,10,50,100'
 PAGE_SIZES = '1,10,50'
 # what a person waits for, in the order of the work.
-ACTIONS = dict(pageStart='the page takes a file', warmStart='start of the engine from the cache', tabStart='start for a second file',
+ACTIONS = dict(pageStart='the page takes a file', pageDrawn='the start page is drawn', warmStart='start of the engine from the cache', tabStart='start for a second file',
                open='open', page='first instructions', firstBytes='first bytes', lastBytes='last bytes', analysis='analysis', lastRows='last functions of the list',
                seek='go to the last function', search='search the whole file', comment='add a comment', patch='change a byte',
                bundle='export the project', exportFile='export the program', close='close', reopen='open again',
