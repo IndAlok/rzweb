@@ -15,20 +15,36 @@ suites are the files `scripts/test-<name>.mjs`. the [readme](../README.md#browse
 | chromium 156 | linux | tested | all suites |
 | firefox 153 | linux | tested | all suites |
 | webkitgtk 2.54 | linux | tested | all suites without `contrast` and `reload` |
-| edge | windows 11 | partly | the sample opens, suites `offline`, `panels`, `code`, `frame` |
-| firefox | windows server 2025 | partly | suites `offline`, `panels`, `code`, `frame` |
-| safari 27 | macos | partly | suites `offline`, `panels`, `code`, `frame`, `restricted` |
-| chrome 87 | macos 10.13 | partly | the sample opens, suites `compat`, `workbench`, `code`, `data`, `library`, `console`, `recovery` in chromium without what chrome 87 lacks |
-| firefox 78 | macos 10.11 | partly | the sample opens, the same suites in firefox without what 78 lacks |
-| safari 14.1 | macos 11 | partly | the sample opens, the same suites in webkitgtk without what 14.1 lacks |
-| safari | iphone 13 with ios 15, iphone 16 pro max with ios 27, ipad mini | partly | the sample opens on the device |
-| chrome | galaxy s20 with android 10, pixel 11 with android 17, galaxy tab s11 | partly | the sample opens on the device |
-| safari | ios 14.5 to 14.8 | untested | |
-| samsung internet, opera | android | untested | |
+| edge | windows 11 | tested | desktop parts on the device |
+| firefox | windows 11, windows server 2025 | tested | desktop parts on windows 11, suites `offline`, `panels`, `code`, `frame` on the server |
+| firefox 115 | windows 7 | tested | desktop parts on the device |
+| chrome | windows 10 | tested | desktop parts on the device |
+| chrome 109 | windows 7 | tested | desktop parts on the device |
+| safari 16, 17, 18, 26, 27 | macos 13, 14, 15, 26, 27 | tested | desktop parts on the device, `restricted` in 27 |
+| safari 15.6 | macos 12 | partly | suites `bytes`, `compat`, `offline` on the device |
+| chrome 87 | macos 10.10 | tested | desktop parts on the device |
+| firefox 78 | macos 10.11 | tested | desktop parts on the device. it is not isolated there |
+| safari 14.1 | macos 11 | tested | desktop parts on the device |
+| safari | iphones with ios 15 to 18, 26 and 27 | tested | phone parts on the device |
+| safari | ipads with ios 15, 18 and 27 | tested | phone parts without `phone` on the device |
+| safari | ipad pro with ios 14 | partly | suites `compat`, `offline`, `sizes` on the device |
+| chrome | phones with android 10 to 17 | tested | phone parts on the device |
+| samsung internet | phones with android 10 and 17, galaxy tab s9 with android 13 | tested | phone parts on the device, on the tablet without `phone` |
+| opera | android | untested | |
+
+real devices run the suites with `scripts/test-devices.py`. desktop parts are `bytes`, `code`, `compat`, `console`, `data`, `frame`, `graphs`, `library`, `navigation`, `offline`, `page`, `panels` and `workbench`. phone parts are `code`, `compat`, `console`, `graphs`, `library`, `navigation`, `page`, `phone`, `sizes` and `workbench`. ios before 14.5 is too old, and the page says so.
 
 a file of 50 MiB opens in a browser that has 2 GiB of memory for itself (suite `memory`, linux). with less the system can end the browser, what was saved stays.
 
-on phones and tablets nobody has tried yet: how large a file can get, whether the system removes saved projects, the file picker, and use without a network.
+on phones and tablets a file of 1,000 MiB with little code opens and is analyzed in 4 to 19 seconds. code needs more memory (suite `sizes`, made files, the default analysis):
+
+| device | 8 MiB of code | 16 MiB of code |
+| --- | --- | --- |
+| phones with android 10 to 17, galaxy tab s9 | 19 to 86 s | 37 to 184 s |
+| iphones with ios 16, 18, 26 and 27, ipads with ios 14, 18 and 27 | 9 to 32 s | 18 to 67 s |
+| iphone se 2022 with ios 15, iphone 15 with ios 17, ipad of 2021 with ios 15 | 25 to 43 s | the page warns before it starts, then the memory runs out |
+
+nobody has tried yet on phones: whether the system removes saved projects, and the file picker.
 
 ## screen readers
 

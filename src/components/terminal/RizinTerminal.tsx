@@ -183,9 +183,9 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
     }, [tab, terminalHistory, project]);
 
     // the open terminal reads these when it needs them, so a new value does not reconnect it.
-    const latest = useRef({ options, history, session, onRestart, onReady, onClose });
+    const latest = useRef({ options, history, onRestart, onReady, onClose });
     useLayoutEffect(() => {
-      latest.current = { options, history, session, onRestart, onReady, onClose };
+      latest.current = { options, history, onRestart, onReady, onClose };
     });
     // the engine turns to a waiting command without a word to the session.
     useLayoutEffect(() => rizin?.onStateChanged(changed), [rizin]);
@@ -221,7 +221,6 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       focus: () => { terminalRef.current?.focus(); },
     }));
 
-    // the terminal stays when another file is shown. safari and webkit take several frames to open one.
     useLayoutEffect(() => {
       let disposed = false;
       let setupFrame = 0;
@@ -229,6 +228,8 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
       let term: Terminal | null = null;
       let webglAddon: WebglAddon | null = null;
       let resizeObserver: ResizeObserver | null = null;
+      // the prompt names the address, which the page moves too.
+      const unfollow = rizin?.onStateChanged(() => session?.draw());
 
       const setup = () => {
         if (disposed) return;
@@ -276,7 +277,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           }
           if (copiesOrPastes(event, opened.hasSelection())) return false;
           const leaves = event.key === 'Tab' && (leaving || event.shiftKey);
-          leaving = event.key === 'Escape' && !latest.current.session?.completion;
+          leaving = event.key === 'Escape' && !session?.completion;
           return !leaves;
         });
 
@@ -299,6 +300,31 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         fitAddonRef.current = fitAddon;
         searchAddonRef.current = searchAddon;
 
+        if (rizin && session) {
+          const first = session.attach({
+            term: opened,
+            engine: rizin,
+            history: () => latest.current.history?.getState().commandHistory ?? [],
+            remember: (command) => latest.current.history?.getState().addToHistory(command),
+            forget: () => latest.current.history?.getState().clearHistory(),
+            stored: () => !rizin.temporary,
+            close: () => latest.current.onClose?.(),
+            completion: () => {
+              const { terminalAutocompleteMinChars, terminalAutocompleteMaxResults } = useSettingsStore.getState();
+              return { minChars: terminalAutocompleteMinChars, maxResults: terminalAutocompleteMaxResults };
+            },
+            restart: () => latest.current.onRestart?.(),
+            changed,
+          });
+          if (first) session.print(greeting(rizin, opened.cols));
+          opened.onData((data) => session.key(data));
+          opened.onResize(() => session.draw());
+        } else {
+          opened.writeln('The engine is not ready yet.');
+        }
+
+        latest.current.onReady?.();
+
         const refit = () => {
           cancelAnimationFrame(fitFrame);
           fitFrame = requestAnimationFrame(() => {
@@ -319,12 +345,14 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
 
       return () => {
         disposed = true;
+        unfollow?.();
         cancelAnimationFrame(setupFrame);
         cancelAnimationFrame(fitFrame);
         resizeObserver?.disconnect();
         // xterm 5.5 starts a timer on open that nothing can cancel. it ends before the renderer goes.
         const previous = term;
         if (previous) {
+          session?.detach();
           previous.element?.remove();
           setTimeout(() => {
             try { previous.dispose(); } catch { /* GPU context already lost. */ }
@@ -335,47 +363,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         searchAddonRef.current = null;
         setTerminalReady(false);
       };
-    }, []);
-
-    useLayoutEffect(() => {
-      const term = terminalRef.current;
-      if (!term || !terminalReady) return;
-      // in the order of what is written, so nothing of the file before comes after it.
-      term.write('\x1bc');
-      const followed: { dispose: () => void }[] = [];
-      if (rizin && session) {
-        const first = session.attach({
-          term,
-          engine: rizin,
-          history: () => latest.current.history?.getState().commandHistory ?? [],
-          remember: (command) => latest.current.history?.getState().addToHistory(command),
-          forget: () => latest.current.history?.getState().clearHistory(),
-          stored: () => !rizin.temporary,
-          close: () => latest.current.onClose?.(),
-          completion: () => {
-            const { terminalAutocompleteMinChars, terminalAutocompleteMaxResults } = useSettingsStore.getState();
-            return { minChars: terminalAutocompleteMinChars, maxResults: terminalAutocompleteMaxResults };
-          },
-          restart: () => latest.current.onRestart?.(),
-          changed,
-        });
-        if (first) session.print(greeting(rizin, term.cols));
-        // the prompt names the address, which the page moves too.
-        followed.push(term.onData((data) => session.key(data)), term.onResize(() => session.draw()), { dispose: rizin.onStateChanged(() => session.draw()) });
-      } else {
-        term.writeln('The engine is not ready yet.');
-      }
-      latest.current.onReady?.();
-
-      return () => {
-        for (const listener of followed) listener.dispose();
-        session?.detach();
-        setSearchOpen(false);
-        setSearchValue('');
-        setPasted(null);
-        searchAddonRef.current?.clearDecorations();
-      };
-    }, [rizin, session, terminalReady]);
+    }, [rizin, session]);
 
     useEffect(() => {
       const term = terminalRef.current;

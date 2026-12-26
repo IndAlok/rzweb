@@ -15,7 +15,10 @@ export interface ThreadOptions {
 
 // what runs in the thread at the moment. stop makes the engine give up at the next place where it asks.
 export interface RunningCall {
+  id: RequestId | undefined;
   stop(): void;
+  // false when its client gave it up.
+  wanted(): boolean;
 }
 
 // a cancelled request leaves its number in one of these slots.
@@ -73,7 +76,8 @@ export async function serveInThread(
     if ('running' in reply) {
       const { running: number } = reply;
       running = number;
-      watch?.(number ? { stop: () => stop(number) } : undefined);
+      const [id] = [...open].find(([, row]) => row.number === number) ?? [];
+      watch?.(number ? { id, stop: () => stop(number), wanted: () => id !== undefined && open.has(id) } : undefined);
     } else {
       if (isAnswer(reply.message)) open.delete((reply.message as { id: RequestId }).id);
       transport.send(reply.message, reply.options).catch(error => console.error(String(error)));

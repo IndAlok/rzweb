@@ -220,9 +220,9 @@ RzWeb asks before the first run of an extension, and again when its text has cha
 
 | browser | oldest version | systems it reaches | how it was checked | what is missing there |
 | --- | --- | --- | --- | --- |
-| chrome, edge, opera, samsung internet | 87 | windows 7 and 8, android 7.1, macos 10.12 | chrome 87 itself on macos 10.13 opens the sample, suites in chromium 156 without everything that 87 lacks | the engine on older systems, see below |
-| firefox | 78 | windows 7, macos 10.9 | firefox 78 itself on macos 10.11 opens the sample, suites in firefox 153 without everything that 78 lacks | a running command cannot be stopped, only the engine restarted (from 79 on it can) |
-| safari | 14.1 | macos 10.14, ios 14.5 | safari 14.1 itself on macos 11 opens the sample, suites in webkitgtk 2.54 without everything that 14.1 lacks | the same until 15.2 |
+| chrome, edge, opera, samsung internet | 87 | windows 7 and 8, android 7.1, macos 10.12 | chrome 87 itself on macos 10.10 passes the desktop parts of [support](docs/support.md#browsers), the same suites in chromium 156 without everything that 87 lacks | the engine on older systems, see below |
+| firefox | 78 | windows 7, macos 10.9 | firefox 78 itself on macos 10.11 passes the desktop parts of [support](docs/support.md#browsers), the same suites in firefox 153 without everything that 78 lacks | a running command cannot be stopped, only the engine restarted (from 79 on it can) |
+| safari | 14.1 | macos 10.14, ios 14.5 | safari 14.1 itself on macos 11 passes the desktop parts of [support](docs/support.md#browsers), the same suites in webkitgtk 2.54 without everything that 14.1 lacks | the same until 15.2 |
 
 chrome before 105 asks the system which certificates to trust. macos before 10.12.1 and android before 7.1.1 do not know the one of github pages, where the engine of the public site lies. chrome 87 on macos 10.10 shows the page there and says that the engine could not be reached. firefox brings its own certificates and works, and so does a copy that has the engine on its own site.
 
