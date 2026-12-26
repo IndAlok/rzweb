@@ -148,10 +148,10 @@ const phases = {
       'The earlier verified installation was discarded.');
     const cache = await caches.open(updated.current);
     const engine = (await cache.keys()).find(({ url }) => url.endsWith('/rizin.wasm'));
-    const damaged = await cache.match(engine);
-    const bytes = new Uint8Array(await damaged.arrayBuffer());
+    const stored = await cache.match(engine);
+    const bytes = new Uint8Array(await stored.arrayBuffer());
     bytes[bytes.length >> 1] ^= 1;
-    await cache.put(engine, new Response(bytes, { headers: damaged.headers }));
+    await cache.put(engine, new Response(bytes, { headers: stored.headers }));
     await reopen(await launch('candidate'), 'before upgrade');
     bytes[bytes.length >> 1] ^= 1;
     const repaired = new Uint8Array(await (await cache.match(engine)).arrayBuffer());
