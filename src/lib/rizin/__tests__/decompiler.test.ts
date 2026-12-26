@@ -59,7 +59,7 @@ it('shows plain disassembly when pseudo syntax has no text for any instruction',
     : 'main();\n0x0010      addiw a0, a0, 1     ; first\n0x0012      ~   nop\n0x0014      ret\n0x0016     .string "hello" ; len=5\n';
   expect(functionListing(run, {}, 16)).toEqual({
     code: 'main();\naddiw a0, a0, 1     ; first\n~   nop\nret\n.string "hello" ; len=5', addresses: [null, '0x10', '0x12', '0x14', '0x16'], engine: 'pseudo', pseudo: false,
-    notice: 'This engine was built without decompilers. Rizin has no pseudo syntax for these instructions. Showing plain disassembly.',
+    notice: 'This build has no decompiler plugin. Rizin has no pseudo syntax for these instructions. Showing plain disassembly.',
   });
   expect(new Set(state.values())).toEqual(new Set(['false']));
   state.set('asm.pseudo', 'true');
@@ -81,12 +81,4 @@ it('says why jsdec has no listing', () => {
   expect(() => ask(crashed, 'pdd')).toThrow(/^jsdec could not decompile this function\.$/);
   expect(ask(crashed, 'auto')).toMatchObject({ code: 'main\na', notice: 'jsdec could not decompile this function. Showing Rizin pseudo-disassembly.' });
   for (const choice of ['auto', 'pdd'] as const) expect(() => ask(crashed, choice, [])).toThrow('No analyzed function at 0x10.');
-});
-
-it('takes the next decompiler when the first cannot read a function, and says why', () => {
-  const run = (command: string) => command.startsWith('pdg') ? '' : '{"lines":[{"str":"return 1;","offset":16}]}';
-  const commands = { pdg: {}, pdd: {}, pddj: {} };
-  expect(functionListing(run, commands, 16)).toMatchObject({ engine: 'pdd', code: 'return 1;', notice: 'No output from Ghidra. Showing jsdec.' });
-  expect(() => functionListing(run, commands, 16, 'pdg')).toThrow('No output from Ghidra.');
-  expect(functionListing(() => 'int main() {}', commands, 16)).toEqual({ engine: 'pdg', pseudo: false, addresses: [null], code: 'int main() {}' });
 });

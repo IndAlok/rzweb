@@ -69,11 +69,6 @@ parity(
           expect.soft(rows.map(({ paddr, string }) => bytes.toString('latin1', paddr, paddr + string.length))).toEqual(rows.map(row => row.string));
           const texts = (list: unknown[]) => (list as typeof rows).map(row => row.string);
           expect.soft(texts(ours)).toEqual(texts(theirs));
-        } else if (table === 'Loj' || table === 'Lcj') {
-          // the native build also reaches running programs and shared memory, and has no plugins beside those of rizin.
-          const hostOnly = ['debug', 'procpid', 'ptrace', 'self', 'shm'];
-          const [here, there] = [ours, theirs].map(list => (list as { name: string }[]).filter(row => !hostOnly.includes(row.name)));
-          expect.soft(here.filter(row => table === 'Loj' || there.some(({ name }) => name === row.name)), name + ' ' + table).toEqual(there);
         } else expect.soft(ours, name + ' ' + table).toEqual(theirs);
         found[table] = ours.map(row => describe(row, table));
       }

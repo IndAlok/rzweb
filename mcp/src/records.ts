@@ -18,8 +18,6 @@ export const tables = {
   Cslj: 'Text marks', Cflj: 'Record marks', izzj: 'All strings',
   izj: 'Strings', iEj: 'Exports', iij: 'Imports', axlj: 'All references',
   aslj: 'System calls', arpj: 'Registers', aoda: 'Instruction descriptions',
-  Lcj: 'Plugins with commands', Laj: 'Processor plugins', Lij: 'File format plugins', Loj: 'Input and output plugins', Lpj: 'Pseudo syntax plugins',
-  Lhj: 'Hash plugins', LCj: 'Cipher and encoding plugins', LDj: 'Demangler plugins',
 };
 export type Table = keyof typeof tables;
 
@@ -34,7 +32,6 @@ const fromTypes = 'Rizin type database, debug information and your own types';
 const setLater = 'Set by Rizin when it opened and analyzed the file, or by you';
 const fromBytes = 'Found by Rizin in the bytes of the file';
 const fromDebug = 'Debug information in the file';
-const fromEngine = 'Built into this engine, the same for every file';
 
 // where the rows of a table come from.
 // rizin reads these only when it opens a file. bytes that change later are not in them.
@@ -56,7 +53,6 @@ export const tableSources: Record<Table, string> = {
   axlj: 'Found by analysis',
   aslj: 'Rizin database for the system and processor of this file', arpj: 'Rizin register profile for this processor',
   aoda: 'Rizin database for this processor',
-  Lcj: fromEngine, Laj: fromEngine, Lij: fromEngine, Loj: fromEngine, Lpj: fromEngine, Lhj: fromEngine, LCj: fromEngine, LDj: fromEngine,
 };
 
 // rizin gives the strings of a raw file no address, only their offset twice.
@@ -167,17 +163,6 @@ function registerRows({ alias_info: aliases, reg_info: registers }: RegisterProf
   });
 }
 
-// what the commands of each plugin begin with. its help lists them.
-const pluginCommands: Record<string, string> = { dex: 'dex', java: 'java', jsdec: 'pdd' };
-
-// one shape for the lists of plugins, which name the same things differently.
-function pluginRows(table: Table, rows: Record<string, unknown>[]) {
-  return rows.map(({ name, language, desc, ...row }) => ({
-    name: name ?? language, ...(desc !== undefined && { description: desc }), ...row,
-    ...(table === 'Lcj' && { commands: pluginCommands[String(name)] }),
-  }));
-}
-
 export function parseRecords(table: Table, output: string, target?: RawTarget, files: OpenFile[] = []): unknown[] {
   const text = output.trim();
   if (table === 'aoda') {
@@ -188,16 +173,10 @@ export function parseRecords(table: Table, output: string, target?: RawTarget, f
     });
   }
   if ((table === 'ixj' || table === 'ixfj') && /^No source info available\.?$/.test(text)) return [];
-  // Laj prints the members of an object between square brackets.
-  if (table === 'Laj') {
-    const processors = parseNativeJson('{' + text.slice(1, -1) + '}') as Record<string, Record<string, unknown>>;
-    return pluginRows(table, Object.entries(processors).map(([name, row]) => ({ name, ...row, bits: String(row.bits).trim() })));
-  }
   // a blank line stands for a format without versions.
   if (table === 'iVj' && !text) return [];
   const result: unknown = parseNativeJson(text);
   if (Array.isArray(result)) {
-    if (table[0] === 'L') return pluginRows(table, result);
     if (table === 'CClj') return decodeComments(result);
     // one that was cleared stays in the list without a value.
     if (table === 'ahlj') return result.filter(hint => hintParts(hint).length);
@@ -322,7 +301,7 @@ export function describe(value: unknown, table: Table, offsetIn?: ReturnType<typ
   const bases = isClass(table) ? basesOf(fields).map(({ name }) => name).join(', ') : '';
   const detail = bases ? ': ' + bases : table === 'Cdlj' ? fields.size + ' bytes'
     : table === 'arpj' ? [fields.type, fields.size + (fields.size === 1 ? ' bit' : ' bits'), ...(fields.roles as string[] ?? [])].join(', ')
-    : String(table === 'aslj' ? fields.num : table === 'aoda' || table[0] === 'L' ? fields.description ?? fields.license : table === 'ihj' ? fields.comment ?? '' : table === 'avglj' || table === 'irj' ? fields.type : table === 'iRj' ? [fields.type, fields.lang].filter(Boolean).join(', ') : table === 'Cslj' ? fields.enc : fields.kind ?? fields.bind ?? fields.perm ??
+    : String(table === 'aslj' ? fields.num : table === 'aoda' ? fields.description : table === 'ihj' ? fields.comment ?? '' : table === 'avglj' || table === 'irj' ? fields.type : table === 'iRj' ? [fields.type, fields.lang].filter(Boolean).join(', ') : table === 'Cslj' ? fields.enc : fields.kind ?? fields.bind ?? fields.perm ??
     fields.ret ?? fields.machine ?? fields.value ?? fields.file_name ?? '');
   const exact = exactAddress(location);
   const destination = exactAddress(goal(fields, table));

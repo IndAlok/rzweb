@@ -3,11 +3,7 @@ import { parseNativeJson } from './nativeJson.js';
 import { ToolError } from './toolError.js';
 
 export const pluginCommands = ['pdg', 'pdd', 'pdc'] as const;
-type PluginCommand = (typeof pluginCommands)[number];
-export type DecompilerChoice = PluginCommand | 'pseudo' | 'auto';
-export const decompilerNames: Record<DecompilerChoice, string> = {
-  auto: 'Automatic', pdg: 'Ghidra', pdd: 'jsdec', pdc: 'pdc', pseudo: 'Pseudo-disassembly',
-};
+export type DecompilerChoice = (typeof pluginCommands)[number] | 'pseudo' | 'auto';
 
 export interface FunctionListing {
   code: string;
@@ -111,13 +107,6 @@ function pseudoListing(run: Run, target: string): FunctionListing {
   }
 }
 
-function decompile(run: Run, commands: Record<string, unknown>, engine: PluginCommand, target: string): FunctionListing {
-  if (engine === 'pdd' && Object.prototype.hasOwnProperty.call(commands, 'pddj')) return parseJsdec(run('pddj @ ' + target));
-  const code = run(engine + ' @ ' + target).trimEnd();
-  if (!code.trim()) throw new Error('No output from ' + decompilerNames[engine] + '.');
-  return { code, engine, pseudo: false, addresses: code.split('\n').map(() => null) };
-}
-
 function hasFunction(run: Run, target: string) {
   try { return parseNativeJson(run('afij @ ' + target))?.length !== 0; } catch { return true; }
 }
@@ -131,26 +120,23 @@ export function functionListing(
   if (choice !== 'auto' && choice !== 'pseudo' && !available.includes(choice)) {
     throw new Error('The requested decompiler is unavailable in this runtime.');
   }
-  const engines = choice === 'auto' ? available : [choice];
+  const engine = choice === 'auto' ? available[0] : choice;
   const pseudo = (reason: string) => {
     const listing = pseudoListing(run, target);
     return { ...listing, notice: reason + ' ' + (listing.notice ?? 'Showing Rizin pseudo-disassembly.') };
   };
   try {
-    if (choice === 'pseudo') return pseudoListing(run, target);
-    if (!engines.length) return pseudo('This engine was built without decompilers.');
-    // the next one takes what the one before it cannot read, and the listing says why.
-    const reasons: string[] = [];
-    for (const engine of engines) {
-      try {
-        const listing = decompile(run, commands, engine as PluginCommand, target);
-        return reasons.length ? { ...listing, notice: reasons.join(' ') + ' Showing ' + decompilerNames[listing.engine] + '.' } : listing;
-      } catch (error) {
-        if (choice !== 'auto') throw error;
-        reasons.push(error instanceof Error ? error.message : String(error));
-      }
+    if (engine === 'pseudo') return pseudoListing(run, target);
+    if (!engine) return pseudo('This build has no decompiler plugin.');
+    try {
+      if (engine === 'pdd' && Object.prototype.hasOwnProperty.call(commands, 'pddj')) return parseJsdec(run('pddj @ ' + target));
+      const code = run(engine + ' @ ' + target).trimEnd();
+      if (!code.trim()) throw new Error('No output from ' + engine + '.');
+      return { code, engine, pseudo: false, addresses: code.split('\n').map(() => null) };
+    } catch (error) {
+      if (choice !== 'auto') throw error;
+      return pseudo(error instanceof Error ? error.message : String(error));
     }
-    return pseudo(reasons.join(' '));
   } catch (error) {
     if (hasFunction(run, target)) throw error;
     throw new ToolError('not-found', 'No analyzed function at ' + target + '. Select a function, or analyze the file first.');
