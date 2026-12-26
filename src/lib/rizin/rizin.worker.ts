@@ -1,6 +1,7 @@
 import '../compat';
 import { guardCalls } from '../../../mcp/src/command';
-import { codeOf } from '../../../mcp/src/toolError';
+import { debugProblem } from '../../../mcp/src/elfCompanion';
+import { codeOf, type ErrorCode } from '../../../mcp/src/toolError';
 import { runtimeKey } from '../../../mcp/src/stages';
 import { download, verifiedRuntime } from './runtimeAssets';
 import { checkSessionExports, hasPatch, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
@@ -59,9 +60,9 @@ function notifyProgress(phase: RizinLoadPhase, loaded?: LoadedBytes): void {
 }
 
 let failed = false;
-function notifyFailure(message: string): void {
+function notifyFailure(message: string, code?: ErrorCode): void {
   failed = true;
-  emit({ event: 'progress', phase: 'error', message });
+  emit({ event: 'progress', phase: 'error', message, code });
 }
 
 let runtimeManifest: RuntimeManifest | undefined;
@@ -132,7 +133,10 @@ function createModuleConfig(): Record<string, unknown> {
     onRuntimeInitialized: () => {
       try {
         if (runtimeManifest) checkSessionExports(ctx.Module as Record<string, unknown>, runtimeManifest);
-        guardCalls(ctx.Module as RizinModule, error => notifyFailure(error.message));
+        guardCalls(ctx.Module as RizinModule, error => {
+          const { message } = session?.addsDebugFile ? debugProblem(error) as Error : error;
+          notifyFailure(message, codeOf(error));
+        });
         session = new RizinSession(ctx.Module as RizinModule, emit);
         session.stop = {
           requested: () => stopFlag !== null && Atomics.load(stopFlag, running % stopFlag.length) === running,
@@ -319,7 +323,7 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'editAnnotation':
       return active.editAnnotation(request.edit);
     case 'executeCommand':
-      return active.executeCommandDetailed(request.command);
+      return active.executeCommandDetailed(request.command, request.maxOutputBytes);
     case 'seek':
       active.seek(request.address);
       return {};

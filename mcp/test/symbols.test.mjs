@@ -48,7 +48,7 @@ test('a debug file is found by the build id, shown with its size and attached on
   assert.deepEqual(asked, [], 'asked by itself');
   const size = (await readFile(join(folder, 'shapes.debug'))).length;
   const found = await call('find_debug_file', on);
-  assert.deepEqual([found.server, found.size, found.fits, found.address], [url + '/found', size, true, `${url}/found/buildid/${found.sent.build_id}/debuginfo`]);
+  assert.deepEqual([found.server, found.size, found.address], [url + '/found', size, `${url}/found/buildid/${found.sent.build_id}/debuginfo`]);
   assert.equal((await call('project_files', on)).total, 0);
   const { file } = await call('find_debug_file', { ...on, download: true });
   assert.deepEqual([file.role, file.size], ['debug', size]);
@@ -121,11 +121,10 @@ test('what a server does wrong is named and adds nothing', { skip }, async t => 
     assert.equal((await call('project_files', on)).total, 0);
   }
   const large = await open(t, 'large', 'shapes-stripped');
-  assert.equal((await large.call('find_debug_file', large.on)).fits, false);
-  await large.call('find_debug_file', { ...large.on, download: true }, 'too-large');
+  assert.equal((await large.call('find_debug_file', large.on)).size, 2 ** 28);
   const unsized = await open(t, 'unsized', 'shapes-stripped');
-  const { size, fits } = await unsized.call('find_debug_file', unsized.on);
-  assert.deepEqual([size, fits], [null, null]);
+  const { size } = await unsized.call('find_debug_file', unsized.on);
+  assert.equal(size, null);
   assert.equal((await unsized.call('find_debug_file', { ...unsized.on, download: true })).file.role, 'debug');
   const gone = await open(t, 'found', 'shapes-stripped', []);
   await gone.call('find_debug_file', { ...gone.on, download: true }, 'not-permitted');

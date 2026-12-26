@@ -14,7 +14,6 @@ interface Answer<T> {
 // what a view shows of the engine, read again after each change of the project.
 // the last answer for the same key stays until the next one arrives.
 // read asks for everything at once. a later question would miss that the first one is older than a change.
-const kept = new WeakMap<RizinInstance, Map<string, Map<unknown, Answer<unknown>>>>();
 export function useEngineData<T>(
   rizin: RizinInstance | null, key: unknown, revision: number, read: (rizin: RizinInstance) => Promise<T>, visible = true,
 ) {
@@ -22,8 +21,7 @@ export function useEngineData<T>(
   const waiting = useRef<Answer<T> | null>(null);
   const reader = useRef(read);
   reader.current = read;
-  const slot = read.toString();
-  const known = answer?.rizin === rizin && answer?.key === key ? answer : rizin ? kept.get(rizin)?.get(slot)?.get(key) as Answer<T> | undefined : undefined;
+  const known = answer?.rizin === rizin && answer?.key === key ? answer : undefined;
   const loading = visible && !!rizin && known?.revision !== revision;
 
   useEffect(() => {
@@ -42,9 +40,6 @@ export function useEngineData<T>(
     const finish = (result: Pick<Answer<T>, 'value' | 'error'>) => {
       if (waiting.current !== question) return;
       waiting.current = null;
-      const answers = kept.get(rizin) ?? new Map<string, Map<unknown, Answer<unknown>>>();
-      kept.set(rizin, answers);
-      answers.set(slot, new Map([[key, { ...question, ...result }]]));
       setAnswer(old => ({ ...question, last: old?.rizin === rizin && old.key === key ? old.value ?? old.last : undefined, ...result }));
     };
     reader.current(rizin).then(value => finish({ value }),

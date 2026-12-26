@@ -30,7 +30,7 @@ it('every tested row of the support table names suites and samples that exist', 
   const samples = process.env.RZWEB_FIXTURES && process.env.RZWEB_CONTAINERS
     ? [...readdirSync(process.env.RZWEB_FIXTURES), ...readdirSync(process.env.RZWEB_CONTAINERS)] : undefined;
   // those that only the comparison of rzwasi has.
-  const elsewhere = ['test-profile.sh', 'follow.py', 'kinds', 'targets', 'mcp/test'];
+  const elsewhere = ['test-profile.sh', 'follow.py', 'test-start.cjs', 'kinds', 'targets', 'mcp/test'];
   const suites = readFileSync('scripts/run-suites.py', 'utf8');
   const missing: string[] = [];
   for (const row of read('docs/support.md').split('\n').filter(line => /\| (tested|partly) \|/.test(line))) {

@@ -3,8 +3,9 @@
 import {
   find, all, button, says, workers, check, expect, until, type, choose, give, fixture, project, ready, address, upload,
   entered, launch, resume, home, settled, analyzed, functions, named, view, line, select, comment, history, dismiss, go, run,
-  details, places, recordType, rowChoice, runCommand,
+  details, places, recordType, rowChoice, runCommand, log,
 } from '/suite/page-kit.mjs';
+import { withLines } from '/suite/many-lines.mjs';
 
 const downloads = new Map();
 HTMLAnchorElement.prototype.click = async function () {
@@ -92,6 +93,40 @@ check('files stay with a project, and a debug file has to belong to the program'
   expect(named('area'), 'the names of the import');
 });
 
+check('a debug file has no limit but the memory, and one that needs more changes nothing', async () => {
+  await home();
+  const [program, lines] = withLines(700_000);
+  const tab = await launch('many', new Blob([program]));
+  await settled(tab);
+  await records('ixj');
+  await settled(tab);
+  const read = [];
+  tab.postMessage = function (message, ...rest) {
+    read.push(message.table);
+    return Object.getPrototypeOf(this).postMessage.call(this, message, ...rest);
+  };
+  const from = performance.now();
+  give(field('Debug file'), new Blob([lines]), 'many.debug');
+  await until(() => beside().innerText.includes('Verified GNU build ID') && row('many.c:1'), 'the records', 120000);
+  expect(read.includes('omlj') && !read.includes('ixj'), 'the engine of the tab listed the lines as well');
+  await log(`700,000 lines in ${Math.round(performance.now() - from)} ms`);
+  const filtered = performance.now();
+  type(field('Filter records'), 'many.c:654321');
+  await until(() => rows().length === 1 && row('many.c:654321'), 'the filtered line', 60000);
+  await log(`filtered in ${Math.round(performance.now() - filtered)} ms`);
+  expect(read.filter(table => table === 'omlj').length === 1, 'the lines were described again and again');
+
+  await home();
+  const [other, tooMany] = withLines(30_000_000);
+  await settled(await launch('more', new Blob([other])));
+  await records('ixj');
+  give(field('Debug file'), new Blob([tooMany]), 'more.debug');
+  await until(() => beside().innerText.includes('does not have enough memory here for this debug file'), 'the reason', 240000);
+  expect(beside().innerText.includes('No files beside the program') && project('more'), 'the project changed');
+  await view('Disasm');
+  await until(() => line('0x1000'), 'the listing of the same tab');
+});
+
 check('a windows program takes the names of its own pdb', async () => {
   await home();
   await analyzed(await launch('point.exe', await fixture('point.exe')));
@@ -135,8 +170,8 @@ check('a symbol server is asked for a debug file only on request', async () => {
   await answer('This page got no answer from ' + new URL(symbolServer).host);
   expect(find('[role=dialog] a[target=_blank]').href === asks.replace('/missing/', '/closed/'), 'the link to download it by hand');
   await lookUp('large');
-  await answer('reads debug files up to 32 MiB');
-  expect(!button('Download', dialog()), 'a file that is too large can be downloaded');
+  await answer('256');
+  expect(button('Download', dialog()), 'a large file cannot be downloaded');
   await lookUp('broken');
   await answer('answered with the status 503');
   await lookUp('wrong');

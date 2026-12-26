@@ -31,7 +31,7 @@ export const startOf = ({ base, files, work, attached }: Beginning, opening: Ope
 
 // the same way once more, so that the analysis can use what was attached later.
 export async function startAgain(rizin: RizinInstance, file: LoadedFile, bookmarks: RzwebContext['bookmarks']): Promise<LoadedFile> {
-  const { target } = file;
+  const { target, options } = file;
   const start = startOf(await readBeginning(rizin, bookmarks), { base: rizin.loadBase, target });
   const loadBase = rizin.loadBase ?? undefined;
   const source = await getContext(file.id);
@@ -40,7 +40,7 @@ export async function startAgain(rizin: RizinInstance, file: LoadedFile, bookmar
   }
   const { notes, tags, searches, text, ending, editedFrom, analysisDepth } = source;
   return savedFile(await createContext({
-    name: source.name, ending, data: { hash: source.artifactHash, size: source.fileSize }, target, loadBase, analysisDepth: analysisDepth || 2, notes, tags, searches, text, editedFrom,
+    name: source.name, ending, data: { hash: source.artifactHash, size: source.fileSize }, target, loadBase, options, analysisDepth: analysisDepth || 2, notes, tags, searches, text, editedFrom,
     origin: { kind: 'fork', name: source.name }, ...start,
   }));
 }

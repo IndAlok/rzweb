@@ -1,3 +1,4 @@
+import type { ScriptResult } from '@/lib/rizin/scriptApi';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Terminal } from '@xterm/xterm';
 import type { TimedCommand } from '../../../../mcp/src/command';
@@ -44,6 +45,10 @@ function fakeEngine() {
     executeCommandDetailed: (command: string) => {
       const id = sent.push(command);
       return Object.assign(new Promise<TimedCommand>((resolve, reject) => waiting.push({ resolve, reject })), { id });
+    },
+    runScript: (source: string) => {
+      const id = sent.push('script ' + source);
+      return Object.assign(new Promise<ScriptResult>((resolve, reject) => waiting.push({ resolve: resolve as (value: TimedCommand) => void, reject })), { id });
     },
   };
 }
@@ -612,6 +617,46 @@ it('leaves the file read-only when anything else is typed, and pasted commands w
   expect([engine.setWriteMode.mock.calls, engine.sent, session.question]).toEqual([[], ['wx 90'], null]);
 });
 
+const unanalyzed = () => report('', { advice: 'No functions are known. The file is not analyzed yet, aaa does that.' });
+
+it('offers what a command needs first, and runs it again after that', async () => {
+  const session = new TerminalSession();
+  const { type, engine, screen } = mount(session, fakeEngine(), { cols: 80 });
+  type('afl\r');
+  engine.reply(unanalyzed());
+  expect((await screen()).slice(-2)).toEqual(['Enter runs aaa and then this again. Esc leaves it.', '[0x1000]>']);
+  expect(session.question?.first?.command).toBe('aaa');
+  type('\r');
+  engine.reply();
+  await screen();
+  // nothing was found, so the same is not asked for again.
+  engine.reply(unanalyzed());
+  await screen();
+  expect([engine.sent, session.question]).toEqual([['afl', 'aaa', 'afl'], null]);
+});
+
+it('runs nothing first when another command is typed, waits or is stopped', async () => {
+  const session = new TerminalSession();
+  const { type, engine, screen } = mount(session, fakeEngine(), { cols: 80 });
+  session.submit('afl', 'pd 1');
+  engine.reply(unanalyzed());
+  await screen();
+  engine.reply();
+  await screen();
+  expect([engine.sent, session.question]).toEqual([['afl', 'pd 1'], null]);
+  type('afl\r');
+  engine.reply(unanalyzed());
+  await screen();
+  type('s');
+  expect([(await screen()).at(-1), session.question]).toEqual(['[0x1000]> s', null]);
+  type('\x7fafl\r');
+  engine.reply(unanalyzed());
+  await screen();
+  type('\r');
+  engine.reply(report('', { status: 'error', error: 'Stopped.', interrupted: true }));
+  expect((await screen()).slice(-2)).toEqual(['Not run: “afl”', '[0x1000]>']);
+});
+
 it('says why editing could not be unlocked', async () => {
   const session = new TerminalSession();
   const { type, engine, screen } = mount(session, fakeEngine(), { cols: 80 });
@@ -694,4 +739,24 @@ it('lets the bytes of a file color the terminal and nothing else', async () => {
   for (const text of ['first', 'shownfalse', 'asked', 'link', 'end', 'open', 'after it']) expect(shown).toContain(text);
   expect(shown).toMatch(/overred +tab/);
   expect(shown.split('\n').at(-1)).toBe('[0x1000]>');
+});
+
+const failed = () => report('', { status: 'error', error: 'It failed.', stderr: '' });
+
+it.each([
+  [false, ['script a', 'script b', 'nosuch', 's'], '[0x1000]> s'],
+  [true, ['script a'], 'Not run: “. b.rz”, “nosuch”, “s”'],
+])('runs what a file was opened with, and -q %s decides about a failed script', async (quiet, sent, last) => {
+  const session = new TerminalSession();
+  const { engine, screen, settle } = mount(session);
+  session.start({ scripts: [{ name: 'a.rz', text: 'a' }, { name: 'b.rz', text: 'b' }], commands: ['nosuch', 's'], silent: false, quiet });
+  for (let i = 0; i < sent.length; i++) {
+    engine.reply(i === 0 || i === 2 ? failed() : 'fine');
+    await settle();
+  }
+  expect(engine.sent).toEqual(sent);
+  const shown = await screen();
+  expect(shown).toContain('[0x1000]> . a.rz');
+  expect(shown).toContain('It failed.');
+  expect(shown).toContain(last);
 });

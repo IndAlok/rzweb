@@ -403,6 +403,14 @@ export default function AnalysisPage() {
     return instance.startAnalysis().then(() => undefined, error => reportFailure(instance, error));
   }, [reportFailure]);
 
+  // once: a restarted engine and a copy do not run them again.
+  const runStarting = useCallback((id: string) => {
+    const file = tabById(id)?.file;
+    if (!file?.starting) return;
+    replaceProject(id, { ...file, starting: undefined });
+    updateTab(id, { starting: file.starting });
+  }, [updateTab, replaceProject]);
+
   // the engine answers nothing else while it analyzes, so the page shows its code first.
   const listed = analysisReady && !code.loading;
   useEffect(() => {
@@ -414,9 +422,10 @@ export default function AnalysisPage() {
     // analysis makes a function where the engine stands, so it only moves afterwards.
     void (wanted ? analyze(entry.instance) : Promise.resolve()).then(() => {
       entry.start = start;
+      if (wanted) runStarting(id);
       renew();
     });
-  }, [beginning, activeInstance, listed, analyze]);
+  }, [beginning, activeInstance, listed, analyze, runStarting]);
 
   useEffect(() => {
     const entry = activeTabId && instancesRef.current.get(activeTabId);
@@ -474,7 +483,7 @@ export default function AnalysisPage() {
 
     const unsubscribeAnalysis = activeInstance.onAnalysisChanged(() => {
       setAnalysisReady(true);
-      setAnalysisRevision(activeInstance.revision);
+      setAnalysisRevision(v => v + 1);
     });
 
     const unsubscribeNotice = activeInstance.onNotice((notice) => {
@@ -578,7 +587,10 @@ export default function AnalysisPage() {
           // anything that was analyzed or edited before stays as it was saved.
           const fresh = rz.analysisState === 'new';
           if (fresh && rz.analyzed.wanted) setBeginning({ id: tabId, entry: opened, start: rz.getCurrentAddress() });
-          else if (fresh) opened.start = rz.getCurrentAddress();
+          else if (fresh) {
+            opened.start = rz.getCurrentAddress();
+            runStarting(tabId);
+          }
           if (!cancelled) {
             toast.success(fresh ? 'Binary opened' : 'Project restored');
           }
@@ -608,7 +620,7 @@ export default function AnalysisPage() {
       setLoadPhase('ready');
       setAttached({ id: tabId, instance: rz });
       setAnalysisReady(true);
-      setAnalysisRevision(rz.revision);
+      setAnalysisRevision(v => v + 1);
       setSessionReady(true);
 
       navigation.arrive(rz, linksOf(rz.analysis?.info as Record<string, unknown> | null, rz.imageSize, Boolean(rz.currentFile?.target)), !entry.shown);
@@ -776,6 +788,15 @@ export default function AnalysisPage() {
   const clearPendingCommand = useCallback(() => {
     if (activeTabId) updateTab(activeTabId, { command: undefined });
   }, [activeTabId, updateTab]);
+
+  const clearStarting = useCallback(() => {
+    if (activeTabId) updateTab(activeTabId, { starting: undefined });
+  }, [activeTabId, updateTab]);
+  // only the terminal runs them, so it comes into view.
+  const toStart = !!activeTab?.starting && !!activeInstance;
+  useEffect(() => {
+    if (toStart && !showDrawer && currentView !== 'terminal' && companion !== 'terminal') navigation.openView('terminal');
+  }, [toStart, showDrawer, currentView, companion, navigation]);
 
   const explore = (wanted: AnalysisTab['explore']) => {
     if (activeTabId) updateTab(activeTabId, { explore: wanted });
@@ -1077,8 +1098,8 @@ export default function AnalysisPage() {
     return instance.startAnalysis(plan);
   };
 
-  const placed = currentFile?.target || activeInstance?.loadBase
-    ? 'The older format cannot store where this file was loaded.' : undefined;
+  const placed = currentFile?.target || activeInstance?.loadBase || currentFile?.options
+    ? 'The older format cannot store how this file was loaded.' : undefined;
 
   const onRow = useSteady({
     menu: (address: Address, row?: LineActions) => addressEntries(actionsAt(address), undefined, row),
@@ -1436,7 +1457,7 @@ export default function AnalysisPage() {
           openAnotherWay={() => void openAnotherWay()} history={() => setHistoryOpen(true)} startAgain={() => void startAgain()} close={act.closeTab} />
       ) : (!analysisReady || isLoading) && sessionReady && <OpeningNext size={currentFile?.size} phase={loadPhase} loaded={loaded} />}
       {currentView === 'terminal' && activeInstance && (
-        <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand}
+        <RizinTerminal key={activeTabId} rizin={activeInstance} className="h-full w-full" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand} starting={activeTab?.starting} onStarted={clearStarting}
           draft={activeTab?.draft} onDraftConsumed={clearDraft} onRestart={restartEngine} onOpenScript={on.openScript} onClose={act.closeTab} />
       )}
       {currentView === 'disasm' && disassembly}
@@ -1582,7 +1603,7 @@ export default function AnalysisPage() {
           </div>
           {showDrawer && (
             <Drawer label="Terminal drawer" resize="Resize terminal drawer" height={docks.drawer} onHeight={height => setDock('drawer', height)}>
-              <RizinTerminal ref={drawerRef} key={activeTabId} rizin={activeInstance} className="min-h-0 w-full flex-1" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand}
+              <RizinTerminal ref={drawerRef} key={activeTabId} rizin={activeInstance} className="min-h-0 w-full flex-1" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand} starting={activeTab?.starting} onStarted={clearStarting}
                 draft={activeTab?.draft} onDraftConsumed={clearDraft} onReady={on.drawerReady} onRestart={restartEngine} onOpenScript={on.openScript} onClose={act.closeTab}
                 head={tools => <PaneHead title="Terminal" close={() => setDrawerOpen(false)} closeLabel="Close terminal drawer">{tools}</PaneHead>} />
             </Drawer>
@@ -1728,7 +1749,7 @@ export default function AnalysisPage() {
             <input type="checkbox" className="mt-0.5" checked={withFiles} onChange={event => setWithFiles(event.target.checked)} />
             <span>Put the attached files into the project file. <span className="text-ink-2">Without them it only names them with their SHA-256.</span></span>
           </label>}
-          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions.'} A .rzdb opens in Rizin with the binary beside it.</p>
+          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions. They save only the last parameter of a signature, and this version restores the others where it can.'} A .rzdb opens in Rizin with the binary beside it.</p>
           {activeTabId && <ProjectNotes key={'notes:' + activeTabId} contextId={activeTabId} temporary={currentFile?.temporary} />}
           {activeTabId && <RevisionHistory key={activeTabId} contextId={activeTabId}
             disabled={analyzing || savingProject}

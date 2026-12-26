@@ -1,3 +1,4 @@
+import type { StartRun } from '../../../mcp/src/startOptions';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { downloadBytes } from '@/lib/utils/download';
@@ -83,6 +84,9 @@ interface RizinTerminalProps {
   onReady?: () => void;
   pendingCommand?: string | null;
   onPendingCommandConsumed?: () => void;
+  // what the file was opened with.
+  starting?: StartRun;
+  onStarted?: () => void;
   // text for the line, without running it.
   draft?: string;
   onDraftConsumed?: () => void;
@@ -152,7 +156,7 @@ async function visit(address: string) {
 }
 
 export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
-  ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, draft, onDraftConsumed, onRestart, onOpenScript, onClose, head }, ref) => {
+  ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, starting, onStarted, draft, onDraftConsumed, onRestart, onOpenScript, onClose, head }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const terminalRef = useRef<Terminal | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
@@ -388,6 +392,12 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
     }, [terminalReady, session, pendingCommand, onPendingCommandConsumed]);
 
     useEffect(() => {
+      if (!terminalReady || !session || !starting) return;
+      session.start(starting);
+      onStarted?.();
+    }, [terminalReady, session, starting, onStarted]);
+
+    useEffect(() => {
       if (!terminalReady || !session || !draft) return;
       session.replace(session.cursor, session.cursor, draft);
       terminalRef.current?.focus();
@@ -532,10 +542,10 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           </div>
         )}
         {session?.question && (
-          <div role="group" aria-label="Unlock editing" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rule bg-chrome px-3 py-1">
-            <span className="min-w-0 flex-1 truncate text-ink-2">This command changes the file, which is open read-only.</span>
-            <Button size="sm" onClick={() => { void session.unlock(); terminalRef.current?.focus(); }}>Unlock and run</Button>
-            <Button size="sm" variant="ghost" onClick={() => { session.keepLocked(); terminalRef.current?.focus(); }}>Keep read-only</Button>
+          <div role="group" aria-label={session.question.first ? 'Run this first' : 'Unlock editing'} className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rule bg-chrome px-3 py-1">
+            <span className="min-w-0 flex-1 truncate text-ink-2">{session.question.first?.reason ?? 'This command changes the file, which is open read-only.'}</span>
+            <Button size="sm" onClick={() => { void session.agree(); terminalRef.current?.focus(); }}>{session.question.first ? `Run ${session.question.first.command} first` : 'Unlock and run'}</Button>
+            <Button size="sm" variant="ghost" onClick={() => { session.decline(); terminalRef.current?.focus(); }}>{session.question.first ? 'Not now' : 'Keep read-only'}</Button>
           </div>
         )}
         {screen}

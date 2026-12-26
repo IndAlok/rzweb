@@ -5,7 +5,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import { reasonOf } from '@/lib/rizin/projectInfo';
 import { formatSize } from '@/lib/utils/format';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { debugFilesAt, findDebug, limitNote, loadDebug, NoAnswer, serverAddress, tooLarge, usualServers, type DebugQuery, type FoundDebug } from '../../../mcp/src/symbolServers';
+import { debugFilesAt, findDebug, loadDebug, NoAnswer, serverAddress, usualServers, type DebugQuery, type FoundDebug } from '../../../mcp/src/symbolServers';
 
 interface Props {
   rizin: RizinInstance;
@@ -52,7 +52,6 @@ function Ask({ rizin, query, onFound, close }: Props & { query: DebugQuery }) {
   useEffect(() => () => running.current?.abort(), []);
   // an empty field is the usual server.
   const { server, wrong } = checked(address.trim() || usual);
-  const loads = found && !tooLarge(found.size ?? 0);
 
   const run = async (task: (signal: AbortSignal) => Promise<void>) => {
     const control = running.current = new AbortController();
@@ -69,7 +68,7 @@ function Ask({ rizin, query, onFound, close }: Props & { query: DebugQuery }) {
   const submit = () => {
     if (running.current || !server) return;
     void run(async signal => {
-      if (!found || !loads) {
+      if (!found) {
         setFound(null);
         useSettingsStore.getState().setSymbolServer(query.kind, server === usual ? undefined : server);
         setWork({ text: `Asking ${hostOf(server)}… The first answer can take a minute.` });
@@ -91,7 +90,7 @@ function Ask({ rizin, query, onFound, close }: Props & { query: DebugQuery }) {
       <DialogPanel title="Find debug file" text="A symbol server can have the debug file of this very build. It is asked only when you press a button here." focusFirst={main} submit={submit}
         actions={<>
           <Button type="button" variant="outline" onClick={() => work ? running.current?.abort() : close()}>{work ? 'Stop' : 'Cancel'}</Button>
-          <Button ref={main} type="submit" loading={!!work} disabled={!server}>{loads ? 'Download' : 'Look up'}</Button>
+          <Button ref={main} type="submit" loading={!!work} disabled={!server}>{found ? 'Download' : 'Look up'}</Button>
         </>}>
         <div className="grid grid-cols-1 gap-4">
           <Field label="Symbol server" problem={wrong}>{props => <Input {...props} type="url" inputMode="url" autoComplete="off" spellCheck={false} className="font-mono" placeholder={usual}
@@ -101,7 +100,7 @@ function Ask({ rizin, query, onFound, close }: Props & { query: DebugQuery }) {
               : <>the name <Mono>{query.name}</Mono> with the GUID and age <Mono>{query.id}</Mono></>} and nothing else of this program:</p>
             <p><Mono>{debugFilesAt(server, query)[0].address}</Mono></p>
           </div>}
-          {found && <p className="max-w-prose [overflow-wrap:anywhere]">Found <Mono>{found.name}</Mono>, {found.size ? formatSize(found.size) : 'of a size that the server does not tell'}. {tooLarge(found.size ?? 0) ? limitNote : !found.size && limitNote}</p>}
+          {found && <p className="max-w-prose [overflow-wrap:anywhere]">Found <Mono>{found.name}</Mono>, {found.size ? formatSize(found.size) : 'of a size that the server does not tell'}.</p>}
           {work && <div className="grid grid-cols-1 gap-2">
             <p role="status">{work.text}</p>
             {!!work.size && <Progress label="Download" value={work.done} max={work.size} />}

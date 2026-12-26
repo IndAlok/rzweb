@@ -23,6 +23,9 @@ export type Table = keyof typeof tables;
 
 // rizin leaves the folders of source files out by default, so two with the same name look like one.
 export const commandOf = (table: Table) => table === 'ixj' ? 'ixj @e:asm.debuginfo.abspath=true' : table;
+// the lists that grow with the debug information can be as long as a text in v8.
+const debugLists = /^(?:ixf?j|isj|idpij)\b/;
+export const reportBytes = (command: string, usual?: number) => debugLists.test(command) ? 2 ** 29 - 24 : usual;
 
 const fromFile = 'Read from the file';
 const fromTypes = 'Rizin type database, debug information and your own types';

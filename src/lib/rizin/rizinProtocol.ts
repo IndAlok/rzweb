@@ -48,6 +48,7 @@ import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebCo
 export interface RizinFile {
   target?: import('../../../mcp/src/target').RawTarget;
   loadBase?: string;
+  options?: import('../../../mcp/src/startOptions').OpenedWith;
   // when it is not the one of the name.
   ending?: string;
   name: string;
@@ -66,6 +67,7 @@ export interface TargetQuestion {
   data?: Uint8Array | Blob;
   target?: import('../../../mcp/src/target').RawTarget;
   loadBase?: string;
+  options?: import('../../../mcp/src/startOptions').OpenedWith;
 }
 
 export interface RizinInstanceConfig {
@@ -233,7 +235,7 @@ export type RizinRequest =
   | { id: number; method: 'settings' }
   | { id: number; method: 'editSetting'; name: string; value: string }
   | { id: number; method: 'editAnnotation'; edit: AnnotationEdit }
-  | { id: number; method: 'executeCommand'; command: string }
+  | { id: number; method: 'executeCommand'; command: string; maxOutputBytes?: number }
   | { id: number; method: 'seek'; address: Address }
   | { id: number; method: 'reloadReport'; name: ReportName; scan?: StringScan }
   | { id: number; method: 'searchRecords'; search: RecordSearch }
@@ -416,7 +418,7 @@ export type RizinWorkerEvent =
   | { event: 'ready' }
   | { event: 'runtime'; runtime: LoadedRuntime }
   // the message says why it failed.
-  | { event: 'progress'; phase: RizinLoadPhase; loaded?: LoadedBytes; message?: string }
+  | { event: 'progress'; phase: RizinLoadPhase; loaded?: LoadedBytes; message?: string; code?: ErrorCode }
   | { event: 'persistence'; issue: SaveIssue | null; head: string | null; pending: boolean }
   | { event: 'notice'; notice: RizinNotice }
   // the work of the running request is done, only lists are read for it.

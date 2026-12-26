@@ -344,7 +344,9 @@ The offline worker verifies the packaged manifest against a digest embedded in t
 
 Settings, Storage shows whether the installation is complete, still running or failed, and why. it needs about 53 MB of site storage, and an update needs that much again next to the installed version. an install that the browser stopped goes on where it was. "Remove offline files" lasts until you choose "Install for offline use".
 
-if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay.
+if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay. it may not open a project that the newer version saved: it says so, leaves the project as it is, and the newer version opens it again.
+
+an update waits until every RzWeb tab is closed, and the page says when one is ready. firefox brings open tabs back after a restart, so close them before you quit it.
 
 the package needs the `LICENSES.txt` that rzwasi writes next to its manifest. the terms of the app are in `licenses.txt`, and Settings links to both.
 
@@ -581,7 +583,7 @@ chrome, edge and other chromium browsers can install the page. it then has a win
 - Strings lists text from four characters on, in the encodings that Rizin recognizes. Choose another length or encoding there and press **Read again**.
 - In Flags, **Edit** changes the address, size, original name, comment or space of one flag. Other flags at its address stay as they are.
 - Imports lists the stub of each name and the relocation that fills in its address. Click either one to follow it.
-- Explorer lists the files that belong to a project, such as libraries, sources and a debug file. a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. source lines are there at once, names and types after **Analyze again with this debug file**. Rizin reads no lines from a PDB. **Find debug file** looks for the file on a symbol server, by the build ID of an ELF file or by the PDB name with GUID and age: it shows which address gets what, asks only when you press **Look up**, and tells the size before the download. the usual server for ELF files, `debuginfod.elfutils.org`, answers web pages. those of Microsoft and Debian do not: for them there is a link, or the tool `find_debug_file` of the [local server](mcp/README.md). project files name attached files with their SHA-256 and carry their bytes when you ask for it in **Project history**.
+- Explorer lists the files that belong to a project, such as libraries, sources and a debug file. a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. source lines are there at once, names and types after **Analyze again with this debug file**. Rizin reads no lines from a PDB. the only limit is the memory: a file of 25 MB with 1.5 million source lines took 19 seconds, and Rizin ran out of its 4 GiB with 5.9 million. a project stays as it was then. **Find debug file** looks for the file on a symbol server, by the build ID of an ELF file or by the PDB name with GUID and age: it shows which address gets what, asks only when you press **Look up**, and tells the size before the download. the usual server for ELF files, `debuginfod.elfutils.org`, answers web pages. those of Microsoft and Debian do not: for them there is a link, or the tool `find_debug_file` of the [local server](mcp/README.md). project files name attached files with their SHA-256 and carry their bytes when you ask for it in **Project history**.
 - a signature file (`.sig`, `.pat`) or a pack of them, added in the same place, names the functions with the same code: **Apply signatures** lists each match. a pack says its license and the release of Rizin it is for, and one with changed files is refused. nothing is downloaded.
 - **Read as a format** under Tools reads a file header or another record at an address, with the descriptions of Rizin or a format file (`pfn` lines) that you added.
 - **Checksums** in the menu of the hex view covers the selection or the whole file. `=` in the search field calculates (`=main+0x10*4`), assembles (`=mov eax, 1`) and disassembles (`=90c3`).
@@ -609,6 +611,30 @@ On the home page, expand **Project storage**. Under **Recover legacy files**, en
 ### Test tab lifetimes
 
 With the offline build in place, run `RZWEB_TAB_CYCLES=50 npm run test:offline`. This uses a temporary profile and the same browser selection as the offline smoke test. The probe injects one failed worker initialization, retries, opens a private file, and cycles through a second tab. It checks keyboard switching, the number of workers and outstanding requests on shutdown. It reports the first successful open after retry, then median, 95th percentile and maximum open, switch and close times in milliseconds. On Linux with Python `psutil`, the harness samples proportional set size across the browser process tree every five cycles and after the final close. This includes browser caches and the active tab.
+
+### options of rizin
+
+the form that opens a file has the line "Rizin options". it takes what you would type after `rizin`, without the file name, and the other choices of the form follow it. the server takes the same line as `options` of `context_create`. a project keeps the options that change how the file is loaded and opens with them again, also from a project file. a file opens as in rizin 0.10, compared for each option in `mcp/test/start-options.test.mjs` and in `test-start.cjs` of rzwasi.
+
+| option | here |
+| --- | --- |
+| `-a -b -E -k -m -s -B` | processor, bits, byte order, system, address, seek and base |
+| `-n`, `-nn` | raw bytes, and raw bytes with the header described |
+| `-F -e -f -M -u -x -X -z` | as in rizin |
+| `-A`, `-AA` | the second and the third analysis stage |
+| `-I`, `-i`, `-c` | saved scripts of the Scripts view, or files for the server, and commands. `-I` runs before the file is loaded, `-i` and `-c` after the analysis in the terminal. on the server they need the right for raw commands |
+| `-q`, `-2` | a failed `-i` script ends the rest, and messages of `-i` and `-c` are hidden |
+| `-w` | opens for writing. on the server it needs the right to write |
+| `-N` | leaves out the start script of **Settings, Storage**, which does what `~/.rizinrc` does. the server has none and reads no settings file |
+| `-0 -1 -NN -T -qq` | nothing here depends on them |
+| `-p` | import the project file instead |
+| `-h -v -V -H -L --cmd-catalog -e q` | only print something. the message names the command that shows it |
+| `-d -D -r -R`, a process id | nothing is run here, so there is nothing to debug. use emulation (`ae`) |
+| `-C -=` | no connection to other computers |
+| `-l` | no plug-ins |
+| `=` | choose a file with zeroes |
+
+rizin goes on with its defaults after an unknown processor, size, loader, setting, address or name. here the file is not opened, and the message has the option.
 
 ### Open a file from an archive, a package or an image
 

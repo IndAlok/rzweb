@@ -103,7 +103,7 @@ export function AttachedFiles({ rizin, projectId, files, attaching, companion, c
                   <Button size="sm" variant="ghost" disabled={!!busy} aria-label={'Download ' + file.path}
                     onClick={() => void withBytes(file, data => downloadBytes(data, nameOf(file.path)))}>Download</Button>
                 </> : <ChooseFiles label={'Choose ' + file.path} disabled={!!busy}
-                  onFiles={([chosen]) => void change('Checking ' + chosen.name + '…', async () => ({ found: await bytesOf(chosen) }))}>
+                  onFiles={([chosen]) => void change('Checking ' + chosen.name + '…', async () => ({ found: await bytesOf(chosen, file.role) }))}>
                   Choose file
                 </ChooseFiles>}
                 <Button size="sm" variant="ghost" disabled={!!busy} aria-label={'Remove ' + file.path}

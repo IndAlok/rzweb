@@ -146,10 +146,10 @@ async function edit(name, commands, ...words) {
   }
 }
 
-// a color, a type and a changed byte.
+// a signature, a color, a type and a changed byte.
 const work = {
-  commands: ['ecHi red @ main', 'td "struct later_t { int first; char second; };"', 'wx 5a @ section..rodata'],
-  answers: [['p8 1 @ section..rodata', /^5a$/m], ['tsc later_t', /char second/], ['ecHj', /"color"/]],
+  commands: ['afs int kept_name(int one, char *two, long three) @ main', 'ecHi red @ main', 'td "struct later_t { int first; char second; };"', 'wx 5a @ section..rodata'],
+  answers: [['afs @ main', /^int kept_name\(int one.*char \*two.*long three/m], ['p8 1 @ section..rodata', /^5a$/m], ['tsc later_t', /char second/], ['ecHj', /"color"/]],
 };
 const screen = () => [...document.querySelectorAll('.xterm-rows > div')].map(row => row.textContent.replaceAll('\u00a0', ' ').trim()).join('\n');
 async function sees(...answers) {
