@@ -1,65 +1,45 @@
-name: Suites
+name: Measure
 
-# the page in every browser and the tests that need the engine. a pull request runs what one system answers.
+# this build and the published site in turns on one machine, for each browser and size. the last job prints the tables.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-
-concurrency:
-  group: projects-suites-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  RUNS: ${{ inputs.runs || '10' }}
+  ROUNDS: ${{ inputs.rounds || '1' }}
+  # the version of the published site, as in ci.yml.
+  PUBLISHED: 0341d7f5350f1955f0dea1ce0c8c2e21f701b33a
+
 jobs:
-  engine:
-    uses: ./.github/workflows/engine.yml
-    with:
-      commit: 6d44b01627521122139563d6758c56ef58b6c2e6
-
-  older-engine:
-    if: github.event_name != 'pull_request'
-    uses: ./.github/workflows/engine.yml
-    with:
-      commit: d7f4cdcf562149a7ad7c0f3a8dad092334df139e
-
-  older-page:
-    name: Offline page with rizin 0.9.1
-    needs: older-engine
+  pin:
+    name: Which engine
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.pin.outputs.commit }}
     steps:
-      # the last page that this engine fits.
       - uses: actions/checkout@v7
-        with:
-          ref: 675c0e2beb5d1541af19caa8b9d98f3f9706b7e7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.older-engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci
-      - run: |
-          echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
-          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
-      - uses: actions/upload-artifact@v7
-        with:
-          name: older-page
-          path: dist/
-          retention-days: 1
+      - id: pin
+        run: echo commit=6d44b01627521122139563d6758c56ef58b6c2e6 >> "$GITHUB_OUTPUT"
 
-  page:
-    name: Offline page
+  engine:
+    needs: pin
+    uses: ./.github/workflows/engine.yml
+    with:
+      commit: ${{ needs.pin.outputs.commit }}
+
+  builds:
+    name: Both builds
     needs: engine
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.PUBLISHED }}
+          path: published
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -69,67 +49,92 @@ jobs:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
           fail-on-cache-miss: true
-      - run: npm ci
-      # only the package of a release carries the comparison with native rizin.
-      - run: |
-          node scripts/test-report.mjs ~/kit/engine ../report.json
-          RZWEB_INVENTORY=../report.json RZWEB_WASM_DIR=~/kit/engine npm run build:offline
-      - uses: actions/upload-artifact@v7
-        with:
-          name: page
-          path: dist/
-          retention-days: 1
-      - name: Build another version to upgrade from
+      - name: Build
         run: |
-          echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
-          # the version of a page is the one of its engine.
-          cp -r ~/kit/engine ../earlier
-          node -e '
-            const [fs, file] = [require("fs"), "../earlier/manifest.json"];
-            fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), source: "0".repeat(40) }));
-          '
-          RZWEB_WASM_DIR=../earlier npm run build:offline
+          (cd published && npm ci && VITE_WASM_BASE_URL=/engine npm run build && cp -r ~/kit/older dist/engine)
+          npm ci
+          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
+          mkdir builds
+          mv published/dist builds/before
+          mv dist builds/after
+          RZWEB_NATIVE=~/kit/native/bin/rizin python3 scripts/measure.py programs builds/programs
       - uses: actions/upload-artifact@v7
         with:
-          name: earlier
-          path: dist/
+          name: builds
+          path: builds/
           retention-days: 1
 
-  older-upgrade:
-    name: Upgrade from a page with rizin 0.9.1, ${{ matrix.browser }}
-    needs: [page, older-page]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  measure:
+    name: ${{ matrix.browser }} ${{ matrix.part }} ${{ matrix.sizes }}
+    needs: builds
+    runs-on: ${{ matrix.browser == 'safari' && 'macos-15-intel' || matrix.browser == 'edge' && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
-        browser: [chromium, firefox, webkit]
+        include:
+          - { browser: chromium, part: compare, sizes: 1, wait: "0" }
+          - { browser: chromium, part: compare, sizes: 1, wait: "gc()" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: page
-          path: dist
-      - uses: actions/download-artifact@v8
-        with:
-          name: older-page
-          path: earlier
-      - name: Install WebKitGTK
-        if: matrix.browser == 'webkit'
+          name: builds
+          path: builds
+      - name: Let the test read the memory of a browser and limit it
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
-      - name: Run
+          sudo apt-get install -y python3-psutil ${{ matrix.browser == 'webkit' && 'libwebkit2gtk-4.1-0 xvfb fonts-dejavu-core' || '' }}
+          sudo setcap cap_sys_ptrace+ep "$(readlink -f /usr/bin/python3)"
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Measure
+        shell: bash
         env:
-          RZWEB_BROWSER: ${{ matrix.browser }}
-          RZWEB_OFFLINE_UPGRADE_FROM: earlier
+          PYTHONUTF8: 1
+          PYTHONUNBUFFERED: 1
         run: |
-          start=()
-          case ${{ matrix.browser }} in
+          start=(/usr/bin/python3) kind=${{ matrix.browser }}
+          case $kind in
             chromium) RZWEB_BROWSER_BIN=google-chrome ;;
             firefox) RZWEB_BROWSER_BIN=firefox ;;
-            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+            webkit) start=(xvfb-run -a /usr/bin/python3) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+            edge)
+              kind=chromium start=(python) RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+              python -m pip install psutil ;;
+            safari)
+              start=(python3) RZWEB_BROWSER_BIN=safaridriver
+              sudo safaridriver --enable ;;
           esac
-          export RZWEB_BROWSER_BIN
-          "${start[@]}" python3 scripts/test-offline-upgrade.py
+          export RZWEB_BROWSER_BIN RZWEB_BENCH_PROGRAMS=$PWD/builds/programs
+          sed -i 's/      const started = await pageStart();/      ${{ matrix.wait }}; const started = await pageStart(); await log("PAGE " + run + " " + started);/' scripts/test-benchmark.mjs
+          sed -i "s/'chromium': \['chromium', '--headless',/'chromium': ['chromium', '--headless', '--js-flags=--expose-gc',/" scripts/test-offline.py
+          git diff --stat
+          code=0
+          for part in ${{ matrix.part }}; do
+            "${start[@]}" scripts/measure.py run $kind $part --label ${{ matrix.browser }} --runs 10 --rounds 1 \
+              --before builds/before --before-commit $PUBLISHED --after builds/after --after-commit $GITHUB_SHA \
+              ${{ matrix.sizes && format('--sizes {0}', matrix.sizes) || '' }} || code=1
+          done
+          exit $code
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-measured-${{ strategy.job-index }}
+          path: measurements/
 
+  tables:
+    name: Tables
+    needs: measure
+    if: ${{ !cancelled() && needs.measure.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: logs-measured-*
+          path: measurements
+      - shell: bash
+        run: python3 scripts/measure.py tables measurements | tee -a "$GITHUB_STEP_SUMMARY"

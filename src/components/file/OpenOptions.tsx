@@ -127,7 +127,6 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     // another file keeps the chosen target, but not what belongs to its own bytes.
     if (!source) setDraft(current => ({ ...current, ...filled ? emptyDraft : { regions: [], entry: '', loadBase: '' } }));
     setFilled(false);
-    setLine(undefined);
     setHeader(undefined);
   }
   const { matches, full = 0, unsaved } = question && question.file === file ? question : {};
@@ -429,7 +428,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
           </Select>}
         </Field>
       </TargetChoice>
-      <Field label="Rizin options" className="mt-2" hint="As typed after rizin, for example -e bin.strings=false. The other choices here follow the line.">
+      <Field label="Rizin options" hint="As typed after rizin, for example -e bin.strings=false. The other choices here follow the line.">
         {about => <Input {...about} className="font-mono" autoComplete="off" autoCapitalize="off" spellCheck={false} disabled={busy}
           value={line ?? lineOfForm({ ...choice, depth, writable, options: rest })} onChange={event => type(event.target.value)}
           onBlur={() => { if (!typed.problem && !problem) setLine(undefined); }} />}

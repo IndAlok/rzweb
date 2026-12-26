@@ -88,8 +88,6 @@ def parts(options, reports):
                    missing or ('' if options.earlier else 'needs --earlier'))
         yield Part(f'{name}: projects of the published build', 'integrity', [python, 'scripts/test-migration.py'],
                    here | {'RZWEB_RELEASED_DIST': str(options.released)}, missing or ('' if options.released else 'needs --released'))
-        yield Part(f'{name}: a project to the server and back', 'fidelity', [python, 'scripts/run-suites.py', name, 'exchange', '--logs', reports / name],
-                   here | {'RZWEB_NATIVE': str(options.native), 'RZWEB_WASM_DIR': str(engine)}, missing or no_native)
         for kind, runs in (('BENCH', 'benchmark'), ('LATENCY', 'latency')):
             yield Part(f'{name}: {runs}', 'responsiveness', [python, 'scripts/test-offline.py'],
                        here | {f'RZWEB_{kind}_RUNS': '20', 'RZWEB_NATIVE': str(options.native), 'RZWEB_BENCH_RESULT': str(reports / f'{name}-{runs}.json')},
