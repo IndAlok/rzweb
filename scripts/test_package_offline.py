@@ -22,6 +22,10 @@ class OfflineArchive(TestCase):
         # the app doesn't use the command line tools of an engine package.
         self.assets = {name: entry(name.encode()) for name in ('rizin.js', 'rizin.wasm', 'rz-bin.wasm')}
         self.licenses = entry(b'terms of the engine')
+        self.later = {'sigdb/elf/x86/64/a.sig': entry(b'names')}
+        self.signatures = self.root / 'runtime/data' / self.later['sigdb/elf/x86/64/a.sig']['sha256']
+        self.signatures.parent.mkdir(parents=True)
+        self.signatures.write_bytes(b'names')
         self.files = {
             '/index.html': b'index',
             '/licenses.txt': b'terms of the app',
@@ -36,7 +40,7 @@ class OfflineArchive(TestCase):
         self.build()
 
     def build(self, extra=None):
-        self.files['/runtime/id/manifest.json'] = json.dumps(dict(assets=self.assets, licenses=self.licenses)).encode()
+        self.files['/runtime/id/manifest.json'] = json.dumps(dict(assets=self.assets, licenses=self.licenses, later=self.later)).encode()
         resources = {}
         for path, data in self.files.items():
             target = self.root / path[1:]
@@ -56,6 +60,14 @@ class OfflineArchive(TestCase):
             package(self.output, self.root)
         self.assertEqual(self.output.read_bytes(), b'previous release')
 
+    def test_signatures(self):
+        package(self.output, self.root)
+        with ZipFile(self.output) as archive:
+            self.assertEqual(archive.read(self.signatures.relative_to(self.root).as_posix()), b'names')
+        self.output.write_bytes(b'previous release')
+        self.signatures.write_bytes(b'other')
+        self.reject('inconsistent signatures')
+
     def test_reproducible(self):
         package(self.output, self.root)
         first = self.output.read_bytes()
@@ -63,7 +75,7 @@ class OfflineArchive(TestCase):
         self.assertEqual(first, self.output.read_bytes())
         with ZipFile(self.output) as archive:
             self.assertEqual(archive.read('offline.js'), self.worker.read_bytes())
-            self.assertEqual(len(archive.namelist()), len(self.files) + 3)
+            self.assertEqual(len(archive.namelist()), len(self.files) + len(self.later) + 3)
 
     def test_changed_worker(self):
         self.worker.write_bytes(self.worker.read_bytes() + b'changed')

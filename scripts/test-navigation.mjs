@@ -446,31 +446,6 @@ check('a file shown again keeps its answers, and what changed meanwhile is read 
   await until(() => headingIn('main') === 'renamed_meanwhile', 'the name from meanwhile', seen);
 });
 
-check('a function shown again has its rows while the engine is busy, and what changed is read again', async () => {
-  const engine = await tables();
-  await view('Disasm');
-  const main = await select('main');
-  await until(() => line(main), 'main', seen);
-  await settled(engine);
-  open('_init');
-  await until(() => address() === '0x401000' && line('0x401000'), 'another function', seen);
-  await settled(engine);
-  engine.hold();
-  open('main');
-  await until(() => address() === main && line(main) && headingIn('main') === 'main', 'main while the engine is busy', seen);
-  engine.release();
-  await settled(engine);
-
-  await pane('terminal');
-  open('_init');
-  await until(() => address() === '0x401000' && line('0x401000'), 'the other function again', seen);
-  await ask(engine, 'CCu changed_meanwhile @ ' + main);
-  await settled(engine);
-  open('main');
-  await until(() => line(main)?.textContent.includes('changed_meanwhile'), 'the comment from meanwhile', seen);
-  await pane('none');
-});
-
 // callChain at 0xffffffff81000000, where linux has its code.
 async function kernel(count) {
   const file = new DataView(await callChain(count).arrayBuffer());

@@ -1,3 +1,5 @@
+import { dataCache } from './engineData';
+
 const base = import.meta.env.BASE_URL;
 // the same names as in scripts/offline-worker.js.
 const place = base === '/' ? '' : base;
@@ -123,6 +125,6 @@ export async function clearCache(): Promise<void> {
   }
   if (!globalThis.caches) return;
   for (const name of await caches.keys()) {
-    if (isRelease(name) || name === controlName) await caches.delete(name);
+    if (isRelease(name) || name === controlName || name === dataCache) await caches.delete(name);
   }
 }

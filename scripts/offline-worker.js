@@ -5,6 +5,9 @@ const place = base === '/' ? '' : base;
 const isRelease = name => typeof name === 'string' && name.endsWith(place)
   && /^rzweb-offline-[a-f0-9]{64}$/.test(name.slice(0, name.length - place.length));
 const controlName = 'rzweb-offline-control-v1' + place;
+// the page keeps signatures here too, src/lib/rizin/engineData.ts.
+const dataName = 'rzweb-engine-data' + place;
+const dataPath = base + 'runtime/data/';
 const selectionPath = base + '.rzweb/offline-selection';
 const statusPath = base + '.rzweb/offline-status';
 const contentsPath = base + '.rzweb/offline-contents';
@@ -148,6 +151,15 @@ self.addEventListener('activate', event => {
   })());
 });
 
+// they come when rizin opens them and stay for the next time.
+async function signatures(request, path) {
+  const cached = request.cache === 'reload' ? undefined : await caches.match(path, { cacheName: dataName });
+  if (cached) return cached;
+  const response = await verifiedResponse(path, path.slice(dataPath.length));
+  await caches.open(dataName).then(cache => cache.put(path, response.clone())).catch(() => {});
+  return response;
+}
+
 let selectionQueue = Promise.resolve();
 
 async function offlineStatus(request) {
@@ -182,6 +194,10 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (request.method !== 'GET') return;
+  if (url.pathname.startsWith(dataPath)) {
+    event.respondWith(signatures(request, url.pathname));
+    return;
+  }
   const route = request.mode === 'navigate' && ['', 'analyze', 'analyze/'].some(name => url.pathname === base + name);
   const path = route ? base + 'index.html' : url.pathname;
   if (!(path in resources) && !path.startsWith(base + 'assets/') && !path.startsWith(base + 'runtime/')) return;

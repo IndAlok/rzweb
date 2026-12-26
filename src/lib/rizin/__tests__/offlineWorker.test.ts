@@ -425,3 +425,22 @@ it('drops the last reason once another attempt runs', async () => {
   void worker(first, caches, { server: () => new Promise(() => {}) }).send('install');
   await vi.waitFor(async () => expect(await offlineFailure()).toBeUndefined());
 });
+
+it('keeps signatures after their first use, apart from the release', async () => {
+  const caches = new Storage();
+  const file = '/runtime/data/' + digest('names');
+  const app = { ...first, files: { ...first.files, [file]: 'names' } };
+  const active = await installed(app, caches);
+  expect(active.requested).not.toContain(file);
+  for (let use = 0; use < 2; use++) expect(await (await active.get(file)).text()).toBe('names');
+  expect(active.requested.filter(path => path === file)).toHaveLength(1);
+  // the next release finds them.
+  const next = await installed(second, caches);
+  expect(await (await next.get(file)).text()).toBe('names');
+  const damaged = worker(app, new Storage(), { server: () => new Response('other') });
+  await expect(damaged.get(file)).rejects.toThrow('changed');
+  vi.stubGlobal('caches', caches);
+  vi.stubGlobal('navigator', {});
+  await clearCache();
+  expect(await caches.keys()).toEqual([]);
+});

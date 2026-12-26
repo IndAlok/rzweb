@@ -199,8 +199,7 @@ check('a finished edit never repaints another function or tab', async () => {
 check('a late listing is dropped when the address has moved on', async () => {
   const engine = await workspace('alpha');
   await select('main');
-  // no earlier check has read it.
-  const inc = named('_fini');
+  const inc = functions().find(row => /inc$|^late_name$/.test(row.dataset.functionName));
   engine.hold('getFunctionDetails');
   inc.querySelector('[aria-label^="Open function "]').click();
   await until(() => engine.held?.length, 'a slow listing');

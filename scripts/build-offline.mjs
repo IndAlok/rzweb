@@ -9,7 +9,7 @@ import { checkSyntax } from './check-syntax.mjs';
 // importing through vite would otherwise leave it at development for the build below.
 process.env.NODE_ENV ??= 'production';
 const fromApp = async name => (await runnerImport(resolve('mcp/src', name))).module;
-const { parseManifest, versionText } = await fromApp('runtimeManifest.ts');
+const { laterFolder, parseManifest, versionText } = await fromApp('runtimeManifest.ts');
 const { inventoryFile, inventoryText, parseInventory } = await fromApp('runtimeInventory.ts');
 
 const { base } = parseArgs({ options: { base: { type: 'string', default: '/' } } }).values;
@@ -65,6 +65,12 @@ await build({ base, build: { outDir: dist, emptyOutDir: true, sourcemap: false }
 await mkdir(resolve(dist, directory), { recursive: true });
 for (const [file, data] of assets) await writeFile(resolve(dist, directory, file), data);
 await writeFile(resolve(dist, directory, 'manifest.json'), manifestBytes);
+await mkdir(resolve(dist, 'runtime', laterFolder));
+for (const [name, { sha256 }] of Object.entries(manifest.later ?? {})) {
+  const data = await readFile(resolve(root, laterFolder, sha256));
+  if (createHash('sha256').update(data).digest('hex') !== sha256) throw new Error(`Signatures do not match the manifest: ${name}`);
+  await writeFile(resolve(dist, 'runtime', laterFolder, sha256), data);
+}
 await writeFile(resolve(dist, 'VERSION'), process.env.VITE_RIZIN_VERSION);
 
 // a single worker owns this folder. the host sends COOP and COEP.
@@ -82,7 +88,7 @@ let bytes = 0;
 for (const name of (await readdir(dist, { recursive: true })).sort()) {
   const path = name.replaceAll('\\', '/');
   if (!/^(assets\/|runtime\/|index\.html$|VERSION$|licenses\.txt$|manifest\.webmanifest$|register-offline\.js$|offline-recovery\.(html|js)$|signed-in\.(html|js)$|rizin-logo\.svg$|mark\.svg$|icon-\d+\.png$|(theme|start)\.js$)/.test(path)
-      || path.endsWith('.map') || path === directory) continue;
+      || path.endsWith('.map') || path === directory || path.startsWith(`runtime/${laterFolder}`)) continue;
   const data = await readFile(resolve(dist, name));
   resources[base + path] = createHash('sha256').update(data).digest('hex');
   bytes += data.length;
