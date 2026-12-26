@@ -225,7 +225,7 @@ type RevisionDetails = {
   changes?: string[];
 };
 
-type NewContext = RevisionDetails & Workspace & Pick<RzwebContext, 'pinned' | 'archived' | 'editedFrom' | 'loadBase' | 'origin' | 'files' | 'work'> & {
+type NewContext = RevisionDetails & Workspace & Pick<RzwebContext, 'pinned' | 'archived' | 'editedFrom' | 'loadBase' | 'options' | 'origin' | 'files' | 'work'> & {
   target?: RzwebContext['target'];
   name: string;
   ending?: string;
@@ -277,6 +277,7 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
     name: projectName(params.name),
     target: params.target,
     loadBase: params.loadBase,
+    options: params.options,
     ending: params.ending ?? endingOf(projectName(params.name)) ?? '',
     artifactHash: hash,
     editedFrom: params.editedFrom,
@@ -741,6 +742,7 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
     data: { hash: source.artifactHash, size: source.fileSize },
     analysisDepth: source.analysisDepth,
     target: source.target,
+    options: source.options,
     loadBase: head ? baseOf(source, head) : source.loadBase,
     source: sourceId,
     files: current ? withoutWork(readRecord(current).files) : source.files,

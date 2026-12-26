@@ -150,6 +150,8 @@ There is no limit for the size of a file. Above 100 MiB it is copied into the li
 
 `list_formats` lists the file formats, containers and processors that can be opened.
 
+`options` takes a line as typed after `rizin`, such as `-e bin.strings=false -M` or `-A -c afl`. The [table of options](../README.md#options-of-rizin) says what each one does here.
+
 For raw input, pass an optional `target` to `context_create`. For example, `{"arch":"arm","bits":32,"bigEndian":false,"base":16384}` maps a little-endian ARM image at 0x4000. Any architecture that Rizin lists works, and `cpu` picks one of its variants. Omitting the target keeps automatic detection. For separate mappings, add `"regions":[{"offset":0,"address":16384,"size":64},{"offset":96,"address":32768,"size":128}]` inside the target. This example requires at least 224 file bytes. The first region starts at offset zero and its address must equal the base. Supply up to 4,096 regions ordered by file offset without overlapping address or file ranges. A region with `"overlay":true`, such as a memory bank, may lie over the others and use any part of the file. The last one is on top. `entry` is the address where the code begins, if you know it. `target_from` takes the target of another project, with the ranges as they are mapped there now.
 
 Intel hex, S-record and TI-TXT files open as the memory they describe, at their own addresses. They name no processor, so pass a `target` with `arch`, `bits` and `bigEndian` and leave out `base`. `context_export_bundle` with `format: text` writes the edited file in the form it came in: same record lengths, same order, and only the records with changed bytes differ.

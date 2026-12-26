@@ -27,6 +27,7 @@ interface SavedInput {
   data: Uint8Array | { path: string; changes?: StoredImage };
   target?: RawTarget;
   loadBase?: string;
+  options?: import('./startOptions.js').OpenedWith;
   ending?: string;
   rzdb: Uint8Array | null;
   address?: Address;

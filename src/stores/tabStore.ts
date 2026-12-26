@@ -30,6 +30,8 @@ export interface AnalysisTab {
   pane?: Trail;
   // typed for this tab, until its terminal takes it.
   command?: string;
+  // what the file was opened with, until the terminal has it.
+  starting?: import('../../mcp/src/startOptions').StartRun;
   // typed like it, but not run.
   draft?: string;
   // the beginning of a question for the assistant, until its field takes it.

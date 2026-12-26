@@ -48,6 +48,7 @@ import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebCo
 export interface RizinFile {
   target?: import('../../../mcp/src/target').RawTarget;
   loadBase?: string;
+  options?: import('../../../mcp/src/startOptions').OpenedWith;
   // when it is not the one of the name.
   ending?: string;
   name: string;
@@ -66,6 +67,7 @@ export interface TargetQuestion {
   data?: Uint8Array | Blob;
   target?: import('../../../mcp/src/target').RawTarget;
   loadBase?: string;
+  options?: import('../../../mcp/src/startOptions').OpenedWith;
 }
 
 export interface RizinInstanceConfig {

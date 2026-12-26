@@ -610,6 +610,30 @@ On the home page, expand **Project storage**. Under **Recover legacy files**, en
 
 With the offline build in place, run `RZWEB_TAB_CYCLES=50 npm run test:offline`. This uses a temporary profile and the same browser selection as the offline smoke test. The probe injects one failed worker initialization, retries, opens a private file, and cycles through a second tab. It checks keyboard switching, the number of workers and outstanding requests on shutdown. It reports the first successful open after retry, then median, 95th percentile and maximum open, switch and close times in milliseconds. On Linux with Python `psutil`, the harness samples proportional set size across the browser process tree every five cycles and after the final close. This includes browser caches and the active tab.
 
+### options of rizin
+
+the form that opens a file has the line "Rizin options". it takes what you would type after `rizin`, without the file name, and the other choices of the form follow it. the server takes the same line as `options` of `context_create`. a project keeps the options that change how the file is loaded and opens with them again, also from a project file. a file opens as in rizin 0.10, compared for each option in `mcp/test/start-options.test.mjs` and in `test-start.cjs` of rzwasi.
+
+| option | here |
+| --- | --- |
+| `-a -b -E -k -m -s -B` | processor, bits, byte order, system, address, seek and base |
+| `-n`, `-nn` | raw bytes, and raw bytes with the header described |
+| `-F -e -f -M -u -x -X -z` | as in rizin |
+| `-A`, `-AA` | the second and the third analysis stage |
+| `-I`, `-i`, `-c` | saved scripts of the Scripts view, or files for the server, and commands. `-I` runs before the file is loaded, `-i` and `-c` after the analysis in the terminal. on the server they need the right for raw commands |
+| `-q`, `-2` | a failed `-i` script ends the rest, and messages of `-i` and `-c` are hidden |
+| `-w` | opens for writing. on the server it needs the right to write |
+| `-N` | leaves out the start script of **Settings, Storage**, which does what `~/.rizinrc` does. the server has none and reads no settings file |
+| `-0 -1 -NN -T -qq` | nothing here depends on them |
+| `-p` | import the project file instead |
+| `-h -v -V -H -L --cmd-catalog -e q` | only print something. the message names the command that shows it |
+| `-d -D -r -R`, a process id | nothing is run here, so there is nothing to debug. use emulation (`ae`) |
+| `-C -=` | no connection to other computers |
+| `-l` | no plug-ins |
+| `=` | choose a file with zeroes |
+
+rizin goes on with its defaults after an unknown processor, size, loader, setting, address or name. here the file is not opened, and the message has the option.
+
 ### Open a file from an archive, a package or an image
 
 Pick the outer file on the home page. The files inside are listed with their path, size and kind, programs first. Type to find one, click it to open it, or tick several to open each in a tab of its own. **Options** shows how a file is read before it opens. A file in a file is entered the same way, up to eight levels deep. Each opened file becomes a standalone project that remembers the outer file and the path inside. Exports contain only its bytes.

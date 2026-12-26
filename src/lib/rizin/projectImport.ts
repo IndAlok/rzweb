@@ -1,3 +1,4 @@
+import type { OpenedWith } from '../../../mcp/src/startOptions';
 import type { RawTarget } from '../../../mcp/src/target';
 import { decodeExtras, type ProjectExtras, type Workspace } from '../../../mcp/src/projectExtras';
 import type { RzwebContext } from '../context/types';
@@ -20,7 +21,7 @@ export const openProject = (file: Uint8Array | Blob) => readProject(file, async 
 
 // opens a database in a disposable worker before it is published. returns the base when it is not the file's own.
 async function validateProject(
-  name: string, data: Uint8Array | Blob, rzdb: Uint8Array, target?: RawTarget, ending?: string, signal?: AbortSignal,
+  name: string, data: Uint8Array | Blob, rzdb: Uint8Array, target?: RawTarget, options?: OpenedWith, ending?: string, signal?: AbortSignal,
 ) {
   const worker = await createRizinWorker({ signal });
   const probe = new RizinInstance(worker);
@@ -29,7 +30,7 @@ async function validateProject(
   const timer = setTimeout(() => probe.discard(new Error('Project validation timed out.')), 90000);
   try {
     signal?.throwIfAborted();
-    await probe.open({ name, ending, data, target }, { noAnalysis: true, enableCache: false, deferAnalysis: true }, rzdb);
+    await probe.open({ name, ending, data, target, options }, { noAnalysis: true, enableCache: false, deferAnalysis: true }, rzdb);
     signal?.throwIfAborted();
     return probe.loadBase ?? undefined;
   } finally {
@@ -86,10 +87,10 @@ export async function importProjectContext(
   const { name, binary, rzdb, metadata } = bundle;
   const { original, image, stored, edits, ...workspace } = await unpackProject(bundle);
   const edited = original !== image;
-  const loadBase = await validateProject(name, binary ?? toBlob(image), rzdb, metadata?.target, metadata?.ending, options.signal);
+  const loadBase = await validateProject(name, binary ?? toBlob(image), rzdb, metadata?.target, metadata?.options, metadata?.ending, options.signal);
   const withoutOriginal = binary && !edited && metadata?.originalHash !== metadata?.workingHash;
   const add = (data: Uint8Array | StoredFile) => createContext({
-    ...workspace, ...library, name, ending: metadata?.ending, data, original, analysisDepth: metadata?.analysisDepth ?? analysisDepth, rzdb, target: metadata?.target, loadBase,
+    ...workspace, ...library, name, ending: metadata?.ending, data, original, analysisDepth: metadata?.analysisDepth ?? analysisDepth, rzdb, target: metadata?.target, options: metadata?.options, loadBase,
     image: edited ? image : undefined, stored, editHistory: edits, origin: metadata?.origin ?? library?.origin,
     editedFrom: metadata?.editedFrom ?? (withoutOriginal ? metadata?.originalHash : undefined),
     analysisKey: metadata?.analysisKey, achievedDepth: metadata?.achievedDepth, runtimeKey: metadata?.runtimeKey,
