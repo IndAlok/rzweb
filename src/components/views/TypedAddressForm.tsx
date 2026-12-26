@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useFocusKept } from '@/hooks';
 import { asTyped } from '@/lib/asTyped';
 import { confirmed } from '@/lib/ask';
-import { reasonOf } from '@/lib/reasons';
 import { toast } from '@/lib/toast';
 import { defaultName, type TypedAddress, type TypedAddressEdit } from '../../../mcp/src/typedAddress';
 import type { RizinInstance } from '@/lib/rizin';
@@ -41,7 +40,7 @@ export function TypedAddressForm({ rizin, address, type: proposed, kept, onEdit 
       else toast.success(change.kind === 'remove' ? 'Removed ' + kept!.name + ' from ' + address : name.trim() + ' stays at ' + address);
       onEdit?.();
     } catch (error) {
-      setError(reasonOf(error));
+      setError(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }

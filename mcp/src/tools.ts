@@ -76,7 +76,6 @@ import {
 } from './projectBundle.js';
 import { imageHash, packImage } from './revisionImage.js';
 import { readWorking, type HeldRevision, type WorkingBytes } from './workingBytes.js';
-import { byteQuery, callOf, queryOf, recordSearch } from './savedMarks.js';
 import { attachedTooLarge, decodeExtras, encodeExtras, notesLimit, packProject } from './projectExtras.js';
 import type { Drive, Members } from './members.js';
 import { memberRow } from './containers/archive.js';
@@ -103,27 +102,6 @@ const rawTarget = z.strictObject({
 });
 export const hexAddress = z.string().regex(/^(?:0x)?[0-9a-f]{1,16}$/i, 'Expected a hexadecimal uint64 address');
 const codeAddress = z.string().regex(/^0x[0-9a-f]{1,16}$/i);
-const searchText = z.string().min(1).max(4096);
-const filePlace = z.union([z.number().int().nonnegative(), hexAddress]).optional();
-// what a search looks for. a saved search keeps the same.
-const recordFields = {
-  domain: z.enum(Object.keys(recordDomains) as [RecordDomain, ...RecordDomain[]]), query: searchText,
-  case_sensitive: z.boolean().optional(), exact: z.boolean().optional(), reverse: z.boolean().optional(),
-  function_address: hexAddress.optional(), start: hexAddress.optional(), end: hexAddress.optional(), whole_file: z.boolean().optional(),
-};
-const fileFields = {
-  query: searchText, kind: z.enum(['hex', 'string', 'int', 'float', 'regex']), space: z.enum(['file', 'mapped']).optional(),
-  encoding: z.enum(Object.keys(textEncodings) as [TextEncoding, ...TextEncoding[]]).optional(), fold_ascii: z.boolean().optional(),
-  int_width: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8)]).optional(),
-  float_width: z.union([z.literal(32), z.literal(64)]).optional(), big_endian: z.boolean().optional(),
-  start: filePlace, end: filePlace, alignment: z.number().int().positive().optional(), reverse: z.boolean().optional(),
-};
-const searchName = z.string().trim().min(1).max(80);
-const savedSearch = z.discriminatedUnion('tool', [
-  z.strictObject({ name: searchName, tool: z.literal('search_records'), arguments: z.strictObject(recordFields) }),
-  z.strictObject({ name: searchName, tool: z.literal('search_file'), arguments: z.strictObject(fileFields) }),
-  z.strictObject({ name: searchName, tool: z.null() }),
-]);
 
 const sourceLimit = 4 * 2 ** 20;
 
@@ -188,7 +166,7 @@ const localWording: Wording = {
 
 // what the tools ask of the library and of the engine.
 export type ToolStore = Pick<DiskContextStore, 'reading' | 'autosaves' | 'budget' | 'list' | 'get' | 'update' | 'delete' | 'usage' | 'createContext' | 'fork'
-  | 'importFile' | 'hashBytes' | 'getArtifact' | 'hasArtifact' | 'putArtifact' | 'getExtras' | 'getMarks' | 'readExtras' | 'updateExtras' | 'getLog' | 'getCurrentRzdb'
+  | 'importFile' | 'hashBytes' | 'getArtifact' | 'hasArtifact' | 'putArtifact' | 'getExtras' | 'readExtras' | 'updateExtras' | 'getLog' | 'getCurrentRzdb'
   | 'listRevisions' | 'recordAnalysisJob'> & {
   pinRevision(...args: Parameters<DiskContextStore['pinRevision']>): Promise<StoredRevisionMeta>;
   getHead(ctx: StoredContext): Promise<HeldRevision | null>;
@@ -671,7 +649,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   tool(
     'context_list',
     {
-      description: 'Stored projects, pinned ones first. The query matches names, tags, notes and file hashes.',
+      description: 'Stored projects, pinned ones first. The query matches names, tags and file hashes.',
       inputSchema: {
         query: z.string().max(512).optional(), archived: z.boolean().optional(),
         offset: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(250).optional(),
@@ -681,44 +659,30 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const { contexts, unreadable } = await store.list();
       const text = query.trim().toLowerCase();
       const found = contexts.filter(ctx => Boolean(ctx.archived) === archived &&
-        [ctx.name, ctx.artifactHash, ctx.notes ?? '', ...(ctx.tags ?? []).map(tag => '#' + tag)].some(value => value.toLowerCase().includes(text)));
+        [ctx.name, ctx.artifactHash, ...ctx.tags ?? []].some(value => value.toLowerCase().includes(text)));
       found.sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
       const listed = found.map(({ notes: _notes, ...ctx }) => brief(ctx));
       return jsonResult({ ...paginate(listed, offset, limit ?? 50), unreadable: unreadable.length ? unreadable : undefined });
     }
   );
 
-  // a project with everything that a person can keep in it.
-  const withMarks = async (ctx: StoredContext) => {
-    const { tags, bookmarks, searches } = await store.getMarks(ctx.id);
-    return { ...brief(ctx), tags: ctx.tags ?? tags, bookmarks: bookmarks?.map(({ address, name }) => ({ address: address64(address), name })),
-      searches: searches?.map(({ name, query }) => ({ name, ...callOf(query) })) };
-  };
-
   tool(
     'context_update',
     {
-      description: 'Rename a project, set its notes or tags, pin it to the top of the list or archive it, and set its bookmarks and saved searches. '
-        + 'The notes are one free text about the whole project. New notes and tags replace the old ones, which context_get returns. '
-        + 'Each entry of bookmarks sets the bookmark at its address, or removes it without a name. Each entry of searches keeps under its name a call of '
-        + 'search_records or search_file with its arguments, except context_id and the page, or removes it with tool null.',
+      description: 'Rename a project, set its notes or tags, pin it to the top of the list or archive it. '
+        + 'The notes are one free text about the whole project. context_get returns them, and a new text replaces them.',
       needs: 'write',
       inputSchema: {
         context_id: z.string(), name: z.string().max(255).optional(), notes: z.string().max(notesLimit).optional(), tags: z.array(z.string().max(64)).max(32).optional(),
         pinned: z.boolean().optional(), archived: z.boolean().optional(),
-        bookmarks: z.array(z.strictObject({ address: hexAddress, name: z.string().trim().min(1).max(255).optional() })).min(1).max(1000).optional(),
-        searches: z.array(savedSearch).min(1).max(50).optional(),
       },
     },
-    async ({ context_id, bookmarks, searches, ...change }) => {
+    async ({ context_id, ...change }) => {
       const name = change.name === undefined ? undefined : cleanName(change.name);
       if (name === '') return errorResult('invalid-name', 'A project needs a name.');
-      const tags = change.tags && [...new Set(change.tags.flatMap(tag => tag.split(',')).map(tag => tag.trim()).filter(Boolean))];
-      const patch = Object.fromEntries(Object.entries({
-        ...change, name, tags, bookmarks: bookmarks?.map(({ address, name = null }) => ({ address: hex(address), name })),
-        searches: searches?.map(({ name, ...search }) => ({ name, query: search.tool ? queryOf(search) : null })),
-      }).filter(([, value]) => value !== undefined));
-      return jsonResult(await withMarks(await store.update(context_id, patch)));
+      const tags = change.tags && [...new Set(change.tags.map(tag => tag.trim()).filter(Boolean))];
+      const patch = Object.fromEntries(Object.entries({ ...change, name, tags }).filter(([, value]) => value !== undefined));
+      return jsonResult(brief(await store.update(context_id, patch)));
     }
   );
 
@@ -753,14 +717,14 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   tool(
     'context_get',
     {
-      description: 'Get one context by id with its notes, tags, bookmarks, saved searches and saved revisions. The tool of a saved search repeats it with its arguments. change says what a revision edited. log keeps a line for every edit, '
+      description: 'Get one context by id with its saved revisions. change says what a revision edited. log keeps a line for every edit, '
         + 'also when its revision was removed, 50 at a time and the newest first.',
       inputSchema: { context_id: z.string(), log_offset: z.number().int().nonnegative().optional() },
     },
     async ({ context_id, log_offset }) => {
       const ctx = await requireContext(context_id);
       const revisions = (await store.listRevisions(context_id)).map(brief);
-      return jsonResult({ ...await withMarks(ctx), revisions, log: paginate((await store.getLog(context_id)).reverse(), log_offset, 50) });
+      return jsonResult({ ...brief(ctx), revisions, log: paginate((await store.getLog(context_id)).reverse(), log_offset, 50) });
     }
   );
 
@@ -1023,7 +987,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   // the file is the changed one, or a large one as it was opened.
   const addProject = async (bundle: ProjectBundle, file: FileBytes, from: string, artifactHash?: string) => {
     const { name, rzdb, metadata } = bundle;
-    const { original = file, image = file, edits, notes, tags, log, attached = [], ...workspace } = await decodeExtras(bundle, file);
+    const { original = file, image = file, edits, notes, log, attached = [], ...workspace } = await decodeExtras(bundle, file);
     const { target, options, originalHash, workingHash, editedFrom, analysisKey, achievedDepth, analysisDepth, runtimeKey, ending = endingOf(name) } = metadata ?? {};
     const history = new EditHistory();
     history.restore(edits, image);
@@ -1034,7 +998,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     const imported = await store.createContext({
       attached: attached.map(({ hash, data }) => ({ name: names.get(hash)!, data })),
       id: opened.id, name, ending: opened.ending, data: original, rzdb, target, options, analysisKey, achievedDepth, analysisDepth, runtimeKey, loadBase: engine.loadBase,
-      notes, tags, extras: encodeExtras(workspace, original), log, working: original !== image || edits ? { image, edits } : undefined,
+      notes, extras: encodeExtras(workspace, original), log, working: original !== image || edits ? { image, edits } : undefined,
       origin: metadata?.origin ?? { kind: 'import', name: from },
       editedFrom: editedFrom ?? (original === image && originalHash !== workingHash ? originalHash : undefined),
     });
@@ -1194,7 +1158,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       if (!live || !rzdb?.length) return errorResult('export-failed', 'Could not read the current project.');
       const { ownBase, record: { files: listed, runs } } = engine;
       const { original } = live;
-      const { bookmarks, searches, text } = await store.readExtras(ctx.id, original);
+      const { bookmarks, tags, searches, text } = await store.readExtras(ctx.id, original);
       const loadBase = load_base ? address64(hex(load_base))! : target ? undefined : engine.loadBase;
       const start = startFrom(listed, takeWork(run, rzdb, { base: engine.loadBase ?? ownBase, target: ctx.target }, bookmarks, engine.record.work), { base: loadBase ?? ownBase, target });
       const next = { id: crypto.randomUUID(), ending: ctx.ending, target, loadBase, options: ctx.options, artifactHash: ctx.artifactHash, files: start.files, work: start.work };
@@ -1209,8 +1173,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const { work } = engine.record;
       const created = await store.createContext({
         ...next, work, name: name ?? ctx.name + ' (again)', data: original, loadBase: engine.loadBase,
-        notes: ctx.notes, tags: ctx.tags, analysisDepth: ctx.analysisDepth, editedFrom: ctx.editedFrom, origin: { kind: 'fork', name: ctx.name },
-        extras: encodeExtras({ searches, bookmarks: start.bookmarks, text }, original),
+        notes: ctx.notes, analysisDepth: ctx.analysisDepth, editedFrom: ctx.editedFrom, origin: { kind: 'fork', name: ctx.name },
+        extras: encodeExtras({ tags, searches, bookmarks: start.bookmarks, text }, original),
         ...(line && { rzdb: engine.saveRzdb() ?? undefined, log: [{ at: Date.now(), text: line }] }),
       });
       live = { head: created.currentRevisionId, original, image: original, history: new EditHistory() };
@@ -1298,7 +1262,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       if (format === 'legacy') {
         const { data, lost } = packEarlier({
           name: ctx.name, rzdb, original, image, target: ctx.target, loadBase: engine.loadBase, startOptions: ctx.options,
-          extras: { ...workspace, debug: currentRecords(workspace.debug, listed), notes: ctx.notes, tags: ctx.tags ?? workspace.tags, log: await store.getLog(ctx.id), edits: history.snapshot() },
+          extras: { ...workspace, debug: currentRecords(workspace.debug, listed), notes: ctx.notes, log: await store.getLog(ctx.id), edits: history.snapshot() },
         });
         await files.save({ [outPath]: data }, rights.write);
         return jsonResult({ path: outPath, not_kept: lost });
@@ -1315,7 +1279,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
           runtimeKey: engine.runtimeKey, analysisKey: ctx.analysisKey, achievedDepth: ctx.achievedDepth ?? 0, analysisDepth: ctx.analysisDepth, target: ctx.target, options: ctx.options,
         },
         extras: {
-          ...workspace, debug: currentRecords(workspace.debug, listed), notes: ctx.notes, tags: ctx.tags ?? workspace.tags, log: await store.getLog(ctx.id),
+          ...workspace, debug: currentRecords(workspace.debug, listed), notes: ctx.notes, log: await store.getLog(ctx.id),
           edits: history.snapshot(), attached: found.map(({ meta, data }) => ({ hash: meta.hash, data: data.whole() })),
         },
       }, format !== 'without-file'));
@@ -1837,6 +1801,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     })
   );
 
+  const searchDomains = Object.keys(recordDomains) as [RecordDomain, ...RecordDomain[]];
   tool(
     'search_records',
     {
@@ -1845,22 +1810,28 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         + 'after a partial answer over all functions, pass its next as continue_from. '
         + 'In files above 10 MiB only strings in data sections are searched, unless whole_file is set.',
       inputSchema: {
-        context_id: z.string(), ...recordFields,
+        context_id: z.string(), domain: z.enum(searchDomains), query: z.string().min(1).max(4096),
+        case_sensitive: z.boolean().optional(), exact: z.boolean().optional(), reverse: z.boolean().optional(),
+        function_address: hexAddress.optional(), start: hexAddress.optional(), end: hexAddress.optional(), whole_file: z.boolean().optional(),
         page: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(recordPageSize).optional(),
         continue_from: z.string().optional(),
       },
     },
-    exclusive(async ({ context_id, page, limit, continue_from, ...wanted }, extra) => {
+    exclusive(async ({ context_id, domain, query, case_sensitive, exact, function_address, start, end, whole_file, page, limit, reverse,
+      continue_from }, extra) => {
       const ctx = await ensureLive(context_id);
-      if (wanted.domain === 'symbols') await freshHeaders(ctx);
+      if (domain === 'symbols') await freshHeaders(ctx);
       const { target, achievedDepth } = ctx;
-      return jsonResult(await findRecords(run, { ...recordSearch(wanted), page, pageSize: limit, continueFrom: continue_from }, {
+      const at = (value?: string) => value && hex(value);
+      return jsonResult(await findRecords(run, { domain, query, caseSensitive: case_sensitive, exact, reverse, whole: whole_file,
+        functionAddress: at(function_address), start: at(start), end: at(end), page, pageSize: limit, continueFrom: continue_from }, {
         target, analyzed: !!achievedDepth, imageSize: live!.image.size, milliseconds: 20_000, cancelled: () => unwanted(extra),
         progress: (done, total) => report(extra, done, total, `Searched ${done} of ${total} functions.`),
       }));
     }),
   );
 
+  const place = z.union([z.number().int().nonnegative(), hexAddress]).optional();
   tool(
     'search_file',
     {
@@ -1868,29 +1839,40 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         + 'kind regex takes a Perl-compatible expression and needs space mapped. state tells whether the whole range was searched. '
         + 'After a partial answer the rest starts at next, or ends there in reverse.',
       inputSchema: {
-        context_id: z.string(), ...fileFields,
+        context_id: z.string(), query: z.string().min(1).max(4096), kind: z.enum(['hex', 'string', 'int', 'float', 'regex']),
+        space: z.enum(['file', 'mapped']).optional(),
+        encoding: z.enum(Object.keys(textEncodings) as [TextEncoding, ...TextEncoding[]]).optional(), fold_ascii: z.boolean().optional(),
+        int_width: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8)]).optional(),
+        float_width: z.union([z.literal(32), z.literal(64)]).optional(), big_endian: z.boolean().optional(),
+        start: place, end: place,
+        alignment: z.number().int().positive().optional(), reverse: z.boolean().optional(),
         page: z.number().int().nonnegative().optional(),
       },
     },
-    exclusive(async ({ context_id, page, ...wanted }, extra) => {
-      const search = queryOf({ tool: 'search_file', arguments: wanted });
-      if (search.mode === 'mapped') {
+    exclusive(async ({ context_id, query, kind, space, encoding, fold_ascii, int_width, float_width, big_endian,
+      start, end, alignment, reverse, page }, extra) => {
+      const pattern = { text: query, kind, encoding, caseInsensitive: fold_ascii,
+        intWidth: int_width, floatWidth: float_width, bigEndian: big_endian };
+      const at = (value?: string | number) => (typeof value === 'string' ? hex(value) : value);
+      if (space === 'mapped') {
         const { target } = await ensureLive(context_id);
         const read = (command: string) => {
           const result = engine.readReport(command);
           return { output: requireComplete(result), log: result.log };
         };
-        const { hits, total, ...found } = await searchMapped(read, { ...search, page }, Boolean(target),
+        const { hits, total, ...found } = await searchMapped(read,
+          { pattern, start: at(start), end: at(end), alignment, reverse, page }, Boolean(target),
           { cancelled: () => unwanted(extra), progress: engine.reading });
-        return jsonResult({ space: 'mapped', ...found, count: total, matches: hits.map(({ address, offset, label }) => (
-          { address, file_offset: offset, text: wanted.kind === 'regex' ? label : undefined })) });
+        return jsonResult({ space, ...found, count: total, matches: hits.map(({ address, offset, label }) => (
+          { address, file_offset: offset, text: kind === 'regex' ? label : undefined })) });
       }
-      const { start, end, alignment, reverse } = search as Extract<typeof search, { mode: 'bytes' }>;
+      if (kind === 'regex') return errorResult('invalid-argument', 'An expression searches mapped memory. Set space to mapped.');
       const { ctx, original, image } = await currentBytes(context_id);
-      const bytes = bytePattern(byteQuery(wanted));
+      const bytes = bytePattern(pattern);
       if (!bytes) return errorResult('invalid-pattern', 'Enter a pattern for the selected encoding or number format.');
+      const offset = (value?: string | number) => (value === undefined ? undefined : Number(at(value)));
       const result = await scanBytes(image, bytes.needle, bytes.caseInsensitive, {
-        start, end, alignment, reverse, page, mask: bytes.mask, encoding: bytes.encoding,
+        start: offset(start), end: offset(end), alignment, reverse, page, mask: bytes.mask, encoding: bytes.encoding,
       }, () => unwanted(extra), engine.reading);
       const hash = await hashOf(ctx.artifactHash, original, image);
       return jsonResult({ image: hash, source: hash === ctx.artifactHash ? 'original' : 'edited', page: page ?? 0, pageSize: PAGE_HITS,

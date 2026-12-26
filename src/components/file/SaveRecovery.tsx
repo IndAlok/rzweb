@@ -5,7 +5,7 @@ import { Button } from '@/components/ui';
 import { FreeSpace } from '@/components/file/FreeSpace';
 import type { RizinInstance } from '@/lib/rizin';
 import { getContext, listRevisionMeta } from '@/lib/rizin/contextStore';
-import { namedText, reasonOf } from '@/lib/reasons';
+import { reasonOf } from '@/lib/rizin/projectInfo';
 import type { SaveIssue } from '@/lib/rizin/rizinProtocol';
 
 interface RecoveryProps {
@@ -64,13 +64,14 @@ export function SaveRecovery({ instance, id, name, exportProject, fork, reload }
     try {
       await task();
     } catch (error) {
-      toast.error(reasonOf(error));
+      toast.error(error instanceof Error ? error.message : 'Recovery failed. Your project is still open.');
     } finally {
       setBusy(false);
     }
   }
   async function saveCopy() {
-    await askText('Name the copy of this window’s work', { value: name + ' (copy)', take: text => fork(namedText(text)) });
+    const newName = (await askText('Name the copy of this window’s work', { value: name + ' (copy)' }))?.trim();
+    if (newName) await fork(newName);
   }
   async function retry() {
     const saved = await instance.checkpoint();

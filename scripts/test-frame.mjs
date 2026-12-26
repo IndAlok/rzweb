@@ -80,14 +80,12 @@ check('the inspector says what it could not read', async () => {
     const words = failed[worker.sent.get(data.id)];
     if (words) Object.assign(data, { ok: false, error: words });
   };
-  // the row below was read in the check before, and an answer that still holds is not asked for again.
   await step('ArrowDown');
-  await step('ArrowDown');
-  await until(() => part('Comment').includes('no comment came') && part('References').includes('no references came'), () => 'what is missing, not ' + inspector().textContent);
+  await until(() => part('Comment').includes('no comment came') && part('References').includes('no references came'), 'what is missing, not ' + inspector().textContent);
   expect(!inspector().textContent.includes('Nothing written here.'), 'it says that there is no comment');
   await workspace('short-chain', callChain(3));
   await go('0x401010');
-  await until(() => part('Function').includes('no function came'), () => 'the function that is missing, not ' + inspector().textContent);
+  await until(() => part('Function').includes('no function came'), 'the function that is missing, not ' + inspector().textContent);
   page.alter = null;
 });
 

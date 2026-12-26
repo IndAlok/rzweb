@@ -348,7 +348,7 @@ withEngine('an extension reads at once, and its edits are one step after its end
     { kind: 'function', address: main, previous: 'main', value: 'renamed', changed: true },
     { kind: 'comment', address: main, previous: '', value: 'été; wx 90', changed: true },
   ]);
-  await expect(call('rename', 'main', 'a\nb')).rejects.toThrow('no control characters');
+  await expect(call('rename', 'main', 'no spaces')).rejects.toThrow('Use 1 to 255 letters');
   expect(names(session)).toContain('main');
   expect(session.snapshot().canUndoScript).toBe(false);
 
@@ -399,11 +399,8 @@ withEngine('shows integers of any size and refuses what it cannot read', async (
     ['disassemble("nosuch")', 'nosuch'], ['decompile("main; wx 90")', 'address'],
     ['bytes(1, 2 ** 21)', 'Read between 1 byte and 1 MiB at once.'], ['disassemble("0x99999999")', 'No mapping contains 0x99999999.'],
     ['disassemble(1, 0)', 'Read between 1 and 256 instructions at once.'], ['rename("0x99999999", "x")', 'Select the start of an analyzed function.'],
-    ['rename("0x401115", " main")', 'no blank at its start'], ['cmd("nosuch")', "'nosuch' does not exist"],
+    ['rename("0x401115", "x; wx 90")', 'Use 1 to 255 letters'], ['cmd("nosuch")', "'nosuch' does not exist"],
   ]) expect((await run('rz.' + call)).error, call).toContain(message);
-  // a name is one argument, whatever stands in it.
-  expect((await run(`rz.rename('${main}', 'x; wx 90'); return rz.listFunctions(0, 5, 'x; wx 90').items[0].name`)).output).toBe('x; wx 90');
-  expect((await run(`return rz.bytes('${main}', 2)`)).output).toBe(bytes);
 });
 
 parity('a script reaches a 64-bit address as a BigInt, and a rounded number is refused', async () => {

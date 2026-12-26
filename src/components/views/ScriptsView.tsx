@@ -21,7 +21,7 @@ import { cn, stripAnsi } from '@/lib/utils';
 import { downloadBytes } from '@/lib/utils/download';
 import { visibleText } from '@/lib/visibleText';
 import { tabState } from '@/lib/utils/tabState';
-import { completionSource, editorTheme, hiddenSigns, languageExtension, languageOf } from '@/lib/codemirror';
+import { languageExtension, editorTheme, completionSource, languageOf } from '@/lib/codemirror';
 import { Button, Input, MenuButton, ScrollArea, Splitter } from '@/components/ui';
 import { Ellipsis, Plus, X } from 'lucide-react';
 import type { RizinInstance } from '@/lib/rizin';
@@ -138,7 +138,6 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
         bracketMatching(),
         indentOnInput(),
         highlightSelectionMatches(),
-        hiddenSigns,
         EditorView.contentAttributes.of({ 'aria-label': 'Script' }),
         EditorView.updateListener.of(({ docChanged, state }) => {
           if (!docChanged) return;

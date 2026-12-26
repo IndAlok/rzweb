@@ -5,7 +5,6 @@ import type { Address } from '@/lib/rizin/analysisModel';
 import { getContext, toggleBookmark } from '@/lib/rizin/contextStore';
 import { reasonOf } from '@/lib/rizin/projectInfo';
 import { address64, compareAddresses } from '@/lib/rizin/mappedPage';
-import { placeBookmark } from '../../mcp/src/savedMarks';
 
 export type Bookmark = { name: string; address: Address };
 const none: Bookmark[] = [];
@@ -33,7 +32,8 @@ export function useBookmarks(id: string | null, instance: RizinInstance | null, 
     if (!id || !instance) return;
     let next: Bookmark[];
     if (instance.temporary) {
-      next = placeBookmark(inMemory(instance), address, name);
+      const others = inMemory(instance).filter(mark => address64(mark.address) !== address64(address));
+      next = name ? [...others, { name, address }] : others;
       temporary.set(instance, next);
     } else next = await toggleBookmark(id, address, name);
     // another file can be on screen by now.

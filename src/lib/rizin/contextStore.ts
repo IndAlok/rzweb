@@ -1,4 +1,3 @@
-import { changeMarks, keepSearch, placeBookmark, type MarkChanges } from '../../../mcp/src/savedMarks';
 import { removeTalksOf } from '../assistant/kept';
 import type { IDBPObjectStore, IDBPTransaction } from 'idb';
 import type { SavedQuery } from '../../../mcp/src/workspaceSearch';
@@ -14,6 +13,7 @@ import { checkRevision, functionCount, projectBase, untouchedAnalysis, type Revi
 import { isFileUse, requireSound, soundContext, works } from './soundRecord';
 import { cardKey, getContext, getDB, hasArtifact, listContexts, type ProjectCard, type StoredContext } from './contextList';
 import { heldOf } from './jobLock';
+import { address64 } from './mappedPage';
 import { atomicRemoval, atomicWrite, isStorageFull } from './transaction';
 import { imageHash, isLarge, packImage, unpackImage, type StoredImage } from '../../../mcp/src/revisionImage';
 import { readRecoverySource, computeFileHash } from './analysisCache';
@@ -374,16 +374,19 @@ export async function listContextsForHash(hash: string): Promise<RzwebContext[]>
   return all.filter((ctx) => ctx.artifactHash === hash);
 }
 
-type ContextPatch = Partial<Pick<RzwebContext, 'name' | 'job' | 'analysisDepth' | 'pinned' | 'archived' | 'notes' | 'tags'>>;
-
-export async function updateContext(id: string, patch: ContextPatch, marks: MarkChanges = {}): Promise<void> {
+export async function updateContext(
+  id: string,
+  patch: Partial<
+    Pick<RzwebContext, 'name' | 'job' | 'analysisDepth' | 'pinned' | 'archived' | 'tags' | 'bookmarks'>
+  >,
+): Promise<void> {
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
     const current = soundContext(await tx.store.get(id));
     if (!current) throw new Error('Project no longer exists.');
     const name = projectName(patch.name ?? current.name);
     const ending = current.ending ?? endingOf(current.name) ?? '';
-    await tx.store.put({ ...current, ...patch, ...changeMarks(current, marks), name, ending, updatedAt: Math.max(Date.now(), current.updatedAt + 1) });
+    await tx.store.put({ ...current, ...patch, name, ending, updatedAt: Math.max(Date.now(), current.updatedAt + 1) });
   });
 }
 
@@ -760,12 +763,16 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
 
 export { computeFileHash };
 
-export async function toggleBookmark(id: string, address: number | string, name: string | null) {
+export async function toggleBookmark(id: string, input: number | string, name: string | null) {
+  const exact = address64(input);
+  if (!exact || exact === '0xffffffffffffffff') throw new Error('Invalid bookmark address.');
+  const address = Number.isSafeInteger(Number(exact)) ? Number(exact) : exact;
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
     const ctx = soundContext(await tx.store.get(id) as StoredContext | undefined);
     if (!ctx) throw new Error('Project no longer exists.');
-    const bookmarks = placeBookmark(ctx.bookmarks, address, name);
+    const bookmarks = (ctx.bookmarks ?? []).filter((m) => address64(m.address) !== exact);
+    if (name) bookmarks.push({ name, address });
     await tx.store.put({ ...ctx, bookmarks, updatedAt: Math.max(Date.now(), ctx.updatedAt + 1) });
     return bookmarks;
   });
@@ -1003,11 +1010,17 @@ export async function rememberDebugCompanion(id: string, artifactHash: string, r
 }
 
 export async function saveSearch(id: string, name: string, query: SavedQuery['query'] | null) {
+  const clean = name.trim();
+  if (!clean || clean.length > 80) throw new Error('Use a name of up to 80 characters.');
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
     const ctx: StoredContext | undefined = soundContext(await tx.store.get(id));
     if (!ctx) throw new Error('The project no longer exists.');
-    const next = keepSearch(ctx.searches, name, query);
+    const next = (ctx.searches ?? []).filter(item => item.name !== clean);
+    if (query) {
+      if (next.length >= 50) throw new Error('Remove a saved search before adding another.');
+      next.push({ name: clean, query });
+    }
     await tx.store.put({ ...ctx, searches: next, updatedAt: Math.max(Date.now(), ctx.updatedAt + 1) });
     return next;
   });

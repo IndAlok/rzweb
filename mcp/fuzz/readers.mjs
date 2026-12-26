@@ -95,8 +95,6 @@ function mend(random, bytes) {
 
 // a project file of its parts, with all sums right.
 function sealed({ version = 3, metadata, extras, blobs = [], name = 'sample.bin', binary, rzdb }) {
-  // {length: 4294967295} would be copied as four billion bytes.
-  if (!(binary instanceof Uint8Array && rzdb instanceof Uint8Array)) throw new TypeError('no bytes');
   const record = encode(JSON.stringify(metadata));
   const header = extras === undefined ? new Uint8Array() : joined(u32(encode(JSON.stringify(extras)).length), encode(JSON.stringify(extras)), ...blobs);
   const body = joined(encode('RZWEBPRJ').subarray(0, 0), start.subarray(0, mark), Uint8Array.of(version), u32(record.length), record,

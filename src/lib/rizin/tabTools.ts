@@ -245,10 +245,9 @@ export class TabStore implements ToolStore {
     return { contexts: ctx ? [ctx] : [], unreadable: [] };
   }
 
-  async update(id: string, { bookmarks, searches, ...patch }: Parameters<ToolStore['update']>[1]) {
+  async update(id: string, patch: Parameters<ToolStore['update']>[1]) {
     if (id !== this.id) throw new ToolError('not-found', 'Project no longer exists.');
-    await this.host.library.updateContext(this.savedId(), patch, { bookmarks, searches });
-    this.host.changed();
+    await this.host.library.updateContext(this.savedId(), patch);
     const saved = await this.get(id);
     if (!saved) throw new ToolError('not-found', 'Project no longer exists.');
     return saved;
@@ -336,12 +335,6 @@ export class TabStore implements ToolStore {
 
   // only an exported bundle packs them, and the page has its own export.
   readonly getExtras = elsewhere;
-
-  async getMarks(): ReturnType<ToolStore['getMarks']> {
-    const { contextId, library } = this.host;
-    const { bookmarks, searches } = (contextId && await library.getContext(contextId)) || {};
-    return { bookmarks, searches };
-  }
 
   async readExtras() {
     const { contextId, library } = this.host;

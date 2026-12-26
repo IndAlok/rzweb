@@ -1,11 +1,9 @@
 // characters that change the line or cannot be seen, that no font has, and single halves of a pair.
 // whole pairs match as well: safari before 18 goes on in the middle of a pair that did not, and finds a half there.
 const hidden = /([\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Cn}\p{Co}]+)|[\u{10000}-\u{10ffff}]/gu;
-// one at a time, for an editor whose cursor stands between them. a tab is seen there.
-export const hiddenSign = /((?!\t)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Cn}\p{Co}])|[\u{10000}-\u{10ffff}]/gu;
 const short: Record<string, string> = { '\0': '\\0', '\t': '\\t', '\n': '\\n', '\r': '\\r' };
 
-export function escape(character: string) {
+function escape(character: string) {
   const code = character.codePointAt(0)!;
   const hex = code.toString(16);
   return short[character] ?? (code < 0x100 ? '\\x' + hex.padStart(2, '0') : code < 0x10000 ? '\\u' + hex.padStart(4, '0') : `\\u{${hex}}`);
@@ -34,15 +32,6 @@ export const visibleLines = (text: string) => text.split(/\r?\n/).map(visibleLin
 
 // a text that the person decides about. many empty lines would push its end out of sight.
 export const decidedText = (text: string) => visibleLines(text).replace(/\n{5,}/g, ({ length }) => `\n[${length - 1} empty lines]\n`);
-
-// what a field for text does not show, and in which lines.
-export function hiddenIn(text: string) {
-  const found = text.split('\n').flatMap((line, i) => {
-    const parts = visibleParts(line.replace(/[\t\r]/g, ' ')).filter((_, k) => k % 2);
-    return /^ *$/.test(line) || !parts.length ? [] : [parts.join(' ') + (text.includes('\n') ? ` in line ${i + 1}` : '')];
-  });
-  return found.slice(0, 5).join(', ') + (found.length > 5 ? ` and in ${found.length - 5} more lines` : '');
-}
 
 // letters that are read from right to left turn numbers and signs behind them around.
 export const turnsLine = (text: string) => /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/.test(text);

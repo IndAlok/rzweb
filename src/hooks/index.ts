@@ -27,7 +27,7 @@ export { useMembers } from './useMembers';
 export { useTabLimit } from './useTabLimit';
 export { useRowWindow } from './useRowWindow';
 export { useNavigation, type Navigation, type Screen } from './useNavigation';
-export { rereadNotes, useNotes } from './useNotes';
+export { useNotes } from './useNotes';
 export { readBookmarks, useBookmarks, type Bookmark } from './useBookmarks';
 export { useKept, ViewMemory } from './useKept';
 export { useKeptFocus } from './useKeptFocus';

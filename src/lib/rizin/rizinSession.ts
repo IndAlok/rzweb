@@ -3813,7 +3813,6 @@ export class RizinSession {
       run: (command, call, limit) => report(command, call === 'command', limit),
       catalog: () => tab.nativeCatalog(),
       save: () => tab.persistNativeProject(),
-      changed: () => tab.emitAnalysisChanged(),
       followBase: () => tab.followBase(),
       readPlain: on => {
         tab.plain = on;

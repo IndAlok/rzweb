@@ -113,8 +113,6 @@ export interface ToolHost {
   run(command: string, call: 'command' | 'query', limit: number): CommandReport & { log: string; interrupted: boolean };
   catalog(): Record<string, unknown>;
   save(): Uint8Array | null;
-  // the page reads what belongs to the project again.
-  changed(): void;
   followBase(): void;
   // turns the colors of the terminal off or on again.
   readPlain(on: boolean): void;

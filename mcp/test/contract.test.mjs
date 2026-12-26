@@ -24,8 +24,7 @@ test('projects and revisions follow the schema', { skip: !RZWEB_WASM_DIR || !sam
   const { root, call } = await workspace(t, true, true);
   const { context_id } = await call('context_create', { path: sample, load_base: '0x700000' });
   await call('analysis_start', { context_id, depth: 1 });
-  await call('context_update', { context_id, notes: 'kept', tags: ['kept'], pinned: true,
-    bookmarks: [{ address: '0x700000', name: 'start' }], searches: [{ name: 'magic', tool: 'search_file', arguments: { query: 'ELF', kind: 'string' } }] });
+  await call('context_update', { context_id, notes: 'kept', tags: ['kept'], pinned: true });
   const raw = await call('context_create', { path: sample, target: { arch: 'arm', bits: 16, bigEndian: false, cpu: 'cortexm', base: '0x8000' } });
   const fork = await call('context_fork', { context_id });
   // the revisions of a file above 100 mib name the changed blocks.

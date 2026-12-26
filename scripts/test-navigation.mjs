@@ -446,6 +446,31 @@ check('a file shown again keeps its answers, and what changed meanwhile is read 
   await until(() => headingIn('main') === 'renamed_meanwhile', 'the name from meanwhile', seen);
 });
 
+check('a function shown again has its rows while the engine is busy, and what changed is read again', async () => {
+  const engine = await tables();
+  await view('Disasm');
+  const main = await select('main');
+  await until(() => line(main), 'main', seen);
+  await settled(engine);
+  open('_init');
+  await until(() => address() === '0x401000' && line('0x401000'), 'another function', seen);
+  await settled(engine);
+  engine.hold();
+  open('main');
+  await until(() => address() === main && line(main) && headingIn('main') === 'main', 'main while the engine is busy', seen);
+  engine.release();
+  await settled(engine);
+
+  await pane('terminal');
+  open('_init');
+  await until(() => address() === '0x401000' && line('0x401000'), 'the other function again', seen);
+  await ask(engine, 'CCu changed_meanwhile @ ' + main);
+  await settled(engine);
+  open('main');
+  await until(() => line(main)?.textContent.includes('changed_meanwhile'), 'the comment from meanwhile', seen);
+  await pane('none');
+});
+
 // callChain at 0xffffffff81000000, where linux has its code.
 async function kernel(count) {
   const file = new DataView(await callChain(count).arrayBuffer());
@@ -922,80 +947,6 @@ check('a name or a comment that was typed gives the focus back', async () => {
   await comment('0x401106', '');
   press('Enter');
   await has(grid, 'a comment that was removed');
-});
-
-// each place that hands a text to rizin. what it refuses stays there with the reason, and nowhere else.
-check('a refused text stays in its field, with the reason beside it', async () => {
-  await tables();
-  await pane('none');
-  await select('main');
-  await closeNotices();
-  const { prompt: answer } = window;
-  const box = () => find('[data-question]');
-  const typed = () => box()?.querySelector('input, textarea');
-  const grid = () => find('[role=grid][aria-label=Instructions]');
-  const refused = async (what, field, text, words) => {
-    const node = await until(() => field()?.getAttribute('aria-invalid') === 'true' && field(), 'refusal of ' + what);
-    const [why] = node.getAttribute('aria-describedby').split(' ').map(id => document.getElementById(id)).filter(note => note?.matches('[role=alert]'));
-    expect(why?.textContent === words, `${what} says ${why?.textContent}, not ${words}`);
-    expect(node.value === text, `${what} holds ${node.value}`);
-    expect(document.activeElement === node, `after ${what} the focus is on ${document.activeElement.outerHTML.slice(0, 90)}`);
-    expect(!notices().length, 'a notice says it again for ' + what);
-    return node;
-  };
-  const asks = (text, open) => { window.prompt = () => text; return open(); };
-  const taken = 'Another function is already named entry0. Choose another name.';
-  try {
-    await rename('main', 'entry0');
-    stroke(await refused('a name in the list', () => find('[aria-label="New function name"]'), 'entry0', taken), 'Escape');
-    await until(() => !find('[aria-label="New function name"]'), 'end of the name');
-
-    grid().focus();
-    await asks('entry0', () => stroke(grid(), 'n'));
-    type(await refused('a function name', typed, 'entry0', taken), ' ');
-    expect(!typed().getAttribute('aria-invalid'), 'the reason stays for a text that nobody tried');
-    button('Rename', box()).click();
-    // rizin takes a name in any script.
-    type(await refused('an empty name', typed, ' ', 'Enter a name.'), 'שלום 函数');
-    button('Rename', box()).click();
-    await until(() => !box() && named('שלום 函数'), 'name in hebrew and han');
-    await asks('مرحبا', () => stroke(grid(), 'n'));
-    await until(() => !box() && named('مرحبا'), 'name in arabic');
-    await asks('main', () => stroke(grid(), 'n'));
-    await until(() => !box() && named('main'), 'old name');
-
-    const [, next] = all('[data-offset]').filter(row => inMain(row)).map(row => '0x' + BigInt(row.dataset.offset).toString(16));
-    await go(next);
-    await closeNotices();
-    await asks('a b', () => stroke(grid(), 'n'));
-    await refused('a flag', typed, 'a b', 'Rizin keeps only the letters a to z and A to Z, digits, dots, colons, dashes and underscores in the name of a flag or a flag space. A dash cannot come first.');
-    button('Cancel', box()).click();
-    await asks(' ', () => runCommand('Bookmark address'));
-    await refused('a bookmark', typed, ' ', 'Enter a name.');
-    button('Cancel', box()).click();
-
-    const long = 'x'.repeat(9000);
-    await comment(next, long);
-    stroke(find('[aria-label="Instruction comment"]'), 'Enter');
-    stroke(await refused('a comment', () => find('[aria-label="Instruction comment"]'), long, 'Comments can contain up to 8192 UTF-8 bytes.'), 'Escape');
-
-    // the kit writes the name behind the file.
-    await view('Hex');
-    await asks('0x999999', () => stroke(bytes(), 'g', mod));
-    await refused('an offset', typed, '0x999999', `Enter an offset from 0 to 0x${((await fixture('tables')).size + 'tables'.length - 1).toString(16)}.`);
-    button('Cancel', box()).click();
-
-    await view('Flags');
-    type(await until(() => find('fieldset:not(:disabled) [aria-label="Flag or space name"]'), 'flag form'), 'a b');
-    type(find('[aria-label="Flag address"]'), next);
-    button('Create').click();
-    const name = await until(() => find('form:has([role=alert]) [aria-label="Flag or space name"]'), 'reason in the flag form');
-    expect(name.value === 'a b' && says('Rizin keeps only the letters'), 'the form of the flags lost its name');
-    type(name, '');
-  } finally {
-    window.prompt = answer;
-    if (box()) button('Cancel', box()).click();
-  }
 });
 
 check('the function list is one stop for the tab key, and the arrow keys move in it', async () => {

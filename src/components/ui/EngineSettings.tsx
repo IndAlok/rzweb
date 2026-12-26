@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { composes } from '@/lib/shortcuts';
-import { reasonOf } from '@/lib/reasons';
 import { toast } from '@/lib/toast';
 import type { RizinInstance } from '@/lib/rizin';
 import { useUIStore } from '@/stores';
@@ -53,7 +52,7 @@ export function EngineSettings({ rizin, name }: { rizin: RizinInstance; name: st
       if (!current) return;
       setSettings(new Map(rows.map(row => [row.name, row])));
       setOrder(changedFirst(rows).map(row => row.name));
-    }, error => { if (current) setFailure({ message: 'Could not read the settings. ' + reasonOf(error) }); });
+    }, error => { if (current) setFailure({ message: 'Could not read the settings. ' + error.message }); });
     return () => { current = false; };
   }, [rizin]);
 
@@ -67,7 +66,7 @@ export function EngineSettings({ rizin, name }: { rizin: RizinInstance; name: st
       const changed = await rizin.settings();
       setSettings(new Map(changed.map(row => [row.name, row])));
     } catch (error) {
-      const message = reasonOf(error);
+      const { message } = error as Error;
       // the click that closes the dialog or goes to another tab also sends what was typed.
       if (section.current && useUIStore.getState().settingsDialogOpen) setFailure({ name: setting, message });
       else toast.error(setting + ' not changed', { description: message });

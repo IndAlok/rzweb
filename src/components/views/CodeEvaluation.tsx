@@ -6,7 +6,6 @@ import { useKept } from '@/hooks';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
 import { evaluateCode, readStart } from '@/lib/rizin/evaluate';
-import { reasonOf } from '@/lib/reasons';
 import { cn } from '@/lib/utils';
 import { formatAddressShort } from '@/lib/utils/format';
 
@@ -56,7 +55,7 @@ export function CodeEvaluation({ instance, address, revision }: { instance: Rizi
       const found = await evaluateCode(instance, { address, ...readStart(registers, memory), steps: Number(steps) }, signal);
       if (!signal.aborted) setResult(found);
     } catch (failure) {
-      if (!signal.aborted) setError(reasonOf(failure));
+      if (!signal.aborted) setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
       if (!signal.aborted) setBusy(false);
     }

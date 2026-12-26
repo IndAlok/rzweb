@@ -98,8 +98,7 @@ test('c++ functions are opened and edited under their own names', without('class
   await edit(address, { kind: 'remove' });
   assert.equal((await edit(address, { kind: 'create', name: 'fcn.00401136' })).function.record.name, 'fcn.00401136');
   await edit(address, { kind: 'remove' });
-  assert.match((await edit(address, { kind: 'create', name: ' two words' }, true)).detail, /no blank at its start/);
-  assert.equal((await edit(address, { kind: 'create', name: 'two words' })).function.record.name, 'two words');
+  assert.match((await edit(address, { kind: 'create', name: 'two words' }, true)).detail, /letters, digits, dots or underscores/);
 });
 
 test('variables take arrays and callbacks, and headers can include each other', without('tiny'), async t => {

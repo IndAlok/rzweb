@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { reasonOf } from '@/lib/reasons';
 import type { TargetPreview } from '@/lib/rizin/targetPreview';
 
 interface Answer<T> {
@@ -20,7 +19,7 @@ export function useAnswer<T>(
     const timer = setTimeout(() => {
       latest.current(preview).then(
         value => ({ value }),
-        (error: unknown) => ({ problem: reasonOf(error) }),
+        (error: unknown) => ({ problem: error instanceof Error ? error.message : String(error) }),
       ).then(result => { if (active) setAnswer({ ...result, preview, question }); });
     }, delay);
     return () => {

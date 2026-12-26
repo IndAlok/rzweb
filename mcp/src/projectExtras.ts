@@ -112,13 +112,6 @@ function readHeader(extras: Uint8Array) {
   }
 }
 
-// what is known without the file.
-export function readMarks(extras?: Uint8Array): Pick<Workspace, 'tags' | 'bookmarks' | 'searches'> {
-  if (!extras) return {};
-  const { tags, bookmarks, searches } = readHeader(extras).header;
-  return checkWorkspace({ tags, bookmarks, searches }, FileBytes.of(new Uint8Array()));
-}
-
 // what a project without its file tells about itself.
 export async function previewProject(data: Uint8Array) {
   const { version, name, rzdb, metadata, extras } = await readSealed(data);

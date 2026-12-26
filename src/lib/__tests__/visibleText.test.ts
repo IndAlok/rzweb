@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cutText, decidedText, escape, hiddenIn, hiddenSign, placesOf, turnsLine, visibleLine, visibleLines, visibleParts, visibleText } from '../visibleText';
+import { cutText, decidedText, placesOf, turnsLine, visibleLine, visibleLines, visibleParts, visibleText } from '../visibleText';
 
 it.each([
   ['line\nbreak\ttab\r\0nul', String.raw`line\nbreak\ttab\r\0nul`],
@@ -43,16 +43,4 @@ it.each([['\u05e9\u05dc\u05d5\u05dd', true], ['\u0627\u0628', true], ['\u{1e900}
 it('counts the empty lines that would push the end of a question out of sight', () => {
   expect(decidedText('pd 1' + '\n \t'.repeat(200) + '\nwx 90')).toBe('pd 1\n[200 empty lines]\nwx 90');
   expect(decidedText('one\n\n\ntwo')).toBe('one\n\n\ntwo');
-});
-
-it('says what a field for text does not show, and where', () => {
-  expect(hiddenIn('int main(void);\n\n   \n\treturn;\r\n')).toBe('');
-  expect(hiddenIn('gnp\u202eexe.')).toBe('\\u202e');
-  expect(hiddenIn('int a;\nint\u200b b\u202e;\n')).toBe('\\u200b \\u202e in line 2');
-  expect(hiddenIn('a\u200b\n'.repeat(8))).toMatch(/ in line 5 and in 3 more lines$/);
-});
-
-it('an editor shows each hidden sign alone, and leaves tabs and whole pairs as they are', () => {
-  const found = Array.from('\t\u{1f600}a\u202e\u200bمرحبا'.matchAll(hiddenSign), ([, sign]) => sign && escape(sign));
-  expect(found).toEqual([undefined, '\\u202e', '\\u200b']);
 });
