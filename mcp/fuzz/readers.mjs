@@ -1,5 +1,7 @@
 // everything that reads what others wrote. each one reads a changed sample completely or refuses it in plain words.
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import zlib from 'node:zlib';
 import { readRecord } from '../dist/analysisRecord.js';
 import { readExpression } from '../dist/calculator.js';
@@ -189,6 +191,7 @@ function zip(files) {
   return joined(...parts, directory, end);
 }
 
+const containers = process.env.RZWEB_CONTAINERS;
 const programs = () => formats.filter(({ length }) => length < 200000);
 const sourceOf = data => ({ data, size: data.length, read: (at, target) => target.set(data.subarray(at, at + target.length)) });
 
@@ -268,11 +271,18 @@ export const targets = {
     },
   },
   'debug files': {
-    samples: () => programs().slice(0, 30),
+    // a program and what belongs to it. without the samples of the page's tests only programs are left.
+    samples: () => (containers ? [['point.exe', 'point.pdb'], ['point.macho', 'point.dsym'], ['shapes-stripped', 'shapes.debug']] : []).map(pair => pair.map(name => new Uint8Array(readFileSync(join(containers, name)))))
+      .concat(programs().slice(0, 30).map(data => [data, data])).map(packed),
+    change(random, input, others) {
+      const pair = unpacked(input), at = random.below(2);
+      pair[at] = mutate(random, pair[at], [unpacked(random.pick(others))[at]]);
+      return packed(pair);
+    },
     read(bytes) {
-      const half = bytes.length >> 1;
-      if (mayBeDebugFile(bytes)) matchDebugFile(FileBytes.of(bytes), bytes);
-      matchDebugFile(FileBytes.of(bytes.slice(0, half)), bytes.slice(half));
+      const [program, debug] = unpacked(bytes);
+      mayBeDebugFile(debug);
+      matchDebugFile(FileBytes.of(program), debug);
     },
   },
   'headers of c': {

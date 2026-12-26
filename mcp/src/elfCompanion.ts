@@ -36,7 +36,8 @@ export function readElfDebugIdentity(file: FileBytes) {
   const table = elf.sections();
   if (!table) return { ...base, buildId: null, debugLink: null, hasDebugInfo: false, split: false, strings: null };
   const strings = table.names ? table.rows[table.names].bounds() : null;
-  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  // a name can have any bytes.
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   function readName(at: number, max: number) {
     const text = file.slice(at, Math.min(max, at + 256));
     const length = text.indexOf(0);

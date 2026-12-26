@@ -10,7 +10,7 @@ import { randomFrom, texts } from './random.mjs';
 
 const program = process.env.RZWEB_TEST_ELF ?? fileURLToPath(new URL('../../samples/harbour.elf', import.meta.url));
 // what a program says about itself instead of about the request.
-export const internal = /TypeError|ReferenceError|SyntaxError|RangeError|Cannot read|is not a function|is not iterable|is not defined|undefined|NaN|\[object |unreachable|memory access|Maximum call stack|Invalid (?:array length|count value|time value|typed array)|at [\w.]+ \(|file:\/\/|BigInt|Unexpected token|in JSON at/;
+export const internal = /TypeError|ReferenceError|SyntaxError|RangeError|Cannot read|is not a function|is not iterable|is not defined|undefined|NaN|\[object |unreachable|memory access|Maximum call stack|Invalid (?:array length|count value|time value|typed array)|\bat [\w.]+ \([^)]*:\d+|file:\/\/|BigInt|Unexpected token|in JSON at/;
 const moving = new Set(['storage_report', 'runtime_info', 'analysis_status', 'context_list']);
 const commands = ['aaa', 'afl', 'pd 5', 'px 16', 's main', 's 0', 'wx 90', 'wx 90 @ 0', 'w hello', 'CC note', 'f here', 'f-here', 'afn other', 'e asm.bits=16', 'iI', '?', 'pdf @ main', 'axt main', 'omb', 'r 10', 'r', 'to a.h', 'ps', 'px 1e9', 'pd -5', '/x 90', 'af', 'afl;afl', '!ls', 'o', 'o-*', 'q'];
 

@@ -1,15 +1,18 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { toast } from '@/lib/toast';
-import type { Appearance, Density } from '@/lib/appearance';
-import type { ColumnChoice } from '@/lib/hex/shape';
+import { codeSizes, densities, type Appearance, type Density } from '@/lib/appearance';
+import { columnChoices, type ColumnChoice } from '@/lib/hex/shape';
+import { isThemeId } from '@/lib/themes';
 import type { FirstView } from '@/lib/views';
+import { stages } from '../../mcp/src/stages';
 import type { SymbolServers } from '../../mcp/src/symbolServers';
-import { keepsSettings, siteStorage } from './siteStorage';
+import { flag, isText, keepsSettings, oneOf, recordOf, siteStorage, soundMerge, text, valuesOf, within } from './siteStorage';
 
 export type Theme = Appearance['theme'];
 
-export type SortKey = 'name' | 'format' | 'functions' | 'size' | 'opened';
+const sortKeys = ['name', 'format', 'functions', 'size', 'opened'] as const;
+export type SortKey = (typeof sortKeys)[number];
 export interface LibrarySort { by: SortKey; descending: boolean }
 
 // the sheet is the inspector of a small screen.
@@ -131,6 +134,22 @@ const storage = siteStorage<SettingsState>(() => {
   });
 });
 
+const pixels = within(0, 10_000);
+const merge = soundMerge<SettingsState>({
+  theme: value => isText(value) && (value === 'system' || isThemeId(value)) ? value : undefined,
+  density: oneOf(densities), codeSize: oneOf(codeSizes), codeFont: text, firstView: value => text(value) as FirstView | undefined, letterKeys: flag,
+  terminalFontSize: within(6, 72), terminalScrollback: within(1, 1_000_000), terminalAutocompleteMinChars: within(1, 10), terminalAutocompleteMaxResults: within(1, 100),
+  terminalHistory: oneOf(['project', 'shared']), terminalScreenReader: flag, analysisDepth: within(1, stages.length), ioCache: flag, maxOutputSizeMb: within(1, 1024),
+  showLineNumbers: flag, showBytes: flag, showSourceLines: flag, hexColumns: oneOf<ColumnChoice>([0, ...columnChoices]), hexText: oneOf([true, false, null]),
+  cacheVersions: flag, noAnalysis: flag, symbolServers: valuesOf(text), sidebarOpen: flag, inspectorOpen: flag, drawerOpen: flag, marksOpen: flag,
+  docks: value => ({ ...defaultDocks, ...valuesOf(pixels)(value) }), columnWidths: valuesOf(valuesOf(within(1, 10_000))),
+  librarySort: value => {
+    const { by, descending } = recordOf(value);
+    const key = oneOf(sortKeys)(by);
+    return key && { by: key, descending: descending === true };
+  },
+});
+
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, Math.round(value)));
@@ -185,6 +204,7 @@ export const useSettingsStore = create<SettingsState>()(
       name: 'rzweb-settings',
       version: 1,
       storage,
+      merge,
       migrate: (persisted, version) => {
         const state = (persisted ?? {}) as Partial<SettingsState>;
         if (version < 1) {

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Rights } from '../server.js';
 import { atomicWrite } from '../store.js';
+import { ToolError } from '../toolError.js';
 import type { Space } from './space.js';
 
 const hour = 3_600_000;
@@ -45,7 +46,8 @@ export class Accounts {
   }
 
   async create(id: string) {
-    await fs.mkdir(this.home(id), { recursive: true, mode: 0o700 });
+    // with recursive it fails when the folder goes at the same moment.
+    await fs.mkdir(this.home(id), { mode: 0o700 }).catch(error => { if ((error as { code?: string }).code !== 'EEXIST') throw error; });
     await this.use(id);
   }
 
@@ -92,7 +94,12 @@ export class Accounts {
 
   async allow(id: string, { write, raw }: Rights) {
     await this.create(id);
-    await atomicWrite(path.join(this.home(id), 'rights.json'), JSON.stringify({ write, raw }));
+    try {
+      await atomicWrite(path.join(this.home(id), 'rights.json'), JSON.stringify({ write, raw }));
+    } catch (error) {
+      if (missing(error)) throw new ToolError('not-found', 'The account was deleted while its rights were changed.');
+      throw error;
+    }
   }
 
   // gone at once for everybody, also when emptying the folder takes a while.

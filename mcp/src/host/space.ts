@@ -58,7 +58,8 @@ export async function saveSealed(space: Space, ...file: [destination: string, si
   try {
     await save(space, ...file);
   } catch (error) {
-    if (missing(error) && !await fs.access(space.folder).then(() => true, () => false)) throw new ToolError('not-found', 'The account was deleted while this file was on its way.');
+    // a new account can have its place already.
+    if (missing(error) && String((error as { path?: unknown }).path).startsWith(space.folder)) throw new ToolError('not-found', 'The account was deleted while this file was on its way.');
     throw error;
   }
 }

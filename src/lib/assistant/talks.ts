@@ -2,9 +2,10 @@ import { create } from 'zustand';
 import type { ToolAnswer } from '../../../mcp/src/reply';
 import { useTabStore } from '@/stores/tabStore';
 import type { Changed, ListedTool } from '../rizin/toolHost';
+import { counted } from '../utils/format';
 import type { Pause } from './ask';
 import { useAsking } from './asking';
-import { readTalk, removeTalk, saveTalk, talksOf } from './kept';
+import { isTalk, readTalk, removeTalk, saveTalk, talksOf } from './kept';
 import { answer, goingOn, joined, newTalk, settled, withoutChanges, withQuestion, type Decision, type Need, type Talk } from './talk';
 import type { Setup } from './types';
 
@@ -50,8 +51,8 @@ const DRAW = 50;
 export async function openTalks(project: string, temporary: boolean): Promise<void> {
   if (of(project).list) return;
   try {
-    const list = temporary ? [] : (await talksOf(project)).map(settled);
-    if (!of(project).list) put(project, { list, current: list[0]?.id, error: undefined });
+    const kept = temporary ? [] : await talksOf(project), list = kept.filter(isTalk).map(settled), lost = kept.length - list.length;
+    if (!of(project).list) put(project, { list, current: list[0]?.id, error: lost ? `${counted(lost, 'earlier conversation')} could not be read. The browser's record is damaged.` : undefined });
   } catch (error) {
     if (!of(project).list) put(project, { list: [], error: `Earlier conversations could not be read: ${reason(error)}` });
   }
@@ -125,7 +126,7 @@ const currentOf = ({ list, current }: Talks) => list?.find(({ id }) => id === cu
 // another window can have gone on with this conversation.
 async function readAgain(project: string): Promise<void> {
   const mine = currentOf(of(project)), stored = mine && await readTalk(mine.id).catch(() => undefined);
-  if (stored) put(project, { list: of(project).list?.map(talk => talk.id === stored.id ? joined(talk, settled(stored)) : talk) });
+  if (isTalk(stored)) put(project, { list: of(project).list?.map(talk => talk.id === stored.id ? joined(talk, settled(stored)) : talk) });
 }
 
 function begin(project: string, setup: Setup, program: Program, temporary: boolean, next: (listed: ListedTool[]) => Talk): Promise<void> {

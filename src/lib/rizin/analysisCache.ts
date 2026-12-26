@@ -121,12 +121,8 @@ function isClearlyIncomplete(entry: CachedAnalysis): boolean {
   if (hasProjectData(entry)) return false;
 
   const { data } = entry;
-  return (
-    data.functions.length === 0 &&
-    data.strings.length === 0 &&
-    data.imports.length === 0 &&
-    data.exports.length === 0 &&
-    data.sections.length === 0 &&
+  return !data || (
+    [data.functions, data.strings, data.imports, data.exports, data.sections].every(rows => !rows?.length) &&
     !hasUsableInfoPayload(data.info) &&
     Object.keys(data.functionDetails ?? {}).length === 0
   );
@@ -206,7 +202,9 @@ export async function getCacheStats(): Promise<CacheStats> {
     const binaries = new Set(await db.getAllKeys(BINARY_STORE_NAME));
     let cursor = await db.transaction(STORE_NAME).store.openCursor();
     while (cursor) {
-      const { hash, fileName, fileSize, timestamp, dataSize, binaryData, projectData } = cursor.value;
+      const { hash, timestamp, binaryData, projectData } = cursor.value;
+      const fileName = typeof cursor.value.fileName === 'string' ? cursor.value.fileName : 'Damaged entry';
+      const [fileSize, dataSize] = [cursor.value.fileSize, cursor.value.dataSize].map(size => Number.isSafeInteger(size) ? size : 0);
       entries.push({
         hash, fileName, fileSize, timestamp, dataSize,
         hasOriginal: binaries.has(hash) || !!binaryData, hasProject: !!projectData?.length,
