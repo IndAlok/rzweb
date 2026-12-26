@@ -49,7 +49,7 @@ function records(run: Run, command: string) {
   return data;
 }
 
-export function flagSpaces(run: Run): FlagSpace[] {
+function spaces(run: Run): FlagSpace[] {
   const list = records(run, 'fslj');
   if (list.some(space => !Number.isSafeInteger(space.count) || space.count < 0 || typeof space.selected !== 'boolean'))
     throw new Error('Invalid flag space report.');
@@ -62,18 +62,18 @@ function current(list: FlagSpace[]) {
 
 // A panel must not change the flag selection used by the terminal or a script.
 export function withSpace<T>(run: Run, space: string, action: () => T): T {
-  const list = flagSpaces(run);
+  const list = spaces(run);
   if (space !== '*') checkName(space);
   if (space !== '*' && !list.some(item => item.name === space)) throw new ToolError('not-found', 'Unknown flag space.');
   if (current(list) === space) return action();
   run('fss+ ' + space);
   try {
-    if (current(flagSpaces(run)) !== space) throw new Error('Could not select the requested flag space.');
+    if (current(spaces(run)) !== space) throw new Error('Could not select the requested flag space.');
     return action();
   } finally {
     run('fss-');
     // eslint-disable-next-line no-unsafe-finally -- a space that stays changed matters more than the first error.
-    if (current(flagSpaces(run)) !== current(list)) throw new Error('Could not restore the previous flag space.');
+    if (current(spaces(run)) !== current(list)) throw new Error('Could not restore the previous flag space.');
   }
 }
 
@@ -84,7 +84,7 @@ export function flagsAt(run: Run, places: string[]) {
 
 export function readFlags(run: Run, space = '*'): FlagPage {
   const flags: FlagRecord[] = withSpace(run, space, () => records(run, 'flj'));
-  return { space, spaces: flagSpaces(run), flags };
+  return { space, spaces: spaces(run), flags };
 }
 
 function verify(success: boolean) {
@@ -108,7 +108,7 @@ function changeFlag(run: Run, scope: string, old: FlagRecord, edit: Extract<Flag
   // a project can hold any text here, and below it is part of a command.
   if (alias && !aliasExpression.test(alias)) throw new Error('This alias is more than a flag and an offset. Change it in the terminal.');
   const holds = (space: string) => withSpace(run, space, () => records(run, 'flj')).some(item => item.name === name);
-  const own = scope !== '*' ? scope : flagSpaces(run).find(item => holds(item.name))?.name ?? '*';
+  const own = scope !== '*' ? scope : spaces(run).find(item => holds(item.name))?.name ?? '*';
   const space = edit.space ?? own;
   const size = edit.size ?? Number(old.size);
   const from = requireAddress(alias ? run('%v ' + alias).trim() : old.offset);
@@ -145,7 +145,7 @@ export function editFlags(run: Run, space: string, edit: FlagEdit): FlagPage {
     if (list.some(item => item.name === edit.name)) throw new Error('That flag space already exists.');
     if (edit.kind === 'new-space') {
       run('fss+ ' + edit.name);
-      try { verify(current(flagSpaces(run)) === edit.name); } finally { run('fss-'); }
+      try { verify(current(spaces(run)) === edit.name); } finally { run('fss-'); }
     } else {
       if (space === '*') throw new Error('Choose a single flag space.');
       withSpace(run, space, () => run('fsr ' + edit.name));
@@ -159,7 +159,7 @@ export function editFlags(run: Run, space: string, edit: FlagEdit): FlagPage {
     if (!selected || selected.count) throw new Error('Choose an empty flag space to remove.');
     // 0.9.1 uses the current space even when a name is supplied.
     withSpace(run, space, () => {
-      verify(current(flagSpaces(run)) === space && records(run, 'flj').length === 0);
+      verify(current(spaces(run)) === space && records(run, 'flj').length === 0);
       run('fs- ' + checkName(space));
     });
     const after = readFlags(run);

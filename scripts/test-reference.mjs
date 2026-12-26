@@ -82,30 +82,6 @@ check('a signature file names a function, says which one, and a pack shows its l
   expect(!field('Apply signatures of my formats'), 'a format file has signatures');
 });
 
-const chip = `<?xml version="1.0"?>
-<device><name>CHIP1</name><size>32</size><peripherals><peripheral><name>PORTA</name><baseAddress>0x401000</baseAddress><registers>
-<register><name>MODE</name><description>direction of each pin</description><addressOffset>0x20</addressOffset></register>
-<register><name>OUT</name><description>level of each pin</description><addressOffset>0x24</addressOffset></register>
-</registers></peripheral></peripherals></device>`;
-
-check('a register description names the registers of a microcontroller, and a damaged one says why', async () => {
-  await home();
-  await analyzed(await launch('chip', program(code)));
-  await view('Explorer');
-  await until(beside, 'the files');
-  give(field('Add files'), chip, 'chip.svd');
-  (await until(() => find('[aria-label="Load registers of chip.svd"]:not(:disabled)'), 'the button')).click();
-  const table = await until(() => field('Peripherals of chip.svd'), 'the peripherals');
-  expect(beside().innerText.includes('Registers of CHIP1') && beside().innerText.includes('2 registers added to the flag space svd.'), 'what was loaded: ' + beside().innerText);
-  expect(['0x401020', 'PORTA', '2'].every(text => table.textContent.includes(text)), 'the peripheral: ' + table.textContent);
-  await view('Flags');
-  await until(() => ['PORTA.MODE', 'PORTA.OUT'].every(name => document.body.innerText.includes(name)), 'the flags');
-  await view('Explorer');
-  give(await until(() => field('Add files'), 'the files'), chip.slice(0, 200), 'cut.svd');
-  (await until(() => find('[aria-label="Load registers of cut.svd"]:not(:disabled)'), 'the second button')).click();
-  await until(() => beside().innerText.includes('Rizin cannot read cut.svd: cut.svd ends before its last element is closed'), 'why the damaged file is refused');
-});
-
 check('a header is read with its format, and a format file of the project is listed', async () => {
   await home();
   await analyzed(await launch('tiny', await fixture('tiny')));

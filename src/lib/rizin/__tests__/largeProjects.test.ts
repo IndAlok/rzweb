@@ -71,7 +71,7 @@ it('leaves in one file with its original at the end, and comes back into any lib
   await removeAll();
   expect(await storedFiles()).toEqual([]);
   const damaged = new Blob([project.slice(0, -1), bytes(1)]);
-  await expect(importProjectContext((await openProject(damaged))!, 2)).rejects.toThrow('This project file was cut off or changed. Copy or download it again, or export the project again from an older snapshot. The file does not match its hash.');
+  await expect(importProjectContext((await openProject(damaged))!, 2)).rejects.toThrow('The file does not match its hash.');
   const estimate = vi.fn(async () => ({ usage: 0, quota: 50 * MiB }));
   vi.stubGlobal('navigator', { locks: navigator.locks, storage: { estimate } });
   await expect(importProjectContext((await openProject(project))!, 2, { onProgress: progress })).rejects.toThrow(

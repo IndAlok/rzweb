@@ -1,11 +1,6 @@
-import 'fake-indexeddb/auto';
 import { afterEach, expect, it, vi, onTestFinished } from 'vitest';
 import { RizinInstance } from '../RizinInstance';
 import { createRizinWorker } from '../RizinLoader';
-import { createContext, getContext } from '../contextStore';
-import { describeChanges, hasUnsavedWork } from '../closing';
-import { keepMarks } from '../saveMarks';
-import { fillDisk } from './fullDisk';
 
 const workers = vi.hoisted(() => [] as Worker[]);
 vi.mock('../rizin.worker.ts?worker', () => ({
@@ -459,36 +454,4 @@ it('says where the page is before the engine has followed, and tells the page on
   await expect(lost).rejects.toThrow('no engine');
   expect(instance.getCurrentAddress()).toBe('0x4000');
   expect(shown.at(-1)).toBe('0x4000');
-});
-
-it('counts a bookmark without room as unsaved, gives it to the engine and saves it with the project', async () => {
-  const { id } = await createContext({ name: 'marked', data: Uint8Array.of(1) });
-  const { worker, instance } = await ready();
-  const posted = () => vi.mocked(worker.postMessage).mock.calls.map(([message]) => message);
-  void instance.open({ name: 'marked', data: Uint8Array.of(1) }, { contextId: id });
-  const told = vi.fn();
-  instance.onStateChanged(told);
-  const bookmarks = [{ address: 16, name: 'start' }];
-
-  const disk = fillDisk();
-  await keepMarks(id, { bookmarks });
-  expect(told).toHaveBeenCalled();
-  expect(instance.saveIssue).toEqual({ kind: 'quota', message: 'The browser has no space for the last change to your bookmarks.' });
-  expect(hasUnsavedWork(instance)).toBe(true);
-  expect(describeChanges(instance)).toContain('Analysis and notes: changed since the last snapshot\nProject: not saved yet');
-  expect(posted().at(-1)).toEqual({ control: 'marks', id, kept: { changes: { bookmarks }, issue: instance.saveIssue } });
-
-  // the engine has nothing to save.
-  const state = { ...instance, currentAddress: '0x0', changedBytes: false, changedAnalysis: false, pendingDownload: false, notices: [], edits: instance.edits };
-  const answer = async (saving: Promise<boolean>) => {
-    reply(worker, { id: posted().filter(({ method }) => method).at(-1).id, ok: true, result: { ok: true }, state });
-    return saving;
-  };
-  expect(await answer(instance.checkpoint())).toBe(false);
-  expect(instance.saveIssue?.kind).toBe('quota');
-  disk.full = false;
-  expect(await answer(instance.checkpoint())).toBe(true);
-  expect(instance.saveIssue).toBeNull();
-  expect(posted().at(-1)).toEqual({ control: 'marks', id, kept: undefined });
-  expect((await getContext(id))?.bookmarks).toEqual(bookmarks);
 });

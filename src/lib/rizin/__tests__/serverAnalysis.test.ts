@@ -12,7 +12,7 @@ import { deleteAccount, deleteFile, keptDays, sendFile, serverFiles } from '../.
 import { analyzeOnline, type OnlineProgress } from '../../server/analysis';
 import { onlineServer, serverState } from '../../server/client';
 import { endLink, fetchShared, openShared, readShareLink, sealShared, shareProject } from '../../server/sharing';
-import { createContext, getContext, listRevisionMeta, saveMarks } from '../contextStore';
+import { createContext, getContext, listRevisionMeta, saveNotes } from '../contextStore';
 import { readProject } from '../projectBundle';
 import type { RizinInstance } from '../RizinInstance';
 import type { RizinSession } from '../rizinSession';
@@ -174,7 +174,7 @@ withServer('a link carries the names, comments and notes, and never the program'
   await session.startAnalysisJob();
   const main = (await session.executeCommand('s main;s')).trim();
   await session.editAnnotation({ kind: 'comment', address: main, value: 'for a friend' });
-  await saveMarks(context.id, { notes: { text: 'look at main first', seen: '' } });
+  await saveNotes(context.id, 'look at main first', '');
   const { signal } = new AbortController();
   const { link, made } = await shareProject(session as unknown as RizinInstance, context.name, 7, 'https://page.test/', signal);
   expect(link).toMatch(/^https:\/\/page\.test\/#share=[\w-]{22}\.[\w-]{43}$/);

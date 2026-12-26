@@ -143,16 +143,15 @@ function columnsOf(rows: Fields[], titles: Titled[], size: number, bits: number,
 }
 
 const pluginTitles: Titled[] = [['name', 'Name'], ['version', 'Version'], ['license', 'License'], ['commands', 'Command'], ['description', 'What it does'], ['author', 'Author']];
-// a linked plugin without a version is named by its commit. decoders and formats are in no list of commands, others has those lists.
-export const pluginTable = (rows: unknown[], linked: RuntimePlugin[], others: unknown[] = []): InfoTable => {
+// a linked plugin without a version is named by its commit.
+export const pluginTable = (rows: unknown[], linked: RuntimePlugin[]): InfoTable => {
   const listed = rows as Fields[];
-  const same = (name: string) => (row: Fields) => row.name === name || row.name === 'rz-' + name;
   const plugins = [
     ...linked.map(({ name, commit, license, commands }): Fields => {
-      const { version, description, author, commands: first = commands[0] } = listed.find(same(name)) ?? (others as Fields[]).find(same(name)) ?? {};
-      return { name, version: version || commit.slice(0, 8), license, commands: first, description, author };
+      const row = listed.find(row => row.name === name);
+      return { ...row, name, version: row?.version || commit.slice(0, 8), license, commands: row?.commands ?? commands[0] };
     }),
-    ...listed.filter(row => !linked.some(({ name }) => same(name)(row))),
+    ...listed.filter(row => !linked.some(({ name }) => name === row.name)),
   ];
   return { title: 'Plugins', rows: plugins, columns: columnsOf(plugins, pluginTitles, 0, 64), table: 'Lcj', note: 'Built into this engine. A command with ? behind it lists all of its kind.' };
 };

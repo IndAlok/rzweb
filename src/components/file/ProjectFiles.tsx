@@ -9,6 +9,7 @@ import { hasArtifact, storageRefused } from '@/lib/rizin/contextList';
 import type { ProjectBundle } from '@/lib/rizin/projectBundle';
 import { reasonOf } from '@/lib/rizin/projectInfo';
 import { isStorageFull } from '@/lib/rizin/transaction';
+import { formatSize } from '@/lib/utils/format';
 import { useSettingsStore } from '@/stores';
 import { savedFile, type LoadedFile } from '@/stores/fileStore';
 
@@ -98,10 +99,12 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
       const bundle = await openProject(file);
       stop.throwIfAborted();
       if (!bundle) {
-        const { readDatabase } = await import('../../../mcp/src/rizinDatabase');
-        const database = await readDatabase(file.name, file);
+        const { notProject, projectLimit } = await import('@/lib/rizin/projectBundle');
+        const wrong = notProject(file.name, new Uint8Array(await file.slice(0, 256).arrayBuffer()));
+        if (wrong) throw wrong;
         if (!onDatabase) throw new Error('A raw Rizin project needs its binary. Open the binary first, then load the project from the workspace.');
-        return onDatabase(database);
+        if (file.size > projectLimit) throw new Error(`${file.name} has ${formatSize(file.size)}. A Rizin project can have up to ${formatSize(projectLimit)}.`);
+        return onDatabase(new Uint8Array(await file.arrayBuffer()));
       }
       await take(bundle, file.name);
     });

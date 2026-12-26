@@ -82,9 +82,10 @@ class Measure(TestCase):
 
     def test_table_of_many_files(self):
         stat = dict(median=100, p95=120, runs=50)
-        text = measure.tables([result('chromium-less', 'less', cycles=50, requests=300, live=0, openMs=stat, switchMs=stat, closeMs=stat,
-                                      cycleMemory={'10': '600 MiB', '50': '610 MiB'})])
+        text = measure.tables([result(f'chromium-{part}', part, cycles=50, requests=300, created=52, live=0, openMs=stat, switchMs=stat, closeMs=stat,
+                                      cycleMemory={'10': '600 MiB', '50': '610 MiB'}) for part in ('less', 'leak')])
         self.assertIn('| Chrome 159, 2 GiB for the browser | 50 | 300 | 0 | 100 / 120 | 100 / 120 | 100 / 120 | 600 MiB | 610 MiB |', text)
+        self.assertIn('| Chrome 159, workers kept on purpose | 50 | 300 | 52 | 100 / 120 |', text)
 
     def test_leak_that_nobody_sees_fails(self):
         with TemporaryDirectory() as folder:

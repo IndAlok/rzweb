@@ -68,35 +68,6 @@ export function parseJsdec(text: string): FunctionListing {
   return { code, addresses, pseudo: false, engine: 'pdd' };
 }
 
-// ghidra counts its marks in bytes of the whole text. like in `pdgo`, the first one that touches a line gives its address.
-export function parseGhidra(text: string): FunctionListing {
-  const value = parseNativeJson(text);
-  if (typeof value?.code !== 'string' || !Array.isArray(value.annotations)) {
-    const [reason] = Array.isArray(value?.errors) ? value.errors : [];
-    throw new Error(reason ? 'Ghidra: ' + String(reason).replace(/^Ghidra Decompiler Error: /, '') : 'Ghidra did not return a listing.');
-  }
-  const code = value.code.trimEnd();
-  if (!code) throw new Error('Ghidra returned an empty listing.');
-  const lines: string[] = code.split('\n');
-  const bytes = new TextEncoder();
-  let end = 0;
-  const ends = lines.map(line => end += bytes.encode(line).length + 1);
-  const addresses: (string | null)[] = lines.map(() => null);
-  for (const mark of value.annotations) {
-    if (mark?.type !== 'offset') continue;
-    const address = address64(mark.offset);
-    if (!address) throw new Error('Invalid Ghidra line address.');
-    let line = 0;
-    for (let high = lines.length; line < high;) {
-      const middle = (line + high) >> 1;
-      if (ends[middle] > mark.start) high = middle;
-      else line = middle + 1;
-    }
-    for (; line < lines.length && (line ? ends[line - 1] : 0) < mark.end; line++) addresses[line] ??= address;
-  }
-  return { code, addresses, pseudo: false, engine: 'pdg' };
-}
-
 function pseudoListing(run: Run, target: string): FunctionListing {
   const restore: string[] = [];
   const set = (name: string, requested: boolean) => {
@@ -146,11 +117,6 @@ function pseudoListing(run: Run, target: string): FunctionListing {
 
 function decompile(run: Run, commands: Record<string, unknown>, engine: PluginCommand, target: string): FunctionListing {
   if (engine === 'pdd' && Object.prototype.hasOwnProperty.call(commands, 'pddj')) return parseJsdec(run('pddj @ ' + target));
-  if (engine === 'pdg' && Object.prototype.hasOwnProperty.call(commands, 'pdgj')) {
-    const text = run('pdgj @ ' + target);
-    if (text.trim()) return parseGhidra(text);
-    throw new Error('No output from Ghidra.');
-  }
   const code = run(engine + ' @ ' + target).trimEnd();
   if (!code.trim()) throw new Error('No output from ' + decompilerNames[engine] + '.');
   return { code, engine, pseudo: false, addresses: code.split('\n').map(() => null) };

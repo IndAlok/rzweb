@@ -10,7 +10,6 @@ import { crc32 } from 'node:zlib';
 import { parseNativeJson } from '../dist/nativeJson.js';
 import { elf } from '../../scripts/known-builds.mjs';
 import { version, workspace } from './client.mjs';
-import { chip } from './chip.mjs';
 
 const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE } = process.env;
 const skip = !RZWEB_WASM_DIR || !fixtures || !RZWEB_NATIVE;
@@ -130,42 +129,6 @@ test('a format description reads a header like native and leaves the project alo
   await writeFile(own, 'pfn start "x1 a"\n!ls\n');
   const refused = await call('attach_file', { ...on, path: own, role: 'data' }, true);
   assert.deepEqual([refused.code, /Line 2/.test(refused.message)], ['invalid-pack', true]);
-});
-
-test('registers of a microcontroller get their names like native, in one revision that can be taken back', { skip, timeout }, async t => {
-  const { call, root } = await workspace(t, true);
-  const [firmware, svd] = [join(root, 'firmware.bin'), join(root, 'chip.svd')];
-  // ldr r0, [pc, 4]; ldr r1, [r0]; bx lr; nop; .word 0x48000014
-  await writeFile(firmware, Buffer.from('0148016870470000140000480000', 'hex'));
-  await writeFile(svd, chip);
-  const target = { arch: 'arm', bits: 16, bigEndian: false, base: '0x8000000' };
-  const on = { context_id: (await call('context_create', { path: firmware, target })).context_id };
-  const { file } = await call('attach_file', { ...on, path: svd });
-  assert.deepEqual([file.role, file.device, file.registers], ['data', 'CHIP1', undefined]);
-  const { currentRevisionId: revision_id } = await call('context_get', on);
-  const loaded = await call('load_registers', { ...on, path: 'chip.svd' });
-  assert.deepEqual([loaded.changed, loaded.registers, loaded.added, loaded.device, loaded.peripherals], [true, 4, 4, 'CHIP1',
-    [{ name: 'PORTA', address: '0x48000000', registers: 2 }, { name: 'PORTB', address: '0x48000400', registers: 2 }]]);
-  const flags = async () => (await call('list_records', { ...on, table: 'flj', limit: 250 })).items.map(({ record }) => record).filter(({ name }) => name.startsWith('PORT'));
-  const want = parseNativeJson(native(firmware, 'svd ' + svd, 'fs svd', 'flj').at(-1));
-  assert.deepEqual((await flags()).map(({ name, size }) => [name, size]).sort(), want.map(({ name, size }) => [name, size]).sort());
-  assert.match(JSON.stringify(await call('list_records', { ...on, table: 'CClj' })), /direction of each pin/);
-  assert.match((await call('context_get', on)).log.items[0].text, /4 registers of chip\.svd loaded/);
-  assert.deepEqual([(await call('load_registers', { ...on, path: 'chip.svd' })).changed, (await call('project_files', on)).items[0].registers], [false, 4]);
-
-  // the names stay with the project, and go with the revision.
-  await call('context_close', on);
-  assert.equal((await flags()).length, 4);
-  await call('context_restore_revision', { ...on, revision_id });
-  assert.equal((await flags()).length, 0);
-
-  // a damaged file says where and changes nothing.
-  await writeFile(join(root, 'cut.svd'), chip.slice(0, 500));
-  await call('attach_file', { ...on, path: join(root, 'cut.svd') });
-  const cut = await call('load_registers', { ...on, path: 'cut.svd' }, true);
-  assert.match(cut.message + cut.detail, /cut\.svd ends before its last element is closed/);
-  assert.doesNotMatch(JSON.stringify(cut), /work\/data/);
-  assert.equal((await flags()).length, 0);
 });
 
 test('signatures name functions like native, in one revision that can be taken back', { skip, timeout }, async t => {

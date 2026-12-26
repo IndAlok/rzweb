@@ -21,7 +21,7 @@ test('a client learns what each tool may change', { skip }, async t => {
     const tools = Object.fromEntries((await client.listTools()).tools.map(tool => [tool.name, tool]));
     const names = pick => Object.keys(tools).filter(name => pick(tools[name])).sort();
     const edits = ['apply_signatures', 'attach_file', 'context_delete', 'context_pin_revision', 'context_update', 'detach_file', 'edit_decode_overrides', 'edit_flag',
-      'edit_function_analysis', 'edit_mapping', 'edit_setting', 'edit_type', 'edit_typed_address', 'link_library', 'load_registers', 'rename_function', 'set_comment', 'set_highlight'];
+      'edit_function_analysis', 'edit_mapping', 'edit_setting', 'edit_type', 'edit_typed_address', 'link_library', 'rename_function', 'set_comment', 'set_highlight'];
     assert.deepEqual(names(tool => tool.description.startsWith('Disabled')),
       ['find_debug_file', ...flags.length === 2 ? [] : flags.length ? ['command'] : ['command', ...edits]].sort());
     assert.deepEqual(names(tool => tool.description.startsWith('Unavailable')), reported ? [] : ['runtime_inventory']);

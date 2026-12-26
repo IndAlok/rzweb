@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useMemo, useState, type RefObject } from 'react';
-import { headWords, marksOf, noHeader } from '@/lib/firstBytes';
+import { headWords, marksOf } from '@/lib/firstBytes';
 import { cn } from '@/lib/utils';
 import { formatSize } from '@/lib/utils/format';
 import { projectName } from '../../../mcp/src/names';
@@ -15,8 +15,6 @@ interface Props {
   // the menus, the keys and a button open its dialog.
   input: RefObject<HTMLInputElement | null>;
   file: File | null;
-  // what it is when its beginning does not say so.
-  found?: string;
   onFile: (file: File) => void;
   onClear: () => void;
 }
@@ -32,7 +30,7 @@ interface Head {
 const prepare = () => void import('@/lib/rizin/RizinLoader').then(({ prepareEngine }) => prepareEngine()).catch(() => undefined);
 
 // a file is dropped or pasted anywhere on the page. the field shows how it begins and says what it is.
-export function DropField({ input, file, found, onFile, onClear }: Props) {
+export function DropField({ input, file, onFile, onClear }: Props) {
   const over = useFileTaking(onFile);
   const [read, setRead] = useState<Head>();
   const head = read && read.file === file ? read : undefined;
@@ -44,7 +42,7 @@ export function DropField({ input, file, found, onFile, onClear }: Props) {
     let active = true;
     file.slice(0, HEAD).arrayBuffer().then((data): Head => ({
       file, bytes: new Uint8Array(data, 0, Math.min(SHOWN, data.byteLength)),
-      words: data.byteLength ? headWords(data)?.join(', ') : 'An empty file',
+      words: headWords(data)?.join(', ') ?? (data.byteLength ? 'No recognized header in the first 64 KiB' : 'An empty file'),
     }), (): Head => ({ file, problem: 'The browser cannot read this file. It was moved or deleted, or it is a folder.' }))
       .then(found => { if (active) setRead(found); });
     return () => { active = false; };
@@ -85,7 +83,7 @@ export function DropField({ input, file, found, onFile, onClear }: Props) {
           </>}
         </span>
         <span role={head?.problem ? 'alert' : undefined} className={cn('block', head?.problem ? 'text-danger' : 'text-ink-2')}>
-          {file ? <><span className="sr-only">Header preview </span>{head ? head.problem ?? head.words ?? found ?? noHeader : 'Reading…'}</> : 'Programs, libraries, archives, firmware and raw images.'}
+          {file ? <><span className="sr-only">Header preview </span>{head?.problem ?? head?.words ?? 'Reading…'}</> : 'Programs, libraries, archives, firmware and raw images.'}
         </span>
       </label>
       {file && (

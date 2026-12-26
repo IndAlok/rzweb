@@ -61,7 +61,6 @@ export function GraphList({ box, nodes, rows, current, picking, onStart, onEnd, 
               <NodeLink node={node} onSeek={onSeek} className={cn('px-1', node.id === current && 'block-cursor')} />
               {offset != null && node.label !== formatAddressShort(offset) && <code translate="no" className="font-mono text-xs text-ink-3">{formatAddressShort(offset)}</code>}
               {node.external && <span className="text-xs text-ink-3">Outside the function</span>}
-              {node.kind && <span className="text-xs text-ink-3">{{ import: 'Import', data: 'Data', code: 'Code without a function' }[node.kind]}</span>}
               {offset != null && <>
                 {node.expandable && onExpand && <Button variant="link" size="sm" className={action} onClick={() => onExpand(offset)}>Expand neighbors</Button>}
                 {onCenter && <Button variant="link" size="sm" className={action} onClick={() => onCenter(offset)}>Center here</Button>}

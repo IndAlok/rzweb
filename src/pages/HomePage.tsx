@@ -58,9 +58,6 @@ export default function HomePage() {
   const storage = useRef<HTMLDetailsElement>(null);
   const { projects, cards, problem, refused, refresh } = useLibrary();
 
-  // the options look inside the file, the field does not.
-  const [found, setFound] = useState<{ file: File; what: string }>();
-  const onFound = useCallback((what: string) => { if (file) setFound({ file, what }); }, [file]);
   const launch = useCallback((next: LoadedFile) => {
     setCurrentFile(next);
     navigate('/analyze');
@@ -168,12 +165,12 @@ export default function HomePage() {
                 <p><span className="font-semibold">An AI client wants to work on a file.</span> Open the file here, and the page asks whether to link it. If it is open in another tab already, choose “Link an AI client” in the Tools menu there and paste the link.</p>
                 <Button variant="outline" size="sm" onClick={() => { answered(); chooser.current?.focus(); }}>Refuse</Button>
               </div>}
-              <DropField input={picker} file={file} found={found?.file === file ? found?.what : undefined} onFile={next => void take(next)} onClear={() => { given.current = undefined; setFile(null); setTimeout(() => chooser.current?.focus()); }} />
+              <DropField input={picker} file={file} onFile={next => void take(next)} onClear={() => { given.current = undefined; setFile(null); setTimeout(() => chooser.current?.focus()); }} />
             </div>
             <div className="grid grid-cols-1 content-start gap-4">
               {file ? (
                 <Suspense fallback={<Button className="justify-self-start" disabled>Analyze</Button>}>
-                  <OpenOptions direct file={file} temporary={temporary} onTemporary={setTemporary} onOpen={launch} onLeft={refresh} onFound={onFound} />
+                  <OpenOptions direct file={file} temporary={temporary} onTemporary={setTemporary} onOpen={launch} onLeft={refresh} />
                 </Suspense>
               ) : <>
                 <div className="flex flex-wrap gap-2">

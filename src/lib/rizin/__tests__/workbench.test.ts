@@ -12,7 +12,7 @@ import {
   forkContext,
   listContexts,
   getContext,
-  saveMarks,
+  saveNotes,
   toggleBookmark,
   updateContext,
 } from '../contextStore';
@@ -218,13 +218,13 @@ it('exports matching heads with current bytes and separate archive paths', async
 
 it('keeps the notes that another tab wrote in the meantime', async () => {
   const project = await createContext({ name: 'noted', data: Uint8Array.of(11) });
-  await saveMarks(project.id, { notes: { text: 'one', seen: '' } });
-  await expect(saveMarks(project.id, { notes: { text: 'two', seen: '' } })).rejects.toThrow('changed in another tab');
+  await saveNotes(project.id, 'one', '');
+  await expect(saveNotes(project.id, 'two', '')).rejects.toThrow('changed in another tab');
   expect((await getContext(project.id))?.notes).toBe('one');
-  await saveMarks(project.id, { notes: { text: '', seen: 'one' } });
-  await saveMarks(project.id, { notes: { text: 'two', seen: '' } });
+  await saveNotes(project.id, '', 'one');
+  await saveNotes(project.id, 'two', '');
   await deleteContext(project.id);
-  await expect(saveMarks(project.id, { notes: { text: 'late', seen: 'two' } })).rejects.toThrow('no longer exists');
+  await expect(saveNotes(project.id, 'late', 'two')).rejects.toThrow('no longer exists');
 });
 
 it('keeps bounded per-tab history and branches from a previous location', () => {
@@ -286,7 +286,7 @@ it('finds an older project among thirty and reopens its exported fork after dele
   const source = await createContext({ name: 'series-0', data, rzdb });
   await updateContext(source.id, { tags: ['old'], pinned: true });
   await toggleBookmark(source.id, 1, 'start');
-  await saveMarks(source.id, { notes: { text: 'packed with upx', seen: '' } });
+  await saveNotes(source.id, 'packed with upx', '');
   for (let i = 1; i < 30; i++) await createContext({ name: 'series-' + i, data });
   const list = await listContexts();
   expect(filterProjects(list, 'series-', false)).toHaveLength(30);

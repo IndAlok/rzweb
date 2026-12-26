@@ -18,7 +18,7 @@ import { validateTarget, type RawTarget } from './target.js';
 export const MAGIC = 'RZWEBPRJ';
 // what is in memory at once: a project with its file, or everything but the file of a large one.
 export const projectLimit = 3 * wholeFileBytes;
-export const inMiB = (size: number) => Math.ceil(size / 2 ** 20) + ' MiB';
+const inMiB = (size: number) => Math.ceil(size / 2 ** 20) + ' MiB';
 function checkBinarySize(size: number) {
   checkFileSize(size);
   if (size > wholeFileBytes) throw new ToolError('too-large', `A project file of this version can hold a file of up to ${inMiB(wholeFileBytes)}.`);
@@ -258,32 +258,17 @@ export async function writeLargeProject(name: string, rzdb: Uint8Array, metadata
 
 const incomplete = () => new ToolError('invalid-project', 'This project file is incomplete. Copy or download it again.');
 
-export const projectDamaged = (reason: string) => new ToolError('import-failed', 'This project file was cut off or changed. Copy or download it again, or export the project again from an older snapshot. ' + reason);
-
-// for everything that is read out of a project file from outside.
-export async function takeApart<T>(read: () => Promise<T>) {
-  try {
-    return await read();
-  } catch (error) {
-    // one with a code says itself what to do, and a file that cannot be read is not damaged.
-    if (error instanceof ToolError || !(error instanceof RangeError) && (error as Error).name !== 'Error') throw error;
-    throw projectDamaged((error as Error).message);
-  }
-}
-
-type FindFile = (hash: string) => Promise<Uint8Array | { size: number } | undefined>;
-
 // findFile looks for a file by its sha-256, for a project that was exported without it. of a large one it only gives the size.
-export const readProject = (file: Uint8Array | FileBytes | Blob, findFile?: FindFile) => takeApart(() => readParts(file, findFile));
-
-async function readParts(file: Uint8Array | FileBytes | Blob, findFile?: FindFile): Promise<ProjectBundle | null> {
+export async function readProject(
+  file: Uint8Array | FileBytes | Blob, findFile?: (hash: string) => Promise<Uint8Array | { size: number } | undefined>,
+): Promise<ProjectBundle | null> {
   const size = file instanceof Uint8Array ? file.length : file.size;
   const part = async (start: number, end: number) => file instanceof Uint8Array ? file.subarray(start, end)
     : file instanceof FileBytes ? file.slice(start, end) : new Uint8Array(await file.slice(start, end).arrayBuffer());
   const start = await part(0, HEADER_MIN);
   if (!isProjectBundle(start)) return null;
   const version = start[MAGIC_LEN];
-  if (version > LARGE) throw new ToolError('import-failed', 'This project was saved by a newer version of RzWeb.');
+  if (version > LARGE) throw new Error('This project was saved by a newer version of RzWeb.');
   if (version !== LARGE) {
     if (size > projectLimit) throw new ToolError('too-large', `A project file of this version can have up to ${inMiB(projectLimit)}.`);
     return readSmall(await part(0, size), findFile);
@@ -337,7 +322,7 @@ export async function readSealed(data: Uint8Array) {
   return { ...bundle, version, metadata, extras };
 }
 
-async function readSmall(data: Uint8Array, findFile?: FindFile): Promise<ProjectBundle> {
+async function readSmall(data: Uint8Array, findFile: Parameters<typeof readProject>[1]): Promise<ProjectBundle> {
   if (data[MAGIC_LEN] === VERSION) {
     const legacy = decodeProjectBundle(data);
     if (!legacy) throw new Error('Invalid legacy project.');

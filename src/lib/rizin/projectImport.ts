@@ -8,7 +8,7 @@ import { isLarge, unpackImage, type StoredImage } from '../../../mcp/src/revisio
 import { computeFileHash } from './analysisCache';
 import { openBytes, toBlob } from './blobSource';
 import { importFile, inWorker, type ReadOptions } from './fileImport';
-import { projectDamaged, readProject, takeApart, type ProjectBundle } from './projectBundle';
+import { readProject, type ProjectBundle } from './projectBundle';
 import { createContext, getArtifact, hasArtifact, recoverCachedProject, type StoredFile } from './contextStore';
 import { RizinInstance } from './RizinInstance';
 import { createRizinWorker } from './RizinLoader';
@@ -51,11 +51,9 @@ export async function unpackProject(bundle: ProjectBundle): Promise<Unpacked> {
   const { binary, metadata } = bundle;
   if (binary) {
     const image = FileBytes.of(binary);
-    return takeApart(async () => {
-      const { original = image, edits, ...rest } = await decodeExtras(bundle, image);
-      new EditHistory().restore(edits, image);
-      return { ...rest, original, image, edits };
-    });
+    const { original = image, edits, ...rest } = await decodeExtras(bundle, image);
+    new EditHistory().restore(edits, image);
+    return { ...rest, original, image, edits };
   }
   const file = bundle.original ?? (await getArtifact(metadata!.originalHash!))?.data;
   if (!file) throw new Error('The original file of this project is no longer stored.');
@@ -64,7 +62,7 @@ export async function unpackProject(bundle: ProjectBundle): Promise<Unpacked> {
   return { ...rest, original, image: stored ? unpackImage(stored, original) : original, stored };
 }
 
-const wrongFile = () => projectDamaged('The file does not match its hash.');
+export const wrongFile = () => new Error('The file does not match its hash.');
 
 // the file is stored when the library does not have it, and only when a project takes it.
 export async function storeFile<T>(file: Blob, hash: string, name: string, options: ReadOptions, take: (data: Uint8Array | StoredFile) => Promise<T>) {

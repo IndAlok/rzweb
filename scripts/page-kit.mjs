@@ -26,8 +26,8 @@ export const spoken = [];
 const checks = [];
 // with a reason a check is left out, and the log says so.
 export const check = (name, run, without) => checks.push({ name, run, without });
-// the answer to questions, a look at each worker message, the default file, and whether the disk of new engines can be full.
-export const page = { answer: false, alter: null, tiny: null, fillable: false };
+// the answer to questions, a look at each worker message, and the default file.
+export const page = { answer: false, alter: null, tiny: null };
 
 export function expect(ok, message) {
   if (!ok) throw Error(message);
@@ -65,30 +65,11 @@ new MutationObserver(() => {
 }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
 export const announced = phrase => spoken.filter(({ words, before }) => words.includes(phrase) && !before.includes(phrase)).length;
 
-const refuseWrites = () => {
-  const { put, add } = IDBObjectStore.prototype;
-  let full = false;
-  self.addEventListener('message', event => {
-    if (typeof event.data?.diskFull !== 'boolean') return;
-    event.stopImmediatePropagation();
-    full = event.data.diskFull;
-  });
-  const refuse = write => function (...args) {
-    if (full) throw new DOMException('Full', 'QuotaExceededError');
-    return write.apply(this, args);
-  };
-  Object.assign(IDBObjectStore.prototype, { put: refuse(put), add: refuse(add) });
-};
-const fillable = url => URL.createObjectURL(new Blob(
-  [`(${refuseWrites})();\nimportScripts(${JSON.stringify(new URL(url, location.href).href)});`], { type: 'text/javascript' }));
-
 // a serial engine with a slow reply also holds back everything after that reply.
 window.Worker = class extends Worker {
   constructor(url, options) {
-    const engine = /rizin\.worker[-.]/.test(url);
-    super(engine && page.fillable ? fillable(url) : url, options);
-    if (!engine) return;
-    this.fillable = page.fillable;
+    super(url, options);
+    if (!/rizin\.worker[-.]/.test(url)) return;
     // the engine that only looks at a file belongs to no tab, until it opens one.
     if (options?.name !== 'preview') this.watch();
     this.addEventListener('message', event => {
@@ -162,20 +143,15 @@ export async function store(name, mode, use, database = 'rzweb-contexts') {
     db.close();
   }
 }
-// the browser has no room for another file or revision, or for anything at all, until the returned function is called.
-export function fillDisk(whole = false) {
+// the browser has no room for another file or revision until the returned function is called.
+export function fillDisk() {
   const { put, add } = IDBObjectStore.prototype;
-  const engines = diskFull => { for (const worker of workers) if (worker.fillable && !worker.ended) worker.postMessage({ diskFull }); };
   const refuse = write => function (...args) {
-    if (whole || ['artifacts', 'revisions'].includes(this.name)) throw new DOMException('Full', 'QuotaExceededError');
+    if (['artifacts', 'revisions'].includes(this.name)) throw new DOMException('Full', 'QuotaExceededError');
     return write.apply(this, args);
   };
   Object.assign(IDBObjectStore.prototype, { put: refuse(put), add: refuse(add) });
-  if (whole) engines(true);
-  return () => {
-    Object.assign(IDBObjectStore.prototype, { put, add });
-    engines(false);
-  };
+  return () => Object.assign(IDBObjectStore.prototype, { put, add });
 }
 
 export const project = async name => (await store('contexts', 'readonly', rows => request(rows.getAll())))

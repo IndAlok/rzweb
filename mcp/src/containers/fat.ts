@@ -1,13 +1,26 @@
 import type { ByteSource } from '../fileBytes.js';
-import { fatDirectory, fileHeader, machoArch } from '../fileHeader.js';
+import { fileHeader, machoArch } from '../fileHeader.js';
 import { arMembers, isAr, type ArEntry } from './ar.js';
 import { bytesOf, check, part, viewOf } from './bytes.js';
 import { storedContent, type Format } from './container.js';
 
 const broken = 'The directory of this universal file is damaged.';
 
+function directory(head: Uint8Array) {
+  if (head.length < 8) return undefined;
+  const view = viewOf(head);
+  const magic = view.getUint32(0);
+  if (![0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca].includes(magic)) return undefined;
+  const little = magic === 0xbebafeca || magic === 0xbfbafeca;
+  const wide = view.getUint32(0, little) === 0xcafebabf;
+  const count = view.getUint32(4, little);
+  // java class files share the first four bytes, and none has a version below 45.
+  if (!count || count > 4096 || magic === 0xcafebabe && count >= 45) return undefined;
+  return { little, wide, count };
+}
+
 function* slices(source: ByteSource): Generator<ArEntry | undefined, void, void> {
-  const { little, wide, count } = fatDirectory(viewOf(bytesOf(source, 0, 8)))!;
+  const { little, wide, count } = directory(bytesOf(source, 0, 8))!;
   const step = wide ? 32 : 20;
   const end = 8 + count * step;
   const view = viewOf(bytesOf(source, 8, count * step));
@@ -39,6 +52,6 @@ export const fat: Format = {
   id: 'macho',
   name: 'Universal Mach-O',
   endings: ['.dylib'],
-  matches: (head) => !!fatDirectory(viewOf(head)),
+  matches: (head) => !!directory(head),
   open: (source) => ({ members: () => slices(source), open: ({ offset, size }: ArEntry) => storedContent(part(source, offset, size)) }),
 };

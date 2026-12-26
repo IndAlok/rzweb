@@ -134,11 +134,6 @@ it('adds what the row of a listing knows to the menu of its address', () => {
   expect(all.map(entry => [entry!.label, entry!.hint])).toEqual([['0x2040', undefined], ['0x3000', 'obj.table']]);
   all[1]!.run!();
   expect(several.follow).toHaveBeenCalledWith(0x3000);
-  // the names in the text of a line are beside the name of its address.
-  expect(labels()).not.toContain('Rename in this line');
-  const renames = [{ label: 'var_ch', run: vi.fn() }];
-  expect(labels({ renames }).slice(5, 8)).toEqual(['Rename', 'Rename in this line', 'Set type']);
-  expect(addressEntries(page(), undefined, row({ renames })).find(entry => entry?.label === 'Rename in this line')!.items!()).toEqual(renames);
   const own = row();
   const entries = addressEntries(page(), undefined, own);
   entries.find(entry => entry?.label === 'Open in second pane')!.run!();

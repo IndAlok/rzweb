@@ -129,12 +129,11 @@ export interface Processor {
 export const processorPlugins = (run: Run) =>
   parseNativeJson('{' + run('Laj').trim().slice(1, -1) + '}') as Record<string, { bits: string; description: string; features: string }>;
 
-// the names say how a decoder is made as well.
-const subjectOf = (description: string) => description.replace(/^Disassembler for the |(?: \S+-based)? (?:disassembler|disassembly plugin)$/, '');
-
 export function listProcessors(run: Run): Processor[] {
+  // the names say how the decoder is made as well.
+  const tail = /(?: \S+-based)? (?:disassembler|disassembly plugin)$/;
   return Object.entries(processorPlugins(run)).filter(([arch, { features }]) => arch !== 'null' && features.includes('d'))
-    .map(([arch, { bits, description }]) => ({ arch, description: subjectOf(description), bits: bits.trim().split(' ').map(Number) }));
+    .map(([arch, { bits, description }]) => ({ arch, description: description.replace(tail, ''), bits: bits.trim().split(' ').map(Number) }));
 }
 
 const orders: Record<Look['order'], string> = {
@@ -145,8 +144,7 @@ const orders: Record<Look['order'], string> = {
 export const lookText = ({ kind, entropy, order }: Look) =>
   `${kind ? `Its first bytes are those of: ${kind}. ` : ''}${orders[order]}, with ${entropy} of 8 bits a byte.`;
 
-export const listFormats = (run: Run) => (list(run, 'Lij') as { name: string; description: string }[]).filter(({ name }) => name !== 'any')
-  .map(({ name, description, ...more }) => ({ name, description: subjectOf(description), ...more }));
+export const listFormats = (run: Run) => (list(run, 'Lij') as { name: string; description: string }[]).filter(({ name }) => name !== 'any');
 
 export interface ProcessorOptions {
   cpus: string[];

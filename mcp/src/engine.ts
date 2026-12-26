@@ -69,8 +69,6 @@ interface EmscriptenModule {
   // asked while a command runs. true ends it like ctrl-c.
   breakRequested?: () => boolean;
   messages?: string[];
-  // the files of the plugins that it has loaded.
-  linkedPlugins?: string[];
 }
 
 // the glue binds the console when it loads. stdout belongs to the protocol.
@@ -330,8 +328,8 @@ export class WasmEngine {
   }
 
   async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, options, hash, ending, debugFile }: OpenOptions = {}): Promise<void> {
-    this.close();
     await this.ensureModule();
+    this.close();
     const api = this.api!;
     const mod = this.module!;
     const id = api.createSession();
@@ -558,7 +556,5 @@ export class WasmEngine {
     this.liveContextId = null;
     this.target = this.loadBase = this.ownBase = undefined;
     this.record = emptyRecord();
-    // the code of a plugin that a command loaded can have changed the engine, so the next project starts a new one.
-    if (this.module?.linkedPlugins?.some(path => !path.startsWith('/home/'))) this.module = this.api = null;
   }
 }

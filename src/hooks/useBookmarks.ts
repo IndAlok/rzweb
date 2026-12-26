@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/lib/toast';
 import type { RizinInstance } from '@/lib/rizin';
 import type { Address } from '@/lib/rizin/analysisModel';
-import { getContext } from '@/lib/rizin/contextStore';
+import { getContext, toggleBookmark } from '@/lib/rizin/contextStore';
 import { reasonOf } from '@/lib/rizin/projectInfo';
-import { keepMarks } from '@/lib/rizin/saveMarks';
 import { address64, compareAddresses } from '@/lib/rizin/mappedPage';
 import { placeBookmark } from '../../mcp/src/savedMarks';
 
@@ -36,7 +35,7 @@ export function useBookmarks(id: string | null, instance: RizinInstance | null, 
     if (instance.temporary) {
       next = placeBookmark(inMemory(instance), address, name);
       temporary.set(instance, next);
-    } else next = (await keepMarks(id, { bookmarks: [{ address, name }] })).bookmarks ?? none;
+    } else next = await toggleBookmark(id, address, name);
     // another file can be on screen by now.
     setKnown(last => last && last.instance !== instance ? last : { instance, marks: next });
   }, [id, instance]);

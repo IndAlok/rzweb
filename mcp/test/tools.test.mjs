@@ -8,7 +8,6 @@ import { test } from 'node:test';
 import { inventoryPath } from '../dist/engine.js';
 import { parseNativeJson } from '../dist/nativeJson.js';
 import { errorCodes } from '../dist/toolError.js';
-import { chip } from './chip.mjs';
 import { start } from './stdio.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_OLDER_WASM_DIR, RZWEB_TEST_ELF: sample, RZWEB_NATIVE, RZWEB_CONTAINERS } = process.env;
@@ -30,7 +29,6 @@ const editTools = main => ({
   edit_decode_overrides: { address: main, change: { kind: 'size', bytes: 2 } },
   attach_file: { path: sample, as: 'copy' },
   apply_signatures: { path: 'own.pat' },
-  load_registers: { path: 'chip.svd' },
   link_library: { library: 'libc.so.6' },
   detach_file: { path: 'copy' },
   edit_mapping: { change: { kind: 'add', offset: 0, address: '0x10000000', size: 16 } },
@@ -133,10 +131,9 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
 
     const before = (await call('context_get', on)).currentRevisionId;
     if (flags.length) {
-      for (const [name, text] of [['own.pat', '4883EC084883C408C3' + '.'.repeat(46) + ' 00 0000 0009 :0000 _fini \n'], ['chip.svd', chip]]) {
-        await writeFile(join(root, name), text);
-        await call('attach_file', { ...on, path: join(root, name) });
-      }
+      const pattern = join(root, 'own.pat');
+      await writeFile(pattern, '4883EC084883C408C3' + '.'.repeat(46) + ' 00 0000 0009 :0000 _fini \n');
+      await call('attach_file', { ...on, path: pattern });
     }
     for (const [name, args] of Object.entries(editTools(main))) {
       const input = { ...on, ...args, ...(name === 'context_pin_revision' && { revision_id }), ...(name === 'link_library' && { project_id: context_id }) };

@@ -127,7 +127,6 @@ Rizin's decoders for every processor are compared on random bytes (suite `target
 | s390x, loongarch, bpf | 64 | tested | `s390x.o`, `loong64.o`, `bpf.o` |
 | hexagon, m68k, xtensa | 32 | tested | `hexagon.o`, `m68k.o`, `xtensa.o` |
 | msp430, avr | 16 | tested | `msp430.o`, `avr.o` |
-| siemens s7 (mc7), kalray kvx, zpu, jaguar gpu | 8, 32, 64, 32, 16 | partly | their decoders, compared with the same plugins in a native build |
 | all others | | partly | only their decoders |
 
 Rizin's emulation was compared with a real processor only for x86.

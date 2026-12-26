@@ -11,7 +11,7 @@ type Args = Record<string, any>;
 
 // these save nothing but one revision of the project, so they can run once without it.
 export const tried = ['rename_function', 'set_comment', 'set_highlight', 'edit_flag', 'edit_type', 'edit_typed_address', 'edit_mapping', 'edit_decode_overrides',
-  'edit_function_analysis', 'edit_setting', 'apply_signatures', 'load_registers', 'detach_file'];
+  'edit_function_analysis', 'edit_setting', 'apply_signatures', 'detach_file'];
 
 const listing = (run: Run, address: string) => run('pd 1 @ ' + address);
 const looks: Record<string, (run: Run, args: Args, renamed: boolean) => string> = {

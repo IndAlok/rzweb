@@ -23,11 +23,10 @@ import { TargetPreview } from '@/lib/rizin/targetPreview';
 import { isStorageFull } from '@/lib/rizin/transaction';
 import { cn } from '@/lib/utils';
 import { formatSize } from '@/lib/utils/format';
-import { headWords, noHeader } from '@/lib/firstBytes';
+import { headWords } from '@/lib/firstBytes';
 import { useSettingsStore, useTabStore } from '@/stores';
 import { savedFile, type LoadedFile } from '@/stores/fileStore';
 import { checkFileSize, wholeFileBytes } from '../../../mcp/src/fileBytes';
-import { fileFormats } from '../../../mcp/src/formatList';
 import { projectName } from '../../../mcp/src/names';
 import { depths } from '../../../mcp/src/passes';
 import { stages } from '../../../mcp/src/stages';
@@ -68,8 +67,6 @@ interface Props {
   onOpen: (file: LoadedFile) => void;
   // the file was taken away while it was saved. its project is in the library.
   onLeft?: () => void;
-  // what the file is when only its content says so.
-  onFound?: (what: string) => void;
   openButton?: RefObject<HTMLButtonElement | null>;
   // more buttons beside the main one of a dialog.
   children?: ReactNode;
@@ -79,7 +76,7 @@ interface Props {
   direct?: boolean;
 }
 
-export function OpenOptions({ file: picked, temporary, onTemporary, source, beginning, onOpen, onLeft, onFound, openButton, children, frame, direct }: Props) {
+export function OpenOptions({ file: picked, temporary, onTemporary, source, beginning, onOpen, onLeft, openButton, children, frame, direct }: Props) {
   const usualDepth = useSettingsStore(({ noAnalysis, analysisDepth }) => noAnalysis ? 0 : analysisDepth);
   const { openWritable: writable, setOpenWritable, startScript } = useSettingsStore();
   const tabs = useTabStore(state => state.tabs);
@@ -157,7 +154,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
   useEffect(() => {
     if (!file) return;
     let active = true;
-    file.slice(0, 65536).arrayBuffer().then(data => fileHeader(data) ?? headWords(data) ?? [], () => ['Preview unavailable'])
+    file.slice(0, 65536).arrayBuffer().then(data => fileHeader(data) ?? headWords(data) ?? ['No recognized header in the first 64 KiB'], () => ['Preview unavailable'])
       .then(text => { if (active) setHeader(text); });
     const engine = file.size ? new TargetPreview(file) : null;
     setLooking(engine && { file, engine });
@@ -169,10 +166,6 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
 
   const detected = useAnswer(preview, 'file', engine => engine.describe());
   const ownBase = detected?.value?.base;
-  const format = detected?.value?.format && (fileFormats.find(([id]) => id === detected.value!.format)?.[1] ?? detected.value.format);
-  const holds = list?.level.length === 0 && !list.listing?.behind ? list.listing?.format : undefined;
-  const itself = holds ?? (member ? undefined : format);
-  useEffect(() => { if (itself) onFound?.(itself); }, [itself, onFound]);
   // what a container says about a file counts when the file does not say it itself. until that is known, it does not open.
   const place = detected && !detected.value?.format ? member?.place : undefined;
   const undecided = !!member?.place && !!size && (!detected || !!place && !filled);
@@ -448,7 +441,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       {refusal && <p role="alert" className="text-danger">{refusal}</p>}
     </div>
     <div>
-      {(!direct || member) && <p className="flex"><span className="w-[124px] shrink-0 text-ink-2">Header preview</span><span className="min-w-0">{header && (header.join(', ') || (member ? format : itself) || noHeader) || 'Reading…'}</span></p>}
+      {(!direct || member) && <p className="flex"><span className="w-[124px] shrink-0 text-ink-2">Header preview</span><span className="min-w-0">{header?.join(', ') ?? 'Reading…'}</span></p>}
       {!!size && (detected?.problem ? <p role="alert">Rizin could not look at this file. {detected.problem}</p>
         : <FactTable detected={detected?.value} opened={differs ? opened?.value : undefined} />)}
       {!!size && !detected && <p role="status" className="sr-only">Rizin is looking at the file…</p>}

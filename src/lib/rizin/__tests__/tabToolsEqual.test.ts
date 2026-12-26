@@ -108,7 +108,7 @@ const steps = (raw: boolean): Step[] => [
   ['disasm', address => ({ address, count: 10 })], ['context_get'], ['project_files'],
   ...raw ? [] : [['edit_mapping', { change: { kind: 'add', offset: 0, address: '0x10000000', size: 64 } }] as Step, ['list_records', { table: 'omlj' }] as Step],
   // what cannot be answered.
-  ['debug_companion_records'], ['apply_signatures', { path: 'nothing' }], ['load_registers', { path: 'nothing' }], ['detach_file', { path: 'nothing' }], ['source_lines', address => ({ address })],
+  ['debug_companion_records'], ['apply_signatures', { path: 'nothing' }], ['detach_file', { path: 'nothing' }], ['source_lines', address => ({ address })],
   ['context_pin_revision', { revision_id: 'nothing', pinned: true }], ['context_restore_revision', { revision_id: 'nothing' }],
   ['disasm', { address: 'somewhere' }], ['disasm', { address: '0xffffffffffff', count: 3 }], ['rename_function', { address: '0xfffffff0', name: 'nothing' }],
   ['edit_type', { change: { kind: 'import', source: 'struct {{' } }], ['list_records', { table: 'nope' }], ['command', { command: 'thereisnosuchcommand' }],

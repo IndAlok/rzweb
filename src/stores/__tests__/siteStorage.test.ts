@@ -22,11 +22,8 @@ it.each(Object.keys(places) as (keyof typeof places)[])('works where the storage
   expect(() => useScriptStore.getState().upsertScript('mine', 'aaa')).toThrow();
   expect(useScriptStore.getState().scripts).toEqual(scripts);
   const { useExtensionStore } = await import('../extensionStore');
-  const { useMessages } = await import('@/lib/toast');
-  useMessages.setState({ notices: [] });
   useExtensionStore.getState().setEnabled(false);
   expect(useExtensionStore.getState().enabled).toBe(false);
-  expect(useMessages.getState().notices.map(({ title }) => title)).toEqual(place === 'full' ? ['Settings not saved'] : []);
   expect(silent).not.toHaveBeenCalled();
 });
 

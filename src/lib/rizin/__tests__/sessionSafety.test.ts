@@ -243,13 +243,6 @@ withEngine('refuses a raw project whose addresses the open file does not have', 
     new TextEncoder().encode(new TextDecoder().decode(project).replace(/^rzweb=.*\n/m, ''));
   await expect(session.importProject(unnamed(foreign))).rejects.toThrow('does not have');
   const own = await session.exportProject('raw');
-  const shown = names(session);
-  const file = new TextDecoder().decode(own).indexOf('/core/file\n') + 11;
-  const damage = 'This Rizin project was cut off or changed. Copy or download it again, or save it again in Rizin. ';
-  for (const [project, reason] of [[own.subarray(0, own.length >> 1), 'invalid content'], [own.map((byte, i) => i === file ? 0x9c : byte), 'UTF-8']] as const) {
-    await expect(session.importProject(project)).rejects.toThrow(new RegExp(`^${damage}.*${reason}`));
-    expect(names(session)).toEqual(shown);
-  }
   await session.importProject(own);
   expect(session.allNotices).toEqual([]);
   await session.importProject(unnamed(own));

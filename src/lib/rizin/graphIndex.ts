@@ -93,18 +93,9 @@ const count = (n: number, noun: string) => n + ' ' + noun + (n === 1 ? '' : 's')
 
 // how much of the whole graph is on screen.
 export function graphShare({ nodes, edges, totals }: GraphElements, variant: 'cfg' | 'call') {
-  if (variant === 'call') {
-    const functions = nodes.filter(({ kind }) => !kind).length;
-    const all = totals.functions ?? totals.nodes;
-    const imports = nodes.filter(({ kind }) => kind === 'import').length;
-    const places = nodes.length - functions - imports;
-    const beside = [imports && count(imports, 'import'), places && count(places, 'other place')].filter(Boolean).map(part => ', ' + part).join('');
-    return nodes.length === totals.nodes && edges.length === totals.edges
-      ? count(functions, 'function') + beside + ', ' + count(edges.length, 'call')
-      : `Showing ${functions} of ${count(all, 'function')}${beside} and ${edges.length} of ${count(totals.edges, 'call')}`;
-  }
+  const [node, edge] = variant === 'call' ? ['function', 'call'] : ['block', 'edge'];
   return nodes.length === totals.nodes && edges.length === totals.edges
     // a target outside the function is none of its blocks.
-    ? count(nodes.filter(({ external }) => !external).length, 'block') + ', ' + count(edges.length, 'edge')
-    : `Showing ${nodes.length} of ${count(totals.nodes, 'block')} and ${edges.length} of ${count(totals.edges, 'edge')}`;
+    ? count(nodes.filter(({ external }) => !external).length, node) + ', ' + count(edges.length, edge)
+    : `Showing ${nodes.length} of ${count(totals.nodes, node)} and ${edges.length} of ${count(totals.edges, edge)}`;
 }

@@ -1,6 +1,7 @@
-import { changeMarks, type MarkChanges } from '../../../mcp/src/savedMarks';
+import { changeMarks, keepSearch, placeBookmark, type MarkChanges } from '../../../mcp/src/savedMarks';
 import { removeTalksOf } from '../assistant/kept';
 import type { IDBPObjectStore, IDBPTransaction } from 'idb';
+import type { SavedQuery } from '../../../mcp/src/workspaceSearch';
 import { readRecord } from '../../../mcp/src/analysisRecord';
 import { presentTarget, type RawTarget } from '../../../mcp/src/target';
 import type { AttachedBytes, Workspace } from '../../../mcp/src/projectExtras';
@@ -11,8 +12,7 @@ import { withoutWork, type ProjectFile } from '../../../mcp/src/projectFiles';
 import { endingOf, projectName } from '../../../mcp/src/names';
 import { checkRevision, functionCount, projectBase, untouchedAnalysis, type RevisionOrigin } from '../../../mcp/src/revision';
 import { isFileUse, requireSound, soundContext, works } from './soundRecord';
-import { applyMarks, withKeptMarks, type ProjectMarks } from './keptMarks';
-import { cardKey, getContext as getStored, getDB, hasArtifact, listContexts, type ProjectCard, type StoredContext } from './contextList';
+import { cardKey, getContext, getDB, hasArtifact, listContexts, type ProjectCard, type StoredContext } from './contextList';
 import { heldOf } from './jobLock';
 import { atomicRemoval, atomicWrite, isStorageFull } from './transaction';
 import { imageHash, isLarge, packImage, unpackImage, type StoredImage } from '../../../mcp/src/revisionImage';
@@ -20,12 +20,7 @@ import { readRecoverySource, computeFileHash } from './analysisCache';
 import { openBytes } from './blobSource';
 import type { ContextRevision, RevisionReason, RzwebContext, StoredArtifact } from '../context/types';
 
-export { hasArtifact, listContexts, readCards, settleJobs, storageRefused, type ProjectCard } from './contextList';
-
-export async function getContext(id: string): Promise<RzwebContext | undefined> {
-  const context = await getStored(id);
-  return context && withKeptMarks(context);
-}
+export { getContext, hasArtifact, listContexts, readCards, settleJobs, storageRefused, type ProjectCard } from './contextList';
 
 export interface StorageLimits {
   // automatic snapshots each project keeps.
@@ -318,8 +313,7 @@ async function insertContext(params: NewContext, recoveryKey?: string): Promise<
       }
       await index.put({ contextId: recoveryKey, recoveredId: id });
     }
-    const stored: StoredContext | undefined = params.source ? soundContext(await tx.objectStore('contexts').get(params.source)) : undefined;
-    const source = stored && withKeptMarks(stored);
+    const source: StoredContext | undefined = params.source ? soundContext(await tx.objectStore('contexts').get(params.source)) : undefined;
     let { log } = params;
     if (source) {
       const { notes, tags, searches, bookmarks, text, seek, editedFrom } = source;
@@ -766,26 +760,27 @@ export async function forkContext(sourceId: string, name?: string, revisionId?: 
 
 export { computeFileHash };
 
-export class NotesChanged extends Error {
-  constructor() {
-    super('These notes were changed in another tab. Copy your text, then open them again.');
-  }
-}
-
-export async function saveMarks(id: string, changes: ProjectMarks): Promise<RzwebContext> {
+export async function toggleBookmark(id: string, address: number | string, name: string | null) {
   const db = await getDB();
   return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
     const ctx = soundContext(await tx.store.get(id) as StoredContext | undefined);
     if (!ctx) throw new Error('Project no longer exists.');
-    if (changes.notes && (ctx.notes ?? '') !== changes.notes.seen) throw new NotesChanged();
-    const next = { ...applyMarks(ctx, changes), updatedAt: Math.max(Date.now(), ctx.updatedAt + 1) };
-    await tx.store.put(next);
-    return next;
+    const bookmarks = placeBookmark(ctx.bookmarks, address, name);
+    await tx.store.put({ ...ctx, bookmarks, updatedAt: Math.max(Date.now(), ctx.updatedAt + 1) });
+    return bookmarks;
   });
 }
 
-export const toggleBookmark = async (id: string, address: number | string, name: string | null) => (
-  (await saveMarks(id, { bookmarks: [{ address, name }] })).bookmarks ?? []);
+// replaces the notes that the writer saw last.
+export async function saveNotes(id: string, notes: string, seen: string): Promise<void> {
+  const db = await getDB();
+  return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
+    const ctx = soundContext(await tx.store.get(id) as StoredContext | undefined);
+    if (!ctx) throw new Error('Project no longer exists.');
+    if ((ctx.notes ?? '') !== seen) throw new Error('These notes were changed in another tab. Copy your text, then open them again.');
+    await tx.store.put({ ...ctx, notes, updatedAt: Math.max(Date.now(), ctx.updatedAt + 1) });
+  });
+}
 
 export async function saveCard(id: string, change: ProjectCard) {
   const db = await getDB();
@@ -1004,5 +999,16 @@ export async function rememberDebugCompanion(id: string, artifactHash: string, r
     const key = 'debug:' + id;
     if (records) await index.put({ contextId: key, artifactHash, records });
     else await index.delete(key);
+  });
+}
+
+export async function saveSearch(id: string, name: string, query: SavedQuery['query'] | null) {
+  const db = await getDB();
+  return atomicWrite(() => db.transaction('contexts', 'readwrite'), async tx => {
+    const ctx: StoredContext | undefined = soundContext(await tx.store.get(id));
+    if (!ctx) throw new Error('The project no longer exists.');
+    const next = keepSearch(ctx.searches, name, query);
+    await tx.store.put({ ...ctx, searches: next, updatedAt: Math.max(Date.now(), ctx.updatedAt + 1) });
+    return next;
   });
 }

@@ -3,7 +3,6 @@ import { openZip, zip } from './containers/zip.js';
 import { FileBytes } from './fileBytes.js';
 import { hasPatch, type RuntimeManifest } from './runtimeManifest.js';
 import { sha256 } from './sha256.js';
-import { deviceOf } from './svd.js';
 import { ToolError } from './toolError.js';
 
 // what the manifest of a pack says about it.
@@ -26,9 +25,6 @@ export interface ReferenceData {
   pack?: PackInfo;
   signatures: DataFile[];
   formats: DataFile[];
-  // a register description, and the microcontroller that it names.
-  registers?: DataFile;
-  device?: string;
 }
 
 const packId = 'rzweb-data';
@@ -84,7 +80,7 @@ function readDefinitions(data: Uint8Array) {
 }
 
 export function isReferenceData(path: string, data: Uint8Array) {
-  if (signatureFile.test(path) || deviceOf(path, data) !== undefined || !readDefinitions(data)) return true;
+  if (signatureFile.test(path) || !readDefinitions(data)) return true;
   try {
     return typeof openPack(data) === 'object';
   } catch {
@@ -93,16 +89,14 @@ export function isReferenceData(path: string, data: Uint8Array) {
   }
 }
 
-// reads a pack, a signature file, a register description or a format file. engine is the release of rizin that is going to use it.
+// reads a pack, a signature file or a format file. engine is the release of rizin that is going to use it.
 export async function readReferenceData(path: string, data: Uint8Array, engine?: string): Promise<ReferenceData> {
   const [ending] = signatureFile.exec(path) ?? [];
   if (ending) return { signatures: [{ path: 'signatures' + ending.toLowerCase(), data }], formats: [] };
-  const device = deviceOf(path, data);
-  if (device !== undefined) return { signatures: [], formats: [], device, registers: { path: 'registers.svd', data } };
   const opened = openPack(data);
   if (typeof opened !== 'object') {
     const wrong = opened ?? readDefinitions(data);
-    if (wrong) throw invalid(path + ' is no signature file (.sig, .pat), register description (.svd), pack or format file. ' + wrong);
+    if (wrong) throw invalid(path + ' is no signature file (.sig, .pat), pack or format file. ' + wrong);
     return { signatures: [], formats: [{ path, data }] };
   }
   const { pack, members, manifest } = opened;
