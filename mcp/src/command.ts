@@ -17,8 +17,6 @@ export interface TimedCommand extends CommandReport {
   stderr: string;
   // ended by the user. the output and effects so far were kept.
   interrupted?: boolean;
-  // what to do when it failed or had nothing to show.
-  advice?: string;
 }
 export type CheckedCommand = (id: number, command: string, limit: number) => CommandReport;
 

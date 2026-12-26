@@ -26,7 +26,6 @@ import { currentRecords } from '../../../mcp/src/elfCompanion';
 import { SessionFiles, type FilesChange, type NewFile } from './sessionFiles';
 import { editMaps, knownMaps, lostText, mapChanges, readMaps, restoreMaps, type MapChanges, type MapEdit, type OpenMap } from '../../../mcp/src/fileMaps';
 import { readCatalog } from '../../../mcp/src/commandHelp';
-import { commandAdvice } from '../../../mcp/src/commandAdvice';
 import { prepareSetting, readSettings, refusedSetting, settingValues, textListing } from '../../../mcp/src/settings';
 import { countText, planSteps, stepsText, type AnalysisPlan, type Step, type StepId } from '../../../mcp/src/passes';
 import { endingOf, programName } from '../../../mcp/src/names';
@@ -3111,7 +3110,6 @@ export class RizinSession {
         const written = this.fileImage !== before;
         if (result.error && !result.stderr.trim()) result.error = refusedSetting(this.readPlain, originalCmd) ?? result.error;
         if (!this.writeMode && !written && writesBytes(originalCmd)) result.error = lockedReason(result);
-        if (this.hasNativeSession() && !result.interrupted) result.advice = commandAdvice(this.readPlain, originalCmd, result, result.stderr);
         const effect = written ? 'file' : commandEffect(originalCmd, result);
         if (!result.error) this.countStages(depthAfter(depth, originalCmd, result.stderr), written && !writesBytes(originalCmd));
 

@@ -114,13 +114,3 @@ test('a line that analyzes and writes changes only the bytes it names', { skip }
   assert.equal(await run(`p8 12 @ ${main}`), code.toString('hex') + '90');
   assert.equal(await bytes(), before);
 });
-
-test('a command that has nothing to show says what to do first', { skip }, async t => {
-  const { call } = await workspace(t, true, true);
-  const { context_id } = await call('context_create', { path: join(fixtures, 'tiny') });
-  const advice = async (command, failure) => (await call('command', { context_id, command }, failure)).advice;
-  assert.equal(await advice('afl'), 'No functions are known. The file is not analyzed yet, aaa does that.');
-  await call('command', { context_id, command: 'aaa' });
-  assert.equal(await advice('afl'), undefined);
-  assert.match(await advice('an @ main', true), /uses no name\. an <name> gives one/);
-});
