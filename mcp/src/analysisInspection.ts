@@ -10,6 +10,7 @@ import { mappedRange } from './mappedPage.js';
 import { list, parseNativeJson } from './nativeJson.js';
 import { editOperand, shownInstruction, type Hint, type OperandEdit } from './operandHints.js';
 import type { Counts, Delta } from './passes.js';
+import { typeOver } from './typeLayout.js';
 import { typeArgument } from './typeWorkspace.js';
 
 type Run = (command: string) => string;
@@ -88,7 +89,7 @@ function hintAt(run: Run, at: string) {
 }
 
 function decodeOverridesAt(run: Run, at: string) {
-  return { address: at, instruction: shownInstruction(run, at), hint: hintAt(run, at), data: marksInRange(run, at, 1) };
+  return { address: at, instruction: shownInstruction(run, at), hint: hintAt(run, at), data: marksInRange(run, at, 1), type: typeOver(run, at) };
 }
 
 export function describeDecodeOverrides(run: Run, address: Address) {

@@ -42,6 +42,21 @@ withEngine.for<[string, string[]]>([
   expect(await engine(`p8 8 @ ${main}`)).toBe(before);
 });
 
+withEngine('a typing error that begins like another command is said to not exist, and only a real write asks for the lock', async ({ onTestFinished }) => {
+  const { session } = await openTiny();
+  onTestFinished(() => session.close());
+  for (const name of ['what', 'wfoo', 'wo', 'ytx', 'dcz', 'drz', 'Rx']) {
+    expect(await session.executeCommandDetailed(name + ' 1'), name).toMatchObject({ status: 'unknown', error: expect.stringContaining(`Command '${name}' does not exist.`) });
+    const script = await session.runScript(name + ' 1', 'rz');
+    expect([JSON.stringify(script), script.locked], name).toEqual([expect.stringContaining(`Command '${name}' does not exist.`), undefined]);
+  }
+  const names = Object.keys(session.getCommandCatalog()!).map(name => name.trim());
+  // `wc` and `wm` change settings, `wD/` and `which` only read, and a clipboard keeps what `y` takes.
+  const reading = /^(?:w(?:[cm].*|D\/|hich)|y(?![ty]$).*)$/;
+  for (const name of names.filter(name => /^[wy]/.test(name)))
+    expect(!!(await session.executeCommandDetailed(name + ' 1 2')).locked, name).toBe(!reading.test(name));
+});
+
 withEngine.for<[string, string[]]>([
   ['oo+', ['oo+']],
   ['io.cache', ['e io.cache=true']],

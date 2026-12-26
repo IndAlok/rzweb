@@ -55,9 +55,9 @@ export async function readAsset(
 }
 
 export async function verifiedManifest(base: string, pin: string, request = fetch) {
-  if (!/^[0-9a-f]{64}$/.test(pin)) throw new Error('Invalid runtime manifest digest.');
+  if (!/^[0-9a-f]{64}$/.test(pin)) throw new Error('The hash of the list of engine files is not valid.');
   const raw = await readAsset(base, 'manifest.json', request, (_, digest) => {
-    if (digest !== pin) throw new Error('Runtime manifest mismatch.');
+    if (digest !== pin) throw new Error('The list of engine files does not match its hash.');
   });
   return { manifest: parseManifest(new TextDecoder().decode(raw)), raw };
 }
@@ -67,7 +67,7 @@ export async function runtimeReport(base: string, pin: string, evidence?: string
   const { manifest, raw } = await verifiedManifest(base, pin, request);
   if (!evidence) return { manifest, raw };
   const packed = await readAsset(base, inventoryFile, request, (_, digest) => {
-    if (digest !== evidence) throw new Error('Native report digest mismatch.');
+    if (digest !== evidence) throw new Error('The report of the engine does not match its hash.');
   });
   const report = inventoryText(new Uint8Array(packed));
   return { manifest, raw, inventory: parseInventory(report, manifest, pin), report };

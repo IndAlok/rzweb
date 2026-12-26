@@ -111,7 +111,7 @@ export class TabEngine implements ToolEngine {
   }
 
   commandResult(command: string, call: 'command' | 'query' = 'command', limit = 16 * 1024 * 1024) {
-    if (this.closed) throw new Error('No live context.');
+    if (this.closed) throw new Error('The file is not open any more.');
     const report = this.host.run(command, call, limit);
     this.stopped ||= report.interrupted;
     return report;
@@ -170,7 +170,7 @@ export class TabEngine implements ToolEngine {
   }
 
   importTypes(data: Uint8Array) {
-    if (!this.host.runtime.hasHeaderImport) throw new ToolError('unsupported', 'C header import requires a runtime that reports parser failures.');
+    if (!this.host.runtime.hasHeaderImport) throw new ToolError('unsupported', 'This engine cannot check C declarations. Install a newer one to import them.');
     this.withFiles([{ path: 'types.h', data }], folder => { this.cmd('to ' + folder + '/types.h'); });
   }
 
@@ -320,7 +320,7 @@ export class TabStore implements ToolStore {
 
   async pinRevision(_: string, revisionId: string, pinned: boolean) {
     const row = (await this.listRevisions()).find(({ id }) => id === revisionId);
-    if (!row) throw new ToolError('not-found', 'Unknown project revision.');
+    if (!row) throw new ToolError('not-found', 'This version of the project is not saved any more.');
     await this.host.library.pinRevision(this.savedId(), revisionId, pinned);
     return { ...row, pinned };
   }

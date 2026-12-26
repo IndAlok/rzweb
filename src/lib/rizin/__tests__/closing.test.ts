@@ -143,6 +143,6 @@ it('knows what the engine works on and since when', async () => {
   await expect(cancel).rejects.toThrow('late');
   expect(instance.busySince).toBe(start + 3000);
   instance.abandon();
-  await expect(analysis).rejects.toThrow('discarded');
+  await expect(analysis).rejects.toThrow('The engine was closed.');
   expect(instance.busySince).toBeNull();
 });

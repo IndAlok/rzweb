@@ -128,8 +128,8 @@
 /* the block cursor has to stay visible when the system chooses the colours. */
 @media (forced-colors: active) {
   /* backgrounds and shadows are gone here, and most selections show in nothing else. */
-  :is(.block-cursor, [role^='menuitem']:focus, [aria-selected='true'], [data-selected='true'], [aria-pressed='true'], [aria-current='true']),
-  :is(.block-cursor, [role^='menuitem']:focus) * {
+  :is(.block-cursor, [role^='menuitem']:focus, [aria-selected='true'], [data-selected='true'], [aria-pressed='true'], [aria-current='true'], .cm-searchMatch-selected),
+  :is(.block-cursor, [role^='menuitem']:focus, .cm-searchMatch-selected) * {
     forced-color-adjust: none;
     background: Highlight !important;
     color: HighlightText !important;
@@ -138,6 +138,24 @@
   :is([aria-selected='true'], [data-selected='true'], [aria-pressed='true'], [aria-current='true']) * {
     background-color: transparent !important;
     color: inherit !important;
+  }
+
+  /* the text of a selection in the script editor lies over its ground. */
+  .cm-selectionBackground {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    opacity: 0.4;
+  }
+
+  /* a shape without words, such as the point of an unsaved file, is nothing but its colour. */
+  :is(.bg-ink, .bg-ink-2, .bg-danger, .bg-rule):empty:not([class*='forced-colors:']),
+  .tab[data-state='active']::after,
+  .busy i {
+    background: CanvasText;
+  }
+
+  .busy-line::before {
+    background: linear-gradient(90deg, CanvasText 24px, transparent 0);
   }
 
   /* further lines of the instruction that the cursor is on. */

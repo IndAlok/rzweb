@@ -154,7 +154,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
       <DialogPanel title="Import C declarations" text="Open headers or write C declarations. Review them before you add them to this project." width="lg"
         className="grid content-start gap-3" submit={() => void edit({ kind: 'import', source })}
         actions={<>
-          {!rizin.hasHeaderImport && <p className="mr-auto min-w-0 flex-1 text-xs text-ink-2 max-sm:basis-full">Install a runtime with checked C header import to use this action.</p>}
+          {!rizin.hasHeaderImport && <p className="mr-auto min-w-0 flex-1 text-xs text-ink-2 max-sm:basis-full">This engine cannot check C declarations. Install a newer one to import them.</p>}
           <Button type="button" variant="outline" disabled={busy} onClick={() => void leave()}>Cancel</Button>
           <Button type="submit" disabled={busy || !source.trim() || !rizin.hasHeaderImport}>{busy ? 'Importing…' : 'Import declarations'}</Button>
         </>}>
@@ -219,7 +219,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
         className="space-y-3"
         actions={info && <>
           {editType && <Button variant="outline" className="mr-auto" disabled={busy} onClick={async () => {
-            if (await confirmed('Remove type ' + current.name + ' from this project?', { accept: 'Remove', danger: true })) void edit({ kind: 'remove', name: current.name });
+            if (await confirmed('Remove type ' + current.name + ' from this project?', { accept: 'Remove', danger: true, text: 'The other types stay.' })) void edit({ kind: 'remove', name: current.name });
           }}>Remove type</Button>}
           <Button variant="outline" onClick={() => downloadBytes(
             new TextEncoder().encode(JSON.stringify(info, null, 2)), 'type-details.json')}>Export type details</Button>
@@ -242,7 +242,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
           <div className="border-t border-rule pt-3">
             {info.layout ? <>
               <div tabIndex={0} role="region" aria-label="Fields" className={block}>
-                <table aria-label="Native type record" className="w-full text-left text-xs leading-5">
+                <table aria-label="Type from Rizin" className="w-full text-left text-xs leading-5">
                   {heads(['Offset', 'Size', 'Name', 'Type'])}
                   <tbody translate="no" className="font-mono">{info.layout.map((member, i) => <tr key={i}>
                     <td className={cell}>{place(member)}</td><td className={cell}>{extent(member)}</td>
@@ -253,7 +253,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
               <p className="pt-1.5">{info.size ?? 'Unknown number of'} bytes, aligned to {info.align}, {String(info.record.kind)}</p>
               <p className="text-ink-2">Offsets and sizes in bytes, {info.offsets === 'debug information' ? 'from debug information' : 'placed with the usual alignment of this target'}.</p>
             </> : <>
-              <pre aria-label="Native type record" translate="no" tabIndex={0} role="region" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5 [overflow-wrap:anywhere]')}>
+              <pre aria-label="Type from Rizin" translate="no" tabIndex={0} role="region" className={cn(block, 'whitespace-pre-wrap font-mono text-xs leading-5 [overflow-wrap:anywhere]')}>
                 {JSON.stringify(info.members ?? info.record, null, 2)}
               </pre>
               {typeof info.record.size === 'number' && <p className="pt-1.5">{info.record.size} bits, {String(info.record.kind)}</p>}

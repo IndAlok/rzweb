@@ -33,13 +33,13 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
   }, [inventory, family]);
   return (
     <section className="space-y-2">
-      <h4 className="font-semibold">Native comparison</h4>
+      <h4 className="font-semibold">Comparison with Rizin outside of the browser</h4>
       <p className="text-ink-2">
         Verified results cover the listed fixtures and checks. Unverified entries have no behavior test.
         Partial results include missing reports and differences in declarations.
       </p>
       <input type="search" className="field sm w-full" value={search}
-        aria-label="Search runtime inventory" placeholder="Find a command, setting, plugin or file"
+        aria-label="Search the comparison" placeholder="Find a command, setting, plugin or file"
         onChange={(event) => { setSearch(event.target.value); setStart(0); }} />
       <div className="flex gap-2">
         <select className="field sm min-w-0 flex-1" aria-label="Interface and family" value={family}
@@ -54,7 +54,7 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
         </select>
       </div>
       <p role="status">
-        {counts.verified} of {counts.applicable} applicable entries verified, {counts.partial} partial,{' '}
+        {counts.verified} of {counts.applicable} entries verified, {counts.partial} partial,{' '}
         {counts.unverified} unverified, {counts.unsupported} unsupported, {counts.regression} regressions
       </p>
       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -82,7 +82,7 @@ function Evidence({ inventory }: { inventory: RuntimeInventory }) {
                 <p key={i}>{[test.fixture ?? test.assertion, test.suite, test.stage, test.command, test.status].filter(Boolean).join(', ')}</p>
               ))}
               {row.declaration && <pre className="whitespace-pre-wrap font-mono text-xs">{JSON.stringify(row.declaration, null, 2)}</pre>}
-              {row.nativeDeclaration && <pre className="whitespace-pre-wrap font-mono text-xs">Native {JSON.stringify(row.nativeDeclaration, null, 2)}</pre>}
+              {row.nativeDeclaration && <pre className="whitespace-pre-wrap font-mono text-xs">Rizin outside of the browser {JSON.stringify(row.nativeDeclaration, null, 2)}</pre>}
             </div>
           </details>
         ))}
@@ -112,7 +112,7 @@ function PinnedReport() {
       <Button size="sm" variant="outline" onClick={() => { setError(''); setRetry(retry + 1); }}>Retry</Button>
     </div>
   );
-  if (!data) return <p role="status">Checking the runtime manifest…</p>;
+  if (!data) return <p role="status">Checking the engine files…</p>;
   const { manifest: m, inventory, report } = data;
   const build = m.provenance;
   return (
@@ -120,8 +120,8 @@ function PinnedReport() {
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1 [overflow-wrap:anywhere] [&>dt]:text-ink-2">
         <dt>Rizin</dt><dd>{versionText(m)}</dd>
         <dt>Source</dt><dd className="font-mono text-xs leading-5">{m.source}</dd>
-        <dt>Manifest</dt><dd className="font-mono text-xs leading-5">{manifestPin}</dd>
-        <dt>Session API</dt><dd>{m.sessionAbi ? 'version ' + m.sessionAbi.version + ', ' + m.sessionAbi.functions.length + ' functions' : 'Legacy'}</dd>
+        <dt>Hash of the file list</dt><dd className="font-mono text-xs leading-5">{manifestPin}</dd>
+        <dt>Calls of the page</dt><dd>{m.sessionAbi ? 'version ' + m.sessionAbi.version + ', ' + m.sessionAbi.functions.length + ' functions' : 'an earlier version'}</dd>
         <dt>Data</dt><dd>{m.databases?.length ?? 'Unknown'} installed files</dd>
         {build && <>
           <dt>Built with</dt><dd>Emscripten {build.compiler.version}, Meson {build.meson}</dd>
@@ -136,11 +136,11 @@ function PinnedReport() {
         {inventory && <><dt>Fixtures</dt><dd>{Object.keys(inventory.fixtures).length}</dd></>}
       </dl>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => downloadBytes(new Uint8Array(data.raw), 'manifest.json')}>Save manifest</Button>
-        {report && <Button size="sm" variant="outline" onClick={() => downloadBytes(new TextEncoder().encode(report), 'inventory.json')}>Save native report</Button>}
+        <Button size="sm" variant="outline" onClick={() => downloadBytes(new Uint8Array(data.raw), 'manifest.json')}>Save the list of engine files</Button>
+        {report && <Button size="sm" variant="outline" onClick={() => downloadBytes(new TextEncoder().encode(report), 'inventory.json')}>Save the comparison</Button>}
       </div>
       {inventory ? <Evidence inventory={inventory} /> :
-        <p className="text-ink-2">This package includes no native comparison report.</p>}
+        <p className="text-ink-2">This build has no comparison with Rizin outside of the browser.</p>}
     </>
   );
 }
@@ -148,12 +148,12 @@ function PinnedReport() {
 export function RuntimeReport() {
   return (
     <section className="space-y-4">
-      <h3 className="font-semibold">Rizin runtime</h3>
+      <h3 className="font-semibold">Engine report</h3>
       <p className="text-ink-2">
-        Browser sessions use a virtual file system. Programs of this computer, system shells and libraries for an operating system are out of its reach.
+        Rizin sees only the files that you open here. It cannot reach programs that run on this computer, its shell or its libraries.
       </p>
       {manifestPin && base ? <PinnedReport /> :
-        <p>This build has no pinned manifest. Runtime verification details are available in the offline package.</p>}
+        <p>This build does not say from which engine files it was made. The offline package does.</p>}
       {manifestPin && base && <OwnPlugins />}
       <h3 className="font-semibold">Problem report</h3>
       <ProblemReport />

@@ -80,7 +80,7 @@ export class OutputTooLarge extends Error {}
 export function requireComplete(report: CommandReport): string {
   // after commands such as `r 10` or `ob-*` only the bytes are left.
   if (/No binary object currently selected/.test(report.error ?? ''))
-    throw new ToolError('unsupported', 'This project has no program loaded any more, only its bytes. To list what is in the program, undo the last change or open an earlier revision.');
+    throw new ToolError('unsupported', 'This project has no program loaded any more, only its bytes. To list what is in the program, undo the last change or restore an earlier version.');
   if (report.error) throw new Error(report.error);
   if (report.truncated) throw new OutputTooLarge('Command output was truncated (' + report.outputBytes + ' bytes).');
   if (report.invalidUtf8) throw new Error('Command returned invalid UTF-8.');
@@ -109,8 +109,8 @@ export function guardCalls(mod: Pick<Module, 'cwrap'> & { HEAPU8?: Uint8Array },
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         fault = reason === 'out of memory' ? new ToolError('too-large',
-          `Rizin used all of its ${(mod.HEAPU8!.length / 2 ** 30).toFixed(1)} GiB of memory and stopped. Reopen the last saved revision and analyze or list less at once.`)
-          : new Error('Rizin stopped unexpectedly (' + reason + '). Reopen the last saved revision.');
+          `Rizin used all of its ${(mod.HEAPU8!.length / 2 ** 30).toFixed(1)} GiB of memory and stopped. Reopen the last saved version and analyze or list less at once.`)
+          : new Error('Rizin stopped unexpectedly (' + reason + '). Reopen the last saved version.');
         stopped(fault);
         throw fault;
       }
@@ -201,8 +201,8 @@ export function holdDecoder(read: (command: string) => string, set: (command: st
   return () => { if (selected() !== before) set(before); };
 }
 
-// commands that change bytes of the open file. some report nothing when it is locked.
-const writes = (command: string) => /^(?:w(?!hich|[cm]|t[^s]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b|pfw +[^\s~@])/.test(command);
+// commands that change bytes of the open file, by their whole names: a typing error is not one of them. some report nothing when it is locked.
+const writes = (command: string) => /^(?:w(?:[0abdrsuwz]|[1248][+-]|6[de]|a[fio]|B-?|D|e[nsx]|f[fsx]?|o[248ADEadelmorsx]|v[1248]?|xf?)?(?![^\s@~|>])|r[j+-]? +[^\s~@]|y[ty](?![^\s@~|>])|pfw +[^\s~@])/.test(command);
 export const writesBytes = (source: string): boolean => statements(source).some(writes);
 
 // `oo+` and `io.cache` unlock the open file, the others open one that can be written.

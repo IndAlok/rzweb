@@ -2,6 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ArrowLeft, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCloseRequest } from '@/hooks/useCloseRequest';
+import { NoticePlace } from './Notices';
 
 const button = 'grid h-11 w-11 shrink-0 place-items-center rounded text-ink-2 hover:bg-line hover:text-ink';
 
@@ -26,6 +27,7 @@ export function Sheet({ title, open, close, children }: { title: string; open: b
           onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }}>
           <SheetHead title={<DialogPrimitive.Title className="truncate">{title}</DialogPrimitive.Title>} close={close} />
           <div className="min-h-0 overflow-y-auto overscroll-contain">{children}</div>
+          <NoticePlace />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

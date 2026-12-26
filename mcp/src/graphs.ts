@@ -22,6 +22,8 @@ import { highlightColors, type HighlightColor } from './annotation.js';
 export interface GraphNode {
   id: string;
   label: string;
+  // of a function whose name has lost signs.
+  original?: string;
   body?: string;
   offset?: Address;
   size?: number;

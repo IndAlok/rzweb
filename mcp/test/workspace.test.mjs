@@ -398,7 +398,7 @@ test('disk history checks hashes, source ownership, fork and restore provenance 
   const restored = await store.restoreRevision(ctx.id, first.id);
   assert.equal(restored.identity.derivedFrom.kind, 'restore');
   await writeFile(join(root, 'revisions', ctx.id, restored.id + '.rzdb'), Uint8Array.of(6));
-  await assert.rejects(store.getCurrentRzdb(ctx.id), /database/);
+  await assert.rejects(store.getCurrentRzdb(ctx.id), /names and comments do not match/);
   await rm(join(root, 'revisions', ctx.id, restored.id + '.rzdb'));
   await assert.rejects(store.getCurrentRzdb(ctx.id), /Missing/);
   await writeFile(join(root, 'artifacts', ctx.artifactHash), Uint8Array.of(9));

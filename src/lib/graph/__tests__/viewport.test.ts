@@ -67,6 +67,16 @@ describe('view of a graph', () => {
     }
   });
 
+  it('can be read in a pane that became small', () => {
+    const picture = { width: 500, height: 500 };
+    const block = { left: 100, top: 200, right: 400, bottom: 300 };
+    const small = { width: 320, height: 90, corner: false };
+    const start = firstView(picture, room, block);
+    expect(start).toEqual(fitView(picture, room));
+    expect(placed({ ...start, room }, picture, small, block)).toEqual(firstView(picture, small, block));
+    expect(firstView(picture, small, block).zoom).toBe(1);
+  });
+
   it('moves only for a box that is out of sight', () => {
     const view = { zoom: 1, x: 0, y: 0 };
     expect(reveal(view, { left: 700, top: 10, right: 790, bottom: 30 }, room)).toBe(view);

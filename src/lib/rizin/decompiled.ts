@@ -94,14 +94,14 @@ export function codeTokens(text: string, { words, calls, labels, places, assembl
 export const wordsOf = (tokens: readonly CodeToken[]) => [...new Set(tokens.flatMap(({ text, hue, to, line }) =>
   to !== undefined || line !== undefined || hue === 'ink-3' || hue === 'text' ? [] : (text.match(/[\w$.]+/g) ?? []).filter(word => /^[a-z_$]/i.test(word))))];
 
-// cuts the parts of a line where a match starts and ends. term is written in small letters.
-export function markFound(tokens: CodeToken[], term: string): CodeToken[] {
+// cuts each part of a line where a match starts and ends. term is written in small letters.
+export function foundIn<T extends { text: string }>(tokens: T[], term: string): (T & { found?: boolean })[][] {
   const text = tokens.map(token => token.text).join('').toLowerCase();
   const matches: [number, number][] = [];
   if (term) for (let at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + term.length)) matches.push([at, at + term.length]);
-  if (!matches.length) return tokens;
+  if (!matches.length) return tokens.map(token => [token]);
   let start = 0;
-  return tokens.flatMap(token => {
+  return tokens.map(token => {
     const end = start + token.text.length;
     const edges = [start, ...matches.flat().filter(at => at > start && at < end), end];
     const pieces = edges.slice(1).map((edge, i) => ({
@@ -111,3 +111,5 @@ export function markFound(tokens: CodeToken[], term: string): CodeToken[] {
     return pieces;
   });
 }
+
+export const markFound = <T extends { text: string }>(tokens: T[], term: string) => foundIn(tokens, term).flat();

@@ -63,7 +63,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
     setBusy('Asking the browser…');
     try {
       const granted = await navigator.storage.persist();
-      if (!granted) toast.info('The browser did not grant persistent storage. Keep backups of important projects.');
+      if (!granted) toast.info('The browser did not agree to keep the projects. Export the important ones.');
       setReport(await measure());
     } catch (error) {
       toast.error(reasonOf(error));
@@ -74,7 +74,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
 
   async function trim() {
     if (!plan?.count || !await confirmed(`Permanently remove ${counted(plan.count, 'older autosave')} from ${counted(plan.groups.length, 'project')}?`, {
-      accept: 'Remove', danger: true, text: 'This cannot be undone.',
+      accept: 'Remove', danger: true, text: 'This cannot be undone. The projects as they are now and your own snapshots stay.',
     })) return;
     setBusy('Removing…');
     try {
@@ -92,7 +92,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
   }
 
   async function removeOriginal({ hash, fileName }: { hash: string; fileName: string }) {
-    if (!await confirmed(`Permanently remove the stored file “${projectName(fileName)}”?`, { accept: 'Remove', danger: true, text: 'No project uses it. This cannot be undone.' })) return;
+    if (!await confirmed(`Permanently remove the stored file “${projectName(fileName)}”?`, { accept: 'Remove', danger: true, text: 'No project uses it. This cannot be undone. The file that you opened stays on your disk.' })) return;
     setBusy('Removing…');
     try {
       await removeUnusedOriginal(hash);
@@ -127,7 +127,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
     try {
       const database = (await readRecoverySource(hash))?.projectData;
       if (database?.length) downloadBytes(database, fileName + '.rzdb');
-      else toast.error('The cache no longer holds this analysis. Refresh storage first.');
+      else toast.error('This analysis is not stored any more. Refresh storage first.');
     } catch (error) {
       toast.error(reasonOf(error));
     }
@@ -150,14 +150,14 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
   }
 
   async function refresh(project?: Awaited<ReturnType<typeof measure>>['projects'][number]) {
-    if (project && !await confirmed(`Remove ${counted(project.removable, 'older automatic revision')} from “${project.name}”?`, {
-      accept: 'Remove', danger: true, text: 'This cannot be undone. The current revision, original and manual snapshots will remain.',
+    if (project && !await confirmed(`Remove ${counted(project.removable, 'older autosave')} from “${project.name}”?`, {
+      accept: 'Remove', danger: true, text: 'This cannot be undone. The current version, the first one and all snapshots stay.',
     })) return;
     setBusy(project ? 'Removing…' : 'Measuring…');
     try {
       if (project) {
         const count = await pruneAutomaticRevisions(project.id, project.head);
-        toast.success(`Removed ${counted(count, 'older automatic revision')}.`);
+        toast.success(`Removed ${counted(count, 'older autosave')}.`);
         onChange();
       }
       setReport(await measure());
@@ -175,29 +175,29 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
         <>
           <div role="status">
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6">
-              <Size of="Unique originals">{formatSize(report.originalBytes)}</Size>
-              <Size of="Revision data">{formatSize(report.revisions)}</Size>
+              <Size of="Original files">{formatSize(report.originalBytes)}</Size>
+              <Size of="Saved versions">{formatSize(report.revisions)}</Size>
               {report.debug > 0 && <Size of="Debug files">{formatSize(report.debug)}</Size>}
-              <Size of="Legacy cache">{report.legacy == null ? 'unavailable' : formatSize(report.legacy)}</Size>
+              <Size of="Analysis cache of earlier versions">{report.legacy == null ? 'unavailable' : formatSize(report.legacy)}</Size>
               {report.estimate?.quota != null && report.estimate.usage != null &&
                 <Size of="Browser estimate for this site">{formatSize(report.estimate.usage)} of {formatSize(report.estimate.quota)}</Size>}
             </dl>
             <p className="mt-1 text-ink-2">Archived projects are included, what the browser adds to them is not. Copies of the same original share its bytes.</p>
           </div>
           {report.persisted != null && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <p>{report.persisted ? 'Persistent storage granted.' : 'The browser may evict site data.'}</p>
+            <p>{report.persisted ? 'The browser keeps the projects until you delete them.' : 'The browser may delete the projects when space runs out.'}</p>
             {!report.persisted && typeof navigator.storage?.persist === 'function' &&
-              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void requestPersistence()}>Request persistent storage</Button>}
+              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void requestPersistence()}>Ask the browser to keep them</Button>}
           </div>}
           <Part title={`Manage autosaves, ${formatSize(report.totalBytes)} in saved projects`}>
             <p>Oldest autosaves go first. The analysis before the first change and the last save of an earlier version go last.
-              Current, initial, manual and pinned revisions stay. Pinned projects are excluded.</p>
-            <label className="flex flex-wrap items-center gap-2">Target project storage (MiB)
+              The current version, the first one, snapshots and pinned versions stay. Pinned projects are excluded.</p>
+            <label className="flex flex-wrap items-center gap-2">Size for all projects (MiB)
               <input type="number" min="0" step="any" value={target} disabled={!!busy} className="field sm w-24" onChange={event => setTarget(event.target.value)} />
             </label>
             {plan && <div role="status" className="grid gap-2">
               <p>{counted(plan.count, 'older autosave')} can go. That frees {formatSize(plan.reclaim)} and leaves {formatSize(plan.remaining)}.</p>
-              {plan.remaining > budget && <p>Protected data exceeds this target.</p>}
+              {plan.remaining > budget && <p>What stays is larger than this size.</p>}
               {plan.groups.length > 0 && <ul className={cn(list, 'max-h-40 overflow-auto')}>
                 {plan.groups.map(group => <li key={group.contextId} className={row}>
                   <span translate="no" className="min-w-0 flex-1 truncate font-mono">{projectName(report.projects.find(item => item.id === group.contextId)?.name ?? '')}</span>
@@ -213,7 +213,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
                   <span className="min-w-40 flex-1">
                     <span translate="no" className="block truncate font-mono" title={projectName(project.name)}>{projectName(project.name)}</span>
                     <span className="block text-xs text-ink-3">
-                      {[counted(project.count, 'revision'), project.debugBytes > 0 && formatSize(project.debugBytes) + ' of debug files',
+                      {[counted(project.count, 'saved version'), project.debugBytes > 0 && formatSize(project.debugBytes) + ' of debug files',
                         project.owners > 1 && `original shared by ${project.owners} projects`, project.protectedProject && 'protected'].filter(Boolean).join(', ')}
                     </span>
                   </span>
@@ -246,7 +246,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
           )}
           {report.candidates.length > 0 && (
             <fieldset disabled={!!busy} className="grid min-w-0 gap-2">
-              <legend className="font-semibold">Recover legacy files</legend>
+              <legend className="font-semibold">Recover files of an earlier version</legend>
               <p className="text-ink-2">An earlier RzWeb kept these. Recovery checks the original and leaves the cache as it is. A file that was
                 recovered before keeps its saved name. Files without a checkpoint need a new analysis.</p>
               <div className={list}>

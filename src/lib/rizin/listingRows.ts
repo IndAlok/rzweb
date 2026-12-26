@@ -9,6 +9,7 @@ export interface FunctionHead {
   // null where the code belongs to no function.
   address: Address | null;
   name: string;
+  original?: string;
   // a function can own blocks far from its start.
   continues: boolean;
   facts: string;
@@ -83,7 +84,7 @@ export function listingRows(lines: RzDisasmLine[], functions: ReadonlyMap<Addres
         const continues = owner !== null && owner !== offset;
         const signature = fn && !continues && signatureOf(fn);
         own = owner === null ? '' : fn?.name || formatAddressShort(owner);
-        parts.head = { address: owner, name: visibleText(own), continues, facts: fn && !continues ? factsOf(fn, xrefs) : '' };
+        parts.head = { address: owner, name: visibleText(own), original: fn?.original, continues, facts: fn && !continues ? factsOf(fn, xrefs) : '' };
         if (i) parts.gap = true;
         if (signature) parts.signature = signature;
       }
@@ -165,13 +166,15 @@ const WIDEST = 240;
 export const longest = (text: string) => text.includes('\n') ? Math.max(...text.split('\n', MOST_LINES).map(line => line.length)) : text.length;
 
 // how many characters the lines have behind their mnemonic. with strings, their notes count as well.
-export function widestText(lines: RzDisasmLine[], strings: ReadonlyMap<Address, string> | null) {
+export function widestText(lines: RzDisasmLine[], strings: ReadonlyMap<Address, string> | null, originals?: ReadonlyMap<Address, string>) {
   let most = 0;
-  for (const { disasm, comment, refs } of lines) {
+  for (const { disasm, comment, refs, jump } of lines) {
     let length = longest(disasm) - Math.max(0, disasm.indexOf(' '));
     if (strings && comment) length += longest(comment) + 4;
     const string = strings && refs.length ? strings.get(refs[0].addr) : undefined;
     if (string) length += Math.min(64, string.length) + 6;
+    const original = strings && originals?.get(jump ?? refs[0]?.addr);
+    if (original) length += original.length + 6;
     most = Math.max(most, length);
   }
   return Math.min(WIDEST, most);

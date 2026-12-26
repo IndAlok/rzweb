@@ -242,8 +242,8 @@ it('records restore and fork origins, protects pinned snapshots and checks recov
   const restored = await restoreRevision(ctx.id, first.id);
   expect(restored!.parentId).toBe(head);
   expect(restored!.identity!.derivedFrom).toEqual({ kind: 'restore', contextId: ctx.id, revisionId: first.id });
-  await expect(pinRevision(fork!.id, first.id, false)).rejects.toThrow('Unknown');
-  await expect(forkContext(fork!.id, 'wrong', first.id)).rejects.toThrow('mismatched');
+  await expect(pinRevision(fork!.id, first.id, false)).rejects.toThrow('not saved any more');
+  await expect(forkContext(fork!.id, 'wrong', first.id)).rejects.toThrow('cannot be forked');
   await pinRevision(ctx.id, first.id, false);
   await pruneAutomaticRevisions(ctx.id, restored!.id);
   expect(await getRevision(first.id)).toBeUndefined();
@@ -260,15 +260,15 @@ it('detects same-length corruption of dense, sparse, original and database bytes
     const raw = await db.get('revisions', rev.id);
     raw.rzdb[2]++;
     await db.put('revisions', raw);
-    await expect(getRevision(rev.id)).rejects.toThrow('database');
+    await expect(getRevision(rev.id)).rejects.toThrow('The names and comments do not match');
     raw.rzdb[2]--;
     (raw.image.bytes ?? raw.image)[0]++;
     await db.put('revisions', raw);
-    await expect(getRevision(rev.id)).rejects.toThrow('Working image');
+    await expect(getRevision(rev.id)).rejects.toThrow('The changed bytes do not match');
     const artifact = await db.get('artifacts', ctx.artifactHash);
     artifact.data[size - 1]++;
     await db.put('artifacts', artifact);
-    await expect(getArtifact(ctx.artifactHash)).rejects.toThrow('hash mismatch');
+    await expect(getArtifact(ctx.artifactHash)).rejects.toThrow('The original file does not match');
     await deleteContext(ctx.id);
   }
   db.close();
@@ -295,7 +295,7 @@ it('refuses to remove the current, pinned or unrelated snapshot', async () => {
   const prior = (await commitRevision(ctx.id, bytes([6]), 'manual'))!;
   const head = (await commitRevision(ctx.id, bytes([8]), 'edits'))!;
   await expect(deleteRevision(ctx.id, head.id)).rejects.toThrow('current');
-  await expect(deleteRevision('other', prior.id)).rejects.toThrow('Unknown');
+  await expect(deleteRevision('other', prior.id)).rejects.toThrow('not saved any more');
   await pinRevision(ctx.id, prior.id, true);
   await expect(deleteRevision(ctx.id, prior.id)).rejects.toThrow('pinned');
   await pinRevision(ctx.id, prior.id, false);

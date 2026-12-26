@@ -38,6 +38,7 @@ import { dropChangedVariables, editTypedAddress, type TypedAddressEdit } from '.
 import { describeDecodeOverrides, describeFunction, describeInstruction, editFunction, editInstruction, referencedStrings, type FunctionEdit, type InstructionEdit } from '../../../mcp/src/analysisInspection';
 import { evaluateInstructions, type StartState } from '../../../mcp/src/instructionState';
 import { describeAddress } from '../../../mcp/src/locationPath';
+import { originalsReader } from '../../../mcp/src/originalName';
 import { editFlags, readFlags, type FlagEdit } from '../../../mcp/src/flags';
 import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotation';
 import { functionListing, listingEngines, type DecompilerChoice } from '../../../mcp/src/decompiler';
@@ -466,6 +467,9 @@ export class RizinSession {
   private analysisData: AnalysisData | null = null;
   private sentStrings?: unknown[];
   private listed?: { from: unknown[]; rows: unknown[] };
+  // the names in the file of functions whose names have lost signs.
+  private originals: ReadonlyMap<Address, string> = new Map();
+  private readOriginals = this.originalsOfFile();
   private reportsRead: { image: FileBytes | null; source?: string } | null = null;
   // rizin reads the headers only when it opens a file.
   private headersOutdated = false;
@@ -795,7 +799,7 @@ export class RizinSession {
 
   private runNativeCommand(command: string, options: RunCommandOptions = {}): RunCommandResult {
     if (!this.nativeApi || this.nativeSessionId == null) {
-      throw new Error('No active Rizin session.');
+      throw new Error('No file is open in the engine.');
     }
 
     // cleared for each command, so the errors of the views never show up in the terminal.
@@ -825,7 +829,7 @@ export class RizinSession {
           severity: 'error',
           code: 'output-truncated',
           message: (options.commandLabel || 'Command output') + ' exceeded ' + formatSize(limit) + '.',
-          detail: 'Raise the limit for command output in Settings and reopen the binary for larger reports.',
+          detail: 'Raise the limit for command output in Settings and open the file again for longer output.',
         });
       }
       // a failed or partial answer must never look like complete rows.
@@ -857,7 +861,7 @@ export class RizinSession {
   private rollBack(project: Uint8Array | null): void {
     if (!this.reopenProject(project)) {
       this._isOpen = false;
-      throw new Error('Could not undo the unfinished stage. Reopen the last saved revision.');
+      throw new Error('Could not undo the unfinished stage. Reopen the last saved version.');
     }
   }
 
@@ -867,7 +871,7 @@ export class RizinSession {
     }
 
     if (!this.filePath) {
-      throw new Error('No active Rizin session.');
+      throw new Error('No file is open in the engine.');
     }
 
     return this.runCommand(command, this.filePath, options);
@@ -891,6 +895,7 @@ export class RizinSession {
     if (opened) {
       this.openedMaps = knownMaps(this.mapCommand);
       this.headersOutdated = false;
+      this.readOriginals = this.originalsOfFile();
     }
     return opened;
   }
@@ -902,7 +907,7 @@ export class RizinSession {
     const options = this.file?.options;
     if (options) {
       const { openWith } = api;
-      if (!openWith) throw new Error('The loaded runtime does not support start options.');
+      if (!openWith) throw new Error('This engine takes no start options. Install a newer one.');
       const way = { target, loadBase: this.loadBase, options };
       this.loadBase = undefined;
       Object.assign(this, openStarted({
@@ -923,7 +928,7 @@ export class RizinSession {
       return api.openRaw?.(id, this.filePath, '', 0, 0, wanted, cache) && readBase(this.readView) === wanted
         && (!writeMode || api.setWriteMode?.(id, 1));
     }
-    if (!api.openRaw) throw new Error('The loaded runtime does not support raw target selection.');
+    if (!api.openRaw) throw new Error('This engine cannot open bytes with a processor of your choice. Install a newer one.');
     const opened = api.openRaw(id, this.filePath, target.arch, target.bits, Number(target.bigEndian), target.base, cache);
     if (opened) configureTarget(this.readView, id, target, api.mapRaw);
     return opened && (!writeMode || api.setWriteMode?.(id, 1));
@@ -953,8 +958,8 @@ export class RizinSession {
       this.emitNotice({
         severity: 'warning',
         code: 'native-session-unavailable',
-        message: 'Persistent native session is unavailable. Falling back to compatibility mode.',
-        detail: 'Disassembly and graph views still work, but switching functions will stay slower until the rzweb session API opens successfully.',
+        message: 'This engine keeps no file open between commands.',
+        detail: 'Listings and graphs work, but each change of the function takes longer.',
       });
       return false;
     }
@@ -969,8 +974,8 @@ export class RizinSession {
       this.emitNotice({
         severity: 'warning',
         code: 'native-session-open-failed',
-        message: 'Persistent native session could not open this binary. Falling back to command invocations.',
-        detail: detail || 'The WebAssembly module does not expose the native session API yet.',
+        message: 'The engine could not keep this file open between commands. Each command opens it again and takes longer.',
+        detail: detail || 'The engine gave no reason.',
       });
       this.nativeApi.closeSession(this.nativeSessionId);
       this.nativeSessionId = null;
@@ -1041,7 +1046,7 @@ export class RizinSession {
     this.emitNotice({
       severity: 'info',
       code: 'apply-project-unavailable',
-      message: 'This WASM build cannot apply a project onto an open file (Poo). Using path-based load instead.',
+      message: 'This engine cannot put a project onto an open file (Poo), so it opens the file again with the project.',
       detail: 'Rebuild rzwasi with rzweb_apply_project and point VITE_WASM_BASE_URL at that dist.',
     });
     const loaded = this.nativeApi.loadProject(this.nativeSessionId, this.projectPath, 1);
@@ -1223,13 +1228,13 @@ export class RizinSession {
 
     const revision = revisionId ? await getRevision(revisionId, this.original) : undefined;
     if (revisionId && (!revision || revision.contextId !== this.runtimeConfig.contextId)) {
-      throw new Error('Snapshot does not belong to this project.');
+      throw new Error('This snapshot belongs to another project.');
     }
     const ownProject = !revision && savedHere(projectData, this._fileHash);
     const image = revision ? revision.image ?? this.original : this.fileImage;
     const api = this.nativeApi;
     if (!image || !api?.applyProject || this.nativeSessionId == null || !this.runtimeConfig.contextId) {
-      throw new Error('Safe restore requires a saved context and a runtime with project apply support.');
+      throw new Error('This project cannot be restored here. It is not saved, or the engine is too old.');
     }
     // plug-ins share their state between cores. a copy is saved before the core is reset, and the new state counts only after the commit.
     if (!await this.flush().catch(() => false)) {
@@ -1240,7 +1245,7 @@ export class RizinSession {
     const previous = this.state();
     if (!previous) {
       if (this.persistDirty) this.schedulePersist();
-      throw new Error('Could not snapshot the current project before restore.');
+      throw new Error('The present state could not be saved first, so nothing was restored.');
     }
     try {
       const project = revision?.rzdb ?? projectData;
@@ -1296,10 +1301,10 @@ export class RizinSession {
 
   setWriteMode(enable: boolean): boolean {
     if (!this._isOpen || !this.file) {
-      throw new Error('Open a binary before toggling write mode.');
+      throw new Error('Open a file before you unlock editing.');
     }
     if (!this.hasNativeSession() || !this.nativeApi || this.nativeSessionId == null) {
-      throw new Error('Write mode needs the native session API, which is unavailable in this build.');
+      throw new Error('This engine cannot change bytes. Install a newer one.');
     }
 
     if (enable && !this.keepsBytes) {
@@ -1308,7 +1313,7 @@ export class RizinSession {
 
     if (this.nativeApi.setWriteMode) {
       if (!this.nativeApi.setWriteMode(this.nativeSessionId, enable ? 1 : 0)) {
-        throw new Error(this.getNativeLastError() || 'Cannot change write mode.');
+        throw new Error(this.getNativeLastError() || 'The engine did not change between reading and writing.');
       }
     } else {
       // oo+ is read-write, oo is read-only.
@@ -1346,7 +1351,7 @@ export class RizinSession {
   }));
 
   mappedPage(address: string) {
-    if (!this.hasNativeSession()) throw new Error('A persistent session is required.');
+    if (!this.hasNativeSession()) throw new Error('No file is open in the engine.');
     return mappedPage(address, this.readPlain, Boolean(this.file?.target));
   }
 
@@ -1414,7 +1419,7 @@ export class RizinSession {
     this.stageImage(image);
     if (!this.reopenProject(project, seek)) {
       this._isOpen = false;
-      throw new Error('Could not go back to the project as it was. Reopen the last saved revision.');
+      throw new Error('Could not go back to the project as it was. Reopen the last saved version.');
     }
     this.followSeek();
   }
@@ -1492,7 +1497,7 @@ export class RizinSession {
     const previous = this.fileImage;
     const { getFileSize, getFileSize64 } = api ?? {};
     if (!previous || !api?.applyProject || !getFileSize || id == null) {
-      throw new Error('This runtime cannot safely reopen a resized file.');
+      throw new Error('This engine cannot open a file again after its size changed. Install a newer one.');
     }
     const opened = () => getFileSize64 ? Number(getFileSize64(id)) : getFileSize(id);
     if (this.file?.target) validateTarget(this.file.target, next.size);
@@ -1511,7 +1516,7 @@ export class RizinSession {
         reopen(previous);
       } catch {
         this._isOpen = false;
-        throw new Error('Resize rollback failed. Reopen the last saved revision.');
+        throw new Error('Resize rollback failed. Reopen the last saved version.');
       }
       throw error;
     }
@@ -1550,7 +1555,7 @@ export class RizinSession {
     if (projectId && !project) throw new Error('The comparison project was removed.');
     const revision = revisionId ? await getRevision(revisionId, projectId ? null : this.original) : null;
     if (revisionId && (!revision || revision.contextId !== (projectId ?? current))) {
-      throw new Error('Comparison revision no longer available.');
+      throw new Error('The version to compare with is no longer stored.');
     }
     const baseline = revision?.image ?? (project ? await openOriginal(project.artifactHash) : this.original);
     if (!baseline) throw new Error('Comparison bytes unavailable.');
@@ -1681,7 +1686,7 @@ export class RizinSession {
 
   private commitWrites(): string | undefined {
     if (!this.nativeApi?.commitChanges) this.runNativeCommand('wci');
-    else if (!this.nativeApi.commitChanges(this.nativeSessionId!)) return this.getNativeLastError() || 'Write commit failed.';
+    else if (!this.nativeApi.commitChanges(this.nativeSessionId!)) return this.getNativeLastError() || 'The changed bytes were not written.';
   }
 
   private readBack(previous: FileBytes): void {
@@ -1825,8 +1830,8 @@ export class RizinSession {
   }
 
   private scriptIssue() {
-    if (!this._isOpen || !this.file) return 'Open a binary before running a script.';
-    return this.hasNativeSession() ? null : 'Scripting needs the native session API.';
+    if (!this._isOpen || !this.file) return 'Open a file before you run a script.';
+    return this.hasNativeSession() ? null : 'This engine runs no scripts. Install a newer one.';
   }
 
   endWait() {
@@ -2036,13 +2041,30 @@ export class RizinSession {
     return { ...rest as Omit<AnalysisData, 'strings'>, functions: this.listedFunctions(), functionDetails: {}, ...!known && { strings } };
   }
 
+  private originalsOfFile() {
+    return originalsReader(command => {
+      const { value } = this.readJsonValue([command], 'Original names', reportBytes(command, this.runtimeConfig.maxOutputBytes));
+      return Array.isArray(value) ? value : [];
+    });
+  }
+
+  private findOriginals(): void {
+    this.listed = undefined;
+    this.originals = this.hasNativeSession() ? this.readOriginals(this.analysisData!.functions as FunctionLike[]) : new Map();
+  }
+
+  private originalOf(address: unknown) {
+    const original = this.originals.get(addressValue(address)!);
+    return original === undefined ? {} : { original };
+  }
+
   // without references and variables, which are most of a row. the page asks for those of one function.
   private listedFunctions() {
     const from = this.analysisData!.functions as FunctionLike[];
     if (this.listed?.from !== from) {
       const calls = new Map<Address, number>();
       for (const { target } of from.flatMap(outgoingCalls)) calls.set(target, (calls.get(target) ?? 0) + 1);
-      this.listed = { from, rows: from.map(fn => ({ ...listedFunction(fn), calls: calls.get(fn.offset!) ?? 0 })) };
+      this.listed = { from, rows: from.map(fn => ({ ...listedFunction(fn), ...this.originalOf(fn.offset), calls: calls.get(fn.offset!) ?? 0 })) };
     }
     return this.listed.rows;
   }
@@ -2240,7 +2262,7 @@ export class RizinSession {
             severity: 'error',
             code: 'output-truncated',
             message: `${label} exceeded ${limitLabel} and was truncated.`,
-            detail: 'Raise the limit for command output in Settings and reopen the binary for larger reports.',
+            detail: 'Raise the limit for command output in Settings and open the file again for longer output.',
           });
         }
       }
@@ -2385,7 +2407,7 @@ export class RizinSession {
     };
   }
 
-  private readJsonValue(commands: string[], label: string): { value: unknown; truncated: boolean; command?: string; reason?: string } {
+  private readJsonValue(commands: string[], label: string, maxOutputBytes?: number): { value: unknown; truncated: boolean; command?: string; reason?: string } {
     let sawTruncation = false;
     let reason: string | undefined;
 
@@ -2394,6 +2416,7 @@ export class RizinSession {
         context: 'metadata',
         commandLabel: label,
         suppressNotice: true,
+        maxOutputBytes,
       });
       sawTruncation = sawTruncation || result.truncated;
       reason ??= result.error;
@@ -2410,7 +2433,7 @@ export class RizinSession {
         severity: 'error',
         code: 'metadata-unavailable',
         message: `${label} could not be fully loaded within the current output limit.`,
-        detail: 'Raise the limit for command output in Settings and reopen the binary to index this view completely.',
+        detail: 'Raise the limit for command output in Settings and open the file again to see all of it.',
       });
     }
 
@@ -2430,6 +2453,7 @@ export class RizinSession {
     let state: ReportState;
     if (valid) {
       this.analysisData[key] = value;
+      if (key === 'functions') this.findOriginals();
       state = command === commands[0] ? this.headersOutdated && headerReports.includes(key) ? { status: 'stale', command, message: fileChanged } : { status: 'ready', command } : {
         status: 'partial', command,
         message: commands[0] + (truncated ? ` is above the ${formatSize(this.runtimeConfig.maxOutputBytes)} output limit.`
@@ -2715,7 +2739,7 @@ export class RizinSession {
     if (this.headersOutdated && headerReports.includes(name)) {
       if (!this.reopenProject(this.projectText.save())) {
         this._isOpen = false;
-        throw new Error('Rizin could not open the changed file. Reopen the last saved revision.');
+        throw new Error('Rizin could not open the changed file. Reopen the last saved version.');
       }
       for (const key of headerReports) this.loadArrayIntoAnalysis(key, ...reportCommands[key]);
       this.loadInfoIntoAnalysis();
@@ -2812,7 +2836,7 @@ export class RizinSession {
   private failedSave(error: unknown) {
     if (error instanceof ProjectConflict) this.reportSave({ kind: 'conflict', message: error.message });
     else if (error instanceof Error && error.name === 'QuotaExceededError') {
-      this.reportSave({ kind: 'quota', message: 'The browser has no space for this revision.' });
+      this.reportSave({ kind: 'quota', message: 'The browser has no space for this version.' });
     } else {
       this.reportSave({ kind: 'storage', message: error instanceof Error ? error.message : String(error) });
     }
@@ -3001,7 +3025,7 @@ export class RizinSession {
     this.file = { ...file, target, options, ending };
     this.head = context?.currentRevisionId ?? null;
     const revision = this.head ? await getRevision(this.head, original) : undefined;
-    if (this.head && (!revision || revision.contextId !== contextId)) throw new Error('Missing project revision.');
+    if (this.head && (!revision || revision.contextId !== contextId)) throw new Error('This version of the project is missing.');
     if (revision?.image) {
       if (target) validateTarget(target, revision.image.size);
       this.fileImage = revision.image;
@@ -3024,7 +3048,7 @@ export class RizinSession {
     if (!target) await this.files.prepare(files, original, this.filePath);
     this.files.stage(files);
     const nativeSessionReady = this.startNativeFileSession(false);
-    if (target && !nativeSessionReady) throw new Error('Raw input requires persistent session support.');
+    if (target && !nativeSessionReady) throw new Error('This engine cannot open bytes with a processor of your choice. Install a newer one.');
     // copies and imports name the base of their database, which can be the file's own.
     if (context && nativeSessionReady && context.loadBase !== this.loadBase) await rememberBase(context.id, this.loadBase);
     const key = await this.analysisKey();
@@ -3043,7 +3067,7 @@ export class RizinSession {
         if (nativeSessionReady) checkTypeDatabases(this.annotationCommand, this.module.databases);
         this.record = { ...this.record, files, work: start?.work };
       } else if (!nativeSessionReady || !await this.resume(restored)) {
-        throw new Error('Project restore failed. The saved revision was left unchanged.');
+        throw new Error('Project restore failed. The saved version was left unchanged.');
       }
     } catch (error) {
       await this.close();
@@ -3142,8 +3166,8 @@ export class RizinSession {
         this.emitNotice({
           severity: 'warning',
           code: 'functions-unavailable',
-          message: 'Function analysis did not populate during startup.',
-          detail: 'The binary is open, but function indexing could not be parsed from the current WASM run.',
+          message: 'The functions could not be read.',
+          detail: 'The file is open. Run analysis again to get its functions.',
         });
       }
       await this.yield();
@@ -3382,7 +3406,7 @@ export class RizinSession {
   }
 
   getXrefs(address: Address, scope: XrefScope = 'auto'): XrefsResult {
-    if (!this._isOpen) return emptyXrefs('empty', 'No active Rizin session.');
+    if (!this._isOpen) return emptyXrefs('empty', 'No file is open in the engine.');
     const run = (command: string) => requireComplete(this.runSessionCommand(command, {
       context: 'metadata', commandLabel: 'Cross-references', suppressNotice: true, returnFailure: true,
     }));
@@ -3502,11 +3526,13 @@ export class RizinSession {
   }
 
   describeFunction(address: Address) {
-    return describeFunction(this.annotationCommand, address);
+    const facts = describeFunction(this.annotationCommand, address);
+    return facts && { ...facts, ...this.originalOf(facts.address) };
   }
 
   describeAddress(address: Address) {
-    return describeAddress(this.readView, address);
+    const { fn, ...place } = describeAddress(this.readView, address);
+    return { ...place, fn: fn && { ...fn, ...this.originalOf(fn.address) } };
   }
 
   readComment(address: Address) {
@@ -3540,7 +3566,7 @@ export class RizinSession {
 
   editType(edit: TypeEdit) {
     if ('source' in edit && !this.module.hasHeaderImport) {
-      throw new Error('C header import requires a runtime that reports parser failures.');
+      throw new Error('This engine cannot check C declarations. Install a newer one to import them.');
     }
     return this.commitAnnotation(() => editTypes(this.annotationCommand, this.projectText, edit, bytes => {
       const path = this.workDir + '/types-' + crypto.randomUUID() + '.h';
@@ -3813,7 +3839,7 @@ export class RizinSession {
     const api = this.nativeApi;
     const id = this.nativeSessionId;
     if (!this._isOpen || !api?.applyProject || id == null || !this.analysisData)
-      throw new Error('Annotation editing requires a live session with project restore support.');
+      throw new Error('Names, comments and types cannot be changed now. The file is not open, or the engine is too old.');
     this.cancelScheduledPersist();
     await this.saving.catch(() => false);
     const backup = this.persistNativeProject();
@@ -3846,7 +3872,7 @@ export class RizinSession {
       this.changes = changes;
       if (!this.reopenProject(backup, seek)) {
         this._isOpen = false;
-        throw new Error('The edit and rollback failed. Reopen the last saved revision.');
+        throw new Error('The edit and rollback failed. Reopen the last saved version.');
       }
       if (this.persistDirty) this.schedulePersist();
       throw error;
@@ -3928,7 +3954,7 @@ export class RizinSession {
         }
         Object.assign(tab, { fileImage: state.image, loadBase: previous, imageChanged: state.imageChanged });
         tab._isOpen = false;
-        throw new Error('Could not go back to the project as it was. Reopen the last saved revision.');
+        throw new Error('Could not go back to the project as it was. Reopen the last saved version.');
       },
       openFresh: files => tab.openFresh(files),
       showMaps: maps => {
@@ -4033,7 +4059,7 @@ export class RizinSession {
       if (savedContext && !await recordAnalysisJob(savedContext, jobId, 'analyzing', undefined, this.runtimeConfig.analysisDepth)) {
         throw new Error('The saved project no longer exists.');
       }
-      if (!this.hasNativeSession()) throw new Error('Analysis jobs require a persistent Rizin session.');
+      if (!this.hasNativeSession()) throw new Error('No file is open in the engine.');
       this.record.removed = stillRemoved(this.annotationCommand, this.record.removed);
       const start = countAnalysis(this.annotationCommand);
       const finished: Step[] = [];
@@ -4164,7 +4190,7 @@ export class RizinSession {
 
   listFunctions(query: { offset?: number; limit?: number; query?: string } = {}): Paginated<FunctionSummary> {
     const functions = (this.analysisData?.functions ?? []) as FunctionLike[];
-    const mapped = functions.filter(fn => addressValue(fn.offset) != null).map(fn => mapFunctionSummary(fn));
+    const mapped = functions.filter(fn => addressValue(fn.offset) != null).map(fn => ({ ...mapFunctionSummary(fn), ...this.originalOf(fn.offset) }));
     return paginate(selectFunctions(mapped, query.query), query.offset, query.limit, Infinity);
   }
 

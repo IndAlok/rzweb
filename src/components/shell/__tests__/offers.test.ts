@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { NamedCommand } from '../menus';
 import type { RzFunction, RzString } from '@/types/rizin';
-import { findCommandsNamed, foundIn, restOf, viewMatches, wholeFirst, withoutRepeats, type Lists } from '../offers';
+import { findCommandsNamed, foundIn, restOf, viewMatches, nearestFirst, withoutRepeats, type Lists } from '../offers';
 
 const command = (menu: string, label: string): NamedCommand => ({ menu, label });
 const commands = [command('File', 'Save project'), command('File', 'Save binary'), command('Export', 'Export v1'), command('View', 'Reset layout'),
@@ -63,10 +63,10 @@ it('looks through every list, and strings only for more than two letters', () =>
   expect(find('main').places[0].rows).toEqual([]);
 });
 
-it('puts the group with the whole name first', () => {
-  const group = (title: string, whole?: boolean) => ({ title, offers: [], whole });
-  expect(wholeFirst([group('Functions'), group('Flags', true), group('Views'), group('Commands', true)]).map(({ title }) => title))
-    .toEqual(['Flags', 'Commands', 'Functions', 'Views']);
+it('puts the group with the nearest name first', () => {
+  const group = (title: string, near: number) => ({ title, offers: [], near });
+  expect(nearestFirst([group('Functions', 2), group('Flags', 0), group('Views', 1), group('Commands', 0), group('Strings', 3)]).map(({ title }) => title))
+    .toEqual(['Flags', 'Commands', 'Views', 'Functions', 'Strings']);
 });
 
 it('says how many results are not shown', () => {

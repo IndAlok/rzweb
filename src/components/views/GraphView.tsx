@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createStore } from 'zustand';
 import type { LineActions } from '@/components/shell/menus';
-import { Button, ContextMenu, type ContextMenuState, type MenuEntry } from '@/components/ui';
+import { Button, ContextMenu, OriginalName, type ContextMenuState, type MenuEntry } from '@/components/ui';
 import { useHandedFocus, useKept, useMedia, useWiderThan } from '@/hooks';
 import { blocksOf, rowText } from '@/lib/graph/blocks';
 import { addressAt, lineFrom, shapeOf, spotOf, type Spot } from '@/lib/graph/picture';
@@ -11,6 +11,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import { CALL_GRAPH_NODE_CAP, type Address } from '@/lib/rizin/analysisModel';
 import type { FlowGraph } from '@/lib/rizin/flowGraph';
 import { chooseGraph, graphShare, type GraphChoice } from '@/lib/rizin/graphIndex';
+import { originalsOf, withOriginals } from '@/lib/rizin/originals';
 import { cutGraph, graphSelection, type GraphElements } from '@/lib/rizin/graphs';
 import { leadsTo } from '@/lib/rizin/listing';
 import { listingText, type RowText } from '@/lib/rizin/listingText';
@@ -22,7 +23,7 @@ import { KEYS, keyText, MOD_KEY } from '@/lib/shortcuts';
 import { downloadBytes } from '@/lib/utils/download';
 import { formatAddressShort } from '@/lib/utils/format';
 import { tabState } from '@/lib/utils/tabState';
-import { visibleText } from '@/lib/visibleText';
+import { nameTitle, visibleText } from '@/lib/visibleText';
 import { useTheme } from '@/providers';
 import { useSettingsStore } from '@/stores';
 import type { RzDisasmLine, RzFunction } from '@/types/rizin';
@@ -129,14 +130,14 @@ export function GraphView({
     const timer = window.setTimeout(() => setChoice(choice => choice.query === query ? choice : { ...choice, query }), 250);
     return () => window.clearTimeout(timer);
   }, [query]);
-  const { rows, sizes, matches, from, to, path, part } = useMemo(() => chooseGraph(graph, choice), [graph, choice]);
+  const { rows, sizes, matches, from, to, path, part } = useMemo(() => chooseGraph(withOriginals(graph, functions), choice), [graph, functions, choice]);
 
   // the diagram has room for the part around the current address.
   const drawn = useMemo(() => cutGraph(part, MOST[variant], graphSelection(part.nodes, center)?.id), [part, variant, center]);
   const current = useMemo(() => graphSelection(part.nodes, at)?.id, [part, at]);
   if (current && drawn.truncated && !drawn.nodes.some(node => node.id === current)) setCenter(at);
 
-  const known = useMemo<Known>(() => ({ names, strings }), [names, strings]);
+  const known = useMemo<Known>(() => ({ names, strings, originals: originalsOf(functions) }), [names, strings, functions]);
   const wanted = useMemo(() => {
     const blocks = blocksOf(drawn, graph.texts ?? NO_TEXTS, { calls, text, addresses, known });
     const { group, query, start, end } = choice;
@@ -263,13 +264,14 @@ export function GraphView({
     (list ? connections : diagram).current!.focus({ preventScroll: true });
   };
   const empty = !graph.nodes.length;
+  const original = owner === undefined ? undefined : functions.get(owner)?.original;
   const picked = calls && !phone && spot ? picture!.blocks[spot.block].node : null;
   const waiting = empty ? calls ? 'Loading call graph' : 'Loading graph' : picture || list ? 'updating' : 'arranging';
   const unread = empty ? 'The graph is still loading.' : undefined;
   const busy = loading || (!empty && !list && !picture && wanted.blocks.length > 0);
   return (
     <div ref={root} className="flex h-full flex-col bg-sheet">
-      <GraphHead lead={modes ?? (name && <span title={visibleText(name)} translate="no" className="min-w-0 truncate font-mono text-xs leading-[inherit]">{visibleText(name)}</span>)}
+      <GraphHead lead={modes ?? (name && <span title={nameTitle(name, original)} translate="no" className="min-w-0 truncate font-mono text-xs leading-[inherit]">{visibleText(name)}<OriginalName name={original} title="" /></span>)}
         calls={calls} share={<>{!empty && !shown.truncated && share}{busy && <span className="late">{!empty && !shown.truncated && ', '}{waiting}</span>}</>} query={query} onQuery={setQuery}
         sizes={sizes} group={choice.group} onGroup={group => choose({ group, start: undefined, end: undefined })}
         list={list} bare={empty && !loading} blocked={laid.failed ? 'The diagram is unavailable.' : undefined} onList={() => setList(!list)} onCollapse={onCollapse && (() => act(onCollapse))}
@@ -307,7 +309,7 @@ export function GraphView({
               {overview && <GraphOverview picture={picture} screen={screen} current={spot?.block} />}
               {picked?.offset != null && (
                 <div role="group" aria-label="Selected function" className="flex min-w-0 items-center rounded border border-edge bg-raised pl-3">
-                  <span translate="no" className="min-w-0 truncate font-mono text-xs">{visibleText(picked.label)}</span>
+                  <span translate="no" className="min-w-0 truncate font-mono text-xs">{visibleText(picked.label)}<OriginalName name={picked.original} /></span>
                   <span className="ml-3 flex shrink-0 divide-x divide-rule border-l border-rule">
                     <GraphTool onClick={() => onSeek(picked.offset!)}>Open</GraphTool>
                     {picked.expandable && onExpand && <GraphTool onClick={() => act(() => onExpand(picked.offset!))}>Expand neighbors</GraphTool>}

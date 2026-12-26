@@ -54,6 +54,7 @@ import { codeOf, nullIfDamaged, reasonOf, ToolError, type ErrorCode } from './to
 import { functionListing, type DecompilerChoice } from './decompiler.js';
 import { dispositions, filterInventory } from './runtimeInventory.js';
 import { address64, addressValue, location, requireAddress } from './location.js';
+import { readOriginals } from './originalName.js';
 import { alsoRemoved, requireRange, stillRemoved, takeStep, watchRemovals } from './analysisRun.js';
 import { countAnalysis } from './functionBlocks.js';
 import { missingText, passes as analysisPasses, passIds, planSteps, type PassId, type Step } from './passes.js';
@@ -1615,6 +1616,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     'list_functions',
     {
       description: 'Paginated function list. The query is a part of a name, an address or the start of one, such as 0x4010. '
+        + 'original is the name in the file, where the one that Rizin gives has lost signs of it. '
         + 'state is not-analyzed when the file was never analyzed.',
       inputSchema: { context_id: z.string(), offset: z.number().optional(), limit: z.number().optional(), query: z.string().optional() },
     },
@@ -1622,10 +1624,12 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const ctx = await ensureLive(context_id);
       const mapped = once(engine.readReport('aflj'), report => {
         const raw: unknown = parseNativeJson(requireComplete(report).trim() || 'null');
-        return Array.isArray(raw) ? raw.map((fn) => {
+        if (!Array.isArray(raw)) return null;
+        const originals = readOriginals(raw, command => engine.cmdj(command) as { name?: string }[]);
+        return raw.map((fn) => {
           const at = location(fn.offset);
-          return { ...at, name: fn.name ?? 'fcn.' + at.address.slice(2), size: fn.size ?? 0, nbb: fn.nbbs ?? 0 };
-        }) : null;
+          return { ...at, name: fn.name ?? 'fcn.' + at.address.slice(2), original: originals.get(addressValue(fn.offset)!), size: fn.size ?? 0, nbb: fn.nbbs ?? 0 };
+        });
       });
       if (!mapped) return errorResult('unavailable', 'No function report received.');
       return jsonResult({ ...paginate(selectFunctions(mapped, query), offset, limit), ...unknownFunctions(ctx, mapped.length) });
@@ -2493,7 +2497,8 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   tool(
     'decode_overrides',
     {
-      description: 'Read native decoder hints and the marks covering the supplied address: data (Cd), text (Cs) and records (Cf).',
+      description: 'Read native decoder hints and the marks covering the supplied address: data (Cd), text (Cs) and records (Cf). '
+        + 'type is the one kept over the address: listings show it instead of the marks that start in it.',
       inputSchema: { context_id: z.string(), address: hexAddress },
     },
     exclusive(async ({ context_id, address }) => {

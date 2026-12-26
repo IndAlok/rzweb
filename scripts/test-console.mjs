@@ -250,9 +250,9 @@ check('several pasted lines are shown first and run only when that is confirmed'
   await until(atPrompt, 'prompt');
 
   terminalInput().focus();
-  const text = '# two sums and a mistake\n%v 0x2220+2\n\n%v 0x3330+3 # the second\nnosuchthing\n%v 0x4440+4\n';
+  const text = '# two sums and a mistake\n%v 0x2220+2\n\n%v 0x3330+3 # the second\nnosuch\n%v 0x4440+4\n';
   paste(text);
-  await until(() => pasted() === '%v 0x2220+2\n%v 0x3330+3\nnosuchthing\n%v 0x4440+4', 'the commands, not ' + pasted());
+  await until(() => pasted() === '%v 0x2220+2\n%v 0x3330+3\nnosuch\n%v 0x4440+4', 'the commands, not ' + pasted());
   document.documentElement.style.setProperty('--row-min', '32px');
   const line = parseFloat(getComputedStyle(find('[aria-label="Pasted commands"]')).lineHeight);
   document.documentElement.style.removeProperty('--row-min');

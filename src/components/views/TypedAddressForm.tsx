@@ -63,7 +63,7 @@ export function TypedAddressForm({ rizin, address, type: proposed, kept, onEdit 
       </label>
       <Button type="submit" size="sm" variant="outline" disabled={busy}>{kept ? 'Save changes' : 'Keep at this address'}</Button>
       {kept && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={async () => {
-        if (await confirmed('Remove ' + kept.name + ' from ' + address + '?', { accept: 'Remove' })) void edit({ kind: 'remove' });
+        if (await confirmed('Remove ' + kept.name + ' from ' + address + '?', { accept: 'Remove', text: 'The type itself stays in the project.' })) void edit({ kind: 'remove' });
       }}>Remove from this address</Button>}
       {error && <p role="alert" className="basis-full text-danger">{error}</p>}
     </form>

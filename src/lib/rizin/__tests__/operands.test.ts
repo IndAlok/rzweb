@@ -45,6 +45,12 @@ it('takes the names of functions as they are', () => {
     .toBe('<call|flow> / <sym.inc2|func call 32>');
 });
 
+it('says the name in the file behind one that has lost signs, once for each function', () => {
+  const known = { ...nothing, names: new Map([[0x20, 'sym.'], [0x30, 'sym.a_b']]), originals: new Map([[0x20, '計算\u202e'], [0x30, 'a b']]) };
+  expect(shown(line('call sym.', { type: 'call', jump: 0x20, refs: [{ addr: 0x20, type: 'CALL' }] }), known)).toBe('<call|flow> / <sym.|func call 32> / “計算\\u202e”');
+  expect(shown(line('lea rax, sym.a_b', { refs: [{ addr: 0x30, type: 'DATA' }, { addr: 0x20, type: 'DATA' }] }), known)).toContain(' / “a b”  “計算\\u202e”  ');
+});
+
 it('follows data by its name, its address or the only name in the line', () => {
   const ref = (addr: number) => ({ refs: [{ addr, type: 'DATA' }] });
   expect(shown(line('lea rdi, data.00001bf8', ref(0x1bf8)))).toBe('lea / rdi<, |ink-2><data.00001bf8|data DATA 7160>');

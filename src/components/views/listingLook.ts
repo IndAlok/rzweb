@@ -26,6 +26,8 @@ export interface ListingLook {
   room: number;
   rowHeight: number;
   phone: boolean;
+  // what is searched, in small letters.
+  term: string;
   // without a mouse there is no title. what is cut can be scrolled to instead.
   touch: boolean;
 }

@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, type TestContext } from 'vitest';
+import { expect, it, type TestContext } from 'vitest';
 import type { InstructionEdit } from '../../../../mcp/src/analysisInspection';
 import { stripAnsi } from '../../utils/format';
 import { requireAddress } from '../analysisModel';
@@ -200,4 +200,15 @@ withEngine('refuses a mark that covers another one, and text or formats that riz
   await refused('0x402020', { kind: 'clear-data' }).toThrow('No mark starts at 0x402020. 0x402020 is inside of the text "east" at 0x40201e.');
   await refused('0x402040', { kind: 'clear-data', bytes: 16 }).toThrow('No mark starts in these bytes.');
   expect(await ask(lists)).toBe(before);
+});
+
+(existsSync(resolve(fixtures ?? '', 'layouts')) ? parity : it.skip)('a type over a mark is named, because listings show it first', async context => {
+  const { session, ask } = await opened({ name: 'layouts', data: fixture('layouts') }, context, 2);
+  const { overrides } = await session.editInstruction('0x404080', { kind: 'mark-format', format: 'x4 one' });
+  expect(overrides).toMatchObject({ data: [{ type: 'Cf', name: 'x4 one' }], type: { name: 'first', type: 'uint8_t [56]', address: '0x404080' } });
+  expect(await ask('pd 1 @ 0x404080')).toContain('uint8_t');
+  expect(session.describeDecodeOverrides('0x404084').type).toMatchObject({ name: 'first' });
+  await session.editTypedAddress('0x404080', { kind: 'remove' });
+  expect(session.describeDecodeOverrides('0x404080').type).toBeNull();
+  expect(await ask('pd 1 @ 0x404080')).toMatch(/one/);
 });

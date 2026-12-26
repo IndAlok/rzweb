@@ -279,7 +279,7 @@ checkSample('classes', 'a c++ function keeps its name when its prototype changes
   await change('unsigned int', before.replace('long unsigned', 'unsigned'));
   await dismiss();
   await press(await record('tfj', name), 'Type details');
-  await until(() => find('[aria-label="Native type record"]')?.textContent.includes('"name": "' + name + '"'), 'the callable of the method');
+  await until(() => find('[aria-label="Type from Rizin"]')?.textContent.includes('"name": "' + name + '"'), 'the callable of the method');
   await dismiss();
   await inspectFunction(name);
   await change('long unsigned int', before);
@@ -300,6 +300,9 @@ checkSample('layouts', 'a structure stays at its data, and the listing shows its
     await press(dialog, 'Preview type');
     await until(() => field('Type at this address')?.value === 'struct a_entry', 'the form for this address');
   };
+  await go('0x404080');
+  await view('Disasm');
+  const former = (await until(() => line(0x404080), 'the listing before')).textContent;
   await preview('0x404080');
   expect(dialog().innerText.includes('first is uint8_t [56] here.'), 'the form reads ' + dialog().innerText);
   const save = async root => {
@@ -315,8 +318,21 @@ checkSample('layouts', 'a structure stays at its data, and the listing shows its
   expect(reads(row('first')).Detail.includes('struct a_entry'), 'the table reads ' + row('first').textContent);
   await go('0x404080');
   await view('Disasm');
-  await until(() => line(0x404080)?.textContent.includes('0x00404084 : at.x = 3\n0x00404088 : at.y = -4'), 'the values in the listing');
+  let silent = false;
+  await until(() => {
+    silent ||= line(0x404080)?.textContent === former && line(0x404080).closest('[role=grid]').ariaBusy !== 'true';
+    return line(0x404080)?.textContent.includes('0x00404084 : at.x = 3\n0x00404088 : at.y = -4');
+  }, 'the values in the listing');
+  expect(!silent, 'the listing shows the type before without saying that it is read again');
   expect(line(0x40408c) && !line(0x404081), 'the listing does not go on behind the structure');
+  await override('0x404080', 'mark-format', () => type(field('Format'), 'x4 one'));
+  await until(() => says('struct a_entry as first') && says('The listing shows this type instead of the marks that start in it.'), 'why the mark is not in the listing');
+  await until(() => button('Apply override', dialog())?.disabled === false, 'the end of the edit');
+  await dismiss();
+  await override('0x404080', 'clear-data');
+  await until(() => !says('The listing shows this type instead of the marks'), 'nothing to say without a mark');
+  await until(() => button('Apply override', dialog())?.disabled === false, 'the end of the edit');
+  await dismiss();
 
   await preview('0x404048');
   await press(dialog, 'Keep at this address');
@@ -409,6 +425,8 @@ check('notes are saved as they are typed, and go with the project', async () => 
   await workspace('noted', page.tiny);
   const notes = async () => {
     await runCommand('Project history');
+    // the history comes later, and enter would press a button below it.
+    await until(() => document.activeElement.matches('[role=dialog]'), 'the focus on the history', 5000);
     return until(() => {
       const area = field('Notes', 'textarea');
       return area && !area.disabled && area;
@@ -423,6 +441,7 @@ check('notes are saved as they are typed, and go with the project', async () => 
   await until(async () => (await stored()).notes === text, 'the saved notes');
   const { id } = await stored();
   expect((await notes()).value === text, 'the notes read ' + field('Notes', 'textarea').value);
+  await press(dialog, 'Export');
   await press(dialog, 'Export project');
   await until(() => files.has('noted.rzwebprj'), 'the project file');
   await dismiss();

@@ -48,7 +48,7 @@ export function GraphHead({ lead, calls, share, query, onQuery, sizes, group, on
     {props => <button type="button" {...props} aria-label="More for the graph" title="More" className={headSign}><EllipsisVertical size={16} strokeWidth={1.5} aria-hidden="true" /></button>}
   </MenuButton>;
   return (
-    <div ref={row} className={single ? cn(headLine, 'pl-3') : 'shrink-0'}>
+    <div ref={row} data-graph-head="" className={single ? cn(headLine, 'pl-3') : 'shrink-0'}>
       <div className={single ? 'contents' : cn(headLine, 'pl-3')}>
         {lead}
         <span role="status" className="ml-3 mr-auto shrink-0 pr-3 tabular-nums text-ink-3">{share}</span>

@@ -51,10 +51,10 @@ export interface Place extends View { room: Room }
 const alike = (a: View, b: View) => a.x === b.x && a.y === b.y && a.zoom === b.zoom;
 export const sameRoom = (a: Room, b: Room) => a.width === b.width && a.height === b.height && a.corner === b.corner;
 
-// in another pane a view that nobody moved is made again. of any other the middle stays in the middle.
+// in another pane a view that nobody moved is made again, the first one before the whole graph, or a smaller pane would show a graph that nobody can read. of any other the middle stays in the middle.
 export function placed({ room: old, ...view }: Place, picture: Size, room: Room, block: Box): View {
   if (sameRoom(old, room)) return view;
-  for (const made of [fitView, firstView]) if (alike(view, made(picture, old, block))) return made(picture, room, block);
+  for (const made of [firstView, fitView]) if (alike(view, made(picture, old, block))) return made(picture, room, block);
   return held({ ...view, x: view.x + Math.round((room.width - old.width) / 2) }, picture, room);
 }
 

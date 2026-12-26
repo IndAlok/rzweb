@@ -5,6 +5,7 @@ import { armLeads } from '../../../../mcp/src/armOperands';
 import { comparedTarget, sideLabel, type ComparedTarget } from '../../../../mcp/src/comparedSide';
 import { captureAnalysis, compareAnalysis, compareCode, comparisonSummary, comparisonTables, comparisonWarnings, finishComparison, unreadCode,
   type AnalysisSnapshot, type ComparisonTable } from '../../../../mcp/src/semanticComparison';
+import { differenceColumns } from '../../../../mcp/src/report';
 
 type Row = Record<string, unknown>;
 
@@ -83,6 +84,14 @@ it('matches a debug build with a release build by name', () => {
   const before = snapshot([fn(0x1000, 'a', { name: 'dbg.main', signature: 'int dbg.main (int a);' })]);
   const after = snapshot([fn(0x1000, 'a', { name: 'main', signature: 'int main (int a);' })]);
   expect(statuses(before, after)).toEqual(['0x1000 0x1000 unchanged name']);
+  // the same code, once with its debug information and once with what rizin guessed.
+  const guessed = (code: string) => snapshot([fn(0x1000, code, { name: 'sym.main', signature: 'void sym.main (void);', nargs: 0 })]);
+  const report = finishComparison(compareAnalysis(snapshot([fn(0x1000, 'a', { name: 'dbg.main', signature: 'int dbg.main (int a);', nargs: 1 })]), guessed('a')), [], []);
+  const words = (rows: typeof report.rows) => rows.filter(row => row.table === 'functions').map(differenceColumns.find(({ title }) => title === 'Differences')!.value);
+  expect(words(report.rows)).toEqual(['type, arguments (same bytes)']);
+  expect(words(compareAnalysis(before, guessed('b')).rows)).toEqual(['type, arguments, bytes']);
+  expect(comparisonWarnings(report, { depth: 1 }, { depth: 1 })).toEqual(['1 function has the same bytes on both sides, but only the baseline has debug information for it. '
+    + 'The type, arguments and variables can differ for that reason alone.']);
 });
 
 const x86: ComparedTarget = { format: 'ELF64', arch: 'x86', bits: 64, endian: 'LE', base: '0x400000' };
@@ -136,7 +145,7 @@ it('warns when the sides were read or analyzed in different ways', () => {
   const empty = side(x86, []);
   empty.tables.functions.reason = 'No analyzed functions.';
   expect(comparisonWarnings(finish(empty, side(x86)), { depth: 0 }, { depth: 2 }).slice(1))
-    .toEqual(['The baseline has no analyzed functions. Select an analyzed revision to compare functions, variables and references.']);
+    .toEqual(['The baseline has no analyzed functions. Choose an analyzed version to compare functions, variables and references.']);
   expect(comparisonWarnings(finish(side(x86), empty), { depth: 2 }, { depth: 0 }).slice(1))
     .toEqual(['This project has no analyzed functions. Analyze this project to compare functions, variables and references.']);
   expect(comparisonSummary(finish(side(x86), empty))).toBe('No differences in what was compared. Not compared: functions.');

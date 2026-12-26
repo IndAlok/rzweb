@@ -18,6 +18,7 @@ it('orders the functions and keeps the list of the project as it is', () => {
 it('finds functions by a part of the name or address', () => {
   expect(names(functionRows(all, ' MAIN ', 'address'))).toEqual(['main']);
   expect(names(functionRows(all, '0x20', 'address'))).toEqual(['entry0']);
+  expect(names(functionRows([...all, { ...fn(0x4000, 'sym.gr____e', 4), original: 'Größe' }], 'größe', 'address'))).toEqual(['sym.gr____e']);
   expect(functionRows([{ offset: 1 } as unknown as RzFunction], '', 'address')).toEqual([]);
 });
 

@@ -42,11 +42,11 @@ export function checkRevision(
   // their original contents when opening an older project.
   if (identity === undefined) return;
   if (identity?.format !== 2 && identity?.format !== 3) throw new Error('Unknown revision format.');
-  if (identity.originalHash !== originalHash) throw new Error('Revision artifact mismatch.');
+  if (identity.originalHash !== originalHash) throw new Error('This version belongs to another file.');
   if (identity.workingHash !== workingHash || identity.workingBytes !== workingBytes)
-    throw new Error('Working image does not match the saved revision.');
+    throw new Error('The changed bytes do not match the saved version.');
   if (identity.databaseHash !== databaseHash || identity.databaseBytes !== databaseBytes)
-    throw new Error('Project database does not match the saved revision.');
+    throw new Error('The names and comments do not match the saved version.');
 }
 
 // the seek, the project path and the edit lock change without any analysis. leave

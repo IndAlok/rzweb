@@ -68,7 +68,7 @@ try {
       };
       probe.postMessage({control:'init'});
     });
-    if (!result.includes('Runtime manifest mismatch')) throw Error('unexpected runtime response ' + result);
+    if (!result.includes('The list of engine files does not match')) throw Error('unexpected runtime response ' + result);
     await log('rejected altered cached manifest OK');
   } finally {
     probe.terminate();
@@ -140,10 +140,10 @@ try {
   // the first compilation in a fresh profile may take the whole time limit of the loader.
   const addr = await until(() => sel('[aria-label="Go to virtual address"]:enabled'), 'address', 90000);
   await command('Settings');
-  (await until(() => btn('Runtime'), 'runtime settings')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  await until(() => btn('Save manifest'), 'verified manifest details');
+  (await until(() => btn('Engine report'), 'runtime settings')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  await until(() => btn('Save the list of engine files'), 'verified manifest details');
   if (urls.some(({ url }) => url.endsWith('/inventory.bin'))) {
-    const query = await until(() => sel('[aria-label="Search runtime inventory"]'), 'native evidence');
+    const query = await until(() => sel('[aria-label="Search the comparison"]'), 'native evidence');
     set(query, 'abi/rzweb_load_project');
     const record = await until(() => [...document.querySelectorAll('summary')].find((row) =>
       row.textContent.includes('abi/rzweb_load_project') && row.textContent.includes('verified')), 'verified load');
@@ -152,7 +152,7 @@ try {
     await log('runtime inventory and native evidence OK');
   } else await log('skipped native evidence, this build has no inventory');
   btn('Close').click();
-  await until(() => !btn('Save manifest'), 'close runtime settings');
+  await until(() => !btn('Save the list of engine files'), 'close runtime settings');
   window.prompt = () => 'entry';
   sel('[title="Bookmark address"]').click();
   await until(() => sel('[title="Remove bookmark"]'), 'bookmark');
@@ -236,8 +236,8 @@ try {
   await switchPanel('Call graph');
   (await until(() => btn('List and paths'), 'call graph')).click();
   await until(() => btn('Site ' + site), 'linked call graph site');
-  btn('Global (capped)').click();
-  await until(() => btn('Global (capped)').getAttribute('aria-pressed') === 'true' && btn('Export') && btn('Diagram'), 'global graph');
+  btn('Whole program').click();
+  await until(() => btn('Whole program').getAttribute('aria-pressed') === 'true' && btn('Export') && btn('Diagram'), 'global graph');
   await log('function and instruction scopes, linked site, references export and call graph OK');
   const listingTab = await until(() => btn('Pseudo-disassembly') || btn('Decompiler'), 'listing tab');
   const expectedEngine = listingTab.textContent.trim() === 'Decompiler' ? 'pdd' : 'pseudo';
@@ -391,18 +391,20 @@ try {
   await command('Project history');
   const projectNotes = 'about the whole file π\n' + note;
   set(await until(() => sel('[role="dialog"] textarea:not(:disabled)'), 'project notes'), projectNotes);
+  (await until(() => btn('Export', sel('[role=dialog]')), 'the exports')).click();
   (await until(() => btn('Export history'), 'revision history')).click();
   const historyData = JSON.parse(await until(() => downloads.get('revision-history.json'), 'history export'));
   const identity = historyData.revisions[0]?.identity;
   if (identity?.format !== 2 || identity.workingHash !== identity.originalHash ||
       !identity.databaseHash || !identity.runtimeKey || 'rzdb' in historyData.revisions[0])
     throw Error('missing revision metadata');
+  btn('Back to the history').click();
   (await until(() => btn('Pin'), 'snapshot to pin')).click();
   (await until(() => btn('Unpin'), 'protected snapshot')).click();
   await until(() => !btn('Unpin'), 'remove pin');
   sel('[role="dialog"] button[aria-label="Close"]')?.click();
-  if (btn('Export history')) document.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true }));
-  await until(() => !btn('Export history'), 'history closed');
+  if (sel('[role="dialog"]')) document.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true }));
+  await until(() => !sel('[role="dialog"]'), 'history closed');
   await log('revision hashes and protection OK');
   const give = (input, file) => {
     const chosen = new DataTransfer();
@@ -590,7 +592,7 @@ try {
   const saved = await until(() => savedProject('raw.bin'), 'saved raw');
   const storage = [...document.querySelectorAll('summary')].find(s => s.textContent === 'Project storage');
   storage.click();
-  await until(() => document.body.innerText.includes('Unique originals'), 'storage report');
+  await until(() => document.body.innerText.includes('Original files'), 'storage report');
   saved.click();
   await until(() => sel('[aria-label="Go to virtual address"]'), 'reopen raw');
   await switchPanel('Hex');

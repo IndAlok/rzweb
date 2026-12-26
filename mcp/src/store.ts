@@ -867,7 +867,7 @@ export class DiskContextStore {
   async pinRevision(contextId: string, revisionId: string, pinned: boolean) {
     return serialize(this.root, async () => {
       const item = (await this.history(contextId)).find((row) => row.meta.id === revisionId);
-      if (!item) throw new ToolError('not-found', 'Unknown project revision.');
+      if (!item) throw new ToolError('not-found', 'This version of the project is not saved any more.');
       const updated = { ...item.meta, pinned };
       await this.write(item.base + '.json', JSON.stringify(updated));
       return updated;

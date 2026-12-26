@@ -855,7 +855,7 @@ export class RizinInstance {
     if (this.closing) return this.closing;
     if (this.disposed) return Promise.resolve();
     // the revision is saved or given up by now. a blocked worker never reads a queued close, so the wait has an end.
-    const timer = setTimeout(() => this.dispose(new Error('Rizin shutdown timed out')), 15000);
+    const timer = setTimeout(() => this.dispose(new Error('The engine did not close in time')), 15000);
     this.closing = this.send<'close'>({ id: ++this.nextId, method: 'close' })
       .then(() => undefined)
       .finally(() => {
@@ -867,7 +867,7 @@ export class RizinInstance {
 
   private send<M extends RizinMethod>(request: Extract<RizinRequest, { method: M }>): Answer<RizinResultMap[M]> {
     const answer = new Promise<RizinResultMap[M]>((resolve, reject) => {
-      if (this.closed) throw new Error('Rizin instance has been disposed');
+      if (this.closed) throw new Error('The engine was closed');
       if (!this.pending.size) this.answeredAt = performance.now();
       this.pending.set(request.id, {
         method: request.method,
@@ -1016,7 +1016,7 @@ export class RizinInstance {
   }
 
   private fail = (event: Event): void => {
-    const message = 'message' in event ? String(event.message) : 'Rizin worker ' + event.type;
+    const message = 'message' in event ? String(event.message) : 'The engine stopped: ' + event.type;
     this.workerFailed(new Error(message));
   };
 
@@ -1031,10 +1031,10 @@ export class RizinInstance {
 
   // only after somebody chose to discard, because close() saves.
   abandon() {
-    this.dispose(new Error('Rizin session was discarded.'));
+    this.dispose(new Error('The engine was closed.'));
   }
 
-  private dispose(reason = new Error('Rizin instance has been disposed')): void {
+  private dispose(reason = new Error('The engine was closed')): void {
     if (this.disposed) return;
     this.disposed = true;
     this.life.abort();

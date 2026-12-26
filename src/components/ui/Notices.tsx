@@ -1,53 +1,92 @@
 import { X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useOverflow } from '@/hooks/useOverflow';
-import { holdNotices, useMessages, toast, type Notice } from '@/lib/toast';
+import { covering } from '@/lib/panes';
+import { holdNotices, noticesAt, openPlace, useMessages, toast, type Notice } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { Busy } from './Busy';
 import { Button } from './Button';
 
 const shownAtOnce = 2;
 
+const listOf = (target: EventTarget | null) => target instanceof Element && target.closest('[data-notices]');
+
 function Entry({ notice, newest }: { notice: Notice; newest: boolean }) {
   const { id, kind, title, description, action } = notice;
   const first = newest ? '' : undefined;
   return (
-    <li data-notice={kind} className="pointer-events-auto rounded-lg border border-edge bg-raised py-2 pl-3 pr-2 shadow-md"
-      onKeyDown={event => { if (event.key === 'Escape') toast.dismiss(id); }}>
-      <div role={kind === 'plain' ? undefined : 'alert'} className="grid grid-cols-[1fr_auto] gap-x-3">
-        <div className="min-w-0 py-0.5 [overflow-wrap:anywhere]">
+    <li data-notice={kind} className="border-b border-rule/60 py-1 pl-3 pr-1.5 last:border-0"
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        toast.dismiss(id);
+      }}>
+      <div role={kind === 'plain' ? undefined : 'alert'} className="flex items-start gap-3">
+        <div className="min-w-0 flex-1 py-0.5 [overflow-wrap:anywhere]">
           <p className={cn('font-semibold', kind === 'error' && 'text-danger')}>{title}</p>
-          {description && <div className="max-h-40 overflow-y-auto whitespace-pre-line text-ink-2">{description}</div>}
+          {description && <div className="whitespace-pre-line text-ink-2">{description}</div>}
         </div>
         <div className="flex gap-1">
-          {action && <Button data-first={first} size="sm" variant="outline" onClick={() => { toast.dismiss(id); action.onClick(); }}>{action.label}</Button>}
-          <Button data-first={first} size="icon-sm" variant="ghost" aria-label="Close message" onClick={() => toast.dismiss(id)}><X size={14} strokeWidth={1.5} aria-hidden="true" /></Button>
+          {action && <Button type="button" data-first={first} size="sm" variant="outline" onClick={() => { toast.dismiss(id); action.onClick(); }}>{action.label}</Button>}
+          <Button type="button" data-first={first} size="icon-sm" variant="ghost" aria-label="Close message" title={newest ? 'Close message (Esc)' : undefined} onClick={() => toast.dismiss(id)}><X size={14} strokeWidth={1.5} aria-hidden="true" /></Button>
         </div>
       </div>
     </li>
   );
 }
 
-// what went wrong or can be taken back. the newest ones, the older follow when these are closed.
+// what went wrong or can be taken back, in a place of its own, so it covers nothing. the newest ones, the older follow when these are closed.
+export function NoticePlace({ className }: { className?: string }) {
+  const place = useId();
+  const notices = noticesAt(useMessages(), place);
+  useLayoutEffect(() => openPlace(place), [place]);
+  const some = notices.length > 0;
+  const more = notices.length - shownAtOnce;
+  return (
+    <ul data-notices="" aria-label="Messages" data-pane={some ? '' : undefined}
+      className={cn('max-h-[40vh] shrink-0 overflow-y-auto border-edge bg-raised text-ink', some && 'border-t', className)}>
+      {more > 0 && (
+        <li className="flex items-center justify-end gap-2 border-b border-rule/60 py-1 pl-3 pr-1.5 text-xs text-ink-2">
+          {more} more
+          <Button type="button" size="sm" variant="outline" onClick={() => notices.forEach(({ id }) => toast.dismiss(id))}>Close all</Button>
+        </li>
+      )}
+      {notices.slice(-shownAtOnce).map((notice, i, shown) => <Entry key={notice.id} notice={notice} newest={i === shown.length - 1} />)}
+    </ul>
+  );
+}
+
+// what the places have in common: a reader hears the newest one, the keyboard finds its way back, and escape closes one from everywhere.
 export function Notices() {
   const notices = useMessages(state => state.notices);
   const offer = useMessages(state => state.notices.find(({ id }) => id === state.offer));
-  const list = useRef<HTMLUListElement>(null);
   // where the keyboard was before it came here, and whether it is here.
   const before = useRef<HTMLElement | null>(null);
   const inside = useRef(false);
   const some = notices.length > 0;
   useEffect(() => {
     const look = ({ target }: FocusEvent) => {
-      inside.current = list.current!.contains(target as Node);
+      inside.current = !!listOf(target);
       if (!inside.current) before.current = target as HTMLElement;
     };
+    // after everything else that this key closes, and before a view goes a step back with it.
+    const close = (event: KeyboardEvent) => {
+      const { notices } = useMessages.getState();
+      const last = notices[notices.length - 1];
+      if (event.key !== 'Escape' || event.defaultPrevented || !last || covering()) return;
+      event.preventDefault();
+      toast.dismiss(last.id);
+    };
     document.addEventListener('focusin', look);
-    return () => document.removeEventListener('focusin', look);
+    window.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('focusin', look);
+      window.removeEventListener('keydown', close);
+    };
   }, []);
   useEffect(() => {
     if (!some) return;
-    const look = ({ target }: Event) => holdNotices([target, document.activeElement].some(node => list.current!.contains(node as Node)));
+    const look = ({ target }: Event) => holdNotices([target, document.activeElement].some(listOf));
     document.addEventListener('pointermove', look);
     document.addEventListener('focusin', look);
     return () => {
@@ -59,24 +98,10 @@ export function Notices() {
   // a closed one takes the focus with it.
   useLayoutEffect(() => {
     if (!inside.current || document.activeElement !== document.body) return;
-    const left = list.current!.querySelectorAll<HTMLElement>('[aria-label="Close message"]');
+    const left = document.querySelectorAll<HTMLElement>('[data-notices] [aria-label="Close message"]');
     (left[left.length - 1] ?? before.current)?.focus({ preventScroll: true });
   }, [notices]);
-
-  const more = notices.length - shownAtOnce;
-  return <>
-    <p aria-live="polite" aria-atomic="true" className="sr-only">{offer && <span key={offer.id}>{offer.title}. {offer.description}</span>}</p>
-    <ul ref={list} aria-label="Messages" data-pane={some ? '' : undefined}
-      className="pointer-events-none fixed bottom-8 right-2 z-50 grid w-[min(420px,calc(100%-16px))] gap-2 max-sm:bottom-[calc(72px+env(safe-area-inset-bottom,0px))] max-sm:short:bottom-2">
-      {more > 0 && (
-        <li className="pointer-events-auto flex items-center justify-end gap-2 text-xs text-ink-2">
-          {more} more
-          <Button size="sm" variant="outline" className="bg-raised" onClick={() => toast.dismiss()}>Close all</Button>
-        </li>
-      )}
-      {notices.slice(-shownAtOnce).map((notice, i, shown) => <Entry key={notice.id} notice={notice} newest={i === shown.length - 1} />)}
-    </ul>
-  </>;
+  return <p aria-live="polite" aria-atomic="true" className="sr-only">{offer && <span key={offer.id}>{offer.title}. {offer.description}</span>}</p>;
 }
 
 // the last thing that worked, for the status line, where one that does not fit shows above it instead. in a box of its own it wraps. unseen, it is only said.

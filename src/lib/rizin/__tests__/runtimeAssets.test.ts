@@ -25,7 +25,7 @@ it('checks the manifest before requesting either runtime asset and rejects modif
   const fetcher = vi.fn(
     async (url: RequestInfo | URL) => new Response(files.get(String(url).split('/').pop()!)),
   );
-  await expect(verifiedRuntime('/runtime', 'b'.repeat(64), fetcher)).rejects.toThrow('manifest mismatch');
+  await expect(verifiedRuntime('/runtime', 'b'.repeat(64), fetcher)).rejects.toThrow('The list of engine files does not match');
   expect(new Set(fetcher.mock.calls.map(([url]) => url))).toEqual(new Set(['/runtime/manifest.json']));
   const result = await verifiedRuntime('/runtime', digest(manifest), fetcher);
   expect(new TextDecoder().decode(result.wasm)).toBe('module');
@@ -78,7 +78,7 @@ it('replaces a damaged cached copy from the server and keeps the first error wit
     expect([glue, wasm].map(bytes => new TextDecoder().decode(bytes))).toEqual(['runtime', 'module']);
     expect(request.mock.calls.filter(([, init]) => init?.cache === 'reload')).toHaveLength(1);
     online = false;
-    await expect(verifiedRuntime('/runtime', digest(manifest), request)).rejects.toThrow(/mismatch/);
+    await expect(verifiedRuntime('/runtime', digest(manifest), request)).rejects.toThrow('does not match its hash');
   }
 });
 
@@ -121,7 +121,7 @@ it('asks the second place only when the first fails and checks its bytes too', a
       expect(request.mock.calls.some(([url]) => String(url).startsWith('/second/'))).toBe(true);
       failing.add('/second');
       const message = await verifiedRuntime(places, digest(manifest), request).catch(String);
-      expect(message, kind + ' ' + name).toMatch({ gone: 'HTTP 503', away: 'Failed to fetch', damaged: /mismatch|hash|size|digest/i }[kind]!);
+      expect(message, kind + ' ' + name).toMatch({ gone: 'HTTP 503', away: 'Failed to fetch', damaged: /hash|size/i }[kind]!);
       failing.clear();
       request.mockClear();
       await verifiedRuntime(places, digest(manifest), request);

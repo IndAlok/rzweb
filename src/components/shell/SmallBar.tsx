@@ -60,7 +60,7 @@ export function SmallBar({ menus, tabs, active, onSelect, onClose, full, onAdd, 
       {children}
       <button type="button" className={square + ' relative'} aria-label="Status" onClick={showStatus}>
         <EllipsisVertical size={20} strokeWidth={1.5} aria-hidden="true" />
-        {changed && <span className="absolute right-2 top-3 h-1.5 w-1.5 bg-danger"><span className="sr-only">Edited bytes were not downloaded yet.</span></span>}
+        {changed && <><span aria-hidden="true" className="absolute right-2 top-3 h-1.5 w-1.5 bg-danger" /><span className="sr-only">Edited bytes were not downloaded yet.</span></>}
       </button>
     </header>
   );

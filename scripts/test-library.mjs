@@ -3,7 +3,7 @@
 // RZWEB_SITE_LIMIT=200 gives firefox so few megabytes that the last check can really fill them.
 import {
   page, find, all, button, says, workers, asked, check, expect, until, type, choose, give, fixture, project, tab, ready, address, upload, saved,
-  entered, resume, home, settled, analyzed, functions, named, view, line, select, comment, unlock, submit, history, dismiss, byteCommand,
+  entered, resume, home, settled, analyzed, functions, named, view, line, select, comment, unlock, submit, history, showExports, dismiss, byteCommand,
   request, store, fillDisk, workspace, longFunction, rename, announced, run, runCommand, openSettings, projectState, notices, projectChoice, projectRow, libraryChoice,
 } from '/suite/page-kit.mjs';
 
@@ -287,10 +287,12 @@ check('the original bytes come back in one step and changes go back to the snaps
   const rows = all('[role=dialog] article').map(row => row.innerText);
   expect(rows[0].startsWith('Restore, current') && rows[0].includes('Restored from Snapshot of '), 'newest revision ' + rows[0]);
   expect(rows[1].startsWith('Edits'), 'the state before is gone: ' + rows[1]);
+  await showExports();
   expect(button('Export v1', dialog()), 'the older format is refused for an ordinary project');
   for (const [label, ending, version] of [['Export .rzdb', '.rzdb', 29], ['Export .rzdb for 0.9', '.rizin-0.9.rzdb', 25]]) {
     files.clear();
-    button(label, dialog()).click();
+    // one export at a time.
+    (await until(() => button(label, dialog()), label)).click();
     const [name, data] = await until(() => [...files].find(([file]) => file.endsWith(ending)), 'the file of ' + label);
     const text = new TextDecoder().decode(data);
     expect(text.includes(`\nversion=${version}\n`), label + ' has another version');
@@ -336,6 +338,7 @@ check('the older format is refused where it cannot store the place of a file', a
   for (const name of ['moved', 'firmware']) {
     await placed(name);
     await history();
+    await showExports();
     const old = all('[role=dialog] button').find(node => node.textContent === 'Export v1');
     expect(old.disabled, name + ' can be exported as v1');
     expect(dialog().innerText.includes('cannot store where this file was loaded'), 'nothing says why ' + name + ' has no v1');
@@ -575,6 +578,7 @@ check('an analysis of the old cache comes back from the file that was analyzed',
   await projectChoice('cached', 'Delete project');
   await until(async () => (await library()).length < count, 'the deleted project');
   page.answer = false;
+  expect(asked[asked.length - 1].startsWith('Delete project “cached”? '), 'asked ' + asked[asked.length - 1]);
   expect(!(await library()).some(row => row.id === id), 'another project was deleted');
 
   const storage = [...document.querySelectorAll('details')].find(node => node.innerText.startsWith('Project storage'));
@@ -612,6 +616,7 @@ check('an analysis of the old cache comes back from the file that was analyzed',
 check('a project names where it came from', async () => {
   await workspace('states');
   await history();
+  await showExports();
   const file = await download('states.rzwebprj', () => button('Export project', dialog()).click());
   await dismiss();
   await home();
@@ -782,11 +787,59 @@ async function fillStorage(smallest = 2048) {
   db.close();
 }
 
+check('a question that deletes names the thing and says what stays', async () => {
+  const data = await fixture('tables');
+  // bytes of its own, so that no other project has the file.
+  const alone = new Blob([data, 'alone']);
+  await workspace('asked once', alone);
+  const last = () => asked[asked.length - 1];
+  const declined = async (what, act, words) => {
+    const before = asked.length;
+    await act();
+    await until(() => asked.length > before, 'a question about ' + what);
+    expect(last() === words, what + ' asks ' + last());
+  };
+  page.answer = false;
+  const { currentRevisionId: first } = await project('asked once');
+  await runCommand('Snapshot this project');
+  await until(async () => (await project('asked once')).currentRevisionId !== first, 'a snapshot');
+  await history();
+  const older = await until(() => all('[role=dialog] article').find(row => button('Delete', row)), 'a snapshot that can be deleted');
+  await declined('a snapshot', () => button('Delete', older).click(),
+    `Delete “${older.querySelector('strong').textContent}” of ${older.querySelector('time').textContent}? This cannot be undone. The project and its other snapshots stay.`);
+  await dismiss();
+  await home();
+  await declined('a project', () => projectChoice('asked once', 'Delete project'),
+    'Delete project “asked once”? Its notes and snapshots are deleted too. So is the copy of the file in this browser. The file that you opened stays on your disk.');
+  await projectChoice('asked once', 'Fork');
+  await until(() => projectRow('asked once (fork)'), 'the copy');
+  await declined('a project with a shared file', () => projectChoice('asked once (fork)', 'Delete project'),
+    'Delete project “asked once (fork)”? Its notes and snapshots are deleted too. The saved file stays, because another project uses it.');
+  expect(projectRow('asked once') && projectRow('asked once (fork)'), 'a project is gone without an answer');
+});
+
+check('the history comes first, and what can be exported is behind one button', async () => {
+  await workspace('listed once', await fixture('tables'));
+  await history();
+  const exports = () => all('[role=dialog] button').map(node => node.textContent).filter(text => text.startsWith('Export'));
+  expect(exports().join() === 'Export', 'the history shows ' + exports());
+  const content = [...dialog().querySelectorAll('article, textarea')];
+  expect(content[0]?.matches('article'), 'something comes before the history');
+  await showExports();
+  expect(exports().join() === 'Export project,Export without file,Export v1,Export .rzdb,Export .rzdb for 0.9,Export history', 'the exports are ' + exports());
+  button('Back to the history', dialog()).click();
+  await until(() => find('[role=dialog] article'), 'the history again');
+  await showExports();
+  await dismiss();
+  await history();
+  await dismiss();
+});
+
 const { quota } = await navigator.storage?.estimate?.() ?? {};
 check('a storage that is really full makes room and takes the refused save and a new file', async () => {
   // a project of its own: the library can hold an imported copy of states with the same name.
   const head = async () => (await project('filled')).currentRevisionId;
-  const refused = () => says('The browser has no space for this revision.');
+  const refused = () => says('The browser has no space for this version.');
   await workspace('filled');
   await autosaves(5, 'filled');
   const at = await select('main');

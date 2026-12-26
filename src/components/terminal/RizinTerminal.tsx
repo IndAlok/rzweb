@@ -12,6 +12,7 @@ import { useSettingsStore, useSessionStore, useTabStore } from '@/stores';
 import { createTemporarySession, projectSession } from '@/stores/sessionStore';
 import { confirmed } from '@/lib/ask';
 import { composes, copiesOrPastes, findKey } from '@/lib/shortcuts';
+import { useMessages } from '@/lib/toast';
 import { codeFontFamily } from '@/lib/appearance';
 import { cn, cssVarHex, plainText } from '@/lib/utils';
 import { tabState } from '@/lib/utils/tabState';
@@ -277,8 +278,10 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           }
           if (copiesOrPastes(event, opened.hasSelection())) return false;
           const leaves = event.key === 'Tab' && (leaving || event.shiftKey);
-          leaving = event.key === 'Escape' && !latest.current.session?.completion;
-          return !leaves;
+          const { session } = latest.current;
+          leaving = event.key === 'Escape' && !session?.completion;
+          // nothing waits for this key here, so it closes the newest message.
+          return !leaves && !(leaving && !session?.waits && useMessages.getState().notices.length);
         });
 
         if (!drawsInSoftware()) try {

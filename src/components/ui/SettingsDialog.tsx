@@ -157,7 +157,7 @@ function OpenSettings({ project }: SettingsProps) {
   useEffect(() => { tabs?.querySelector('[data-state=active]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); }, [tabs, page, wide]);
 
   const removeOffline = async () => {
-    if (!await confirmed('Remove the offline app and runtime from this site?', {
+    if (!await confirmed('Remove the offline app and its engine from this site?', {
       accept: 'Remove', danger: true, text: 'Save your work first. You will need the server to reopen the app. Saved projects will remain.',
     })) return;
     try {
@@ -181,7 +181,7 @@ function OpenSettings({ project }: SettingsProps) {
           </div>
           <TabsList ref={setTabs} aria-label="Settings" className="scrollbar-hidden h-auto overflow-x-auto border-rule max-sm:border-b max-sm:px-3 sm:flex-col sm:border-r sm:px-2 sm:pb-2">
             {Object.entries(settingsPages).map(([id, name]) => (
-              <TabsTrigger key={id} value={id} {...found && id === page && { tabIndex: 0 }} className="h-control sm:rounded sm:data-[state=active]:bg-ink sm:data-[state=active]:text-sheet sm:after:hidden">{name}</TabsTrigger>
+              <TabsTrigger key={id} value={id} {...found && id === page && { tabIndex: 0 }} className="h-control sm:rounded sm:text-start sm:data-[state=active]:bg-ink sm:data-[state=active]:text-sheet sm:after:hidden">{name}</TabsTrigger>
             ))}
           </TabsList>
           {found && (

@@ -3,7 +3,7 @@
 import {
   find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, settled, view, named, open, line,
   choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, functions, callChain, longFunction, program, openPalette, offers, offer,
-  rowChoice, runCommand, mod, stroke, run, page, home, give, upload, entered,
+  rowChoice, runCommand, mod, stroke, run, page, home, give, upload, entered, closeNotices,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
 
@@ -28,7 +28,8 @@ const exported = async (kind, name) => {
 const model = async variant => JSON.parse(await exported('JSON', variant + '.json'));
 const drawing = async variant => {
   const xml = new DOMParser().parseFromString(await exported('SVG', variant + '.svg'), 'image/svg+xml');
-  const [nodes, edges] = ['rect', 'path'].map(shape => xml.querySelectorAll(shape).length - 1);
+  // the paper and a marked row have no line around them.
+  const nodes = xml.querySelectorAll('rect[stroke]').length, edges = xml.querySelectorAll('path').length - 1;
   return { nodes, edges, title: xml.querySelector('title').textContent, text: [...xml.querySelectorAll('text')].map(node => node.textContent).join('\n') };
 };
 const more = () => button('More for the graph');
@@ -302,7 +303,7 @@ check('a call graph keeps its functions while they are visited', async () => {
   await shows(['00', '10'], 'its callers');
   button('Callees').click();
   await shows(['10', '20'], 'its callees');
-  button('Global (capped)').click();
+  button('Whole program').click();
   await shows(['00', '10', '20', '30', '40', '50', '60'], 'the whole program');
   await pressFor('0x401050', 'Open');
   await until(() => address() === '0x401050' && line('0x401050'), 'the opened function');
@@ -311,16 +312,19 @@ check('a call graph keeps its functions while they are visited', async () => {
 check('one component of a call graph is drawn alone', async () => {
   await workspace('pie', await fixture('debug-pie'));
   await graphOf('0x1139', 'Call graph');
-  button('Global (capped)').click();
+  button('Whole program').click();
   const parts = await until(() => find('[aria-label="Connected component"]'), 'components');
   await drawn('the whole program');
+  // imports and other places are drawn too and counted by themselves.
+  const beside = String.raw`(?:, (\d+) imports?)?(?:, (\d+) other places?)?`;
+  const counts = async text => (await until(() => new RegExp(text).exec(find('[data-graph-head]').textContent), text)).slice(1).map(count => Number(count ?? 0));
+  const [functions, ...others] = await counts(String.raw`(\d+) functions?${beside}, \d+ call`);
   const whole = await drawing('call');
+  expect(whole.nodes === functions + others[0] + others[1], `${whole.nodes} places are drawn for ${functions} functions, ${others} others`);
   choose(parts, '1');
   const size = Number(/\((\d+)\)/.exec(parts.selectedOptions[0].textContent)[1]);
-  // an import is drawn too and counted by itself.
-  const share = () => /Showing (\d+) of (\d+) functions?(?:, (\d+) imports?)? and/.exec(document.body.textContent)?.slice(1).map(count => Number(count ?? 0));
-  const [functions, known, imports] = await until(share, 'one component');
-  expect(functions + imports === size && known === whole.nodes - 1, `${functions} of ${known} functions and ${imports} imports for ${size} of ${whole.nodes} nodes`);
+  const [own, known, ...rest] = await counts(String.raw`Showing (\d+) of (\d+) functions?${beside} and`);
+  expect(own + rest[0] + rest[1] === size && known === functions, `${own} of ${known} functions, ${rest} others for ${size}`);
   const part = await drawing('call');
   if (!find('[aria-label="Graph overview"]')) button('Map').click();
   await until(() => all('[aria-label="Graph overview"] g rect').length === size, 'the map of the component');
@@ -423,7 +427,7 @@ check('the menu of a row opens by mouse, key and finger', async () => {
   stroke(instructions(), ';');
   const field = () => find('[aria-label="Instruction comment"]');
   type(await until(field, 'the field'), 'never kept');
-  stroke(field(), 'Escape');
+  button('Discard').click();
   await until(() => !field(), 'the closed field');
   stroke(instructions(), ';');
   expect((await until(field, 'the field again')).value === '', 'the text came back');
@@ -474,9 +478,36 @@ check('a comment that is not saved waits for its function', async () => {
   await select('main');
   await until(() => line(main).textContent.includes('; changed since'), 'the changed comment');
   expect(!field(), 'the saved text came back as an open one');
+  // escape closes the field and keeps the text on its row, until it is saved or dropped.
   await select(other);
   stroke(field(), 'Escape');
-  await until(() => !field() && !line(at).textContent.includes('for the other'), 'no comment');
+  await until(() => !field() && line(at).textContent.includes('Draft: for the other'), 'the draft on its row');
+  await view('Strings');
+  await select(other);
+  expect(!field() && line(at).textContent.includes('Draft: for the other'), 'the draft went with the view');
+  // the question of the other views has the same text and the same keys.
+  await view('Graph');
+  await runCommand('Comment');
+  const draft = await until(() => find('[role=dialog] textarea'), 'the comment in a dialog');
+  expect(draft.value === 'for the other' && find('[role=dialog]').textContent.includes('Enter: save. Shift+Enter: new line. Esc: keep as a draft.'), 'the dialog has ' + draft.value + ' in ' + find('[role=dialog]').textContent);
+  type(draft, 'for the other, later');
+  stroke(draft, 'Enter', { shiftKey: true });
+  expect(draft.isConnected, 'shift and enter save');
+  stroke(draft, 'Escape');
+  await until(() => !find('[role=dialog]'), 'the closed dialog');
+  await view('Disasm');
+  await until(() => line(at)?.textContent.includes('Draft: for the other, later'), 'the later draft');
+  stroke(instructions(), ';');
+  expect((await until(field, 'the field again')).value === 'for the other, later', 'the field has ' + field().value);
+  button('Discard').click();
+  await until(() => !field() && !line(at).textContent.includes('for the other'), 'no draft');
+  await runCommand('Comment');
+  const last = await until(() => find('[role=dialog] textarea, [aria-label="Instruction comment"]'), 'the comment once more');
+  // rizin itself writes one at the start of a section.
+  expect(!last.value.includes('for the other'), 'a dropped text is back: ' + last.value);
+  type(last, 'by enter');
+  stroke(last, 'Enter');
+  await until(() => !last.isConnected && line(at).textContent.includes('; by enter'), 'the comment that enter saves');
 });
 
 check('a saved comment is on its row before the listing is read again', async () => {
@@ -600,6 +631,57 @@ check('the listing and the assembly beside it follow each other', async () => {
   await until(() => both('0x4016f4'), 'the line of the selected instruction');
   await pane('none');
   if (several) await until(() => find('[aria-label="Listing engine"]')?.value === 'pseudo', 'the chosen engine');
+});
+
+check('the find line of the instructions goes through rows that are not drawn', async () => {
+  // 802 instructions, of which a screen shows a few.
+  const engine = await workspace('pages', longFunction(100));
+  await select('entry0');
+  await closeNotices();
+  const grid = () => find('[aria-label="Instructions"]');
+  const field = () => find('[aria-label="Search instructions"]');
+  const state = () => field().parentElement.querySelector('[role=status]')?.textContent;
+  const marks = at => [...line(at)?.querySelectorAll('.found') ?? []].map(node => node.textContent).join('|');
+  const at = (words, place, boxes) => until(() => state() === words && address() === place && line(place)?.getAttribute('aria-selected') === 'true' && marks(place) === boxes,
+    `${words} at ${place} with ${boxes}, not ${state()} at ${address()} with ${marks(address())}`);
+  grid().focus();
+  stroke(grid(), 'f', mod);
+  await until(() => document.activeElement === field(), 'the find line');
+  // from the mnemonic on into the operands.
+  type(field(), 'TEST eax');
+  await at('1 / 100', '0x401012', 'test|eax');
+  stroke(field(), 'Enter', { shiftKey: true });
+  await at('100 / 100', '0x401894', 'test|eax');
+  stroke(field(), 'Enter');
+  await at('1 / 100', '0x401012', 'test|eax');
+  type(field(), 'ret');
+  await at('1 / 1', '0x40189b', 'ret');
+  expect(document.activeElement === field(), 'the find line lost the keyboard');
+  // a comment and what stands above a row are found as well.
+  type(field(), 'test');
+  await at('1 / 100', '0x401012', 'test');
+  await comment('0x401003', 'the second step');
+  stroke(find('[aria-label="Instruction comment"]'), 'Enter');
+  await until(() => !find('[aria-label="Instruction comment"]') && line('0x401003').textContent.includes('the second step'), 'comment');
+  await settled(engine);
+  type(field(), 'second');
+  await at('1 / 1', '0x401003', 'second');
+  type(field(), 'entry0');
+  await until(() => state() === '1 / 1' && address() === '0x401000' && marks('0x401000').startsWith('entry0'), 'the name of the function');
+
+  // another view keeps the search, and the assembly beside it has the same one.
+  await view('Strings');
+  await view('Disasm');
+  await until(() => field()?.value === 'entry0', 'the search again');
+  field().focus();
+  type(field(), 'nothing like this');
+  await until(() => state() === 'No matches', 'no match');
+  stroke(field(), 'Enter');
+  const said = `No match in this function. ${mod.metaKey ? 'Cmd' : 'Ctrl'}+Shift+F searches the whole program.`;
+  await until(() => says(said), 'what to do without a match');
+  stroke(field(), 'Escape');
+  await until(() => document.activeElement === grid() && !field().value && !find('.found'), 'the rows');
+  await closeNotices();
 });
 
 check('a pane that becomes lower keeps the selected line on screen', async () => {
@@ -760,7 +842,7 @@ for (const [name, type, last] of [['dwarf', 'Point', 'shape'], ['names', 'P<1u>'
   button('Inspect selection').click();
   (await until(() => button('Function'), 'the inspector')).click();
   const inspector = await until(() => find('[aria-label="Function variables"]')?.closest('[role=dialog]'), 'the variables');
-  const members = () => [...find('[aria-label="Native type record"]')?.querySelectorAll('tbody tr') ?? []].map(row => row.cells[2].textContent + ' ' + row.cells[1].textContent).join();
+  const members = () => [...find('[aria-label="Type from Rizin"]')?.querySelectorAll('tbody tr') ?? []].map(row => row.cells[2].textContent + ' ' + row.cells[1].textContent).join();
   // the argument in the table and the one in the signature.
   const links = await until(() => {
     const found = [...inspector.querySelectorAll('button')].filter(link => link.title === 'Open ' + type);
@@ -770,8 +852,8 @@ for (const [name, type, last] of [['dwarf', 'Point', 'shape'], ['names', 'P<1u>'
   for (const link of links) {
     link.click();
     await until(() => members() === `x 4,y 4,${last} 4`, 'the members of the type');
-    find('[aria-label="Native type record"]').closest('[role=dialog]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    await until(() => !find('[aria-label="Native type record"]'), 'the closed type');
+    find('[aria-label="Type from Rizin"]').closest('[role=dialog]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await until(() => !find('[aria-label="Type from Rizin"]'), 'the closed type');
     expect(link.isConnected && inspector.isConnected, 'the inspector closed with the type');
   }
 

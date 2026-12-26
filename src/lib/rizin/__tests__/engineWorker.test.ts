@@ -282,7 +282,7 @@ withEngine('refuses engine files that do not belong together', async () => {
     other[other.length - 1] ^= 1;
     const { messages, settled } = start('pinned', serve({ ...files, [name]: other }));
     await settled;
-    expect(last(messages)).toMatchObject({ phase: 'error', message: expect.stringContaining('mismatch: ' + name) });
+    expect(last(messages)).toMatchObject({ phase: 'error', message: expect.stringContaining(`The engine file ${name} does not match its hash.`) });
   }
 });
 

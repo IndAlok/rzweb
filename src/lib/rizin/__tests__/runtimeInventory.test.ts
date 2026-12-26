@@ -77,7 +77,7 @@ it('checks both pins without fetching a second engine and filters by declaration
   expect(filterInventory(report, 'FiLE ij', 'verified', 'session/command.i').map(([id]) => id)).toEqual(['command/ij']);
   expect(filterInventory(report, 'metadata', 'unverified')).toHaveLength(0);
   expect(filterInventory(report, 'ij', undefined, 'cli/tools')).toHaveLength(0);
-  await expect(runtimeReport('/runtime', legacyId, hash, request)).rejects.toThrow('digest');
+  await expect(runtimeReport('/runtime', legacyId, hash, request)).rejects.toThrow('The report of the engine does not match');
 });
 
 it('marks the commands that are not verified and could run, and nothing else', () => {

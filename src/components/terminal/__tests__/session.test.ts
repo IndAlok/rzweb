@@ -382,7 +382,7 @@ it('reports a command that ended with the engine and goes on with the next one',
   let shown = await second.screen();
   expect(shown.join('\n')).toMatch(/pdfs.*did not finish/);
   expect(shown.at(-1)).toBe('[0x1000]>');
-  first.engine.fail(new Error('Rizin session was discarded.'));
+  first.engine.fail(new Error('The engine was closed.'));
   shown = await second.screen();
   expect(shown.at(-1)).toBe('[0x1000]>');
   second.type('i\r');

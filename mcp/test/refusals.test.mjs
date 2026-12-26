@@ -41,7 +41,7 @@ test('a project whose program was closed says so, and an earlier revision brings
   assert.ok(total > 0);
   for (const command of ['ob-*', 'r 10']) {
     await call('command', { context_id, command });
-    assert.match((await symbols('unsupported')).message, /has no program loaded any more.*open an earlier revision/);
+    assert.match((await symbols('unsupported')).message, /has no program loaded any more.*restore an earlier version/);
     await call('context_restore_revision', { context_id, revision_id });
     assert.equal((await symbols()).total, total);
   }

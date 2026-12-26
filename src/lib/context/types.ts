@@ -92,6 +92,8 @@ export interface FunctionSummary {
   addr: Address;
   address: string;
   name: string;
+  // the name in the file, when rizin's has lost signs of it.
+  original?: string;
   size: number;
   nbb: number;
 }

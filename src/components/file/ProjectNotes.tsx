@@ -10,7 +10,7 @@ export function ProjectNotes({ contextId, temporary = false }: { contextId: stri
           onChange={event => void change(event.target.value)} className="field mt-1 block w-full resize-y text-sm" />
       </label>
       {error ? <p role="alert" className="text-danger">{error}</p>
-        : <p className="text-ink-2">{temporary ? 'Kept until this file is closed.' : 'Saved as you type. Notes belong to the project, not to a revision.'}</p>}
+        : <p className="text-ink-2">{temporary ? 'Kept until this file is closed.' : 'Saved as you type. Notes belong to the project, not to a saved version.'}</p>}
     </div>
   );
 }

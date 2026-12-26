@@ -144,7 +144,7 @@ export const versionText = ({ version, sourceDate, variant }: RuntimeManifest) =
 export function checkAsset(manifest: RuntimeManifest, file: RuntimeFile, bytes: number, digest: string) {
   const expected = manifest.assets[file];
   if (bytes !== expected.bytes || digest !== expected.sha256)
-    throw new Error('Runtime asset mismatch: ' + file);
+    throw new Error('The engine file ' + file + ' does not match its hash.');
 }
 
 export function checkSessionExports(module: Record<string, unknown>, manifest?: RuntimeManifest) {

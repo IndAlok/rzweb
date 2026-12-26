@@ -6,8 +6,8 @@ import type { FunctionEvidence, UnreadFunction } from '../../../mcp/src/function
 import type { AnalysisSnapshot } from '../../../mcp/src/semanticComparison';
 import type { TypeCategory, TypeEdit, TypeReceipt, inspectType } from '../../../mcp/src/typeWorkspace';
 import type { TypedAddressEdit, TypedAddressReceipt } from '../../../mcp/src/typedAddress';
-import type { FunctionEdit, InstructionEdit, editFunction, editInstruction, describeDecodeOverrides, describeFunction, describeInstruction } from '../../../mcp/src/analysisInspection';
 import type { describeAddress } from '../../../mcp/src/locationPath';
+import type { FunctionEdit, InstructionEdit, editFunction, editInstruction, describeDecodeOverrides, describeFunction, describeInstruction } from '../../../mcp/src/analysisInspection';
 import type { AnalysisPlan, Runs } from '../../../mcp/src/passes';
 import type { Processor, ProcessorOptions, TargetFacts } from '../../../mcp/src/targetFacts';
 import type { Proposal } from '../../../mcp/src/raw/propose';
@@ -342,7 +342,7 @@ export interface RizinResultMap {
   findings: { rows: import('../../../mcp/src/report').Finding[] };
   describeInstruction: { info: ReturnType<typeof describeInstruction> };
   evaluate: { result: import('../../../mcp/src/instructionState').EvaluatedCode };
-  describeFunction: { info: ReturnType<typeof describeFunction> };
+  describeFunction: { info: (NonNullable<ReturnType<typeof describeFunction>> & { original?: string }) | null };
   describeAddress: { info: ReturnType<typeof describeAddress> };
   readComment: { text: string };
   editFunction: { result: Awaited<ReturnType<typeof editFunction>> };

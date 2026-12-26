@@ -56,7 +56,7 @@ it('repairs a damaged original, and lists files that no project uses', async () 
   const data = Uint8Array.of(1, 2, 3);
   const { artifactHash } = await createContext({ name: 'damaged', data });
   await rewrite('artifacts', (row) => (row.hash === artifactHash ? { ...row, data: Uint8Array.of(1, 2, 4) } : row));
-  await expect(getArtifact(artifactHash)).rejects.toThrow('mismatch');
+  await expect(getArtifact(artifactHash)).rejects.toThrow('The original file does not match');
   await createContext({ name: 'again', data });
   await createContext({ name: 'a good copy is kept', data });
   expect((await getArtifact(artifactHash))?.fileName).toBe('again');

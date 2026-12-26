@@ -13,6 +13,7 @@ import { useHomeKeys } from '@/components/home/useHomeKeys';
 import { useLibrary } from '@/components/home/useLibrary';
 import { FirstLoad } from '@/components/shell/Opening';
 import { Button } from '@/components/ui';
+import { NoticePlace } from '@/components/ui/Notices';
 import { lazyView } from '@/components/ui/lazyView';
 import { useHandedFile } from '@/hooks/useHandedFile';
 import { useShareLink } from '@/hooks/useShareLink';
@@ -191,6 +192,7 @@ export default function HomePage() {
           <Library projects={projects} cards={cards} problem={problem} refused={refused} refresh={refresh} opening={opening} exporting={exporting.busy} storage={storage}
             onOpen={project => void resume(project)} onExport={chosen => void pack(chosen)} onAgain={setAgain} onSample={() => void trySample()} />
         </main>
+        <NoticePlace className="max-md:sticky max-md:bottom-0 max-md:z-30" />
         <HomeFoot showOffline={() => setSettingsDialogOpen(true, 'io')} />
       </div>
       <Suspense fallback={null}>

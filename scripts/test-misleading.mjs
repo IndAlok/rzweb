@@ -1,6 +1,7 @@
 // programs whose names are made to mislead: elements of html, marks that turn the line around, bytes that are no text, names of a megabyte.
 // run it with RZWEB_SUITE=scripts/test-misleading.mjs npm run test:offline
-import { all, analyzed, button, check, dismiss, entered, expect, find, fixture, give, home, open, pane, pause, recordType, run, runCommand, says, settled, until, upload, view, views } from '/suite/page-kit.mjs';
+import { all, analyzed, button, check, dismiss, entered, expect, find, fixture, functions, give, graph, home, offers, open, openPalette, pane, pause, recordType, run, runCommand, says, settled, stroke, type, until, upload, view, views } from '/suite/page-kit.mjs';
+import { hostileElf } from '/suite/hostile-elf.mjs';
 
 const element = '<img src=x onerror=globalThis.planted=1><s>', turned = '\u202e', unseen = '\u200b';
 const encode = text => typeof text === 'string' ? new TextEncoder().encode(text) : text;
@@ -125,6 +126,38 @@ check('names that turn lines around or look like html are only text in every vie
   open('main');
   await settled(engine);
   await walk(engine);
+  sound();
+});
+
+check('a name that rizin could not write whole stands beside its own in every place, and finds the function', async () => {
+  await home();
+  const name = '\u8a08\u7b97', quoted = `\u201c${name}\u201d`, right = '\u062d\u0633\u0627\u0628';
+  give(await until(upload, 'home page'), new Blob([hostileElf([name, right, 'Foo<int>(char)', 'plain_name'])]), 'signs.elf');
+  (await until(() => says('Header preview') && !says('Reading\u2026') && button('Analyze'), 'analyze button')).click();
+  const engine = await analyzed(await entered('signs.elf'));
+  const rows = () => functions().map(row => [row.dataset.functionName, /\u201c(.*)\u201d/.exec(row.textContent)?.[1]].join(' '));
+  await until(() => rows().includes('sym. ' + name), 'the name in the list');
+  expect(rows().some(row => row.endsWith(' ' + right)) && rows().includes('sym.Foo_int__char Foo<int>(char)') && rows().includes('sym.plain_name '), rows().join('\n'));
+  const filter = find('[aria-label="Search functions"]');
+  type(filter, name);
+  await until(() => functions().length === 1 && rows()[0] === 'sym. ' + name, 'the function by its name in the file');
+  type(filter, '');
+  await settled(engine);
+  await view('Disasm');
+  await until(() => all('[data-offset]').some(row => /call *sym\. .*;/.test(row.textContent) && row.textContent.includes(quoted)), 'the name behind the call');
+  type(await openPalette(), name);
+  await until(() => offers()[0]?.textContent.includes('Original name ' + quoted), 'the function in the search');
+  stroke(document.activeElement, 'Enter');
+  await until(() => find('main [data-head]')?.textContent.startsWith('sym. ' + quoted) && find('[data-offset]')?.textContent.includes('sym. ' + quoted), 'the name above its listing');
+  if (!find('aside[aria-label=Inspector]')) await runCommand('Inspector');
+  await until(() => [...find('aside[aria-label=Inspector]')?.querySelectorAll('dl > div') ?? []].some(row => row.textContent === 'Original name' + name), 'the name in the inspector');
+  await view('Graph');
+  await until(() => find('main [data-graph-head]')?.textContent.startsWith('sym. ' + quoted), 'the name above the graph');
+  // the blocks are called by their addresses there.
+  await until(() => /0x401[0-9a-f]{3}/.test(graph()), 'the blocks as a list');
+  expect(!graph().includes(name), 'the list has the name without the one of rizin: ' + graph());
+  await view('Call graph');
+  await until(() => graph().includes('sym. ' + quoted), 'the name in the call graph');
   sound();
 });
 

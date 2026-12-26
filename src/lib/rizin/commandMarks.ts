@@ -17,7 +17,7 @@ function read(asked: Asked) {
   return new Promise<CommandMarks>((resolve, reject) => {
     timer = setTimeout(() => reject(new Error('No answer for 5 seconds.')), PATIENCE);
     worker.onmessage = ({ data }: MessageEvent<Told>) => 'marks' in data ? resolve(new Map(data.marks)) : reject(new Error(data.error));
-    worker.onerror = event => reject(new Error(event.message || 'Its worker does not start.'));
+    worker.onerror = event => reject(new Error(event.message || 'It does not start.'));
     worker.postMessage(asked);
   }).finally(() => {
     clearTimeout(timer);

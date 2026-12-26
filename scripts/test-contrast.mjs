@@ -55,4 +55,24 @@ check('what is selected differs from its neighbours', async () => {
   await show('tables');
 });
 
+check('a mark without words keeps a colour', async () => {
+  await show('tables');
+  await view('Disasm');
+  // lea rdi, 0xe9f
+  const ground = node => getComputedStyle(node).backgroundColor;
+  const paper = ground(find('main'));
+  // chromium keeps the system colour of a ground that is clear.
+  const seen = node => ground(node) !== paper && !/^rgba.*, 0\)$/.test(ground(node));
+  await go('0x40110d');
+  const bits = await until(() => find('[aria-label=Inspector] [role=img][aria-label*=" bits, "]'), 'the bits of the instruction');
+  const bytes = [...bits.children].map(byte => byte.textContent);
+  const squares = [...bits.querySelectorAll('i')].map(square => seen(square) ? 1 : 0).join('');
+  const set = bytes.map(byte => parseInt(byte, 16).toString(2).padStart(8, '0')).join('');
+  expect(bytes.length > 1 && squares === set, `the squares of ${bytes.join(' ')} say ${squares}`);
+  const lost = all('.bg-ink, .bg-ink-2, .bg-danger').filter(node => !node.childNodes.length && !seen(node));
+  expect(all('.bg-ink:empty, .bg-ink-2:empty').length && !lost.length, 'not to be seen: ' + lost.map(node => node.outerHTML.slice(0, 120)));
+  const chosen = find('[role=tablist][aria-label=Views] [role=tab][aria-selected=true]');
+  expect(getComputedStyle(chosen, '::after').backgroundColor !== getComputedStyle(chosen).backgroundColor, 'the line below the chosen view is not to be seen');
+});
+
 await run('contrast');

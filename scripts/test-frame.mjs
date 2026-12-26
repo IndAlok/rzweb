@@ -3,7 +3,7 @@
 import {
   find, all, check, expect, until, pause, says, type, workspace, view, comment, command, go, line, settled, address, active, add, entered, fixture,
   functions, longFunction, callChain, workers, openPalette, searching, offers, shortcut, dismiss, menuItem, rowChoice, runCommand, savedProject, stroke, unlock,
-  button, give, history as openHistory, project, projectChoice, projectRow, pane, readDownloads, blocked, choose, openSettings, home, launch, tab, analyzed, spoken, announced, run, mod, show, page,
+  button, give, history as openHistory, showExports, project, projectChoice, projectRow, pane, readDownloads, blocked, choose, openSettings, home, launch, screen, tab, analyzed, spoken, announced, run, mod, show, page,
 } from '/suite/page-kit.mjs';
 
 // the terminal is read from the page, which takes the renderer without webgl.
@@ -146,6 +146,62 @@ check('a whole name comes first in the search, whatever it names', async () => {
   await dismiss();
 });
 
+check('what begins with the word comes before what has it inside, and texts of the file come last', async () => {
+  const engine = await workspace('tables', await fixture('tables'));
+  await view('Terminal');
+  await until(() => /^\[0x[0-9a-f]+\]>$/.test(screen().trimEnd().split('\n').pop()), 'the prompt');
+  await command(engine, 'f+ my.north_pole 4 @ 0x402010');
+  await command(engine, 'f a_string 4 @ 0x402014');
+  await settled(engine);
+  const groups = () => all('[role=search] [role=listbox] [role=group]').map(group => document.getElementById(group.getAttribute('aria-labelledby')).textContent);
+  for (const [text, order] of [
+    // the word alone is a text of the file.
+    ['north', ['Flags', 'Strings']], ['strin', ['Views', 'Flags']], ['expor', ['Views', 'Commands']],
+  ]) {
+    type(await openPalette(), text);
+    await until(() => order.every(name => groups().includes(name)), text + ' among ' + order, 10000);
+    const shown = groups();
+    expect(order.every((name, i) => !i || shown.indexOf(order[i - 1]) < shown.indexOf(name)), text + ' lists ' + shown);
+    expect(!shown.includes('Strings') || shown.slice(shown.indexOf('Strings') + 1).every(name => ['Go to', 'Everything in this project'].includes(name)), text + ' has texts before ' + shown);
+    await dismiss();
+  }
+  // the next checks count on the names of the file.
+  for (const name of ['my.north_pole', 'a_string']) await command(engine, 'f- ' + name);
+  await settled(engine);
+});
+
+check('after a jump the keyboard is where the jump went, wherever the search was opened', async () => {
+  await workspace('tables', await fixture('tables'));
+  await go('entry0');
+  const rows = () => find('main [role=grid]');
+  const starts = {
+    'the menubar': () => find('[role=menubar] [role=menuitem]'), 'the function list': () => find('[aria-label="Search functions"]'),
+    'the inspector': () => find('[aria-label=Inspector] button'), 'the tab': () => find('[role=tablist] [role=tab]'),
+  };
+  for (const [name, start] of Object.entries(starts)) {
+    for (const [text, where] of [['main', '0x401106'], ['entry0', '0x401020']]) {
+      await view('Disasm');
+      const from = await until(start, name);
+      from.focus();
+      expect(document.activeElement === from, name + ' takes no focus');
+      type(await openPalette(), text);
+      await until(() => chosen()?.startsWith(text), text + ' as the first offer');
+      stroke(field(), 'Enter');
+      await until(() => address() === where && rows() && document.activeElement === rows(), () => 'focus in the listing after ' + name + ', it is on ' + document.activeElement?.outerHTML.slice(0, 160), 5000);
+    }
+    // another view, and back out without a choice.
+    start().focus();
+    type(await openPalette(), 'strings');
+    await until(() => chosen()?.startsWith('Strings'), 'the view');
+    stroke(field(), 'Enter');
+    await until(() => find('main').contains(document.activeElement), () => 'focus in the view after ' + name + ', it is on ' + document.activeElement?.outerHTML.slice(0, 160), 5000);
+    start().focus();
+    await openPalette();
+    stroke(field(), 'Escape');
+    await until(() => !searching() && document.activeElement === start(), 'the focus back on ' + name);
+  }
+});
+
 check('the enter key waits for the names that are still read', async () => {
   const engine = await workspace('tables', await fixture('tables'));
   await go('entry0');
@@ -187,11 +243,17 @@ check('the search knows every kind of thing, and says when nothing has a name', 
   type(field(), 'no_such_nam');
   await until(() => !find('[role=search] [role=alert]'), 'no reason for another name');
   await dismiss();
+  // a place that was visited is no command.
+  await go('entry0');
+  type(await openPalette(), 'main');
+  await until(() => groups()[0] === 'Functions' && groups().includes('Recent locations'), 'the function before the places visited', 20000);
+  expect(!groups().includes('Commands'), 'places stand among the commands');
+  await dismiss();
 });
 
 check('the search leads to each setting', async () => {
   await workspace('tables', await fixture('tables'));
-  for (const [text, page, name] of [['addresses in the', 'General', 'Addresses in the listing'], ['analysis level', 'Analysis', 'Analysis level'], ['storage limit', 'Storage', 'Storage limit (MiB)']]) {
+  for (const [text, page, name] of [['addresses in the', 'General', 'Addresses in the listing'], ['analysis depth', 'Analysis', 'Analysis depth'], ['storage limit', 'Storage', 'Storage limit (MiB)']]) {
     type(await openPalette(), text);
     await until(() => chosen()?.startsWith(name + 'Settings, ' + page), name + ' among the offers', 10000);
     stroke(field(), 'Enter');
@@ -1237,6 +1299,7 @@ check('a project file and an export of the library are no binaries on the workbe
   await workspace('tiny');
   const saved = readDownloads();
   await openHistory();
+  await showExports();
   button('Export project', find('[role=dialog]')).click();
   const single = await saved('tiny.rzwebprj');
   await dismiss();
@@ -1379,6 +1442,83 @@ check('notes and notices stay until they are closed', async () => {
   press('Escape');
   await until(() => !shown().length && document.activeElement === rows, 'the rows', () => ', but the keyboard is at ' + document.activeElement.outerHTML.slice(0, 80));
   await settled(engine);
+});
+
+check('a notice covers nothing, one key closes it from everywhere, and it goes with its project', async () => {
+  const engine = await workspace('noticed', await fixture('tables'));
+  await go('main');
+  await view('Hex');
+  const shown = () => all('[data-notice]');
+  const fail = async () => {
+    const at = document.activeElement;
+    choose(await until(() => find('main [title="Search type"]'), 'the search for bytes'), 'hex');
+    const search = find('main [aria-label="Search bytes"]');
+    type(search, 'zz');
+    press('Enter', search);
+    await until(() => shown().length === 1 && shown()[0].textContent.includes('Enter a valid pattern'), 'the notice');
+    if (at.isConnected) at.focus();
+  };
+  const over = () => {
+    const [notice] = shown();
+    const { left, right, top, bottom } = notice.getBoundingClientRect();
+    return all('main, footer, header, [data-pane], [role=dialog]').filter(part => {
+      const box = part.getBoundingClientRect();
+      return !part.contains(notice) && box.width && box.left < right - 1 && box.right > left + 1 && box.top < bottom - 1 && box.bottom > top + 1;
+    }).map(part => part.getAttribute('aria-label') ?? part.tagName);
+  };
+  const { height } = find('main').getBoundingClientRect();
+  await fail();
+  expect(!over().length && find('main').getBoundingClientRect().height < height, 'the notice lies over ' + over());
+  // the keys of a view, a list and the terminal.
+  await until(() => find('main [role=grid]'), 'the bytes').then(rows => rows.focus());
+  press('Escape');
+  await until(() => !shown().length && find('main').getBoundingClientRect().height === height, 'escape in the bytes');
+  expect(active('noticed'), 'escape in the bytes left the file');
+  await fail();
+  find('[aria-label="Search functions"]').focus();
+  press('Escape');
+  await until(() => !shown().length, 'escape in the function list');
+  await pane('terminal');
+  await fail();
+  expect(!over().length, 'the notice lies over ' + over());
+  const input = find('.xterm-helper-textarea');
+  input.focus();
+  press('Escape', input, { keyCode: 27 });
+  await until(() => !shown().length, 'escape in the terminal');
+  expect(document.activeElement === input, 'escape took the focus from the terminal');
+  // what is open closes first.
+  await fail();
+  await openPalette();
+  press('Escape');
+  await until(() => !searching(), 'the closed palette');
+  expect(shown().length === 1, 'the palette took the notice with it');
+  await view('Disasm');
+  const place = address();
+  find('main [role=grid]').focus();
+  press('Escape');
+  await until(() => !shown().length, 'escape in the code');
+  await pause(100);
+  expect(address() === place, 'escape in the code went to ' + address());
+
+  // about a file behind another one, while a dialog is open.
+  await view('Hex');
+  await fail();
+  await add('in front');
+  await entered('in front').then(settled);
+  await openSettings();
+  const dialog = find('[role=dialog]');
+  engine.dispatchEvent(new ErrorEvent('error', { message: 'stopped by the check' }));
+  const stopped = await until(() => shown().find(node => node.textContent.includes('Rizin stopped in noticed')), 'the notice about the engine');
+  expect(dialog.contains(stopped) && shown().length === 2, 'the dialog covers it');
+  expect(all('[data-notices] button').every(({ type }) => type === 'button'), 'closing a notice answers the question of its dialog');
+  await dismiss();
+  await until(() => shown().length === 2 && !shown().some(node => node.closest('[role=dialog]')), 'both in the page');
+  expect(!over().length, 'a notice lies over ' + over());
+  find('[aria-label="Close noticed"]').click();
+  const leave = await until(() => !tab('noticed') || button('Close without saving'), 'the closed file');
+  if (leave !== true) leave.click();
+  await until(() => !tab('noticed'), 'the closed file');
+  expect(!shown().length, 'the closed file leaves ' + shown().map(node => node.textContent));
 });
 
 check('undo gives a bookmark back to its own file', async () => {

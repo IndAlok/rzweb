@@ -187,7 +187,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
         edit = { kind: action, value: !fn?.record.noreturn };
         break;
       case 'remove':
-        if (!await confirmed('Remove the analysis for ' + fn?.record.name + '?', { accept: 'Remove', danger: true, text: 'You can restore an older revision.' })) return;
+        if (!await confirmed('Remove the analysis for ' + fn?.record.name + '?', { accept: 'Remove', danger: true, text: 'The bytes stay as they are. You can restore an older snapshot.' })) return;
         edit = { kind: 'remove' };
         break;
       case 'create':
@@ -244,7 +244,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
           </div>
           {op.description != null && <p>{String(op.description)}</p>}
           <Effects effects={instruction.effects} />
-          {[['Operands', op.opex], ['ESIL', op.esil], ['RzIL', op.rzil], ['Native instruction record', op]].map(([title, value]) =>
+          {[['Operands', op.opex], ['ESIL', op.esil], ['RzIL', op.rzil], ['Instruction from Rizin', op]].map(([title, value]) =>
             <Part key={String(title)} title={String(title)} open={title === 'Operands'}>
               {value ? <pre translate="no" className={code}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>
                 : <p className="text-ink-2">The decoder returned no data for this field.</p>}
@@ -274,7 +274,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
                   onClick={() => void apply({ kind: 'remove-block', address: item.address })}>Remove</Button>}
               </li>)}</ul>
           </Part>
-          <Part title="Native function record">
+          <Part title="Function from Rizin">
             <pre translate="no" className={code}>{JSON.stringify(fn.record, null, 2)}</pre>
           </Part>
         </article>}
@@ -448,7 +448,7 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
     }
   }
 
-  const hint = overrides?.hint;
+  const { hint, type } = overrides ?? {};
   // utf-16 and utf-32 text always ends at its first zero.
   const wide = action === 'mark-string' && (encoding === 'utf16' || encoding === 'utf32');
   const amount = wide ? undefined : amounts[action];
@@ -466,7 +466,10 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
           <dt>Marks</dt><dd className="[overflow-wrap:anywhere]">{overrides.data.length ? overrides.data.map(mark =>
             formatAddressShort(mark.offset) + ' ' + { Cd: 'data', Cs: 'text "' + mark.name + '"', Cf: 'record ' + mark.name }[mark.type]
               + ', ' + byteCount(mark.size)).join('; ') : 'None'}</dd>
+          {type && <><dt>Type</dt><dd translate="no" className="[overflow-wrap:anywhere]">{type.type + ' as ' + type.name}</dd></>}
         </dl>
+        {type && overrides.data.some(mark => BigInt(mark.offset) >= BigInt(type.address)) && <p>
+          The listing shows this type instead of the marks that start in it. To see the marks, remove the type under Typed addresses.</p>}
         {instance.hasApplyProject && <form className={form} onSubmit={apply}>
           <Field label="Operation">
             {props => <Select {...props} value={action} disabled={busy}

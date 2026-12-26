@@ -10,6 +10,7 @@ export { Input, type InputProps } from './Input';
 export { Kbd } from './Kbd';
 export { ContextMenu, MenuBar, MenuButton, contextMenuAt, type BarMenu, type ContextMenuState, type MenuEntry, type MenuItem } from './Menu';
 export { LastMessage } from './Notices';
+export { OriginalName } from './OriginalName';
 export { Progress, type ProgressProps } from './Progress';
 export { Questions } from './Questions';
 export { ScrollArea } from './ScrollArea';

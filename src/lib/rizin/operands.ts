@@ -12,6 +12,8 @@ export interface Token {
   // the address behind it, and what leads there: call, jump, fail or the type of the reference.
   to?: Address;
   kind?: string;
+  // the name in the file of the function that the instruction leads to.
+  original?: true;
 }
 
 export interface LineText {
@@ -27,6 +29,8 @@ export interface LineText {
 export interface Known {
   names: ReadonlyMap<Address, string>;
   strings: ReadonlyMap<Address, string>;
+  // the names in the file of functions whose names have lost signs.
+  originals?: ReadonlyMap<Address, string>;
 }
 
 const MOST_NOTES = 4;
@@ -47,6 +51,12 @@ const word = /"(?:[^"\\]|\\.)*"?|[$#]?(?:0x[\da-f]+|\d[\da-f]*h|\d+(?:\.\d+)?)(?
 const size = /^(?:byte|[dqtofxyz]?word|[xyz]mmword|ptr|near|far|short|long)$/i;
 // v0.16b, z1.s and p0.b are registers with a layout.
 const vector = /^[vzp]\d+\.\d*[bhsdq]$/i;
+
+// the names in the file behind the names that a line shows.
+export function originalsIn({ jump, refs }: RzDisasmLine, { originals }: Known): string[] {
+  if (!originals?.size) return [];
+  return [...new Set([jump, ...refs.map(({ addr }) => addr)])].flatMap(at => at === undefined ? [] : originals.get(at) ?? []);
+}
 
 function hueOfName(name: string): Hue | undefined {
   if (/(^|\.)imp\./.test(name)) return 'lib';
@@ -117,7 +127,7 @@ function tokenise(text: string, targets: Target[], names: Known['names']): Token
   return tokens;
 }
 
-function read(line: RzDisasmLine, { names, strings }: Known): LineText {
+function read(line: RzDisasmLine, { names, strings, originals }: Known): LineText {
   const { offset, type, jump, fail, refs } = line;
   const data = type === 'data';
   const kind = /call/.test(type) ? 'call' : 'jump';
@@ -146,6 +156,11 @@ function read(line: RzDisasmLine, { names, strings }: Known): LineText {
   if (value > 0x20 && value < 0x7f) note(`'${String.fromCharCode(value)}'`, 'text');
   const string = refs.map(({ addr }) => strings.get(addr)).find(Boolean);
   if (string) note(quoted(string), 'text');
+  originalsIn(line, { names, strings, originals }).forEach((name, i) => {
+    if (i || notes.length) note('');
+    // a name that runs to the left would turn the signs around.
+    notes.push({ text: '“' }, { text: visibleText(name), original: true }, { text: '”' });
+  });
   const open = targets.filter(({ named }) => !named);
   open.slice(0, MOST_NOTES).forEach(({ to, kind: use }, i) => {
     const words = use === 'fail' ? 'else ' : use === kind || use === 'CODE' ? 'to ' : '';
