@@ -75,7 +75,9 @@ export const Band = memo(function Band({ tab, instance, address, revision, bytes
   const [pointed, setPointed] = useState<{ at: number; touch: boolean } | null>(null);
   const [drag, setDrag] = useState(false);
   const hidden = useMedia(SHORT);
-  const { value: references } = useReferences(instance, useSettled(address, REST), revision, !!size && !hidden);
+  // an address of the file before is no question for this one.
+  const rested = useSettled(useMemo(() => ({ instance, address }), [instance, address]), REST);
+  const { value: references } = useReferences(instance, rested.address, revision, !!size && !hidden && rested.instance === instance);
   const referring = useMemo(() => references?.to.flatMap(({ addr }) => offsetOf(addr) ?? []) ?? nowhere, [references, offsetOf]);
   const { hits } = useEngineState(instance, rz => ({ hits: rz?.hits ?? nowhere }));
 

@@ -74,12 +74,18 @@ withEngine('a script on a locked file asks before it has changed anything', asyn
   }
 });
 
-withEngine('the program stays open, a file beside it can be closed', async () => {
+withEngine('the program stays open in its place, files beside it can be exchanged and closed', async () => {
   const { run, byte } = await open(true);
   const files = async () => JSON.parse((await run('olj')).output) as { fd: number; uri: string }[];
   expect((await run('o malloc://64 0xb00000')).error).toBeUndefined();
   const [program, beside] = await files().then(all => [all[0], all.find(({ uri }) => uri === 'malloc://64')!]);
   for (const command of [`o- ${program.fd}`, `s 0; o- 0x${program.fd.toString(16)}`]) expect((await run(command)).error).toContain(`${program.fd} is the open program`);
+  expect((await run('o malloc://32 0xc00000')).error).toBeUndefined();
+  const other = (await files()).find(({ uri }) => uri === 'malloc://32')!;
+  for (const command of [`ox ${program.fd} ${beside.fd}`, `ox ${other.fd} 0x${program.fd.toString(16)}`]) expect((await run(command)).error).toContain(`${program.fd} is the open program`);
+  expect((await run(`ox ${beside.fd} ${other.fd}`)).error).toBeUndefined();
+  expect((await files()).find(({ fd }) => fd === beside.fd)?.uri).toBe('malloc://32');
+  expect((await run(`ox ${beside.fd} ${other.fd}`)).error).toBeUndefined();
   expect((await run(`o- ${beside.fd}`)).error).toBeUndefined();
   expect((await files()).map(({ uri }) => uri)).not.toContain('malloc://64');
   expect((await run('wx 90 @ entry0')).error).toBeUndefined();

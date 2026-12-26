@@ -125,10 +125,10 @@ function References({ title, rows, open, more }: {
 export const Inspector = memo(function Inspector({ instance, address, revision, fn, sections, bits, mark, open, copy, edit, onComment, onReferences, close }: InspectorProps) {
   const at = useSettled(address, REST);
   const start = useSettled(fn, REST);
-  const instruction = useEngineData(instance, at, revision, rz => rz.describeInstruction(at));
-  const facts = useEngineData(instance, start, revision, rz => rz.describeFunction(start!), start !== null);
+  const instruction = useEngineData(instance, at, revision, rz => rz.describeInstruction(at), true, 'instruction');
+  const facts = useEngineData(instance, start, revision, rz => rz.describeFunction(start!), start !== null, 'function');
   const references = useReferences(instance, at, revision);
-  const { value: comment, loading: reading, error: unread } = useEngineData(instance, at, revision, rz => rz.readComment(at));
+  const { value: comment, loading: reading, error: unread } = useEngineData(instance, at, revision, rz => rz.readComment(at), true, 'comment');
   const unlisted = references.error ?? references.value?.error;
   const record = instruction.value?.record as Record<string, unknown> | undefined;
   const about = facts.value?.record as Record<string, unknown> | undefined;

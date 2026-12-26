@@ -126,9 +126,9 @@ async function cancelled(url, name, bytes) {
     const done = await core.ask('startAnalysis');
     const ended = now();
     await request;
-    // 0.9.1 reads the request only after the last stage.
+    // 0.9.1 reads the request only after the last stage. a short stage can end while the request is on its way.
     if (!request || !published && (done.result.job?.phase !== 'cancelled' ||
-        core.events.some(row => row[0] === 'aaa' || row[0] === 'aaaa'))) throw new Error('Cancellation crossed a stage boundary.');
+        ['aaa', 'aaaa'].some(stage => core.events.find(([phase]) => phase === stage)?.[1] > answered))) throw new Error('Cancellation crossed a stage boundary.');
     await core.ask('close');
     return { cancelAnswered: answered - sent, cancelStopped: ended - sent };
   } finally {

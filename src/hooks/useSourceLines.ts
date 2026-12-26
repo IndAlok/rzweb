@@ -9,7 +9,7 @@ import { useEngineData } from './useEngineData';
 export function useSourceLines(rizin: RizinInstance | null, projectId: string | null, revision: number, visible: boolean) {
   const { showSourceLines: on, setShowSourceLines: setOn } = useSettingsStore();
   const { value, error } = useEngineData(rizin, 'source lines', revision, async engine =>
-    lineStarts(await readSourceLines(engine, projectId!, await engine.projectFiles())), visible && on && !!projectId);
+    lineStarts(await readSourceLines(engine, projectId!, await engine.projectFiles())), visible && on && !!projectId, 'source lines');
   return useMemo(() => {
     const starts = on && value ? value : undefined;
     const names = starts && shortPaths(Array.from(starts.values(), ({ file }) => file));

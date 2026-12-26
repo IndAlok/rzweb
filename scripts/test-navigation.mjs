@@ -413,6 +413,39 @@ check('a new tab starts at the entry point of its own file', async () => {
   await until(() => line(address()), 'the entry point of the second file', () => ', but ' + all('[data-offset]')[0]?.textContent);
 });
 
+check('a file shown again keeps its answers, and what changed meanwhile is read again', async () => {
+  await workspace('left alone', await fixture('tables'));
+  const engine = engines.get('left alone');
+  const main = await select('main');
+  const name = await until(() => headingIn('main'), 'the function of the first file', seen);
+  await add('in front', await fixture('debug-pie'));
+  await analyzed(await entered('in front'));
+  await show('left alone');
+  await until(() => headingIn('main') === name, 'the first file', seen);
+  await settled(engine);
+  const asked = () => ['getFunctionDetails', 'describeInstruction', 'getXrefs', 'readComment'].map(engine.count, engine).join();
+  const before = asked();
+  await show('in front');
+  await pause(500);
+  await show('left alone');
+  await until(() => headingIn('main') === name, 'the function again', seen);
+  await pause(500);
+  await settled(engine);
+  expect(asked() === before, 'an unchanged file is read again: ' + before + ' became ' + asked());
+
+  await pane('terminal');
+  await settled(engine);
+  const commands = engine.count('executeCommand');
+  engine.hold();
+  submit('afn renamed_meanwhile @ ' + main);
+  await show('in front');
+  engine.release();
+  await until(() => engine.count('executeCommand') > commands, 'the new name');
+  await settled(engine);
+  await show('left alone');
+  await until(() => headingIn('main') === 'renamed_meanwhile', 'the name from meanwhile', seen);
+});
+
 // callChain at 0xffffffff81000000, where linux has its code.
 async function kernel(count) {
   const file = new DataView(await callChain(count).arrayBuffer());

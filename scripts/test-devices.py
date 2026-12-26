@@ -13,6 +13,7 @@ from argparse import ArgumentParser, RawDescriptionHelpFormatter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from hashlib import sha256
+from io import BytesIO
 from importlib.util import module_from_spec, spec_from_file_location
 from os import environ, pathsep
 from pathlib import Path
@@ -144,7 +145,10 @@ def send(method, url, headers, body=None, limit=300, patience=600):
     end = monotonic() + patience
     while True:
         try:
-            with urlopen(Request(url, method=method, data=body, headers={'User-Agent': 'rzweb', **headers}), timeout=limit) as answer:
+            # sent as a file, the limit counts for each block and not for the whole.
+            data = None if body is None else BytesIO(body)
+            length = {} if body is None else {'Content-Length': str(len(body))}
+            with urlopen(Request(url, method=method, data=data, headers={'User-Agent': 'rzweb', **headers, **length}), timeout=limit) as answer:
                 return json.loads(answer.read() or 'null')
         except HTTPError as error:
             text = error.read().decode(errors='replace')

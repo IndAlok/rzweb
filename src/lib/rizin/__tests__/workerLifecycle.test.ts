@@ -52,6 +52,19 @@ it('knows how far the running request has read the file', async () => {
   expect(instance.reading).toBeNull();
 });
 
+it('has a revision of its own after each change, whether or not a page listens', async () => {
+  const one = await ready();
+  const two = await ready();
+  const seen = [one.instance.revision, two.instance.revision];
+  reply(one.worker, { event: 'analysisChanged', analysis: null, state: {} });
+  seen.push(one.instance.revision);
+  const told = vi.fn(() => seen.push(two.instance.revision));
+  two.instance.onAnalysisChanged(told);
+  two.instance.renew();
+  expect(told).toHaveBeenCalledTimes(1);
+  expect(new Set(seen).size).toBe(4);
+});
+
 it('leaves startup at once on navigation, and ends it with its timers when nobody asks again', async () => {
   vi.useFakeTimers();
   const controller = new AbortController();

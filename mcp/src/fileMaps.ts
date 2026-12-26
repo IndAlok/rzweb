@@ -1,4 +1,4 @@
-import { OutputTooLarge } from './command.js';
+import { OutputTooLarge, statements } from './command.js';
 import { address64, mappingOf } from './location.js';
 import { parseNativeJson } from './nativeJson.js';
 import { ToolError } from './toolError.js';
@@ -137,6 +137,10 @@ export function editMaps(run: Run, edit: MapEdit, fileSize: number): { map: File
 // every call opens the ranges with the permissions of the file again.
 export const changesRights = (command: string) => /(?:^|;)\s*omfg?\s/.test(command);
 export const rightsText = 'Permissions of mapped ranges last for one call. Put what needs them behind it in the same call, with a ; between.';
+
+// every call opens the file for writing again.
+export const endsLocked = (command: string) => statements(command).filter(part => /^oo\+?$/.test(part)).pop() === 'oo';
+export const lockText = 'The lock lasts for one call. Later calls can change bytes again.';
 
 export const lostText = (at: string[]) =>
   `The project does not keep the mapped ${at.length === 1 ? 'range' : 'ranges'} at ${at.join(', ')}, because the bytes are not from the opened file.`;

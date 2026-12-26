@@ -12,6 +12,7 @@ export function useReferences(instance: RizinInstance | null, address: Address, 
     if (last?.address === address && last.revision === revision) return last.answer;
     const answer = rz.getXrefs(address, 'instruction');
     asked.set(rz, { address, revision, answer });
+    answer.catch(() => asked.delete(rz));
     return answer;
-  }, visible);
+  }, visible, 'references');
 }

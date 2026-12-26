@@ -78,10 +78,15 @@ export function unavailableIn(source: string): string | undefined {
   }
 }
 
-// closing the program leaves nothing that can be read or saved. a file opened beside it can go.
-export function closesProgram(source: string, path: string, files: () => string): string | undefined {
-  const closed = statements(source).flatMap(command => /^o- *(0x[\da-f]+|\d+)\s*$/i.exec(command)?.slice(1).map(Number) ?? []);
-  if (!closed.length) return undefined;
-  const program = (parseNativeJson(files()) as { fd: number; uri: string }[]).find(({ uri }) => uri === path);
-  return program && closed.includes(program.fd) ? `${program.fd} is the open program, which cannot be closed from here. ol lists the files and o- <fd> closes one that was opened beside it.` : undefined;
+// closing the program leaves nothing that can be read or saved, and in another place its own bytes are read for ever.
+// files opened beside it can go and be exchanged.
+export function losesProgram(source: string, path: string, files: () => string): string | undefined {
+  const all = statements(source);
+  const numbers = (rule: RegExp) => all.flatMap(command => rule.exec(command)?.slice(1).map(Number) ?? []);
+  const closed = numbers(/^o- *(0x[\da-f]+|\d+)\s*$/i), exchanged = numbers(/^ox +(0x[\da-f]+|\d+) +(0x[\da-f]+|\d+)\s*$/i);
+  if (!closed.length && !exchanged.length) return undefined;
+  const program = (parseNativeJson(files()) as { fd: number; uri: string }[]).find(({ uri }) => uri === path)?.fd;
+  if (program === undefined) return undefined;
+  if (closed.includes(program)) return `${program} is the open program, which cannot be closed from here. ol lists the files and o- <fd> closes one that was opened beside it.`;
+  return exchanged.includes(program) ? `${program} is the open program, which keeps its place here. ol lists the files and ox <fd> <fd> exchanges two that were opened beside it.` : undefined;
 }

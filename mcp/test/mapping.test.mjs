@@ -52,6 +52,9 @@ test('memory banks at one address are switched, saved, exported and taken back',
   await call('command', { ...on, command: 'om 3 0xb000 0x10 0x20 r-- extra' });
   assert.match((await call('command', { ...on, command: 'on malloc://64 0xc000' })).note, /does not keep the mapped range at 0xc000/);
   assert.match((await call('command', { ...on, command: 'omf rwx 1' })).note, /last for one call/);
+  assert.match((await call('command', { ...on, command: 'oo' })).note, /lock lasts for one call/);
+  assert.equal((await call('command', { ...on, command: 'oo; oo+' })).note, undefined);
+  assert.match((await call('command', { ...on, command: 'ox 3 4' }, true)).message, /3 is the open program/);
   await call('context_close', on);
   assert.deepEqual((await banks(on)).map(({ from }) => from), [0x1000, 0x9000, 0x9000, 0xb000]);
   assert.equal(engine.cmd('p8 2 @ 0xb000').trim(), '2021');

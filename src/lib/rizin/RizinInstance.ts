@@ -113,6 +113,9 @@ async function loadToolScript(): Promise<ToolScript> {
   }
 }
 
+// a revision belongs to one file, so a page that shows another one never takes it for its own.
+let revisions = 0;
+
 export class RizinInstance {
   private readonly worker: Worker;
   private readonly listener: (event: MessageEvent<RizinOutbound>) => void;
@@ -172,6 +175,8 @@ export class RizinInstance {
   private readonly readingTools = new Set<string>();
 
   private noticeCallbacks: Array<(notice: RizinNotice) => void> = [];
+  // another number after each change of what the engine answers.
+  revision = ++revisions;
   private analysisCallbacks: Array<() => void> = [];
   private stateCallbacks: Array<() => void> = [];
   private jobCallbacks: Array<(job: AnalysisJob) => void> = [];
@@ -761,6 +766,12 @@ export class RizinInstance {
     };
   }
 
+  // everything on the page is read again.
+  renew() {
+    this.revision = ++revisions;
+    this.analysisCallbacks.forEach(cb => cb());
+  }
+
   onAnalysisChanged(callback: () => void): () => void {
     this.analysisCallbacks.push(callback);
     return () => {
@@ -901,7 +912,7 @@ export class RizinInstance {
       case 'analysisChanged':
         this.noteAnalysis(event.analysis);
         this.applyState(event.state);
-        this.analysisCallbacks.forEach(cb => cb());
+        this.renew();
         break;
       case 'reading': {
         const { running } = this;

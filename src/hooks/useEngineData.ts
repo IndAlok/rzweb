@@ -11,17 +11,26 @@ interface Answer<T> {
   last?: T;
 }
 
+// the last answer of each place that has a name, for when its file is shown again.
+const kept = new WeakMap<RizinInstance, Map<string, Answer<unknown>>>();
+
+function keptAnswer<T>(rizin: RizinInstance | null, place: string | undefined, key: unknown) {
+  const answer = rizin && place ? kept.get(rizin)?.get(place) : undefined;
+  return answer?.key === key ? answer as Answer<T> | undefined : undefined;
+}
+
 // what a view shows of the engine, read again after each change of the project.
 // the last answer for the same key stays until the next one arrives.
 // read asks for everything at once. a later question would miss that the first one is older than a change.
+// place is only for answers that change with the revision and with nothing else.
 export function useEngineData<T>(
-  rizin: RizinInstance | null, key: unknown, revision: number, read: (rizin: RizinInstance) => Promise<T>, visible = true,
+  rizin: RizinInstance | null, key: unknown, revision: number, read: (rizin: RizinInstance) => Promise<T>, visible = true, place?: string,
 ) {
   const [answer, setAnswer] = useState<Answer<T>>();
   const waiting = useRef<Answer<T> | null>(null);
   const reader = useRef(read);
   reader.current = read;
-  const known = answer?.rizin === rizin && answer?.key === key ? answer : undefined;
+  const known = answer?.rizin === rizin && answer?.key === key ? answer : keptAnswer<T>(rizin, place, key);
   const loading = visible && !!rizin && known?.revision !== revision;
 
   useEffect(() => {
@@ -40,11 +49,17 @@ export function useEngineData<T>(
     const finish = (result: Pick<Answer<T>, 'value' | 'error'>) => {
       if (waiting.current !== question) return;
       waiting.current = null;
-      setAnswer(old => ({ ...question, last: old?.rizin === rizin && old.key === key ? old.value ?? old.last : undefined, ...result }));
+      const before = keptAnswer<T>(rizin, place, key);
+      // a question that failed is asked again.
+      if (place && result.error === undefined) kept.set(rizin, (kept.get(rizin) ?? new Map()).set(place, { ...question, ...result }));
+      setAnswer(old => {
+        const shown = old?.rizin === rizin && old.key === key ? old : before;
+        return { ...question, last: shown?.value ?? shown?.last, ...result };
+      });
     };
     reader.current(rizin).then(value => finish({ value }),
       error => finish({ error: error instanceof Error ? error.message : String(error) }));
-  }, [rizin, key, revision, loading]);
+  }, [rizin, key, revision, loading, place]);
 
   useEffect(() => () => { waiting.current = null; }, []);
 

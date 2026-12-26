@@ -35,7 +35,7 @@ export const Location = memo(function Location({ instance, address, revision, li
   className?: string;
 }) {
   const { value, error } = useEngineData(instance, address, revision,
-    async rz => locationPath(address, await rz.describeAddress(address), links));
+    async rz => locationPath(address, await rz.describeAddress(address), links), true, 'location');
   // the last path stays for a moment, or it would flicker with every step.
   const last = useRef<PathPart[]>([]);
   if (value) last.current = value;

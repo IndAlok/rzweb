@@ -483,7 +483,7 @@ export default function AnalysisPage() {
 
     const unsubscribeAnalysis = activeInstance.onAnalysisChanged(() => {
       setAnalysisReady(true);
-      setAnalysisRevision(v => v + 1);
+      setAnalysisRevision(activeInstance.revision);
     });
 
     const unsubscribeNotice = activeInstance.onNotice((notice) => {
@@ -620,7 +620,7 @@ export default function AnalysisPage() {
       setLoadPhase('ready');
       setAttached({ id: tabId, instance: rz });
       setAnalysisReady(true);
-      setAnalysisRevision(v => v + 1);
+      setAnalysisRevision(rz.revision);
       setSessionReady(true);
 
       navigation.arrive(rz, linksOf(rz.analysis?.info as Record<string, unknown> | null, rz.imageSize, Boolean(rz.currentFile?.target)), !entry.shown);
@@ -749,9 +749,9 @@ export default function AnalysisPage() {
   }, [ask, reopen, updateTab]);
 
   const handleFunctionSelect = useCallback((fcn: RzFunction) => {
-    if (target?.linear === false && target.address === addressValue(fcn.offset)) setAnalysisRevision(v => v + 1);
+    if (target?.linear === false && target.address === addressValue(fcn.offset)) activeInstance?.renew();
     navigation.openFunction(fcn.offset);
-  }, [navigation, target]);
+  }, [activeInstance, navigation, target]);
   // any analysis ends what these notices say.
   const warnings = alerts.filter(({ code }) => code === 'auto-analysis-disabled' ? fresh : code !== 'large-binary' || fresh || analyzing);
   const tableControls = useMemo(() => ({
@@ -903,7 +903,7 @@ export default function AnalysisPage() {
     succeeded(activeInstance, 'Project loaded');
     if (shown.current.instance !== activeInstance) return;
     navigation.refresh();
-    setAnalysisRevision(v => v + 1);
+    activeInstance.renew();
     setAlerts(activeInstance.allNotices);
   };
   const projectFiles = useProjectFiles({ onOpen: openFile, onDatabase: loadDatabase });
@@ -1014,7 +1014,7 @@ export default function AnalysisPage() {
     if (!activeInstance || !activeTabId || useTabStore.getState().activeTabId !== activeTabId)
       throw new Error('The selected project is no longer active.');
     await activeInstance.importProject(database, revisionId);
-    setAnalysisRevision((v) => v + 1);
+    activeInstance.renew();
     succeeded(activeInstance, 'Restored snapshot');
   }, [activeInstance, activeTabId, succeeded]);
 
@@ -1080,7 +1080,7 @@ export default function AnalysisPage() {
   const [serverDialog, setServerDialog] = useState<'analysis' | 'send' | 'share' | null>(null);
   const takenOnline = (instance: RizinInstance) => () => {
     if (activeTabId) updateTab(activeTabId, { stopped: undefined });
-    setAnalysisRevision(v => v + 1);
+    instance.renew();
     succeeded(instance, 'Analysis taken over');
   };
 
@@ -1098,14 +1098,14 @@ export default function AnalysisPage() {
     return instance.startAnalysis(plan);
   };
 
-  const placed = currentFile?.target || activeInstance?.loadBase || currentFile?.options
-    ? 'The older format cannot store how this file was loaded.' : undefined;
+  const placed = currentFile?.target || activeInstance?.loadBase ? 'The older format cannot store where this file was loaded.'
+    : currentFile?.options ? 'The older format cannot store the options that this file was opened with.' : undefined;
 
   const onRow = useSteady({
     menu: (address: Address, row?: LineActions) => addressEntries(actionsAt(address), undefined, row),
     onComment: handleSetComment, onHighlight: handleHighlight,
     onRead: (address: Address, length: number) => activeInstance!.readMemory(formatAddress(address), length),
-    onRetry: () => setAnalysisRevision(v => v + 1),
+    onRetry: () => activeInstance!.renew(),
     onXrefs: (address: Address) => navigation.seek(address, 'xrefs'),
     onFlags: (address: Address) => navigation.seek(address, 'flags', formatAddress(address, 0)),
   });
