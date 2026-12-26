@@ -25,6 +25,7 @@ import { packProject, decodeExtras, previewProject } from '../dist/projectExtras
 import { encodeProjectBundle, readProject, writeProject } from '../dist/projectBundle.js';
 import { findMarks } from '../dist/raw/marks.js';
 import { readReferenceData } from '../dist/referenceData.js';
+import { imageHash } from '../dist/revisionImage.js';
 import { readLink } from '../dist/tabLink.js';
 import { textSize } from '../dist/reply.js';
 import { mutate, mutateValue, texts } from './random.mjs';
@@ -141,6 +142,32 @@ async function readBundle(bytes) {
   await decodeExtras(await readProject(joined(...again.map(part => part instanceof FileBytes ? part.slice() : part))), image);
 }
 
+// a file above 100 mib keeps its changes in blocks beside itself. nothing in its project asks how large it really is.
+const largeParts = () => {
+  const { metadata, name, rzdb, extras: { notes, tags } } = projectParts();
+  const original = Uint8Array.from({ length: 10000 }, (_, i) => i >> 3), block = original.slice(4096, 8192);
+  block[5] ^= 255;
+  return { name, rzdb, original, pages: [1, 3], blocks: [0, 0], bytes: block, image: { size: 14000, kept: 9000 },
+    metadata: { ...metadata, originalHash: sha256(original), fileSize: original.length }, extras: { notes, tags } };
+};
+async function largeProject({ name, rzdb, original, pages, blocks, bytes, image, metadata, extras }) {
+  const [at, which] = [pages, blocks].map(list => Uint32Array.from(list));
+  const workingHash = await imageHash(metadata.originalHash, { ...image, format: 'pages-v2', artifactHash: metadata.originalHash, pages: at, blocks: which, bytes });
+  const project = sealed({ version: 4, name, rzdb, binary: Uint8Array.of(0), metadata: { workingHash, ...metadata },
+    extras: { ...extras, image: { ...image, blocks: at.length, bytes: bytes.length } }, blobs: [new Uint8Array(at.buffer), new Uint8Array(which.buffer), bytes] });
+  return joined(start.subarray(0, mark), Uint8Array.of(5), u32(project.length), project, original);
+}
+async function readLarge(bytes) {
+  for (const file of [new Blob([bytes]), FileBytes.of(bytes)]) {
+    const bundle = await readProject(file, async () => undefined);
+    if (!bundle) return;
+    const original = FileBytes.of(bundle.original ? new Uint8Array(await bundle.original.arrayBuffer()) : bytes.subarray(-bundle.metadata.fileSize));
+    const { image = original } = await decodeExtras(bundle, original);
+    image.slice(0, 65536);
+    image.slice(Math.max(0, image.size - 65536));
+  }
+}
+
 // values of json that travel as bytes. binary parts are written as a list of numbers.
 const packed = value => encode(JSON.stringify(value, (_, item) => item instanceof Uint8Array ? { base64: Buffer.from(item).toString('base64') } : item));
 const unpacked = bytes => JSON.parse(decode(bytes), (_, item) => typeof item?.base64 === 'string' ? new Uint8Array(Buffer.from(item.base64, 'base64')) : item);
@@ -232,6 +259,22 @@ export const targets = {
         file = sealed(unpacked(bytes));
       } catch { return; }
       await readBundle(file);
+    },
+  },
+  'large projects': {
+    samples: async () => [await largeProject(largeParts())],
+    change: mutate,
+    read: readLarge,
+  },
+  'large project values': {
+    samples: () => [packed(largeParts())],
+    change: asValue,
+    async read(bytes) {
+      let file;
+      try {
+        file = await largeProject(unpacked(bytes));
+      } catch { return; }
+      await readLarge(file);
     },
   },
   'project previews': {

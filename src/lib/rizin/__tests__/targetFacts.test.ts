@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
+import { listingEngines } from '../../../../mcp/src/decompiler';
 import { Archive } from '../../../../mcp/src/containers/archive';
 import { finish, whole } from '../../../../mcp/src/containers/container';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
@@ -34,7 +35,7 @@ parity('describes every file as the release does', async ({ onTestFinished }) =>
   expect(found.tiny).toMatchObject({
     format: 'elf64', arch: 'x86', bits: 64, bigEndian: false, os: 'linux', base: '0x400000',
     entries: [{ address: '0x401020', type: 'program' }, { type: 'init' }, { type: 'fini' }],
-    resources: { conventions: later ? 7 : 5, syscalls: 363, types: 137, prototypes: 526, pseudocode: true, decompilers: [] },
+    resources: { conventions: later ? 7 : 5, syscalls: 363, types: 137, prototypes: 526, pseudocode: true, decompilers: listingEngines(JSON.parse(reference(resolve(fixtures!, 'tiny'), ['?*j'])[0])) },
   });
   expect(found.tiny.maps[1]).toEqual({ from: '0x400000', to: '0x4004a8', permissions: 'r--', name: 'fmap.LOAD0' });
   // no recognized format, no base and no entry.

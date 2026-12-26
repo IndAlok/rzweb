@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
-import { parseManifest, checkSessionExports, sessionAbi } from '../../../../mcp/src/runtimeManifest';
+import { parseManifest, checkSessionExports, hasPlugin, sessionAbi } from '../../../../mcp/src/runtimeManifest';
 import { commandMarks, filterInventory, parseInventory, type RuntimeInventory } from '../../../../mcp/src/runtimeInventory';
 import { runtimeReport } from '../runtimeAssets';
 
@@ -22,6 +22,15 @@ const manifest = {
 const manifestText = JSON.stringify(manifest);
 const build = digest(manifestText);
 
+const plugin = { name: 'one', url: 'https://example.org/one.git', commit: 'b'.repeat(40), license: 'MIT', commands: ['pdd'], settings: {} };
+const full = { variant: 'full', plugins: [plugin], provenance: { ...manifest.provenance, plugins: { one: plugin.commit, 'what one needs': 'c'.repeat(40) } } };
+
+it('knows the plugins of a package', () => {
+  const parsed = parseManifest(JSON.stringify({ ...manifest, ...full }));
+  expect([hasPlugin(parsed, 'one'), hasPlugin(parsed, 'jsdec'), hasPlugin(parseManifest(manifestText), 'one')]).toEqual([true, false, false]);
+  expect(hasPlugin({ ...parsed, variant: 'jsdec', plugins: undefined }, 'jsdec')).toBe(true);
+});
+
 it('binds v2 declarations to the actual version, export names and byte access', () => {
   const parsed = parseManifest(manifestText);
   const mod = {
@@ -33,7 +42,8 @@ it('binds v2 declarations to the actual version, export names and byte access', 
   expect(() => checkSessionExports({ ...mod, _rzweb_abi_version: () => 1 }, parsed)).toThrow('ABI');
   expect(() => checkSessionExports({ ...mod, HEAPU8: undefined }, parsed)).toThrow('byte access');
   for (const override of [
-    { schema: 1 }, { schema: 3 }, { databaseHashes: {} }, { variant: 'jsdec' },
+    { schema: 1 }, { schema: 3 }, { databaseHashes: {} }, { variant: 'jsdec' }, { variant: 'full' },
+    { ...full, plugins: [] }, { ...full, plugins: [{ ...plugin, commit: 'c'.repeat(40) }] },
     { sessionAbi: { ...sessionAbi, sha256: hash } }, { sessionAbi: { ...sessionAbi, functions: [] } },
     { provenance: { ...manifest.provenance, inputs: {} } },
   ]) expect(() => parseManifest(JSON.stringify({ ...manifest, ...override }))).toThrow();

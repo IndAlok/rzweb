@@ -128,7 +128,7 @@ With `--tab` and the address of the page, the tools work on the file that is ope
 - the page asks before each change and each Rizin command. "Allow all changes" and "Allow all commands" last until the link ends. changes are in the project history
 - the tools take no `context_id`, because a tab has one project. the ones that open, compare, delete or export projects or read files of this computer are missing, and so are the options `--allow-write`, `--allow-raw`, `--files`, `--keep-revisions` and `--storage-budget`
 - a link is for one tab and one client. with `--http` all clients of the port share it. it ends with "End link", when the file or the client closes, and after an hour without a call. the next call then brings a new link
-- the server listens on a random port of `127.0.0.1`. it takes only the page that `--tab` names, with the secret of the link, and one wrong secret closes it for a second. the secret itself is never sent: page and server show each other that they have it
+- the server listens on a random port of `127.0.0.1`. it takes only the page that `--tab` names, with the secret of the link. wrong ones are refused and keep nobody else waiting. the secret itself is never sent: page and server show each other that they have it
 
 Browsers treat a page that talks to this computer differently:
 

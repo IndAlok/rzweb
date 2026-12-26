@@ -1730,7 +1730,10 @@ export class RizinSession {
   async runScriptAndRefresh(source: string, language: ScriptLanguage): Promise<ScriptResult> {
     if (!this.hasNativeSession()) return this.runScript(source, language);
     // edits made just before the script keep a revision of their own.
-    if (this.persistDirty && !await this.flush().catch(() => false)) this.schedulePersist();
+    if (this.persistDirty) {
+      if (!await this.flush().catch(() => false)) this.schedulePersist();
+      await this.yield();
+    }
     const script = this.newScript();
     const removed = watchRemovals(this.readView, source, this.record.removed);
     const { fileImage: image, writeMode } = this;
@@ -4145,6 +4148,12 @@ export class RizinSession {
       this.failedSave(error);
       throw error;
     }
+  }
+
+  // when no save is running. the browser ends the last transaction only after this thread has rested once.
+  async settledSaves(): Promise<void> {
+    await this.saving.catch(() => false);
+    await this.yield();
   }
 
   async flush(): Promise<boolean> {

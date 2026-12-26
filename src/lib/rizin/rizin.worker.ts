@@ -500,6 +500,9 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
   }
 }
 
+// these can run without an end. a save that has begun would keep every other tab from the storage until then.
+const long = new Set<RizinRequest['method']>(['startAnalysis', 'executeCommand', 'runScript', 'readTool', 'callTool', 'changeTool']);
+
 // cancellation only sets a flag. queueing it behind the analysis deadlocks the control path.
 const outOfTurn = (request: RizinRequest) => request.method === 'cancelAnalysis' || isTool(request) && request.atOnce;
 
@@ -510,6 +513,7 @@ async function handleRequest(request: RizinRequest): Promise<void> {
   }
 
   if (!outOfTurn(request)) {
+    if (long.has(request.method)) await session.settledSaves();
     running = request.id;
     told = performance.now();
     if (begin(running)) {

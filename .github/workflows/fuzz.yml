@@ -14,10 +14,21 @@ permissions:
   contents: read
 
 jobs:
+  pin:
+    name: Which engine
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.pin.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: pin
+        run: sed -nE 's/^ +commit: ([0-9a-f]{40})$/commit=\1/p' .github/workflows/suites.yml >> "$GITHUB_OUTPUT"
+
   engine:
+    needs: pin
     uses: ./.github/workflows/engine.yml
     with:
-      commit: 704a8637c2fd95311d28007294345048873ef76f
+      commit: ${{ needs.pin.outputs.commit }}
 
   fuzz:
     name: ${{ matrix.part }}

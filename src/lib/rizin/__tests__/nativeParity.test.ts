@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { stripAnsi } from '../../utils/format';
 import { parseNativeJson } from '../nativeJson';
 import { containers, fixtures, later, native, parity, reference, runtime, startSession } from './engine';
+import { hasPlugin } from '../../../../mcp/src/runtimeManifest';
 
 it.skipIf(!runtime || !native || !containers)(
   'reads an exact high virtual address without moving the current seek',
@@ -137,10 +138,11 @@ parity(
       const [functions] = reference(path, ['aa;aflj']);
       const main = parseNativeJson(functions).find((fn: { name: string }) => fn.name === 'main');
       const output = session.getDecompilation(main.offset);
-      expect(output.engine).toBe(manifest.variant === 'jsdec' ? 'pdd' : 'pseudo');
-      expect(output.pseudo).toBe(manifest.variant !== 'jsdec');
+      const jsdec = hasPlugin(manifest, 'jsdec');
+      expect(output.engine).toBe(jsdec ? 'pdd' : 'pseudo');
+      expect(output.pseudo).toBe(!jsdec);
       expect(output.code).toContain('main');
-      if (manifest.variant === 'jsdec') {
+      if (jsdec) {
         expect(output.code).toContain('inc (');
         const lines = parseNativeJson(await session.executeCommand('pddj @ main')).lines;
         expect(output.addresses).toEqual(lines.map((line: { offset: number }) => '0x' + line.offset.toString(16)));

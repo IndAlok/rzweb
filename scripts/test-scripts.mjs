@@ -2,7 +2,8 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-scripts.mjs npm run test:offline
 import {
   find, all, button, choice, says, check, expect, until, page, asked, tab, active, address, upload, question, functions, named, view, give, choose, unlock,
-  launch, entered, resume, settled, analyzed, workspace, home, dismiss, openSettings, run, ready, workers, engines, painted,
+  launch, entered, resume, settled, analyzed, workspace, home, dismiss, openSettings, run, ready, workers, engines, painted, pause,
+  request, store,
 } from '/suite/page-kit.mjs';
 
 const editor = () => find('[aria-label="Script"]');
@@ -308,6 +309,40 @@ check('a restart of the engine keeps the text of the script that needed it', asy
   await press('Run');
   await until(() => output() === '42', 'the next script');
   await write('for (;;) {}');
+});
+
+check('a script waits for a save that has begun, so other tabs reach the storage while it runs', async () => {
+  const engine = await workspace('alpha');
+  await load('endless.js', "postMessage({ event: 'begun' }); for (;;) {}");
+  const heard = [];
+  engine.addEventListener('message', ({ data }) => { if (data.event === 'begun' || data.event === 'persistence') heard.push(data); });
+  // keeps the storage busy, so the save has to stand in line.
+  let busy = true;
+  const db = await request(indexedDB.open('rzweb-contexts'));
+  const held = (async () => {
+    const rows = db.transaction([...db.objectStoreNames], 'readwrite').objectStore('contexts');
+    while (busy) await request(rows.count());
+  })();
+  try {
+    Object.getPrototypeOf(Worker).prototype.postMessage.call(engine, { id: 2e9, method: 'executeCommand', command: 'CCu waiting @ entry0' });
+    // once for the edit, and once more when its save begins.
+    await until(() => heard.filter(({ pending }) => pending).length > 1, 'the begin of the save');
+    await pause(500);
+    await press('Run');
+    await pause(500);
+    expect(!heard.some(({ event }) => event === 'begun'), 'the script did not wait for the save');
+  } finally {
+    busy = false;
+    await held;
+    db.close();
+  }
+  await until(() => heard.some(({ event }) => event === 'begun'), 'the start of the script');
+  await Promise.race([store('contexts', 'readwrite', rows => request(rows.count())), pause(5000).then(() => expect(false, 'the storage is blocked while the script runs'))]);
+  await until(() => button('Restart engine') || button('Stop')?.click(), 'the offer to restart');
+  await press('Restart engine');
+  (await until(() => question() && button('Stop and reopen', question()), 'the question')).click();
+  engines.set('alpha', await until(() => ready('alpha') && workers.at(-1) !== engine && workers.at(-1), 'the reopened project'));
+  await settled(engines.get('alpha'));
 });
 
 const ran = name => find('section[aria-label="' + name + '"]');

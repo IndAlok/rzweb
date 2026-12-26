@@ -70,6 +70,8 @@ jobs:
           if [ -f rzwasi/COMMIT ]; then
             sudo apt-get install -y musl-tools
             rzwasi/build.sh --native -o ~/kit/native
+            # the programs with the same plugins as the engine.
+            if [ -d ~/kit/native/full ]; then rm -r ~/kit/native/bin && ln -s full/bin ~/kit/native/bin; fi
             exit
           fi
           curl --fail --location --retry 3 -o native.tar.xz https://github.com/rizinorg/rizin/releases/download/v0.9.1/rizin-v0.9.1-static-x86_64.tar.xz

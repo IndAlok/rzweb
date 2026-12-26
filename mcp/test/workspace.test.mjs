@@ -425,7 +425,7 @@ test('SDK returns the selected listing with native offsets and rejects absent en
   assert.ok(result.addresses.includes(address));
   assert.equal(result.addresses.length, result.code.split('\n').length);
   assert.equal((await call('decompile', { context_id, address, selected: 'pdg' }, true)).code, 'unavailable');
-  if (engine.profile().variant === 'jsdec') {
+  if (engine.profile().variant !== 'stock') {
     const listing = await call('decompile', { context_id, address, selected: 'pdd' });
     assert.equal(listing.engine, 'pdd');
     assert.ok(listing.code.includes('inc ('));

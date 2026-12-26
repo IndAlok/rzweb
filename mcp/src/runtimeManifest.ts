@@ -56,8 +56,19 @@ export interface RuntimeManifest {
   source: string;
   // only of a state between two releases.
   sourceDate?: string;
-  variant: 'stock' | 'jsdec';
+  // full has every plugin of its list. packages up to 0.9.1 could have jsdec alone.
+  variant: 'full' | 'stock' | 'jsdec';
+  plugins?: RuntimePlugin[];
   assets: Record<RuntimeFile, Asset>;
+}
+
+export interface RuntimePlugin {
+  name: string;
+  url: string;
+  commit: string;
+  license: string;
+  commands: string[];
+  settings: Record<string, string>;
 }
 
 function dictionary(value: unknown, pattern: RegExp): value is Record<string, string> {
@@ -78,12 +89,16 @@ function checkProvenance(manifest: RuntimeManifest) {
   }
   const hash = /^[a-f0-9]{64}$/;
   const plugins = manifest.variant === 'jsdec' ? ['jsdec', 'quickjs-ng'] : [];
+  const full = manifest.variant === 'full';
   if (
     provenance?.compiler?.id !== 'emscripten' || !provenance.compiler.version || !provenance.meson ||
     !dictionary(provenance.inputs, hash) || !provenance.inputs['patches/rzweb_session_api.c'] ||
     !provenance.inputs['build.sh'] || !provenance.inputs['package_runtime.py'] ||
     !dictionary(provenance.subprojects, /./) || !Object.keys(provenance.subprojects).length ||
-    !dictionary(provenance.plugins, /^[a-f0-9]{40}$/) || !matches(Object.keys(provenance.plugins).sort(), plugins)
+    !dictionary(provenance.plugins, /^[a-f0-9]{40}$/) ||
+    // the commits also name what a plugin is built from.
+    (full ? !manifest.plugins?.length || manifest.plugins.some(({ name, commit }) => provenance.plugins[name] !== commit)
+      : !matches(Object.keys(provenance.plugins).sort(), plugins))
   ) throw new Error('Invalid Rizin build provenance.');
   if (
     !dictionary(databaseHashes, hash) || !databaseHashes['types/types-atomic.sdb'] ||
@@ -96,7 +111,7 @@ export function parseManifest(text: string): RuntimeManifest {
   if (
     typeof manifest?.version !== 'string' ||
     !manifest.version.trim() ||
-    !['stock', 'jsdec'].includes(manifest.variant) ||
+    !['full', 'stock', 'jsdec'].includes(manifest.variant) ||
     !/^[a-f0-9]{40}$/.test(manifest.source)
   ) {
     throw new Error('Invalid Rizin runtime manifest.');
@@ -114,6 +129,9 @@ export function parseManifest(text: string): RuntimeManifest {
 // packages of 0.9.1 have the version in the names of their patches.
 export const hasPatch = ({ provenance }: RuntimeManifest, name: string) =>
   ['', 'rizin-0.9.1-'].some(prefix => provenance?.inputs[`patches/${prefix}${name}.patch`]);
+
+export const hasPlugin = ({ variant, plugins }: RuntimeManifest, name: string) =>
+  variant === name || !!plugins?.some(plugin => plugin.name === name);
 
 export const versionText = ({ version, sourceDate, variant }: RuntimeManifest) =>
   `${version}${sourceDate ? ` dev ${sourceDate}` : ''} ${variant}`;

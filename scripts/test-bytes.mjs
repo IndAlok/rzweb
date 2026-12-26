@@ -228,6 +228,25 @@ check('a range is filled, bytes are inserted and removed, and each of it can be 
   expect(!await blocked('Redo byte edit'), 'nothing to redo');
 });
 
+check('the bytes of an engine that closes and of the next one are shown without an error', async () => {
+  const engine = await opened();
+  const inspector = () => find('[title="Data inspector"]');
+  await pane('terminal');
+  await until(() => !inspector(), 'fewer buttons in a narrow view');
+  page.alter = data => { if (data.state) data.state.imageSize = 0; };
+  try {
+    await command(engine, '?e closed');
+    await until(() => !grid() && says('This file has no bytes.'), 'why there is no grid');
+    await pause(200);
+  } finally {
+    page.alter = null;
+  }
+  await command(engine, '?e open');
+  await until(() => grid() && byteAtCursor()?.trim().length === 2, 'the bytes');
+  await pane('none');
+  await until(inspector, 'all buttons in a wide view');
+});
+
 check('the menu of a byte has the range, and a held selection grows without shift', async () => {
   await opened();
   await at(0x1010, 4);

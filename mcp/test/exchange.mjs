@@ -28,7 +28,7 @@ assert.ok(identity.includes('rizin ' + runtime.version + ' ') && identity.includ
 const analyzed = parseNativeJson(execFileSync(native, ['-N', '-qq', '-e', 'scr.color=0', '-c', 'aaa;aflj', sample],
   { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
 const withoutSignature = ({ signature, nargs, nlocals, regvars, ...fn }) => fn;
-const driver = join(dirname(native), runtime.variant === 'jsdec' ? 'rzweb-native-jsdec' : 'rzweb-native-session');
+const driver = join(dirname(native), { full: '../full/bin/rzweb-native-session', jsdec: 'rzweb-native-jsdec' }[runtime.variant] ?? 'rzweb-native-session');
 const server = createRzwebMcpServer({
   store: new DiskContextStore(join(root, 'contexts')), engine, rights: { write: true, raw: false }, files: diskFiles(),
 });

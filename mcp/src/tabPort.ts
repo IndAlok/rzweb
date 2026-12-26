@@ -6,7 +6,6 @@ import { linkTo, messageLimit, proofOf, type Wire } from './tabLink.js';
 import type { Door } from './tabServer.js';
 
 const shown = /^Proof ([\w-]{36})\.([\da-f]{64})$/;
-const penalty = 1000;
 
 async function bodyOf(req: IncomingMessage) {
   const parts: Buffer[] = [];
@@ -22,7 +21,6 @@ export async function openPort(page: string, attach: (wire: Wire) => void): Prom
   const { origin } = new URL(page);
   const fresh = () => randomBytes(32).toString('base64url');
   let secret = fresh();
-  let closedUntil = 0;
   let tab: { id: string; wire: Wire; close(): void } | null = null;
 
   const enter = (req: IncomingMessage, res: ServerResponse, hello: string, proof: string) => {
@@ -68,12 +66,8 @@ export async function openPort(page: string, attach: (wire: Wire) => void): Prom
     if (req.method !== 'POST' || (req.url !== '/tab' && req.url !== '/tab/message')) return refuse(404, 'not found');
     const [, nonce = '', proof = ''] = shown.exec(req.headers.authorization ?? '') ?? [];
     const [expected, own] = await Promise.all([proofOf('tab', port, secret, nonce), proofOf('client', port, secret, nonce)]);
-    // one try in a second. the right secret has to wait as well, or many tries at once would find it.
-    if (Date.now() < closedUntil) return refuse(429, 'wait');
-    if (!proof || !timingSafeEqual(Buffer.from(proof), Buffer.from(expected))) {
-      closedUntil = Date.now() + penalty;
-      return refuse(403, 'wrong link');
-    }
+    // a guess finds nothing among 2^256, so wrong ones do not have to wait. any program here could keep the right one out with them.
+    if (!proof || !timingSafeEqual(Buffer.from(proof), Buffer.from(expected))) return refuse(403, 'wrong link');
     if (req.url === '/tab' ? tab : tab?.id !== req.headers['rzweb-tab']) return refuse(409, 'another tab');
     const body = await bodyOf(req).catch(() => undefined);
     if (body === undefined) return;

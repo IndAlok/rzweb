@@ -101,6 +101,7 @@ window.Worker = class extends Worker {
   }
   postMessage(message, ...rest) {
     if (!this.sent && message.method === 'open') this.watch();
+    if (message.method === 'open') this.file = message.file.name;
     if (this.sent && message.method) this.sent.set(message.id, message.method);
     if (this.sent && message.command) this.commands.push(message.command);
     return super.postMessage(message, ...rest);

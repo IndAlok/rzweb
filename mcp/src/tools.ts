@@ -611,7 +611,12 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       },
     },
     async ({ query, status, family, offset, limit, include_checks }) => {
-      const { inventory } = engine.profile(true);
+      let inventory;
+      try {
+        ({ inventory } = engine.profile(true));
+      } catch {
+        return errorResult('unavailable', 'The report of the comparison with native Rizin is missing, damaged or of another build. The owner of the server can name the one of this build with RZWEB_INVENTORY.');
+      }
       if (!inventory) return errorResult('unavailable', 'This engine comes without a report of its comparison with native Rizin. The owner of the server can name one with RZWEB_INVENTORY.');
       const matches = filterInventory(inventory, query, status, family);
       const page = paginate(matches, offset, limit ?? 25);

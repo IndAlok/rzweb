@@ -213,7 +213,7 @@ test('a tab that sends something else than a message is let go, and the next one
   assert.deepEqual((await asked).content, good.content);
 });
 
-test('only the page gets in, with one try in a second', async t => {
+test('only the page gets in, also while others try wrong secrets', async t => {
   const { invite } = await client(t);
   const { port, secret } = await invite(), host = '127.0.0.1:' + port, right = await shown({ port, secret });
   for (const headers of [{ Origin: 'https://evil.example' }, { Origin: 'null' }, {}, { Origin: origin, Host: 'evil.example:' + port }])
@@ -223,8 +223,17 @@ test('only the page gets in, with one try in a second', async t => {
   assert.equal(asked.headers['access-control-allow-private-network'], 'true');
   const wrongs = ['Bearer ' + secret, await shown({ port, secret }, 'client'), await shown({ port: port + 1, secret }), await shown({ port, secret: 'x'.repeat(43) })];
   const tries = await Promise.all(Array.from({ length: 20 }, (_, at) => status(port, { Host: host, Origin: origin, Authorization: wrongs[at % wrongs.length] })));
-  assert.deepEqual(tries.map(({ statusCode }) => statusCode).sort(), [403, ...Array(19).fill(429)]);
-  assert.equal((await status(port, { Host: host, Origin: origin, Authorization: right })).statusCode, 429, 'the right one tells nothing meanwhile');
+  assert.deepEqual([...new Set(tries.map(({ statusCode }) => statusCode))], [403]);
+  let trying = true;
+  const wrong = (async () => { while (trying) await status(port, { Host: host, Origin: origin, Authorization: wrongs[3] }); })();
+  try {
+    const tab = await link({ port, secret });
+    for (let i = 0; i < 5; i++) await tab.say({ hello: { version: 1, tools } });
+    tab.close();
+  } finally {
+    trying = false;
+    await wrong;
+  }
 });
 
 test('links are read back, and anything else is not one', () => {

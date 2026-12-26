@@ -304,7 +304,8 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
   useShowBytes(pane, useMemo(() => ({ cursor, from, to, size, bytes: values, big: bigEndian, addresses, open: onCode, write: writable ? on.write : null }),
     [cursor, from, to, size, values, bigEndian, addresses, onCode, writable, on]));
 
-  if (size <= 0) return <p className="p-3 text-ink-2">This file has no bytes.</p>;
+  // the same element as below, because its width is watched. an engine that closes has no bytes either.
+  if (size <= 0) return <div ref={root} className="h-full bg-sheet p-3 text-ink-2">This file has no bytes.</div>;
   return (
     <div ref={root} className="flex h-full min-w-0 flex-col bg-sheet"
       onBlur={news.flush} onPaste={(event: ClipboardEvent) => {

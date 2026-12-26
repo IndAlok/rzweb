@@ -148,6 +148,7 @@ export function installedData(databases?: readonly string[]) {
 // what a tool says about the engine that it runs on.
 export const engineFacts = (manifest: RuntimeManifest) => ({
   version: manifest.version, source: manifest.source, sourceDate: manifest.sourceDate, variant: manifest.variant,
+  plugins: manifest.plugins?.map(({ name, url, commit, license, commands }) => ({ name, url, commit, license, commands })),
   sessionAbi: manifest.sessionAbi?.version, databases: manifest.databases?.length, data: installedData(manifest.databases),
   hasHeaderImport: hasPatch(manifest, 'header-status'),
   functions: manifest.sessionAbi?.functions, toolchain: manifest.provenance?.compiler,

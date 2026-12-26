@@ -139,3 +139,20 @@ test('a project with a damaged record is listed and can be deleted by the name o
   assert.equal((await call('context_list', {})).unreadable, undefined);
   assert.deepEqual(await readdir(join(root, 'artifacts')), []);
 });
+
+test('a report of the comparison with native rizin that cannot be used is no failure of the server', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'rzweb-report-'));
+  const { RZWEB_INVENTORY: before = '' } = process.env;
+  t.after(async () => {
+    process.env.RZWEB_INVENTORY = before;
+    await rm(folder, { recursive: true, force: true });
+  });
+  const { call } = await workspace(t);
+  for (const [name, text] of Object.entries({ 'missing.json': undefined, 'cut.json': '{"schema":1', 'null.json': 'null', 'other.json': '{"schema":1,"build":"x"}' })) {
+    if (text !== undefined) await writeFile(join(folder, name), text);
+    process.env.RZWEB_INVENTORY = join(folder, name);
+    const { code, message } = await call('runtime_inventory', {}, true);
+    assert.deepEqual([code, message.includes('of another build')], ['unavailable', true], name);
+    assert.ok(!message.includes(folder), message);
+  }
+});

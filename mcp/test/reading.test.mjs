@@ -118,12 +118,16 @@ test('an architecture without pseudo syntax gets the instructions of the native 
   const { context_id } = await call('context_create', { path: join(fixtures, 'rv.o') });
   await call('analysis_start', { context_id, depth: 1 });
   const [first] = (await call('list_functions', { context_id })).items;
-  const listing = await call('decompile', { context_id, address: first.address });
+  const listing = await call('decompile', { context_id, address: first.address, selected: 'pseudo' });
   const rows = native('rv.o', 'aa;pdfj @ ' + first.address).ops;
   assert.deepEqual(listing.addresses.filter(Boolean), rows.map(row => hex(row.offset)));
   const lines = listing.code.split('\n').filter((_, i) => listing.addresses[i]);
   assert.deepEqual(lines.map(line => line.split(';')[0].trim()), rows.map(row => row.disasm));
   assert.deepEqual([listing.pseudo, listing.notice.endsWith('Showing plain disassembly.')], [false, true]);
+  // a decompiler that knows the processor comes first.
+  const chosen = await call('decompile', { context_id, address: first.address });
+  if (chosen.engine === 'pseudo') assert.ok(chosen.notice.endsWith('Showing plain disassembly.'));
+  else assert.ok(chosen.addresses.filter(Boolean).every(at => listing.addresses.includes(at)));
   // no function covers the header.
   assert.equal((await call('decompile', { context_id, address: '0x10' }, true)).code, 'not-found');
 });

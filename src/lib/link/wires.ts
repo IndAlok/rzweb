@@ -5,7 +5,6 @@ import { messageLimit, proofOf, type Invite, type Wire } from '../../../mcp/src/
 // the message is for the person.
 export class LinkError extends Error {}
 
-const wait = 1000;
 const WEBKIT = /AppleWebKit(?!.*Chrom(e|ium)\/)/;
 
 async function permission(): Promise<PermissionState | null> {
@@ -46,12 +45,6 @@ async function openNear({ port, secret }: Extract<Invite, { way: 'near' }>, hell
     const response = await fetch(`http://127.0.0.1:${port}${path}`, init).catch(async (error: unknown) => {
       throw stop.signal.aborted ? error : new LinkError(await unreachable());
     });
-    // somebody has tried a wrong secret a moment ago.
-    if (response.status === 429) {
-      await new Promise(done => setTimeout(done, wait));
-      stop.signal.throwIfAborted();
-      return post(path, body, tab);
-    }
     if (!response.ok) throw new LinkError(refusals[response.status] ?? `The AI client refused the link (error ${response.status}).`);
     return response;
   };

@@ -1,6 +1,7 @@
 // every advertised tool over the real stdio server, with and without edit access.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -11,6 +12,7 @@ import { start } from './stdio.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_OLDER_WASM_DIR, RZWEB_TEST_ELF: sample, RZWEB_NATIVE, RZWEB_CONTAINERS } = process.env;
 
+const manifest = RZWEB_WASM_DIR && JSON.parse(readFileSync(join(RZWEB_WASM_DIR, 'manifest.json'), 'utf8'));
 const native = command => execFileSync(RZWEB_NATIVE,
   ['-N', '-qq', '-e', 'scr.color=0', '-e', 'scr.utf8=false', '-c', 'aa', '-c', command, sample],
   { encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -40,7 +42,8 @@ for (const flags of [[], ['--allow-write', '--allow-raw']]) {
     skip: !RZWEB_WASM_DIR || !sample || !RZWEB_CONTAINERS, timeout: 300000,
   }, async t => {
     const { root, client, call, called } = await start(t, flags);
-    const { permissions } = await call('runtime_info');
+    const { permissions, plugins } = await call('runtime_info');
+    assert.deepEqual(plugins?.map(({ name, commit }) => [name, commit]), manifest.plugins?.map(({ name, commit }) => [name, commit]));
     assert.deepEqual(permissions, { editAnnotations: !!flags.length, rawCommands: !!flags.length });
     const inventory = await call('runtime_inventory', { query: 'aflj' }, inventoryPath() ? undefined : 'unavailable');
     if (inventoryPath()) assert.ok(inventory.items.length);

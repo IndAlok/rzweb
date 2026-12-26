@@ -1,10 +1,11 @@
 // what comes over the wire: broken json-rpc on stdio, broken http on a local port, on the hosted server and on the port for a tab.
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newKey } from '../dist/host/accountKey.js';
-import { readLink } from '../dist/tabLink.js';
+import { proofOf, readLink } from '../dist/tabLink.js';
 import { startHost } from '../test/host.mjs';
 import { spawnServer, start } from './client.mjs';
 import { mutate, mutateValue, randomFrom, texts } from './random.mjs';
@@ -231,10 +232,12 @@ async function tab(random, { finish, fault, count, root }) {
         const state = await server.call('list_functions', {});
         const invite = readLink(JSON.parse(state.result.content[0].text).message);
         if (!invite) throw new Error('no link after the tab has left: ' + JSON.stringify(state).slice(0, 400));
+        const nonce = randomUUID();
+        const authorization = `Proof ${nonce}.${await proofOf('tab', invite.port, invite.secret, nonce)}`;
         const post = (path, content, headers = {}) => {
           sent.push(`${path} ${content}`.slice(0, 1500));
           count(1);
-          return fetch(`http://127.0.0.1:${invite.port}${path}`, { method: 'POST', body: content, headers: { origin: new URL(page).origin, authorization: 'Bearer ' + invite.secret, ...headers }, signal: AbortSignal.timeout(15000) });
+          return fetch(`http://127.0.0.1:${invite.port}${path}`, { method: 'POST', body: content, headers: { origin: new URL(page).origin, authorization, ...headers }, signal: AbortSignal.timeout(15000) });
         };
         const say = value => random.chance(0.5) ? JSON.stringify(value) : random.chance(0.85) ? JSON.stringify(mutateValue(random, value)) ?? '' : Buffer.from(mutate(random, new TextEncoder().encode(JSON.stringify(value))));
         if (random.chance(0.2)) await (await post('/tab/message', say({ id: 1, asks: true }))).text();
