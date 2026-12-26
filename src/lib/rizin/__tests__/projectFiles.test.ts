@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 import { readRecord, writeRecord } from '../../../../mcp/src/analysisRecord';
 import { filesChange } from '../../../../mcp/src/changeLog';
 import { findProvider, libraryFile, readExports, readVersions } from '../../../../mcp/src/libraries';
-import { addFiles, projectPath, removeFile, type ProjectFile } from '../../../../mcp/src/projectFiles';
+import { addFiles, checkFiles, projectPath, removeFile, type ProjectFile } from '../../../../mcp/src/projectFiles';
+import { deviceOf } from '../../../../mcp/src/svd';
 import {
   applyStorageCleanup, commitRevision, computeFileHash, createContext, deleteContext, deleteRevision, forkContext, getArtifact, getContext,
   listRevisionMeta, planStorageCleanup, removeUnusedOriginal, setStorageLimits, storageReport,
@@ -159,4 +160,14 @@ it('starts a copy from the original bytes with the files of the project', async 
   await commitRevision(fresh.id, listing(), 'open');
   expect((await getContext(fresh.id))!.files).toBeUndefined();
   await deleteContext(fresh.id);
+});
+
+it('reads the name of a microcontroller at once, whatever stands in its place', () => {
+  const read = (name: string) => deviceOf('chip.svd', new TextEncoder().encode(`<device><name>${name}</name><peripherals>`));
+  expect(read('\n CHIP 1 ')).toBe('CHIP 1');
+  expect(read('a'.repeat(1000))).toBe('a'.repeat(200));
+  expect(read(' '.repeat(3000) + '<b>')).toBe('');
+  const file = { path: 'chip.svd', role: 'data', sha256: 'a'.repeat(64), size: 1, addedAt: 1 };
+  expect(checkFiles([{ ...file, device: 'CHIP 1' }])[0].device).toBe('CHIP 1');
+  expect(() => checkFiles([{ ...file, device: 'a'.repeat(1000) }])).toThrow('Invalid file entry.');
 });

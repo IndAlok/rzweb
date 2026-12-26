@@ -6,49 +6,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      engine:
-        description: commit of rzwasi, without it the one of engine.json
-        default: ''
-      manifest:
-        description: digest that the manifest of this engine has to have
-        default: ''
 
 concurrency:
-  group: suites-${{ github.ref }}-${{ inputs.engine }}
+  group: suites-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  pin:
-    runs-on: ubuntu-latest
-    outputs:
-      commit: ${{ steps.read.outputs.commit }}
-      present: ${{ steps.read.outputs.present }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: read
-        env:
-          ENGINE: ${{ inputs.engine }}
-        run: |
-          present=$(jq -r .commit engine.json)
-          printf '%s\n' "present=$present" "commit=${ENGINE:-$present}" >> "$GITHUB_OUTPUT"
-
   engine:
-    needs: pin
     uses: ./.github/workflows/engine.yml
     with:
-      commit: ${{ needs.pin.outputs.commit }}
-      manifest: ${{ inputs.manifest }}
-
-  # the engine that people have while a newer one is tried, otherwise the same.
-  present:
-    needs: [pin, engine]
-    uses: ./.github/workflows/engine.yml
-    with:
-      commit: ${{ needs.pin.outputs.present }}
+      commit: 546a015410bbf7515ed725264ad0808ae437731f
 
   # the last engine with rizin 0.9.1, for a release that cannot read newer projects.
   older-engine:
@@ -87,7 +57,7 @@ jobs:
 
   page:
     name: Offline page
-    needs: [engine, present]
+    needs: engine
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -110,21 +80,12 @@ jobs:
           name: page
           path: dist/
           retention-days: 1
-      - name: Clear the place of the other engine
-        if: needs.present.outputs.kit != needs.engine.outputs.kit
-        run: rm -r ~/kit
-      - uses: actions/cache/restore@v6
-        if: needs.present.outputs.kit != needs.engine.outputs.kit
-        with:
-          path: ~/kit
-          key: ${{ needs.present.outputs.kit }}
-          fail-on-cache-miss: true
       - name: Build another version to upgrade from
         run: |
           echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
           # the version of a page is the one of its engine.
           cp -r ~/kit/engine ../earlier
-          [ ${{ needs.present.outputs.kit }} != ${{ needs.engine.outputs.kit }} ] || node -e '
+          node -e '
             const [fs, file] = [require("fs"), "../earlier/manifest.json"];
             fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), source: "0".repeat(40) }));
           '

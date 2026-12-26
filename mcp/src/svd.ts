@@ -22,6 +22,7 @@ export interface RegisterReceipt {
 const space = 'svd';
 // the names stand before the first registers.
 const headBytes = 1024 * 1024;
+export const longestDevice = 200;
 
 // the first element of an xml text, behind its declaration and comments.
 function rootAt(text: string) {
@@ -42,7 +43,7 @@ export function deviceOf(path: string, data: Uint8Array): string | undefined {
   const root = rootAt(text);
   if (root < 0 || !/^<device[\s>]/i.test(text.slice(root, root + 8))) return;
   if (!/\.svd$/i.test(path) && !/<peripherals[\s>]/i.test(text)) return;
-  return /<name>\s*([^<]{1,200}?)\s*<\/name>/i.exec(text.slice(root))?.[1] ?? '';
+  return /<name>([^<]*)<\/name>/i.exec(text.slice(root))?.[1].trim().slice(0, longestDevice) ?? '';
 }
 
 const registersNow = (run: Run) => flagSpaces(run).some(({ name }) => name === space) ? readFlags(run, space).flags : [];

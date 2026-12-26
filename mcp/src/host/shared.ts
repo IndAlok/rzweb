@@ -15,6 +15,7 @@ export interface SharedLimits {
 export const sharedDays = [1, 7, 30];
 
 const hash = (text: string) => createHash('sha256').update(text).digest();
+const sum = (sizes: Iterable<number>) => [...sizes].reduce((total, size) => total + size, 0);
 const day = 24 * 3_600_000;
 // the end and the hash of the word that deletes it.
 const headSize = 8 + 32;
@@ -24,8 +25,9 @@ const gone = () => new ToolError('not-found', 'This link has ended, or its owner
 // projects that a browser encrypted. their keys stand in the links and never get here.
 export class SharedProjects {
   private readonly folder: string;
-  // bytes that are on their way.
-  private arriving = 0;
+  // projects that are on their way, with their full sizes.
+  private readonly arriving = new Map<string, number>();
+  private checked: Promise<unknown> = Promise.resolve();
 
   constructor(store: string, private readonly limits: SharedLimits) {
     this.folder = path.join(store, 'links');
@@ -38,21 +40,18 @@ export class SharedProjects {
   }
 
   async add(days: number, size: number, content: AsyncIterable<Uint8Array>) {
-    const { one, all, reserve } = this.limits;
+    const { one } = this.limits;
     if (!sharedDays.includes(days)) throw new ToolError('invalid-argument', 'A link lasts 1, 7 or 30 days.');
     if (!size) throw new ToolError('invalid-argument', 'This request has no project.');
     if (size > one) throw new ToolError('too-large', `A shared project can have up to ${mebibytes(one)}. This one has ${mebibytes(size)}.`);
-    this.arriving += size;
+    const id = randomBytes(16).toString('base64url');
+    const place = this.place(id);
+    await this.takeRoom(path.basename(place), size);
     try {
-      const { bavail, bsize } = await fs.statfs(this.folder);
-      if (await this.used() + this.arriving > all || bavail * bsize - this.arriving < reserve) {
-        throw new ToolError('storage-full', 'The server has no room for more shared projects at the moment. Try again later, or save the project to a file and send that.');
-      }
-      const [id, remove, until] = [randomBytes(16).toString('base64url'), randomBytes(32).toString('base64url'), Date.now() + days * day];
+      const [remove, until] = [randomBytes(32).toString('base64url'), Date.now() + days * day];
       const head = Buffer.alloc(headSize);
       head.writeDoubleBE(until);
       hash(remove).copy(head, 8);
-      const place = this.place(id);
       const temporary = place + '.tmp';
       const file = await fs.open(temporary, 'wx', 0o600);
       try {
@@ -74,13 +73,26 @@ export class SharedProjects {
       }
       return { id, remove, until: new Date(until).toISOString() };
     } finally {
-      this.arriving -= size;
+      this.arriving.delete(path.basename(place));
     }
   }
 
-  private async used() {
-    const sizes = await Promise.all((await fs.readdir(this.folder)).map(name => fs.stat(path.join(this.folder, name)).then(({ size }) => size, () => 0)));
-    return sizes.reduce((sum, size) => sum + size, 0);
+  // one check after the other. what is on its way counts with its full size and never by its file, which grows and gets another name meanwhile.
+  private takeRoom(name: string, size: number) {
+    const check = this.checked.then(async () => {
+      const { all, reserve } = this.limits;
+      const arriving = new Map(this.arriving).set(name, size);
+      const files = (await fs.readdir(this.folder)).filter(file => !arriving.has(path.parse(file).name));
+      const stored = await Promise.all(files.map(file => fs.stat(path.join(this.folder, file)).then(({ size }) => size, () => 0)));
+      const { bavail, bsize } = await fs.statfs(this.folder);
+      const coming = sum(arriving.values());
+      if (sum(stored) + coming > all || bavail * bsize - coming < reserve) {
+        throw new ToolError('storage-full', 'The server has no room for more shared projects at the moment. Try again later, or save the project to a file and send that.');
+      }
+      this.arriving.set(name, size);
+    });
+    this.checked = check.catch(() => {});
+    return check;
   }
 
   // the stream closes the file.

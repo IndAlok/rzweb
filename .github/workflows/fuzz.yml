@@ -22,8 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: pin
+        # the first one. the second is the older engine.
         run: |
-          echo "commit=$(jq -r .commit engine.json)" >> "$GITHUB_OUTPUT"
+          sed -nE '/^ +commit: ([0-9a-f]{40})$/{s//commit=\1/p;q}' .github/workflows/suites.yml >> "$GITHUB_OUTPUT"
 
   engine:
     needs: pin

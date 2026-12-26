@@ -49,7 +49,6 @@ Click through UI changes in the running app. Keep the diff to the thing you came
 | --- | --- | --- |
 | [ci.yml](.github/workflows/ci.yml) | lint, types, the tests without an engine, the build on node 20 and 22, the online server on an empty machine | the same |
 | [suites.yml](.github/workflows/suites.yml) | the tests with the engine, the local server and the page suites in Chromium, all on Linux | also the upgrade from the published build and back, Firefox, WebKit and Safari, Edge and Firefox on Windows, the server on Windows, macOS and ARM with node 20, 22 and 24, and both clients against native Rizin |
-| [newest-engine.yml](.github/workflows/newest-engine.yml) | | once a week the long list with the engine that rzwasi published last. when all of it passes, that engine goes into `engine.json` |
 
 `gh workflow run suites.yml --ref <branch>` starts the long list by hand. a newer commit stops the runs of the one before.
 
@@ -61,7 +60,7 @@ RZWEB_BROWSER_BIN=google-chrome RZWEB_FIXTURES=<dir>/files RZWEB_CONTAINERS=<dir
 
 the suite `link` starts real AI clients beside the page. it needs `npm --prefix mcp run build` first.
 
-`<dir>` is the unpacked `.github/samples.tar.xz`. [scripts/pack-samples.sh](scripts/pack-samples.sh) makes that archive from the generators of rzwasi. the engine is the commit of rzwasi that `engine.json` names. it is built once and then comes from the cache.
+`<dir>` is the unpacked `.github/samples.tar.xz`. [scripts/pack-samples.sh](scripts/pack-samples.sh) makes that archive from the generators of rzwasi. the engine is the commit of rzwasi that suites.yml names. it is built once and then comes from the cache.
 
 ### pictures of the views
 

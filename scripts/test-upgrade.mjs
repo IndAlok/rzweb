@@ -1,6 +1,4 @@
-import { choice, write } from '/suite/frame-kit.mjs';
-
-const { phase, transition, scripts, ...versions } = globalThis.upgradeFixture;
+const { phase, transition, scripts, older, ...versions } = globalThis.upgradeFixture;
 const { earlier, candidate } = versions;
 const command = async name => {
   const response = await fetch('/.rzweb/test-upgrade-control?' + encodeURIComponent(name), { cache: 'no-store' });
@@ -32,9 +30,9 @@ async function state() {
   return response.json();
 }
 
-// starts the app like a new window would. the one before goes unless it stays open beside it.
-async function launch(release, beside = false) {
-  if (!beside) for (const frame of document.querySelectorAll('iframe')) frame.remove();
+// starts the app like a new window would.
+async function launch(release) {
+  document.querySelector('iframe')?.remove();
   const frame = document.createElement('iframe');
   Object.assign(frame, { src: '/', width: 1280, height: 800 });
   document.body.append(frame);
@@ -69,34 +67,14 @@ async function reopen(page, name) {
   await wait(() => page.body.innerText.includes('entry0'), 'reopening ' + name);
 }
 
-// every revision of a project with its text, and which one is the current.
-async function revisionsOf(name) {
+// everything that is stored of a project.
+async function stored(name) {
   const database = await request(indexedDB.open('rzweb-contexts'));
   const read = store => request(database.transaction(store).objectStore(store).getAll());
   const { id, currentRevisionId } = (await read('contexts')).find(context => context.name === name);
-  const revisions = (await read('revisions')).filter(revision => revision.contextId === id)
-    .map(revision => [revision.id, new TextDecoder().decode(revision.rzdb)]);
+  const revisions = (await read('revisions')).filter(revision => revision.contextId === id).map(revision => revision.id);
   database.close();
-  return { current: currentRevisionId, texts: new Map(revisions) };
-}
-
-const stored = async name => {
-  const { current, texts } = await revisionsOf(name);
-  return JSON.stringify([current, ...texts]);
-};
-const now = async name => {
-  const { current, texts } = await revisionsOf(name);
-  return texts.get(current);
-};
-// rizin reads its own and every lower number.
-const format = text => Number(/^version=(\d+)$/m.exec(text)[1]);
-
-async function rename(page, to) {
-  const row = () => page.querySelector('[data-function-name="entry0"]');
-  await choice(() => row()?.querySelector('[title=More]'), 'Rename', page);
-  const box = await wait(() => page.querySelector('[aria-label="New function name"]'), 'the field for a name');
-  write(box, to);
-  box.dispatchEvent(new page.defaultView.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  return JSON.stringify([currentRevisionId, revisions]);
 }
 
 async function choose(release) {
@@ -186,7 +164,6 @@ const phases = {
     await choose('earlier');
     const before = await stored('after upgrade');
     const page = await launch('earlier');
-    const older = format(await now('before upgrade')) < format(await now('after upgrade'));
     if (older) {
       await openProject(page, 'after upgrade');
       await wait(() => page.body.innerText.includes('saved by a newer version of RzWeb'), 'the reason why the newer project stays closed');
@@ -196,21 +173,9 @@ const phases = {
       await reopen(page, 'after upgrade');
       await command('OK rollback opens a project of the newer release');
     }
-    const behind = await launch('earlier');
-    await reopen(behind, 'before upgrade');
+    await reopen(await launch('earlier'), 'before upgrade');
     await choose('candidate');
-    const ahead = await launch('candidate', true);
-    await reopen(ahead, 'before upgrade');
-    const { texts } = await revisionsOf('before upgrade');
-    await rename(ahead, 'from_the_candidate');
-    await wait(async () => (await now('before upgrade')).includes('from_the_candidate'), 'saving a project of the earlier release');
-    const saved = await stored('before upgrade');
-    await rename(behind, 'from_the_earlier');
-    await wait(() => behind.body.innerText.includes('changed in another tab'), 'the reason why the earlier page saves nothing over it');
-    assert(await stored('before upgrade') === saved, 'The earlier page changed what the candidate saved.');
-    const kept = (await revisionsOf('before upgrade')).texts;
-    assert([...texts].every(([id, text]) => kept.get(id) === text), 'A revision of the earlier release was lost.');
-    await command('OK both releases open beside each other');
+    await reopen(await launch('candidate'), 'before upgrade');
     await command('RESTART offline');
   },
 

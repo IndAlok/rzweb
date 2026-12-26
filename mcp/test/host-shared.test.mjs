@@ -68,6 +68,22 @@ test('size, days, room and a half project are checked, and nothing is left of wh
   await assert.rejects(full.add(1, 1, once(Buffer.alloc(1))), code('storage-full'));
 });
 
+test('a project that is on its way takes its room once', async t => {
+  const { shared, files } = await room(t);
+  const size = MiB - 100;
+  let finish;
+  const held = new Promise(resolve => { finish = resolve; });
+  const added = [];
+  for (let i = 0; i < 2; i++) {
+    await new Promise(written => added.push(shared.add(30, size, async function* () { yield Buffer.alloc(size); written(); await held; }())));
+  }
+  await shared.add(30, size, once(Buffer.alloc(size)));
+  await assert.rejects(shared.add(30, 400, once(Buffer.alloc(400))), code('storage-full'));
+  finish();
+  await Promise.all(added);
+  assert.equal((await files()).length, 3);
+});
+
 test('visitors that take a project slowly do not fill the memory', { skip: skip || process.platform !== 'linux' }, async t => {
   const host = await startHost(t);
   const data = randomBytes(20 * MiB);

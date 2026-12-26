@@ -1,5 +1,6 @@
 import { cleanName } from './names.js';
 import { checkPackInfo, type PackInfo } from './referenceData.js';
+import { longestDevice } from './svd.js';
 import { ToolError } from './toolError.js';
 
 export const fileRoles = ['library', 'debug', 'source', 'data', 'other'] as const;
@@ -53,7 +54,7 @@ export function checkFiles(value: unknown): ProjectFile[] {
   return files.map(({ path, role, sha256, size, addedAt, projectId, late, pack, signatures, matched, device, registers }) => {
     if (typeof path !== 'string' || !path || path.length > pathLimit || path !== projectPath(path) || paths.has(path) || !isHash(sha256) ||
         !isCount(size) || !isCount(addedAt) || (projectId !== undefined && typeof projectId !== 'string') || (late !== undefined && late !== true) ||
-        (device !== undefined && typeof device !== 'string') || [signatures, matched, registers].some(count => count !== undefined && !isCount(count))) {
+        (device !== undefined && (typeof device !== 'string' || device.length > longestDevice)) || [signatures, matched, registers].some(count => count !== undefined && !isCount(count))) {
       throw new Error('Invalid file entry.');
     }
     paths.add(path);

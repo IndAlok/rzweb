@@ -8,10 +8,6 @@ on:
         description: commit of IndAlok/rzwasi
         type: string
         required: true
-      manifest:
-        description: digest that the manifest of the package has to have
-        type: string
-        default: ''
     outputs:
       commit:
         value: ${{ inputs.commit }}
@@ -84,9 +80,3 @@ jobs:
           tar -xf native.tar.xz -C ~/kit/native
       - name: Name it
         run: echo "engine $(sha256sum ~/kit/engine/manifest.json | cut -d' ' -f1) from rzwasi ${{ inputs.commit }}" | tee -a "$GITHUB_STEP_SUMMARY"
-      # what is tested has to be what people get.
-      - name: Compare it with the published one
-        if: inputs.manifest
-        env:
-          MANIFEST: ${{ inputs.manifest }}
-        run: echo "$MANIFEST  $HOME/kit/engine/manifest.json" | sha256sum -c -

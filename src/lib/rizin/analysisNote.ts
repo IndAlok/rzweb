@@ -13,8 +13,6 @@ interface Analysis {
   stopped: boolean;
 }
 
-const kept = 'What you named, marked or removed stays as it is.';
-
 // what the user should know about an analysis that neither runs nor is complete.
 export function analysisNote({ state, analyzed: { depth, wanted, runs }, job, edited, stopped }: Analysis) {
   const last = depth ? runs[stages[depth - 1]] : undefined;
@@ -25,11 +23,8 @@ export function analysisNote({ state, analyzed: { depth, wanted, runs }, job, ed
   if (job?.phase === 'cancelled') return { text: job.message, detail };
   if (state === 'new') return stopped ? { text: 'Analysis was stopped before it finished.', detail } : null;
   if (state === 'complete') return null;
-  // functions of an earlier run without a finished stage: the project goes on, only its mark no longer counts.
-  if (!edited && !depth && runs[stages[0]])
-    return { text: 'This project was analyzed with an earlier engine or other settings.', detail: 'Everything it found is here. Continue the analysis to bring it up to date. ' + kept };
   return edited
-    ? { text: 'This file has been edited, so its analysis can be out of date.', detail: kept }
+    ? { text: 'This file has been edited, so its analysis can be out of date.', detail: 'What you named, marked or removed stays as it is.' }
     : { text: 'The saved analysis is not complete for the current depth and engine.', detail };
 }
 
