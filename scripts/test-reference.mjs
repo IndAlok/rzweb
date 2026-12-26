@@ -158,7 +158,7 @@ check('the search field calculates, assembles and disassembles', async () => {
 
 check('the engine report says which reference data is installed', async () => {
   await runCommand('Engine report');
-  await until(() => dialog()?.innerText.includes('Function signatures') && dialog().innerText.includes('Not in this build.'), 'what is not installed');
+  await until(() => /Function signatures\s+\d+ files/.test(dialog()?.innerText), 'the signatures');
   expect(/System calls\s+\d+ files/.test(dialog().innerText), 'the installed data');
   await dismiss();
 });

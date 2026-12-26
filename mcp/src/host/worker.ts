@@ -14,11 +14,14 @@ function watcher({ seconds, memory }: WorkerStart) {
   let timer: NodeJS.Timeout | undefined;
   return (call: RunningCall | undefined) => {
     clearInterval(timer);
+    void note({ running: call && Number(call.id) });
     if (!call) return;
     const begun = process.cpuUsage();
     let stopped = 0;
     timer = setInterval(() => {
       if (process.memoryUsage.rss() > memory) return void leave('memory');
+      // the engine was told already. the calls behind it do not wait for one that does not listen.
+      if (!call.wanted()) stopped ||= Date.now();
       if (stopped) {
         if (Date.now() - stopped > grace) void leave('time');
         return;

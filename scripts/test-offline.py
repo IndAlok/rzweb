@@ -121,6 +121,8 @@ def measured_build():
 # a part of the app that comes only when a check lets it go.
 late, arrives = None, Event()
 offline = False
+# signatures come without the offline copy, until a suite takes them away.
+unsigned = False
 # the hosted server beside the page, at the address that the page was built with.
 online = environ.get('RZWEB_ONLINE') == '1'
 online_port = 8790
@@ -338,7 +340,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        global offline, passed, sampler, late
+        global offline, unsigned, passed, sampler, late
         if self.path.startswith('/log?'):
             message = unquote(self.path[5:])
             print(message, flush=True)
@@ -362,7 +364,9 @@ class Handler(SimpleHTTPRequestHandler):
                 # without a worker that keeps the page its later parts come from here.
                 offline = not {'offline', 'secure'}.intersection(refused)
             elif message == 'server online':
-                offline = False
+                offline = unsigned = False
+            elif message == 'signatures gone':
+                unsigned = True
             elif message.startswith('hold '):
                 late = message[5:]
                 arrives.clear()
@@ -437,7 +441,7 @@ IDBObjectStore.prototype.put = function(...args) {
             self.end_headers()
             self.wfile.write(data)
             return
-        elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs', '/suite/hostile-elf.mjs', '/suite/many-lines.mjs'):
+        elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs', '/suite/hostile-elf.mjs', '/suite/many-lines.mjs', '/suite/press-kit.mjs'):
             data = readable(Path(__file__).with_name(self.path[7:]).read_bytes())
             self.send_response(200)
             self.send_header('Content-Type', 'application/javascript')
@@ -449,7 +453,7 @@ IDBObjectStore.prototype.put = function(...args) {
             data = sample.read_bytes()
         elif self.path in ('/objects.a', '/high.elf', '/tiny.debug'):
             data = (sample.parent / self.path[1:]).read_bytes()
-        elif offline and not held and self.path != '/robots.txt':
+        elif (unsigned if self.path.startswith(base + 'runtime/data/') else offline) and not held and self.path != '/robots.txt':
             self.send_error(503)
             return
         # hosts answer a reload of the open project with the same page.

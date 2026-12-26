@@ -13,7 +13,9 @@ const analyzed = (run: Run) => Number(run('aflc').trim()) > 0;
 const unanalyzed = 'The file is not analyzed yet, aaa does that.';
 const find = ({ run }: Asked) => analyzed(run) ? '' : ' ' + unanalyzed;
 
-const noSignatures = 'This build brings no signatures of library functions. Attach a signature file (.sig or .pat) to the project, then Fs <file> applies it.';
+const noSignatures = ({ run }: Asked) => run('e flirt.sigdb.load.system').trim() === 'false'
+  ? 'The signatures of the engine are turned off. e flirt.sigdb.load.system=true turns them on.'
+  : 'Rizin has no signatures for this processor and file format. Attach a signature file (.sig or .pat) to the project, then Fs <file> applies it.';
 const projectFiles = 'Commands read the files of the project. ls lists them by name. Attach the file to the project first when it is not among them.';
 const ready = 'aei; aeim; aeip prepares the emulator at the current address. Then run this again.';
 

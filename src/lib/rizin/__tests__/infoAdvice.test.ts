@@ -26,7 +26,10 @@ withEngine('flags, types, files and searches that fail name the way that works',
   expect(await advice('icc')).toContain('ic lists the classes');
   expect(await advice('Ff @ main')).toBe('No function is at 0x400200. af creates one there, aa finds them all.');
   await session.executeCommandDetailed('aa');
-  expect(await advice('Fa')).toContain('Fs <file>');
+  expect(await advice('Fa')).toBeUndefined();
+  expect(await advice('Fl')).toBeUndefined();
+  await session.executeCommandDetailed('e flirt.sigdb.load.system=false');
+  for (const command of ['Fa', 'Flj']) expect(await advice(command), command).toContain('e flirt.sigdb.load.system=true');
   expect(await advice('fe main')).toBe('The flag main exists.');
   expect(await advice('/r nobody')).toContain('nobody is no known name');
   expect(await advice('Lo missing.so')).toContain('cannot be loaded here');
@@ -41,4 +44,7 @@ withEngine('flags, types, files and searches that fail name the way that works',
     expect(report.error, command).toBe(unavailableIn(command));
   }
   expect(await shown('k space/one=1; k space/*')).toBe('one=1\n');
+
+  await session.open({ name: 'msp430.o', data: fixture('msp430.o') }, { enableCache: false, analysisDepth: 1 });
+  expect(await advice('Fa')).toContain('no signatures for this processor and file format');
 }, 120_000);

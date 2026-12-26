@@ -129,8 +129,8 @@ function PinnedReport() {
         {m.plugins?.map(({ name, url, commit, license }) => <Fragment key={name}>
           <dt>{name}</dt><dd>{license}, {url.replace(/\.git$/, '')}<span className="block font-mono text-xs leading-5">{commit}</span></dd>
         </Fragment>)}
-        {installedData(m.databases)?.map(({ name, files, ...rest }) => <Fragment key={name}>
-          <dt>{name}</dt><dd>{files ? files.toLocaleString('en') + (files === 1 ? ' file' : ' files') : 'None'}{'note' in rest && <span className="block text-ink-2">{rest.note}</span>}</dd>
+        {installedData(m.databases)?.map(({ name, files }) => <Fragment key={name}>
+          <dt>{name}</dt><dd>{files ? files.toLocaleString('en') + (files === 1 ? ' file' : ' files') : 'None'}</dd>
         </Fragment>)}
         {inventory && <><dt>Fixtures</dt><dd>{Object.keys(inventory.fixtures).length}</dd></>}
       </dl>

@@ -232,8 +232,10 @@ test('a client can stop its call, in both generations of the protocol', { skip }
   const command = { name: 'command', arguments: { context_id, command: endless } };
   const cpu = async () => {
     const [pid] = await enginesOf(host);
-    const fields = (await readFile(`/proc/${pid}/stat`, 'utf8')).split(') ')[1].split(' ');
-    return Number(fields[11]) + Number(fields[12]);
+    // an engine that takes too long to stop is ended.
+    const stat = pid ? await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '') : '';
+    const fields = stat.split(') ')[1]?.split(' ') ?? [];
+    return Number(fields[11] ?? 0) + Number(fields[12] ?? 0);
   };
   const quiet = async () => until(async () => {
     const before = await cpu();
@@ -253,6 +255,43 @@ test('a client can stop its call, in both generations of the protocol', { skip }
   assert.equal(await second, 'stopped');
   await quiet();
   assert.ok((await call('binary_info', { context_id })).bin);
+});
+
+test('a call that does not listen to its stop holds up nobody, and those behind it are answered', { skip }, async t => {
+  const host = await startHost(t);
+  const everything = { write: true, commands: true };
+  const one = await working(t, host, { rights: everything });
+  await one.call('set_comment', { context_id: one.context_id, address: '0x1000', text: 'kept' });
+  // rizin asks for no stop while it prints this.
+  const deaf = { context_id: one.context_id, command: 'p8 0x10000000' };
+  const stop = new AbortController();
+  const given = one.client.callTool({ name: 'command', arguments: deaf }, undefined, { signal: stop.signal, timeout: 120_000 }).catch(() => 'stopped');
+  await pause(1000);
+  const [pid] = await enginesOf(host);
+  const behind = [
+    one.call('set_comment', { context_id: one.context_id, address: '0x1010', text: 'behind' }),
+    one.call('command', { context_id: one.context_id, command: 'echo alive' }),
+  ];
+  stop.abort();
+  assert.equal(await given, 'stopped');
+  assert.equal((await Promise.all(behind))[1].output, 'alive\n');
+  assert.ok(!(await enginesOf(host)).includes(pid));
+  assert.deepEqual([await commented(one, 'kept'), await commented(one, 'behind')], [true, true]);
+});
+
+test('a call that only waited does not fail with the one before it', { skip }, async t => {
+  const host = await startHost(t);
+  const everything = { write: true, commands: true };
+  const one = await working(t, host, { rights: everything });
+  const first = one.call('command', { context_id: one.context_id, command: endless }, 'failed');
+  await pause(1500);
+  const [pid] = await enginesOf(host);
+  const second = one.call('set_comment', { context_id: one.context_id, address: '0x1000', text: 'second' });
+  await pause(500);
+  process.kill(pid, 'SIGKILL');
+  assert.match((await first).message, /ended while it worked/);
+  await second;
+  assert.equal(await commented(one, 'second'), true);
 });
 
 test('no engine starts for an account while it is deleted', { skip }, async t => {

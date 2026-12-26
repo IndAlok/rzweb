@@ -75,6 +75,9 @@ it('says why a file is missing, once it was asked for, and stops when a person w
   const data = new EngineData(['/site/data'], later, server({ site: [] }));
   await data.load([libc], never, quiet);
   expect(() => data.read(digest('libc'))).toThrow('HTTP 404');
+  const away = new EngineData(['/site/data'], later, server({}));
+  await away.load([libc], never, quiet);
+  expect(() => away.read(digest('libc'))).toThrow('the server cannot be reached');
   vi.useFakeTimers();
   const waiting: typeof fetch = (_, init) => new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
   let stop = false;

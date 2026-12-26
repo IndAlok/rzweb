@@ -54,12 +54,13 @@ export function applySignatures(run: Run, logged: Run, { pack, signatures }: Ref
   };
   const known = new Set(flagged(run).map(({ address, name }) => address + name));
   if (pack) {
-    const own = run('e flirt.sigdb.path').trim();
-    run('e flirt.sigdb.path=' + folder + '/sigdb');
+    // only the pack counts, not the signatures that come with the engine.
+    const settings = ['flirt.sigdb.path', 'flirt.sigdb.load.system', 'flirt.sigdb.load.home'].map(name => name + '=' + run('e ' + name).trim());
+    for (const setting of [`flirt.sigdb.path=${folder}/sigdb`, 'flirt.sigdb.load.system=false', 'flirt.sigdb.load.home=false']) run('e ' + setting);
     try {
       apply('Fa');
     } finally {
-      run('e flirt.sigdb.path=' + own);
+      for (const setting of settings) run('e ' + setting);
     }
   } else apply('Fs ' + folder + '/' + signatures[0].path);
   const after = named(run);

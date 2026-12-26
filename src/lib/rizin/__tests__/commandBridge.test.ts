@@ -206,6 +206,9 @@ it('counts stages in their order, and none after an error', () => {
   expect(depths('wx 90 @ main; aa; aaa')).toEqual([2, 2, 2, 2]);
   expect(depths('aa', 'WARNING: slow')).toEqual([1, 1, 2, 3]);
   expect(depths('aa', 'one\nERROR: core: no')).toEqual([0, 1, 2, 3]);
+  const unread = 'ERROR: sigdb/elf/x86/64/musl.sig could not be read: offline\nERROR: FLIRT: failed to read signature body';
+  expect(depths('aa\naaa', unread)).toEqual([2, 2, 2, 3]);
+  expect(depths('aa', unread + '\nERROR: core: no')).toEqual([0, 1, 2, 3]);
 });
 
 it('compares saved projects by their analysis, not by position, path or edit lock', async () => {

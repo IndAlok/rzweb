@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { crc32 } from 'node:zlib';
 import { parseNativeJson } from '../dist/nativeJson.js';
+import { elf } from '../../scripts/known-builds.mjs';
 import { version, workspace } from './client.mjs';
 
 const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE } = process.env;
@@ -245,6 +246,18 @@ test('a pack is checked against its manifest and applies what fits the file', { 
     const none = await call('apply_signatures', { ...other, path: 'pack.zip' });
     assert.deepEqual([none.changed, none.targets], [false, ['elf x86 64', 'pe x86 64']], name);
   }
+
+  // zi_read32 and labs of musl: the engine has signatures for them, the pack has none.
+  await writeFile(join(root, 'windows.zip'), pack({ 'sigdb/pe/x86/64/own.sig': sig }));
+  const library = join(root, 'library');
+  await writeFile(library, elf([['first', '0fb6070fb65703c1e01809d00fb65701c1e21009d00fb65702c1e20809d0c3'], ['second', '4889fa4889f848c1fa3f4831d04829d0c3']]));
+  const linux = { context_id: (await call('context_create', { path: library })).context_id };
+  await call('analysis_start', { ...linux, depth: 1 });
+  await call('attach_file', { ...linux, path: join(root, 'windows.zip') });
+  const none = await call('apply_signatures', { ...linux, path: 'windows.zip' });
+  assert.deepEqual([none.changed, none.matched, none.targets], [false, 0, ['pe x86 64']]);
+  const { items } = await call('list_settings', { ...linux, query: 'flirt.sigdb.load' });
+  assert.ok(items.length > 1 && items.every(({ value }) => String(value) === 'true'), JSON.stringify(items));
 });
 
 test('the engine says which reference data it has', { skip, timeout }, async t => {
@@ -252,9 +265,8 @@ test('the engine says which reference data it has', { skip, timeout }, async t =
   const { data } = await call('runtime_info', {});
   assert.ok(data.find(row => row.name === 'System calls').files > 0);
   const signatures = data.find(row => row.name === 'Function signatures');
-  const { later = {} } = JSON.parse(readFileSync(join(RZWEB_WASM_DIR, 'manifest.json'), 'utf8'));
+  const { later } = JSON.parse(readFileSync(join(RZWEB_WASM_DIR, 'manifest.json'), 'utf8'));
   assert.equal(signatures.files, Object.keys(later).length);
-  if (!signatures.files) assert.match(signatures.note, /Not in this build/);
 });
 
 test('checksums that rizin prints in reverse also come in the usual order', { skip, timeout }, async t => {

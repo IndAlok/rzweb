@@ -12,9 +12,9 @@ export function analysisStages(depth: number, completed = 0) {
 }
 
 // the depth after commands that ended without an error. a stage counts only when it follows the one before,
-// and changed bytes make it outdated.
+// and changed bytes make it outdated. signatures only add names, so a stage is complete without them.
 export function depthAfter(depth: number, source: string, log: string) {
-  if (/^(?:ERROR|FATAL):/im.test(log)) return depth;
+  if (/^(?:ERROR|FATAL):(?! (?:sigdb\/|FLIRT: ))/im.test(log)) return depth;
   for (const command of statements(source)) {
     if (command === stages[depth]) depth++;
     else if (writesBytes(command)) depth = 0;

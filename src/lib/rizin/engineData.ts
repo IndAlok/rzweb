@@ -67,7 +67,9 @@ export class EngineData {
               await cache.put(kept, new Response(bytes)).then(() => { added = true; }, () => undefined);
             }
           } catch (error) {
-            this.failures.set(digest, own.signal.aborted ? own.signal.reason.message : (error as Error).message);
+            this.failures.set(digest, own.signal.aborted ? own.signal.reason.message
+              // browsers have words of their own for a request that did not arrive.
+              : error instanceof TypeError ? 'the server cannot be reached' : (error as Error).message);
           }
         }
       }));

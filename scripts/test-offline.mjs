@@ -127,8 +127,16 @@ try {
   (await until(() => btn('Options'), 'options of the member')).click();
   await until(() => document.body.innerText.includes('ELF, x86-64, 64-bit'), 'header preview');
   await log('archive member preview OK');
-  (await until(() => btn('Analyze'), 'analyze')).click();
-  await until(() => /(Downloading|Initializing) Rizin/.test(document.body.innerText), 'loading progress');
+  const analyze = await until(() => btn('Analyze'), 'analyze');
+  let loading = false;
+  const progress = new MutationObserver(() => { loading ||= /(Downloading|Initializing) Rizin/.test(document.body.innerText); });
+  progress.observe(document.body, { subtree: true, childList: true, characterData: true });
+  const pressed = performance.now();
+  analyze.click();
+  // a fast device has the file open before there is anything to report.
+  await until(() => loading || sel('[aria-label="Go to virtual address"]:enabled'), 'loading progress');
+  if (!loading && performance.now() - pressed > 3000) throw Error('no loading progress');
+  progress.disconnect();
   // the first compilation in a fresh profile may take the whole time limit of the loader.
   const addr = await until(() => sel('[aria-label="Go to virtual address"]:enabled'), 'address', 90000);
   await command('Settings');
@@ -299,8 +307,8 @@ try {
   await until(() => sel('table[aria-label="Cross-references records"]'), 'engine after a failed view');
   await returnScripts();
   await switchPanel('Scripts');
-  // firefox, webkit and older chromes keep a failed module until the page reloads.
-  if (navigator.userAgent.match(/Chrome\/(\d+)/)?.[1] > 109) await until(() => sel('.cm-editor'), 'view after the file is back');
+  // firefox, webkit and chrome up to 152 keep a failed module until the page reloads.
+  if (navigator.userAgent.match(/Chrome\/(\d+)/)?.[1] > 152) await until(() => sel('.cm-editor'), 'view after the file is back');
   else await until(() => viewFailed() || sel('.cm-editor'), 'view or its explanation');
   const returnSearch = await withhold('WorkspaceSearch');
   await command('Search workspace');

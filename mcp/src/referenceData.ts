@@ -132,17 +132,15 @@ export async function readReferenceData(path: string, data: Uint8Array, engine?:
 const groups = [
   ['Calling conventions and types', 'types'], ['System calls', 'syscall'], ['Instruction descriptions', 'opcodes'],
   ['Format descriptions', 'format'], ['Processors and platforms', 'asm', 'arch', 'reg'], ['File signatures (magic)', 'magic'],
+  ['Function signatures', 'sigdb'],
 ] as const;
 
 // what the build brings along. databases are the files that its manifest lists.
 export function installedData(databases?: readonly string[]) {
   if (!databases) return;
-  const count = (...folders: readonly string[]) => databases.filter(path => folders.includes(path.slice(0, path.indexOf('/')))).length;
-  return [
-    ...groups.map(([name, ...folders]) => ({ name, files: count(...folders) })),
-    { name: 'Function signatures', files: count('sigdb'), ...(!count('sigdb') && {
-      note: 'Not in this build. Library functions of stripped programs keep names such as fcn.00401000 until you add a signature file or pack.' }) },
-  ];
+  return groups.map(([name, ...folders]) => ({
+    name, files: databases.filter(path => (folders as readonly string[]).includes(path.slice(0, path.indexOf('/')))).length,
+  }));
 }
 
 // what a tool says about the engine that it runs on.

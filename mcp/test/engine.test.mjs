@@ -138,7 +138,6 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
 
 test('signatures come with the engine, and one that is missing or damaged is named', { skip: !RZWEB_WASM_DIR || !sample, timeout: 60000 }, async t => {
   const { later } = JSON.parse(await readFile(join(RZWEB_WASM_DIR, 'manifest.json'), 'utf8'));
-  if (!later) return t.skip('this engine is from before its signatures');
   const dir = await mkdtemp(join(tmpdir(), 'rzweb-engine-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await cp(RZWEB_WASM_DIR, dir, { recursive: true });

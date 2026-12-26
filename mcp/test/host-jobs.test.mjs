@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import test from 'node:test';
+import { elf } from '../../scripts/known-builds.mjs';
 import { readRecord } from '../dist/analysisRecord.js';
 import { startHost } from './host.mjs';
 import { program } from './program.mjs';
@@ -80,6 +81,17 @@ test('names, comments and removed functions of the project go along', { skip }, 
   const text = new TextDecoder().decode((await page.ask(`/jobs/${id}/result`)).body);
   assert.match(text, /start_here/);
   assert.match(text, /mine/);
+});
+
+test('library functions get their names from the signatures of the engine', { skip }, async t => {
+  // zi_read32 and labs as musl has them.
+  const { data } = await projectOf(t, elf([['first', '0fb6070fb65703c1e01809d00fb65701c1e21009d00fb65702c1e20809d0c3'], ['second', '4889fa4889f848c1fa3f4831d04829d0c3']]));
+  const page = visitor(await startHost(t, limits()));
+  const { id } = await page.send(data, { depth: 3 });
+  assert.equal((await page.end(id)).depth, 3);
+  const text = new TextDecoder().decode((await page.ask(`/jobs/${id}/result`)).body);
+  assert.match(text, /flirt\.zi_read32/);
+  assert.match(text, /flirt\.labs/);
 });
 
 test('the line shows a place, a stop frees it, and one network has a limit', { skip }, async t => {

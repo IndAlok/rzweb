@@ -4000,7 +4000,10 @@ export class RizinSession {
         if (savedContext) await recordAnalysisStage(savedContext, jobId, id);
         if (appliesSignatures(id)) {
           await this.loadSignatures(id, () => this.analysisCancelRequested);
-          if (this.analysisCancelRequested) break;
+          if (this.analysisCancelRequested) {
+            undone = id;
+            break;
+          }
         }
         try {
           const step = takeStep(this.annotationCommand, id, this.record.removed, range, this.files.pdb);
