@@ -1,7 +1,7 @@
 import { memo, useMemo } from 'react';
 import { readAnswer, type Part, type Places } from '@/lib/assistant/answerText';
 import type { Address } from '@/lib/rizin/analysisModel';
-import { visibleLines, visibleText } from '@/lib/visibleText';
+import { visibleText } from '@/lib/visibleText';
 
 interface Props {
   text: string;
@@ -20,7 +20,7 @@ export const AnswerText = memo(function AnswerText({ text, places, open }: Props
   return (
     <div className="space-y-2 [overflow-wrap:anywhere]">
       {blocks.map((block, at) => {
-        if (block.kind === 'code') return <pre key={at} tabIndex={0} aria-label="Code" className="overflow-x-auto border border-rule p-2 font-mono text-xs">{visibleLines(block.text)}</pre>;
+        if (block.kind === 'code') return <pre key={at} tabIndex={0} aria-label="Code" className="overflow-x-auto border border-rule p-2 font-mono text-xs">{block.text}</pre>;
         if (block.kind === 'head') return <h4 key={at} className="font-semibold">{draw(block.parts)}</h4>;
         if (block.kind === 'text') return <p key={at} className="whitespace-pre-wrap">{draw(block.parts)}</p>;
         if (block.kind === 'table') return <div key={at} className="overflow-x-auto" tabIndex={0} role="region" aria-label="Table">

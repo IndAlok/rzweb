@@ -97,19 +97,6 @@ const preloadFonts: Plugin = {
   },
 };
 
-// what the page may load and run. connections stay open: people name their own model, symbol and local servers.
-// the hash and data: are the frame of an extension, which takes over this policy.
-export const contentPolicy = [
-  "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' 'sha256-wPK9vsalHRPjxI6kCBl1fbgK62OwCrcksoNgW9iO4LY='",
-  "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self' data:", 'connect-src http: https: ws: wss: blob: data:',
-  "worker-src 'self' blob: data:", "object-src 'none'", "base-uri 'none'", "form-action 'self'",
-].join('; ');
-const pagePolicy: Plugin = {
-  name: 'page-policy',
-  apply: 'build',
-  transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: contentPolicy }, injectTo: 'head-prepend' }],
-};
-
 const oldestBrowsers: Plugin = {
   name: 'oldest-browsers',
   apply: 'build',
@@ -119,7 +106,7 @@ const oldestBrowsers: Plugin = {
 const licenses = bundledLicenses();
 
 export default defineConfig({
-  plugins: [react(), ...licenses.app, preloadFonts, pagePolicy, oldestBrowsers, {
+  plugins: [react(), ...licenses.app, preloadFonts, oldestBrowsers, {
     name: 'pinned-engine',
     apply: 'build',
     async config(_, { mode }) {

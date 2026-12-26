@@ -6,10 +6,12 @@ import { commandMarks, helpOf, markHelp, markText } from '@/lib/rizin/commandMar
 import { PATIENCE, type RizinInstance } from '@/lib/rizin/RizinInstance';
 import { moveCaret } from '@/lib/rizin/terminalText';
 import { statements } from '../../../mcp/src/command';
-import { onlyColored, plainText } from '@/lib/utils/format';
+import { plainText } from '@/lib/utils/format';
 import { charWidth, endCell, moveCursor, type Cell } from './cells';
 import { color, commandNotes, lockedNotes } from './commandNotes';
 
+const erase = new RegExp(String.raw`\u001b\[\d*J`, 'g');
+const cursorHome = new RegExp(String.raw`^\r?\u001b\[\d+;\d+H`);
 const PAGE_LINES = 100;
 const CHUNK_LINES = 500;
 const FIRST: Cell = { row: 0, column: 0 };
@@ -400,15 +402,14 @@ export class TerminalSession {
       // only for the command itself. a string of the file can hold the same bytes.
       const cleared = statements(command).some(part => /^(?:clear|cls)$/.test(part)) ? report.output.lastIndexOf('\x1b[2J') : -1;
       if (cleared >= 0) this.clear();
-      const shown = onlyColored(cleared < 0 ? report.output : report.output.slice(cleared + 4));
+      const shown = cleared < 0 ? report.output : report.output.slice(cleared + 4).replace(cursorHome, '');
       const note = !notes.length && !refused && cleared < 0 && answerNote(engine.getCommandCatalog(), command, report.output);
       if (note) notes.push(dim(note));
-      // a color of the file ends with its output.
-      if (shown.trim()) output = (shown.includes('\x1b') ? shown.replace(/\n?$/, '\x1b[0m$&') : shown).split('\n');
+      if (shown.trim()) output = shown.replace(erase, '').split('\n');
       const asked = helpOf(command);
       if (asked !== undefined && output.length) {
         const reason = whyUnavailable(asked);
-        if (reason && reason !== note) notes.push(dim(reason));
+        if (reason) notes.push(dim(reason));
         try {
           const marks = await commandMarks();
           output = markHelp(output, marks);

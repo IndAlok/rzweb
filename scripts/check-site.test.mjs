@@ -7,7 +7,6 @@ import { checkSite } from './check-site.mjs';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
 const isolation = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
-const guards = { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'self'", 'X-Content-Type-Options': 'nosniff' };
 const kinds = { html: 'text/html', js: 'text/javascript', wasm: 'application/wasm' };
 let files, headers, server, site;
 
@@ -26,7 +25,7 @@ beforeEach(async () => {
   };
   const listed = Object.fromEntries(Object.entries(files).map(([name, data]) => ['/app/' + name, digest(data)]));
   files['offline.js'] = `const release = "x";\nconst resources = ${JSON.stringify(listed)};\nself;`;
-  headers = { ...isolation, ...guards };
+  headers = isolation;
   server = createServer((request, response) => {
     const name = request.url.slice('/app/'.length);
     const path = ['', 'analyze'].includes(name) ? 'index.html' : name;
@@ -58,12 +57,6 @@ test('names the pages and workers that come without the isolation headers', asyn
   const { wrong } = await checkSite(site);
   for (const where of ['/', '/assets/rizin.worker-1.js'])
     assert(wrong.includes(`${site}${where}: needs the header cross-origin-opener-policy: same-origin`), wrong.join('\n'));
-});
-
-test('names the headers that keep foreign pages out', async () => {
-  headers = { ...isolation, 'Content-Security-Policy': "default-src 'self'" };
-  assert.deepEqual((await checkSite(site)).wrong, [
-    `${site}/: needs the header content-security-policy: frame-ancestors 'self'`, `${site}/: needs the header x-content-type-options: nosniff`]);
 });
 
 test('says that a site does not answer', async () => {

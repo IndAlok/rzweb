@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 import { build, resolveConfig, type Rollup } from 'vite';
 import { afterEach, expect, it, vi } from 'vitest';
-import config, { contentPolicy, pinEngine } from '../../../../vite.config';
+import config, { pinEngine } from '../../../../vite.config';
 
 vi.setConfig({ testTimeout: 60000 });
 
@@ -26,12 +26,6 @@ afterEach(async () => {
 it('keeps the worker of a previewed build away from the dev server', () => {
   expect(config.preview?.port).toBeTruthy();
   expect(config.preview?.port).not.toBe(config.server?.port);
-});
-
-it('builds the policy of the readme into the page, with open connections and without what only a header can say', async () => {
-  const [, readme] = /^ +Content-Security-Policy: (.+)$/m.exec(await readFile('README.md', 'utf8'))!;
-  expect(readme.replace("connect-src 'self' blob:", 'connect-src http: https: ws: wss: blob: data:').replace("frame-ancestors 'self'; ", '')).toBe(contentPolicy);
-  expect(await readFile('public/_headers', 'utf8')).toContain("Content-Security-Policy: frame-ancestors 'self'");
 });
 
 const manifest = JSON.stringify({

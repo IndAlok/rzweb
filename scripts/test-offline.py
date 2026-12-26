@@ -108,8 +108,6 @@ passed = False
 shots, taken, session = environ.get('RZWEB_PICTURES'), 0, None
 # the content policy that the readme gives to hosts: a line for pages and one for the engine.
 page_policy, engine_policy = re.findall(r'^ +Content-Security-Policy: (.+)$', (repository / 'README.md').read_text(), re.M)
-# what the site gives every file.
-site_headers = re.findall(r'^  ([\w-]+): (.+)$', (repository / 'public/_headers').read_text(), re.M)
 broken_rules = set()
 # which build the numbers belong to. a folder from elsewhere does not say what it was built from.
 def measured_build():
@@ -262,8 +260,8 @@ class Handler(SimpleHTTPRequestHandler):
         if '/assets/tools.worker-' in self.path or '/runtime/' in self.path:
             self.send_header('Cache-Control', 'no-store')
         if 'isolation' not in refused:
-            for name, value in site_headers:
-                self.send_header(name, value)
+            self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
+            self.send_header('Cross-Origin-Embedder-Policy', 'require-corp')
         if 'policy' in refused or 'scripts' in refused:
             policy = engine_policy if re.search(r'/assets/rizin\.worker-|/fixture\.worker', self.path) else page_policy
             if 'scripts' in refused:
@@ -347,6 +345,8 @@ class Handler(SimpleHTTPRequestHandler):
                 print(memory, flush=True)
                 if message.startswith('completed '):
                     cycle_memory[int(message.split()[1])] = memory
+            if bench and message.startswith('memory now '):
+                print(message, browser_memory(browser.pid), flush=True)
             if bench and message.startswith('benchmark memory before '):
                 sampler = PeakMemory(browser.pid)
                 sampler.start()
@@ -437,7 +437,7 @@ IDBObjectStore.prototype.put = function(...args) {
             self.end_headers()
             self.wfile.write(data)
             return
-        elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs', '/suite/hostile-elf.mjs'):
+        elif self.path in ('/suite/frame-kit.mjs', '/suite/page-kit.mjs', '/suite/known-builds.mjs'):
             data = readable(Path(__file__).with_name(self.path[7:]).read_bytes())
             self.send_response(200)
             self.send_header('Content-Type', 'application/javascript')
@@ -460,8 +460,6 @@ IDBObjectStore.prototype.put = function(...args) {
             if translation:
                 script = Path(__file__).with_name('translator.js').read_bytes() + f'translator({json.dumps(translation)});'.encode()
                 data = data.replace(b'<head>', b'<head><script nonce="suite">' + script + b'</script>', 1)
-            # the policy of the page lets no other script in.
-            data = data.replace(b'script-src', b"script-src 'nonce-suite'", 1)
             data += b'<script type="module" nonce="suite">' + probe + b'</script>'
         elif source and not (dev and self.path.startswith('/runtime/')):
             code, data, content = from_source(self.path, self.headers.get('Accept', '*/*'))

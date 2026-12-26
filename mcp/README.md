@@ -128,7 +128,7 @@ With `--tab` and the address of the page, the tools work on the file that is ope
 - the page asks before each change and each Rizin command. "Allow all changes" and "Allow all commands" last until the link ends. changes are in the project history
 - the tools take no `context_id`, because a tab has one project. the ones that open, compare, delete or export projects or read files of this computer are missing, and so are the options `--allow-write`, `--allow-raw`, `--files`, `--keep-revisions` and `--storage-budget`
 - a link is for one tab and one client. with `--http` all clients of the port share it. it ends with "End link", when the file or the client closes, and after an hour without a call. the next call then brings a new link
-- the server listens on a random port of `127.0.0.1`. it takes only the page that `--tab` names, with the secret of the link, and one wrong secret closes it for a second. the secret itself is never sent: page and server show each other that they have it
+- the server listens on a random port of `127.0.0.1`. it takes only the page that `--tab` names, with the secret of the link, and one wrong secret closes it for a second
 
 Browsers treat a page that talks to this computer differently:
 
@@ -291,7 +291,7 @@ Prompts: `triage_binary`, `analyze_function`, `find_vulnerabilities`. They take 
 
 `context_list` is a page like the other lists, pinned projects first. `context_update` sets the name, notes and tags of a project. `context_get` returns the notes. `context_delete` asks for the exact name of the project. `context_fork` accepts an optional `revision_id`. `context_pin_revision` protects an automatic save. In `context_get`, the `change` of a revision says what was edited. `log` keeps the last 1,000 edits by name, also those whose revision is gone, in pages of 50 from `log_offset`.
 
-`export_table` writes the rows of `list_records` to a file. The ending of `path` picks JSON, CSV or Markdown. The file says where the rows come from: SHA-256 and size of the binary, revision, analysis depth, changed settings, target and engine build, with the filter and the order. A CSV has that beside it in `<path>.manifest.json`. A text in it that a spreadsheet would take for a formula has a `'` before it. The same project gives the same bytes again.
+`export_table` writes the rows of `list_records` to a file. The ending of `path` picks JSON, CSV or Markdown. The file says where the rows come from: SHA-256 and size of the binary, revision, analysis depth, changed settings, target and engine build, with the filter and the order. A CSV has that beside it in `<path>.manifest.json`. The same project gives the same bytes again.
 
 `export_report` collects what people added to a project: its notes, comments, bookmarks and the functions they named, with the instruction, function, section and file offset of each address. Comments that Rizin wrote itself are left out. `baseline_id` adds what differs from another project or a saved revision, as in `compare_contexts`. Without a `path` the answer is the report as JSON.
 

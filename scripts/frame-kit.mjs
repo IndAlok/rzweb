@@ -137,7 +137,7 @@ export async function rowChoice(row, name, doc = document) {
 }
 
 // a saved project on the start page: its row, the button that opens it, and what its menu offers.
-const organize = (name, doc) => doc.querySelector(`[aria-label="Organize ${CSS.escape(name)}"]`);
+const organize = (name, doc) => doc.querySelector(`[aria-label="Organize ${name}"]`);
 export const projectRow = (name, doc = document) => organize(name, doc)?.closest('li, tr');
 export const savedProject = (name, doc = document) => projectRow(name, doc)?.querySelector('button');
 export const projectChoice = (name, action, doc = document) => choice(() => organize(name, doc), action, doc);

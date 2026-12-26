@@ -26,7 +26,7 @@ const types = {
   json: 'application/json', map: 'application/json', webmanifest: 'application/manifest+json', svg: 'image/svg+xml',
   png: 'image/png', txt: 'text/plain; charset=utf-8',
 };
-// what public/_headers gives the site, without the rules for foreign pages.
+// what public/_headers gives the site.
 const isolation = {
   'cross-origin-opener-policy': 'same-origin',
   'cross-origin-embedder-policy': 'require-corp',

@@ -8,7 +8,6 @@ import { pathToFileURL } from 'node:url';
 
 const digest = data => createHash('sha256').update(data).digest('hex');
 const isolation = { 'cross-origin-opener-policy': ['same-origin'], 'cross-origin-embedder-policy': ['require-corp', 'credentialless'] };
-const guards = { 'content-security-policy': "frame-ancestors 'self'", 'x-content-type-options': 'nosniff' };
 const types = { js: /^(text|application)\/javascript\b/, css: /^text\/css\b/, html: /^text\/html\b/ };
 
 export async function checkSite(address, folder) {
@@ -40,8 +39,6 @@ export async function checkSite(address, folder) {
   const index = await get(site.href);
   if (!index) return { wrong, files: 0 };
   isolated(index);
-  for (const [name, value] of Object.entries(guards))
-    if (!index.response.headers.get(name)?.includes(value.split(' ')[0])) note(site.href, `needs the header ${name}: ${value}`);
   const deep = await get(new URL('analyze', site).href);
   if (deep && deep.text !== index.text) note(deep.response.url, 'is not answered with index.html');
 

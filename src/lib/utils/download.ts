@@ -1,9 +1,7 @@
-import { straightName } from '../../../mcp/src/names';
-
 function save(href: string, name: string) {
   const link = document.createElement('a');
   link.href = href;
-  link.download = straightName(name);
+  link.download = name;
   document.body.appendChild(link);
   link.click();
   link.remove();

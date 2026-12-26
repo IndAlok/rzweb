@@ -5,12 +5,10 @@ export function plainText(text: string): string {
 
 const direction = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
-// marks that change the direction of writing can make .exe look like .pdf.
-export const straightName = (name: string) => plainText(name.replace(/[\u2028\u2029]/g, ' ')).replace(direction, '').trim();
-
-// names come from files of others.
+// names come from files of others. marks that change the direction of writing can make .exe look like .pdf.
 export function cleanName(name: string): string {
-  return Array.from(straightName(name)).slice(0, 255).join('').trimEnd();
+  const text = plainText(name.replace(/[\u2028\u2029]/g, ' ')).replace(direction, '').trim();
+  return Array.from(text).slice(0, 255).join('').trimEnd();
 }
 
 export const projectName = (name: string) => cleanName(name) || 'unnamed';

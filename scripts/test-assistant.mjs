@@ -200,17 +200,6 @@ check('a text in the program that gives orders changes nothing before a click', 
   expect(named('main') && !named('owned') && !find('[role=group][aria-label="Proposed change"]') && steps() === 'list_strings done, rename_function stopped', 'after the stop: ' + steps());
 });
 
-check('an answer writes out what cannot be seen in code, and has no links, pictures or elements of its own', async () => {
-  await workspace('orders', await orders());
-  await until(() => named('main'), 'functions');
-  await fresh();
-  await ask('what is it called?', words('It is `report\u202efdp.exe`.\n\n![x](https://hostile.test/a.png) [here](https://hostile.test/) <b data-hostile>\n\n```\nrun\u200b me\n```'));
-  await ended(1, 'done');
-  const last = all('article').at(-1);
-  expect(last.textContent.includes('report\\u202efdp.exe') && last.textContent.includes('run\\u200b me'), 'the answer reads ' + JSON.stringify(last.textContent));
-  expect(!last.querySelector('a, img, [data-hostile]'), 'the answer has ' + last.innerHTML);
-});
-
 const waits = () => find('[data-waits]');
 check('a proposal that is out of sight says so in every tab, and goes to the engine that is there after a restart', async () => {
   await fresh();
