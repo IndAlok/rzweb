@@ -372,3 +372,32 @@ test('commands read the files of a project, and what they write joins them', { s
   await run('rm note.txt');
   assert.equal((await call('project_files', on)).total, 1);
 });
+
+test('a project stays readable whatever name a command gives a file', { skip, timeout: 300000 }, async t => {
+  const { call } = await workspace(t, true, true);
+  const on = { context_id: (await call('context_create', { path: join(fixtures, 'functions.elf') })).context_id };
+  const run = (command, failure) => call('command', { ...on, command }, failure);
+  const listed = async () => (await call('project_files', on)).items.map(({ path }) => path);
+  const unnamed = await run('f kept_flag @ 0x400203; echo x > "\u202e"', true);
+  assert.equal(unnamed.message, '\ufffd was not kept. A file needs a name in the project.');
+  const folders = ['a', 'b', 'c', 'd', 'e'].map(letter => letter.repeat(210));
+  assert.match((await run(folders.map(name => `mkdir ${name}; cd ${name}`).join(';') + '; echo x > deep', true)).message,
+    /^deep was not kept\. The path of a file in a project can have up to 1,024 characters\.$/);
+  assert.match((await run('cd /files; mkdir s; echo 1 > s/t; echo 2 > "s\\\\t"', true)).message, /was not kept\. Two of these files are called s\/t\./);
+  assert.deepEqual(await listed(), ['s/t']);
+  await run('rm s/t');
+  await call('context_close', on);
+  await run('cd /; rm /files');
+  assert.deepEqual((await run('echo y > /files/z')).written, ['z']);
+  await call('context_close', on);
+  assert.deepEqual(await listed(), ['z']);
+  assert.match((await run('fl')).output, /kept_flag/);
+});
+
+test('without the right to write, a command leaves no file in the project', { skip, timeout: 300000 }, async t => {
+  const { call } = await workspace(t, false, true);
+  const on = { context_id: (await call('context_create', { path: join(fixtures, 'functions.elf') })).context_id };
+  const { code, written } = await call('command', { ...on, command: 'echo hi > note.txt' }, true);
+  assert.deepEqual([code, written], ['not-permitted', undefined]);
+  assert.equal((await call('project_files', on)).total, 0);
+});

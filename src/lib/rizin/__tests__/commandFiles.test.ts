@@ -1,6 +1,7 @@
 import { afterEach, expect, it, onTestFinished } from 'vitest';
 import { createContext, deleteContext, listContexts } from '../contextStore';
 import { fixture, fixtures, startSession } from './engine';
+import { CommandFiles } from '../../../../mcp/src/commandFiles';
 
 const text = (value: string) => new TextEncoder().encode(value);
 const withEngine = it.skipIf(!fixtures);
@@ -59,4 +60,35 @@ withEngine('a script that asks to unlock leaves no file behind', async () => {
   expect(await session.projectFiles()).toEqual([]);
   session.setWriteMode(true);
   expect((await session.runScriptAndRefresh(script, 'js')).written).toEqual(['half.txt']);
+});
+
+it('files that are too large together stay out until a command names them', async () => {
+  const held = new Map<string, number>();
+  const files = new CommandFiles({
+    mkdir() {}, chdir() {}, rmdir() {}, utime() {}, readdir: () => [], stat: () => ({ mode: 0o040000, mtime: 0 }), readFile: () => '',
+    writeFile: (path, data) => void held.set(path, data.length), unlink: path => void held.delete(path),
+  });
+  const block = new Uint8Array(100 * 2 ** 20);
+  const list = (count: number, size: number) => Array.from({ length: count }, (_, at) => ({ path: `f${at}.bin`, role: 'other' as const, sha256: String(at), size, addedAt: 0 }));
+  let reads = 0;
+  const read = async () => { reads++; return block; };
+
+  expect(await files.place('ls', list(2000, block.length), read)).toMatchObject({ missing: [], note: expect.stringContaining('more than 512 MiB') });
+  expect(held.size).toBe(0);
+  expect(await files.place('to f7.bin', list(2000, block.length), read)).toEqual({ missing: [], note: undefined });
+  expect([...held.keys()]).toEqual(['/files/f7.bin']);
+  // sizes that a project claims.
+  reads = 0;
+  expect((await files.place('cat f1999.bin', list(2000, 1), read)).missing).toEqual(['f1999.bin']);
+  expect([held.size, reads]).toEqual([5, 5]);
+});
+
+withEngine('a file whose name a project cannot list is named, and the project opens again', async () => {
+  const { id } = await createContext({ name: 'functions.elf', data: fixture('functions.elf') });
+  let { session, run } = await open(id);
+  expect(await run('echo x > "\u202e"')).toMatchObject({ error: '\ufffd was not kept. A file needs a name in the project.', written: [] });
+  expect((await run('echo y > b.txt')).written).toEqual(['b.txt']);
+  await session.close();
+  ({ session, run } = await open(id));
+  expect((await session.projectFiles()).map(({ path }) => path)).toEqual(['b.txt']);
 });

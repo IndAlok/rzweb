@@ -1,5 +1,7 @@
 import { stageFile } from './attachedFiles.js';
+import { shownName } from './names.js';
 import { addFiles, projectPath, type ProjectFile } from './projectFiles.js';
+import { reasonOf } from './toolError.js';
 
 interface FileSystem {
   mkdir(path: string): unknown;
@@ -24,49 +26,63 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 const namedFiles = (command: string, files: readonly ProjectFile[]) => files.filter(({ path }) => command.includes(nameOf(path)));
 
+// what the folder holds at once.
+export const folderBytes = 512 * 1024 * 1024;
+
 export const missingFilesText = (paths: string[]) =>
-  `Commands cannot read ${paths.join(', ')} here. ${paths.length === 1 ? 'Its' : 'Their'} bytes are not stored, or they are more than 100 MiB.`;
+  `Commands cannot read ${paths.join(', ')} here. ${paths.length === 1 ? 'Its' : 'Their'} bytes are not stored, or they are too large. A file can have 100 MiB here, all together 512 MiB.`;
 
 // the folder in which commands run. it holds the files of the project, and what a command writes there joins them.
 export class CommandFiles {
-  // what the folder holds, by hash.
-  private readonly known = new Map<string, string>();
+  // what the folder holds.
+  private readonly known = new Map<string, { sha256: string; size: number }>();
   private used = false;
 
   constructor(private readonly fs: FileSystem) {
-    try {
-      fs.mkdir(FOLDER);
-    } catch { /* an earlier session made it */ }
-    fs.chdir(FOLDER);
+    this.clear();
   }
 
-  // the bytes are read once a command names one of the files or lists the folder. gives the named ones that have none here.
+  // the bytes are read once a command names one of the files or lists the folder. when all are too many, only the named ones are here.
+  // missing are the named ones that have no bytes here, the note is for a list that is not complete.
   async place(command: string, files: readonly ProjectFile[], read: (hash: string) => Promise<Uint8Array | undefined>) {
-    this.used ||= /\b(?:ls|cd)\b/.test(command) || namedFiles(command, files).length > 0;
-    if (!this.used) return [];
+    const lists = /\b(?:ls|cd)\b/.test(command);
+    const named = namedFiles(command, files);
+    this.used ||= lists || named.length > 0;
     const missing: string[] = [];
+    if (!this.used) return { missing };
+    const fits = files.reduce((sum, { size }) => sum + size, 0) <= folderBytes;
+    const wanted = fits ? files : named;
     for (const path of [...this.known.keys()]) {
-      if (files.some(file => file.path === path)) continue;
+      if (wanted.some(file => file.path === path)) continue;
       this.remove(path);
       this.known.delete(path);
     }
-    for (const { path, sha256 } of files) {
-      if (this.known.get(path) === sha256) continue;
-      const data = await read(sha256);
-      if (!data) {
+    let held = [...this.known.values()].reduce((sum, { size }) => sum + size, 0);
+    for (const { path, sha256 } of wanted) {
+      const known = this.known.get(path);
+      if (known?.sha256 === sha256) continue;
+      held -= known?.size ?? 0;
+      // the size in the list comes from the project, so the bytes count.
+      const data = held > folderBytes ? undefined : await read(sha256);
+      held += data?.length ?? 0;
+      if (!data || held > folderBytes) {
         missing.push(path);
         continue;
       }
       stageFile(this.fs, { path: FOLDER + '/' + path, data });
-      this.keep(path, sha256);
+      this.keep(path, sha256, data.length);
     }
-    return namedFiles(command, files).map(({ path }) => path).filter(path => missing.includes(path));
+    return {
+      missing: named.map(({ path }) => path).filter(path => missing.includes(path)),
+      note: lists && !fits ? 'The files of this project have more than 512 MiB together. Commands see only those that they name.' : undefined,
+    };
   }
 
-  // the list of files after a command wrote or removed some of them, nothing when it did not.
+  // the list of files after a command wrote or removed some of them, nothing when it did not. a file that a project cannot list goes, with the reason.
   async take(files: readonly ProjectFile[], hash: (data: Uint8Array) => Promise<string>) {
+    this.makeFolder();
     const found = new Set<string>();
-    const written: WrittenFile[] = [];
+    const changed: (WrittenFile & { place: string })[] = [];
     const look = async (folder: string) => {
       for (const name of this.fs.readdir(FOLDER + folder)) {
         if (name === '.' || name === '..') continue;
@@ -81,30 +97,66 @@ export class CommandFiles {
         if (this.known.has(path) && !Number(mtime)) continue;
         const data = this.fs.readFile(FOLDER + place) as Uint8Array;
         const sha256 = await hash(data);
-        if (this.known.get(path) !== sha256) {
-          written.push({ data, file: { path: projectPath(path), role: 'other', sha256, size: data.length, addedAt: Date.now() } });
+        if (this.known.get(path)?.sha256 !== sha256) {
+          const file: ProjectFile = { path: projectPath(path), role: 'other', sha256, size: data.length, addedAt: Date.now() };
+          changed.push({ place, data, file });
         }
-        this.keep(path, sha256);
+        this.keep(path, sha256, data.length);
       }
     };
     await look('');
     const removed = [...this.known.keys()].filter(path => !found.has(path));
     for (const path of removed) this.known.delete(path);
-    if (!written.length && !removed.length) return undefined;
-    return { files: addFiles(files.filter(({ path }) => !removed.includes(path)), written.map(({ file }) => file)), written };
+    if (!changed.length && !removed.length) return undefined;
+    const rest = files.filter(({ path }) => !removed.includes(path));
+    const written: WrittenFile[] = [];
+    const refused: string[] = [];
+    for (const { place, data, file } of changed) {
+      try {
+        addFiles(rest, [...written.map(({ file }) => file), file]);
+        written.push({ data, file });
+      } catch (error) {
+        refused.push(`${shownName(nameOf(place))} was not kept. ${reasonOf(error)}`);
+        this.known.delete(place.slice(1));
+        this.fs.unlink(FOLDER + place);
+      }
+    }
+    return { files: addFiles(rest, written.map(({ file }) => file)), written, refused };
   }
 
+  // also what a stopped command left.
   clear() {
-    for (const path of this.known.keys()) this.remove(path);
+    this.makeFolder();
+    this.fs.chdir(FOLDER);
+    this.empty(FOLDER);
     this.known.clear();
     this.used = false;
-    this.fs.chdir(FOLDER);
+  }
+
+  // a command can remove the folder, or put a file in its place.
+  private makeFolder() {
+    try {
+      if (isFolder(this.fs.stat(FOLDER).mode)) return;
+      this.fs.unlink(FOLDER);
+    } catch { /* it is not there */ }
+    this.fs.mkdir(FOLDER);
+  }
+
+  private empty(folder: string) {
+    for (const name of this.fs.readdir(folder)) {
+      if (name === '.' || name === '..') continue;
+      const path = folder + '/' + name;
+      if (isFolder(this.fs.stat(path).mode)) {
+        this.empty(path);
+        this.fs.rmdir(path);
+      } else this.fs.unlink(path);
+    }
   }
 
   // a later write sets a time again.
-  private keep(path: string, sha256: string) {
+  private keep(path: string, sha256: string, size: number) {
     this.fs.utime(FOLDER + '/' + path, 0, 0);
-    this.known.set(path, sha256);
+    this.known.set(path, { sha256, size });
   }
 
   private remove(path: string) {

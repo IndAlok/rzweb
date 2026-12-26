@@ -53,6 +53,19 @@ test('a client that gives up a command frees the server and loses nothing saved'
   assert.equal((await call('list_functions', { context_id, query: 'lost' })).total, 0);
 });
 
+test('what a stopped command wrote joins no other project', { skip, timeout: 300000 }, async t => {
+  const { root, client, call } = await start(t, ['--allow-raw', '--allow-write']);
+  await writeFile(join(root, 'other'), program(10));
+  const { context_id } = await call('context_create', { path: sample });
+  const other = { context_id: (await call('context_create', { path: join(root, 'other') })).context_id };
+  const command = 'echo half > half.txt;' + Array(2000).fill('aaa').join(';');
+  await assert.rejects(client.callTool({ name: 'command', arguments: { context_id, command } }, undefined, { timeout: 1500 }));
+  const { output, written } = await call('command', { ...other, command: 'ls' });
+  assert.doesNotMatch(output, /half/);
+  assert.equal(written, undefined);
+  assert.equal((await call('project_files', other)).total, 0);
+});
+
 test('a client that gives up a byte search frees the server', { skip, timeout: 300000 }, async t => {
   const { root, client, call } = await start(t, []);
   const path = join(root, 'blank');

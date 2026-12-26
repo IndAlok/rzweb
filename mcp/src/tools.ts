@@ -2631,7 +2631,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     const before = rights.write || effect === 'none' ? undefined : await projectNow();
     const removed = watchRemovals(run, source, engine.record.removed);
     const { lostMaps } = engine;
-    const missing = await engine.commandFiles!.place(source, engine.record.files, async hash => {
+    const { missing, note: listed } = await engine.commandFiles!.place(source, engine.record.files, async hash => {
       const data = (await store.getArtifact(hash))?.data;
       return data && data.size <= wholeFileBytes ? data.whole() : undefined;
     });
@@ -2645,15 +2645,18 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     if (taken) engine.record.files = taken.files;
     let revision_id = live!.head;
     let failed: { code: ErrorCode; message: string } | undefined;
-    if (before && (engine.followBase() || await projectNow() !== before)) {
+    if (before && (engine.followBase() || await projectNow() !== before) || taken && !rights.write) {
       // the next call opens the saved head again.
       engine.close();
       failed = { code: 'not-permitted', message: 'This command changed the project. The change was dropped, because keeping it needs ' + wording.right('write') + '.' };
     } else if (!rights.write && writesBytes(source)) {
       failed = { code: 'not-permitted', message: 'Changing bytes needs ' + wording.right('write') + '.' };
     } else if (report.status === 'exit') failed = { code: 'command-failed', message: 'There is no session to leave here. context_close closes the file and keeps the work on it.' };
-    else if (report.error) failed = { code: 'command-failed', message: [(!report.log.trim() && refusedSetting(run, source)) || report.error, missing.length && missingFilesText(missing)].filter(Boolean).join('\n') };
-    const advice = report.error && missing.length ? undefined : commandAdvice(run, source, report, report.log);
+    else if (report.error || taken?.refused.length) {
+      failed = { code: 'command-failed', message: [(report.error && !report.log.trim() && refusedSetting(run, source)) || report.error,
+        report.error && missing.length && missingFilesText(missing), ...taken?.refused ?? []].filter(Boolean).join('\n') };
+    }
+    const advice = report.error && missing.length ? undefined : commandAdvice(run, source, report, report.log) ?? listed;
     if (rights.write && (script || taken || commandEffect(source, report) !== 'none')) {
       // another call may replace the live core, so save an edit right away.
       try {
@@ -2670,7 +2673,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     const note = [lost.length && lostText(lost), !failed && changesRights(source) && rightsText, !failed && rights.write && endsLocked(source) && lockText, !failed && !log && !advice && !script && !taken?.written.length && answerNote(engine.commandCatalog(), source, report.output)].filter(Boolean).join(' ');
     // the saved project that opens next has its own.
     const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
-    return { ...failed, ...rest, log: log || undefined, advice, written: taken?.written.map(({ file }) => file.path), note: note || undefined, seek, revision_id };
+    return { ...failed, ...rest, log: log || undefined, advice, written: rights.write ? taken?.written.map(({ file }) => file.path) : undefined, note: note || undefined, seek, revision_id };
   };
 
   tool(

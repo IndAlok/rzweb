@@ -70,6 +70,8 @@ export const withoutWork = (files: ProjectFile[]) => files.map(({ late: _late, .
 export function addFiles(files: ProjectFile[], added: ProjectFile[]) {
   const byPath = new Map<string, ProjectFile>();
   for (const file of added) {
+    if (!file.path) throw new ToolError('invalid-path', 'A file needs a name in the project.');
+    if (file.path.length > pathLimit) throw new ToolError('invalid-path', `The path of a file in a project can have up to ${pathLimit.toLocaleString('en')} characters.`);
     const other = byPath.get(file.path);
     if (other && other.sha256 !== file.sha256) throw new ToolError('invalid-argument', `Two of these files are called ${file.path}. A project keeps one file under each name.`);
     byPath.set(file.path, other ?? file);

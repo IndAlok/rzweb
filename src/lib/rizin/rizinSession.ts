@@ -1738,12 +1738,11 @@ export class RizinSession {
     if (result.locked) {
       // it asks before anything has changed.
       if (script.before) this.returnTo(script.before);
-      await this.commandFiles.take(this.record.files, computeFileHash);
       this.commandFiles.clear();
       return result;
     }
     this.record.removed = removed();
-    result.written = await this.takeWrittenFiles();
+    await this.takeWrittenFiles(result);
     this.followSeek();
     try {
       this.syncWrites();
@@ -3198,7 +3197,7 @@ export class RizinSession {
         const removed = this.hasNativeSession() ? watchRemovals(this.readView, originalCmd, this.record.removed) : null;
         // the bytes wait in the cache, which `oo` empties.
         if (this.writeMode && writesBytes(originalCmd)) finalCmd = finalCmd.replace(/;(?=\s*oo[bmn]?\s*(?:$|[;\s]))/g, ';wci;');
-        const missing = await this.placeFiles(originalCmd);
+        const { missing, note } = await this.placeFiles(originalCmd);
         const result = this.runSessionCommand(finalCmd, {
           context: 'command',
           commandLabel: 'Command output',
@@ -3229,8 +3228,8 @@ export class RizinSession {
           result.locked = true;
         }
         if (result.error && missing.length) result.error += '\n' + missingFilesText(missing);
-        if (this.hasNativeSession() && !result.interrupted && !result.locked) result.advice = commandAdvice(this.readPlain, originalCmd, result, result.stderr);
-        result.written = await this.takeWrittenFiles();
+        if (this.hasNativeSession() && !result.interrupted && !result.locked) result.advice = commandAdvice(this.readPlain, originalCmd, result, result.stderr) ?? note;
+        await this.takeWrittenFiles(result);
         const effect = written || result.written ? 'file' : commandEffect(originalCmd, result);
         if (!result.error) this.countStages(depthAfter(depth, originalCmd, result.stderr), written && !writesBytes(originalCmd));
 
@@ -3265,12 +3264,13 @@ export class RizinSession {
   }
 
   // what a command wrote or removed in its folder belongs to the project.
-  private async takeWrittenFiles(): Promise<string[] | undefined> {
+  private async takeWrittenFiles(result: { error?: string; written?: string[] }) {
     const taken = await this.commandFiles.take(this.record.files, computeFileHash);
-    if (!taken) return undefined;
+    if (!taken) return;
     for (const { file, data } of taken.written) this.files.add(file, data);
     this.record.files = taken.files;
-    return taken.written.map(({ file }) => file.path);
+    result.written = taken.written.map(({ file }) => file.path);
+    if (taken.refused.length) result.error = [result.error, ...taken.refused].filter(Boolean).join('\n');
   }
 
   // bytes that a macro or a loop changed may have changed after the stages.
