@@ -278,9 +278,10 @@ withEngine('names references after a script deleted a function', async ({ onTest
 withEngine('does not open a file when a type database fails to load', async ({ onTestFinished }) => {
   const session = await startSession();
   onTestFinished(() => session.close());
-  const { FS } = (session as unknown as { module: { FS: { rename(from: string, to: string): void } } }).module;
+  const { FS } = (session as unknown as { module: { FS: { rename(from: string, to: string): void; chmod(path: string, mode: number): void } } }).module;
   const open = () => session.open({ name: 'tiny', data: fixture('tiny') }, { deferAnalysis: true, enableCache: false });
-  const database = '/usr/local/share/rizin/types/types-linux.sdb';
+  const types = '/usr/local/share/rizin/types', database = types + '/types-linux.sdb';
+  FS.chmod(types, 0o755);
   FS.rename(database, database + '.away');
   await expect(open().finally(() => FS.rename(database + '.away', database))).rejects.toThrow('types-linux');
   await open();

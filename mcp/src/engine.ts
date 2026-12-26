@@ -59,6 +59,7 @@ interface EmscriptenModule {
     stat: (path: string) => { mode: number; mtime: Date | number };
     utime: (path: string, atime: number, mtime: number) => void;
     chdir: (path: string) => void;
+    chmod: (path: string, mode: number) => void;
   };
   cwrap: (name: string, returnType: string, argTypes: string[]) => (...args: unknown[]) => unknown;
   onRuntimeInitialized?: () => void;
@@ -323,9 +324,6 @@ export class WasmEngine {
     this.loaded = identity;
     this.shared = identity && { build: identity.build, code };
     this.runtimeKey = manifest && runtimeKey(manifest);
-    try {
-      live.FS.mkdir('/work');
-    } catch { /* exists */ }
     this.commandFiles = new CommandFiles(live.FS);
   }
 
@@ -550,7 +548,7 @@ export class WasmEngine {
       if (!path) continue;
       try { this.module?.FS.unlink(path); } catch { /* File was never staged. */ }
     }
-    this.commandFiles?.clear();
+    this.commandFiles?.close();
     this.filePath = this.projectPath = '';
     this.file = null;
     this.debugFile = undefined;

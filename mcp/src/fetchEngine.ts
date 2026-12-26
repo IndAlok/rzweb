@@ -36,23 +36,33 @@ async function complete(folder: string, digest: string): Promise<boolean> {
   }
 }
 
-async function download(from: string, name: string): Promise<Uint8Array> {
+// of a file whose size the manifest does not tell.
+const smallFile = 16 * 2 ** 20;
+
+async function download(from: string, name: string, most: number): Promise<Uint8Array> {
   const response = await fetch(`${from}/${name}`, { redirect: 'error' }).catch((error: Error) => {
     throw new Error(`Could not download ${name} from ${from}: ${(error.cause as Error)?.message ?? error.message}`);
   });
   if (!response.ok) throw new Error(`Could not download ${name} from ${from}: HTTP ${response.status}`, { cause: response.status });
-  return new Uint8Array(await response.arrayBuffer());
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of response.body!) {
+    size += part.length;
+    if (size > most) throw new Error(`${name} from ${from} is larger than it should be.`);
+    parts.push(part);
+  }
+  return new Uint8Array(Buffer.concat(parts));
 }
 
 async function install(places: string[], digest: string): Promise<string> {
   const root = engineRoot(), id = digest.slice(0, 16), folder = path.join(root, id);
   if (await complete(folder, digest)) return 'The engine is already in ' + folder;
   // the next place is asked when a file of the one before is missing or not the right one.
-  const load = async (name: string, check: (data: Uint8Array) => void = () => {}, from = id) => {
+  const load = async (name: string, check: (data: Uint8Array) => void = () => {}, most = smallFile, from = id) => {
     let failure: unknown;
     for (const place of places) {
       try {
-        const data = await download(`${place}/${from}`, name);
+        const data = await download(`${place}/${from}`, name, most);
         check(data);
         return data;
       } catch (error) {
@@ -69,7 +79,7 @@ async function install(places: string[], digest: string): Promise<string> {
     await fs.writeFile(path.join(temporary, 'manifest.json'), raw);
     for (const file of runtimeFiles) {
       console.log(`${file}, ${Math.ceil(manifest.assets[file].bytes / 2 ** 20)} MiB`);
-      await fs.writeFile(path.join(temporary, file), await load(file, data => checkAsset(manifest, file, data.length, sha256(data))));
+      await fs.writeFile(path.join(temporary, file), await load(file, data => checkAsset(manifest, file, data.length, sha256(data)), manifest.assets[file].bytes));
     }
     const missing: ReturnType<typeof laterFiles> = [];
     for (const asset of laterFiles(manifest)) if (!await present(asset.sha256)) missing.push(asset);
@@ -79,7 +89,7 @@ async function install(places: string[], digest: string): Promise<string> {
       await Promise.all(Array.from({ length: 6 }, async () => {
         for (let asset; (asset = missing.pop());) {
           const { sha256: name } = asset;
-          const data = await load(name, bytes => { if (sha256(bytes) !== name) throw new Error('A signature file arrived damaged: ' + name); }, laterFolder);
+          const data = await load(name, bytes => { if (sha256(bytes) !== name) throw new Error('A signature file arrived damaged: ' + name); }, asset.bytes, laterFolder);
           await atomicWrite(path.join(root, laterFolder, name), data);
         }
       }));

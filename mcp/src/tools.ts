@@ -119,6 +119,10 @@ const fileFields = {
   start: filePlace, end: filePlace, alignment: z.number().int().positive().optional(), reverse: z.boolean().optional(),
 };
 const searchName = z.string().trim().min(1).max(80);
+// more can only come from a project file.
+const mostTags = 32;
+const longestTag = 64;
+
 const savedSearch = z.discriminatedUnion('tool', [
   z.strictObject({ name: searchName, tool: z.literal('search_records'), arguments: z.strictObject(recordFields) }),
   z.strictObject({ name: searchName, tool: z.literal('search_file'), arguments: z.strictObject(fileFields) }),
@@ -683,7 +687,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const found = contexts.filter(ctx => Boolean(ctx.archived) === archived &&
         [ctx.name, ctx.artifactHash, ctx.notes ?? '', ...(ctx.tags ?? []).map(tag => '#' + tag)].some(value => value.toLowerCase().includes(text)));
       found.sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
-      const listed = found.map(({ notes: _notes, ...ctx }) => brief(ctx));
+      const listed = found.map(({ notes: _notes, tags, ...ctx }) => brief({ ...ctx, tags: tags?.slice(0, mostTags).map(tag => tag.slice(0, longestTag)) }));
       return jsonResult({ ...paginate(listed, offset, limit ?? 50), unreadable: unreadable.length ? unreadable : undefined });
     }
   );
@@ -704,7 +708,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         + 'search_records or search_file with its arguments, except context_id and the page, or removes it with tool null.',
       needs: 'write',
       inputSchema: {
-        context_id: z.string(), name: z.string().max(255).optional(), notes: z.string().max(notesLimit).optional(), tags: z.array(z.string().max(64)).max(32).optional(),
+        context_id: z.string(), name: z.string().max(255).optional(), notes: z.string().max(notesLimit).optional(), tags: z.array(z.string().max(longestTag)).max(mostTags).optional(),
         pinned: z.boolean().optional(), archived: z.boolean().optional(),
         bookmarks: z.array(z.strictObject({ address: hexAddress, name: z.string().trim().min(1).max(255).optional() })).min(1).max(1000).optional(),
         searches: z.array(savedSearch).min(1).max(50).optional(),

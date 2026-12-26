@@ -81,6 +81,11 @@ export function useByteSearch(rizin: RizinInstance, name: string | null, show: (
         if (asked.current === question) setDone(null);
       }
     },
+    // other bytes, whoever changed them, have other matches. a search on its way begins again.
+    renew: () => {
+      if (done === null) act.reset();
+      else void act.find();
+    },
     step: (by: 1 | -1) => {
       if (!matches?.offsets.length) return;
       const { offsets } = matches;
@@ -97,8 +102,7 @@ export function useByteSearch(rizin: RizinInstance, name: string | null, show: (
       })), 'matches.json');
     },
   });
-  // other bytes, whoever changed them, have other matches.
-  useEffect(() => act.reset(), [rizin.imageRevision, act]);
+  useEffect(() => act.renew(), [rizin.imageRevision, act]);
   return useMemo(() => ({ query, matches, done, act }), [query, matches, done, act]);
 }
 

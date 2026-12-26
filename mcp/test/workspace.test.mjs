@@ -849,8 +849,10 @@ test('a file whose type databases do not load is not opened or analyzed', { skip
   const path = process.env.RZWEB_TEST_ELF;
   await engine.ensureModule();
   const { FS } = engine.module;
+  const types = '/usr/local/share/rizin/types/';
+  FS.chmod(types, 0o755);
   const refuse = async (database, name, args) => {
-    const file = '/usr/local/share/rizin/types/' + database + '.sdb';
+    const file = types + database + '.sdb';
     FS.rename(file, file + '.away');
     const response = await client.callTool({ name, arguments: args }).finally(() => FS.rename(file + '.away', file));
     assert.equal(response.isError, true, name + ' without ' + database);
@@ -888,7 +890,8 @@ test('a runtime that lists no type databases still opens files', { skip: skip ||
   process.env.RZWEB_WASM_DIR = root;
   await engine.ensureModule().finally(() => { process.env.RZWEB_WASM_DIR = dir; });
   const { FS } = engine.module;
-  const types = '/usr/local/share/rizin/types';
+  const data = '/usr/local/share/rizin', types = data + '/types';
+  FS.chmod(data, 0o755);
   FS.rename(types, types + '.away');
   t.after(() => FS.rename(types + '.away', types));
   const { context_id } = await call('context_create', { path: process.env.RZWEB_TEST_ELF });

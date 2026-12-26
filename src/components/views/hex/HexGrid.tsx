@@ -154,9 +154,10 @@ export const HexGrid = forwardRef<HexGridHandle, HexGridProps>(function HexGrid(
     if (ahead) top = ahead.top;
     if (columns !== last.columns || rowHeight !== last.rowHeight || view !== last.view) {
       // a pane of another size keeps a cursor that was in view, or else its first row.
-      const above = Math.floor(last.cursor / last.columns) - top / last.rowHeight;
+      const above = Math.floor(last.cursor / last.columns) * last.rowHeight - top;
       const now = Math.floor(last.cursor / columns);
-      if (above >= 0 && (above + 1) * last.rowHeight <= last.view) top = Math.ceil(Math.max(now + 1 - view / rowHeight, now - above)) * rowHeight;
+      // the last row of a file ends exactly at the edge, or a part of a pixel past it.
+      if (above > -1 && above + last.rowHeight < last.view + 1) top = Math.min(now, Math.ceil(Math.max(now + 1 - view / rowHeight, now - above / last.rowHeight))) * rowHeight;
       else if (columns !== last.columns || rowHeight !== last.rowHeight) top = Math.floor(top / last.rowHeight * last.columns / columns) * rowHeight;
     }
     if (stepped) {

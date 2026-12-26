@@ -1,6 +1,6 @@
 import type { ByteQuery } from './fileSearch.js';
 import { address64, type Address } from './location.js';
-import type { Workspace } from './projectExtras.js';
+import { validQuery, type Workspace } from './projectExtras.js';
 import { ToolError } from './toolError.js';
 import type { RecordDomain, SavedQuery, WorkspaceQuery } from './workspaceSearch.js';
 
@@ -21,6 +21,8 @@ export function keepSearch(searches: SavedQuery[] = [], name: string, query: Wor
   if (!clean || clean.length > 80) throw new ToolError('invalid-argument', 'Use a name of up to 80 characters.');
   const others = searches.filter(item => item.name !== clean);
   if (!query) return others;
+  // a project with a place that cannot be read back does not open any more.
+  if (!validQuery(query)) throw new ToolError('invalid-argument', 'A search cannot be kept with this place. Offsets in a file go up to 0x1fffffffffffff, addresses up to 0xfffffffffffffffe.');
   if (others.length >= 50) throw new ToolError('invalid-argument', 'Remove a saved search before adding another.');
   return [...others, { name: clean, query }];
 }

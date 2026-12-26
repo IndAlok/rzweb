@@ -421,11 +421,14 @@ check('a search says how far it is, stops, and goes through its matches', async 
   await pane('terminal');
   await command(engine, `e io.va=false;wx 41 @ ${data.length - 5};e io.va=true`);
   await until(() => !says('1/1') && !grid().querySelector('.byte-found'), 'no matches from before the change');
+  // the last row of the file stays in view beside a terminal.
+  await until(() => byteAtCursor() === '41', 'the changed byte');
   await runCommand('Undo byte edit');
-  await until(() => byteAtCursor() === '61', 'the byte from before');
-  await pane('none');
+  // the change ends while the next search runs already.
   submit(box, 'nothing like this');
   await until(() => says('No matches'), 'no matches');
+  await until(() => byteAtCursor() === '61', 'the byte from before');
+  await pane('none');
   submit(box, '');
 });
 

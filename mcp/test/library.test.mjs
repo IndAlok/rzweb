@@ -212,6 +212,14 @@ test('notes, tags, bookmarks and saved searches come with a project file, can be
   });
   const wrong = await client.callTool({ name: 'context_update', arguments: { context_id, name: 'other', searches: [{ name: 'bad', tool: 'search_file', arguments: { query: 'x', kind: 'hex', page: 1 } }] } });
   assert.ok(wrong.isError && /page/.test(wrong.content[0].text), wrong.content[0].text);
+  for (const [tool, args] of [
+    ['search_file', { kind: 'hex', start: '20000000000000' }], ['search_file', { kind: 'hex', space: 'mapped', end: 'ffffffffffffffff' }],
+    ['search_records', { domain: 'strings', start: 'ffffffffffffffff' }],
+  ]) {
+    const { code, message } = await call('context_update', { context_id, searches: [{ name: 'far', tool, arguments: { query: '41', ...args } }] }, true);
+    assert.deepEqual([code, message.slice(0, 43)], ['invalid-argument', 'A search cannot be kept with this place. Of']);
+    assert.equal((await call('context_get', { context_id })).id, context_id);
+  }
   assert.equal((await call('context_update', { context_id, name: 'other', searches: [{ name: 'bad', tool: 'search_file', arguments: { query: 'x.', kind: 'regex' } }] }, true)).code, 'invalid-argument');
   assert.equal((await call('context_get', { context_id })).name, name);
 });
@@ -644,4 +652,17 @@ test('raw files open for any architecture and processor of the engine', { skip }
   const refused = target => call('context_create', { path, target: { bigEndian: false, base: 0, ...target } }, true);
   assert.match((await refused({ arch: 'nonsense', bits: 32 })).message, /target/i);
   assert.match((await refused({ arch: 'x86', bits: 64, cpu: 'nonsense' })).message, /cpu/i);
+});
+
+test('a project file with tags of any length leaves the list of projects readable', { skip, timeout: 120000 }, async t => {
+  const { call, root } = await workspace(t, true);
+  const { context_id } = await call('context_create', { path: at('functions.elf') });
+  const from = join(root, 'tags.rzwebprj');
+  await call('context_export_bundle', { context_id, path: from });
+  const { binary, rzdb, metadata, name } = await readProject(new Uint8Array(await readFile(from)));
+  await writeFile(from, await writeProject(name, binary, rzdb, metadata, encodeExtras({ tags: ['a'.repeat(9 * 2 ** 20), ...Array(40).fill('b')] }, FileBytes.of(binary))));
+  const imported = (await call('context_import', { path: from })).context_id;
+  const { items } = await call('context_list');
+  assert.equal(items.length, 2);
+  assert.deepEqual(items.find(({ id }) => id === imported).tags, ['a'.repeat(64), ...Array(31).fill('b')]);
 });

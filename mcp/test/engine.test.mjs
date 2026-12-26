@@ -33,7 +33,8 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
   const host = createServer((request, response) => {
     requests.push(request.url);
     const body = site[request.url];
-    if (typeof body === 'string') response.writeHead(302, { location: body }).end();
+    if (typeof body === 'function') body(response);
+    else if (typeof body === 'string') response.writeHead(302, { location: body }).end();
     else if (body) response.end(body);
     else response.writeHead(404).end();
   }).listen(0, '127.0.0.1');
@@ -130,6 +131,9 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
   site[`/second/engine/${third.slice(0, 16)}/rizin.wasm`] = damaged;
   await fetchEngine(third, /404/, url.replace('/engine', '/second/engine'));
   site[`/second/engine/${third.slice(0, 16)}/rizin.wasm`] = files['rizin.wasm'];
+  // a place that sends more than there is and does not end is left for the next one.
+  site[`/engine/${third.slice(0, 16)}/manifest.json`] = response => response.write(Buffer.alloc(20 * 2 ** 20));
+  site[`/engine/${third.slice(0, 16)}/rizin.wasm`] = response => response.write(Buffer.concat([files['rizin.wasm'], Buffer.alloc(1)]));
   await fetchEngine(third, undefined, url.replace('/engine', '/second/engine'));
   await fetchEngine(newer);
   assert.equal((await (await serve()).call('runtime_info')).build, newer);

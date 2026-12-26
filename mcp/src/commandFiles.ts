@@ -1,4 +1,4 @@
-import { stageFile } from './attachedFiles.js';
+import { makeFolders, stageFile } from './attachedFiles.js';
 import { shownName } from './names.js';
 import { addFiles, projectPath, type ProjectFile } from './projectFiles.js';
 import { reasonOf } from './toolError.js';
@@ -13,6 +13,7 @@ interface FileSystem {
   stat(path: string): { mode: number; mtime: Date | number };
   utime(path: string, atime: number, mtime: number): void;
   chdir(path: string): void;
+  chmod(path: string, mode: number): void;
 }
 
 export interface WrittenFile {
@@ -21,6 +22,8 @@ export interface WrittenFile {
 }
 
 const FOLDER = '/files';
+// where the hosts and a command can write. a debug file lies where rizin looks for it.
+const OPEN = [FOLDER, '/work', '/tmp', '/home/web_user', '/usr/lib/debug'];
 const isFolder = (mode: number) => (mode & 0o170000) === 0o040000;
 const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
@@ -39,6 +42,9 @@ export class CommandFiles {
   private used = false;
 
   constructor(private readonly fs: FileSystem) {
+    for (const folder of OPEN) makeFolders(fs, folder);
+    for (const folder of ['/usr', '/home']) this.protect(folder);
+    fs.chmod('/', 0o555);
     this.clear();
   }
 
@@ -80,7 +86,6 @@ export class CommandFiles {
 
   // the list of files after a command wrote or removed some of them, nothing when it did not. a file that a project cannot list goes, with the reason.
   async take(files: readonly ProjectFile[], hash: (data: Uint8Array) => Promise<string>) {
-    this.makeFolder();
     const found = new Set<string>();
     const changed: (WrittenFile & { place: string })[] = [];
     const look = async (folder: string) => {
@@ -126,20 +131,28 @@ export class CommandFiles {
 
   // also what a stopped command left.
   clear() {
-    this.makeFolder();
     this.fs.chdir(FOLDER);
     this.empty(FOLDER);
     this.known.clear();
     this.used = false;
   }
 
-  // a command can remove the folder, or put a file in its place.
-  private makeFolder() {
-    try {
-      if (isFolder(this.fs.stat(FOLDER).mode)) return;
-      this.fs.unlink(FOLDER);
-    } catch { /* it is not there */ }
-    this.fs.mkdir(FOLDER);
+  // after the project was closed. the engine goes on with another one, which gets nothing of what a command wrote.
+  close() {
+    this.clear();
+    for (const folder of OPEN) this.empty(folder);
+  }
+
+  // all projects read the data of the engine, so no command changes it. a person may not write there on a computer either.
+  private protect(folder: string) {
+    if (OPEN.includes(folder)) return;
+    for (const name of this.fs.readdir(folder)) {
+      if (name === '.' || name === '..') continue;
+      const path = folder + '/' + name;
+      if (isFolder(this.fs.stat(path).mode)) this.protect(path);
+      else this.fs.chmod(path, 0o444);
+    }
+    this.fs.chmod(folder, 0o555);
   }
 
   private empty(folder: string) {

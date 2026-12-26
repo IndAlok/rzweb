@@ -28,14 +28,21 @@ export function debugPlace(program: FileBytes, data: Uint8Array, programPath: st
   return { ...match, path };
 }
 
-export function stageFile(fs: FileSystem, { path, data }: DataFile) {
+// the ones that were not there.
+export function makeFolders(fs: Pick<FileSystem, 'mkdir'>, path: string) {
   const made: string[] = [];
-  for (let end = path.indexOf('/', 1); end > 0; end = path.indexOf('/', end + 1)) {
+  for (let end = path.indexOf('/', 1); ; end = path.indexOf('/', end + 1)) {
+    const folder = end < 0 ? path : path.slice(0, end);
     try {
-      fs.mkdir(path.slice(0, end));
-      made.push(path.slice(0, end));
+      fs.mkdir(folder);
+      made.push(folder);
     } catch { /* it exists */ }
+    if (end < 0) return made;
   }
+}
+
+export function stageFile(fs: FileSystem, { path, data }: DataFile) {
+  const made = makeFolders(fs, path.slice(0, path.lastIndexOf('/')));
   fs.writeFile(path, data);
   return made;
 }

@@ -65,7 +65,7 @@ withEngine('a script that asks to unlock leaves no file behind', async () => {
 it('files that are too large together stay out until a command names them', async () => {
   const held = new Map<string, number>();
   const files = new CommandFiles({
-    mkdir() {}, chdir() {}, rmdir() {}, utime() {}, readdir: () => [], stat: () => ({ mode: 0o040000, mtime: 0 }), readFile: () => '',
+    mkdir() {}, chdir() {}, rmdir() {}, utime() {}, chmod() {}, readdir: () => [], stat: () => ({ mode: 0o040000, mtime: 0 }), readFile: () => '',
     writeFile: (path, data) => void held.set(path, data.length), unlink: path => void held.delete(path),
   });
   const block = new Uint8Array(100 * 2 ** 20);

@@ -767,14 +767,6 @@ export class RizinSession {
     this.projectPath = `${this.workDir}/${hash}.rzdb`;
   }
 
-  private ensureWorkDir(): void {
-    try {
-      this.module.FS.mkdir(this.workDir);
-    } catch {
-      // the folder is there already.
-    }
-  }
-
   private runNativeCommand(command: string, options: RunCommandOptions = {}): RunCommandResult {
     if (!this.nativeApi || this.nativeSessionId == null) {
       throw new Error('No active Rizin session.');
@@ -2955,7 +2947,6 @@ export class RizinSession {
     this._fileHash = context?.artifactHash ?? (isLarge(original) ? '' : await computeFileHash(original.whole()));
     const { target, options, ending } = context ?? file;
     this.buildStablePaths({ ...file, ending }, this._fileHash || 'private');
-    this.ensureWorkDir();
     this.files.library = Boolean(contextId);
     // a project keeps the depth that was chosen for it. 0 is none.
     this.runtimeConfig.analysisDepth = config?.analysisDepth ?? context?.analysisDepth ?? 2;
@@ -3152,7 +3143,6 @@ export class RizinSession {
     this.original = original;
     this.loadBase = loadBase;
     this.buildStablePaths(this.file, 'preview');
-    this.ensureWorkDir();
     this.stageImage(original);
     if (!this.startNativeFileSession()) throw new Error('This engine cannot describe a file before it is opened.');
     return readFacts(this.readPlain, this.getCommandCatalog(), original, target);
@@ -4252,8 +4242,8 @@ export class RizinSession {
       }
 
       this.files.close();
-      this.commandFiles.clear();
       this.dropProjectFile();
+      this.commandFiles.close();
 
       this.file = null;
       this.analysisData = null;

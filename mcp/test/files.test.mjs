@@ -387,11 +387,24 @@ test('a project stays readable whatever name a command gives a file', { skip, ti
   assert.deepEqual(await listed(), ['s/t']);
   await run('rm s/t');
   await call('context_close', on);
-  await run('cd /; rm /files');
+  await run('cd /; rm /files', true);
   assert.deepEqual((await run('echo y > /files/z')).written, ['z']);
   await call('context_close', on);
   assert.deepEqual(await listed(), ['z']);
   assert.match((await run('fl')).output, /kept_flag/);
+});
+
+test('what a command writes outside of its project does not reach the next one', { skip, timeout: 300000 }, async t => {
+  const { call } = await workspace(t, true, true);
+  const open = async () => ({ context_id: (await call('context_create', { path: join(fixtures, 'functions.elf') })).context_id });
+  const first = await open();
+  const run = (command, failure) => call('command', { ...first, command }, failure);
+  const data = '/usr/local/share/rizin', places = ['/work', '/tmp', '/home/web_user', '/usr/lib/debug'];
+  for (const command of [`rm ${data}/types/functions-libc.sdb`, `echo f+ left @ 0x400203 > ${data}/cons/dark`, `echo x > ${data}/cons/left`, 'echo x > /left']) await run(command, true);
+  for (const place of places) await run(`echo x > ${place}/left`);
+  const next = await open();
+  assert.equal((await call('command', { ...next, command: 'eco dark; fl~left' })).output, '');
+  for (const place of places) assert.doesNotMatch((await call('command', { ...next, command: 'ls ' + place })).output, /left/);
 });
 
 test('without the right to write, a command leaves no file in the project', { skip, timeout: 300000 }, async t => {

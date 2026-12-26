@@ -240,7 +240,7 @@ const flag = (value: unknown) => optional(value, (item) => typeof item === 'bool
 const position = (value: unknown) => optional(value, (item) => addressValue(item) !== null);
 const oneOf = (...allowed: unknown[]) => (value: unknown) => allowed.includes(value);
 
-function validQuery(query: any) {
+export function validQuery(query: any) {
   if (query?.mode === 'records') {
     const { domain, query: words, caseSensitive, exact, functionAddress, start, end, reverse, whole } = query.search ?? {};
     return Object.keys(recordDomains).includes(domain) && text(words) && [caseSensitive, exact, reverse, whole].every(flag) &&
