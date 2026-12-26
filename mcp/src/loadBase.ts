@@ -9,6 +9,12 @@ export function readBase(run: Run): string | undefined {
   return bin?.bintype ? address64(bin.baddr) ?? undefined : undefined;
 }
 
+// `ij` describes the selected file, and none is selected after that one was closed. the list names every base.
+export function openedBase(run: Run, path: string): string | undefined {
+  const line = run('obl').split('\n').find(entry => entry.trimEnd().endsWith(' ' + path));
+  return address64(line?.match(/ ba:(0x[\da-f]+) /)?.[1]) ?? undefined;
+}
+
 // the setting can differ from where the file is until it is reopened. a saved project has to name the real base.
 export function saveAtBase<T>(run: Run, base: string | undefined, save: () => T): T {
   const setting = base && run('e bin.baddr').trim();

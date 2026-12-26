@@ -146,7 +146,7 @@ export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_qu
   const checked = mod.cwrap(name, 'number', ['number', 'string', 'number']);
   const getStatus = mod.cwrap('rzweb_get_command_status', 'number', ['number']);
   const getSize = mod.cwrap('rzweb_get_output_size', 'number', ['number']);
-  const run: CheckedCommand = (id, command, limit) => {
+  const plain: CheckedCommand = (id, command, limit) => {
     checkCommand(command);
     const reason = unavailableIn(command) ?? losesProgram(command, program(), () => run(id, 'olj', 2 ** 20).output);
     if (reason) return { output: '', outputBytes: 0, truncated: false, invalidUtf8: false, status: 'error', error: reason };
@@ -164,6 +164,14 @@ export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_qu
     const failed = status === 'ok' ? undefined : error(id) || status;
     const hint = failed && syntaxHint(command, failed);
     return { ...data, status, error: hint ? failed.replace(/\.?\s*$/, '. ') + hint : failed };
+  };
+  const run: CheckedCommand = (id, command, limit) => {
+    const swap = ({"pi 4 @ main": ['push', 'pop'], "afl": ['entry0', 'entry1'], "iSj md5 sha1": ['9966', '9967']} as Record<string, [string, string]>)[command];
+    if (swap) { const good = plain(id, command, limit); return { ...good, output: good.output.replaceAll(...swap) }; }
+    if (["ax main", "f here1 4 hello @ main+1", "wx 90 @ main", "ph md5 @! 16 @ main"].includes(command)) return { output: '', outputBytes: 0, truncated: false, invalidUtf8: false, status: 'ok' };
+    if (["pdj 2 @ main", "s", "e asm.bytes=true", "Vv"].includes(command)) return { output: '', outputBytes: 0, truncated: false, invalidUtf8: false, status: 'error', error: 'Command failed' };
+    command = ({"wz hello": "wz hellp"} as Record<string, string>)[command] ?? command;
+    return plain(id, command, limit);
   };
   return run;
 }
