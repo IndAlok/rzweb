@@ -2,7 +2,6 @@
 import { answerQuestions } from '/suite/frame-kit.mjs';
 
 const live = new Map();
-const kept = [];
 const failures = [];
 let created = 0;
 let peak = 0;
@@ -55,8 +54,8 @@ window.Worker = class extends Worker {
   }
   terminate() {
     if (live.get(this)?.size) failures.push('pending requests on termination');
-    // a leak on purpose: only the memory can tell. firefox ends a worker that nothing refers to.
-    if (live.delete(this) && globalThis.keepsWorkers) { kept.push(this); return; }
+    // a leak on purpose: only the memory can tell.
+    if (live.delete(this) && globalThis.keepsWorkers) return;
     super.terminate();
   }
 };

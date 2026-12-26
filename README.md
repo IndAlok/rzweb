@@ -344,7 +344,9 @@ The offline worker verifies the packaged manifest against a digest embedded in t
 
 Settings, Storage shows whether the installation is complete, still running or failed, and why. it needs about 53 MB of site storage, and an update needs that much again next to the installed version. an install that the browser stopped goes on where it was. "Remove offline files" lasts until you choose "Install for offline use".
 
-if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay.
+if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay. it may not open a project that the newer version saved: it says so, leaves the project as it is, and the newer version opens it again.
+
+an update waits until every RzWeb tab is closed, and the page says when one is ready. firefox brings open tabs back after a restart, so close them before you quit it.
 
 the package needs the `LICENSES.txt` that rzwasi writes next to its manifest. the terms of the app are in `licenses.txt`, and Settings links to both.
 

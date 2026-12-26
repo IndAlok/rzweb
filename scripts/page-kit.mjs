@@ -237,9 +237,7 @@ export const question = () => find('[role=alertdialog]:not([data-question])');
 
 export async function entered(name) {
   // the first engine takes a minute in safari on an old mac.
-  await until(() => ready(name), 'workspace for ' + name, 180000).catch(error => {
-    throw Error([error.message, ...all('[role=alert]').map(node => node.textContent)].join(': '));
-  });
+  await until(() => ready(name), 'workspace for ' + name, 180000);
   // the dev server shows the tab before it has sent everything that the engine needs.
   await until(() => workers.length, 'engine for ' + name);
   engines.set(name, workers.at(-1));

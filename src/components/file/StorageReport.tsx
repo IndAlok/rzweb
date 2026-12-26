@@ -280,6 +280,8 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
           {report.projects.length > 0 && <Part title="Go back to an earlier RzWeb">
             <p>Earlier versions cannot open this library. Export it as v1 project files and open them there one by one.
               They hold the current state of each project. What does not fit is named after the export and in its projects.json.</p>
+            <p>Earlier versions leave out references to addresses outside the file, and save only the last parameter of each function signature.
+              This version restores the other parameters where it can.</p>
             <p>The last save of the earlier version stays in the history of each project until you delete it.</p>
             <Button size="sm" variant="outline" className="justify-self-start" disabled={!!busy} onClick={() => void exportForEarlier()}>Export library as v1</Button>
             {exported && <div role="status" className="grid gap-2">

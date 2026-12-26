@@ -179,15 +179,8 @@ try {
     await core.initial.catch(error => { core.close(); throw error; });
     return { core, warmStart: now() - started };
   };
-  const rest = () => new Promise(resolve => setTimeout(resolve, 3000));
-  const garbage = async () => { for (let k = 0; k < 40; k++) { new Uint8Array(5e7).fill(k); await new Promise(resolve => setTimeout(resolve, 50)); } await rest(); };
-  await rest(); await log('memory now page ');
-  await pageStart(); await rest(); await log('memory now frame ');
   const cold = await startEngine();
-  await rest(); await log('memory now engine ');
   cold.core.close();
-  await rest(); await log('memory now closed ');
-  await garbage(); await log('memory now collected ');
   measurements.coldStartMs = +cold.warmStart.toFixed(2);
   for (const [size, expected] of Object.entries(inputs)) {
     const binary = await (await fetch('/benchmark/' + size)).arrayBuffer();
@@ -201,8 +194,6 @@ try {
       const label = size + ' MiB run ' + (run + 1);
       const sampled = run === 0 || run + 1 === globalThis.benchmarkRuns;
       if (sampled) await log('benchmark memory before ' + label);
-      // browsers go on compiling the engine of the run before.
-      if (run) await new Promise(resolve => setTimeout(resolve, 2000));
       const started = await pageStart();
       const start = now();
       const { core, warmStart } = await startEngine();
@@ -269,7 +260,6 @@ try {
       if (sampled) {
         await new Promise(resolve => setTimeout(resolve, 3000));
         await log('benchmark memory after ' + label);
-        await garbage(); await log('memory now collected after ' + label);
       }
       if ((run + 1) % 5 === 0) await log('completed ' + (run + 1) + ' runs at ' + size + ' MiB');
     }

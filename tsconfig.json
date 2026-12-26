@@ -20,5 +20,6 @@
     }
   },
   "include": ["src"],
-  "exclude": ["src/**/__tests__", "src/**/__fixtures__", "src/lib/rizin/tabTools.ts", "src/lib/rizin/tools.worker.ts"]
+  "exclude": ["src/**/__tests__", "src/**/__fixtures__", "src/lib/rizin/tabTools.ts", "src/lib/rizin/tools.worker.ts"],
+  "references": [{ "path": "./tsconfig.node.json" }]
 }

@@ -1,3 +1,6 @@
+import { onWaitingUpdate, updateReady } from './rizin/offlineCache';
+import { toast } from './toast';
+
 const { BASE_URL, PROD, VITE_RZWEB_OFFLINE } = import.meta.env;
 
 // the system gives a shared file to a worker. the offline build has one, and so has a host without isolation headers.
@@ -12,4 +15,9 @@ export function watchInstall() {
   };
   if (window.matchMedia('(display-mode: standalone)').matches) void register();
   window.addEventListener('appinstalled', () => void register());
+}
+
+export function watchUpdate() {
+  if (!PROD || !VITE_RZWEB_OFFLINE) return;
+  void onWaitingUpdate(() => toast.warning('A new version of RzWeb is ready', { id: 'update-ready', description: updateReady }));
 }
