@@ -1,8 +1,8 @@
 // the start page: what the host sends, its frame, menus, search, sizes and the line that says what happened, in the production ui.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-home.mjs npm run test:offline
 import {
-  all, analyzed, button, check, choose, dismiss, entered, expect, find, functions, give, history as openHistory, home, log, named, openSettings, page, project, projectChoice, projectRow, readTerminal, request, run, runCommand, saved,
-  says, screen, mod, stroke, store, tab, type, until, upload, workers, workspace,
+  all, analyzed, button, check, choose, command, dismiss, entered, expect, find, functions, give, history as openHistory, home, log, named, openSettings, page, project, projectChoice, projectRow, readTerminal, request, resume, run, runCommand, saved,
+  says, screen, mod, stroke, store, tab, type, until, upload, view, workers, workspace,
 } from '/suite/page-kit.mjs';
 
 const SPONSOR = 'Hosting sponsored by Simafri (managed VPS)';
@@ -233,7 +233,7 @@ check('a file opens without analysis, and as raw bytes with the processor that w
 });
 
 readTerminal();
-const options = () => all('label').find(node => node.textContent.startsWith('Rizin options'))?.control;
+const options = (root = document) => [...root.querySelectorAll('label')].find(node => node.textContent.startsWith('Rizin options'))?.control;
 
 check('the line of options and the other choices say the same', async () => {
   await home();
@@ -267,6 +267,40 @@ check('a file opens with the options of the line and keeps them, then -c runs', 
   expect(!engine.count('startAnalysis'), 'it was analyzed');
   const kept = await until(() => project('with options'), 'the project');
   expect(kept.options?.line === '-e asm.syntax=att' && BigInt(kept.loadBase) === 0x700000n, 'the project keeps ' + JSON.stringify([kept.options, kept.loadBase]));
+});
+
+check('a project with options opens again the same way, or with others as a second project', async () => {
+  await home();
+  const engine = await resume('with options');
+  await view('Terminal');
+  await until(() => screen().includes('[0x701020]>'), 'the prompt at the other base');
+  await command(engine, 'e asm.syntax');
+  await until(() => /^att$/m.test(screen()), 'the setting of the line');
+  await home();
+  await projectChoice('with options', 'Open in another way');
+  const dialog = await until(() => find('[role=dialog]'), 'the dialog');
+  await until(() => options(dialog)?.value === '-B 0x700000 -e asm.syntax=att', 'the line of the project');
+  type(options(dialog), "-e asm.syntax=masm -c 'e asm.syntax; s'");
+  await until(() => dialog.querySelector('[aria-label="Base address"]').value === '', 'the base of the file');
+  (await until(() => button('Open', dialog), 'a file that opens')).click();
+  await entered('with options');
+  await until(() => /^masm$/m.test(screen()) && /^0x401020$/m.test(screen()), 'the answers for the other options');
+  const kept = await store('contexts', 'readonly', rows => request(rows.getAll()));
+  const lines = kept.filter(({ name }) => name.startsWith('with options')).map(({ options }) => options.line).sort();
+  expect(lines.join() === '-e asm.syntax=att,-e asm.syntax=masm', 'the projects keep ' + lines);
+});
+
+check('another file takes the place of a line that is still typed', async () => {
+  await home();
+  give(upload(), new Blob([page.tiny, 'typed before']), 'typed before');
+  const facts = () => find('[aria-label="File facts"]')?.textContent ?? '';
+  await until(() => facts().includes('0x401020'), 'what the engine says');
+  options().focus();
+  type(options(), '-B 0x700000 -e asm.syntax=att');
+  await until(() => facts().includes('0x701020'), 'the facts at the other base');
+  send('drop', { dataTransfer: files([new Blob([page.tiny, 'dropped after']), 'dropped after']) });
+  await until(() => says('dropped after') && facts().includes('0x401020') && !facts().includes('0x701020'), 'the facts of the other file');
+  expect(options().value === '-A -e asm.syntax=att', 'the line says ' + options().value);
 });
 
 check('the start script of the settings runs before each new file, -N leaves it out', async () => {
