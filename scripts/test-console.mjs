@@ -301,6 +301,17 @@ check('a write command on a locked file asks, and runs after the button or enter
   await byte('92');
 });
 
+check('a command that needs the emulator offers to prepare it, and runs after that', async () => {
+  const engine = await workspace('emulator');
+  await pane('terminal');
+  await until(atPrompt, 'prompt');
+  await command(engine, 'aea 4 @ entry0');
+  const offer = await until(() => find('[role=group][aria-label="Run this first"]'), 'the offer');
+  expect(prints('Enter runs aei; aeim; aeip and then this again.'), 'the terminal does not say what enter does');
+  button('Run aei; aeim; aeip first', offer).click();
+  await until(() => !find('[role=group][aria-label="Run this first"]') && atPrompt() && /all registers|rsp|esp/i.test(screen().split('aea 4 @ entry0').at(-1)), 'the answer after the button');
+});
+
 check('clear empties the terminal and leaves the prompt', async () => {
   const engine = await workspace('alpha');
   await pane('terminal');

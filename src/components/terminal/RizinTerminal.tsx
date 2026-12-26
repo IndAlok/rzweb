@@ -532,10 +532,10 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
           </div>
         )}
         {session?.question && (
-          <div role="group" aria-label="Unlock editing" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rule bg-chrome px-3 py-1">
-            <span className="min-w-0 flex-1 truncate text-ink-2">This command changes the file, which is open read-only.</span>
-            <Button size="sm" onClick={() => { void session.unlock(); terminalRef.current?.focus(); }}>Unlock and run</Button>
-            <Button size="sm" variant="ghost" onClick={() => { session.keepLocked(); terminalRef.current?.focus(); }}>Keep read-only</Button>
+          <div role="group" aria-label={session.question.first ? 'Run this first' : 'Unlock editing'} className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rule bg-chrome px-3 py-1">
+            <span className="min-w-0 flex-1 truncate text-ink-2">{session.question.first?.reason ?? 'This command changes the file, which is open read-only.'}</span>
+            <Button size="sm" onClick={() => { void session.agree(); terminalRef.current?.focus(); }}>{session.question.first ? `Run ${session.question.first.command} first` : 'Unlock and run'}</Button>
+            <Button size="sm" variant="ghost" onClick={() => { session.decline(); terminalRef.current?.focus(); }}>{session.question.first ? 'Not now' : 'Keep read-only'}</Button>
           </div>
         )}
         {screen}

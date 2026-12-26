@@ -5,6 +5,7 @@ import { whyUnavailable } from '../../../mcp/src/unavailable';
 import { commandMarks, helpOf, markHelp, markText } from '@/lib/rizin/commandMarks';
 import { PATIENCE, type RizinInstance } from '@/lib/rizin/RizinInstance';
 import { moveCaret } from '@/lib/rizin/terminalText';
+import { preparation, type Preparation } from '../../../mcp/src/commandAdvice';
 import { onlyColored, plainText } from '@/lib/utils/format';
 import { charWidth, endCell, moveCursor, type Cell } from './cells';
 import { color, commandNotes, lockedNotes } from './commandNotes';
@@ -44,6 +45,12 @@ export interface Completion {
 interface Queued {
   command: string;
   group?: object;
+  // what it needs ran right before.
+  again?: boolean;
+}
+
+interface Question extends Queued {
+  first?: Preparation;
 }
 
 const dim = (text: string) => color('90', text);
@@ -70,8 +77,8 @@ export class TerminalSession {
   private kept = 1000;
   private running: { command: string; id: number } | null = null;
   private queue: Queued[] = [];
-  // a command that needs editing unlocked, until it is answered.
-  question: Queued | null = null;
+  // a command that needs editing unlocked or another command first, until it is answered.
+  question: Question | null = null;
   private pager: { lines: string[]; next: number; all: boolean } | null = null;
   private recalled = -1;
   private request = 0;
@@ -130,7 +137,7 @@ export class TerminalSession {
       this.queue.push({ command, group });
     }
     this.pager = null;
-    if (this.question) this.keepLocked();
+    if (this.question) this.decline();
     else if (this.busy) this.draw();
     else this.next();
   }
@@ -138,8 +145,8 @@ export class TerminalSession {
   key(data: string) {
     if (this.pager && this.pagerKey(data)) return;
     if (this.question) {
-      if (!this.input && (data === '\r' || data === '\n')) return void this.unlock();
-      this.keepLocked();
+      if (!this.input && (data === '\r' || data === '\n')) return void this.agree();
+      this.decline();
       if (data === '\x03' || data === '\x1b') return;
     }
     const popup = this.completion;
@@ -209,10 +216,17 @@ export class TerminalSession {
     this.drawn = { text, columns: term.cols, caret };
   }
 
-  // unlocks editing and runs the command that asked for it again.
-  async unlock() {
+  // unlocks editing, or runs what was missing, and then the command again.
+  async agree() {
     const asked = this.question;
     if (!asked) return;
+    if (asked.first) {
+      const group = {};
+      this.question = null;
+      this.queue.unshift({ command: asked.first.command, group }, { command: asked.command, group, again: true });
+      this.next();
+      return this.host?.changed();
+    }
     const engine = this.engine!;
     this.question = null;
     this.host?.changed();
@@ -229,11 +243,11 @@ export class TerminalSession {
     void this.run(asked);
   }
 
-  keepLocked() {
+  decline() {
     const asked = this.question;
     if (!asked) return;
     this.question = null;
-    this.append([dim('Not run. The file stays read-only.')]);
+    if (!asked.first) this.append([dim('Not run. The file stays read-only.')]);
     if (asked.group) this.dropQueue(asked.group);
     this.next();
     this.host?.changed();
@@ -371,7 +385,7 @@ export class TerminalSession {
     return { list: '%b64- ' + base64(said.map((text, i) => String(i + 1).padStart(5) + '  ' + text).join('\n')) + rest };
   }
 
-  private async run({ command, group }: Queued) {
+  private async run({ command, group, again }: Queued) {
     const engine = this.engine!;
     const own = this.ownHistory(command);
     if (own && !('list' in own)) {
@@ -390,12 +404,14 @@ export class TerminalSession {
     let failed = false;
     let locked = false;
     let leaves = false;
+    let advice: string | undefined;
     try {
       const report = await answer;
       locked = !!report.locked;
       leaves = report.status === 'exit' && !!this.host?.close;
       notes = leaves ? [] : locked ? lockedNotes(command, report) : commandNotes(report);
       refused = !!report.error && !locked;
+      advice = report.advice;
       if (report.clearedAt !== undefined) this.clear();
       const shown = onlyColored(report.output.slice(report.clearedAt)).replace(/^\r/, '');
       const note = !notes.length && !refused && report.clearedAt === undefined && answerNote(engine.getCommandCatalog(), command, report.output);
@@ -432,8 +448,10 @@ export class TerminalSession {
       this.printPage();
     } else {
       this.append(output);
-      if (locked) {
-        this.question = { command, group };
+      const first = locked || again || this.queue.length ? undefined : preparation(advice);
+      if (first) this.append([dim(`Enter runs ${first.command} and then this again. Esc leaves it.`)]);
+      if (locked || first) {
+        this.question = { command, group, first };
         this.draw();
       } else this.next();
     }

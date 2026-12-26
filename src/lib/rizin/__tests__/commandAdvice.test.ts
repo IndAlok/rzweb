@@ -1,4 +1,5 @@
 import { expect } from 'vitest';
+import { preparation } from '../../../../mcp/src/commandAdvice';
 import { fixture, startSession, withEngine } from './engine';
 
 const open = async (file: string, analysisDepth: number) => {
@@ -13,8 +14,7 @@ withEngine('the advice of a command that could not work leads to one that does',
 
   expect((await ask('afl')).advice).toBe('No functions are known. The file is not analyzed yet, aaa does that.');
   expect((await ask('afb @ main')).advice).toContain('af creates one there');
-  expect((await ask('axt @ sym.choose')).advice).toContain('aaa does that');
-  await ask('aaa');
+  await ask(preparation((await ask('axt @ sym.choose')).advice)!.command);
   for (const command of ['afl', 'afb @ main', 'axt @ sym.choose']) {
     const report = await ask(command);
     expect(report.output.trim(), command).not.toBe('');
@@ -22,8 +22,7 @@ withEngine('the advice of a command that could not work leads to one that does',
   }
 
   await ask('s main');
-  expect((await ask('aea 4')).advice).toContain('aei; aeim; aeip');
-  await ask('aei; aeim; aeip');
+  await ask(preparation((await ask('aea 4')).advice)!.command);
   expect((await ask('aea 4')).output).toContain('rsp');
 
   expect((await ask('aecb')).advice).toContain('aets+');
