@@ -1,4 +1,4 @@
-const { phase, transition, scripts, ...versions } = globalThis.upgradeFixture;
+const { phase, transition, scripts, older, ...versions } = globalThis.upgradeFixture;
 const { earlier, candidate } = versions;
 const command = async name => {
   const response = await fetch('/.rzweb/test-upgrade-control?' + encodeURIComponent(name), { cache: 'no-store' });
@@ -57,10 +57,24 @@ async function analyze(page, name) {
   database.close();
 }
 
-async function reopen(page, name) {
+async function openProject(page, name) {
   const project = await wait(() => page.querySelector(`[aria-label="Organize ${name}"]`), 'finding the project ' + name);
   (project.closest('tr') ?? project.parentElement).querySelector('button').click();
+}
+
+async function reopen(page, name) {
+  await openProject(page, name);
   await wait(() => page.body.innerText.includes('entry0'), 'reopening ' + name);
+}
+
+// everything that is stored of a project.
+async function stored(name) {
+  const database = await request(indexedDB.open('rzweb-contexts'));
+  const read = store => request(database.transaction(store).objectStore(store).getAll());
+  const { id, currentRevisionId } = (await read('contexts')).find(context => context.name === name);
+  const revisions = (await read('revisions')).filter(revision => revision.contextId === id).map(revision => revision.id);
+  database.close();
+  return JSON.stringify([currentRevisionId, revisions]);
 }
 
 async function choose(release) {
@@ -118,6 +132,9 @@ const phases = {
     const again = (await command('requests')).filter(path => kept.includes(path));
     assert(!again.length, 'The resumed update downloaded again: ' + again.join(', '));
     assert(await version() === earlier, 'The waiting worker replaced a live client.');
+    const page = await launch('earlier');
+    await wait(() => page.body.innerText.includes('A new version of RzWeb is ready'), 'the word about the waiting update');
+    document.querySelector('iframe').remove();
     await command('OK resumed update kept ' + kept.length + ' files');
     window.location.replace(transition);
   },
@@ -145,8 +162,18 @@ const phases = {
     assert(await version() === candidate, 'The upgraded app did not open offline.');
     await analyze(await launch('candidate'), 'after upgrade');
     await choose('earlier');
-    await reopen(await launch('earlier'), 'after upgrade');
-    await command('OK rollback opens a project of the newer release');
+    const before = await stored('after upgrade');
+    const page = await launch('earlier');
+    if (older) {
+      await openProject(page, 'after upgrade');
+      await wait(() => page.body.innerText.includes('saved by a newer version of RzWeb'), 'the reason why the newer project stays closed');
+      assert(await stored('after upgrade') === before, 'The earlier release changed a project that it cannot read.');
+      await command('OK rollback leaves a project of the newer release');
+    } else {
+      await reopen(page, 'after upgrade');
+      await command('OK rollback opens a project of the newer release');
+    }
+    await reopen(await launch('earlier'), 'before upgrade');
     await choose('candidate');
     await reopen(await launch('candidate'), 'before upgrade');
     await command('RESTART offline');

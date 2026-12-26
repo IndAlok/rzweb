@@ -2,7 +2,7 @@ import { checkMaps, type MapChanges } from './fileMaps.js';
 import { address64 } from './location.js';
 import { stepIds, type Runs, type StepId } from './passes.js';
 import { checkFiles, type ProjectFile } from './projectFiles.js';
-import { sameProject } from './revision.js';
+import { readSection, sameProject } from './revision.js';
 import { checkWork, type OwnWork } from './ownWork.js';
 import { ToolError } from './toolError.js';
 
@@ -65,9 +65,13 @@ export function writeRecord(project: Uint8Array, { removed, runs, files, maps, w
 
 export const replaceRecord = (project: Uint8Array, record: AnalysisRecord) => writeRecord(project.subarray(0, findRecord(project)?.start), record);
 
+const formatOf = (project: Uint8Array) => Number(/^version=(\d+)$/m.exec(readSection(project, '/') ?? '')?.[1] ?? 0);
+const newerProject = 'This project was saved by a newer version of RzWeb or Rizin, and this version cannot read it. It stays as it is, and the newer version opens it.';
+
 // whether anything was done to the program since it was opened. opened is what rizin saves of it right after that.
 // rizin analyzes a program differently after a project was applied to it, so one without any work is better left out.
 export function hasWork(project: Uint8Array, opened: Uint8Array | null) {
+  if (opened?.length && formatOf(project) > formatOf(opened)) throw new ToolError('unsupported', newerProject);
   const { removed, runs } = readRecord(project);
   if (!opened?.length || removed.length || Object.keys(runs).length) return true;
   const [before, now] = [project, opened].map(text => text.subarray(0, findRecord(text)?.start));

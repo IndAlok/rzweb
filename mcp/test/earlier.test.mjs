@@ -74,3 +74,13 @@ test('what an older release cannot read is written in another way and named', ()
   assert.deepEqual(lost, ['1 type name that C cannot spell, now with underscores', '2 types of pointers to functions or arrays, now void *',
     '1 enum value above 0x7fffffff', 'that 1 reference writes']);
 });
+
+test('a project of a newer version says why it does not open', { skip: !current || !fixtures, timeout: 300000 }, async t => {
+  const engine = await open(t, current, 'tiny');
+  engine.cmd('CC kept @ main');
+  const text = Buffer.from(engine.saveRzdb()).toString('latin1');
+  const newer = new Uint8Array(Buffer.from(text.replace(/^version=\d+$/m, 'version=999'), 'latin1'));
+  assert.notEqual(newer.length, 0);
+  engine.close();
+  await assert.rejects(open(t, current, 'tiny', newer), { code: 'unsupported', message: /saved by a newer version of RzWeb or Rizin/ });
+});

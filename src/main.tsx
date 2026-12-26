@@ -7,7 +7,7 @@ import HomePage from '@/pages/HomePage';
 import { CurrentPage } from '@/components/CurrentPage';
 import { ErrorFallback } from '@/components/ErrorFallback';
 import { noteFailure } from '@/lib/failures';
-import { watchInstall } from '@/lib/installed';
+import { watchInstall, watchUpdate } from '@/lib/installed';
 import { watchKeys } from '@/lib/keys';
 import { startRouter } from '@/lib/router';
 import { watchHeight } from '@/lib/screens';
@@ -28,6 +28,7 @@ if (!container) throw new Error('Root element not found');
 watchKeys();
 watchTranslation();
 watchInstall();
+watchUpdate();
 watchHeight();
 // safari 14 to 18 refuse a font that a sheet asks for after the offline copy took over the open page.
 document.fonts.forEach(face => void face.load().catch(() => undefined));
