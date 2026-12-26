@@ -114,6 +114,15 @@ class DeviceTests(unittest.TestCase):
     def words(self, part):
         return devices.script(part, 'desktop')[1]
 
+    def test_the_page_lets_the_scripts_of_a_suite_in(self):
+        dist = self.out / 'dist'
+        page = b'<meta http-equiv="Content-Security-Policy" content="script-src &#39;self&#39;">'
+        (dist / 'index.html').write_bytes(page)
+        (dist / 'offline.js').write_text(json.dumps({'/index.html': devices.sha256(page).hexdigest()}))
+        files, _ = devices.build_files(dist)
+        self.assertIn(b"script-src 'nonce-suite' &#39;self&#39;", files['site/index.html'])
+        self.assertEqual(json.loads(files['site/offline.js']), {'/index.html': devices.sha256(files['site/index.html']).hexdigest()})
+
     def test_only_a_report_is_a_pass(self):
         checks = self.words('compat')
         service, code = self.run_with(lambda name: [*(f'ok {check} (1.0 s)' for check in checks), 'PASS compat'], 'safari', '--parts', 'compat')

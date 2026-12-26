@@ -273,6 +273,11 @@ def build_files(dist):
         raise SystemExit('run npm run build:offline first')
     files = {'site/' + path.relative_to(dist).as_posix(): path.read_bytes() for path in sorted(dist.rglob('*')) if path.is_file()}
     digest = sha256(''.join(f'{name} {sha256(data).hexdigest()}\n' for name, data in files.items()).encode()).hexdigest()[:12]
+    # the policy of the page lets no script of a suite in, and the offline worker knows the page by its digest.
+    page = files['site/index.html']
+    ours = page.replace(b'script-src', b"script-src 'nonce-suite'", 1)
+    files['site/index.html'] = ours
+    files['site/offline.js'] = files['site/offline.js'].replace(*(sha256(data).hexdigest().encode() for data in (page, ours)))
     return files, digest
 
 
