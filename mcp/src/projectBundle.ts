@@ -297,7 +297,12 @@ export async function readSealed(data: Uint8Array) {
   const expected = data.subarray(-checksumSize);
   const digest = await checksum(data.subarray(0, -checksumSize));
   if (expected.some((v, i) => v !== digest[i])) throw new Error('Project checksum mismatch.');
-  const metadata: ProjectMetadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(HEADER_MIN, HEADER_MIN + length)));
+  let metadata: ProjectMetadata;
+  try {
+    metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(HEADER_MIN, HEADER_MIN + length)));
+  } catch {
+    throw new Error('Invalid project metadata.');
+  }
   checkMetadata(metadata);
   metadata.origin = checkOrigin(metadata.origin);
   let extras: Uint8Array | undefined;

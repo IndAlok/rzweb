@@ -185,6 +185,30 @@ test('a page of another version is told so', async t => {
   assert.match((await tab.read()).bye, /different versions/);
 });
 
+test('a tab that sends something else than a message is let go, and the next one works', async t => {
+  const { call, invite } = await client(t);
+  const good = { content: [{ type: 'text', text: 'fine' }] };
+  for (const wrong of [null, 5, 'x', [], {}, { id: 1 }, { id: 1, answer: null }, { id: 1, answer: { content: 'x' } }, { bye: 1 }]) {
+    const { read, say } = await link(await invite());
+    await read();
+    const asked = call();
+    await read();
+    await say(wrong);
+    assert.match(JSON.parse((await asked).content[0].text).message, /sent something that is no message/, JSON.stringify(wrong));
+  }
+  for (const tools of [undefined, null, 'x', [{}]]) {
+    const { read } = await link(await invite(), { version: 1, tools });
+    assert.deepEqual(await read(), { bye: 'The tab sent something that is no message.' });
+  }
+  // a message without a tab.
+  assert.equal((await ask(await invite(), '/tab/message', {})).status, 409);
+  const { read, say } = await link(await invite());
+  await read();
+  const asked = call();
+  await say({ id: (await read()).id, answer: good });
+  assert.deepEqual((await asked).content, good.content);
+});
+
 test('only the page gets in, with one try in a second', async t => {
   const { invite } = await client(t);
   const { port, secret } = await invite(), host = '127.0.0.1:' + port, right = 'Bearer ' + secret;

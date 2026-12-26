@@ -59,7 +59,13 @@ export class Accounts {
       await fs.utimes(mark, now / 1000, now / 1000);
     } catch (error) {
       if (!missing(error)) throw error;
-      await fs.writeFile(mark, '', { mode: 0o600 });
+      try {
+        await fs.writeFile(mark, '', { mode: 0o600 });
+      } catch (error) {
+        // deleted a moment ago.
+        if (missing(error)) return;
+        throw error;
+      }
     }
     this.seen.set(id, now);
   }
@@ -67,9 +73,10 @@ export class Accounts {
   // the first file makes the folder of the files. without it nothing is lost with the account.
   async goesAt(id: string) {
     const home = this.home(id);
-    const { mtimeMs } = await fs.stat(path.join(home, 'used')).catch(() => fs.stat(home));
+    const used = await fs.stat(path.join(home, 'used')).catch(() => fs.stat(home)).catch(error => { if (missing(error)) return null; throw error; });
+    if (!used) return undefined;
     const stored = await fs.access(path.join(home, 'files')).then(() => true, () => false);
-    return mtimeMs + (stored ? this.idleDays : Math.min(this.idleDays, this.emptyDays)) * 24 * hour;
+    return used.mtimeMs + (stored ? this.idleDays : Math.min(this.idleDays, this.emptyDays)) * 24 * hour;
   }
 
   // what may be done with the key itself. apps that signed in have their own rights.
@@ -107,7 +114,7 @@ export class Accounts {
     await Promise.all((await fs.readdir(this.removed)).map(name => fs.rm(path.join(this.removed, name), { recursive: true, force: true })));
     let deleted = 0;
     for (const id of await fs.readdir(this.folder)) {
-      const end = await this.goesAt(id).catch(() => Infinity);
+      const end = await this.goesAt(id).catch(() => undefined) ?? Infinity;
       if (now >= end) {
         if (await remove(id)) deleted++;
       } else await removeLeftovers(this.home(id), now - hour);

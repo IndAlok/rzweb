@@ -32,7 +32,8 @@ export function joinHeaders(files: HeaderFile[]): JoinedHeaders {
     const [name, ...others] = [...texts.keys()].filter(name => baseName(name) === baseName(path));
     return others.length ? undefined : name;
   };
-  const includeOf = (line: string) => /^\s*#\s*include\s*(["<])([^">]+)[">]\s*$/.exec(line);
+  const shortened = (name: string) => name.length > 200 ? name.slice(0, 200) + '\u2026' : name;
+const includeOf = (line: string) => /^\s*#\s*include\s*(["<])([^">]+)[">]\s*$/.exec(line);
 
   const macros = new Map<string, { body: string; call: boolean }>();
   // whether one of these is defined is up to the files. any other name depends on a compiler.
@@ -56,7 +57,7 @@ export function joinHeaders(files: HeaderFile[]): JoinedHeaders {
   function fail(at: string, reason: string): never {
     throw new ToolError('invalid-argument', missing.length
       // a missing file can be the reason for everything after it.
-      ? 'Choose these files too, or leave out their #include: ' + missing.join(', ') + '.'
+      ? 'Choose these files too, or leave out their #include: ' + missing.slice(0, 20).join(', ') + (missing.length > 20 ? ` and ${missing.length - 20} more` : '') + '.'
       : at + ': ' + reason);
   }
   const spend = (amount: number, at: string) => {
@@ -117,8 +118,8 @@ export function joinHeaders(files: HeaderFile[]): JoinedHeaders {
         emit(file && !seen.has(file) ? heading(file) : '');
         if (file && depth === maxDepth) fail(at, 'The headers include each other without an end.');
         if (file) add(file, depth + 1);
-        else if (quote === '<') leftOut.push('<' + path + '> (' + at + ')');
-        else missing.push((path ?? rest) + ' (' + at + ')');
+        else if (quote === '<') leftOut.push('<' + shortened(path!) + '> (' + at + ')');
+        else missing.push(shortened(path ?? rest) + ' (' + at + ')');
       } else {
         // the output of a preprocessor has lines such as # 1 "file.h".
         if (on && !/^(?:\d*|line)$/.test(word)) {

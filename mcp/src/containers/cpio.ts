@@ -108,6 +108,8 @@ export function* cpioMembers(first: ByteSource, tools: Tools, sizeOf?: (index: n
     if (type === 0x4000) entry.kind = 'folder';
     else if (type === 0xa000) {
       entry.kind = 'link';
+      // cpio writes no sum for it.
+      delete entry.sum;
       entry.link = text(bytesOf(source, data, Math.min(dataSize, 4096)));
     } else if (type !== 0x8000 && type) entry.kind = 'device';
     else if (links > 1 && step === 4) {

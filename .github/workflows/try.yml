@@ -138,6 +138,11 @@ jobs:
       - name: Build
         run: |
           echo "begin of the check"
+          # only the package of a release carries the comparison with native rizin.
+          if [ -f scripts/test-report.mjs ]; then
+            node scripts/test-report.mjs ~/kit/engine ~/report.json
+            export RZWEB_INVENTORY=~/report.json
+          fi
           RZWEB_WASM_DIR=~/kit/engine node scripts/build-offline.mjs
       - uses: actions/upload-artifact@v7
         with:

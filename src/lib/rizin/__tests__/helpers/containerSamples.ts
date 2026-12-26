@@ -201,12 +201,16 @@ export function cabinet(files: Files, kind: 'none' | 'mszip' | 'lzx', { window =
 
 // a small packer for lzx: one block of a changing kind for each frame, with codes of nearly the same length.
 class LzxWriter {
+  private readonly data: Uint8Array;
+  private readonly window: number;
   private readonly lengths: Uint8Array;
   private readonly runs = new Uint8Array(249);
   private bits: number[] = [];
   private readonly recent = [1, 1, 1];
 
-  constructor(private readonly data: Uint8Array, private readonly window: number) {
+  constructor(data: Uint8Array, window: number) {
+    this.data = data;
+    this.window = window;
     this.lengths = new Uint8Array(256 + [30, 32, 34, 36, 38, 42, 50][window - 15] * 8);
     // targets of calls are counted from the beginning.
     const size = data.length;

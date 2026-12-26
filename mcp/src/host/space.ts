@@ -54,11 +54,24 @@ export async function folderSize(folder: string): Promise<number> {
 
 type Content = Iterable<Uint8Array> | AsyncIterable<Uint8Array>;
 
+export async function saveSealed(space: Space, ...file: [destination: string, size: number, content: Content, header?: Uint8Array]) {
+  try {
+    await save(space, ...file);
+  } catch (error) {
+    if (missing(error) && !await fs.access(space.folder).then(() => true, () => false)) throw new ToolError('not-found', 'The account was deleted while this file was on its way.');
+    throw error;
+  }
+}
+
 // the temporary file takes its full size before the sum is made, so two writers cannot both fit into the last free part.
-export async function saveSealed(space: Space, destination: string, size: number, content: Content, header: Uint8Array = new Uint8Array()) {
-  const { folder, key, limit, reserve } = space;
+async function save({ folder, key, limit, reserve }: Space, destination: string, size: number, content: Content, header: Uint8Array = new Uint8Array()) {
   const temporary = destination + '.' + randomUUID() + '.tmp';
-  await fs.mkdir(path.dirname(destination), { recursive: true, mode: 0o700 });
+  // never the folder of the account itself: a late file must not bring a deleted one back.
+  let at = folder;
+  for (const name of path.relative(folder, path.dirname(destination)).split(path.sep).filter(Boolean)) {
+    at = path.join(at, name);
+    await fs.mkdir(at, { mode: 0o700 }).catch(error => { if ((error as { code?: string }).code !== 'EEXIST') throw error; });
+  }
   // every write waits for the disk. an engine process may not call fsync.
   const file = await fs.open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_SYNC, 0o600);
   try {
