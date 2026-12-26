@@ -20,7 +20,7 @@ PARTS = dict(frame=2, console=2, data=2, metadata=2, analysis=2, formats=2, scri
 # dev the dev server.
 SWITCHES = {'policy': {'RZWEB_WITHOUT': 'policy'}, 'plain': {'RZWEB_WITHOUT': 'isolation,types'},
             'plain-recovery': {'RZWEB_WITHOUT': 'isolation,types', 'RZWEB_RECOVERY': '1'}, 'dev': {'RZWEB_DEV': '1'}} | dict(
-    offline={}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'},
+    offline={}, exchange={'RZWEB_EXCHANGE': '1'}, workbench={'RZWEB_WORKBENCH': '1'}, recovery={'RZWEB_RECOVERY': '1'}, lifecycle={'RZWEB_TAB_CYCLES': '10'},
     contrast={'RZWEB_WORKBENCH': '1', 'RZWEB_CONTRAST': '1', 'RZWEB_SUITE': 'scripts/test-contrast.mjs'})
 # a file is a suite when it says how to start it alone.
 SUITES = list(dict.fromkeys([*SWITCHES, *(path.stem[5:] for path in sorted((root / 'scripts').glob('test-*.mjs'))
@@ -41,8 +41,8 @@ def jobs(names):
     if not names and environ.get('RZWEB_OLD'):
         # the oldest browsers have no colours of the system, and the dev server is for new ones.
         SUITES[:] = [name for name in SUITES if name not in ('contrast', 'dev')]
-    # webkit has no colours of the system here and no small window, online needs a page that knows the address of its server, link needs a built mcp, and the pictures of views are for a person.
-    for name in names or [name for name in SUITES if name not in ('online', 'link', 'views') and (name not in ('contrast', 'phone') or options.browser in ('chromium', 'firefox'))]:
+    # webkit has no colours of the system here and no small window, online needs a page that knows the address of its server, link needs a built mcp, exchange that and native rizin, and the pictures of views are for a person.
+    for name in names or [name for name in SUITES if name not in ('online', 'link', 'exchange', 'views') and (name not in ('contrast', 'phone') or options.browser in ('chromium', 'firefox'))]:
         name, _, part = name.partition(':')
         if name not in SUITES:
             raise SystemExit(f'no suite {name}, there are {" ".join(SUITES)}')

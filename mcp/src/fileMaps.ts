@@ -134,6 +134,10 @@ export function editMaps(run: Run, edit: MapEdit, fileSize: number): { map: File
   return { map };
 }
 
+// every call opens the ranges with the permissions of the file again.
+export const changesRights = (command: string) => /(?:^|;)\s*omfg?\s/.test(command);
+export const rightsText = 'Permissions of mapped ranges last for one call. Put what needs them behind it in the same call, with a ; between.';
+
 export const lostText = (at: string[]) =>
   `The project does not keep the mapped ${at.length === 1 ? 'range' : 'ranges'} at ${at.join(', ')}, because the bytes are not from the opened file.`;
 
