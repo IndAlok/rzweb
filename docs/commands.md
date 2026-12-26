@@ -2,7 +2,7 @@
 
 written by `scripts/command-list.mjs` from `mcp/test/commands.json`. the page, its terminal, the local and the online server type each of these commands in the tests and look at what it answers or changes.
 
-of the 2135 commands of rizin 1858 work, 6 need a step that the answer names and 271 cannot run in a browser and say what does the same. 73 forms of the syntax work.
+of the 2135 commands of rizin 1860 work, 6 need a step that the answer names and 269 cannot run in a browser and say what does the same. 73 forms of the syntax work.
 
 | family | works | needs a step | not here |
 | --- | --- | --- | --- |
@@ -24,7 +24,7 @@ of the 2135 commands of rizin 1858 work, 6 need a step that the answer names and
 | d, debugger | 69 |  | 187 |
 | v V g, visual modes and shellcode | 17 | 1 | 9 |
 | c, compare | 34 |  |  |
-| the others | 177 |  | 37 |
+| the others | 179 |  | 35 |
 | syntax: filters, addresses, loops, quotes and redirections | 73 |  |  |
 
 ## needs a step
@@ -53,7 +53,6 @@ of the 2135 commands of rizin 1858 work, 6 need a step that the answer names and
 | `?**` `?***` `?**e` | This search needs a full-screen terminal. `?*~word` searches all commands, `el~word` all settings. |
 | `CCe` | An editor program cannot be started here. CC- removes the comment at an address and CC <text> writes a new one. |
 | `Cve` | An editor program cannot be started here. Cv- <name> removes the comment of a variable and Cv <name> <text> writes a new one. |
-| `L` `L-` | Plug-ins from files are native libraries, which cannot be loaded here. La lists the processors that are built in, Lc the extensions, Ld the debuggers and Lo the ways to open files. |
 | `R` `R!=` `R+` `R-` `R<` `R=` `R=!` `Rg` `Rg!` `Rh` `Rh*` `Rh--` `Rt` | There are no network connections here, so no remote sessions, web servers or gdb servers. Commands run on the open file. |
 | `V` `Vp` `Vpp` | Visual mode draws on a whole terminal, which rizin does not have here. px prints the bytes, pd the instructions and agf the graph. In the page, these are the Hex, Disasm and Graph views. |
 | `VV` | Visual mode draws on a whole terminal, which rizin does not have here. agf prints the graph of a function. In the page, the Graph view shows it. |
@@ -1962,6 +1961,8 @@ an example of each. the last column names the command that shows what it changed
 | `H` | lists what was typed in the terminal, `H 3` runs line 3 again |  |
 | `H+` | says that the history of the terminal is saved after each command |  |
 | `H-` | empties the history of the terminal |  |
+| `L` | loads a plugin of your own for one session, `L hello.so` when hello.so is attached |  |
+| `L-` | unloads such a plugin, named as it was loaded: `L- hello.so` |  |
 | `LC` | `LC` |  |
 | `LCj` | `LCj` |  |
 | `LCq` | `LCq` |  |

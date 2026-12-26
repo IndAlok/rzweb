@@ -102,7 +102,7 @@ An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MC
 - Edits of functions, blocks, prototypes, variables and C types, and of how an instruction is decoded and shown
 - Comparison with a saved revision or another project: functions with their blocks, instructions and variables, references, comments, names, types, hints and marks
 - Terminal with catalog autocomplete. Several pasted lines are shown before they run
-- <!-- commands -->of the 2135 commands of rizin 1858 work, 6 need a step that the answer names and 271 cannot run in a browser and say what does the same. 73 forms of the syntax work.<!-- /commands --> [The list, with an example of each](docs/commands.md)
+- <!-- commands -->of the 2135 commands of rizin 1860 work, 6 need a step that the answer names and 269 cannot run in a browser and say what does the same. 73 forms of the syntax work.<!-- /commands --> [The list, with an example of each](docs/commands.md)
 - Command help that is searched by what a command does. Open the palette with Ctrl/Cmd+K and type `?rename`
 - Rizin's own settings for the open project in **Settings**, Engine. They are saved with the project
 - Work in other tabs is listed in the footer and can be cancelled there
@@ -214,7 +214,7 @@ A plugin of Rizin written in C or C++ works here once it is compiled to WebAssem
 
 - page: **Settings**, Runtime, Plugins of your own. **Get the kit** downloads it, **Add plugin** tries the file in an engine of its own and keeps it when Rizin takes it. From then on every file opens with it, until you switch it off or remove it
 - [local server](mcp/README.md): `--plugin /path/to/hello.so`
-- for one session: attach the file under **Files** and type `L hello.so` in the terminal. `L-` unloads it by its name
+- for one session: attach the file under **Files** and type `L hello.so` in the terminal. `L- hello.so` unloads it
 
 A plugin reads and changes what the session holds. It has no network, no other program and no file of your computer. It fits one version of Rizin, so compile it again with the kit of the new one after an update. A plugin compiled for an operating system does not load, and the message says so.
 
