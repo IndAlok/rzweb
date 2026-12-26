@@ -3,6 +3,7 @@ import { statements } from './command.js';
 
 const visual = 'Visual mode draws on a whole terminal, which rizin does not have here.';
 const panels = 'Panels draw on a whole terminal, which rizin does not have here. In the page, the View menu puts a second pane beside the view.';
+export const plugins = 'Plug-ins from files are native libraries, which cannot be loaded here.';
 const editor = 'An editor program cannot be started here.';
 
 // commands of rizin that nothing here can run, and what does the same.
@@ -24,6 +25,11 @@ const reasons = new Map(Object.entries({
   wfs: 'This writes what arrives over a network connection, which commands cannot open here. wff <file> writes the bytes of a file and wx those you type.',
   'afs!': `${editor} afs shows the signature of a function and afs <signature> changes it.`,
   ...Object.fromEntries(['aeli', 'aelir'].map(name => [name, 'Interrupt handlers of the emulator are native libraries, which cannot be loaded here, so there is none to list or remove. aeip @ <address> sets the emulator behind an interrupt.'])),
+  ...Object.fromEntries(['L', 'L-'].map(name => [name, `${plugins} La lists the processors that are built in, Lc the extensions, Ld the debuggers and Lo the ways to open files.`])),
+  toe: `${editor} tc <type> shows a type as C code and td "struct name { int a; };" defines one. In the page, the Types view edits them.`,
+  ks: 'A query shell waits for typed lines, and commands here run without them. k <name>/* lists what is in a namespace, k <name>/<key> reads a value and k <name>/<key>=<value> sets one.',
+  ...Object.fromEntries(['idpd', 'idpdj'].map(name => [name, 'Rizin has no network connection here. Attach the pdb file to the project, then idp <file> loads it. In the page, Find debug file in the Explorer view looks for it.'])),
+  fortune: 'The tips of Rizin are not in this build. ? lists its commands, and ?*~<word> searches their help.',
   pkill: 'Other programs of this computer are out of reach here, so none can be ended.',
 }));
 
@@ -33,8 +39,8 @@ const families: [RegExp, string][] = [
   [/^!!?$|^R!$/, 'Programs of the computer cannot be started here. `ls`, `cat` and `sort` are commands of Rizin, `~word` filters output and `> file` writes it.'],
   [/^#!$/, 'Script interpreters are programs of the computer, which cannot be started here. The scripts of this app run JavaScript and Rizin commands.'],
   [/^R/, 'There are no network connections here, so no remote sessions, web servers or gdb servers. Commands run on the open file.'],
-  [/^%(?:i[enykpm]?|_)$/, 'This command waits for a key or a typed answer, and commands here run without one. `%= 5` sets the value and `yw text` fills the clipboard.'],
-  [/^%if$/, 'Rizin only answers `%if` in an interactive session. `%= 1+1; %v` evaluates and shows a value, `%% <cmd>` runs a command when it is not 0.'],
+  [/^%(?:i[enykpm]?|_)$/, 'This command waits for a key or a typed answer, and commands here run without one. `%= 5` sets the value and `ywx 4142` fills the clipboard.'],
+  [/^&b$/, 'A task is finished here before the next command is read, so none is left to interrupt. `& <cmd>` runs one, `&` lists them and `&- <number>` removes one.'],
   [/^%[01]$/, 'These tabs belong to the visual mode of a terminal. The views of this app take its place.'],
   [/^<$/, 'This command types keys into full-screen views, and there are none of those here.'],
   [/^\?\*\*\*?e?$/, 'This search needs a full-screen terminal. `?*~word` searches all commands, `el~word` all settings.'],
@@ -44,7 +50,7 @@ const families: [RegExp, string][] = [
   [/^de(?!x)/, 'These watchpoints belong to a running process. `aes` steps the emulation, `aesue` steps until an expression matches, ' + emulate + '.'],
   [/^ds[^u]|^dsu(?!o)/, 'This command steps a running process. `aes` steps the emulation, `aeso` steps over a call, `aesu` goes on to an address, ' + emulate + '.'],
   [/^dc/, 'This command continues a running process. `aec` continues the emulation, `aecu` up to an address, ' + emulate + '.'],
-  [/^dm(?!i\.)/, 'This command reads the memory of a running process. `om` lists what is mapped here, `iS` the sections and `ii` the imports of the file.'],
+  [/^dm(?!i\.)/, 'This command reads the memory of a running process. `oml` lists what is mapped here, `iS` the sections and `ii` the imports of the file.'],
   [/^dbt(?![eds]$)/, 'A backtrace needs a running process. `axt` lists who calls an address and `agc` draws the calls.'],
   [/^dtg/, 'This graph has the calls that a running process made. `agc` draws the calls of the open file.'],
   [/^dbm$/, 'A module has no address before a process loads it. `db @ address` marks a place in the open file.'],
@@ -54,20 +60,39 @@ const families: [RegExp, string][] = [
   [/^(?:dp|dw|dk$|dg|do|dl$|di[jq]?$|dtc|dts)/, 'No process can be started, attached to or signalled here. The emulation runs code of the file instead, ' + emulate + '.'],
 ];
 
+// the programs that come with rizin, typed as in a shell.
+const alone = 'is a program of its own, which cannot be started here.';
+const programs = new Map([
+  ['rizin', 'Rizin runs already. Its start options are in the dialog that opens a file, `on <file>` adds another one.'],
+  ['rz-ax', `rz-ax ${alone} \`% 10\` shows a number in every form, \`%x text\` gives the bytes of a text.`],
+  ['rz-bin', `rz-bin ${alone} \`iI\`, \`iS\`, \`ii\`, \`iE\`, \`is\` and \`iz\` show the same of the open file, \`i?\` lists all.`],
+  ['rz-asm', `rz-asm ${alone} \`pa nop\` assembles, \`pad 90\` disassembles, \`La\` lists the processors.`],
+  ['rz-hash', `rz-hash ${alone} \`ph sha256 @! 16\` takes the digest of 16 bytes, \`phl\` lists the algorithms.`],
+  ['rz-find', `rz-find ${alone} \`/z text\` searches text, \`/x 7f45\` bytes and \`/m\` known file formats.`],
+  ['rz-diff', `rz-diff ${alone} \`c?\` compares inside the open file. \`cf <file>\` compares with a file. Two files that are open beside each other are compared with Compare analysis in the page and with compare_contexts on the server.`],
+  ['rz-sign', `rz-sign ${alone} \`Fs <file>\` applies FLIRT signatures, \`F?\` lists the rest.`],
+  ['rz-ar', `rz-ar ${alone} An archive is unpacked when it is opened.`],
+  ['rz-gg', `rz-gg ${alone} \`pa\` assembles instructions.`],
+  ['rz-run', `rz-run starts programs, which is not possible here. The emulation runs code of the file instead, ${emulate}.`],
+]);
+
 const pager = '`~..` and `~...` open a full-screen list, which rizin does not have here. Long output is shown page by page, `~word` filters it.';
+const loops = 'This loop goes through the threads, the calls or the memory of a running process, and nothing runs here. `@@F` goes through the functions, `@@i` the instructions and `@@om` what is mapped here.';
 const pipe = 'Programs cannot be started here, so there is nothing to pipe into. `~word` filters lines, `~:0..9` takes some of them, `~?` counts them and `> file` writes them.';
 
 export const whyUnavailable = (name: string): string | undefined =>
-  reasons.get(name) ?? families.find(([rule]) => rule.test(name.trim()))?.[1];
+  reasons.get(name) ?? programs.get(name) ?? families.find(([rule]) => rule.test(name.trim()))?.[1];
 
 // the first command of a line that cannot run here. asking for its help is fine.
 export function unavailableIn(source: string): string | undefined {
   if (/^\s*#!(?!\?)/m.test(source)) return whyUnavailable('#!');
   for (const command of statements(source)) {
     const [, name = '', rest = ''] = /^(?:\d+\s*)?(!!?|<|\?\*{2,3}e?|\.\.(?=\s)|\.-|[^\s?~@|>]+)(.*)$/.exec(command) ?? [];
-    const reason = rest.startsWith('?') ? undefined : whyUnavailable(name);
+    const program = /^!!?$/.test(name) ? /^\s*(\S+)/.exec(rest)?.[1] ?? '' : '';
+    const reason = rest.startsWith('?') ? undefined : programs.get(program) ?? whyUnavailable(name);
     if (reason) return reason;
-    if (/~[^|>]*\.\.\.?$/.test(rest) && !/:-?\d*\.\.$/.test(rest)) return pager;
+    if (/~[^|>]*\.\.\.?$/.test(rest) && !/(?:^|[^{]):-?\d*\.\.$/.test(rest)) return pager;
+    if (/@@@?(?:dbt[abs]?|dmb?|t)(?![\w:])/.test(rest)) return loops;
     if (/\|\s*(?![HT.](?:\s|$))[^\s|]/.test(rest)) return pipe;
   }
 }

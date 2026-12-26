@@ -174,8 +174,8 @@ it('tells a command that does not exist from one that ran something', () => {
 });
 
 it('knows which commands write to the open file', () => {
-  const writing = ['wx 90', 'w text', 'wao nop', 'wB 3', 'w0 4', 'w1+', 'wen 4', 'r 100', 'r+ 4', 'r- 4', 'yt 4 0x10', 'yy', 'pd 1; wx 90 @ main'];
-  const other = ['w?', 'wx?', 'wc', 'wci', 'wm ff', 'wD/ 0x41', 'which ls', 'r', 'r~x', 'r @ 0x10', 'rb 0x10', 'rh', 'rj', 'rm /a', 'y 4', 'px 4'];
+  const writing = ['wx 90', 'w text', 'wao nop', 'wB 3', 'w0 4', 'w1+', 'wen 4', 'r 100', 'r+ 4', 'r- 4', 'yt 4 0x10', 'yy', 'pfw d 7', 'pd 1; wx 90 @ main'];
+  const other = ['w?', 'wx?', 'wc', 'wci', 'wm ff', 'wD/ 0x41', 'which ls', 'r', 'r~x', 'r @ 0x10', 'rb 0x10', 'rh', 'rj', 'rm /a', 'y 4', 'px 4', 'pfw', 'pfw?', 'pf d'];
   expect(writing.filter(command => !writesBytes(command))).toEqual([]);
   expect(other.filter(writesBytes)).toEqual([]);
   expect(writesBytes('pd 1 # wx 90; wx 90\n(patch; wx 90)\necho "a; wx 90"')).toBe(false);

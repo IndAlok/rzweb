@@ -126,7 +126,12 @@ parity('finds commands by what they do, with the help of the native release', as
   onTestFinished(() => session.close());
   const catalog = session.getCommandCatalog();
   const [help, lines] = reference(`${fixtures}/tiny`, ['?*j', '?*~rename']);
-  expect(catalog).toEqual(readCatalog(JSON.parse(help)));
+  const native = readCatalog(JSON.parse(help));
+  expect(Object.fromEntries(Object.keys(native).map(name => [name, catalog[name]]))).toEqual(native);
+  // rizin lists a command with a default mode only under the names of its modes.
+  const added = Object.keys(catalog).filter(name => !native[name]);
+  expect(added).toEqual(expect.arrayContaining(['iS', 'ii', 'iz']));
+  expect(added.filter(name => !Object.keys(native).some(other => other.length === name.length + 1 && other.startsWith(name)))).toEqual([]);
   const found = (query: string) => findCommands(catalog, query).map(({ name }) => name);
   expect(catalog.afn).toMatchObject({ args: ' <new name>', summary: 'Rename function at current seek' });
   expect(found('rename function')).toContain('afn');

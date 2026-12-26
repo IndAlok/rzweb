@@ -1,24 +1,39 @@
 import type { CommandReport } from './command.js';
+import { plugins } from './unavailable.js';
 
 type Run = (command: string) => string;
 interface Asked { name: string; args: string; at: string; run: Run; said: string; failed: boolean }
 type Rule = [names: RegExp, when: (asked: Asked) => boolean, text: string | ((asked: Asked) => string)];
 
 const silent = ({ failed }: Asked) => !failed;
+const quiet = ({ failed, said }: Asked) => !failed && !said;
 const says = (words: RegExp) => ({ said }: Asked) => words.test(said);
 const unexplained = ({ failed, said }: Asked) => failed && /^(?:Command failed|error)?$/.test(said.trim());
 const analyzed = (run: Run) => Number(run('aflc').trim()) > 0;
 const find = ({ run }: Asked) => analyzed(run) ? '' : ' The file is not analyzed yet, aaa does that.';
 
+const noSignatures = 'This build brings no signatures of library functions. Attach a signature file (.sig or .pat) to the project, then Fs <file> applies it.';
+const projectFiles = 'Commands read the files of the project. ls lists them by name. Attach the file to the project first when it is not among them.';
 const ready = 'aei; aeim; aeip prepares the emulator at the current address. Then run this again.';
 
 const committed = 'Changes reach the working copy at once, so none wait here. ';
 
+const kinds: Record<string, [marks: string, how: string]> = {
+  C: ['comments', 'CC <text> adds one'],
+  s: ['strings', 'Cs marks one'],
+  d: ['data marks', 'Cd <size> sets one'],
+  f: ['formats', 'Cf <size> <format> sets one'],
+  h: ['hidden bytes', 'Ch <size> hides some'],
+  m: ['magic marks', 'Cm <size> <format> sets one'],
+  t: ['type comments', 'Ct <text> adds one'],
+};
+
 // what to do when a command failed or had nothing to show. the first rule that fits counts.
 const rules: Rule[] = [
-  [/^a/, says(/no function found|cannot find function|no function (?:at|in)\b/i), asked =>
+  [/^[apC]/, says(/no function found|cannot find (?:the )?function|no function (?:at|in)\b/i), asked =>
     `There is no function at ${asked.at}. af creates one there, afl lists the known ones.` + find(asked)],
-  [/^a/, says(/no basic block|cannot find basic block/i), asked =>
+  [/^pi(?:f|fc|r|b)[.j]*$/, unexplained, asked => `There is no function at ${asked.at}. af creates one there, afl lists the known ones.` + find(asked)],
+  [/^[ap]/, says(/no basic block|cannot find (?:basic )?block/i), asked =>
     `No block of a function is at ${/0x[\da-f]+/i.exec(asked.said)?.[0] ?? asked.at}. afb lists the blocks of the current function.` + find(asked)],
   [/^ac/, says(/class does not exist/i), 'acl lists the classes. aaC takes them from the file, ac <name> adds one.'],
   [/^acm/, says(/method does not exist/i), 'aci <class> lists the methods of a class.'],
@@ -66,9 +81,17 @@ const rules: Rule[] = [
   [/^aat$/, silent, 'Only offsets into global variables whose type is a structure change. avga <name> "struct <type>" @ <address> adds one. ahl lists what changed.'],
   [/^adt$/, silent, 'No jumps between these two addresses were found in this block. b sets its size.'],
   [/^ag(?![ne]|v?-)/, silent, 'There is nothing to draw here.'],
+  [/^(?:wo.|w[b0fz]|yy)$/, asked => {
+    const lost = /cannot write at (0x[\da-f]+)/i.exec(asked.said)?.[1];
+    return lost !== undefined && BigInt(lost) !== BigInt(asked.at);
+  }, 'The range ends there, the bytes before it were written. @!16 makes the block 16 bytes for one command, b 16 for all of them.'],
   [/^[wyr]/, says(/cannot write at 0x|failed to write/i), 'Nothing that can be written is mapped there. oml lists the mapped ranges and their permissions.'],
+  [/^(?:[wyr]|pfw$)/, says(/cannot write at 0x|failed to write/i), 'Nothing that can be written is mapped there. oml lists the mapped ranges and their permissions.'],
   [/^wao/, says(/invalid operation|analysis op fail/i), 'It fits only some instructions, for example wao nz on a jz. wa <instruction> writes any other.'],
   [/^y(?:[jqpsxy])?$/, asked => says(/no buffer yanked/i)(asked) || asked.name === 'yy' && unexplained(asked), 'The clipboard of Rizin is empty. y 16 copies 16 bytes from the current address, ywx <hex> takes the bytes you type.'],
+  [/^(?:cat|cfj?|cp|mv|rm|sort|uniq|waf|wu|wff|wxf|yfa?|on?\+?)$/, asked => says(/no such file|does not exist|(?:cannot|failed to) (?:open|read (?!\d))/i)(asked) || /^(?:mv|rm)$/.test(asked.name) && unexplained(asked), projectFiles],
+  [/^c(?:fj?|[cu]\d?|[cu]d)$/, says(/cannot read \d+ bytes/i), 'The block reaches beyond what is mapped. @!16 makes it 16 bytes for one command, b 16 for all of them.'],
+  [/^c(?:[j1248X]|xj?|Xj|aj?)?$/, says(/cannot read \d+ bytes/i), 'Not all of these bytes are mapped. oml lists the mapped ranges.'],
   [/^wcp?j?$/, silent, ({ name }) => committed + (name.startsWith('wcp') ? 'e io.pcache=true keeps them back until wcpi.' : 'In the page, the Hex view lists them under Changes.')],
   [/^wc(?:i|\+|-\*?)$/, silent, ({ name }) => committed + (name.startsWith('wc-') ? 'In the page, Undo takes them back.' : 'They are saved with the project.')],
   [/^wcpi$/, unexplained, 'No changes wait to be written. They only wait after e io.pcache=true.'],
@@ -79,6 +102,8 @@ const rules: Rule[] = [
   [/^ml[jqt]?$/, silent, 'No marks are set. m <name> <end> sets one from the current address to the end.'],
   [/^m(?:[di][jqt]?|l\.[jqt]?)$/, silent, ({ at }) => `No mark covers ${at}. ml lists the marks.`],
   [/^ob/, says(/binary file (?:with|for)/i), 'obl lists the binary files with their numbers.'],
+  [/^obs$/, () => true, ({ args, run }) => run('obs').trim()
+    ? `No program of this file is called ${args}. obs lists them.` : 'This file holds one program. obs chooses between the programs of a universal binary.'],
   [/^op[npr]$/, says(/wrong file descriptor/i), 'No other file follows in this direction. ol lists them, op <fd> goes to one.'],
   [/^o[pux-]$/, says(/\bfd\b|file descriptor/i), 'ol lists the open files with their numbers.'],
   [/^om/, says(/\b(?:io )?map\b/i), 'oml lists the mapped ranges with their numbers.'],
@@ -90,14 +115,52 @@ const rules: Rule[] = [
   [/^sp$/, says(/seek_prev \(opc\)/), 'Rizin cannot step back by instructions. so -1 does that inside a function.'],
   [/^s[np]$/, ({ args, failed }) => failed && args.includes('hit'), ({ name }) => `No search result lies ${name === 'sn' ? 'behind' : 'before'} this address. /x <hex> and / <text> search.`],
   [/^s[np]$/, ({ failed }) => failed, ({ name, args }) => `There is no ${args.includes('fun') ? 'function' : 'flag'} ${name === 'sn' ? 'behind' : 'before'} this address.`],
+  [/^sr$/, ({ args, run }) => Boolean(args) && /^0xf{16}$/.test(run('s').trim()), ({ args }) => `No register is called ${args}. ar lists the registers, shu goes back.`],
   [/^sa$/, unexplained, 'The alignment has to be 2 or more, for example sa 16.'],
-  [/^[abcmorswuy]/, unexplained, ({ name }) => `Rizin gives no reason. ${name}? shows what the command takes.`],
+  [/^L/, says(/dynamic linking not enabled/), plugins],
+  [/^idp[ij]?$/, says(/cannot find the right pdb/i), 'Attach the pdb file to the project, then run this with its name.'],
+  [/^id[jq]?$/, unexplained, 'This file has no debug information. Attach its debug file to the project to get it.'],
+  [/^icc$/, unexplained, ({ args }) => args ? `There is no class ${args}. ic lists the classes.` : 'ic lists the classes, icc <class> shows one.'],
+  [/^iM/, unexplained, 'Rizin knows no main function in this file.'],
+  [/^Fa$/, says(/no signature file found/i), noSignatures],
+  [/^Fl[jt]?$/, silent, noSignatures],
+  [/^Ff$/, says(/invalid address|cannot find function/i), ({ at }) => `No function is at ${at}. af creates one there, aa finds them all.`],
+  [/^fe$/, silent, ({ args }) => `The flag ${args} exists.`],
+  [/^fs-\*$/, unexplained, 'There are no flag spaces to remove.'],
+  [/^fss-$/, unexplained, 'No flag space is on the stack. fss+ <name> puts one there.'],
+  [/^Lacj?$/, silent, 'This plugin names no processors. La lists the plugins.'],
+  [/^\/r/, says(/cannot find null references/i), ({ args }) => `${args || 'This'} is no known name, or it stands for address 0. fl lists the names.`],
+  [/^(?:tos?|ko|idp[ijx]?|F[sd]|\/F[jqt]?)$/, asked => says(/cannot|can't|does not exist|no such file|failed to/i)(asked) && !asked.said.startsWith('Command '),
+    projectFiles],
+  [/^[abcfikmorstuwyFL/]/, unexplained, ({ name }) => `Rizin gives no reason. ${name}? shows what the command takes.`],
+  [/^pfw$/, says(/write mode requires|write mode: field/), 'It takes a named format, one of its fields and a value, as in pfn pair d4d4 x y and then pfw pair.x 7. pfn lists the formats.'],
+  [/^pf\.[^jq]/, says(/does not exist/), ({ name }) => `The name of the format follows after a space, as in pf. ${name.slice(3)}.`],
+  [/^C(?:[Csdfhmt]?l[jlq]*|j)?$/, silent, ({ name }) => {
+    const [marks, how] = kinds[name[1] ?? ''] ?? ['notes or marks', 'CC <text> adds a comment'];
+    return `No ${marks} are set. ${how} at the current address.`;
+  }],
+  [/^C(?:C|s|d|t)?\.[jlq]*$/, silent, ({ name, at }) => {
+    const [marks, how] = kinds[name[1]] ?? ['notes or marks', 'CC <text> adds a comment'];
+    return `There are no ${marks} at ${at}. ${how} there.`;
+  }],
+  [/^CCfl?j?$/, silent, ({ at }) => `The function at ${at} has no comments. CCl lists all of them.`],
+  [/^CCF$/, ({ args, failed }) => !args && !failed, ({ at }) => `No comment file is linked at ${at}. CCF <file> links one.`],
+  [/^Cv[lrs]j?$/, silent, ({ at }) => `The variables of the function at ${at} have no comments. Cv <name> <text> adds one.`],
+  [/^pds/, quiet, ({ at }) => `No strings, calls or comments were found at ${at}. pdsf goes through the whole function.`],
+  [/^ps/, quiet, ({ at }) => `No text was found at ${at}. izz lists the strings of the whole file.`],
+  [/^p(?!f[-now]|r$|c\*)/, quiet, ({ name, at }) => `Nothing was found to print at ${at}. ${name}? shows what the command reads.`],
+  [/^[abcCgmoprsuwxy]/, unexplained, ({ name }) => `Rizin gives no reason. ${name}? shows what the command takes.`],
 ];
 
 // only for one plain command. what a filter or a file took away is not missing.
 export function commandAdvice(run: Run, command: string, report: Pick<CommandReport, 'output' | 'error'>, log: string): string | undefined {
+  if (report.error) {
+    if (/^\s*"?td\s/.test(command) && /while parsing/.test(report.error)) return 'Quotes keep a definition together: td "struct name { int a; };"';
+    if (/^\s*\/ad\S*\s[^"]*;/.test(command)) return 'A ; ends the command. Quotes keep the instructions together: /ad "push;mov"';
+  }
   const [, name, args = '', where] = /^\s*([^\s@~;|>"'`\\?]+)(?:\s+([^@~;|>"'`\\]*?))?\s*(?:@\s*([^@~;|>"'`\\\s]+))?\s*$/.exec(command) ?? [];
-  if (!name || !/^[abcmorswuy]/.test(name)) return undefined;
+  if (!name) return undefined;
+  if (!name || !/^[abcCgmoprsuwxy]/.test(name)) return undefined;
   const found = report.output.trim();
   const said = [report.error, log].filter(Boolean).join('\n');
   if (found && found !== '[]' && found !== '{}' && !said) return undefined;
@@ -106,6 +169,6 @@ export function commandAdvice(run: Run, command: string, report: Pick<CommandRep
     get at() { return run('s' + (where ? ' @ ' + where : '')).trim(); },
   };
   // a warning beside an answer is not a reason to give advice, a silent failure in it is.
-  const rule = rules.find(([names, when]) => names.test(name) && when(asked) && (!found || found === '[]' || asked.failed || says(/graphviz|graph format/i)(asked)));
+  const rule = rules.find(([names, when]) => names.test(name) && when(asked) && (!found || found === '[]' || found === '{}' || asked.failed || says(/graphviz|graph format/i)(asked)));
   return rule && (typeof rule[2] === 'string' ? rule[2] : rule[2](asked));
 }

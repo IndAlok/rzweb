@@ -80,6 +80,7 @@ export class TabEngine implements ToolEngine {
   get loadBase() { return this.host.loadBase; }
   get ownBase() { return this.host.ownBase; }
   get pdb() { return this.host.pdb; }
+  get commandFiles() { return this.host.commandFiles; }
   get settingScope() { return this.host.settingScope; }
   get record() { return this.closed ? emptyRecord() : this.host.record; }
   set record(record) { if (!this.closed) this.host.record = record; }

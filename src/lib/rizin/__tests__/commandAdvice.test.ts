@@ -115,6 +115,16 @@ withEngine('writing, the clipboard, marks, open files and seeks say what is miss
     ['o- 99', 'ol lists'],
     ['omp 99', 'oml lists'],
     ['sf main', 'No function is called main'],
+    ['wff nosuch.bin', 'Attach the file to the project first'],
+    ['mv nosuch.bin other.bin', 'Attach the file to the project first'],
+    ['cat nosuch.bin', 'Attach the file to the project first'],
+    ['obs', 'This file holds one program'],
+    ['c hi @ 0x99999999', 'Not all of these bytes are mapped'],
+    ['b 0x100000', undefined],
+    ['cu main @ main+4', '@!16 makes it 16 bytes'],
+    ['woe 1 5 @ main', 'the bytes before it were written'],
+    ['b 256', undefined],
+    ['sr nosuch', 'No register is called nosuch'],
     ['sh-', undefined],
     ['shu', 'no place to go back to'],
     ['sn hit', '/x <hex> and / <text> search'],
@@ -125,4 +135,32 @@ withEngine('writing, the clipboard, marks, open files and seeks say what is miss
   }
   // a write where nothing is mapped fails alone, the session goes on.
   expect((await ask('wx 90 @ main; p8 1 @ main')).output.trim()).toBe('90');
+}, 120_000);
+
+withEngine('printing and marks say what is missing', async () => {
+  const session = await open('functions.elf', 2);
+  const ask = (command: string) => session.executeCommandDetailed(command);
+  const advice = async (command: string) => (await ask(command)).advice;
+
+  for (const command of ['pdf @ 0', 'pdsf @ 0', 'pif @ 0', 'pir @ 0', 'plf @ 0', 'Cvl @ 0']) {
+    expect(await advice(command), command).toBe('There is no function at 0x0. af creates one there, afl lists the known ones.');
+  }
+  await ask('CC-*');
+  for (const [query, act] of [['CCl', 'CC hello'], ['CC. @ main', 'CC hello @ main'], ['Cfl', 'Cf 4 d'], ['Chl', 'Ch 4'], ['Cml', 'Cm 4 elf'], ['Cd.', 'Cd 4']]) {
+    expect(await advice(query), query).toContain(act.split(' ')[0] + ' <');
+    expect(await ask(act), act).toMatchObject({ output: '' });
+    expect(await advice(act), act).toBeUndefined();
+    const { output, advice: more } = await ask(query);
+    expect(output.trim(), query).not.toBe('');
+    expect(more, query).toBeUndefined();
+    await ask('CC-*');
+  }
+  await ask('pfn pair xx a b');
+  expect(await advice('pf.pair')).toContain('pf. pair');
+  expect((await ask('pf. pair')).output).toContain('e5894855');
+  expect(await advice('pf- pair')).toBeUndefined();
+  session.setWriteMode(true);
+  await ask('pfn pair d4d4 x y');
+  for (const command of ['pfw d4 7', 'pfw pair.z 7']) expect([command, await advice(command)]).toEqual([command, expect.stringContaining('pfw pair.x 7')]);
+  expect(await advice('pfw pair.x 7 @ 0xdead0000')).toContain('oml');
 }, 120_000);

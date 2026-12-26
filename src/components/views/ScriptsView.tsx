@@ -26,6 +26,7 @@ import { Button, Input, MenuButton, ScrollArea, Splitter } from '@/components/ui
 import { Ellipsis, Plus, X } from 'lucide-react';
 import type { RizinInstance } from '@/lib/rizin';
 import { describeRequest } from '@/lib/rizin/closing';
+import { writtenText } from '@/components/terminal/commandNotes';
 import type { ScriptResult } from '@/lib/rizin/scriptApi';
 import type { TableControls } from '@/components/ui/DataTable';
 import { ScriptApi } from './ScriptApi';
@@ -62,9 +63,9 @@ function brokenLine(state: EditorState): number | undefined {
   return line;
 }
 
-function outcomeOf({ changed, unlocked }: ScriptResult) {
+function outcomeOf({ changed, unlocked, written }: ScriptResult) {
   const did = [changed && 'changed the project', unlocked && 'unlocked editing'].filter(Boolean);
-  return did.length ? `This script ${did.join(' and ')}.` : '';
+  return [did.length && `This script ${did.join(' and ')}.`, written?.length && writtenText(written)].filter(Boolean).join(' ');
 }
 
 function attempt(failure: string, change: () => void, advice = '') {
