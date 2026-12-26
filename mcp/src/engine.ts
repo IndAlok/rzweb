@@ -4,6 +4,7 @@ import { commandBridge, commandEffect, guardCalls, requireComplete, withReason, 
 import { emptyRecord, hasWork, readRecord, writeRecord } from './analysisRecord.js';
 import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
+import { CommandFiles } from './commandFiles.js';
 import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } from './fileMaps.js';
 import { readBase, saveAtBase } from './loadBase.js';
 import { programPath } from './names.js';
@@ -50,6 +51,10 @@ interface EmscriptenModule {
     mkdir: (path: string) => void;
     unlink: (path: string) => void;
     rmdir: (path: string) => void;
+    readdir: (path: string) => string[];
+    stat: (path: string) => { mode: number; mtime: Date | number };
+    utime: (path: string, atime: number, mtime: number) => void;
+    chdir: (path: string) => void;
   };
   cwrap: (name: string, returnType: string, argTypes: string[]) => (...args: unknown[]) => unknown;
   onRuntimeInitialized?: () => void;
@@ -200,6 +205,7 @@ export class WasmEngine {
   private file: EngineFile | null = null;
   private filePath = '';
   private projectPath = '';
+  commandFiles?: CommandFiles;
   private debugFile: StagedFile | undefined;
   private target?: RawTarget;
   ownBase?: string;
@@ -305,6 +311,7 @@ export class WasmEngine {
     try {
       live.FS.mkdir('/work');
     } catch { /* exists */ }
+    this.commandFiles = new CommandFiles(live.FS);
   }
 
   async openContext(contextId: string, bytes: FileBytes, { rzdb, target, loadBase, hash, ending, debugFile }: OpenOptions = {}): Promise<void> {
@@ -515,6 +522,7 @@ export class WasmEngine {
       if (!path) continue;
       try { this.module?.FS.unlink(path); } catch { /* File was never staged. */ }
     }
+    this.commandFiles?.clear();
     this.filePath = this.projectPath = '';
     this.file = null;
     this.debugFile = undefined;

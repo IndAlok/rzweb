@@ -1,0 +1,1 @@
+struct made { int first; };

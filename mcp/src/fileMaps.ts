@@ -68,6 +68,9 @@ export function knownMaps(run: Run) {
 // a map of another file can't come back, because the project does not hold that file.
 const returns = (map: FileMap, opened: Set<string>) => opened.has(keyOf(map)) || (map.fd === undefined && Number.isSafeInteger(map.offset + map.size));
 
+// memory of the emulation under the name that `aeim` gives it. it is made anew with each `aeim`.
+const emulated = ({ name, address, size }: FileMap) => name === `mem.${address}_${hex(size)}`;
+
 // undefined when it cannot be told. a project then keeps the changes that it has.
 export function mapChanges(run: Run, opened?: FileMap[]) {
   const now = opened && knownMaps(run);
@@ -88,7 +91,7 @@ export function mapChanges(run: Run, opened?: FileMap[]) {
   if (Math.max(front.length, removed.length) > mostChanges) return undefined;
   return {
     changes: front.length || removed.length ? { front, removed } : undefined,
-    lost: now.filter(map => !returns(map, before)).map(({ address }) => address),
+    lost: now.filter(map => !returns(map, before) && !emulated(map)).map(({ address }) => address),
   };
 }
 
@@ -133,6 +136,10 @@ export function editMaps(run: Run, edit: MapEdit, fileSize: number): { map: File
   const { id: _id, ...map } = edit.kind === 'add' ? now[now.length - 1] : maps.find(({ id }) => id === edit.id)!;
   return { map };
 }
+
+// every call opens the ranges with the permissions of the file again.
+export const changesRights = (command: string) => /(?:^|;)\s*omfg?\s/.test(command);
+export const rightsText = 'Permissions of mapped ranges last for one call. Put what needs them behind it in the same call, with a ; between.';
 
 export const lostText = (at: string[]) =>
   `The project does not keep the mapped ${at.length === 1 ? 'range' : 'ranges'} at ${at.join(', ')}, because the bytes are not from the opened file.`;

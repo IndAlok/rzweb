@@ -1,3 +1,4 @@
+import { syntaxHint } from './syntax.js';
 import { ToolError } from './toolError.js';
 import { closesProgram, unavailableIn } from './unavailable.js';
 
@@ -23,6 +24,8 @@ export interface TimedCommand extends CommandReport {
   clearedAt?: number;
   // it changes bytes of a file that is open for reading only. a line that says so by itself was not run.
   locked?: boolean;
+  // the files that it wrote, which now belong to the project.
+  written?: string[];
 }
 export type CheckedCommand = (id: number, command: string, limit: number) => CommandReport;
 
@@ -158,7 +161,9 @@ export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_qu
       throw new Error(error(id) || 'Invalid native command result');
     }
     const data = decodeOutput(heap.subarray(ptr, ptr + count), size);
-    return { ...data, status, error: status === 'ok' ? undefined : error(id) || status };
+    const failed = status === 'ok' ? undefined : error(id) || status;
+    const hint = failed && syntaxHint(command, failed);
+    return { ...data, status, error: hint ? failed.replace(/\.?\s*$/, '. ') + hint : failed };
   };
   return run;
 }
