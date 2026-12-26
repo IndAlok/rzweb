@@ -142,12 +142,14 @@ test('only registered addresses of a website or of this computer get a code', { 
   const twice = await page(link() + '&redirect_uri=https://evil.example/');
   assert.equal(twice.status, 400);
 
-  // what the app did wrong is told to the app.
+  // what the app did wrong is told to the app, but the browser does not go there by itself.
   for (const [change, error] of [[{ response_type: 'token' }, 'unsupported_response_type'], [{ code_challenge: undefined }, 'invalid_request'], [{ code_challenge_method: 'plain' }, 'invalid_request'],
     [{ code_challenge_method: undefined }, 'invalid_request'], [{ resource: 'https://other.example/mcp' }, 'invalid_target']]) {
     const answer = await page(link(change));
-    assert.equal(answer.status, 302);
-    const back = new URL(answer.headers.get('location'));
+    assert.deepEqual([answer.status, answer.headers.get('location')], [400, null]);
+    const [, way, site] = /<main>.*<a href="([^"]+)">Tell the app and go to ([^<]+)<\/a>/s.exec(await answer.text());
+    assert.equal(site, 'app.example');
+    const back = new URL(way.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code)));
     assert.deepEqual([back.origin + back.pathname, back.searchParams.get('error'), back.searchParams.get('state'), back.searchParams.get('iss')], [redirect, error, 'st', host.address], JSON.stringify(change));
     assert.match((await allow(key, {}, change)).location, new RegExp('error=' + error));
   }
@@ -186,9 +188,11 @@ test('a code works once, for its app, with its verifier', { skip }, async t => {
   // whoever brings it again has a copy. what came of it ends.
   assert.deepEqual(problem(await one.redeem(used)), refused);
   assert.equal(await status(host, tokens.access_token), 401);
-  // two at the same moment get one answer at most.
+  // two at the same moment get one answer at most, and it opens nothing.
   const both = await code();
-  assert.equal((await Promise.all([one.redeem(both), one.redeem(both)])).filter(({ status }) => status === 200).length <= 1, true);
+  const answers = await Promise.all([one.redeem(both), one.redeem(both)]);
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 400]);
+  assert.equal(await status(host, answers.find(({ status }) => status === 200).access_token), 401);
 
   assert.match((await one.allow(key, { refuse: true })).location, /error=access_denied/);
   assert.equal((await one.allow('rzw_wrong')).status, 400);

@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { WasmEngine } from '../dist/engine.js';
 import { start } from './stdio.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample } = process.env;
@@ -126,4 +127,24 @@ test('an engine that cannot start is named, and the server goes on', { skip: !RZ
     await place(part);
   }
   await call('context_create', { path: sample });
+});
+
+test('the engine reaches no program, file or connection of the computer', { skip: !RZWEB_WASM_DIR, timeout: 300000 }, async () => {
+  const { instantiate } = WebAssembly;
+  let imports;
+  WebAssembly.instantiate = (code, given) => {
+    imports = given;
+    return instantiate(code, given);
+  };
+  const engine = new WasmEngine();
+  try {
+    await engine.ensureModule();
+  } finally {
+    WebAssembly.instantiate = instantiate;
+  }
+  const { HEAPU8, FS } = engine.module;
+  HEAPU8.set(new TextEncoder().encode('exit 7\0'), 1024);
+  assert.throws(() => imports.env.system(1024), /the engine may not use child_process/);
+  // its own input is empty, not the one of the server.
+  assert.equal(FS.read(FS.open('/dev/stdin', 0), new Uint8Array(8), 0, 8), 0);
 });

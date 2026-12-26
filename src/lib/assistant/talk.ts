@@ -99,9 +99,7 @@ const undoneNews = (which: string) => `The person has taken back every change of
 const told = (questions: readonly Question[]) => questions.map(({ untold: _, ...question }) => question);
 
 export const withQuestion = (talk: Talk, text: string, setup: Setup): Talk => ({ ...talk, questions: [...told(talk.questions), {
-  text, ...talk.questions.some(({ untold }) => untold) ? { news: undoneNews('an earlier') } : {},
-  // two windows know a question by its time.
-  at: Math.max(Date.now(), ...talk.questions.map(({ at }) => at + 1)), to: { name: called(setup), host: hostOf(setup.address), model: setup.model.name }, turns: [], steps: [], usage: nothing,
+  text, ...talk.questions.some(({ untold }) => untold) ? { news: undoneNews('an earlier') } : {}, at: Date.now(), to: { name: called(setup), host: hostOf(setup.address), model: setup.model.name }, turns: [], steps: [], usage: nothing,
 }] });
 
 export const withoutChanges = ({ questions, ...talk }: Talk, at: number): Talk => ({ ...talk, questions: questions.map((question, place) => place !== at ? question : {

@@ -1,4 +1,3 @@
-import { readerOf } from '../../../mcp/src/answerReader';
 import { sealedWire } from '../../../mcp/src/sealedWire';
 import type { Invite, Wire } from '../../../mcp/src/tabLink';
 
@@ -49,7 +48,7 @@ async function openNear({ port, secret }: Extract<Invite, { way: 'near' }>, hell
     return response;
   };
 
-  const reader = readerOf(await post('/tab', hello))!;
+  const reader = (await post('/tab', hello)).body!.getReader();
   const decoder = new TextDecoder();
   let text = '', over = false, sending = Promise.resolve();
   // a message can come in many pieces, so only the new part is searched.

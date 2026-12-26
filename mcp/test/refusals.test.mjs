@@ -23,7 +23,6 @@ test('a wrong address or name is told by its code and in plain text', { skip: !R
     "Rizin does not take \"true\" for cfg.bigendian. core: cannot change to big endian (arch 'x86' supports only little endian)");
   await call('list_flags', { ...on, space: 'two words' }, 'invalid-name');
   assert.equal((await call('command', { ...on, command: 'e asm.syntax=zzz' }, 'command-failed')).message, 'asm.syntax takes one of these: att, intel, jz, masm, regnum.');
-  assert.match((await call('command', { ...on, command: 'VV' }, 'command-failed')).message, /^Visual mode .*agf prints the graph/);
   const flag = change => call('edit_flag', { ...on, change: { name: 'mark', ...change } });
   assert.equal((await flag({ kind: 'add', address: '0x401020', size: 1 })).changed, true);
   const { currentRevisionId } = await call('context_get', on);

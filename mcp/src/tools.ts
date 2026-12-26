@@ -183,6 +183,8 @@ export interface Platform {
   readSaved: typeof readSavedAnalysis;
   // lets waiting messages in.
   pause(): Promise<void>;
+  // asks a symbol server.
+  fetch: typeof fetch;
 }
 
 export interface ToolOptions {
@@ -2002,7 +2004,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
         const query = debugQuery(program.data);
         const server = symbols[query.kind];
         const sent = query.kind === 'elf' ? { build_id: query.id } : { pdb_name: query.name, guid_and_age: query.id };
-        const found = await findDebug(server, query, signal);
+        const found = await findDebug(server, query, signal, undefined, platform.fetch);
         const about = { server, sent, ...found };
         if (!args.download) return jsonResult({ ...about, fits: found.size && !tooLarge(found.size), limit: companionByteLimit });
         let told = 0;
@@ -2010,7 +2012,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
           if (performance.now() - told < 250) return;
           told = performance.now();
           void report(extra, done, size ?? companionByteLimit, 'Downloading ' + found.name);
-        });
+        }, undefined, platform.fetch);
         return await exclusive(async () => attach(await ensureLive(args.context_id), found.name, data, 'debug'))(args, extra);
       } catch (error) {
         if (signal.aborted) return errorResult('cancelled', 'Stopped. Nothing was added to the project.');

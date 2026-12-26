@@ -24,7 +24,6 @@ import { configureTarget, rawBridge, type MapRaw, validateTarget, type RawTarget
 import { parseNativeJson } from './nativeJson.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { compileFunction } from 'node:vm';
 
 export interface NativeApi {
@@ -76,9 +75,18 @@ function loadGlue(load: () => EmscriptenModule) {
   }
 }
 
+// the engine works on files of others, so its glue gets nothing that starts a program, opens a file of the disk or a connection. its input is empty.
+const given: Record<string, unknown> = { path, fs: { readSync: () => 0 } };
+function requireGiven(name: string) {
+  if (!Object.hasOwn(given, name)) throw new Error('the engine may not use ' + name);
+  return given[name];
+}
+
 // the glue reads its settings from a variable Module, if there is one.
 function runGlue(source: string, file: string, code: WebAssembly.Module) {
   const settings = {
+    // the engine shows it in its environment.
+    thisProgram: './this.program',
     instantiateWasm(imports: WebAssembly.Imports, receive: (instance: WebAssembly.Instance, code: WebAssembly.Module) => void) {
       void WebAssembly.instantiate(code, imports).then(instance => receive(instance, code));
       return {};
@@ -86,7 +94,7 @@ function runGlue(source: string, file: string, code: WebAssembly.Module) {
   };
   const module = { exports: {} };
   const run = compileFunction(source, ['exports', 'require', 'module', '__filename', '__dirname', 'Module'], { filename: file });
-  run(module.exports, createRequire(file), module, file, path.dirname(file), settings);
+  run(module.exports, requireGiven, module, file, path.dirname(file), settings);
   return module.exports as EmscriptenModule;
 }
 

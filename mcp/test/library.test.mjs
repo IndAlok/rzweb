@@ -1,7 +1,7 @@
 // what the local library keeps, moves in and out, and cleans up.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, readdir, rename, rm, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -15,6 +15,15 @@ const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE, RZWEB_CONTAINERS
 const skip = !RZWEB_WASM_DIR || !fixtures;
 const at = name => join(fixtures, name);
 const entryOf = async (call, context_id) => (await call('list_records', { context_id, table: 'iej' })).items[0].address;
+
+test('other users of the computer cannot look into the library', { skip: process.platform === 'win32' }, async t => {
+  const { root } = await workspace(t);
+  const own = new DiskContextStore(join(root, 'new', 'library'));
+  const { id } = await own.createContext({ name: 'one', data: Uint8Array.of(1), rzdb: Uint8Array.of(2) });
+  for (const folder of ['new', 'new/library', 'new/library/artifacts', 'new/library/contexts', 'new/library/revisions', 'new/library/revisions/' + id]) {
+    assert.equal((await stat(join(root, folder))).mode & 0o777, 0o700, folder);
+  }
+});
 
 test('one save reads only the history of its own project', async t => {
   const { store, root } = await workspace(t);

@@ -13,14 +13,17 @@ node=/opt/rzweb/node/bin/node
 before=$(readlink /opt/rzweb/current) || fail 'nothing is installed yet. use install.sh.'
 older=$(readlink /opt/rzweb/previous || true)
 
-echo "$digest  $archive" | sha256sum --check --status 2>/dev/null || fail "$archive is not the file with this digest. nothing changed."
 exec 9> /run/rzweb-update.lock
 flock --nonblock 9 || fail 'another update runs right now.'
 rm -rf /opt/rzweb/.update.*
 work=$(mktemp -d /opt/rzweb/.update.XXXXXX)
 trap 'systemctl stop rzweb-trial 2>/dev/null || true; rm -rf "$work" /run/rzweb-trial.json' EXIT
+# what is compared is what gets unpacked, whoever may write to the archive.
+cp -- "$archive" "$work/archive"
+echo "$digest  $work/archive" | sha256sum --check --status 2>/dev/null || fail "$archive is not the file with this digest. nothing changed."
+tar -xzf "$work/archive" -C "$work" --strip-components=1 --no-same-owner
+rm "$work/archive"
 chmod 0755 "$work"
-tar -xzf "$archive" -C "$work" --strip-components=1 --no-same-owner
 [ -s "$work/VERSION" ] && [ -f "$work/server/install.sh" ] || fail 'this archive is not a release of the server. nothing changed.'
 version=$(cat "$work/VERSION")
 # this version is in place already. an interrupted update ends here.

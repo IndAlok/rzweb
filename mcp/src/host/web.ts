@@ -22,8 +22,15 @@ export function send(res: ServerResponse, status: number, body: string | Uint8Ar
 export const sendJson = (res: ServerResponse, status: number, value: object, headers?: Record<string, string>) =>
   send(res, status, JSON.stringify(value), 'application/json', headers);
 
+// an answer has a minute and a second for each 8 kB, as an upload has.
+export function mustLeave(res: ServerResponse, size: number) {
+  const timer = setTimeout(() => res.destroy(), 60_000 + size / 8);
+  res.once('close', () => clearTimeout(timer));
+}
+
 // reads on only as fast as the visitor takes it, so that a slow one keeps no more than a piece in memory.
-export async function sendStream(res: ServerResponse, content: Iterable<Uint8Array> | NodeJS.ReadableStream, headers: Record<string, string | number>, change?: NodeJS.ReadWriteStream) {
+export async function sendStream(res: ServerResponse, content: Iterable<Uint8Array> | NodeJS.ReadableStream, size: number, headers: Record<string, string | number>, change?: NodeJS.ReadWriteStream) {
+  mustLeave(res, size);
   res.writeHead(200, { 'cache-control': 'no-store', 'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', ...headers });
   await (change ? pipeline(content, change, res) : pipeline(content, res)).catch((error: NodeJS.ErrnoException) => {
     // the visitor left.
@@ -99,6 +106,9 @@ export async function* arriving(req: IncomingMessage, slowest = 8 * 1024, patien
   }
 }
 
+// one customer can have the 65536 networks of a /48, which together get as much as so many networks.
+export const customerOf = (network: string) => network.includes(':') ? network.split(':').slice(0, 3).join(':') : network;
+
 // who is asking, kept in memory only and only to count. the owner of an ipv6 address has all 2^64 of its network.
 export class Visitors {
   private counts = new Map<string, { count: number; until: number }>();
@@ -116,30 +126,37 @@ export class Visitors {
     return [...groups, ...Array<string>(Math.max(0, missing)).fill('0'), ...(tail ?? '').split(':')].slice(0, 4).map(group => group.replace(/^0+(?=.)/, '') || '0').join(':');
   }
 
-  // counts one more and tells whether it is still within the limit. one customer can have the 65536 networks of a /48, which together get as much as so many networks.
-  allow(req: IncomingMessage, what: string, most: number, seconds: number, networks = 4): boolean {
+  // counts one more, or an amount, and tells whether it is still within the limit.
+  allow(req: IncomingMessage, what: string, most: number, seconds: number, networks = 4, amount = 1): boolean {
     const network = this.of(req);
-    return this.count(`${what} ${network}`, most, seconds)
-      && (!network.includes(':') || this.count(`${what} ${network.split(':').slice(0, 3).join(':')}`, most * networks, seconds));
+    return this.count(`${what} ${network}`, most, seconds, amount)
+      && (!network.includes(':') || this.count(`${what} ${customerOf(network)}`, most * networks, seconds, amount));
   }
 
-  private count(name: string, most: number, seconds: number): boolean {
+  private count(name: string, most: number, seconds: number, amount: number): boolean {
     const now = Date.now();
     let row = this.counts.get(name);
     if (!row || row.until <= now) this.counts.set(name, row = { count: 0, until: now + seconds * 1000 });
-    return ++row.count <= most;
+    if (row.count + amount > most) return false;
+    row.count += amount;
+    return true;
   }
 
-  // counts the bytes of a request until it is answered. false when this visitor has too many here already.
-  hold(req: IncomingMessage, res: ServerResponse, size: number, most: number): boolean {
-    const name = this.of(req);
-    const held = (this.held.get(name) ?? 0) + size;
-    if (held > most) return false;
-    this.held.set(name, held);
+  // counts the bytes of a request until it is answered. false when this visitor or all together have too many here already.
+  hold(req: IncomingMessage, res: ServerResponse, size: number, most: number, all: number): boolean {
+    const network = this.of(req);
+    const rows: [string, number][] = [[network, most]];
+    if (network.includes(':')) rows.push([customerOf(network), most * 2]);
+    // a small one always finds room, whatever the large ones of others take.
+    if (size > 64 * 1024) rows.push(['all', all]);
+    if (rows.some(([name, limit]) => (this.held.get(name) ?? 0) + size > limit)) return false;
+    for (const [name] of rows) this.held.set(name, (this.held.get(name) ?? 0) + size);
     res.once('close', () => {
-      const left = this.held.get(name)! - size;
-      if (left) this.held.set(name, left);
-      else this.held.delete(name);
+      for (const [name] of rows) {
+        const left = this.held.get(name)! - size;
+        if (left) this.held.set(name, left);
+        else this.held.delete(name);
+      }
     });
     return true;
   }

@@ -252,9 +252,9 @@ export class DiskContextStore {
   }
 
   async init(): Promise<void> {
-    await fs.mkdir(this.artifactsDir(), { recursive: true });
-    await fs.mkdir(this.contextsDir(), { recursive: true });
-    await fs.mkdir(this.revisionsDir(), { recursive: true });
+    await fs.mkdir(this.artifactsDir(), { recursive: true, mode: 0o700 });
+    await fs.mkdir(this.contextsDir(), { recursive: true, mode: 0o700 });
+    await fs.mkdir(this.revisionsDir(), { recursive: true, mode: 0o700 });
   }
 
   async hashBytes(data: Uint8Array): Promise<string> {
@@ -657,7 +657,7 @@ export class DiskContextStore {
     const log = options.changes?.length ? await this.getLog(contextId) : undefined;
     try {
       for (const { name, data } of options.attached ?? []) await this.putArtifact(name, FileBytes.of(data));
-      await fs.mkdir(path.dirname(base), { recursive: true });
+      await fs.mkdir(path.dirname(base), { recursive: true, mode: 0o700 });
       await this.write(base + '.rzdb', database);
       if (difference) await this.write(base + '.image', difference);
       await this.write(base + '.json', JSON.stringify(meta));

@@ -110,7 +110,7 @@ async function reclaim(directory: string, owner: Owner, reaper: Owner, depth = 0
 }
 
 export async function withLibraryLock<T>(root: string, task: () => Promise<T>, wait = 30000): Promise<T> {
-  await fs.mkdir(root, { recursive: true });
+  await fs.mkdir(root, { recursive: true, mode: 0o700 });
   const directory = path.resolve(root, '.write-lock');
   const owner = { ...await currentProcess(), token: randomUUID() };
   const deadline = Date.now() + wait;

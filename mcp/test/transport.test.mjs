@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { withLibraryLock } from '../dist/libraryLock.js';
+import { holderOf } from '../dist/localHttp.js';
 
 const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample } = process.env;
 const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
@@ -45,6 +46,29 @@ async function post(url, headers, body = initialize, path = url.pathname) {
   await once(res, 'end');
   return res.statusCode;
 }
+
+test('the holder of a connection is read from the table of the system', () => {
+  const row = (near, far, uid, inode) => `   1: 0100007F:${near} 0100007F:${far} 01 00000000:00000000 00:00000000 00000000  ${uid}        0 ${inode} 1 0 20 4 30 10 -1`;
+  const table = ['  sl  local_address rem_address   st', row('2254', 'C350', 1000, 7), row('C350', '2254', 1001, 8), row('C351', '2254', 0, 0),
+    row('C353', '2254', 1002, 9).replaceAll('0100007F', '0000000000000000FFFF00000100007F')].join('\n');
+  assert.equal(holderOf(table, 0xc350, 0x2254), 1001);
+  assert.equal(holderOf(table, 0xc353, 0x2254), 1002);
+  // a connection that its program has left belongs to nobody, not to root.
+  assert.equal(holderOf(table, 0xc351, 0x2254), undefined);
+  assert.equal(holderOf(table, 0xc352, 0x2254), undefined);
+});
+
+// needs a second user, which the machines of the checks have.
+const other = process.platform === 'linux' && process.getuid() !== 0 && spawnSync('sudo', ['-n', '-u', 'nobody', 'true']).status === 0;
+test('http refuses another user of the computer', { skip: !other }, async t => {
+  const url = await serve(t);
+  const ask = (...before) => {
+    const [command, ...args] = [...before, 'curl', '-s', '-H', 'Content-Type: application/json', '-H', 'Accept: application/json, text/event-stream', '-d', initialize, url.href];
+    return spawnSync(command, args, { encoding: 'utf8' }).stdout;
+  };
+  assert.match(ask('sudo', '-n', '-u', 'nobody'), /only answers to the user who started it/);
+  assert.match(ask(), /serverInfo/);
+});
 
 test('http answers local clients and refuses names a website could use', async t => {
   const url = await serve(t);

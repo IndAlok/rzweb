@@ -111,6 +111,8 @@ node dist/index.js --http 8788
 
 That listens on `http://127.0.0.1:8788/mcp`. Point `url` or `serverUrl` at it. Several clients can use it at the same time, and their calls run one after the other. Use `127.0.0.1` or `localhost` in the URL. Any other host name gets a 403, and so does a web page from another site.
 
+On Linux only programs of the user who started it get an answer, and those of root. macOS and Windows do not tell whose program asks, so there everybody who works on the computer at the same time can use the tools. Take stdio on such a computer.
+
 ## A file in a browser tab
 
 With `--tab` and the address of the page, the tools work on the file that is open in a browser tab. The file, its project and the engine stay in the tab.
