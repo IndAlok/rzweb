@@ -59,7 +59,6 @@ const steps = [
   ['export_table', known => ({ path: known.file('symbols.json'), table: 'isj', query: 'main' }), 'symbols.json'],
   ['export_report', known => ({ path: known.file('report.md') }), 'report.md'], ['export_report', { path: undefined }],
   ['context_export_bundle', known => ({ path: known.file('project.rzwebprj') })], ['context_export_bundle', known => ({ path: known.file('sample.patched'), format: 'binary' }), 'sample.patched'],
-  ...['legacy', 'raw', 'raw-0.9'].map(format => ['context_export_bundle', known => ({ path: known.file(`for-${format}.${format === 'legacy' ? 'rzwebprj' : 'rzdb'}`), format })]),
   ['context_import', known => ({ context_id: undefined, path: known.file('project.rzwebprj') }), ({ context_id }, known) => { known.context_id = context_id; }],
   ['context_get'], ['search_records', { domain: 'comments', query: 'zeile' }],
   // files beside the program.

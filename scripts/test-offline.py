@@ -347,6 +347,8 @@ class Handler(SimpleHTTPRequestHandler):
                 print(memory, flush=True)
                 if message.startswith('completed '):
                     cycle_memory[int(message.split()[1])] = memory
+            if bench and message.startswith('memory now '):
+                print(message, browser_memory(browser.pid), flush=True)
             if bench and message.startswith('benchmark memory before '):
                 sampler = PeakMemory(browser.pid)
                 sampler.start()

@@ -2,7 +2,7 @@
 // run it with RZWEB_LATENCY_RUNS=20 and RZWEB_NATIVE, npm run test:offline
 import {
   log, all, find, button, says, frame, painted, workers, page, expect, until, type, tab, ready, address, launch, add, show, home,
-  analyzed, settled, view, functions, line, go, longFunction, prepare, problems, openPalette, searching, offers, stroke, readTerminal, screen,
+  analyzed, settled, view, functions, line, go, longFunction, prepare, problems, openPalette, searching, offers, stroke, readTerminal, screen, saved, projectChoice,
 } from '/suite/page-kit.mjs';
 import { field } from '/suite/frame-kit.mjs';
 
@@ -261,12 +261,18 @@ async function openings(size, data) {
   for (let run = 0; run < runs; run++) {
     await home();
     const start = performance.now();
-    await launch(`next-${size}-${run}`, data);
+    const name = `next-${size}-${run}`;
+    await launch(name, data);
     open.push(performance.now() - start);
     await shown(() => all('[role=grid][aria-label=Instructions] [role=row]').length > 5, 'code of the next file');
     code.push(performance.now() - start);
+    await home();
+    // twenty files of 50 MiB are more than webkitgtk stores for a site.
+    page.answer = true;
+    await projectChoice(name, 'Delete project');
+    await until(() => !saved(name), 'the end of ' + name);
+    page.answer = false;
   }
-  await home();
   return { 'openNext open': summary(open), 'openNext code': summary(code) };
 }
 

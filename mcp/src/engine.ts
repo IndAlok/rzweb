@@ -2,7 +2,6 @@ import { engineFolder } from './engineFolder.js';
 import { ToolError } from './toolError.js';
 import { commandBridge, commandEffect, guardCalls, requireComplete, withReason, type CheckedCommand, type CommandReport } from './command.js';
 import { emptyRecord, hasWork, readRecord, writeRecord } from './analysisRecord.js';
-import { mendSignatures } from './earlierProject.js';
 import { stageFile, withFiles, type StagedFile } from './attachedFiles.js';
 import { pdbPath } from './debugMatch.js';
 import { knownMaps, mapChanges, restoreMaps, type MapChanges, type OpenMap } from './fileMaps.js';
@@ -361,8 +360,7 @@ export class WasmEngine {
     this.forget();
     const [api, id] = [this.api!, this.sessionId!];
     const record = readRecord(rzdb);
-    const whole = mendSignatures(rzdb, () => this.saveRzdb());
-    this.module!.FS.writeFile(this.projectPath, whole);
+    this.module!.FS.writeFile(this.projectPath, rzdb);
     dropChangedVariables(command => this.cmd(command), rzdb);
     const applied = api.applyProject ? api.applyProject(id, this.projectPath) : api.loadProject(id, this.projectPath, 1);
     if (!applied) throw new ToolError('damaged-project', api.getLastError(id) || 'Rizin could not load this project.');
