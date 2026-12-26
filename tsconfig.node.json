@@ -1,26 +1,12 @@
 {
   "compilerOptions": {
-    "composite": true,
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true,
-    "outDir": "node_modules/.tmp/tsconfig-node",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "strict": true
   },
-  "include": [
-    "vite.config.ts",
-    "mcp/src/containers/*.ts",
-    "mcp/src/command.ts",
-    "mcp/src/fileBytes.ts",
-    "mcp/src/fileMaps.ts",
-    "mcp/src/location.ts",
-    "mcp/src/nativeJson.ts",
-    "mcp/src/runtimeInventory.ts",
-    "mcp/src/runtimeManifest.ts",
-    "mcp/src/sha256.ts",
-    "mcp/src/target.ts",
-    "mcp/src/toolError.ts",
-    "mcp/src/unavailable.ts"
-  ]
+  "include": ["vite.config.ts"]
 }
