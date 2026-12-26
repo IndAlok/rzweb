@@ -3,7 +3,7 @@
 import {
   find, all, button, says, pause, log, check, expect, until, page, program, tab, active, workspace, launch, add, entered, show, home,
   settled, analyzed, view, select, listing, line, pane, submit, command, give, choose, type, question, workers, engines, openPalette, run, offer,
-  offers, stroke, openSettings, readTerminal, screen, mod, dismiss, fixture,
+  offers, stroke, openSettings, readTerminal, screen, mod, dismiss, fixture, atOnce,
 } from '/suite/page-kit.mjs';
 import { command as menuCommand } from '/suite/frame-kit.mjs';
 
@@ -347,6 +347,103 @@ check('the terminal drawer shows the lines of the file in front, and what is typ
   await until(() => prints('end of the first') && lastLine().endsWith('> half'), 'the lines and the typed text of the first file', 5000, () => ', but\n' + screen());
   expect(find('.xterm') === opened, 'a change of file opens a new terminal');
   find('[aria-label="Hide terminal drawer"]').click();
+});
+
+const drawer = name => find(`[aria-label="${name} terminal drawer"]`)?.click();
+async function twoFiles() {
+  await workspace('left');
+  if (!tab('right')) {
+    await add('right');
+    await analyzed(await entered('right'));
+  }
+  await show('left');
+  drawer('Show');
+  await until(() => terminalInput() && prints('left') && atPrompt(), 'the terminal of the left file');
+}
+const shows = (words, name) => until(() => prints(words) && atPrompt(), () => `${words} in ${name}, but\n${screen()}`, 5000);
+
+check('a command typed in the moment the terminal is there runs', async () => {
+  await twoFiles();
+  drawer('Hide');
+  await until(() => !terminalInput(), 'the closed drawer');
+  const typed = atOnce(terminalInput, () => submit('%v 0x2220+2'));
+  drawer('Show');
+  await typed;
+  await shows('0x2222', 'the new terminal');
+});
+
+check('what is typed in the moment the file changes goes to the file in front', async () => {
+  await twoFiles();
+  const change = async (name, act) => {
+    const typed = atOnce(() => active(name), act);
+    tab(name).click();
+    await typed;
+  };
+  await change('right', () => submit('%v 0x3330+3'));
+  await shows('0x3333', 'the right file');
+  await change('left', () => submit('%v 0x4440+4'));
+  await shows('0x4444', 'the left file');
+  expect(!prints('0x3333'), 'the command for the right file ran in the left one\n' + screen());
+  await change('right', () => paste('%v 0x5550+5\n%v 0x6660+6\n'));
+  (await until(() => find('[role=dialog]') && button('Run 2 commands', find('[role=dialog]')), 'the question about the pasted lines')).click();
+  await shows('0x6666', 'the right file');
+  expect(prints('0x5555') && !prints('0x4444'), 'the right file has other lines\n' + screen());
+  await settled(engines.get('right'));
+  const typed = atOnce(() => active('left'), () => submit('%v 0x7770+7'));
+  find('[aria-label="Close right"]').click();
+  await typed;
+  await shows('0x7777', 'the file that is left');
+  expect(prints('0x4444') && !prints('0x6666'), 'the left file has other lines\n' + screen());
+});
+
+check('a running command and the typed line stay with their file, also when its engine is restarted', async () => {
+  await twoFiles();
+  const engine = engines.get('left');
+  engine.hold('executeCommand');
+  submit('%v 0x1110+1');
+  await until(() => engine.held, 'the end of the command');
+  letters('half');
+  await show('right');
+  submit('%v 0x2220+2');
+  await shows('0x2222', 'the right file');
+  await show('left');
+  await until(() => says('Running…') && lastLine() === 'half', () => 'the typed line behind the command, but\n' + screen(), 5000);
+  await until(() => {
+    if (!question()) ctrlC();
+    return question();
+  }, 'the question about a restart');
+  button('Stop and reopen', question()).click();
+  await until(() => !terminalInput(), 'the end of the terminal');
+  await atOnce(terminalInput, () => letters('way'));
+  await until(() => prints('The engine was restarted.') && lastLine().endsWith('> halfway'), () => 'the typed line in the new engine, but\n' + screen());
+  expect(engine.ended && !prints('0x2222'), 'the old engine still runs or its terminal has other lines\n' + screen());
+  ctrlC();
+  submit('%v 0x3330+3');
+  await shows('0x3333', 'the new engine');
+});
+
+check('a terminal that is closed as soon as it is open leaves no error', async () => {
+  await twoFiles();
+  // more than one screen, which xterm measures again when it is back.
+  submit('?e ' + 'long '.repeat(600) + 'end');
+  await shows('long end', 'the terminal');
+  drawer('Hide');
+  await until(() => !terminalInput(), 'the closed drawer');
+  // a slow screen, so the terminal goes before the frame that it asked for.
+  const { requestAnimationFrame } = window;
+  window.requestAnimationFrame = draw => setTimeout(() => requestAnimationFrame(draw), 300);
+  try {
+    const opened = atOnce(terminalInput, () => pause(100));
+    drawer('Show');
+    await opened;
+    drawer('Hide');
+    await pause(1000);
+  } finally {
+    window.requestAnimationFrame = requestAnimationFrame;
+  }
+  drawer('Show');
+  await until(() => terminalInput() && atPrompt(), 'the terminal');
+  drawer('Hide');
 });
 
 check('clear empties the terminal and leaves the prompt', async () => {

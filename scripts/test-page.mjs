@@ -5,7 +5,7 @@ import {
   project, type, choose, give, fixture, tab, active, address, ready, upload, saved, question, entered, launch, add,
   resume, show, home, settled, analyzed, workspace, view, listingName, functions, named, open, line, listing, heading,
   graph, byteAtCursor, select, go, pane, command, rename, comment, unlock, history, shortcut, openPalette, dismiss,
-  callChain, longFunction, run, runCommand, searching, choice, projectChoice, rowChoice, listed,
+  callChain, longFunction, run, runCommand, atOnce, searching, choice, projectChoice, rowChoice, listed,
 } from '/suite/page-kit.mjs';
 
 check('every open view follows a rename', async () => {
@@ -474,6 +474,13 @@ check('leaving with an engine that never answers', async () => {
   }
   expect(!missed.length, missed.join(', '));
   expect(waited.every(seconds => seconds < 7.5), 'waited ' + waited.map(Math.round) + ' s');
+  // the next way out can come before the page has drawn the end of the last one.
+  await asksAfter('going home once more', ways['going home']);
+  const again = atOnce(() => !question(), ways['going home']);
+  button('Keep open', question()).click();
+  await again;
+  await until(question, 'question after going home again at once', 7500);
+  await keepOpen();
   await asksAfter('closing again', ways['closing the tab']);
   const asks = asked.length;
   button('Close without saving', question()).click();

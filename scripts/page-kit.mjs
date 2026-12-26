@@ -43,6 +43,16 @@ export async function until(probe, step, limit = 60000) {
   }
 }
 
+// in the same moment as the page shows it, before anything else can run.
+export const atOnce = (shown, act) => new Promise((resolve, reject) => {
+  const watch = new MutationObserver(() => {
+    if (!shown()) return;
+    watch.disconnect();
+    try { resolve(act()); } catch (error) { reject(error); }
+  });
+  watch.observe(document.body, { subtree: true, childList: true, attributes: true });
+});
+
 window.addEventListener('unhandledrejection', event => problems.push('unhandled ' + event.reason));
 // a resize observer that ran out of time reports no error object.
 window.addEventListener('error', event => event.error && problems.push('uncaught ' + event.error));

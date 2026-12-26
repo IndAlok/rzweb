@@ -710,16 +710,14 @@ export default function AnalysisPage() {
 
   const held = useBlocker(useCallback(() => [...instancesRef.current.values()].some(({ ready, instance }) =>
     ready && (instance.temporary || hasUnsavedWork(instance) || unsavedScript(instance))), []));
-  const heldRef = useRef(held);
-  heldRef.current = held;
-  const blocked = !!held;
+  // each way out is a question of its own, also when the next one comes before the page has drawn the end of the last.
   useEffect(() => {
-    if (!blocked) return;
+    if (!held) return;
     void leave([...instancesRef.current.keys()]).then(left => {
-      if (left) heldRef.current?.proceed();
-      else heldRef.current?.reset();
+      if (left) held.proceed();
+      else held.reset();
     });
-  }, [blocked, leave]);
+  }, [held, leave]);
 
   // gives up the running engine and opens the last saved revision in a new one.
   const reopen = useCallback((id: string, { instance }: TabRuntime) => {
