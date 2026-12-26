@@ -66,6 +66,11 @@ export const isLibrary = (name: string) => /(^|\.)imp\./.test(name);
 export { stripAnsi } from '../../../mcp/src/command';
 export { plainText } from '../../../mcp/src/names';
 
+// what the engine prints can hold bytes of the file. they may color a line, but not move the cursor, name a link or make the terminal answer.
+// eslint-disable-next-line no-control-regex
+const controls = /(\x1b\[[0-9;]*m)|(?:\x1b\[|\x9b)[0-9;?]*[ -/]?[@-~]|[\0-\x08\x0b-\x1f\x7f-\x9f]/g;
+export const onlyColored = (text: string) => text.replace(controls, (_, color?: string) => color ?? '');
+
 export function parseAddress(addr: string): number | null {
   const cleaned = addr.trim().toLowerCase();
   if (cleaned.startsWith('0x')) {

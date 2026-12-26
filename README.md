@@ -316,7 +316,7 @@ keep the hashed files of the build before in `assets/`: a browser that comes bac
 
 ### content policy
 
-nothing in RzWeb needs a content policy. a site that sets one needs at least this, written for a `_headers` file:
+the built page brings a policy: scripts come only from the site itself, and nothing in a file can add one. connections stay open, because people name their own model, symbol and local servers. `public/_headers` adds what only the site can say: no other site may show RzWeb in a frame. a site that closes connections as well needs at least this, written for a `_headers` file:
 
 ```text
 /*
@@ -344,9 +344,7 @@ The offline worker verifies the packaged manifest against a digest embedded in t
 
 Settings, Storage shows whether the installation is complete, still running or failed, and why. it needs about 53 MB of site storage, and an update needs that much again next to the installed version. an install that the browser stopped goes on where it was. "Remove offline files" lasts until you choose "Install for offline use".
 
-if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay. it may not open a project that the newer version saved: it says so, leaves the project as it is, and the newer version opens it again.
-
-an update waits until every RzWeb tab is closed, and the page says when one is ready. firefox brings open tabs back after a restart, so close them before you quit it.
+if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay.
 
 the package needs the `LICENSES.txt` that rzwasi writes next to its manifest. the terms of the app are in `licenses.txt`, and Settings links to both.
 
@@ -574,7 +572,7 @@ chrome, edge and other chromium browsers can install the page. it then has a win
 - **Search workspace** finds names, strings, references and instructions, the bytes of the file, or memory as Rizin maps it. Mapped bytes also take a regular expression, such as `https?://\S+`. A result that covers only a part says so, and **Search the rest** goes on from there.
 - Choose a second pane to keep Hex, Terminal, Graph, Disassembly, the function listing or a comparison alongside the main view. The listing marks the line of the selected instruction, and a line address selects its instruction. `Ctrl`/`Cmd`+click on an address opens it in the second pane, which then has a place and a history of its own until **Follow address**. **Pin cursor** holds Hex the same way.
 - **Compare analysis** lists what differs from a saved revision or from another project. The lines above the table say how both sides were read. They warn about another processor, base address, analysis depth or engine build, and name what was not compared. **Compare with…** puts any two functions side by side, also when several share a name.
-- A table exports the rows you see, filtered and sorted, as JSON, CSV or Markdown. The file says where they come from: SHA-256 and size of the binary, saved revision, analysis depth, changed settings, target and engine build. For a CSV that is a second file. Comparisons leave out the texts of comments, and the bytes of instructions unless you tick **Include bytes**.
+- A table exports the rows you see, filtered and sorted, as JSON, CSV or Markdown. The file says where they come from: SHA-256 and size of the binary, saved revision, analysis depth, changed settings, target and engine build. For a CSV that is a second file. A text that a spreadsheet would take for a formula has a `'` before it in a CSV, but not in what you copy. Comparisons leave out the texts of comments, and the bytes of instructions unless you tick **Include bytes**.
 - **Findings report** in the Explorer lists your comments, bookmarks and the functions you named, with the instruction, function, section and file offset of each address. Its exports also hold the notes of the project and, if you tick it, the last comparison of the tab.
 - The function list keeps its width. **Reset layout**, in the palette and in Settings, shows it again beside a single pane, in the first sizes. **Reset preferences** in Settings returns the theme and the other choices there to their defaults. Projects and the switches of extensions stay as they are.
 - On a touch screen the terminal has buttons for `Tab`, the arrow keys and `Ctrl-C`. In a contrast theme of the system, selections use its highlight colors. A listing in a narrow window or pane leaves out the bytes, then the arrows, then the comments that do not fit. **View** > **Columns of the listing** hides addresses and bytes everywhere.

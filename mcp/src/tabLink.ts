@@ -48,6 +48,12 @@ const far = /^far\.([\w-]{22})\.([\w-]{43})$/;
 export const linkTo = (page: string, invite: Invite) =>
   page + mark + [invite.way, invite.way === 'near' ? invite.port : invite.pair, invite.secret].join('.');
 
+// both sides show with it that they have the secret. the secret is never sent: when the client has ended, another program can take its port.
+export async function proofOf(side: 'tab' | 'client', port: number, secret: string, nonce: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode([side, port, nonce, secret].join(' ')));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 // from a whole link or only its part from the # on.
 export function readLink(text: string): Invite | null {
   const at = text.indexOf(mark);

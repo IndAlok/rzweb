@@ -99,7 +99,7 @@ export const markdownTable = (titles: string[], cells: (string | null)[][]) => [
 function quoteCell(value: string | null) {
   if (value === null) return '';
   // a spreadsheet must not read a name as a formula.
-  const literal = /^(?:[\t\r\n]|\s*[=+@-])/.test(value) ? "'" + value : value;
+  const literal = /^(?:[\t\r\n]|\s*[=+@＝＋－＠-])/.test(value) ? "'" + value : value;
   return '"' + literal.replace(/"/g, '""') + '"';
 }
 

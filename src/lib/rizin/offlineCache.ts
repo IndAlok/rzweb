@@ -73,18 +73,6 @@ function requestInstall(worker: ServiceWorker): Promise<string> {
   });
 }
 
-// calls back once an installed update waits for the open pages.
-export async function onWaitingUpdate(ready: () => void) {
-  const registration = await globalThis.navigator?.serviceWorker?.ready;
-  if (!registration) return;
-  const watch = (worker: ServiceWorker | null) => worker?.addEventListener('statechange', () => { if (worker.state === 'installed') ready(); });
-  if (registration.waiting) ready();
-  watch(registration.installing);
-  registration.addEventListener('updatefound', () => watch(registration.installing));
-}
-
-export const updateReady = 'Close every RzWeb tab, then open RzWeb again. Saved projects stay.';
-
 let requested: Promise<void> | undefined;
 
 // waits for an install that is running. resolves with the reason if the last one failed.

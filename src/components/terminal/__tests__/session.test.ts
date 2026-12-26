@@ -665,3 +665,33 @@ it('says in a help text what the comparison with native rizin left open', async 
   engine.reply('| s [<addr>] # Seek');
   expect((await screen()).slice(-3)).toEqual(['Could not read which commands are verified. HTTP 503', '| s [<addr>] # Seek', '[0x1000]>']);
 });
+
+it('ends a color of the file with its output, also when it makes text invisible', async () => {
+  const { engine, term, screen, type } = mount(new TerminalSession(), undefined, { cols: 80 });
+  type('cat notes\r');
+  engine.reply(report('shown \x1b[8mgone\n'));
+  const at = (await screen()).findIndex(line => line === '[0x1000]>');
+  const cells = [0, 1, 2].map(x => term.buffer.active.getLine(at)!.getCell(x)!);
+  expect(cells.map(cell => [cell.getChars(), !!cell.isInvisible()])).toEqual([['[', false], ['0', false], ['x', false]]);
+});
+
+it('lets the bytes of a file color the terminal and nothing else', async () => {
+  const session = new TerminalSession();
+  const { engine, term, screen, type } = mount(session, undefined, { cols: 200 });
+  const acted: string[] = [];
+  for (const code of [0, 4, 8, 10, 11, 52]) term.parser.registerOscHandler(code, data => { acted.push(code + ';' + data); return true; });
+  const typed = vi.fn();
+  term.onData(typed);
+  type('cat notes\r');
+  engine.reply(report([
+    'first', 'shown\rfalse', '\x1b[1A\x1b[2Kover\x1b[31mred\x1b[0m\ttab\r', '\x1b[c\x1b[6n\x1bP$qm\x1b\\asked',
+    '\x1b]8;;https://example.org\x07link\x1b]8;;\x07', '\x1b]10;?\x07\x1b]4;1;#000000\x07\x9b2Jend',
+    '\x1b]0;open', 'after it',
+  ].join('\n')));
+  const shown = (await screen()).join('\n');
+  expect(typed).not.toHaveBeenCalled();
+  expect(acted).toEqual([]);
+  for (const text of ['first', 'shownfalse', 'asked', 'link', 'end', 'open', 'after it']) expect(shown).toContain(text);
+  expect(shown).toMatch(/overred +tab/);
+  expect(shown.split('\n').at(-1)).toBe('[0x1000]>');
+});

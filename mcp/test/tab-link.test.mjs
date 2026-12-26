@@ -9,7 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import { linkTo, readLink } from '../dist/tabLink.js';
+import { linkTo, proofOf, readLink } from '../dist/tabLink.js';
 
 const entry = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 const page = 'https://rzweb.example/app/', origin = 'https://rzweb.example';
@@ -24,8 +24,10 @@ async function client(t) {
   return { client, call, invite };
 }
 
-const ask = ({ port, secret }, path, body, headers = {}, signal) => fetch(`http://127.0.0.1:${port}${path}`, {
-  method: 'POST', body: JSON.stringify(body), signal, headers: { Origin: origin, Authorization: 'Bearer ' + secret, ...headers },
+const nonce = 'n'.repeat(36);
+const shown = async ({ port, secret }, side = 'tab') => `Proof ${nonce}.${await proofOf(side, port, secret, nonce)}`;
+const ask = async (invite, path, body, headers = {}, signal) => fetch(`http://127.0.0.1:${invite.port}${path}`, {
+  method: 'POST', body: JSON.stringify(body), signal, headers: { Origin: origin, Authorization: await shown(invite), ...headers },
 });
 
 async function link(invite, hello = { version: 1, tools }) {
@@ -44,7 +46,8 @@ async function link(invite, hello = { version: 1, tools }) {
     text = text.slice(line.length + 1);
     return JSON.parse(line);
   };
-  const { tab } = await read();
+  const { tab, proof } = await read();
+  assert.equal(proof, await proofOf('client', invite.port, invite.secret, nonce), 'the client shows that it has the secret too');
   return { read, close: () => stop.abort(), say: async message => assert.equal((await ask(invite, '/tab/message', message, { 'rzweb-tab': tab })).status, 204) };
 }
 
@@ -211,13 +214,14 @@ test('a tab that sends something else than a message is let go, and the next one
 
 test('only the page gets in, with one try in a second', async t => {
   const { invite } = await client(t);
-  const { port, secret } = await invite(), host = '127.0.0.1:' + port, right = 'Bearer ' + secret;
+  const { port, secret } = await invite(), host = '127.0.0.1:' + port, right = await shown({ port, secret });
   for (const headers of [{ Origin: 'https://evil.example' }, { Origin: 'null' }, {}, { Origin: origin, Host: 'evil.example:' + port }])
     assert.equal((await status(port, { Host: host, Authorization: right, ...headers })).statusCode, 403, JSON.stringify(headers));
   const asked = await status(port, { Host: host, Origin: origin, 'Access-Control-Request-Private-Network': 'true' }, 'OPTIONS');
   assert.equal(asked.headers['access-control-allow-origin'], origin);
   assert.equal(asked.headers['access-control-allow-private-network'], 'true');
-  const tries = await Promise.all(Array.from({ length: 20 }, () => status(port, { Host: host, Origin: origin, Authorization: 'Bearer wrong' })));
+  const wrongs = ['Bearer ' + secret, await shown({ port, secret }, 'client'), await shown({ port: port + 1, secret }), await shown({ port, secret: 'x'.repeat(43) })];
+  const tries = await Promise.all(Array.from({ length: 20 }, (_, at) => status(port, { Host: host, Origin: origin, Authorization: wrongs[at % wrongs.length] })));
   assert.deepEqual(tries.map(({ statusCode }) => statusCode).sort(), [403, ...Array(19).fill(429)]);
   assert.equal((await status(port, { Host: host, Origin: origin, Authorization: right })).statusCode, 429, 'the right one tells nothing meanwhile');
 });

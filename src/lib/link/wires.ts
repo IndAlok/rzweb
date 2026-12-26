@@ -1,6 +1,6 @@
 import { readerOf } from '../../../mcp/src/answerReader';
 import { sealedWire } from '../../../mcp/src/sealedWire';
-import type { Invite, Wire } from '../../../mcp/src/tabLink';
+import { messageLimit, proofOf, type Invite, type Wire } from '../../../mcp/src/tabLink';
 
 // the message is for the person.
 export class LinkError extends Error {}
@@ -28,13 +28,20 @@ const refusals: Record<number, string> = {
   413: 'This answer is too large to send.',
 };
 
+// another program can say anything here.
+function greeting(line: string): { tab?: string; proof?: string } {
+  try { return JSON.parse(line) ?? {}; } catch { return {}; }
+}
+
 async function openNear({ port, secret }: Extract<Invite, { way: 'near' }>, hello: string, signal: AbortSignal): Promise<Wire> {
   const stop = new AbortController();
   signal.addEventListener('abort', () => stop.abort(), { once: true });
+  const nonce = crypto.randomUUID();
+  const [proof, expected] = await Promise.all([proofOf('tab', port, secret, nonce), proofOf('client', port, secret, nonce)]);
   const post = async (path: string, body: string, tab?: string): Promise<Response> => {
     const init: RequestInit = {
       method: 'POST', body, signal: stop.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
-      headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json', ...tab ? { 'Rzweb-Tab': tab } : {} },
+      headers: { Authorization: `Proof ${nonce}.${proof}`, 'Content-Type': 'application/json', ...tab ? { 'Rzweb-Tab': tab } : {} },
     };
     const response = await fetch(`http://127.0.0.1:${port}${path}`, init).catch(async (error: unknown) => {
       throw stop.signal.aborted ? error : new LinkError(await unreachable());
@@ -60,12 +67,17 @@ async function openNear({ port, secret }: Extract<Invite, { way: 'near' }>, hell
       const parts = decoder.decode(value, { stream: true }).split('\n');
       parts[0] = text + parts[0];
       text = parts.pop()!;
+      if (text.length > messageLimit) throw new LinkError('The AI client sent a message that is too large.');
       yield* parts;
     }
   }();
   const first = await lines.next();
   if (first.done) throw new LinkError('The AI client has ended the link.');
-  const { tab } = JSON.parse(first.value) as { tab: string };
+  const { tab, proof: shown } = greeting(first.value);
+  if (!tab || shown !== expected) {
+    stop.abort();
+    throw new LinkError('Another program answered in place of the AI client, so the link was not opened. Get a new link from the AI client.');
+  }
   const finish = (reason: string) => {
     if (over) return;
     over = true;
@@ -89,7 +101,10 @@ async function openNear({ port, secret }: Extract<Invite, { way: 'near' }>, hell
   setTimeout(async () => {
     try {
       for await (const line of lines) if (line && !over) wire.onmessage(line);
-    } catch { /* an ended connection, told below */ }
+    } catch (error) {
+      // anything else is an ended connection, told below.
+      if (error instanceof LinkError) finish(error.message);
+    }
     finish('The AI client was closed.');
   });
   return wire;
