@@ -410,7 +410,7 @@ export class TerminalSession {
       return this.next();
     }
     const started = performance.now();
-    const answer = script === undefined ? engine.executeCommandDetailed(own?.list ?? command) : engine.runScript(script, 'rz');
+    const answer = script === undefined ? engine.executeCommandDetailed(own?.list ?? command, undefined, true) : engine.runScript(script, 'rz');
     this.running = { command, id: answer.id };
     this.draw();
     this.host?.changed();

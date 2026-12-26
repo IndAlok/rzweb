@@ -24,6 +24,7 @@ const reasons = new Map(Object.entries({
   ye: `${editor} ywx <hex> puts bytes into the clipboard and yx shows them.`,
   wfs: 'This writes what arrives over a network connection, which commands cannot open here. wff <file> writes the bytes of a file and wx those you type.',
   'afs!': `${editor} afs shows the signature of a function and afs <signature> changes it.`,
+  abll: 'Rizin names this verbose list of the basic blocks but has none. abl and ablt list them, ablj prints them as JSON.',
   ...Object.fromEntries(['aeli', 'aelir'].map(name => [name, 'Interrupt handlers of the emulator are native libraries, which cannot be loaded here, so there is none to list or remove. aeip @ <address> sets the emulator behind an interrupt.'])),
   ...Object.fromEntries(['L', 'L-'].map(name => [name, `${plugins} La lists the processors that are built in, Lc the extensions, Ld the debuggers and Lo the ways to open files.`])),
   toe: `${editor} tc <type> shows a type as C code and td "struct name { int a; };" defines one. In the page, the Types view edits them.`,

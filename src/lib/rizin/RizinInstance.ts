@@ -363,8 +363,9 @@ export class RizinInstance {
     return requireComplete(await this.executeCommandDetailed(command));
   }
 
-  executeCommandDetailed(command: string, maxOutputBytes?: number) {
-    return this.send<'executeCommand'>({ id: ++this.nextId, method: 'executeCommand', command, maxOutputBytes });
+  // rizin remembers what a person types, for `_` and `_s`.
+  executeCommandDetailed(command: string, maxOutputBytes?: number, typed?: boolean) {
+    return this.send<'executeCommand'>({ id: ++this.nextId, method: 'executeCommand', command, maxOutputBytes, typed });
   }
 
   // the page went to another address, where the next command runs.

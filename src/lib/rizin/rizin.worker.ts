@@ -337,7 +337,7 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'editAnnotation':
       return active.editAnnotation(request.edit);
     case 'executeCommand':
-      return active.executeCommandDetailed(request.command, request.maxOutputBytes);
+      return active.executeCommandDetailed(request.command, request.maxOutputBytes, request.typed ?? false);
     case 'seek':
       active.seek(request.address);
       return {};
