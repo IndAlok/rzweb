@@ -519,7 +519,7 @@ Firefox is the default. Set `RZWEB_BROWSER=chromium` for headless Chromium or `R
 
 The smoke test uses a temporary profile. Its server stops serving app resources once the worker takes control. The packager checks the archive against the worker's resource list and the runtime manifest.
 
-Run `RZWEB_EXCHANGE=1 npm run test:offline` with `RZWEB_NATIVE` and `RZWEB_WASM_DIR` set to add a local SDK round trip. Install the dependencies under `mcp/` first. The harness exchanges its own synthetic project over loopback and compares the saved function list, comments and main instruction with the matching native session driver. This test-only route is absent from the application.
+Run `python3 scripts/run-suites.py chromium exchange` with `RZWEB_NATIVE` and `RZWEB_WASM_DIR` set to add a local SDK round trip. Build `mcp/` first. The harness exchanges its own synthetic project over loopback and compares the saved function list, comments and main instruction with the matching native session driver. This test-only route is absent from the application.
 
 `python3 scripts/run-suites.py chromium` runs every suite, or the ones you name, each with a fresh profile, and lists at the end what failed. it needs `RZWEB_FIXTURES` and `RZWEB_CONTAINERS`, the folders in `.github/samples.tar.xz`. one after the other they take about 20 minutes in chromium, 28 in firefox and 45 in webkit on a machine of github. a new `scripts/test-<name>.mjs` is found by its first lines.
 

@@ -42,7 +42,8 @@ test('an address is named by its section, its function or the closest flag, and 
 });
 
 // the tables that the server words differently. their rules are in records.test.ts.
-const reworked = ['CClj', 'ahlj', 'ecHj', 'Cslj', 'omlj', 'ihj'];
+const hostOnly = ['debug', 'procpid', 'ptrace', 'self', 'shm'];
+const reworked = ['Lcj', 'LDj', 'Lpj', 'Loj', 'CClj', 'ahlj', 'ecHj', 'Cslj', 'omlj', 'ihj'];
 
 for (const file of ['tiny', 'pe64.exe', 'arm.o', 'libexample.so']) {
   test('every report of ' + file + ' equals the native one', { skip, timeout: 300000 }, async t => {
@@ -74,8 +75,11 @@ for (const file of ['tiny', 'pe64.exe', 'arm.o', 'libexample.so']) {
     const report = command => parseNativeJson(answers[command].trim() || '[]');
     let rows = 0;
     for (const table of names) {
-      const want = answers[table].trim() || table !== 'iMj' ? parseRecords(table, answers[table], undefined, report('olj')) : [];
-      const have = (await all('list_records', { table })).map(row => row.record);
+      let want = answers[table].trim() || table !== 'iMj' ? parseRecords(table, answers[table], undefined, report('olj')) : [];
+      let have = (await all('list_records', { table })).map(row => row.record);
+      // the native build also reaches running programs and shared memory, and has no plugins beside those of rizin.
+      if (table === 'Loj') [want, have] = [want, have].map(list => list.filter(({ name }) => !hostOnly.includes(name)));
+      if (table === 'Lcj') have = have.filter(({ name }) => want.some(row => row.name === name));
       // the server adds the slots to an import.
       if (table === 'iij') for (const record of have) delete record.relocations;
       assert.deepEqual(have, JSON.parse(JSON.stringify(want)), table);

@@ -18,7 +18,7 @@ import { formatAddressShort } from '@/lib/utils/format';
 import { tabState } from '@/lib/utils/tabState';
 import { visibleLine, visibleText } from '@/lib/visibleText';
 import { useSettingsStore } from '@/stores';
-import { listingEngines, type DecompilerChoice, type FunctionListing } from '../../../mcp/src/decompiler';
+import { decompilerNames, listingEngines, type DecompilerChoice, type FunctionListing } from '../../../mcp/src/decompiler';
 import { CodeLine, type CodeLook } from './CodeLine';
 import { CodeProblem, NoCode } from './CodeProblem';
 import { FindLine } from './FindLine';
@@ -62,9 +62,6 @@ const create = () => createStore<ViewState>(() => ({ engine: 'auto', query: '' }
 const stateOf = tabState(create);
 const pinnedStateOf = tabState(create);
 
-const labels: Record<DecompilerChoice, string> = {
-  auto: 'Automatic', pdg: 'Ghidra', pdd: 'jsdec', pdc: 'pdc', pseudo: 'Pseudo-disassembly',
-};
 // the head has room for its actions, or for the choice of the engine and the search.
 const WIDE = 900;
 const ROOM = 600;
@@ -273,15 +270,15 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
       <div ref={head} data-head="" className={cn(headLine, 'pl-3')}>
         <span title={name} translate="no" className="min-w-0 truncate font-mono text-xs leading-[inherit]">{name}</span>
         <span className="ml-3 mr-auto shrink-0 pr-3 tabular-nums text-ink-3">
-          <span role="status">{lines.length ? `${lines.length.toLocaleString()} ${lines.length === 1 ? 'line' : 'lines'}${single || middle && engine === result!.engine ? '' : ', ' + labels[result!.engine]}` : !problem && loading && 'Rendering function'}</span>
+          <span role="status">{lines.length ? `${lines.length.toLocaleString()} ${lines.length === 1 ? 'line' : 'lines'}${single || middle && engine === result!.engine ? '' : ', ' + decompilerNames[result!.engine]}` : !problem && loading && 'Rendering function'}</span>
           {lines.length > 0 && loading && <span className="late">, updating</span>}
         </span>
         {middle && !single && <select aria-label="Listing engine" value={engine} className="shrink-0 bg-transparent px-2 text-ink-2 hover:bg-line hover:text-ink focus-visible:-outline-offset-2" onChange={event => choose(event.target.value as DecompilerChoice)}>
-          {engines.map(id => <option key={id} value={id}>{labels[id]}</option>)}
+          {engines.map(id => <option key={id} value={id}>{decompilerNames[id]}</option>)}
         </select>}
         {middle && finder}
         <HeadActions wide={wide} actions={actions} first={middle || single ? [] : [
-          { label: 'Listing engine', items: () => engines.map(id => ({ label: labels[id], choice: true, checked: id === engine, run: () => choose(id) })) }, null,
+          { label: 'Listing engine', items: () => engines.map(id => ({ label: decompilerNames[id], choice: true, checked: id === engine, run: () => choose(id) })) }, null,
         ]} />
       </div>
       {!middle && finder}

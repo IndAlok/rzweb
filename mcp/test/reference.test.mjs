@@ -69,7 +69,7 @@ test('the lookups of a target equal the native ones and are empty where rizin ha
   const { call } = await workspace(t);
   for (const file of ['mips.o', 'ppc.o', 'constant.wasm']) {
     const { context_id } = await call('context_create', { path: sample(file) });
-    const [calls, registers, words] = native(sample(file), 'aslj', 'arpj', 'aoda');
+    const [calls, registers, words, formats] = native(sample(file), 'aslj', 'arpj', 'aoda', 'Lij');
     const read = async table => {
       const page = await call('list_records', { context_id, table, limit: 250 });
       while (page.items.length < page.total) page.items.push(...(await call('list_records', { context_id, table, limit: 250, offset: page.items.length })).items);
@@ -80,6 +80,8 @@ test('the lookups of a target equal the native ones and are empty where rizin ha
     assert.deepEqual((await read('arpj')).items.map(({ record }) => [record.name, record.size, record.bit_offset]),
       parseNativeJson(registers).reg_info.map(row => [row.name, row.size, row.offset]));
     assert.equal((await read('aoda')).total, words.split('\n').filter(Boolean).length);
+    assert.equal((await read('Lij')).total, JSON.parse(formats).length);
+    assert.ok((await read('Lcj')).items.some(({ record }) => record.name === 'java' && record.commands === 'java'));
     if (file !== 'mips.o') assert.equal(systemCalls.total, 0);
   }
 });

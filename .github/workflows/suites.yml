@@ -32,7 +32,10 @@ jobs:
     needs: older-engine
     runs-on: ubuntu-latest
     steps:
+      # the last page that this engine fits.
       - uses: actions/checkout@v7
+        with:
+          ref: 675c0e2beb5d1541af19caa8b9d98f3f9706b7e7
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -437,6 +440,11 @@ jobs:
         browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: IndAlok/rzwasi
+          ref: ${{ needs.engine.outputs.commit }}
+          path: rzwasi
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -470,6 +478,19 @@ jobs:
           export RZWEB_BROWSER_BIN
           npm run build:offline
           python3 scripts/run-suites.py ${{ matrix.browser }} online link --limit 300
+      - name: A project to the server and back, compared with the native release
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
+          case ${{ matrix.browser }} in
+            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
+            firefox) RZWEB_BROWSER_BIN=firefox ;;
+            webkit) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+          esac
+          export RZWEB_BROWSER_BIN RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine
+          python3 scripts/run-suites.py ${{ matrix.browser }} exchange --limit 300
       - name: Pages of the server itself
         if: ${{ !cancelled() }}
         env:
