@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { engineRoot } from './engineFolder.js';
 import { move } from './move.js';
 import { inventoryFile, inventoryText, parseInventory } from './runtimeInventory.js';
-import { checkAsset, parseManifest, runtimeFiles } from './runtimeManifest.js';
+import { checkAsset, laterFolder, parseManifest, runtimeFiles, type RuntimeManifest } from './runtimeManifest.js';
 import { atomicWrite } from './store.js';
 
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
@@ -17,6 +17,11 @@ function checkedManifest(data: Uint8Array, digest: string) {
   return parseManifest(new TextDecoder().decode(data));
 }
 
+// several engines have the same signatures, so all share one folder.
+const laterFiles = ({ later = {} }: RuntimeManifest) => [...new Map(Object.values(later).map(asset => [asset.sha256, asset])).values()];
+const present = async (digest: string) =>
+  fs.readFile(path.join(engineRoot(), laterFolder, digest)).then(data => sha256(data) === digest, () => false);
+
 async function complete(folder: string, digest: string): Promise<boolean> {
   try {
     const manifest = checkedManifest(await fs.readFile(path.join(folder, 'manifest.json')), digest);
@@ -24,6 +29,7 @@ async function complete(folder: string, digest: string): Promise<boolean> {
       const data = await fs.readFile(path.join(folder, file));
       checkAsset(manifest, file, data.length, sha256(data));
     }
+    for (const { sha256: name } of laterFiles(manifest)) if (!await present(name)) return false;
     return true;
   } catch {
     return false;
@@ -42,11 +48,11 @@ async function install(places: string[], digest: string): Promise<string> {
   const root = engineRoot(), id = digest.slice(0, 16), folder = path.join(root, id);
   if (await complete(folder, digest)) return 'The engine is already in ' + folder;
   // the next place is asked when a file of the one before is missing or not the right one.
-  const load = async (name: string, check: (data: Uint8Array) => void = () => {}) => {
+  const load = async (name: string, check: (data: Uint8Array) => void = () => {}, from = id) => {
     let failure: unknown;
     for (const place of places) {
       try {
-        const data = await download(`${place}/${id}`, name);
+        const data = await download(`${place}/${from}`, name);
         check(data);
         return data;
       } catch (error) {
@@ -64,6 +70,19 @@ async function install(places: string[], digest: string): Promise<string> {
     for (const file of runtimeFiles) {
       console.log(`${file}, ${Math.ceil(manifest.assets[file].bytes / 2 ** 20)} MiB`);
       await fs.writeFile(path.join(temporary, file), await load(file, data => checkAsset(manifest, file, data.length, sha256(data))));
+    }
+    const missing: ReturnType<typeof laterFiles> = [];
+    for (const asset of laterFiles(manifest)) if (!await present(asset.sha256)) missing.push(asset);
+    if (missing.length) {
+      console.log(`signatures, ${missing.length} files, ${Math.ceil(missing.reduce((sum, { bytes }) => sum + bytes, 0) / 2 ** 20)} MiB`);
+      await fs.mkdir(path.join(root, laterFolder), { recursive: true });
+      await Promise.all(Array.from({ length: 6 }, async () => {
+        for (let asset; (asset = missing.pop());) {
+          const { sha256: name } = asset;
+          const data = await load(name, bytes => { if (sha256(bytes) !== name) throw new Error('A signature file arrived damaged: ' + name); }, laterFolder);
+          await atomicWrite(path.join(root, laterFolder, name), data);
+        }
+      }));
     }
     await fs.writeFile(path.join(temporary, 'LICENSES.txt'), await load('LICENSES.txt'));
     const report = await load(inventoryFile, data => { parseInventory(inventoryText(data), manifest, digest); }).catch((error: Error) => {

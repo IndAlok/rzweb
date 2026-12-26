@@ -96,7 +96,7 @@ const rules: Rule[] = [
   [/^(?:[wyr]|pfw$)/, says(/cannot write at 0x|failed to write|could not write block operation/i), 'Nothing that can be written is mapped there. oml lists the mapped ranges and their permissions.'],
   [/^wao/, says(/invalid operation|analysis op fail/i), 'It fits only some instructions, for example wao nz on a jz. wa <instruction> writes any other.'],
   [/^y(?:[jqpsxy])?$/, asked => says(/no buffer yanked/i)(asked) || asked.name === 'yy' && unexplained(asked), 'The clipboard of Rizin is empty. y 16 copies 16 bytes from the current address, ywx <hex> takes the bytes you type.'],
-  [/^(?:cat|cfj?|cp|mv|rm|sort|uniq|waf|wu|wff|wxf|yfa?|on?\+?)$/, asked => says(/no such file|does not exist|(?:cannot|failed to) (?:open|read (?!\d))/i)(asked) || /^(?:mv|rm)$/.test(asked.name) && unexplained(asked), projectFiles],
+  [/^(?:cat|cfj?|cp|mv|rm|sort|uniq|waf|wu|wff|wxf|yfa?|on?\+?)$/, asked => says(/no such file|does not exist|(?:cannot|failed to) (?:open|move|remove|read (?!\d))/i)(asked) || /^(?:mv|rm)$/.test(asked.name) && unexplained(asked), projectFiles],
   [/^c(?:fj?|[cu]\d?|[cu]d)$/, says(/cannot read \d+ bytes/i), 'The block reaches beyond what is mapped. @!16 makes it 16 bytes for one command, b 16 for all of them.'],
   [/^c(?:[j1248X]|xj?|Xj|aj?)?$/, says(/cannot read \d+ bytes/i), 'Not all of these bytes are mapped. oml lists the mapped ranges.'],
   [/^wcp?j?$/, silent, ({ name }) => committed + (name.startsWith('wcp') ? 'e io.pcache=true keeps them back until wcpi.' : 'In the page, the Hex view lists them under Changes.')],

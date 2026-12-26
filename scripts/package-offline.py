@@ -49,11 +49,14 @@ def package(target, root=root):
         raise ValueError('missing offline shell')
     if '/licenses.txt' not in resources:
         raise ValueError('missing licenses of the app')
+    # the offline copy of a browser keeps these only after their first use.
+    later = sorted({f'runtime/data/{file["sha256"]}' for path in resources if path.endswith('/manifest.json')
+                    for file in json.loads((root / path[1:]).read_bytes()).get('later', {}).values()})
     with NamedTemporaryFile(dir=target.parent, delete=False) as temp:
         staging = Path(temp.name)
     try:
         with ZipFile(staging, 'w', ZIP_DEFLATED) as archive:
-            for name in ['offline.js', '_headers', '_redirects', *(p[1:] for p in resources)]:
+            for name in ['offline.js', '_headers', '_redirects', *(p[1:] for p in resources), *later]:
                 add_file(archive, root / name, name)
         with ZipFile(staging) as archive:
             if archive.read('offline.js') != worker:
@@ -73,6 +76,9 @@ def package(target, root=root):
                 if (resources.get('/' + path) != asset.get('sha256', '')
                         or archive.getinfo(path).file_size != asset['bytes']):
                     raise ValueError(f'inconsistent runtime asset {name}')
+            for name in later:
+                if sha256(archive.read(name)).hexdigest() != Path(name).name:
+                    raise ValueError(f'inconsistent signatures {name}')
         staging.chmod(0o644)
         staging.replace(target)
         print(f'Verified {len(resources)} offline resources in {target}')

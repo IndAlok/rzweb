@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Button, Dialog, DialogPanel } from '@/components/ui';
+import { VisibleText } from '@/components/ui/VisibleText';
 
 export interface UnsavedTab {
   id: string;
@@ -44,7 +45,7 @@ export function LeaveDialog({ kind, tabs, waiting, answer }: LeaveQuestion) {
         <div id={about} className="contents">
           {tabs.map(tab => (
             <p key={tab.id}>
-              {!single && <strong className="block font-semibold text-ink">{tab.name}</strong>}{tab.reason} {tab.project && loss(tab.project)}
+              {!single && <strong className="block font-semibold text-ink"><VisibleText text={tab.name} /></strong>}{tab.reason} {tab.project && loss(tab.project)}
             </p>
           ))}
           {waiting && <p>{stop ? 'This closes by itself when Rizin finishes.' : 'This closes by itself when saving finishes.'}</p>}

@@ -24,7 +24,7 @@ export function parseTags(text: string) {
   ];
 }
 
-export { reasonOf } from '../../../mcp/src/toolError';
+export { reasonOf } from '../reasons';
 
 // how a project reads its file, when that was chosen.
 export function placeText({ target, loadBase, options }: Pick<RzwebContext, 'target' | 'loadBase' | 'options'>) {

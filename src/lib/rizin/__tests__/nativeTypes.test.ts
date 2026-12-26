@@ -80,8 +80,8 @@ parity('creates a function under the name that rizin would give it', async conte
   expect(await session.editFunction(at, { kind: 'create', name })).toMatchObject({ changed: true });
   expect(await read('afij @ ' + at)).toEqual(parseNativeJson(created));
   await session.editFunction(at, { kind: 'remove' });
-  for (const wrong of ['', 'two words', 'a;b', 'x'.repeat(256)]) {
-    await expect(session.editFunction(at, { kind: 'create', name: wrong })).rejects.toThrow('letters, digits, dots or underscores');
+  for (const wrong of ['', ' b', 'a\tb', 'a\\b', 'x'.repeat(256)]) {
+    await expect(session.editFunction(at, { kind: 'create', name: wrong })).rejects.toThrow('A function name has 1 to 255 characters');
   }
   expect(await read('afij @ ' + at)).toEqual([]);
 });

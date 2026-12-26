@@ -4,8 +4,9 @@ import { debugProblem } from '../../../mcp/src/elfCompanion';
 import { codeOf, type ErrorCode } from '../../../mcp/src/toolError';
 import { runtimeKey } from '../../../mcp/src/stages';
 import { download, verifiedRuntime } from './runtimeAssets';
-import { checkSessionExports, hasPatch, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
+import { checkSessionExports, hasPatch, laterFolder, type RuntimeManifest } from '../../../mcp/src/runtimeManifest';
 
+import { EngineData } from './engineData';
 import { RizinSession } from './rizinSession';
 import { reasonOf } from './scripts';
 import type { RizinModule } from './RizinLoader';
@@ -66,6 +67,7 @@ function notifyFailure(message: string, code?: ErrorCode): void {
 }
 
 let runtimeManifest: RuntimeManifest | undefined;
+let engineData: EngineData | undefined;
 let session: RizinSession | null = null;
 const searches = new Set<number>();
 const calls = new Map<number, AbortController>();
@@ -130,6 +132,14 @@ function createModuleConfig(): Record<string, unknown> {
     printErr: (text: string) => {
       (ctx.Module as RizinModule | undefined)?._printErrHandler?.(text);
     },
+    readLater: (digest: string) => {
+      try {
+        return engineData!.read(digest);
+      } catch (error) {
+        session?.signaturesMissing((error as Error).message);
+        throw error;
+      }
+    },
     onRuntimeInitialized: () => {
       try {
         if (runtimeManifest) checkSessionExports(ctx.Module as Record<string, unknown>, runtimeManifest);
@@ -142,6 +152,7 @@ function createModuleConfig(): Record<string, unknown> {
           requested: () => stopFlag !== null && Atomics.load(stopFlag, running % stopFlag.length) === running,
           clear: () => { begin(running); },
         };
+        session.engineData = engineData;
         session.reading = (done, total) => {
           const now = performance.now();
           if (now - told < 250) return;
@@ -185,6 +196,7 @@ function downloadProgress() {
 }
 
 const pin = import.meta.env.VITE_RIZIN_MANIFEST_SHA256;
+const mirror = import.meta.env.VITE_WASM_MIRROR_URL;
 
 // in safari some workers start without the service worker, so they look into the offline copy themselves.
 const cachedFetch: typeof fetch = async (url, init) =>
@@ -199,7 +211,6 @@ async function loadRuntime(): Promise<void> {
       .map(name => download(`${WASM_BASE_URL}/${name}`, fetch, received)));
     return startRuntime({ script: scriptOf(glue), module: await WebAssembly.compile(wasm) });
   }
-  const mirror = import.meta.env.VITE_WASM_MIRROR_URL;
   const compiled = new WeakMap<ArrayBuffer, Promise<WebAssembly.Module>>();
   const { manifest, glue, wasm } = await verifiedRuntime(mirror ? [WASM_BASE_URL, mirror] : WASM_BASE_URL, pin, cachedFetch, received, bytes => {
     const module = WebAssembly.compile(bytes);
@@ -257,6 +268,9 @@ async function startRuntime({ script, module, manifest }: Omit<LoadedRuntime, 'm
     mod.hasHeaderImport = hasPatch(manifest, 'header-status');
     mod.databases = manifest.databases;
   }
+  // the engines of a site share the folder beside them, a package of one's own has it inside.
+  engineData = new EngineData((pin ? [WASM_BASE_URL, ...mirror ? [mirror] : []].map(place => place.replace(/[^/]+$/, laterFolder)) : [`${WASM_BASE_URL}/${laterFolder}`]),
+    manifest?.later);
   return runGlue(script);
 }
 
@@ -506,6 +520,14 @@ const long = new Set<RizinRequest['method']>(['startAnalysis', 'executeCommand',
 // cancellation only sets a flag. queueing it behind the analysis deadlocks the control path.
 const outOfTurn = (request: RizinRequest) => request.method === 'cancelAnalysis' || isTool(request) && request.atOnce;
 
+// scripts and tools run their commands without a pause.
+function commandsOf(request: RizinRequest) {
+  if (request.method === 'runScript') return request.source;
+  if (request.method === 'scriptCall') return request.args.join('\n');
+  if (request.method === 'callTool' || request.method === 'changeTool') return Object.values(request.args).flat().join('\n') + (request.name === 'analysis_start' ? '\naaa' : '');
+  return undefined;
+}
+
 async function handleRequest(request: RizinRequest): Promise<void> {
   if (!session) {
     post({ id: request.id, ok: false, error: 'Rizin session is not ready' });
@@ -522,6 +544,8 @@ async function handleRequest(request: RizinRequest): Promise<void> {
     }
   }
   try {
+    const commands = commandsOf(request);
+    if (commands) await session.loadSignatures(commands);
     const result = await dispatch(session, request);
     post({ id: request.id, ok: true, result, state: session.snapshot() });
   } catch (error) {
@@ -534,6 +558,7 @@ async function handleRequest(request: RizinRequest): Promise<void> {
     });
   } finally {
     calls.delete(request.id);
+    if (!outOfTurn(request)) engineData?.release();
   }
 }
 

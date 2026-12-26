@@ -1,5 +1,6 @@
 import type { Address } from '@/lib/rizin/analysisModel';
 import { useMemo, useState } from 'react';
+import { reasonOf } from '@/lib/reasons';
 import { toast } from '@/lib/toast';
 import { Button, Input, Select } from '@/components/ui';
 import { DataTable, type DataColumn, type TableControls } from '@/components/ui/DataTable';
@@ -48,7 +49,7 @@ export function StringsView({ strings, imageSize, onReferences, onAsk, state, on
     try {
       await onReload(wanted);
     } catch (error) {
-      toast.error('Strings not read again', { description: error instanceof Error ? error.message : String(error) });
+      toast.error('Strings not read again', { description: reasonOf(error) });
     } finally {
       setReading(false);
     }

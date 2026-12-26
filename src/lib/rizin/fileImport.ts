@@ -99,9 +99,13 @@ export interface ReadOptions {
   onProgress?: (done: number) => void;
 }
 
+// firefox 115 collects a worker that nobody holds, also in the middle of its work, and no answer comes.
+const working = new Set<Worker>();
+
 // only a worker can read from a large file at once, and hashing one takes a minute.
 export function inWorker<K extends keyof Jobs>(kind: K, ask: Jobs[K]['ask'], { signal, onProgress }: ReadOptions = {}) {
   const worker = new Worker(new URL('./fileImport.worker.ts', import.meta.url), { type: 'module', name: 'file-import' });
+  working.add(worker);
   return new Promise<Jobs[K]['answer']>((resolve, reject) => {
     const stop = () => reject(signal!.reason);
     signal?.addEventListener('abort', stop);
@@ -113,7 +117,10 @@ export function inWorker<K extends keyof Jobs>(kind: K, ask: Jobs[K]['ask'], { s
       else onProgress?.(data.done);
     };
     worker.postMessage({ kind, ...ask });
-  }).finally(() => worker.terminate());
+  }).finally(() => {
+    worker.terminate();
+    working.delete(worker);
+  });
 }
 
 export const hashFile = (file: File, options?: ReadOptions) => inWorker('hash', { file }, options);

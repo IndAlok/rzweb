@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
-import { listingEngines } from '../../../../mcp/src/decompiler';
+import { listingEngines, reads } from '../../../../mcp/src/decompiler';
 import { Archive } from '../../../../mcp/src/containers/archive';
 import { finish, whole } from '../../../../mcp/src/containers/container';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
@@ -43,7 +43,29 @@ parity('describes every file as the release does', async ({ onTestFinished }) =>
   expect(found.tiny.look).toBeUndefined();
   expect(found['windows.obj'].base).toBeNull();
   expect(found['sparc.o'].resources.pseudocode).toBe(false);
-  expect(resourceText(found['fixture.nes'].resources)).toBe('1 calling convention, no syscalls, 121 types, 500 prototypes, pseudocode, no decompiler');
+  const jsdec = found.tiny.resources.decompilers.includes('pdd');
+  expect(resourceText(found['fixture.nes'].resources)).toBe('1 calling convention, no syscalls, 121 types, 500 prototypes, pseudocode, ' + (jsdec ? 'decompiler jsdec' : 'no decompiler'));
+  expect(resourceText(found['msp430.o'].resources)).toMatch(/, no decompiler$/);
+}, 600_000);
+
+withEngine('names jsdec for the processors that it does not refuse, and for no other', async ({ skip, onTestFinished }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  await session.open({ name: 'raw.bin', data: fixture('raw.bin') }, { deferAnalysis: true, enableCache: false });
+  if (!session.capabilities().decompilers.includes('pdd')) skip();
+  await session.executeCommand('af+ 0 one;afb+ 0 0 4');
+  const wrong: string[] = [];
+  let refused = 0;
+  for (const { arch } of await session.listProcessors()) {
+    // `asm.arch` refuses i4004, because the bits of the one before do not fit it.
+    if (arch === 'i4004') continue;
+    const { output: said } = await session.executeCommandDetailed(`e asm.arch=${arch};pddj`);
+    const no = said.includes(arch + ' is not currently supported');
+    refused += Number(no);
+    if (no === reads('pdd', arch)) wrong.push(arch + ': ' + said.slice(0, 80));
+  }
+  expect(wrong).toEqual([]);
+  expect(refused).toBeGreaterThan(40);
 }, 600_000);
 
 parity('describes a file with a chosen processor or base as the release opens it', async ({ onTestFinished }) => {

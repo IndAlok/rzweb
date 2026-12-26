@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,9 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
   const home = await mkdtemp(join(tmpdir(), 'rzweb-engine-'));
   const files = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(join(RZWEB_WASM_DIR, name))])));
   const site = {}, requests = [];
+  // the signatures of all engines lie in one folder.
+  const later = [...new Set(Object.values(JSON.parse(files['manifest.json']).later ?? {}).map(({ sha256 }) => sha256))];
+  for (const name of later) site['/engine/data/' + name] = await readFile(join(RZWEB_WASM_DIR, 'data', name));
   const publish = (change = {}) => {
     const now = { ...files, ...change };
     const digest = createHash('sha256').update(now['manifest.json']).digest('hex');
@@ -49,7 +52,7 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
     return text;
   };
   const engines = join(home, '.rzweb', 'engine');
-  const kept = async () => (await readdir(engines)).sort();
+  const kept = async () => (await readdir(engines)).filter(name => name !== 'data').sort();
   const serve = () => start(t, [], { HOME: home, USERPROFILE: home, RZWEB_WASM_DIR: '', RZWEB_INVENTORY: '' });
 
   const none = await serve();
@@ -112,7 +115,9 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
   await (await serve()).call('runtime_inventory', {}, 'unavailable');
 
   const newer = publish(next);
+  requests.length = 0;
   await fetchEngine(newer);
+  assert.deepEqual(requests.filter(path => path.startsWith('/engine/data/')), []);
   // the second place has the same files, and they are checked too.
   const third = publish({ 'manifest.json': Buffer.concat([next['manifest.json'], Buffer.from('\n')]) });
   for (const name of names) {
@@ -129,6 +134,25 @@ test('the server runs the engine of the site after one command', { skip: !RZWEB_
   await fetchEngine(newer);
   assert.equal((await (await serve()).call('runtime_info')).build, newer);
   assert.deepEqual(await kept(), [digest, newer, third].map(name => name.slice(0, 16)).concat('current.json').sort());
+});
+
+test('signatures come with the engine, and one that is missing or damaged is named', { skip: !RZWEB_WASM_DIR || !sample, timeout: 60000 }, async t => {
+  const { later } = JSON.parse(await readFile(join(RZWEB_WASM_DIR, 'manifest.json'), 'utf8'));
+  if (!later) return t.skip('this engine is from before its signatures');
+  const dir = await mkdtemp(join(tmpdir(), 'rzweb-engine-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await cp(RZWEB_WASM_DIR, dir, { recursive: true });
+  const { call, client } = await start(t, ['--allow-raw'], { RZWEB_WASM_DIR: dir, RZWEB_INVENTORY: '' });
+  const { context_id } = await call('context_create', { path: sample });
+  const file = join(dir, 'data', later['sigdb/elf/x86/64/ubuntu-musl.sig'].sha256);
+  const apply = async () => JSON.stringify(await client.callTool({ name: 'command', arguments: { context_id, command: 'aa;Fa x86/64/ubuntu-musl' } }));
+  const complete = await apply();
+  assert.match(complete, /Applying elf\/x86\/64\/ubuntu-musl/);
+  assert.doesNotMatch(complete, /could not be read/);
+  await writeFile(file, 'other');
+  assert.match(await apply(), /ubuntu-musl\.sig could not be read: .* is damaged/);
+  await rm(file);
+  assert.match(await apply(), /ubuntu-musl\.sig could not be read: it is not beside the engine/);
 });
 
 test('an engine that cannot start is named, and the server goes on', { skip: !RZWEB_WASM_DIR || !sample, timeout: 60000 }, async t => {

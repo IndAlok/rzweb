@@ -3,6 +3,7 @@ import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
 import { useWork, type Report } from '@/components/file/Work';
 import { Button, Dialog, DialogPanel } from '@/components/ui';
+import { VisibleText } from '@/components/ui/VisibleText';
 import type { RzwebContext } from '@/lib/rizin';
 import { hasArtifact, storageRefused } from '@/lib/rizin/contextList';
 import type { ProjectBundle } from '@/lib/rizin/projectBundle';
@@ -133,7 +134,7 @@ export function useProjectFiles({ onOpen, onAdded, onDatabase }: Options) {
         }} />
       {work.view}
       {question && <Dialog open onOpenChange={() => setQuestion(null)}>
-        <DialogPanel width="sm" title={<><span translate="no">{question.copy.name}</span> is already in the library</>}
+        <DialogPanel width="sm" title={<><span translate="no"><VisibleText text={question.copy.name} /></span> is already in the library</>}
           text={`The saved project has the same file and analysis as this project file. It was last changed on ${new Date(question.copy.updatedAt).toLocaleString()}.`}
           actions={<>
             <Button variant="outline" onClick={() => answer(() => add(question.bundle, question.from))}>Keep both</Button>

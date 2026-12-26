@@ -19,6 +19,10 @@ export interface FunctionListing {
   notice?: string;
 }
 
+// what `libdec/archs.js` of jsdec names. it refuses every other processor.
+const jsdecProcessors = ['6502', '8051', 'arm', 'avr', 'dalvik', 'm68k', 'mips', 'ppc', 'riscv', 'sh', 'sparc', 'v850', 'wasm', 'x86'];
+export const reads = (engine: string, arch: string | null) => engine !== 'pdd' || !!arch && jsdecProcessors.includes(arch);
+
 export function listingEngines(commands: Record<string, unknown>) {
   return pluginCommands.filter((name) => Object.prototype.hasOwnProperty.call(commands, name));
 }

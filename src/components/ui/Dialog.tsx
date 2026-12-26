@@ -3,6 +3,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useCloseRequest } from '@/hooks/useCloseRequest';
 import { cn } from '@/lib/utils';
+import { visibleText } from '@/lib/visibleText';
 
 const Dialog = DialogPrimitive.Root;
 const DialogPortal = DialogPrimitive.Portal;
@@ -96,7 +97,7 @@ const DialogPanel = ({ title, text, width = 'md', tall, actions, submit, focusFi
   useKeysInside(panel);
   const parts = <>
     <div className="shrink-0 pb-3 pl-5 pr-14 pt-4 short:py-2">
-      <DialogTitle className="[overflow-wrap:anywhere]">{title}</DialogTitle>
+      <DialogTitle className="[overflow-wrap:anywhere]">{typeof title === 'string' ? visibleText(title) : title}</DialogTitle>
       {text && <DialogPrimitive.Description asChild><div className="mt-1 max-w-prose text-ink-2 [overflow-wrap:anywhere]">{text}</div></DialogPrimitive.Description>}
     </div>
     {children && <div className={cn('scroll-edges min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-1 low:flex-none low:overflow-visible', className)}>{children}</div>}

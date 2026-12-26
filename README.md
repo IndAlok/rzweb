@@ -32,7 +32,7 @@ RzWeb is a browser UI for [Rizin](https://rizin.re) compiled to WebAssembly. You
 
 Each open binary is a project. Artifact bytes, a current `.rzdb`, and a short revision history live in IndexedDB. Home can resume a hash or start a new project on the same file. One tab is one worker. Close the tab and that core dies.
 
-The WASM build comes from [rzwasi](https://github.com/IndAlok/rzwasi). Stock Pages WASM has no jsdec or rz-ghidra. Decompiler view uses `pdg`, `pdd`, or `pdc` when the build ships one, otherwise `pdf` with `asm.pseudo`. Architectures without pseudo syntax, such as RISC-V, get plain disassembly.
+The WASM build comes from [rzwasi](https://github.com/IndAlok/rzwasi). It has the jsdec decompiler (`pdd`) of Rizin's plugin catalog built in. **Info** lists the plugins of the engine, and **Settings, Runtime** their commits and licenses. Decompiler view uses jsdec for the functions that it can read, otherwise `pdf` with `asm.pseudo`, and says why. Architectures without pseudo syntax, such as RISC-V, get plain disassembly.
 
 An MCP server lives in [`mcp/`](mcp/). Same wasm, contexts on disk. Point any MCP client at it. it sends nothing itself unless you allow it, but a client with a hosted model passes the answers on to that provider. it can also [work on the file in a browser tab](mcp/README.md#a-file-in-a-browser-tab). See that folder.
 
@@ -214,7 +214,7 @@ RzWeb asks before the first run of an extension, and again when its text has cha
 - Cancel, Stop and Ctrl+C end a command where Rizin looks for them, often within a second. An unfinished analysis stage is undone. A few commands never look, such as `p8` over millions of bytes, and a page without cross-origin isolation cannot ask. The app then offers to restart the engine from the last save.
 - Live restore requires `rzweb_apply_project`. Cold open can use the older path-based loader.
 - Explorer JSON preserves integers above JavaScript's safe range as decimal strings.
-- jsdec is an opt-in rzwasi build. Point `VITE_WASM_BASE_URL` at that dist. Do not make it the default Pages build.
+- rz-frida attaches to running programs and rz-silhouette opens a network connection of its own, so neither of them runs here.
 
 ## browsers
 
@@ -343,6 +343,8 @@ Use a packaged [rzwasi](https://github.com/IndAlok/rzwasi) build with `manifest.
 The offline worker verifies the packaged manifest against a digest embedded in the app and checks both runtime files before loading them. Export important projects separately. The browser may evict local storage.
 
 Settings, Storage shows whether the installation is complete, still running or failed, and why. it needs about 53 MB of site storage, and an update needs that much again next to the installed version. an install that the browser stopped goes on where it was. "Remove offline files" lasts until you choose "Install for offline use".
+
+the function signatures of rizin come with the engine, 50 MB for all formats and processors. an analysis loads those that fit its file, 19 MB at most, compares them with the manifest and keeps them for the next file and for work without a connection. when some do not arrive, the analysis goes on and the page says that library functions may have no names.
 
 if a new version doesn't start, open `/offline-recovery.html` on the same address and choose the previous one. saved projects stay. it may not open a project that the newer version saved: it says so, leaves the project as it is, and the newer version opens it again.
 
@@ -483,7 +485,7 @@ python3 scripts/measure.py tables measurements
 
 ### behind a proxy
 
-- the page loads the engine from the host in `engine.json`, and from the one in `online.json` when that fails. a proxy or blocker has to let one of them through, with files of 48 mb. an [offline build](#local-runtime-and-offline-build) on a server of your own network needs neither.
+- the page loads the engine from the host in `engine.json`, and from the one in `online.json` when that fails. a proxy or blocker has to let one of them through, with files of 48 mb. the signatures lie in `engine/data` beside it. an [offline build](#local-runtime-and-offline-build) on a server of your own network needs neither.
 - `Runtime manifest mismatch.` on one network only means that something there changes the files or answers with a page of its own. ask for an exception for the host.
 - a proxy in front of your own copy has to pass on the headers in `public/_headers`. `node scripts/check-site.mjs <address> dist` names each one that is missing.
 - a proxy that opens https needs its certificate among the trusted ones of the system, or of firefox.
@@ -584,7 +586,7 @@ chrome, edge and other chromium browsers can install the page. it then has a win
 - In Flags, **Edit** changes the address, size, original name, comment or space of one flag. Other flags at its address stay as they are.
 - Imports lists the stub of each name and the relocation that fills in its address. Click either one to follow it.
 - Explorer lists the files that belong to a project, such as libraries, sources and a debug file. a debug file must be of the very same build: an ELF file with the build ID or debug link of the program, a PDB with its GUID and age, or the file in `Contents/Resources/DWARF` of a `.dSYM` folder with its UUID. source lines are there at once, names and types after **Analyze again with this debug file**. Rizin reads no lines from a PDB. the only limit is the memory: a file of 25 MB with 1.5 million source lines took 19 seconds, and Rizin ran out of its 4 GiB with 5.9 million. a project stays as it was then. **Find debug file** looks for the file on a symbol server, by the build ID of an ELF file or by the PDB name with GUID and age: it shows which address gets what, asks only when you press **Look up**, and tells the size before the download. the usual server for ELF files, `debuginfod.elfutils.org`, answers web pages. those of Microsoft and Debian do not: for them there is a link, or the tool `find_debug_file` of the [local server](mcp/README.md). project files name attached files with their SHA-256 and carry their bytes when you ask for it in **Project history**.
-- a signature file (`.sig`, `.pat`) or a pack of them, added in the same place, names the functions with the same code: **Apply signatures** lists each match. a pack says its license and the release of Rizin it is for, and one with changed files is refused. nothing is downloaded.
+- a signature file (`.sig`, `.pat`) or a pack of them, added in the same place, names the functions with the same code, for libraries that the signatures of the engine do not know: **Apply signatures** lists each match. a pack says its license and the release of Rizin it is for, and one with changed files is refused. nothing is downloaded.
 - **Read as a format** under Tools reads a file header or another record at an address, with the descriptions of Rizin or a format file (`pfn` lines) that you added.
 - **Checksums** in the menu of the hex view covers the selection or the whole file. `=` in the search field calculates (`=main+0x10*4`), assembles (`=mov eax, 1`) and disassembles (`=90c3`).
 - **Source lines** in Disasm puts file and line above the first instruction of each line. click one for its text. **Attach source folder** finds the files by the end of their paths and asks when several fit. only files that you choose are read.

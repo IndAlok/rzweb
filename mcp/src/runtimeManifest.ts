@@ -1,6 +1,6 @@
 export const runtimeFiles = ['rizin.js', 'rizin.wasm'] as const;
 export type RuntimeFile = (typeof runtimeFiles)[number];
-interface Asset {
+export interface Asset {
   bytes: number;
   sha256: string;
 }
@@ -60,6 +60,8 @@ export interface RuntimeManifest {
   variant: 'full' | 'stock' | 'jsdec';
   plugins?: RuntimePlugin[];
   assets: Record<RuntimeFile, Asset>;
+  // the signatures lie beside the engine under their digest and are read when rizin opens them.
+  later?: Record<string, Asset>;
 }
 
 export interface RuntimePlugin {
@@ -70,6 +72,9 @@ export interface RuntimePlugin {
   commands: string[];
   settings: Record<string, string>;
 }
+
+// published and installed engines share one folder beside them. a package has its own inside.
+export const laterFolder = 'data';
 
 function dictionary(value: unknown, pattern: RegExp): value is Record<string, string> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -116,9 +121,9 @@ export function parseManifest(text: string): RuntimeManifest {
   ) {
     throw new Error('Invalid Rizin runtime manifest.');
   }
-  for (const file of runtimeFiles) {
-    const asset = manifest.assets?.[file];
-    if (!Number.isSafeInteger(asset?.bytes) || asset.bytes < 1 || !/^[a-f0-9]{64}$/.test(asset.sha256)) {
+  const named = [...runtimeFiles.map(file => [file, manifest.assets?.[file]]), ...Object.entries(manifest.later ?? {})] as [string, Asset | undefined][];
+  for (const [file, asset] of named) {
+    if (!asset || !Number.isSafeInteger(asset.bytes) || asset.bytes < 1 || !/^[a-f0-9]{64}$/.test(asset.sha256)) {
       throw new Error('Invalid runtime metadata for ' + file);
     }
   }
@@ -134,7 +139,7 @@ export const hasPlugin = ({ variant, plugins }: RuntimeManifest, name: string) =
   variant === name || !!plugins?.some(plugin => plugin.name === name);
 
 export const versionText = ({ version, sourceDate, variant }: RuntimeManifest) =>
-  `${version}${sourceDate ? ` dev ${sourceDate}` : ''} ${variant}`;
+  `${version}${sourceDate ? ` dev ${sourceDate}` : ''}${variant === 'full' ? '' : ' ' + variant}`;
 
 export function checkAsset(manifest: RuntimeManifest, file: RuntimeFile, bytes: number, digest: string) {
   const expected = manifest.assets[file];

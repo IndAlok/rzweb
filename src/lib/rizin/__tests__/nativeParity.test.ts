@@ -210,6 +210,34 @@ parity(
   },
 );
 
+parity('a function takes every name that native rizin takes, also after a save', async () => {
+  const path = resolve(fixtures!, 'tiny');
+  const taken = ['שלום', 'مرحبا', '函数', 'a b', 'it;s @ 0', "q'r", 'x`y`|z~a'];
+  const session = await startSession();
+  try {
+    const { createContext } = await import('../contextStore');
+    const file = { name: 'tiny', data: Uint8Array.from(readFileSync(path)) };
+    await session.open(file, { contextId: (await createContext(file)).id, deferAnalysis: true, analysisDepth: 1 });
+    await session.startAnalysisJob();
+    const { address } = session.listFunctions({ query: 'main' }).items[0];
+    const { readProject } = await import('../projectBundle');
+    const names = async () => parseNativeJson(await session.executeCommand('afij @ ' + address))[0].name;
+    for (const name of taken) {
+      const quoted = "'" + name.replace(/[\\']/g, '\\$&') + "'";
+      const [native] = reference(path, [`aa;afn ${quoted} @ ${address};afij @ ${address}`]);
+      expect(parseNativeJson(native)[0].name).toBe(name);
+      expect(await session.editAnnotation({ kind: 'function', address, value: name })).toMatchObject({ changed: true, value: name });
+      expect(await names()).toBe(name);
+      const saved = await readProject(await session.exportProject());
+      await session.editAnnotation({ kind: 'function', address, value: 'main' });
+      await session.importProject(saved!.rzdb);
+      expect(await names()).toBe(name);
+    }
+  } finally {
+    await session.close();
+  }
+});
+
 parity('reads the function list again after a new name, and not after a comment', async () => {
   const session = await startSession();
   try {
@@ -239,7 +267,7 @@ parity(
       });
       const read = vi.spyOn(session as unknown as { refreshAnalysisData: (plan: object) => Promise<object> }, 'refreshAnalysisData');
       expect(await session.executeCommandDetailed('zznotarealcommand @ main')).toMatchObject({
-        status: 'unknown', error: "Command 'zznotarealcommand' does not exist.", output: '',
+        status: 'unknown', error: "Command 'zznotarealcommand' does not exist. `?*~zznotarealcommand` searches the help.", output: '',
       });
       expect(read.mock.calls[0][0]).toMatchObject({ refreshFunctions: false, refreshStrings: false });
       await expect(session.executeCommand('zznotarealcommand')).rejects.toThrow('does not exist');

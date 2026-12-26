@@ -203,7 +203,7 @@ it('keeps the active cache on failed install and verifies evicted files before r
   const stores = new Map<string, Map<string, Response>>([[previous, new Map()], ['other', new Map()]]);
   let response = 'wrong';
   const self = {
-    clients: { claim: vi.fn() },
+    registration: {}, clients: { claim: vi.fn() },
     addEventListener: (event: string, fn: (event: unknown) => void) => handlers.set(event, fn),
   };
   const caches = {

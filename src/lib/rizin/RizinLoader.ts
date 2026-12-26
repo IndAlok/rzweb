@@ -53,6 +53,8 @@ interface StartOptions {
 // what the first worker loaded, for those after it.
 let runtime: LoadedRuntime | undefined;
 
+export const linkedPlugins = () => runtime?.manifest.plugins ?? [];
+
 function startWorker({ onProgress, signal, name }: StartOptions): Promise<Worker> {
   return new Promise<Worker>((resolve, reject) => {
     const w = new RizinWorker({ name });
@@ -104,7 +106,7 @@ function startWorker({ onProgress, signal, name }: StartOptions): Promise<Worker
     };
 
     const handleError = (event: ErrorEvent) => {
-      fail(event.message || 'Rizin worker failed to load');
+      fail(event.message || 'The engine did not start. Reload the page.');
     };
 
     w.addEventListener('message', handleMessage);

@@ -229,6 +229,19 @@ check('facts can be copied, opened and explained, and their page keeps its place
   await until(() => address() === '0x1050', 'the entry point');
 });
 
+check('the plugins of the engine are a list with license and command, and lead to the explorer', async () => {
+  await opened('tiny');
+  await view('Info');
+  const sheet = () => find('[role=region][aria-label="Binary info"]');
+  const lead = () => sheet()?.querySelector('[aria-label="Open in Explorer, Plugins"]');
+  await until(lead, 'the list of plugins');
+  const row = [...sheet().querySelectorAll('table[aria-label="Plugins"] tbody tr')].find(node => node.textContent.startsWith('jsdec'));
+  const cells = row && [...row.cells].map(cell => cell.textContent);
+  expect(cells && /^[0-9a-f]{8}$|^\d+\./.test(cells[1]) && cells[2] === 'BSD-3-Clause' && cells[3] === 'pdd', 'jsdec reads ' + cells);
+  lead().click();
+  await until(() => [...document.querySelectorAll('table tbody tr')].some(node => node.getClientRects().length && node.textContent.includes('java')), 'the plugins in the explorer');
+});
+
 check('the record types are one list, and keys choose from it', async () => {
   await opened('debug-pie');
   await explorer('iSj');

@@ -10,7 +10,9 @@ import { readTable } from '@/lib/rizin/records';
 import { formatAddressShort, stripAnsi } from '@/lib/utils/format';
 import type { RizinInstance } from '@/lib/rizin';
 import { Button, Dialog, DialogPanel, Field, Input } from '@/components/ui';
+import { reasonOf } from '@/lib/reasons';
 import { cn } from '@/lib/utils';
+import { HiddenNote } from '@/components/ui/HiddenNote';
 import { visibleText } from '@/lib/visibleText';
 import { downloadBytes } from '@/lib/utils/download';
 import { TypedAddressForm } from './TypedAddressForm';
@@ -52,7 +54,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
   const target = info?.target && namedType(info.target);
   const editType = current?.category === 'type' && rizin.hasApplyProject;
   const editable = editType && /^\w+$/.test(current.name) && rizin.hasHeaderImport;
-  const failed = (at: Problem['at'], error: unknown) => setProblem({ at, text: error instanceof Error ? error.message : String(error) });
+  const failed = (at: Problem['at'], error: unknown) => setProblem({ at, text: reasonOf(error) });
   useEffect(() => {
     if (!current) return;
     let active = true;
@@ -181,6 +183,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
           {props => <textarea {...props} {...asTyped} required rows={14} maxLength={headerByteLimit} disabled={busy} translate="no"
             className="field w-full font-mono text-xs leading-5 low:!h-[60vh]" value={source} onChange={event => setSource(event.target.value)} />}
         </Field>
+        <HiddenNote text={source} />
       </DialogPanel>
     </Dialog>
   );
@@ -202,6 +205,7 @@ export function TypeWorkspace({ rizin, selection, address, close, onEdit }: Prop
             placeholder={'typedef unsigned int ' + current.name + ';'}
             className="field w-full font-mono text-xs leading-5 low:!h-[60vh]" value={definition} onChange={event => setDefinition(event.target.value)} />}
         </Field>
+        <HiddenNote text={definition} />
       </DialogPanel>
     </Dialog>
   );

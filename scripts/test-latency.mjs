@@ -2,7 +2,7 @@
 // run it with RZWEB_LATENCY_RUNS=20 and RZWEB_NATIVE, npm run test:offline
 import {
   log, all, find, button, says, frame, painted, workers, page, expect, until, type, tab, ready, address, launch, add, show, home,
-  analyzed, settled, view, functions, line, go, longFunction, prepare, problems, openPalette, searching, offers, stroke, readTerminal, screen, saved, projectChoice,
+  analyzed, settled, view, functions, line, go, longFunction, prepare, problems, openPalette, searching, offers, stroke, readTerminal, screen, saved, projectChoice, runCommand, engines,
 } from '/suite/page-kit.mjs';
 import { field } from '/suite/frame-kit.mjs';
 
@@ -186,12 +186,13 @@ const actions = {
   },
 };
 
-async function repeat(names, count, prefix = '', more = () => true) {
+async function repeat(names, count, prefix = '', before = () => {}) {
   const stats = {};
   for (const name of names) {
     const samples = {};
-    for (let run = 0; run < count && more(); run++) {
+    for (let run = 0; run < count; run++) {
       const times = {};
+      await before();
       await actions[name](times, run);
       for (const [kind, ms] of Object.entries(times)) (samples[kind] ??= []).push(ms);
     }
@@ -252,6 +253,17 @@ async function graph() {
 
 const running = engine => [...engine.sent.values()].includes('startAnalysis');
 const finished = engine => until(() => engine.count('startAnalysis'), 'finished analysis', 1200000);
+// analyzes an open file again, as often as the actions need it, and then shows the first one.
+const busy = (target, shownName) => async () => {
+  const engine = engines.get(target);
+  if (running(engine)) return;
+  if (!ready(target)) await show(target);
+  await settled(engine);
+  await runCommand('Run analysis');
+  (await until(() => button('Run analysis', find('[role=dialog]') ?? undefined), 'the plan of the analysis')).click();
+  await until(() => running(engine) && !find('[role=dialog]'), 'another analysis of ' + target);
+  if (shownName !== target) await show(shownName);
+};
 // webkitgtk cannot tell.
 const stored = async () => (await navigator.storage?.estimate())?.usage;
 
@@ -301,9 +313,6 @@ try {
     stats['openFile open'] = summary([performance.now() - start]);
     stats['openFile longest gap'] = summary([still()]);
     still = watch();
-    await until(() => functions().length || !running(engine), 'first functions', 600000);
-    // the engine of this file is busy: only the page itself can answer.
-    if (running(engine)) Object.assign(stats, await repeat(['scrollList', 'filterList', 'palette'], runs, 'same file busy: ', () => running(engine)));
     await finished(engine);
     stats['analysis longest gap'] = summary([still()]);
     await settled(engine);
@@ -313,6 +322,7 @@ try {
     await add(other, await binary(sizes.at(-1)));
     await until(() => ready(other) && running(workers.at(-1)), 'analysis of a second file', 600000);
     const second = workers.at(-1);
+    engines.set(other, second);
     const switches = [];
     for (let run = 0; run < runs; run++) {
       for (const target of [name, other]) {
@@ -323,15 +333,17 @@ try {
       }
     }
     stats['switchFile again'] = summary(switches);
-    await show(name);
-    still = watch();
-    const busy = await repeat(every, runs, 'other file busy: ', () => running(second));
-    const gap = still();
-    if (Object.keys(busy).length) Object.assign(stats, busy, { 'other file busy: longest gap': summary([gap]) });
     await finished(second);
     await settled(second);
-    seen.length = 0;
     const storedBytes = await stored() - before;
+    await show(name);
+    Object.assign(stats, await repeat(every, runs, 'other file busy: ', busy(other, name)));
+    await until(() => !running(second), 'the end of the last analysis', 600000);
+    // the engine of this file answers only between two stages, everything else is up to the page.
+    Object.assign(stats, await repeat(every, runs, 'same file busy: ', busy(name, name)));
+    await until(() => !running(engine), 'the end of the last analysis', 600000);
+    await settled(engine);
+    seen.length = 0;
     Object.assign(stats, await openings(size, await binary(size)));
     await keep({ sizeMiB: size, bytes: size * 1024 * 1024, stats, traffic: bytes, storedBytes }, size + ' MiB');
   }
