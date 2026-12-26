@@ -58,7 +58,7 @@ class OldResponse extends Response {}
 Object.defineProperty(OldResponse, 'json', { value: undefined });
 
 // one worker script of a release. several can share a storage, like the browser's.
-function worker(app: Site, caches: Storage, options: { server?: (path: string) => Response | Promise<Response>; quota?: number; estimate?: () => Promise<StorageEstimate> } = {}) {
+function worker(app: Site, caches: Storage, options: { active?: boolean; server?: (path: string) => Response | Promise<Response>; quota?: number; estimate?: () => Promise<StorageEstimate> } = {}) {
   const handlers = new Map<string, (event: object) => void>();
   const requested: string[] = [];
   const claim = vi.fn();
@@ -67,7 +67,7 @@ function worker(app: Site, caches: Storage, options: { server?: (path: string) =
     release: app.release, resources: app.resources, releaseBytes: app.bytes, caches, crypto, URL, Response: OldResponse, Headers,
     setInterval, clearInterval, setTimeout,
     self: {
-      clients: { claim }, skipWaiting, addEventListener: (name: string, run: (event: object) => void) => handlers.set(name, run),
+      registration: { active: options.active ? {} : null }, clients: { claim }, skipWaiting, addEventListener: (name: string, run: (event: object) => void) => handlers.set(name, run),
       navigator: { storage: { estimate: options.estimate ?? (async () => ({ usage: caches.usage, quota: options.quota ?? Infinity })) } },
     },
     location: new URL(app.base + 'offline.js', origin),
@@ -328,6 +328,23 @@ it('keeps offline files removed until the user installs them again', async () =>
     await visit();
     expect(register).toHaveBeenCalledTimes(3);
   }
+});
+
+it('leaves the worker of an open page after a removal, and an update brings no files back', async () => {
+  const caches = new Storage();
+  const active = await installed(first, caches);
+  page(caches, active, { revived: true });
+  await clearCache();
+  // safari starts no engine for a page whose worker was unregistered.
+  expect(await navigator.serviceWorker.getRegistrations()).toHaveLength(1);
+  const update = worker(second, caches, { active: true });
+  await update.send('install');
+  expect(update.requested).toEqual([]);
+  expect(await caches.keys()).toEqual([]);
+  // what is stored gets its update.
+  await active.send('install');
+  await update.send('install');
+  expect(caches.names(second.release)).toEqual(files(second));
 });
 
 it('reports an install whose worker the browser stopped', async () => {

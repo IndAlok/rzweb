@@ -119,9 +119,12 @@ async function installRelease() {
   }
 }
 
-self.addEventListener('install', event => event.waitUntil(installRelease()));
+// the worker of an open page outlives a removal. after that only the user installs again.
+const removed = async () => Boolean(self.registration.active) && !(await caches.keys()).some(isRelease);
 
-// chromium brings back the worker of an open page after a removal without another install event.
+self.addEventListener('install', event => event.waitUntil(removed().then(gone => gone || installRelease())));
+
+// a worker that stayed after a removal gets no other install event.
 self.addEventListener('message', event => {
   if (event.data !== 'install') return;
   const [port] = event.ports;

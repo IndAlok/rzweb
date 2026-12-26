@@ -93,7 +93,8 @@ try {
   if (kept.next < steps.length) {
     await prepare();
     // the browser loads the page again when it closed it, and only the server has it with this file.
-    await (await navigator.serviceWorker?.getRegistration())?.unregister();
+    for (const name of await caches.keys()) if (name.startsWith('rzweb-offline-')) await caches.delete(name);
+    await log('server online');
     const step = steps[kept.next++];
     kept.now = step;
     keep();

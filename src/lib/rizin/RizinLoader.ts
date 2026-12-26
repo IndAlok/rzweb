@@ -106,7 +106,7 @@ function startWorker({ onProgress, signal, name }: StartOptions): Promise<Worker
     };
 
     const handleError = (event: ErrorEvent) => {
-      fail(event.message || 'Rizin worker failed to load');
+      fail(event.message || 'The engine did not start. Reload the page.');
     };
 
     w.addEventListener('message', handleMessage);
