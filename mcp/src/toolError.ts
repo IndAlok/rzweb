@@ -15,6 +15,12 @@ export class ToolError extends Error {
   }
 }
 
+// for a file that is written again, or removed, when it is damaged.
+export const nullIfDamaged = (error: unknown) => {
+  if (error instanceof ToolError && error.code === 'damaged-project') return null;
+  throw error;
+};
+
 // a file that was picked or opened as a blob only answers as long as it stays the same.
 const unreadable = (error: unknown) => ['NotReadableError', 'NotFoundError'].includes((error as Error | null)?.name ?? '');
 

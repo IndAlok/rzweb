@@ -101,12 +101,12 @@ async function read() {
     await new Promise(setImmediate);
   }
   Atomics.store(state, 2, 1);
-  parentPort.postMessage({ kind: 'end', runs, refused, places: seen.size, kept: pool.length });
+  parentPort.postMessage({ kind: 'end', runs, refused, places: seen.size, kept: pool.length, pool });
 }
 
 export async function fuzz(targets, name, { seconds, seed, out, limit = 20 }) {
   const found = [];
-  const total = { name, runs: 0, refused: 0, places: 0, kept: 0, ended: 0 };
+  const total = { name, runs: 0, refused: 0, places: 0, kept: 0, ended: 0, pool: [] };
   const keep = async (kind, text, input) => {
     const file = join(out, `${name.replace(/\W+/g, '-')}-${createHash('sha256').update(input).digest('hex').slice(0, 12)}`);
     await mkdir(out, { recursive: true });
@@ -138,6 +138,7 @@ export async function fuzz(targets, name, { seconds, seed, out, limit = 20 }) {
     worker.on('message', message => {
       if (message.kind !== 'end') return void work.push(keep(message.kind, message.text, message.input));
       done = true;
+      total.pool.push(...message.pool);
       for (const key of ['runs', 'refused']) total[key] += message[key];
       for (const key of ['places', 'kept']) total[key] = Math.max(total[key], message[key]);
     });

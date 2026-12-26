@@ -1,0 +1,18 @@
+vite v7.3.8 building client environment for production...
+<script src="/coi-serviceworker.min.js"> in "/index.html" can't be bundled without type="module" attribute
+transforming...
+
+warn - The `min-*` and `max-*` variants are not supported with a `screens` configuration containing objects.
+../../../../../../rzweb/mcp/node_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+ * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+ * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+
+in "../../../../../../rzweb/mcp/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+../../../../../../rzweb/mcp/node_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "../../../../../../rzweb/mcp/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+✓ 2396 modules transformed.

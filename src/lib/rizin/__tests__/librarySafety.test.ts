@@ -73,7 +73,7 @@ it('repairs a damaged original, and lists files that no project uses', async () 
 
 it('copies the position and debug records of a project into its fork', async () => {
   const ctx = await createContext({ name: 'source', data: Uint8Array.of(7), rzdb: Uint8Array.of(1) });
-  const records: any = { functions: [] };
+  const records: any = { reports: { ixfj: ['a.c'], ixj: [{ file: 'a.c', line: 1, column: 2, addr: 64 }], isj: [{ name: 'main', vaddr: 64 }] } };
   await rememberSeek(ctx.id, '0x40');
   await rememberDebugCompanion(ctx.id, ctx.artifactHash, records);
   const fork = await forkContext(ctx.id);

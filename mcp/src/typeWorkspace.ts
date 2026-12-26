@@ -206,7 +206,7 @@ function headerBytes(source: string) {
   if (new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) !== source)
     throw new Error('The C header must contain valid Unicode.');
   return encoder.encode(code.replace(/\b(?:unsigned|signed|short|long|int|char|double)\b(?:\s+(?:unsigned|signed|short|long|int|char|double)\b)*/g, words => {
-    const name = spellings[words.split(/\s+/).join(' ')];
+    const name = spellings.get(words.split(/\s+/).join(' '));
     return name ? name + words.replace(/[^\n]/g, '') : words;
   }));
 }

@@ -35,6 +35,11 @@ const samples: { file: RizinFile; start: StartState; steps: string[]; end: Recor
     end: { eax: '0x19', esp: '0x7ffef004' }, reason: 'The code went to address 0. A return address that was not given is zero.',
   },
   {
+    // mov eax, 5; fnstcw [esp]
+    file: raw('b805000000 d93c24', 'x86', 32), start: { address: '0x1000' },
+    steps: ['mov eax, 0x05'], end: { eax: '0x5' }, reason: 'fnstcw needs cwd, a register that Rizin does not have for this processor.',
+  },
+  {
     // arm code that calls thumb code with an it block, and returns to an odd address.
     file: raw('04e02de5 010000fa 010080e2 04f09de4 0028 08bf 0720 7047', 'arm', 32), start: { address: '0x1000', registers: named({ lr: '0x2001' }) },
     steps: ['str lr, [sp, -4]!', 'blx 0x1010', 'cmp r0, 0', 'it eq', 'moveq r0, 7', 'bx lr', 'add r0, r0, 1', 'pop {pc}'],

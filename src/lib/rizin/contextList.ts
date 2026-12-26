@@ -1,5 +1,6 @@
 import { runningJobs } from './jobLock';
 import { isStorageRefused, sharedDatabase } from './transaction';
+import { isCard, soundContext } from './soundRecord';
 import type { RzwebContext } from '../context/types';
 
 // what the start page shows of the saved projects. contextStore does everything else with them, and is loaded later.
@@ -56,7 +57,7 @@ export async function settleJobs(contexts: RzwebContext[]): Promise<RzwebContext
   const db = await getDB();
   return Promise.all(contexts.map(async (ctx) => {
     if (ctx.job !== 'analyzing' || running.has(ctx.analysisJobId ?? '')) return ctx;
-    const now = await db.get('contexts', ctx.id) as StoredContext | undefined;
+    const now = soundContext(await db.get('contexts', ctx.id) as StoredContext | undefined);
     return now && (now.job !== 'analyzing' || now.analysisJobId !== ctx.analysisJobId) ? now : {
       ...ctx, job: 'failed' as const,
       jobDetail: `Analysis ended unexpectedly${ctx.jobDetail ? ' during ' + ctx.jobDetail : ''}.`,
@@ -66,18 +67,18 @@ export async function settleJobs(contexts: RzwebContext[]): Promise<RzwebContext
 
 export async function listContexts(): Promise<RzwebContext[]> {
   const db = await getDB();
-  const all = (await db.getAll('contexts')) as StoredContext[];
+  const all = (await db.getAll('contexts') as StoredContext[]).map(soundContext);
   return settleJobs(all.sort((a, b) => b.updatedAt - a.updatedAt));
 }
 
 export async function getContext(id: string): Promise<RzwebContext | undefined> {
   const db = await getDB();
-  return db.get('contexts', id) as Promise<RzwebContext | undefined>;
+  return soundContext(await db.get('contexts', id) as RzwebContext | undefined);
 }
 
 export const hasArtifact = async (hash: string) => await (await getDB()).getKey('artifacts', hash) !== undefined;
 
 export async function readCards(): Promise<Map<string, ProjectCard>> {
   const rows = await (await getDB()).getAll('analysisIndex', IDBKeyRange.bound(cardKey(''), 'card;'));
-  return new Map(rows.map(({ contextId, ...card }) => [contextId.slice(cardKey('').length), card]));
+  return new Map(rows.filter(isCard).map(({ contextId, ...card }) => [contextId.slice(cardKey('').length), card]));
 }

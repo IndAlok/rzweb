@@ -1,10 +1,10 @@
 import { readRecord } from './analysisRecord.js';
 import { nativeComment } from './annotation.js';
-import { trimLog, type LogEntry } from './changeLog.js';
+import { isEntry, trimLog, type LogEntry } from './changeLog.js';
 import type { EditSnapshot } from './editHistory.js';
 import { isLayout, type TextLayout } from './containers/hexText.js';
 import { wantedDebug } from './debugMatch.js';
-import type { CompanionRecords } from './elfCompanion.js';
+import { soundReports, type CompanionRecords } from './elfCompanion.js';
 import { checkFileSize, FileBytes, joinBytes, wholeFileBytes } from './fileBytes.js';
 import { address64, addressValue } from './location.js';
 import { readSealed, u32, writeLargeProject, writeProject, type ProjectBundle, type ProjectMetadata } from './projectBundle.js';
@@ -251,8 +251,7 @@ function validDebug(debug: any, original: FileBytes) {
   // the first records did not describe the file.
   if (schema !== undefined && !(schema === 2 && role === 'debug' && /^[a-f0-9]{64}$/.test(sha256) && [size, addedAt].every(Number.isSafeInteger) && size > 0))
     return false;
-  if (!text(fileName) || !['ixfj', 'ixj', 'isj'].every((name) => Array.isArray(reports?.[name]) && reports[name].length <= 100000))
-    return false;
+  if (!text(fileName) || !soundReports(reports)) return false;
   const { id, name } = wantedDebug(original);
   return identity?.source === 'GNU debug link' ? !!name && name === identity.expectedName : !!id && id === identity?.buildId;
 }
@@ -264,7 +263,7 @@ export function checkWorkspace(value: any, original: FileBytes): Workspace {
   if (!optional(notes, (value) => typeof value === 'string' && value.length <= notesLimit) || !list(tags, text) ||
       !list(bookmarks, (mark) => text(mark?.name) && address64(mark.address) !== null) ||
       !list(searches, (item) => text(item?.name) && validQuery(item.query)) ||
-      !list(log, (entry) => Number.isSafeInteger(entry?.at) && text(entry.text)) ||
+      !list(log, isEntry) ||
       !optional(debug, (records) => validDebug(records, original)) || !optional(layout, (value) => isLayout(value, original.size))) throw invalid();
   return { notes, tags, searches, bookmarks, debug, log: log && trimLog(log), text: layout };
 }
