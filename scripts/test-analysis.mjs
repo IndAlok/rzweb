@@ -76,8 +76,10 @@ async function openType(table, name) {
 }
 async function removeType(table, name) {
   await openType(table, name);
-  window.confirm = () => true;
+  let asked;
+  window.confirm = text => { asked = text; return true; };
   await press('Remove type');
+  await until(() => asked === `Remove type ${name} from this project? The other types stay.`, 'the question, not ' + asked);
   await until(() => !dialog(), 'the removed type');
 }
 

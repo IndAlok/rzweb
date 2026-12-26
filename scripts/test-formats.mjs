@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-formats.mjs npm run test:offline
 import {
   page, find, all, button, says, check, expect, until, type, choose, give, fixture, project, address, upload, entered, tab, resume, home, settled,
-  analyzed, functions, view, history, workspace, saved, projectChoice, readDownloads, line, unlock, runCommand, menuItem, rowChoice, request, store, fillDisk, go, stroke, dismiss, pause, run,
+  analyzed, functions, view, history, showExports, workspace, saved, projectChoice, readDownloads, line, unlock, runCommand, menuItem, rowChoice, request, store, fillDisk, go, stroke, dismiss, pause, run,
 } from '/suite/page-kit.mjs';
 
 const field = (name, root = document) => root.querySelector('[aria-label="' + name + '"]');
@@ -416,6 +416,7 @@ check('a project keeps the format that the ending of its file gave it, as a copy
   await renamed('modem.mdt', 'modem');
   await resume('modem');
   await history();
+  await showExports();
   const download = readDownloads();
   await pressed('Export project', find('[role=dialog]'));
   const file = await download('modem.rzwebprj');

@@ -19,5 +19,5 @@ export function watchInstall() {
 
 export function watchUpdate() {
   if (!PROD || !VITE_RZWEB_OFFLINE) return;
-  void onWaitingUpdate(() => toast.warning('A new version of RzWeb is ready', { id: 'update-ready', description: updateReady }));
+  void onWaitingUpdate(() => toast.warning('A new version of RzWeb is ready', { id: 'update-ready', project: null, description: updateReady }));
 }

@@ -236,8 +236,8 @@ try {
   await switchPanel('Call graph');
   (await until(() => btn('List and paths'), 'call graph')).click();
   await until(() => btn('Site ' + site), 'linked call graph site');
-  btn('Global (capped)').click();
-  await until(() => btn('Global (capped)').getAttribute('aria-pressed') === 'true' && btn('Export') && btn('Diagram'), 'global graph');
+  btn('Whole program').click();
+  await until(() => btn('Whole program').getAttribute('aria-pressed') === 'true' && btn('Export') && btn('Diagram'), 'global graph');
   await log('function and instruction scopes, linked site, references export and call graph OK');
   const listingTab = await until(() => btn('Pseudo-disassembly') || btn('Decompiler'), 'listing tab');
   const expectedEngine = listingTab.textContent.trim() === 'Decompiler' ? 'pdd' : 'pseudo';

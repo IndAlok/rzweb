@@ -129,7 +129,9 @@ export function RevisionHistory({ contextId, disabled, restore, openFork }: Prop
                   <Button size="sm" variant="outline" disabled={locked} onClick={() =>
                     void run(() => pinRevision(contextId, rev.id, !rev.pinned))}>{rev.pinned ? 'Unpin' : 'Pin'}</Button>}
                 {!head && !rev.pinned && <Button size="sm" variant="ghost" disabled={locked} onClick={async () => {
-                  if (await confirmed('Delete this saved revision?', { accept: 'Delete', danger: true, text: 'This cannot be undone.' }))
+                  if (await confirmed(`Delete “${labels[rev.reason]}” of ${new Date(rev.createdAt).toLocaleString()}?`, {
+                    accept: 'Delete', danger: true, text: 'This cannot be undone. The project and its other snapshots stay.',
+                  }))
                     void run(() => deleteRevision(contextId, rev.id));
                 }}>Delete</Button>}
               </div>

@@ -432,6 +432,11 @@ export async function history() {
   await runCommand('Project history');
   await until(() => find('[role=dialog] article'), 'revisions');
 }
+// the files that a project can be saved as, behind the button of the open history.
+export async function showExports() {
+  (await until(() => button('Export', find('[role=dialog]')), 'the button for exports')).click();
+  await until(() => button('Export project', find('[role=dialog]')), 'the exports');
+}
 export async function openSettings(section) {
   await runCommand('Settings');
   await until(() => find('[role=dialog] [role=tablist]'), 'settings');

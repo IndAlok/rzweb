@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { OfflineRecoveryLink } from '@/components/OfflineRecoveryLink';
 import { Busy, Button, Progress } from '@/components/ui';
+import { NoticePlace } from '@/components/ui/Notices';
 import { takeFocus } from '@/lib/panes';
 import type { LoadedBytes } from '@/lib/rizin/rizinProtocol';
 import { cn } from '@/lib/utils';
@@ -60,6 +61,7 @@ export function FirstLoad({ name = '', cancel, ...load }: Load & { name?: string
           {cancel && <Button variant="outline" className="justify-self-start" onClick={cancel}>Cancel opening</Button>}
         </div>
       </main>
+      <NoticePlace className="safe-bottom" />
     </div>
   );
 }

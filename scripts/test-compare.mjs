@@ -1,7 +1,7 @@
 // comparisons and reports in the production ui, with two builds whose differences are known.
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-compare.mjs npm run test:offline
 import {
-  page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, store, project, show, entered, launch, resume, add, analyzed, settled, home, history,
+  page, find, all, button, says, check, expect, until, type, choose, give, tab, saved, store, project, show, entered, launch, resume, add, analyzed, settled, home, history, showExports,
   rename, named, dismiss, select, comment, line, address, view, run, runCommand, choice, rowChoice, records, listing, frame, projectChoice,
 } from '/suite/page-kit.mjs';
 import { after, before, elf, expected } from '/suite/known-builds.mjs';
@@ -274,6 +274,7 @@ check('a project exported without its file opens where that file is known', asyn
   await rename('pick', 'chosen');
   await until(() => named('chosen'), 'new name');
   await history();
+  await showExports();
   button('Export without file').click();
   const bare = await until(() => files.get('shared.without-file.rzwebprj'), 'the project');
   const code = [...before().subarray(0x1000, 0x1010)].join();

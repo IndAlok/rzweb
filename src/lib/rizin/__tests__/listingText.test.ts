@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { RzDisasmLine } from '@/types/rizin';
-import { listingText } from '../listingText';
+import { listingRows } from '../listingRows';
+import { listingText, searchedText } from '../listingText';
 
 const line = (offset: number, disasm: string, bytes: string, comment?: string): RzDisasmLine =>
   ({ offset, size: bytes.length / 2, disasm, bytes, type: 'mov', refs: [], xrefs: [], flags: [], comment });
@@ -32,4 +33,15 @@ it('shows characters that would change a terminal, and does not pad for the byte
 it('copies more lines than a call takes arguments', () => {
   const text = listingText(Array(200_000).fill(line(1, 'nop', '90')), 'rows');
   expect(text).toHaveLength(200_000 * '0x00000001  nop\n'.length - 1);
+});
+
+it('is searched in all that a row shows, and a second line at an address belongs to the first', () => {
+  const rows = [{ ...line(0x1139, 'mov  EAX, 0x2040', 'b840200000', 'First\nSecond'), flags: ['here'], refs: [{ addr: 0x2040, type: 'DATA' }], xrefs: [{ addr: 0x1000, type: 'CALL' }] }, line(0x113e, 'ret', 'c3'), line(0x113e, 'again', '')];
+  const known = { names: new Map(), strings: new Map([[0x2040, 'Hello']]) };
+  const texts = searchedText(rows, listingRows(rows, new Map()), known, true);
+  for (const text of ['here:', '0x1000', '0x00001139', '0x1139', 'b840200000', 'mov eax, 0x2040', 'first', 'second', 'hello']) expect(texts[0]).toContain(text);
+  expect(texts[0]).not.toContain('first second');
+  expect(texts[1]).toContain('again');
+  expect(texts[2]).toBe('');
+  expect(searchedText(rows, listingRows(rows, new Map()), known, false)[0]).not.toContain('b840200000');
 });

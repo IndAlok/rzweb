@@ -330,7 +330,7 @@ check('the call graph: each button', async () => {
   const back = async () => { await drawn('Call graph')(); if (button('Neighborhood', main()).getAttribute('aria-pressed') !== 'true') { button('Neighborhood', main()).click(); await calm(); await drawn('Call graph')(); } };
   await press(back, main, [
     ...ofGraphs(),
-    ['Neighborhood', kind], ['Callers', kind], ['Callees', kind], ['Global (capped)', kind],
+    ['Neighborhood', kind], ['Callers', kind], ['Callees', kind], ['Whole program', kind],
     ['Open', clicks(async () => { await until(() => !find('main[aria-label="Call graph"]') || address(), 'the function'); })],
     ['Center here', clicks(async () => { await calm(); await until(() => button('Fit', main()), 'the graph around it'); })],
   ]);

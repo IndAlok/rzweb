@@ -87,8 +87,11 @@ export function Library({ projects, cards, problem, refused, refresh, opening, e
       refresh();
     },
   });
-  const remove = async ({ id }: RzwebContext) => {
-    if (!await confirmed('Delete this project and its snapshots?', { accept: 'Delete', danger: true, text: 'The binary stays if another project still uses it.' })) return;
+  const remove = async ({ id, name, artifactHash }: RzwebContext) => {
+    const shared = all.some(other => other.id !== id && other.artifactHash === artifactHash);
+    if (!await confirmed(`Delete project “${projectName(name)}”?`, {
+      accept: 'Delete', danger: true, text: 'Its notes and snapshots are deleted too. ' + (shared ? 'The saved file stays, because another project uses it.' : 'So is the copy of the file in this browser. The file that you opened stays on your disk.'),
+    })) return;
     await change('Unable to delete that project.', async () => {
       await (await store()).deleteContext(id);
       forgetProjectSession(id);

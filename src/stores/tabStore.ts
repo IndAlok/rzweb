@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { noDrafts, type Drafts } from '@/lib/commentDrafts';
 import { noTrail, type Trail } from '@/lib/rizin/navigation';
 import type { LoadedFile } from './fileStore';
 import { projectSession } from './sessionStore';
@@ -38,6 +39,7 @@ export interface AnalysisTab {
   question?: string;
   // text for the script editor, until that takes it.
   script?: string;
+  comments: Drafts;
   // what the explorer shows next, until it takes it.
   explore?: { table: 'tj' } | { debug: File };
   // the stage of its analysis while that runs.
@@ -91,7 +93,7 @@ export const useTabStore = create<TabState>((set, get) => ({
     const id = file.id;
     const exists = get().tabs.some((t) => t.id === id);
     if (!exists) {
-      set((state) => ({ tabs: [...state.tabs, { id, file, copy: copyNumber(file.name, state.tabs), trail: noTrail, companion: keptPane(file) }] }));
+      set((state) => ({ tabs: [...state.tabs, { id, file, copy: copyNumber(file.name, state.tabs), trail: noTrail, comments: noDrafts(), companion: keptPane(file) }] }));
     }
     set({ activeTabId: id });
     return id;

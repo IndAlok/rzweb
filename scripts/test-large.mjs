@@ -3,7 +3,7 @@
 // RZWEB_LARGE_MIB chooses their size.
 import {
   page, find, all, button, says, check, expect, until as wait, type, choose, give, project, address, ready, upload, entered, resume, home,
-  settled, analyzed, functions, view, line, unlock, history, dismiss, request, store, go, callChain, saved, run, byteCommand, bytesAt, runCommand,
+  settled, analyzed, functions, view, line, unlock, history, showExports, dismiss, request, store, go, callChain, saved, run, byteCommand, bytesAt, runCommand,
   projectState, projectChoice, libraryChoice, searching,
 } from '/suite/page-kit.mjs';
 
@@ -303,6 +303,7 @@ check('a project file and an export of the library hold the large file and bring
   await home();
   await settled(await resume('large.elf'));
   await history();
+  await showExports();
   await pressed('Export project', find('[role=dialog]'));
   const single = await onDisk('large.elf.rzwebprj');
   expect(single.size > size && single.size < size + 4 * MiB, 'the project has ' + single.size + ' bytes');

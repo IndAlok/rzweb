@@ -74,7 +74,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
 
   async function trim() {
     if (!plan?.count || !await confirmed(`Permanently remove ${counted(plan.count, 'older autosave')} from ${counted(plan.groups.length, 'project')}?`, {
-      accept: 'Remove', danger: true, text: 'This cannot be undone.',
+      accept: 'Remove', danger: true, text: 'This cannot be undone. The projects as they are now and your own snapshots stay.',
     })) return;
     setBusy('Removing…');
     try {
@@ -92,7 +92,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
   }
 
   async function removeOriginal({ hash, fileName }: { hash: string; fileName: string }) {
-    if (!await confirmed(`Permanently remove the stored file “${projectName(fileName)}”?`, { accept: 'Remove', danger: true, text: 'No project uses it. This cannot be undone.' })) return;
+    if (!await confirmed(`Permanently remove the stored file “${projectName(fileName)}”?`, { accept: 'Remove', danger: true, text: 'No project uses it. This cannot be undone. The file that you opened stays on your disk.' })) return;
     setBusy('Removing…');
     try {
       await removeUnusedOriginal(hash);

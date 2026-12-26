@@ -74,6 +74,12 @@ export function copiesOrPastes(event: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' |
 // the key that confirms or drops composed text means nothing else. safari sends it after the composition, with this code.
 export const composes = ({ isComposing, keyCode }: Pick<KeyboardEvent, 'isComposing' | 'keyCode'>) => isComposing || keyCode === 229;
 
+// enter saves a text of several lines. a keyboard on the screen has no second key for a new line, so there it makes one.
+const byTouch = () => matchMedia('(pointer: coarse)').matches;
+export const savesLines = ({ key, shiftKey, ctrlKey, metaKey }: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'metaKey'>) => key === 'Enter' && (ctrlKey || metaKey || (!shiftKey && !byTouch()));
+export const linesKeys = (accept: string, keeps: boolean) => byTouch() ? keeps ? 'Closing keeps the text as a draft.' : ''
+  : `Enter: ${accept.toLowerCase()}. Shift+Enter: new line.` + (keeps ? ' Esc: keep as a draft.' : '');
+
 // held while an address is opened, it goes to the other side of the split.
 export const opensBeside = ({ ctrlKey, metaKey }: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey'>) => ctrlKey || metaKey;
 
@@ -130,7 +136,7 @@ export const GLOBAL_SHORTCUTS: readonly KeyShortcut[] = [
   { keys: ['Arrows'], description: 'Move in the function list' },
   { keys: KEYS.settings, description: 'Settings' },
   { keys: KEYS.shortcuts, description: 'Keyboard shortcuts' },
-  { keys: ['Esc'], description: 'Close dialogs' },
+  { keys: ['Esc'], description: 'Close a dialog, or the newest message' },
 ];
 
 const CODE_KEYS = {
@@ -195,6 +201,7 @@ export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyS
       { keys: ['Arrows'], description: 'Select an instruction' },
       { keys: ['Enter'], description: 'Follow its jump or call' },
       { keys: [MOD_KEY, 'Enter'], description: 'Open what it refers to in the second pane' },
+      { keys: [MOD_KEY, 'F'], description: 'Find a line. Enter and Shift+Enter go through the matches' },
       { keys: ['Shift', 'Arrows'], description: 'Select several instructions' },
       { keys: [MOD_KEY, 'A'], description: 'Select all instructions' },
       { keys: [MOD_KEY, 'C'], description: 'Copy the selected instructions' },
@@ -227,6 +234,7 @@ export const PANEL_SHORTCUTS: readonly { view: ActivePanel; items: readonly KeyS
     view: 'scripts',
     items: [
       { keys: [MOD_KEY, 'Enter'], description: 'Run the script' },
+      { keys: [MOD_KEY, 'F'], description: 'Find in the script' },
       { keys: [MOD_KEY, 'S'], description: 'Save the script' },
       { keys: ['Esc', 'Tab'], description: 'Leave the editor, one key after the other' },
     ],
