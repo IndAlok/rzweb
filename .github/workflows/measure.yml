@@ -2,6 +2,8 @@ name: Measure
 
 # this build and the published site in turns on one machine, for each browser and size. the last job prints the tables.
 on:
+  push:
+    branches: [indalok/port-audit]
   workflow_dispatch:
     inputs:
       runs:
@@ -20,6 +22,7 @@ env:
 
 jobs:
   pin:
+    if: github.event_name != 'push'
     name: Which engine
     runs-on: ubuntu-latest
     outputs:
