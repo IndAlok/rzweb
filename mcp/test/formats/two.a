@@ -1,0 +1,35 @@
+!<arch>
+led.c/          0           0     0     644     1415      `
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "led.h"
+#define N __attribute__((noinline,noclone))
+struct __attribute__((packed)) odd { char pad[3]; unsigned long long magic; char tail[5]; };
+const struct odd oddity = { {1,2,3}, 0x1122334455667788ULL, "end" };
+const char *greeting = "gr\xc3\xb6\xc3\x9f" "e \xe2\x80\x94 \xe5\x90\x8d\xe5\x89\x8d wk";
+const unsigned short wide[] = u"wide wk text";
+ledger_t book[2] = { { 'A', 41, 1.5, {{7,"ab"},{8,"cd"}}, ANGRY, &book[1] }, { 'B', 42, 2.5, {{9,"ef"},{10,"gh"}}, LOST, 0 } };
+int counter;
+N int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+N int walk(ledger_t *l) { int s = 0; while (l) { s += l->id; if (l->mood == ANGRY) counter++; l = l->next; } return s; }
+N int kind(int c) { switch (c) { case 0: return fib(3); case 1: return walk(book); case 2: puts("two wk"); return 7; case 3: return c * 9; case 4: puts(greeting); return 1; case 5: return counter; case 6: return 1234; default: return -1; } }
+#ifdef TWO
+N int added(int a) { for (int i = 0; i < a; i++) counter ^= i * 31; return counter; }
+#endif
+N int price(int q) {
+#ifdef TWO
+	return q * 17 + 5 + added(q);
+#else
+	return q * 13 + 5;
+#endif
+}
+N int orphan(int x) { while (x > 3) { x = x / 2; if (x == 9) return 99; } return x + oddity.magic; }
+int main(int argc, char **argv) { char b[32]; snprintf(b, 32, "%d", price(argc)); puts(b); return kind(argc) + strlen(b); }
+
+led.h/          0           0     0     644     238       `
+#pragma once
+enum mood { CALM = 3, ANGRY = 77, LOST = -5 };
+struct inner { short a; char b[3]; };
+struct ledger { char tag; int id; double worth; struct inner in[2]; enum mood mood; struct ledger *next; };
+typedef struct ledger ledger_t;
