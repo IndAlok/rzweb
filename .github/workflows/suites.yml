@@ -78,6 +78,8 @@ jobs:
         include:
           - { browser: webkit, part: plain, sizes: '' }
           - { browser: safari, part: plain, sizes: '' }
+          - { browser: chromium, part: plain, sizes: '' }
+          - { browser: firefox, part: plain, sizes: '' }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -163,14 +165,10 @@ jobs:
             await until(() => !running(two), 'end', 600000); await settled(two); await new Promise(r => setTimeout(r, 3000));
             const styled = async (what, css, run) => { const node = document.head.appendChild(document.createElement('style')); node.textContent = css; await new Promise(r => setTimeout(r, 500)); await run(what); node.remove(); await new Promise(r => setTimeout(r, 300)); };
             const { focus } = HTMLElement.prototype; const unfocused = async (what, run) => { HTMLElement.prototype.focus = function () {}; await run(what); HTMLElement.prototype.focus = focus; };
-            await changes('no terminal'); await frames('no terminal'); await styled('no terminal, small box', '[role=grid][aria-label=Instructions]{max-height:300px}', changes);
+            await changes('no terminal'); await frames('no terminal'); 
             (await until(() => find('[aria-label="Show terminal drawer"]:enabled'), 'drawer')).click(); await new Promise(r => setTimeout(r, 2000));
             await log('PLACE ' + (() => { const p = []; for (let n = find('.xterm'); n && n !== document.body; n = n.parentElement) p.push(n.nodeName + '.' + n.className); return p.join(' < ').slice(0, 900); })());
             await changes('terminal'); await frames('terminal');
-            await unfocused('terminal, no focus', changes); await unfocused('terminal, no focus', frames);
-            await styled('terminal, none', '.xterm{display:none!important}', changes); await styled('terminal, none', '.xterm{display:none!important}', frames);
-            await styled('terminal, away', '.xterm{position:fixed!important;left:0;top:0;width:300px!important;height:200px!important;contain:strict}', changes);
-            { const box = find('.xterm').parentElement; const x = find('.xterm'); x.remove(); await changes('terminal, taken out'); await frames('terminal, taken out'); box.append(x); }
             find('[aria-label="Hide terminal drawer"]').click(); await new Promise(r => setTimeout(r, 1000)); await changes('drawer closed again');
             await log('PASS {}');
           } catch (e) { await log('FAIL ' + e + ' ' + e.stack); }

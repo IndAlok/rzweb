@@ -220,6 +220,8 @@ export default function AnalysisPage() {
   const [attached, setAttached] = useState<{ id: string; instance: RizinInstance } | null>(null);
   // a tab that was just selected never sees the engine of the previous one.
   const activeInstance = attached && attached.id === activeTabId ? attached.instance : null;
+  // a terminal stays for the one render before the engine of the new tab is attached.
+  const terminalStays = attached !== null;
   const [analysisReady, setAnalysisReady] = useState(false);
   const [beginning, setBeginning] = useState<{ id: string; entry: TabRuntime; start: Address } | null>(null);
   const [analysisRevision, setAnalysisRevision] = useState(0);
@@ -324,7 +326,7 @@ export default function AnalysisPage() {
   const pane = activeTab?.pane;
   const pinned = pane?.places[pane.index];
   // two terminals would be the same one, and two assistants too.
-  const showCompanion = !!activeInstance && companion !== 'none' && !((companion === 'terminal' || companion === 'assistant') && currentView === companion);
+  const showCompanion = (companion === 'terminal' ? terminalStays : !!activeInstance) && companion !== 'none' && !((companion === 'terminal' || companion === 'assistant') && currentView === companion);
   const imageSize = loadedSize ?? currentFile?.size ?? 0;
   const fileBytes = useFileBytes(currentFile);
   const rawTarget = Boolean(activeInstance?.currentFile?.target);
@@ -777,7 +779,7 @@ export default function AnalysisPage() {
     void annotate({ kind: 'highlight', address, value }, value ? 'Highlight set' : 'Highlight removed')
       .catch(error => reportFailure(activeInstance!, error)), [annotate, activeInstance, reportFailure]);
 
-  const showDrawer = drawerOpen && !small && !!activeInstance && currentView !== 'terminal' && companion !== 'terminal';
+  const showDrawer = drawerOpen && !small && terminalStays && currentView !== 'terminal' && companion !== 'terminal';
   const handleRunCommand = useCallback((command: string) => {
     if (activeTabId) updateTab(activeTabId, { command });
     if (!showDrawer) navigation.openView('terminal');
@@ -1468,7 +1470,7 @@ export default function AnalysisPage() {
         <OpenFailed name={currentFile?.name} problem={loadError} phase={loadPhase} temporary={!!currentFile?.temporary} retry={() => setLoadAttempt(attempt => attempt + 1)}
           openAnotherWay={() => void openAnotherWay()} history={() => setHistoryOpen(true)} startAgain={() => void startAgain()} close={act.closeTab} />
       ) : (!analysisReady || isLoading) && sessionReady && <OpeningNext size={currentFile?.size} phase={loadPhase} loaded={loaded} />}
-      {currentView === 'terminal' && activeInstance && (
+      {currentView === 'terminal' && terminalStays && (
         <RizinTerminal rizin={activeInstance} className="h-full w-full" pendingCommand={activeTab?.command} onPendingCommandConsumed={clearPendingCommand} starting={activeTab?.starting} onStarted={clearStarting}
           draft={activeTab?.draft} onDraftConsumed={clearDraft} onRestart={restartEngine} onOpenScript={on.openScript} onClose={act.closeTab} />
       )}
@@ -1506,7 +1508,7 @@ export default function AnalysisPage() {
       label: activeTab?.pinnedOffset == null ? 'Pin cursor' : 'Follow address',
       change: () => setCompanion(activeTabId!, 'hex', activeTab?.pinnedOffset == null ? activeInstance?.paneCursor : undefined),
     } : undefined;
-  const secondPane = showCompanion && activeInstance && activeTabId && (
+  const secondPane = showCompanion && activeTabId && (
     <section ref={secondRef} aria-label="Second pane" data-pane="" data-beside={companion} tabIndex={-1} className="flex h-full flex-col bg-sheet outline-none" onFocus={() => setFront(true)} onKeyDown={event => {
       if (!pane || !event.altKey || !/^Arrow(Left|Right)$/.test(event.key) || historyKey(event.nativeEvent) !== 'go') return;
       event.preventDefault();
@@ -1523,17 +1525,17 @@ export default function AnalysisPage() {
         {companion === 'disasm' && (pinned
           ? <PinnedCode key={activeTabId} source={source} place={pinned} go={navigation.moveBeside} {...rowActions} {...written} onBeside={navigation.openCode} besideTitle="Open in main view" />
           : disassembly)}
-        {companion === 'decompiler' && (pinned
+        {companion === 'decompiler' && activeInstance && (pinned
           ? <DecompilerView key={activeTabId} rizin={activeInstance} revision={analysisRevision} address={pinned.address} jump={pinned} pinned
             names={functionNames} menu={onRow.menu} onSelect={(address, byKey) => navigation.moveBeside({ ...pinned, address }, byKey)}
             onFollow={address => navigation.moveBeside({ ...pinned, address, listing: { address } })}
             onSeek={navigation.openCode} onBeside={navigation.openCode} besideTitle="Open in main view" />
           : decompiled)}
         {companion === 'assistant' && assistant}
-        {companion === 'comparison' && <Suspense fallback={null}>
+        {companion === 'comparison' && activeInstance && <Suspense fallback={null}>
           <div className="relative flex h-full flex-col gap-3 overflow-auto p-3 text-sm"><ProjectComparison key={activeTabId} id={activeTabId} rizin={activeInstance} seek={navigation.openCode} /></div>
         </Suspense>}
-        {companion === 'hex' && (linkedOffset == null
+        {companion === 'hex' && activeInstance && (linkedOffset == null
           ? <p className="p-3 text-ink-2">The file does not hold this address. Inspect mapped bytes to read the memory there.</p>
           : <HexView key={activeTabId} rizin={activeInstance} size={imageSize} writeMode={writeMode} discard={discardChanges} linkedOffset={linkedOffset}
             named={named} bigEndian={bigEndian} addressesOf={links.addressesOf} onCursor={offset => setBesideByte({ by: besideBy, offset })} onCode={navigation.openCode} />)}

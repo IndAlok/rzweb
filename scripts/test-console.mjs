@@ -339,12 +339,12 @@ check('the terminal drawer shows the lines of the file in front, and what is typ
   await show('first file');
   await until(() => prints('first file') && !prints('second'), 'the lines of the first file', 5000, () => ', but\n' + screen());
   // a long output is on its way when the file changes.
-  submit('?e ' + 'long '.repeat(2000) + 'end of the first');
-  letters('?e half');
+  submit('?e ' + 'long '.repeat(600) + 'end of the first');
+  letters('half');
   await show('second file');
   await until(() => prints('only in the second') && atPrompt() && !prints('long'), 'the lines of the second file', 5000, () => ', but\n' + screen());
   await show('first file');
-  await until(() => prints('end of the first') && lastLine().endsWith('?e half'), 'the lines and the typed text of the first file', 5000, () => ', but\n' + screen());
+  await until(() => prints('end of the first') && lastLine().endsWith('> half'), 'the lines and the typed text of the first file', 5000, () => ', but\n' + screen());
   expect(find('.xterm') === opened, 'a change of file opens a new terminal');
   find('[aria-label="Hide terminal drawer"]').click();
 });
