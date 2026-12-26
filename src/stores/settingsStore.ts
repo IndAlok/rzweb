@@ -25,6 +25,8 @@ interface SettingsState extends Appearance {
   terminalHistory: 'project' | 'shared';
   terminalScreenReader: boolean;
   analysisDepth: number;
+  // files open for writing, as with `rizin -w`.
+  openWritable: boolean;
   ioCache: boolean;
   maxOutputSizeMb: number;
   showLineNumbers: boolean;
@@ -72,6 +74,7 @@ interface SettingsState extends Appearance {
   setHexText: (show: boolean) => void;
   setCacheVersions: (cache: boolean) => void;
   setNoAnalysis: (enabled: boolean) => void;
+  setOpenWritable: (enabled: boolean) => void;
   // without an address it is the usual one again.
   setSymbolServer: (kind: keyof SymbolServers, address?: string) => void;
   toggleSidebar: () => void;
@@ -101,6 +104,7 @@ export const defaultSettings = {
   terminalHistory: 'project' as const,
   terminalScreenReader: false,
   analysisDepth: 2,
+  openWritable: false,
   ioCache: true,
   maxOutputSizeMb: 16,
   showLineNumbers: true,
@@ -164,6 +168,7 @@ export const useSettingsStore = create<SettingsState>()(
       setHexText: (hexText) => set({ hexText }),
       setCacheVersions: (cacheVersions) => set({ cacheVersions }),
       setNoAnalysis: (noAnalysis) => set({ noAnalysis }),
+      setOpenWritable: (openWritable) => set({ openWritable }),
       setSymbolServer: (kind, address) => set(({ symbolServers }) => ({ symbolServers: { ...symbolServers, [kind]: address } })),
       toggleSidebar: () => set(({ sidebarOpen }) => ({ sidebarOpen: !sidebarOpen })),
       setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),

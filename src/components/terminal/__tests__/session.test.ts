@@ -31,6 +31,7 @@ function fakeEngine() {
     reply: (value: TimedCommand | string = '') => waiting.shift()!.resolve(typeof value === 'string' ? report(value) : value),
     fail: (error: Error) => waiting.shift()!.reject(error),
     getCurrentAddress: () => '0x1000',
+    setWriteMode: vi.fn(async (enable: boolean) => enable),
     getAutocomplete: vi.fn(() => new Promise<RizinAutocompleteResult | null>((resolve) => { answers.push(resolve); })),
     suggest: async (options: string[], start: number, end: number, endString = '') => {
       answers.splice(0).pop()!({ options, start, end, endString });
@@ -520,4 +521,59 @@ it('finds the commands in a pasted text', () => {
     'afl', 'pdf @ main', 'echo "a # b"', 'echo a\\#b', '#!js',
   ]);
   expect(pastedCommands("it's # open\n# nothing\n")).toEqual(["it's # open"]);
+});
+
+const lockedReport = () => report('', { status: 'error', error: 'Unlock editing first.', locked: true });
+
+it('asks before a write command unlocks editing, and runs it again after enter', async () => {
+  const session = new TerminalSession();
+  const { type, engine, screen } = mount(session, fakeEngine(), { cols: 80 });
+  type('wx 90\r');
+  engine.reply(lockedReport());
+  expect(await screen()).toEqual(['[0x1000]> wx 90', 'wx 90 changes the file, which is open read-only.',
+    'Enter unlocks editing and runs it. Esc leaves the file as it is.', '[0x1000]>']);
+  expect(session.question?.command).toBe('wx 90');
+  type('\r');
+  await screen();
+  expect([engine.setWriteMode.mock.calls, engine.sent, session.question]).toEqual([[[true]], ['wx 90', 'wx 90'], null]);
+  engine.reply();
+  expect((await screen()).slice(3)).toEqual(['Editing unlocked.', '[0x1000]> wx 90', '[0x1000]>']);
+});
+
+it('leaves the file read-only when anything else is typed, and pasted commands wait for the answer', async () => {
+  const session = new TerminalSession();
+  const { type, engine, screen } = mount(session, fakeEngine(), { cols: 80 });
+  session.submit('wx 90', 'pd 1');
+  engine.reply(lockedReport());
+  await screen();
+  expect(engine.sent).toEqual(['wx 90']);
+  type('s');
+  expect((await screen()).slice(-3)).toEqual(['Not run. The file stays read-only.', 'Not run: “pd 1”', '[0x1000]> s']);
+  expect([engine.setWriteMode.mock.calls, engine.sent, session.question]).toEqual([[], ['wx 90'], null]);
+});
+
+it('says why editing could not be unlocked', async () => {
+  const session = new TerminalSession();
+  const { type, engine, screen } = mount(session, fakeEngine(), { cols: 80 });
+  engine.setWriteMode.mockRejectedValue(new Error('No memory.'));
+  type('wx 90\r');
+  engine.reply(lockedReport());
+  await screen();
+  type('\r');
+  expect((await screen()).slice(-2)).toEqual(['Editing is still locked. No memory.', '[0x1000]>']);
+  expect(engine.sent).toEqual(['wx 90']);
+});
+
+it('empties the terminal for clear, and not for a string of the file that asks for it', async () => {
+  const session = new TerminalSession();
+  const { engine, type, settle, screen } = mount(session);
+  for (const [command, output] of [['px 4', 'first'], ['ps', '\x1b[2Jsecond'], ['clear; p8 1', '\x1b[0m\x1b[2J\r\x1b[0;0Hthird']]) {
+    if (command.startsWith('clear')) expect((await screen()).join('\n')).toMatch(/first[^]*second/);
+    type(command + '\r');
+    engine.reply(output);
+    await settle();
+  }
+  const shown = (await screen()).join('\n');
+  expect(shown).toContain('third');
+  expect(shown).not.toMatch(/first|second/);
 });

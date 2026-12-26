@@ -2,17 +2,20 @@ import type { Terminal } from '@xterm/xterm';
 import { describeRequest } from '@/lib/rizin/closing';
 import { PATIENCE, type RizinInstance } from '@/lib/rizin/RizinInstance';
 import { moveCaret } from '@/lib/rizin/terminalText';
+import { statements } from '../../../mcp/src/command';
 import { plainText } from '@/lib/utils/format';
 import { charWidth, endCell, moveCursor, type Cell } from './cells';
-import { color, commandNotes } from './commandNotes';
+import { color, commandNotes, lockedNotes } from './commandNotes';
 
+const erase = new RegExp(String.raw`\u001b\[\d*J`, 'g');
+const cursorHome = new RegExp(String.raw`^\r?\u001b\[\d+;\d+H`);
 const PAGE_LINES = 100;
 const CHUNK_LINES = 500;
 const FIRST: Cell = { row: 0, column: 0 };
 
 export interface TerminalHost {
   term: Terminal;
-  engine: Pick<RizinInstance, 'getCurrentAddress' | 'executeCommandDetailed' | 'getAutocomplete' | 'ahead' | 'stop' | 'stopStep'>;
+  engine: Pick<RizinInstance, 'getCurrentAddress' | 'executeCommandDetailed' | 'getAutocomplete' | 'ahead' | 'stop' | 'stopStep' | 'setWriteMode'>;
   // newest first.
   history: () => string[];
   remember: (command: string) => void;
@@ -61,6 +64,8 @@ export class TerminalSession {
   private kept = 1000;
   private running: { command: string; id: number } | null = null;
   private queue: Queued[] = [];
+  // a command that needs editing unlocked, until it is answered.
+  question: Queued | null = null;
   private pager: { lines: string[]; next: number; all: boolean } | null = null;
   private recalled = -1;
   private request = 0;
@@ -119,12 +124,18 @@ export class TerminalSession {
       this.queue.push({ command, group });
     }
     this.pager = null;
-    if (this.busy) this.draw();
+    if (this.question) this.keepLocked();
+    else if (this.busy) this.draw();
     else this.next();
   }
 
   key(data: string) {
     if (this.pager && this.pagerKey(data)) return;
+    if (this.question) {
+      if (!this.input && (data === '\r' || data === '\n')) return void this.unlock();
+      this.keepLocked();
+      if (data === '\x03' || data === '\x1b') return;
+    }
     const popup = this.completion;
     if (popup) {
       if (data === '\x1b') return this.hideCompletion();
@@ -190,6 +201,36 @@ export class TerminalSession {
     const caret = this.pager ? FIRST : cell(text.length - this.input.length + this.cursor);
     term.write(out + moveCursor(at, caret));
     this.drawn = { text, columns: term.cols, caret };
+  }
+
+  // unlocks editing and runs the command that asked for it again.
+  async unlock() {
+    const asked = this.question;
+    if (!asked) return;
+    const engine = this.engine!;
+    this.question = null;
+    this.host?.changed();
+    try {
+      await engine.setWriteMode(true);
+    } catch (error) {
+      if (this.engine !== engine) return;
+      this.append([color('31', plainText('Editing is still locked. ' + (error instanceof Error ? error.message : String(error))))]);
+      this.dropQueue(asked.group);
+      return this.next();
+    }
+    if (this.engine !== engine) return;
+    this.append([dim('Editing unlocked.'), this.painted(this.prompt()) + asked.command]);
+    void this.run(asked);
+  }
+
+  keepLocked() {
+    const asked = this.question;
+    if (!asked) return;
+    this.question = null;
+    this.append([dim('Not run. The file stays read-only.')]);
+    if (asked.group) this.dropQueue(asked.group);
+    this.next();
+    this.host?.changed();
   }
 
   private prompt() {
@@ -316,11 +357,17 @@ export class TerminalSession {
     let output: string[] = [];
     let refused = false;
     let failed = false;
+    let locked = false;
     try {
       const report = await answer;
-      notes = commandNotes(report);
-      refused = !!report.error;
-      if (report.output.trim()) output = report.output.split('\n');
+      locked = !!report.locked;
+      notes = locked ? lockedNotes(command, report) : commandNotes(report);
+      refused = !!report.error && !locked;
+      // only for the command itself. a string of the file can hold the same bytes.
+      const cleared = statements(command).some(part => /^(?:clear|cls)$/.test(part)) ? report.output.lastIndexOf('\x1b[2J') : -1;
+      if (cleared >= 0) this.clear();
+      const shown = cleared < 0 ? report.output : report.output.slice(cleared + 4).replace(cursorHome, '');
+      if (shown.trim()) output = shown.replace(erase, '').split('\n');
     } catch (error) {
       failed = true;
       notes = [error instanceof DOMException ? yellow(error.message) : color('31', plainText(String(error)))];
@@ -337,7 +384,10 @@ export class TerminalSession {
       this.printPage();
     } else {
       this.append(output);
-      this.next();
+      if (locked) {
+        this.question = { command, group };
+        this.draw();
+      } else this.next();
     }
     this.host?.changed();
   }
@@ -350,6 +400,7 @@ export class TerminalSession {
   }
 
   private restarted() {
+    this.question = null;
     const lost = this.running ? quote(this.running.command) + ' did not finish. ' : '';
     this.running = null;
     this.append([yellow(lost + 'The engine was restarted.')]);

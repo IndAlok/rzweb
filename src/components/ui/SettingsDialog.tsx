@@ -271,7 +271,9 @@ function OpenSettings({ project }: SettingsProps) {
                 options={[4, 8, 16, 32, 64].map(size => [size, size + ' MiB'])} onChange={settings.setMaxOutputSizeMb} />
             </>)}
             {pane('io', <>
-              <Scope>The cache counts when a file is opened.</Scope>
+              <Scope>These count when a file is opened.</Scope>
+              <Switch {...setting('open-writable')}
+                checked={settings.openWritable} usual={usual.openWritable} onChange={settings.setOpenWritable} />
               <Switch {...setting('io-cache')}
                 checked={settings.ioCache} usual={usual.ioCache} onChange={settings.setIoCache} />
               {versions.length > 0 && (

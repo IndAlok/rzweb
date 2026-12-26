@@ -12,6 +12,8 @@ const find = ({ run }: Asked) => analyzed(run) ? '' : ' The file is not analyzed
 
 const ready = 'aei; aeim; aeip prepares the emulator at the current address. Then run this again.';
 
+const committed = 'Changes reach the working copy at once, so none wait here. ';
+
 // what to do when a command failed or had nothing to show. the first rule that fits counts.
 const rules: Rule[] = [
   [/^a/, says(/no function found|cannot find function|no function (?:at|in)\b/i), asked =>
@@ -54,13 +56,38 @@ const rules: Rule[] = [
   [/^aat$/, silent, 'Only offsets into types that are linked to an address change. tl <type> = <address> links one.'],
   [/^adt$/, silent, 'No jumps between these two addresses were found in this block. b sets its size.'],
   [/^ag/, silent, 'There is nothing to draw here.'],
-  [/^a/, unexplained, ({ name }) => `Rizin gives no reason. ${name}? shows what the command takes.`],
+  [/^[wyr]/, says(/cannot write at 0x|failed to write/i), 'Nothing that can be written is mapped there. oml lists the mapped ranges and their permissions.'],
+  [/^wao/, says(/invalid operation|analysis op fail/i), 'It fits only some instructions, for example wao nz on a jz. wa <instruction> writes any other.'],
+  [/^y(?:[jqpsxy])?$/, asked => says(/no buffer yanked/i)(asked) || asked.name === 'yy' && unexplained(asked), 'The clipboard of Rizin is empty. y 16 copies 16 bytes from the current address, ywx <hex> takes the bytes you type.'],
+  [/^wcp?j?$/, silent, ({ name }) => committed + (name.startsWith('wcp') ? 'e io.pcache=true keeps them back until wcpi.' : 'In the page, the Hex view lists them under Changes.')],
+  [/^wc(?:i|\+|-\*?)$/, silent, ({ name }) => committed + (name.startsWith('wc-') ? 'In the page, Undo takes them back.' : 'They are saved with the project.')],
+  [/^wcpi$/, unexplained, 'No changes wait to be written. They only wait after e io.pcache=true.'],
+  [/^cw[rux]$/, unexplained, ({ at }) => `Nothing at ${at} is watched. cw <size> <command> watches the bytes there, cwl lists what is watched.`],
+  [/^cwlj?$/, silent, 'Nothing is watched. cw <size> <command> watches the bytes at the current address.'],
+  [/^m/, says(/cannot find (?:the |matching )?mark/i), 'ml lists the marks. m <name> <end> sets one from the current address to the end.'],
+  [/^m/, says(/because there is already/i), 'm+ sets a mark over another one.'],
+  [/^ml[jqt]?$/, silent, 'No marks are set. m <name> <end> sets one from the current address to the end.'],
+  [/^m(?:[di][jqt]?|l\.[jqt]?)$/, silent, ({ at }) => `No mark covers ${at}. ml lists the marks.`],
+  [/^ob/, says(/binary file (?:with|for)/i), 'obl lists the binary files with their numbers.'],
+  [/^op[npr]$/, says(/wrong file descriptor/i), 'No other file follows in this direction. ol lists them, op <fd> goes to one.'],
+  [/^o[pux-]$/, says(/\bfd\b|file descriptor/i), 'ol lists the open files with their numbers.'],
+  [/^om/, says(/\b(?:io )?map\b/i), 'oml lists the mapped ranges with their numbers.'],
+  [/^oml/, ({ args, failed }) => !failed && Boolean(args), ({ args }) => `No range of file ${args} is mapped. ol lists the open files, oml every mapped range.`],
+  [/^sf$/, ({ args, failed }) => failed && Boolean(args), ({ args, run }) =>
+    `No function is called ${args}. afl lists the names, s ${args} also goes to flags and addresses.` + (analyzed(run) ? '' : ' The file is not analyzed yet, aaa does that.')],
+  [/^s(?:f\.?|b)$/, unexplained, asked => `There is no function at ${asked.at}. afl lists the known ones.` + find(asked)],
+  [/^sh[ur]$/, unexplained, ({ name }) => `There is no place to go ${name === 'shu' ? 'back' : 'forward'} to. sh lists the places.`],
+  [/^sp$/, says(/seek_prev \(opc\)/), 'Rizin cannot step back by instructions. so -1 does that inside a function.'],
+  [/^s[np]$/, ({ args, failed }) => failed && args.includes('hit'), ({ name }) => `No search result lies ${name === 'sn' ? 'behind' : 'before'} this address. /x <hex> and / <text> search.`],
+  [/^s[np]$/, ({ failed }) => failed, ({ name, args }) => `There is no ${args.includes('fun') ? 'function' : 'flag'} ${name === 'sn' ? 'behind' : 'before'} this address.`],
+  [/^sa$/, unexplained, 'The alignment has to be 2 or more, for example sa 16.'],
+  [/^[abcmorswuy]/, unexplained, ({ name }) => `Rizin gives no reason. ${name}? shows what the command takes.`],
 ];
 
 // only for one plain command. what a filter or a file took away is not missing.
 export function commandAdvice(run: Run, command: string, report: Pick<CommandReport, 'output' | 'error'>, log: string): string | undefined {
   const [, name, args = '', where] = /^\s*([^\s@~;|>"'`\\?]+)(?:\s+([^@~;|>"'`\\]*?))?\s*(?:@\s*([^@~;|>"'`\\\s]+))?\s*$/.exec(command) ?? [];
-  if (!name?.startsWith('a')) return undefined;
+  if (!name || !/^[abcmorswuy]/.test(name)) return undefined;
   const found = report.output.trim();
   const said = [report.error, log].filter(Boolean).join('\n');
   if (found && found !== '[]' && found !== '{}' && !said) return undefined;

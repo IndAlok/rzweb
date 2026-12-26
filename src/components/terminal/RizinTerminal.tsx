@@ -511,6 +511,13 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
             ))}
           </div>
         )}
+        {session?.question && (
+          <div role="group" aria-label="Unlock editing" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-rule bg-chrome px-3 py-1">
+            <span className="min-w-0 flex-1 truncate text-ink-2">This command changes the file, which is open read-only.</span>
+            <Button size="sm" onClick={() => { void session.unlock(); terminalRef.current?.focus(); }}>Unlock and run</Button>
+            <Button size="sm" variant="ghost" onClick={() => { session.keepLocked(); terminalRef.current?.focus(); }}>Keep read-only</Button>
+          </div>
+        )}
         {screen}
         <div role="group" aria-label="Terminal keys" className="relative z-10 hidden shrink-0 border-t border-rule bg-chrome pointer-coarse:flex">
           {TOUCH_KEYS.map(([name, data, Icon]) => (

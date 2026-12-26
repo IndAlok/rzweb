@@ -26,6 +26,8 @@ export interface ScriptEngine {
   // whether the last command was ended by the user.
   interrupted(): boolean;
   run(command: string): TimedCommand;
+  // whether it changes bytes of a file that is open for reading only.
+  locked(source: string): boolean;
   // how many bytes a command or a script may print.
   most(): number;
   // around everything that can change the project. a whole script of rizin commands is one step.
@@ -36,6 +38,7 @@ export interface ScriptEngine {
   late(error: unknown): void;
 }
 
+export const lockedText = 'The file is open for reading only.\nUnlock editing first.';
 const waitSeconds = 60;
 const stopped = 'The script was stopped.';
 const progress = 'RZWEB_SCRIPT';
@@ -134,6 +137,12 @@ export function typedCalls(
   };
 }
 
+interface Script {
+  ended: boolean;
+  ran: boolean;
+  locked?: boolean;
+}
+
 export class ScriptRunner {
   private readonly engine: ScriptEngine;
   private halt: ((error: unknown) => void) | null = null;
@@ -155,6 +164,7 @@ export class ScriptRunner {
   private runCommands(source: string): ScriptResult {
     const { engine } = this;
     if (source.includes('\0')) return { output: '', error: 'The script contains NUL characters. Save it as UTF-8 text and load it again.' };
+    if (engine.locked(source)) return { output: '', error: lockedText, locked: true };
     const path = engine.folder + '/.rzweb-script.rz';
     try {
       engine.files.writeFile(path, `env ${progress}=started\n${source}\nenv ${progress}=ended\n`);
@@ -191,7 +201,7 @@ export class ScriptRunner {
       if (printed > this.engine.most()) throw new Error(`${stopped} It printed more than ${formatSize(this.engine.most())}.` + raiseLimit);
       logs.push(text);
     };
-    const script = { ended: false, ran: false };
+    const script: Script = { ended: false, ran: false };
     const api = this.api(print, script);
     const console = { log: api.log, info: api.log, warn: api.log, error: api.log };
     const known = new Set(Reflect.ownKeys(globalThis));
@@ -207,9 +217,11 @@ export class ScriptRunner {
         timer = setTimeout(() => reject(new Error(`The script was still waiting after ${waitSeconds} seconds.`)), waitSeconds * 1000);
       });
       const returned = await Promise.race([halted, fn(api, console)]);
+      if (script.locked) return { output: '', error: lockedText, locked: true };
       if (returned !== undefined) logs.push(show(returned, 2));
       return { output: logs.join('\n') };
     } catch (error) {
+      if (script.locked) return { output: '', error: lockedText, locked: true };
       return { output: logs.join('\n'), error: reasonOf(error) + (script.ran ? '\nChanges made before this error were kept.' : ''), line: lineOf(error) };
     } finally {
       clearTimeout(timer);
@@ -219,7 +231,7 @@ export class ScriptRunner {
     }
   }
 
-  private api(print: (text: string) => void, script: { ended: boolean; ran: boolean }) {
+  private api(print: (text: string) => void, script: Script) {
     const { engine } = this;
     let interrupted = false;
     const guarded = <T>(call: () => T): T => {
@@ -243,6 +255,11 @@ export class ScriptRunner {
     };
     const result = (command: unknown) => guarded(() => {
       const text = String(command ?? '');
+      if (engine.locked(text)) {
+        script.locked = script.ended = true;
+        this.halt?.(new Error(lockedText));
+        throw new Error(lockedText);
+      }
       begin(commandEffect(text));
       const report = engine.run(text);
       interrupted = !!report.interrupted;

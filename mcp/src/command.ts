@@ -1,5 +1,5 @@
 import { ToolError } from './toolError.js';
-import { unavailableIn } from './unavailable.js';
+import { closesProgram, unavailableIn } from './unavailable.js';
 
 // RzCmdStatus is an enum, not a Boolean. A silent command can succeed.
 const statuses = ['ok', 'wrong-arguments', 'error', 'invalid', 'unknown', 'exit'] as const;
@@ -19,6 +19,8 @@ export interface TimedCommand extends CommandReport {
   interrupted?: boolean;
   // what to do when it failed or had nothing to show.
   advice?: string;
+  // it changes bytes of a file that is open for reading only. a line that says so by itself was not run.
+  locked?: boolean;
 }
 export type CheckedCommand = (id: number, command: string, limit: number) => CommandReport;
 
@@ -113,7 +115,7 @@ function checkCommand(command: string) {
 }
 
 // rzweb_query puts back the decoder settings that a read can switch. older runtimes only have the plain call.
-export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_query' = 'rzweb_cmd_checked'): CheckedCommand {
+export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_query' = 'rzweb_cmd_checked', program: () => string = () => ''): CheckedCommand {
   const exported = mod as Module & Record<string, unknown>;
   const error = mod.cwrap('rzweb_get_last_error', 'string', ['number']) as (id: number) => string;
   if (typeof exported._rzweb_abi_version !== 'function') {
@@ -132,9 +134,9 @@ export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_qu
   const checked = mod.cwrap(name, 'number', ['number', 'string', 'number']);
   const getStatus = mod.cwrap('rzweb_get_command_status', 'number', ['number']);
   const getSize = mod.cwrap('rzweb_get_output_size', 'number', ['number']);
-  return (id, command, limit) => {
+  const run: CheckedCommand = (id, command, limit) => {
     checkCommand(command);
-    const reason = unavailableIn(command);
+    const reason = unavailableIn(command) ?? closesProgram(command, program(), () => run(id, 'olj', 2 ** 20).output);
     if (reason) return { output: '', outputBytes: 0, truncated: false, invalidUtf8: false, status: 'error', error: reason };
     const ptr = Number(checked(id, command, byteLimit(limit))) >>> 0;
     const status = statuses[Number(getStatus(id))];
@@ -149,6 +151,7 @@ export function commandBridge(mod: Module, call: 'rzweb_cmd_checked' | 'rzweb_qu
     const data = decodeOutput(heap.subarray(ptr, ptr + count), size);
     return { ...data, status, error: status === 'ok' ? undefined : error(id) || status };
   };
+  return run;
 }
 
 // what a command can leave stale: nothing, the analysis, or the file as well.
@@ -176,8 +179,15 @@ export const statements = (source: string): string[] => source
   .split(/[;\r\n]/).map(part => part.trim()).filter(Boolean);
 
 // commands that change bytes of the open file. some report nothing when it is locked.
-export function writesBytes(source: string): boolean {
-  return statements(source).some(command => /^(?:w(?!hich|[cm]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b)/.test(command));
+const writes = (command: string) => /^(?:w(?!hich|[cm]|t[^s]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b)/.test(command);
+export const writesBytes = (source: string): boolean => statements(source).some(writes);
+
+// `oo+` and `io.cache` unlock the open file, the others open one that can be written.
+const unlocks = /^(?:oo\+|on?\+|o +malloc:|e +io\.cache *= *(?:true|1)\b)/;
+export function writesLocked(source: string): boolean {
+  const all = statements(source);
+  const first = all.findIndex(writes);
+  return first >= 0 && !all.slice(0, first).some(command => unlocks.test(command));
 }
 
 // a comment changes no list of the reports.

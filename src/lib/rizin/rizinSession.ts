@@ -39,14 +39,14 @@ import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotat
 import { functionListing, listingEngines, type DecompilerChoice } from '../../../mcp/src/decompiler';
 import { formatSize } from '../utils/format';
 import { completionLine, scalarBoundary } from './terminalText';
-import { commandBridge, commandEffect, onlyComments, OutputTooLarge, requireComplete, textWindow, writesBytes, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
+import { commandBridge, commandEffect, onlyComments, OutputTooLarge, requireComplete, textWindow, writesBytes, writesLocked, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
 import { address64, instructionPage, mappedPage, readableMapping, withMarkedData, type OpenFile } from './mappedPage';
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
 import { scanBytes, stopper, type Progress, type SearchOptions } from './fileSearch';
 import { spliced } from './splice';
 import type { ApiName, ScriptLanguage, ScriptResult } from './scriptApi';
-import { raiseLimit, reasonOf, ScriptRunner, typedCalls } from './scripts';
+import { lockedText, raiseLimit, reasonOf, ScriptRunner, typedCalls } from './scripts';
 import { readElfNotes } from '../../../mcp/src/elfNotes';
 import { EditHistory, type EditDirection, type EditSnapshot } from '../../../mcp/src/editHistory';
 import { EngineFile } from '../../../mcp/src/engineFile';
@@ -161,6 +161,8 @@ interface RuntimeConfig {
   analysisDepth: number;
   extraArgs: string[];
   noAnalysis: boolean;
+  // open for writing, as `rizin -w` does.
+  writeMode: boolean;
   maxOutputBytes: number;
   enableCache: boolean;
   contextId?: string;
@@ -248,10 +250,15 @@ export interface StopSignal {
   clear(): void;
 }
 const stopped = 'Stopped before it finished.';
+const utf8 = (binary: string) => new TextDecoder().decode(Uint8Array.from(binary, char => char.charCodeAt(0)));
 
 // rizin says only that the file cannot be written, resized or moved, 0.9 not even that.
 const lockedReason = ({ error, stderr }: TimedCommand) =>
   !error || /\bwrite\b|cannot (?:resize|extend)|open for reading only/i.test(error + stderr) ? [error, 'Unlock editing first.'].filter(Boolean).join('\n') : error;
+
+// a write inside a macro, a script or a substitution shows only in what rizin says about it.
+const refusedWrite = ({ error, stderr }: TimedCommand, command: string) =>
+  writesBytes(command) && Boolean(error || stderr.trim()) || commandEffect(command) === 'file' && /could not write\b|failed to write(?: at|$)|write_at failed|cannot (?:write(?: \d+ bytes|$)|resize|extend)/im.test(error + '\n' + stderr);
 
 interface StageJob {
   id: string;
@@ -515,6 +522,7 @@ export class RizinSession {
     analysisDepth: 2,
     extraArgs: [],
     noAnalysis: false,
+    writeMode: false,
     maxOutputBytes: DEFAULT_MAX_OUTPUT_BYTES,
     enableCache: true,
     deferAnalysis: false,
@@ -580,6 +588,7 @@ export class RizinSession {
       run: command => this.runNativeCommand(command, {
         context: 'command', commandLabel: 'Script', suppressNotice: true, returnFailure: true, direct: true,
       }),
+      locked: source => this.lockedFor(source),
       before: effect => this.beforeScriptStep(effect),
       after: (source, result) => this.afterScriptStep(source, result),
       calls: calls('made'),
@@ -633,7 +642,7 @@ export class RizinSession {
           writeMode: number,
           ioCache: number
         ) => number,
-        command: commandBridge(this.module),
+        command: commandBridge(this.module, 'rzweb_cmd_checked', () => this.filePath),
         query: commandBridge(this.module, 'rzweb_query'),
         getSeek: this.module.cwrap('rzweb_get_seek', 'string', ['number']) as (sessionId: number) => string,
         saveProject: this.module.cwrap('rzweb_save_project', 'number', ['number', 'string', 'number']) as (
@@ -1508,9 +1517,48 @@ export class RizinSession {
     return { writable, unlocked: writable || this.readView('e io.cache').trim() === 'true' };
   }
 
+  // what the macros, aliases and script files that it names run.
+  private called(source: string, seen = new Set<string>()): string[] {
+    const add = (name: string, text: () => string | undefined) => {
+      if (seen.has(name)) return [];
+      seen.add(name);
+      const found = text() ?? '';
+      return found ? [found, ...this.called(found, seen)] : [];
+    };
+    // a macro runs when it is called, not where it is defined.
+    const body = '((?:[^()\\r\\n]|\\([^()\\r\\n]*\\))*)\\)';
+    const direct = [...source.matchAll(new RegExp('\\([^;()\\r\\n]*;' + body + '\\(', 'g'))].flatMap(([, commands]) => [commands, ...this.called(commands, seen)]);
+    source = source.replace(new RegExp('(^|[;\\r\\n])\\s*\\(' + body, 'g'), '$1');
+    return [...direct,
+      ...[...source.matchAll(/\.\(\s*([^\s;()]+)/g)].flatMap(([, name]) => add('(' + name, () =>
+        this.readPlain('(').split('\n').find(line => line.startsWith(`(${name};`) || line.startsWith(`(${name} `))?.slice(1, -1).replace(/^[^;]*;/, ''))),
+      ...[...source.matchAll(/(?:^|[;\n])\s*(\$[\w.]+)(?=\s*(?:$|[;@~|>\n]))/g)].flatMap(([, name]) => add(name, () => {
+        const text = this.readPlain('$*').split('\n').find(line => line.startsWith(name + '='))?.slice(name.length + 1);
+        return text?.startsWith('base64:') ? utf8(atob(text.slice(7))) : text;
+      })),
+      ...[...source.matchAll(/(?:^|[;\n])\s*\. +([^\s;]+)/g)].flatMap(([, path]) => add('.' + path, () => {
+        try {
+          const bytes = this.module.FS.readFile(path) as Uint8Array<ArrayBuffer>;
+          return bytes.length < 2 ** 20 ? new TextDecoder().decode(bytes) : undefined;
+        } catch {
+          return undefined;
+        }
+      })),
+    ];
+  }
+
+  // whether these commands need the file unlocked. another file that can be written may be the one they mean.
+  private lockedFor(source: string): boolean {
+    if (this.writeMode || !this.hasNativeSession() || !this.keepsBytes || ![source, ...this.called(source)].some(writesLocked) || this.lock.unlocked) return false;
+    const files = parseNativeJson(this.readView('olj')) as { uri?: string; writable?: boolean }[];
+    return !files.some(file => file.writable && !/^(?:null|vfile):/.test(file.uri ?? ''));
+  }
+
   private followLock(): void {
     const { writable, unlocked } = this.lock;
-    if (unlocked && !(this.writeMode && writable)) this.setWriteMode(true);
+    // `oo` opens the file for reading only again, whatever the cache says.
+    if (this.writeMode && !writable) this.setWriteMode(false);
+    else if (unlocked && !(this.writeMode && writable)) this.setWriteMode(true);
     else this.writeMode = unlocked;
   }
 
@@ -1645,6 +1693,11 @@ export class RizinSession {
     const removed = watchRemovals(this.readView, source, this.record.removed);
     const { fileImage: image, writeMode } = this;
     const result = await this.runScript(source, language, script);
+    if (result.locked) {
+      // it asks before anything has changed.
+      if (script.before) this.returnTo(script.before);
+      return result;
+    }
     this.record.removed = removed();
     this.followSeek();
     try {
@@ -2805,6 +2858,7 @@ export class RizinSession {
       analysisDepth: config?.analysisDepth ?? 2,
       extraArgs: config?.extraArgs ?? [],
       noAnalysis: config?.noAnalysis ?? false,
+      writeMode: config?.writeMode ?? false,
       maxOutputBytes: config?.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
       enableCache: config?.enableCache ?? true,
       contextId,
@@ -2897,6 +2951,7 @@ export class RizinSession {
       throw error;
     }
     this._isOpen = true;
+    if (this.runtimeConfig.writeMode && nativeSessionReady) this.setWriteMode(true);
     // without an analysis there is nothing to wait for.
     if (nativeSessionReady && !this.runtimeConfig.analysisDepth) await this.placeWork();
     const damage = nativeSessionReady && !target ? readDamage(this.readPlain) : null;
@@ -3078,6 +3133,10 @@ export class RizinSession {
       const item = this.commandQueue.shift()!;
       try {
         const originalCmd = item.command.trim();
+        if (this.lockedFor(originalCmd)) {
+          item.resolve({ status: 'error', output: '', error: lockedText, stderr: '', durationMs: 0, outputBytes: 0, truncated: false, invalidUtf8: false, locked: true });
+          continue;
+        }
         let finalCmd = originalCmd;
 
         if (!this.hasNativeSession() && this.needsSeekRestore(finalCmd)) {
@@ -3093,6 +3152,8 @@ export class RizinSession {
         // listing code beside a bits hint leaves the hint's width selected.
         const decoder = this.hasNativeSession() && known !== 'file' && !originalCmd.includes('asm.') ? this.decoder() : '';
         const removed = this.hasNativeSession() ? watchRemovals(this.readView, originalCmd, this.record.removed) : null;
+        // the bytes wait in the cache, which `oo` empties.
+        if (this.writeMode && writesBytes(originalCmd)) finalCmd = finalCmd.replace(/;(?=\s*oo[bmn]?\s*(?:$|[;\s]))/g, ';wci;');
         const result = this.runSessionCommand(finalCmd, {
           context: 'command',
           commandLabel: 'Command output',
@@ -3109,11 +3170,19 @@ export class RizinSession {
         if (this.hasNativeSession()) this.followSeek();
         else this.updateCurrentAddressFromCommand(finalCmd);
         const { fileImage: before, achievedDepth: depth } = this;
-        this.syncWrites();
+        try {
+          this.syncWrites();
+        } catch (error) {
+          result.status = 'error';
+          result.error = reasonOf(error);
+        }
         const written = this.fileImage !== before;
         if (result.error && !result.stderr.trim()) result.error = refusedSetting(this.readPlain, originalCmd) ?? result.error;
-        if (!this.writeMode && !written && writesBytes(originalCmd)) result.error = lockedReason(result);
-        if (this.hasNativeSession() && !result.interrupted) result.advice = commandAdvice(this.readPlain, originalCmd, result, result.stderr);
+        if (!this.writeMode && !written && refusedWrite(result, originalCmd)) {
+          result.error = lockedReason(result);
+          result.locked = true;
+        }
+        if (this.hasNativeSession() && !result.interrupted && !result.locked) result.advice = commandAdvice(this.readPlain, originalCmd, result, result.stderr);
         const effect = written ? 'file' : commandEffect(originalCmd, result);
         if (!result.error) this.countStages(depthAfter(depth, originalCmd, result.stderr), written && !writesBytes(originalCmd));
 

@@ -74,6 +74,7 @@ export interface RizinInstanceConfig {
   // settings of the output only. a saved analysis counts whatever they are.
   extraArgs?: string[];
   noAnalysis?: boolean;
+  writeMode?: boolean;
   maxOutputBytes?: number;
   enableCache?: boolean;
   contextId?: string;

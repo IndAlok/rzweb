@@ -1,3 +1,4 @@
+import { parseNativeJson } from './nativeJson.js';
 import { statements } from './command.js';
 
 const visual = 'Visual mode draws on a whole terminal, which rizin does not have here.';
@@ -15,6 +16,12 @@ const reasons = new Map(Object.entries({
   CCe: `${editor} CC- removes the comment at an address and CC <text> writes a new one.`,
   Cve: `${editor} Cv- <name> removes the comment of a variable and Cv <name> <text> writes a new one.`,
   pCD: 'This shows the registers and the stack of a running program, and nothing runs here. ar shows the emulated registers.',
+  ...Object.fromEntries(['ood', 'oodf', 'oodr'].map(name => [name, 'This starts the program in a debugger, and no program can run here. aei; aeim; aeip prepares the emulator and aes takes a step in it.'])),
+  oom: 'The open file is a copy in memory already, so the original never changes here. oo+ opens it for writing.',
+  'o--': 'The open program cannot be closed from here. ol lists the files and o- <fd> closes one that was opened beside it.',
+  oc: 'Another program cannot take the place of the open one here. Open the other file as a project of its own, or beside this one with o <file> <address>.',
+  ye: `${editor} ywx <hex> puts bytes into the clipboard and yx shows them.`,
+  wfs: 'This writes what arrives over a network connection, which commands cannot open here. wff <file> writes the bytes of a file and wx those you type.',
   pkill: 'Other programs of this computer are out of reach here, so none can be ended.',
 }));
 
@@ -26,4 +33,12 @@ export function unavailableIn(source: string): string | undefined {
     const reason = whyUnavailable(/^[^\s@~|>]*/.exec(command)![0]);
     if (reason) return reason;
   }
+}
+
+// closing the program leaves nothing that can be read or saved. a file opened beside it can go.
+export function closesProgram(source: string, path: string, files: () => string): string | undefined {
+  const closed = statements(source).flatMap(command => /^o- *(0x[\da-f]+|\d+)\s*$/i.exec(command)?.slice(1).map(Number) ?? []);
+  if (!closed.length) return undefined;
+  const program = (parseNativeJson(files()) as { fd: number; uri: string }[]).find(({ uri }) => uri === path);
+  return program && closed.includes(program.fd) ? `${program.fd} is the open program, which cannot be closed from here. ol lists the files and o- <fd> closes one that was opened beside it.` : undefined;
 }

@@ -58,3 +58,31 @@ withEngine('an answer, a filter and a silent change get no advice', async () => 
   for (const command of ['afl', 'aflj', 'afl~nothing_like_this', 'af @ main', 'aei', 'aa', 'pd 1', 'ahb 32 @ main', 'aesue rip,0x40020b,= @ main'])
     expect((await session.executeCommandDetailed(command)).advice, command).toBeUndefined();
 }, 120_000);
+
+withEngine('writing, the clipboard, marks, open files and seeks say what is missing', async () => {
+  const session = await open('functions.elf', 0);
+  session.setWriteMode(true);
+  const ask = async (command: string) => session.executeCommandDetailed(command);
+  for (const [command, words] of [
+    ['wx 90 @ 0x99999999', 'oml lists the mapped ranges'],
+    ['yy', 'ywx <hex> takes the bytes you type'],
+    ['wc', 'so none wait here'],
+    ['cwu', 'cw <size> <command> watches'],
+    ['m two main+4', undefined],
+    ['m three main+8', 'm+ sets a mark over another one'],
+    ['mr nosuch other', 'ml lists the marks'],
+    ['ob 9', 'obl lists'],
+    ['o- 99', 'ol lists'],
+    ['omp 99', 'oml lists'],
+    ['sf main', 'No function is called main'],
+    ['sh-', undefined],
+    ['shu', 'no place to go back to'],
+    ['sn hit', '/x <hex> and / <text> search'],
+  ] as const) {
+    const report = await ask(command);
+    if (words) expect(report.advice, command).toContain(words);
+    else expect([report.error, report.advice], command).toEqual([undefined, undefined]);
+  }
+  // a write where nothing is mapped fails alone, the session goes on.
+  expect((await ask('wx 90 @ main; p8 1 @ main')).output.trim()).toBe('90');
+}, 120_000);

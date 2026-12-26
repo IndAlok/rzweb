@@ -229,8 +229,10 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
     let output: string;
     let outcome = '';
     let line: number | undefined;
+    let locked = false;
     try {
       const result = await answer;
+      locked = !!result.locked;
       const text = stripAnsi(result.output);
       output = result.error ? `${text}${text ? '\n' : ''}Error: ${result.error}` : text || '(no output)';
       outcome = outcomeOf(result);
@@ -241,6 +243,16 @@ export function ScriptsView({ rizin, className, sent, onSentConsumed, onRestart,
       output = `The script did not finish. ${error instanceof Error ? error.message : String(error)}`;
     }
     panel.setState({ output, outcome, line: line ?? null, request: null });
+    if (!locked || !await confirmed('Unlock editing to run this script?', {
+      accept: 'Unlock and run', text: 'It changes bytes of the file, which is open read-only. Nothing has changed so far.',
+    })) return;
+    try {
+      await rizin.setWriteMode(true);
+    } catch (error) {
+      toast.error('Editing is still locked', { description: error instanceof Error ? error.message : String(error) });
+      return;
+    }
+    runRef.current();
   }, [beside, getSource, language, panel, rizin, runExtension]);
 
   const goToLine = () => {

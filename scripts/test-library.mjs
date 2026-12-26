@@ -73,6 +73,29 @@ check('the form tells what a file is and how it opens with other choices', async
   await until(() => !field('Raw base address') && !field('Base address'), 'no base for raw bytes');
 });
 
+check('open for writing is chosen in the form, kept for the next visit, and the file opens unlocked', async () => {
+  const choice = (root = document) => [...root.querySelectorAll('label')].find(label => label.textContent.startsWith('Open for writing'))?.querySelector('input');
+  await offered('written', new Blob([page.tiny, 'written']));
+  expect(!choice().checked && says('Bytes stay as they are until you unlock editing.'), 'a file opens for writing by itself');
+  choice().click();
+  await until(() => choice().checked && says('can change bytes at once'), 'the choice');
+  const visit = document.body.appendChild(Object.assign(document.createElement('iframe'), { src: location.pathname, width: 1280, height: 800 }));
+  const next = () => visit.contentDocument;
+  give(await until(() => field('File upload', next())?.isConnected && field('File upload', next()), 'the next visit'), new Blob([page.tiny, 'next']), 'next');
+  await until(() => choice(next()), 'the form of the next visit');
+  expect(choice(next()).checked, 'the choice is forgotten');
+  visit.remove();
+  await pressed('Analyze');
+  await analyzed(await entered('written'));
+  await until(() => find('[title="Lock editing"]'), 'a file open for writing');
+  await offered('locked', new Blob([page.tiny, 'locked']));
+  choice().click();
+  await until(() => !choice().checked, 'the choice taken back');
+  await pressed('Analyze');
+  await analyzed(await entered('locked'));
+  expect(find('[title="Unlock editing"]'), 'the file is not read-only');
+});
+
 check('a raw image opens for any processor, also from the workspace', async () => {
   await offered('firmware', await fixture('raw.bin'));
   const profile = field('Target profile');

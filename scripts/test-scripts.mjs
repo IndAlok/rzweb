@@ -89,6 +89,37 @@ check('a script that unlocks editing says so, and undo locks it again', async ()
   }
 });
 
+check('a script that changes bytes of a locked file asks once, before anything has changed', async () => {
+  const engine = await workspace('beta');
+  await view('Scripts');
+  await until(editor, 'the editor');
+  const { confirm } = window;
+  let questions = [], reply;
+  window.confirm = text => (questions.push(text), reply);
+  try {
+    for (const [name, source] of [['asks.rz', 'afn early @ main\nwx 90 @ entry0'], ['asks.js', 'rz.cmd("afn early @ main");\nrz.cmd("wx 90 @ entry0")']]) {
+      reply = false;
+      questions = [];
+      await play(engine, name, source);
+      await until(() => questions.length, 'the question of ' + name);
+      expect(questions[0].startsWith('Unlock editing to run this script?') && questions[0].includes('Nothing has changed so far.'), 'it asks ' + questions[0]);
+      await until(() => button('Run'), 'the end of the question');
+      expect(named('main') && !named('early') && editable() === 'Editing locked', name + ' changed something before the answer');
+      reply = true;
+      questions = [];
+      await play(engine, name, source);
+      await until(() => named('early') && editable() === 'Editing unlocked' && button('Undo script changes'), 'the changes of ' + name);
+      expect(questions.length === 1, name + ' asks ' + questions.length + ' times');
+      await press('Undo script changes');
+      await until(() => named('main') && !named('early'), 'the old name after ' + name);
+      if (editable() === 'Editing unlocked') find('[title="Lock editing"]').click();
+      await until(() => editable() === 'Editing locked', 'the closed lock after ' + name);
+    }
+  } finally {
+    window.confirm = confirm;
+  }
+});
+
 check('undo in a private tab keeps the edits made before the script', async () => {
   await home();
   find('input[type=checkbox]').click();

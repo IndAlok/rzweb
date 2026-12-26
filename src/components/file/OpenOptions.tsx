@@ -1,7 +1,7 @@
 import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { toast } from '@/lib/toast';
-import { Button, Field, Progress, Select } from '@/components/ui';
+import { Button, Check, Field, Progress, Select } from '@/components/ui';
 import { FreeSpace } from '@/components/file/FreeSpace';
 import { MemberList } from '@/components/file/MemberList';
 import { PrivateChoice } from '@/components/file/PrivateChoice';
@@ -76,6 +76,7 @@ interface Props {
 
 export function OpenOptions({ file: picked, temporary, onTemporary, source, beginning, onOpen, onLeft, openButton, children, frame, direct }: Props) {
   const usualDepth = useSettingsStore(({ noAnalysis, analysisDepth }) => noAnalysis ? 0 : analysisDepth);
+  const { openWritable: writable, setOpenWritable } = useSettingsStore();
   const tabs = useTabStore(state => state.tabs);
   const [chosenDepth, setDepth] = useState<number>();
   const depth = chosenDepth ?? source?.analysisDepth ?? usualDepth;
@@ -406,6 +407,10 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       setQuestion(undefined);
     }} />
   );
+  const writing = (
+    <Check label="Open for writing" checked={writable} disabled={busy} onChange={event => setOpenWritable(event.target.checked)}
+      hint={(writable ? 'Write commands, the hex editor and scripts can change bytes at once.' : 'Bytes stay as they are until you unlock editing.') + ' The file on your disk is never changed. This choice is kept for the next file.'} />
+  );
   const unsavedText = large ? 'open it without saving. It is then read from the disk, and your changes stay in memory until you export them.'
     : 'open it in memory and export what you want to keep.';
   const openUnsaved = (
@@ -498,9 +503,10 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
       </div>
       {answers}
       {privacy}
+      {writing}
       {parts}
     </div>
   );
-  return frame!(<div ref={inner} className="grid grid-cols-1 gap-4">{parts}{privacy}{answers}</div>,
-    <><span className="mr-auto text-xs text-ink-2">Opens read-only</span>{children}{main}</>, view === 'list');
+  return frame!(<div ref={inner} className="grid grid-cols-1 gap-4">{parts}{privacy}{writing}{answers}</div>,
+    <><span className="mr-auto text-xs text-ink-2">{writable ? 'Opens for writing' : 'Opens read-only'}</span>{children}{main}</>, view === 'list');
 }

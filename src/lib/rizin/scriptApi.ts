@@ -9,6 +9,8 @@ export interface ScriptResult {
   changed?: boolean;
   // editing was locked before the script and is not any more.
   unlocked?: boolean;
+  // it changes bytes and editing is locked. everything is as it was before the script.
+  locked?: boolean;
 }
 
 // the calls of `rz`: what completions, the api panel and the readme show, and what an extension may use.

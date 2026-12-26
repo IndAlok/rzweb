@@ -278,7 +278,7 @@ export class WasmEngine {
       openFile: live.cwrap('rzweb_open_file', 'number', ['number', 'string', 'number', 'number']) as NativeApi['openFile'],
       setWriteMode: live.cwrap('rzweb_set_write_mode', 'number', ['number', 'number']) as NativeApi['setWriteMode'],
       commitChanges: live.cwrap('rzweb_commit_changes', 'number', ['number']) as NativeApi['commitChanges'],
-      command: commandBridge(live),
+      command: commandBridge(live, 'rzweb_cmd_checked', () => this.filePath),
       query: commandBridge(live, 'rzweb_query'),
       catalog: typeof exported._rzweb_get_command_catalog === 'function'
         ? live.cwrap('rzweb_get_command_catalog', 'string', ['number']) as NativeApi['catalog']

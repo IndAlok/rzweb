@@ -223,9 +223,9 @@ it('tells without a hash whether two projects have the same key', async () => {
 });
 
 it('says what does the same instead of running a command that needs a terminal or another program', () => {
-  for (const line of ['V', 'Vpp @ main', 'pd 3; VV @ main', 'p==ev', 'p==v', 'v', 'vs mine', 'CCe', 'Cve t @ main', 'pkill probe', 'pCD 4'])
+  for (const line of ['V', 'Vpp @ main', 'pd 3; VV @ main', 'p==ev', 'p==v', 'v', 'vs mine', 'CCe', 'Cve t @ main', 'pkill probe', 'pCD 4', 'ood', 'wx 90; oom', 'o--', 'oc other', 'ye', 'wfs localhost:9 4'])
     expect(unavailableIn(line), line).toMatch(/ here[ .,]/);
-  for (const line of ['V?', 'VH', 'VHH', 'ver', 'verj', 'p==', 'p==e 8', 'p=e', 'CC V', '"V"', 'CC a; pd 1 # ; V', 'pCd 4', 'vl?'])
+  for (const line of ['V?', 'VH', 'VHH', 'ver', 'verj', 'p==', 'p==e 8', 'p=e', 'CC V', '"V"', 'CC a; pd 1 # ; V', 'pCd 4', 'vl?', 'o- 4', 'oo+', 'ooc', 'oC 4', 'wff a', 'yx'])
     expect(unavailableIn(line), line).toBeUndefined();
   let ran = 0;
   const run = commandBridge({

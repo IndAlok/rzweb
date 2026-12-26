@@ -267,6 +267,50 @@ check('several pasted lines are shown first and run only when that is confirmed'
   await view('Disasm');
 });
 
+check('a write command on a locked file asks, and runs after the button or enter', async () => {
+  const engine = await workspace('asking');
+  await pane('none');
+  await select('entry0');
+  await pane('terminal');
+  await until(atPrompt, 'prompt');
+  const asking = () => find('[role=group][aria-label="Unlock editing"]');
+  const asks = async text => {
+    await command(engine, text);
+    await until(() => asking() && prints(text + ' changes the file, which is open read-only.'), 'the question about ' + text);
+  };
+  const printed = () => atPrompt() && /p8 1\n([0-9a-f]{2})\n+\S+$/.exec(screen().trimEnd())?.[1];
+  const byte = async value => {
+    await command(engine, 'p8 1');
+    await until(() => printed() === value, 'the byte ' + value);
+  };
+  await command(engine, 'p8 1');
+  const first = await until(printed, 'the first byte');
+  await asks('wx 90');
+  key('Escape');
+  await until(() => !asking() && prints('Not run. The file stays read-only.') && find('[title="Unlock editing"]'), 'the file left alone');
+  await byte(first);
+  await asks('wx 91');
+  button('Unlock and run', asking()).click();
+  await until(() => !asking() && find('[title="Lock editing"]') && prints('Editing unlocked.') && atPrompt(), 'the command after the button');
+  await byte('91');
+  await command(engine, 'oo');
+  await until(() => find('[title="Unlock editing"]') && atPrompt(), 'the file locked by oo');
+  await asks('wx 92');
+  key('Enter');
+  await until(() => !asking() && find('[title="Lock editing"]') && atPrompt(), 'the command after enter');
+  await byte('92');
+});
+
+check('clear empties the terminal and leaves the prompt', async () => {
+  const engine = await workspace('alpha');
+  await pane('terminal');
+  await until(atPrompt, 'prompt');
+  await command(engine, 'echo before');
+  await until(() => prints('before') && atPrompt(), 'something to clear');
+  await command(engine, 'clear; echo after');
+  await until(() => prints('after') && atPrompt() && !prints('before'), 'an empty terminal');
+});
+
 check('ctrl-c copies selected output and ctrl-v pastes', async () => {
   await workspace('alpha');
   await pane('terminal');

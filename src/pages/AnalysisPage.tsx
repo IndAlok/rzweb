@@ -537,6 +537,7 @@ export default function AnalysisPage() {
           const promise = rz.open(file, {
             ioCache,
             analysisDepth: file.analysisDepth,
+            writeMode: useSettingsStore.getState().openWritable,
             maxOutputBytes: maxOutputSizeMb * 1024 * 1024,
             enableCache: false,
             contextId: file.temporary ? undefined : tabId,

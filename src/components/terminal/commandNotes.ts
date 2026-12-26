@@ -28,3 +28,10 @@ export function commandNotes(report: TimedCommand): string[] {
   if (report.advice) notes.push(color(CYAN, plainText(report.advice)));
   return notes;
 }
+
+// a write command on a file that is open for reading only. what the engine said counts when it ran.
+export const lockedNotes = (command: string, report: TimedCommand): string[] => [
+  ...(report.stderr.trim() ? commandNotes({ ...report, error: undefined }) : []),
+  color(YELLOW, `${plainText(command.length > 60 ? command.slice(0, 60) + '…' : command)} changes the file, which is open read-only.`),
+  color(YELLOW, 'Enter unlocks editing and runs it. Esc leaves the file as it is.'),
+];
