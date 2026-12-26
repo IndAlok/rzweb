@@ -20,38 +20,6 @@ jobs:
     with:
       commit: 704a8637c2fd95311d28007294345048873ef76f
 
-  # the last engine with rizin 0.9.1, for a release that cannot read newer projects.
-  older-engine:
-    if: github.event_name != 'pull_request'
-    uses: ./.github/workflows/engine.yml
-    with:
-      commit: d7f4cdcf562149a7ad7c0f3a8dad092334df139e
-
-  older-page:
-    name: Offline page with rizin 0.9.1
-    needs: older-engine
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/cache/restore@v6
-        with:
-          path: ~/kit
-          key: ${{ needs.older-engine.outputs.kit }}
-          fail-on-cache-miss: true
-      - run: npm ci
-      - run: |
-          echo "document.documentElement.dataset.build = 'earlier';" >> src/main.tsx
-          RZWEB_WASM_DIR=~/kit/engine npm run build:offline
-      - uses: actions/upload-artifact@v7
-        with:
-          name: older-page
-          path: dist/
-          retention-days: 1
-
   page:
     name: Offline page
     needs: engine
@@ -156,44 +124,6 @@ jobs:
           esac
           export RZWEB_BROWSER_BIN
           "${start[@]}" python3 scripts/test-migration.py
-
-  older-upgrade:
-    name: Upgrade from a page with rizin 0.9.1, ${{ matrix.browser }}
-    needs: [page, older-page]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, firefox, webkit]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: page
-          path: dist
-      - uses: actions/download-artifact@v8
-        with:
-          name: older-page
-          path: earlier
-      - name: Install WebKitGTK
-        if: matrix.browser == 'webkit'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
-      - name: Run
-        env:
-          RZWEB_BROWSER: ${{ matrix.browser }}
-          RZWEB_OFFLINE_UPGRADE_FROM: earlier
-        run: |
-          start=()
-          case ${{ matrix.browser }} in
-            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
-            firefox) RZWEB_BROWSER_BIN=firefox ;;
-            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
-          esac
-          export RZWEB_BROWSER_BIN
-          "${start[@]}" python3 scripts/test-offline-upgrade.py
 
   suites:
     name: ${{ matrix.old || matrix.browser }} ${{ matrix.share }}

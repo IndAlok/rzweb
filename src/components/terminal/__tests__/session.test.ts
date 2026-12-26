@@ -624,18 +624,18 @@ it('says why editing could not be unlocked', async () => {
   expect(engine.sent).toEqual(['wx 90']);
 });
 
-it('empties the terminal for clear, and not for a string of the file that asks for it', async () => {
+it('empties the terminal where clear was run', async () => {
   const session = new TerminalSession();
   const { engine, type, settle, screen } = mount(session);
-  for (const [command, output] of [['px 4', 'first'], ['ps', '\x1b[2Jsecond'], ['clear; p8 1', '\x1b[0m\x1b[2J\r\x1b[0;0Hthird']]) {
-    if (command.startsWith('clear')) expect((await screen()).join('\n')).toMatch(/first[^]*second/);
+  for (const [command, answer] of [['px 4', 'first'], ['ps', 'second'], ['p8 1; clear; p8 1', report('gone\n\x1b[0m\rthird', { clearedAt: 9 })]] as const) {
+    if (command.includes('clear')) expect((await screen()).join('\n')).toMatch(/first[^]*second/);
     type(command + '\r');
-    engine.reply(output);
+    engine.reply(answer);
     await settle();
   }
   const shown = (await screen()).join('\n');
   expect(shown).toContain('third');
-  expect(shown).not.toMatch(/first|second/);
+  expect(shown).not.toMatch(/first|second|gone/);
 });
 
 it('says in a help text what the comparison with native rizin left open', async () => {

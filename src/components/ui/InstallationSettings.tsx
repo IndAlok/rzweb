@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { toast } from '@/lib/toast';
-import { getCachedVersions, installOffline, offlineFailure, onWaitingUpdate, updateReady } from '@/lib/rizin/offlineCache';
+import { getCachedVersions, installOffline, offlineFailure } from '@/lib/rizin/offlineCache';
 import { Button } from './Button';
 import { SettingRow } from './SettingRow';
 
@@ -14,10 +14,7 @@ interface Props {
 
 function OfflineState({ versions, onChange }: Props) {
   const [state, setState] = useState<{ busy: boolean; failure?: string }>();
-  const [waiting, setWaiting] = useState(false);
   const installed = versions.length > 0;
-
-  useEffect(() => void onWaitingUpdate(() => setWaiting(true)), []);
 
   useEffect(() => {
     let shown = true;
@@ -47,8 +44,6 @@ function OfflineState({ versions, onChange }: Props) {
     onChange(await getCachedVersions());
   };
 
-  if (waiting && !state?.busy && !state?.failure)
-    return <SettingRow label="Offline update" hint={<span role="status">A new version is ready. {updateReady}</span>}>{null}</SettingRow>;
   if (!state || (installed && !state.busy && !state.failure)) return null;
   return (
     <SettingRow label={installed ? 'Offline update' : 'Offline installation'} hint={<span role="status">

@@ -86,3 +86,15 @@ withEngine('measures every command of a session, also one that fails or is stopp
   expect(stopped).toMatchObject({ failed: true });
   expect(stopped!.ms).toBeGreaterThan(0);
 });
+
+withEngine('clear says where the output after it begins, bytes of the file do not', async () => {
+  const session = await startSession(undefined, true);
+  await session.open({ name: 'clearing', data: new TextEncoder().encode('\x1b[2Jafter clear') }, { enableCache: false, analysisDepth: 0 });
+  const after = async (command: string) => {
+    const { output, clearedAt } = await session.executeCommandDetailed(command);
+    return clearedAt === undefined ? undefined : output.slice(clearedAt).trim();
+  };
+  expect(await after('clear')).toBe('');
+  expect(await after('echo before; cls; echo behind')).toBe('behind');
+  expect(await after('psz @ 0')).toBeUndefined();
+});

@@ -5,6 +5,7 @@ interface Asked { name: string; args: string; at: string; run: Run; said: string
 type Rule = [names: RegExp, when: (asked: Asked) => boolean, text: string | ((asked: Asked) => string)];
 
 const silent = ({ failed }: Asked) => !failed;
+const quiet = ({ failed, said }: Asked) => !failed && !said;
 const says = (words: RegExp) => ({ said }: Asked) => words.test(said);
 const unexplained = ({ failed, said }: Asked) => failed && /^(?:Command failed|error)?$/.test(said.trim());
 const analyzed = (run: Run) => Number(run('aflc').trim()) > 0;
@@ -14,11 +15,22 @@ const ready = 'aei; aeim; aeip prepares the emulator at the current address. The
 
 const committed = 'Changes reach the working copy at once, so none wait here. ';
 
+const kinds: Record<string, [marks: string, how: string]> = {
+  C: ['comments', 'CC <text> adds one'],
+  s: ['strings', 'Cs marks one'],
+  d: ['data marks', 'Cd <size> sets one'],
+  f: ['formats', 'Cf <size> <format> sets one'],
+  h: ['hidden bytes', 'Ch <size> hides some'],
+  m: ['magic marks', 'Cm <size> <format> sets one'],
+  t: ['type comments', 'Ct <text> adds one'],
+};
+
 // what to do when a command failed or had nothing to show. the first rule that fits counts.
 const rules: Rule[] = [
-  [/^a/, says(/no function found|cannot find function|no function (?:at|in)\b/i), asked =>
+  [/^[apC]/, says(/no function found|cannot find (?:the )?function|no function (?:at|in)\b/i), asked =>
     `There is no function at ${asked.at}. af creates one there, afl lists the known ones.` + find(asked)],
-  [/^a/, says(/no basic block|cannot find basic block/i), asked =>
+  [/^pi(?:f|fc|r|b)[.j]*$/, unexplained, asked => `There is no function at ${asked.at}. af creates one there, afl lists the known ones.` + find(asked)],
+  [/^[ap]/, says(/no basic block|cannot find (?:basic )?block/i), asked =>
     `No block of a function is at ${/0x[\da-f]+/i.exec(asked.said)?.[0] ?? asked.at}. afb lists the blocks of the current function.` + find(asked)],
   [/^ac/, says(/class does not exist/i), 'acl lists the classes. aaC takes them from the file, ac <name> adds one.'],
   [/^acm/, says(/method does not exist/i), 'aci <class> lists the methods of a class.'],
@@ -66,7 +78,7 @@ const rules: Rule[] = [
   [/^aat$/, silent, 'Only offsets into global variables whose type is a structure change. avga <name> "struct <type>" @ <address> adds one. ahl lists what changed.'],
   [/^adt$/, silent, 'No jumps between these two addresses were found in this block. b sets its size.'],
   [/^ag(?![ne]|v?-)/, silent, 'There is nothing to draw here.'],
-  [/^[wyr]/, says(/cannot write at 0x|failed to write/i), 'Nothing that can be written is mapped there. oml lists the mapped ranges and their permissions.'],
+  [/^(?:[wyr]|pfw$)/, says(/cannot write at 0x|failed to write/i), 'Nothing that can be written is mapped there. oml lists the mapped ranges and their permissions.'],
   [/^wao/, says(/invalid operation|analysis op fail/i), 'It fits only some instructions, for example wao nz on a jz. wa <instruction> writes any other.'],
   [/^y(?:[jqpsxy])?$/, asked => says(/no buffer yanked/i)(asked) || asked.name === 'yy' && unexplained(asked), 'The clipboard of Rizin is empty. y 16 copies 16 bytes from the current address, ywx <hex> takes the bytes you type.'],
   [/^wcp?j?$/, silent, ({ name }) => committed + (name.startsWith('wcp') ? 'e io.pcache=true keeps them back until wcpi.' : 'In the page, the Hex view lists them under Changes.')],
@@ -91,13 +103,29 @@ const rules: Rule[] = [
   [/^s[np]$/, ({ args, failed }) => failed && args.includes('hit'), ({ name }) => `No search result lies ${name === 'sn' ? 'behind' : 'before'} this address. /x <hex> and / <text> search.`],
   [/^s[np]$/, ({ failed }) => failed, ({ name, args }) => `There is no ${args.includes('fun') ? 'function' : 'flag'} ${name === 'sn' ? 'behind' : 'before'} this address.`],
   [/^sa$/, unexplained, 'The alignment has to be 2 or more, for example sa 16.'],
-  [/^[abcmorswuy]/, unexplained, ({ name }) => `Rizin gives no reason. ${name}? shows what the command takes.`],
+  [/^pfw$/, says(/write mode requires|write mode: field/), 'It takes a named format, one of its fields and a value, as in pfn pair d4d4 x y and then pfw pair.x 7. pfn lists the formats.'],
+  [/^pf\.[^jq]/, says(/does not exist/), ({ name }) => `The name of the format follows after a space, as in pf. ${name.slice(3)}.`],
+  [/^C(?:[Csdfhmt]?l[jlq]*|j)?$/, silent, ({ name }) => {
+    const [marks, how] = kinds[name[1] ?? ''] ?? ['notes or marks', 'CC <text> adds a comment'];
+    return `No ${marks} are set. ${how} at the current address.`;
+  }],
+  [/^C(?:C|s|d|t)?\.[jlq]*$/, silent, ({ name, at }) => {
+    const [marks, how] = kinds[name[1]] ?? ['notes or marks', 'CC <text> adds a comment'];
+    return `There are no ${marks} at ${at}. ${how} there.`;
+  }],
+  [/^CCfl?j?$/, silent, ({ at }) => `The function at ${at} has no comments. CCl lists all of them.`],
+  [/^CCF$/, ({ args, failed }) => !args && !failed, ({ at }) => `No comment file is linked at ${at}. CCF <file> links one.`],
+  [/^Cv[lrs]j?$/, silent, ({ at }) => `The variables of the function at ${at} have no comments. Cv <name> <text> adds one.`],
+  [/^pds/, quiet, ({ at }) => `No strings, calls or comments were found at ${at}. pdsf goes through the whole function.`],
+  [/^ps/, quiet, ({ at }) => `No text was found at ${at}. izz lists the strings of the whole file.`],
+  [/^p(?!f[-now]|r$|c\*)/, quiet, ({ name, at }) => `Nothing was found to print at ${at}. ${name}? shows what the command reads.`],
+  [/^[abcCgmoprsuwxy]/, unexplained, ({ name }) => `Rizin gives no reason. ${name}? shows what the command takes.`],
 ];
 
 // only for one plain command. what a filter or a file took away is not missing.
 export function commandAdvice(run: Run, command: string, report: Pick<CommandReport, 'output' | 'error'>, log: string): string | undefined {
   const [, name, args = '', where] = /^\s*([^\s@~;|>"'`\\?]+)(?:\s+([^@~;|>"'`\\]*?))?\s*(?:@\s*([^@~;|>"'`\\\s]+))?\s*$/.exec(command) ?? [];
-  if (!name || !/^[abcmorswuy]/.test(name)) return undefined;
+  if (!name || !/^[abcCgmoprsuwxy]/.test(name)) return undefined;
   const found = report.output.trim();
   const said = [report.error, log].filter(Boolean).join('\n');
   if (found && found !== '[]' && found !== '{}' && !said) return undefined;
@@ -106,6 +134,6 @@ export function commandAdvice(run: Run, command: string, report: Pick<CommandRep
     get at() { return run('s' + (where ? ' @ ' + where : '')).trim(); },
   };
   // a warning beside an answer is not a reason to give advice, a silent failure in it is.
-  const rule = rules.find(([names, when]) => names.test(name) && when(asked) && (!found || found === '[]' || asked.failed || says(/graphviz|graph format/i)(asked)));
+  const rule = rules.find(([names, when]) => names.test(name) && when(asked) && (!found || found === '[]' || found === '{}' || asked.failed || says(/graphviz|graph format/i)(asked)));
   return rule && (typeof rule[2] === 'string' ? rule[2] : rule[2](asked));
 }

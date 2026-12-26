@@ -39,7 +39,7 @@ import { prepareAnnotation, type AnnotationEdit } from '../../../mcp/src/annotat
 import { functionListing, listingEngines, type DecompilerChoice } from '../../../mcp/src/decompiler';
 import { formatSize } from '../utils/format';
 import { completionLine, scalarBoundary } from './terminalText';
-import { commandBridge, commandEffect, holdDecoder, onlyComments, OutputTooLarge, requireComplete, textWindow, writesBytes, writesLocked, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
+import { commandBridge, commandEffect, holdDecoder, onlyComments, OutputTooLarge, requireComplete, statements, textWindow, writesBytes, writesLocked, type CheckedCommand, type CommandEffect, type TimedCommand } from '../../../mcp/src/command';
 import { address64, instructionPage, mappedPage, readableMapping, withMarkedData, type OpenFile } from './mappedPage';
 import { analysisKey as keyOf, analysisStages, depthAfter, reusableDepth, stages } from '../../../mcp/src/stages';
 import { configureTarget, rawBridge, type MapRaw, validateTarget, type OpenRaw } from '../../../mcp/src/target';
@@ -84,7 +84,7 @@ import type {
 } from './rizinProtocol';
 import { packProject } from '../../../mcp/src/projectExtras';
 import type { ProjectFormat } from './projectBundle';
-import { mendSignatures, packEarlier } from '../../../mcp/src/earlierProject';
+import { packEarlier } from '../../../mcp/src/earlierProject';
 import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
 import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, outgoingCalls, withOutsideCalls, withSwitchDefaults, withUnresolvedJumps } from './graphs';
 import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
@@ -275,6 +275,10 @@ const LONE_ESC_RE = new RegExp(`${ESC}(?!\\[[0-9;]*m)`, 'g');
 // control bytes, without tab, newline and the esc of colours.
 const NON_PRINTABLE_RE = /[\p{Cc}]/gu;
 const ANSI_STRIP_RE = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, 'g');
+
+const ERASE = ESC + '[2J';
+// only for the command itself. a string of the file can hold the same bytes.
+const clears = (source: string) => statements(source).some(part => /^(?:clear|cls)$/.test(part));
 
 // debug lines of rizin's command parser.
 const PARSER_DEBUG_RE = /^\s*DEBUG:\s/;
@@ -965,9 +969,8 @@ export class RizinSession {
       return false;
     }
 
-    const whole = mendSignatures(projectData, () => this.persistNativeProject());
     try {
-      this.module.FS.writeFile(this.projectPath, whole);
+      this.module.FS.writeFile(this.projectPath, projectData);
     } catch {
       return false;
     }
@@ -3173,8 +3176,11 @@ export class RizinSession {
         const result = this.runSessionCommand(finalCmd, {
           context: 'command',
           commandLabel: 'Command output',
-          returnFailure: true, direct: true,
+          returnFailure: true, direct: true, raw: true,
         });
+        const cleared = clears(originalCmd) ? result.output.lastIndexOf(ERASE) : -1;
+        if (cleared >= 0) result.clearedAt = this.cleanText(result.output.slice(0, cleared)).length;
+        result.output = this.cleanText(result.output);
         restoreDecoder?.();
 
         // before the refresh below runs commands of its own.

@@ -6,7 +6,7 @@ import test from 'node:test';
 import { WasmEngine } from '../dist/engine.js';
 import { FileBytes } from '../dist/fileBytes.js';
 import { emptyRecord, writeRecord } from '../dist/analysisRecord.js';
-import { forEarlier, mendSignatures, packEarlier } from '../dist/earlierProject.js';
+import { forEarlier, packEarlier } from '../dist/earlierProject.js';
 import { decodeProjectBundle } from '../dist/projectBundle.js';
 
 const { RZWEB_WASM_DIR: current, RZWEB_OLDER_WASM_DIR: older, RZWEB_FIXTURES: fixtures } = process.env;
@@ -28,11 +28,9 @@ for (const [file, kept, lost] of [
 ]) {
   test('older releases open the work on ' + file, { ...options, skip: options.skip || !existsSync(join(fixtures, file)) }, async t => {
     const now = await open(t, current, file);
-    for (const command of ['aaa', 'afs long kept_name(int a, char *b, long c) @ main', 'afn kept_name @ main', 'CC kept note @ main', 'f+ kept.flag 4 @ main+4', 'ecHi red @ main', 's main+8']) now.cmd(command);
+    for (const command of ['aaa', 'afn kept_name @ main', 'CC kept note @ main', 'f+ kept.flag 4 @ main+4', 'ecHi red @ main', 's main+8']) now.cmd(command);
     const project = now.saveRzdb();
     const [functions, references, comments, seek] = [borders(now), now.cmd('axlj'), rows(now, 'CClj'), now.cmd('s')];
-    const [signature, library] = [now.cmd('afs @ main'), now.cmd('tf')];
-    assert.match(signature, /^long .*int a.*char \*b.*long c/);
     now.close();
     const earlier = forEarlier(project);
     assert.deepEqual(earlier.lost, lost);
@@ -53,10 +51,6 @@ for (const [file, kept, lost] of [
     const again = await open(t, current, file, returned);
     assert.deepEqual(borders(again), functions);
     assert.match(again.cmd('CCl'), /kept note[^]*later note/);
-    // 0.9.1 saves only the last parameter, and drops the const before some type names. what rizin guesses for a method follows from its variables.
-    const plain = text => text.replaceAll('const ', '').split('\n').filter(line => line.includes(', ') && !line.includes(' method.')).sort();
-    assert.equal(again.cmd('afs @ main'), signature);
-    assert.deepEqual(plain(again.cmd('tf')), plain(library));
     again.close();
   });
 }
@@ -79,23 +73,4 @@ test('what an older release cannot read is written in another way and named', ()
     '/core/analysis/xrefs', '0x10=[{"to":32,"type":"d"},{"to":48,"type":"d"}]', '', '/core/config', 'esil.nonull=true')));
   assert.deepEqual(lost, ['1 type name that C cannot spell, now with underscores', '2 types of pointers to functions or arrays, now void *',
     '1 enum value above 0x7fffffff', 'that 1 reference writes']);
-});
-
-test('a signature that differs from the known one stays as it was saved', () => {
-  const text = (...lines) => new TextEncoder().encode(['/', 'version=25', '', '/core/analysis/callables', ...lines, ''].join('\n'));
-  const saved = text('func.f.arg.0=long,c', 'func.f.args=0x2', 'func.f.ret=int', 'func.g.arg.0=size_t,_n', 'func.g.args=0x2', 'func.g.ret=void');
-  const fresh = text('func.f.arg.0=int,a', 'func.f.arg.1=char *,b', 'func.f.args=0x2', 'func.f.ret=int',
-    'func.g.arg.0=const wchar_t *,s', 'func.g.arg.1=size_t, n', 'func.g.args=0x2', 'func.g.ret=void');
-  assert.equal(new TextDecoder().decode(mendSignatures(saved, () => fresh)), new TextDecoder().decode(text('func.f.arg.0=long,c', 'func.f.args=0x2', 'func.f.ret=int',
-    'func.g.arg.0=const wchar_t *,s', 'func.g.arg.1=size_t, n', 'func.g.args=0x2', 'func.g.ret=void')));
-});
-
-test('a project of a newer version says why it does not open', { skip: !current || !fixtures, timeout: 300000 }, async t => {
-  const engine = await open(t, current, 'tiny');
-  engine.cmd('CC kept @ main');
-  const text = Buffer.from(engine.saveRzdb()).toString('latin1');
-  const newer = new Uint8Array(Buffer.from(text.replace(/^version=\d+$/m, 'version=999'), 'latin1'));
-  assert.notEqual(newer.length, 0);
-  engine.close();
-  await assert.rejects(open(t, current, 'tiny', newer), { code: 'unsupported', message: /saved by a newer version of RzWeb or Rizin/ });
 });

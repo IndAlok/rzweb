@@ -19,6 +19,8 @@ export interface TimedCommand extends CommandReport {
   interrupted?: boolean;
   // what to do when it failed or had nothing to show.
   advice?: string;
+  // where the output begins that came after `clear`.
+  clearedAt?: number;
   // it changes bytes of a file that is open for reading only. a line that says so by itself was not run.
   locked?: boolean;
 }
@@ -188,7 +190,7 @@ export function holdDecoder(read: (command: string) => string, set: (command: st
 }
 
 // commands that change bytes of the open file. some report nothing when it is locked.
-const writes = (command: string) => /^(?:w(?!hich|[cm]|t[^s]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b)/.test(command);
+const writes = (command: string) => /^(?:w(?!hich|[cm]|t[^s]|D\/|\S*\?)|r[j+-]? +[^\s~@]|y[ty]\b|pfw +[^\s~@])/.test(command);
 export const writesBytes = (source: string): boolean => statements(source).some(writes);
 
 // `oo+` and `io.cache` unlock the open file, the others open one that can be written.

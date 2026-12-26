@@ -18,12 +18,12 @@ withEngine('a write command on a locked file asks before anything runs', async (
   for (const command of ['(p; wx 90 @ entry0)', '$patch="wv1 144 @ entry0"', '(outer; .(p))']) expect((await run(command)).error).toBeUndefined();
   const seek = (await run('s')).output;
   for (const command of [
-    's+ 4; wx 90 @ entry0', 'wv1 144 @ entry0', 'wo2 4 @ entry0', 'wa nop @ entry0', 'wz a @ entry0 > out.txt', 'r 100', 'r+ 16', 'yt 4 entry0',
+    's+ 4; wx 90 @ entry0', 'wv1 144 @ entry0', 'wo2 4 @ entry0', 'wa nop @ entry0', 'wz a @ entry0 > out.txt', 'r 100', 'r+ 16', 'yt 4 entry0', 'pfw pair.x 7 @ entry0',
     'wx 90 @@ entry0', '.(p)', '.(outer)', '(q; wx 90 @ entry0)()', '$patch', '. patch.rz',
   ]) expect([command, await run(command)]).toMatchObject([command, { error: lockedText, locked: true, output: '' }]);
   expect([await byte(), (await run('s')).output, session.snapshot().writeMode]).toEqual([before, seek, false]);
   // these change no byte of the file.
-  for (const command of ['w?', 'wx?', 'wc', 'pd 1 > listing.txt', 'wtf dump.bin 4', 'aei;aeim;aes']) expect([command, (await run(command)).locked]).toEqual([command, undefined]);
+  for (const command of ['w?', 'wx?', 'wc', 'pfw?', 'pf d @ entry0', 'pd 1 > listing.txt', 'wtf dump.bin 4', 'aei;aeim;aes']) expect([command, (await run(command)).locked]).toEqual([command, undefined]);
   session.setWriteMode(true);
   expect(await run('.(outer)')).toMatchObject({ output: '' });
   expect(await byte()).toBe('90');
@@ -49,6 +49,9 @@ withEngine('a file opened for writing takes write commands and scripts at once',
   expect(await byte()).toBe('90');
   expect(await session.runScriptAndRefresh('wx 91 @ entry0', 'rz')).toEqual({ output: '', changed: true });
   expect(session.patchFile(0, '7f')).toMatchObject({ ok: true });
+  await run('pfn pair b1b1 x y');
+  expect((await run('pfw pair.x 0x92 @ entry0')).error).toBeUndefined();
+  expect(await byte()).toBe('92');
 });
 
 withEngine('a script on a locked file asks before it has changed anything', async () => {

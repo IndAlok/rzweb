@@ -598,14 +598,15 @@ check('a pane that becomes lower keeps the selected line on screen', async () =>
     const inside = node => node.getBoundingClientRect().bottom <= box().getBoundingClientRect().bottom;
     const at = node => node.dataset.offset ? '0x' + BigInt(node.dataset.offset).toString(16) : node.querySelector(lineTitle)?.title.split(' ').pop();
     const last = await until(() => box() && [...box().querySelectorAll(row)].filter(node => at(node) && inside(node)).pop(), 'the last line on screen');
-    const [wanted, height] = [at(last), box().clientHeight];
+    // a scroll bar that comes late takes a part of clientHeight.
+    const [wanted, height] = [at(last), box().offsetHeight];
     last.click();
     await until(() => address() === wanted, 'the selected line');
     await drawer('Show');
-    await until(() => box()?.clientHeight < height, 'the drawer');
+    await until(() => box()?.offsetHeight < height, 'the drawer');
     await until(() => [...box()?.querySelectorAll(row) ?? []].some(node => at(node) === wanted && inside(node)), wanted + ' on screen in ' + name, 5000);
     await drawer('Hide');
-    await until(() => box()?.clientHeight === height, 'the whole pane');
+    await until(() => box()?.offsetHeight === height, 'the whole pane');
   }
 });
 

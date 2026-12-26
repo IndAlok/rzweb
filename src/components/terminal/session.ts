@@ -5,7 +5,6 @@ import { whyUnavailable } from '../../../mcp/src/unavailable';
 import { commandMarks, helpOf, markHelp, markText } from '@/lib/rizin/commandMarks';
 import { PATIENCE, type RizinInstance } from '@/lib/rizin/RizinInstance';
 import { moveCaret } from '@/lib/rizin/terminalText';
-import { statements } from '../../../mcp/src/command';
 import { onlyColored, plainText } from '@/lib/utils/format';
 import { charWidth, endCell, moveCursor, type Cell } from './cells';
 import { color, commandNotes, lockedNotes } from './commandNotes';
@@ -397,11 +396,9 @@ export class TerminalSession {
       leaves = report.status === 'exit' && !!this.host?.close;
       notes = leaves ? [] : locked ? lockedNotes(command, report) : commandNotes(report);
       refused = !!report.error && !locked;
-      // only for the command itself. a string of the file can hold the same bytes.
-      const cleared = statements(command).some(part => /^(?:clear|cls)$/.test(part)) ? report.output.lastIndexOf('\x1b[2J') : -1;
-      if (cleared >= 0) this.clear();
-      const shown = onlyColored(cleared < 0 ? report.output : report.output.slice(cleared + 4));
-      const note = !notes.length && !refused && cleared < 0 && answerNote(engine.getCommandCatalog(), command, report.output);
+      if (report.clearedAt !== undefined) this.clear();
+      const shown = onlyColored(report.output.slice(report.clearedAt)).replace(/^\r/, '');
+      const note = !notes.length && !refused && report.clearedAt === undefined && answerNote(engine.getCommandCatalog(), command, report.output);
       if (note) notes.push(dim(note));
       // a color of the file ends with its output.
       if (shown.trim()) output = (shown.includes('\x1b') ? shown.replace(/\n?$/, '\x1b[0m$&') : shown).split('\n');
