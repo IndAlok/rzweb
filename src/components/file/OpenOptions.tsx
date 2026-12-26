@@ -127,6 +127,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     // another file keeps the chosen target, but not what belongs to its own bytes.
     if (!source) setDraft(current => ({ ...current, ...filled ? emptyDraft : { regions: [], entry: '', loadBase: '' } }));
     setFilled(false);
+    setLine(undefined);
     setHeader(undefined);
   }
   const { matches, full = 0, unsaved } = question && question.file === file ? question : {};
@@ -320,13 +321,20 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
     }
     return load({ file, choice, member, known }, how);
   });
+  const facts = (differs ? opened?.value : undefined) ?? detected?.value;
+  const weigh = (code: number) => memoryNote({ size, code, depth },
+    direct ? [] : tabs.map(({ file: { size } }) => ({ size, code: codeSize(size), depth: usualDepth })));
+  const note = facts && weigh(codeSize(size, facts));
+  // a file that may be too large opens when its parts are known, so that nobody misses the note.
+  const unweighed = !!size && !detected && !!weigh(size);
   useEffect(() => {
-    if (!early || view === 'looking' || undecided) return;
+    if (!early || view === 'looking' || undecided || unweighed) return;
     setEarly(undefined);
+    if (note && !early.skip) return;
     // the reason why it cannot open stands under the fields by now.
     if (view === 'file' && !refusal) void open(early);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [early, view, undecided]);
+  }, [early, view, undecided, unweighed]);
 
   // a program opens at once, a container shows its files, anything else its options. a file that is only packed counts as what is inside.
   const openRow = (row: Pick<Row, 'name' | 'index' | 'kind'>, { options, skip }: { options?: boolean; skip?: boolean } = {}) => attempt(async () => {
@@ -378,9 +386,6 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
   };
 
   const { damage, look } = detected?.value ?? {};
-  const facts = (differs ? opened?.value : undefined) ?? detected?.value;
-  const note = facts && memoryNote({ size, code: codeSize(size, facts), depth },
-    direct ? [] : tabs.map(({ file: { size } }) => ({ size, code: codeSize(size), depth: usualDepth })));
   const back = members.container && !members.single && (
     <div className="flex min-w-0 items-center gap-3">
       <Button variant="ghost" size="sm" className="-ml-2.5 min-w-0 max-w-full shrink" disabled={busy} onClick={() => members.show({ view: 'list', member: undefined, problem: undefined })}>
@@ -428,7 +433,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
           </Select>}
         </Field>
       </TargetChoice>
-      <Field label="Rizin options" hint="As typed after rizin, for example -e bin.strings=false. The other choices here follow the line.">
+      <Field label="Rizin options" className="mt-2" hint="As typed after rizin, for example -e bin.strings=false. The other choices here follow the line.">
         {about => <Input {...about} className="font-mono" autoComplete="off" autoCapitalize="off" spellCheck={false} disabled={busy}
           value={line ?? lineOfForm({ ...choice, depth, writable, options: rest })} onChange={event => type(event.target.value)}
           onBlur={() => { if (!typed.problem && !problem) setLine(undefined); }} />}
@@ -526,7 +531,7 @@ export function OpenOptions({ file: picked, temporary, onTemporary, source, begi
   const chosen = view === 'list' ? [...list!.chosen.values()] : [];
   const single = view === 'list' && !chosen.length ? list!.rows.get(list!.cursor) : undefined;
   const start = (skip: boolean) => {
-    if (view === 'looking') setEarly({ skip });
+    if (view === 'looking' || view === 'file' && unweighed && !skip) setEarly({ skip });
     else if (chosen.length) void openRows(chosen, skip);
     else if (single) void openRow(single, { skip });
     else void open({ skip });

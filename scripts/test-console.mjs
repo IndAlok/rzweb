@@ -307,7 +307,7 @@ check('a command that needs the emulator offers to prepare it, and runs after th
   await until(atPrompt, 'prompt');
   await command(engine, 'aea 4 @ entry0');
   const offer = await until(() => find('[role=group][aria-label="Run this first"]'), 'the offer');
-  expect(prints('Enter runs aei; aeim; aeip and then this again.'), 'the terminal does not say what enter does');
+  await until(() => prints('Enter runs aei; aeim; aeip and then this again.'), 'what enter does');
   button('Run aei; aeim; aeip first', offer).click();
   await until(() => !find('[role=group][aria-label="Run this first"]') && atPrompt() && /all registers|rsp|esp/i.test(screen().split('aea 4 @ entry0').at(-1)), 'the answer after the button');
 });

@@ -10,7 +10,7 @@ import { currentRecords, debugProblem, describeRecords, keepsRecords, moveRecord
 import { debugPlace, roleOf } from './attachedFiles.js';
 import { hexOf, readElfNotes } from './elfNotes.js';
 import { targetWarnings } from './comparedSide.js';
-import { editMaps, lostText } from './fileMaps.js';
+import { changesRights, editMaps, lostText, rightsText } from './fileMaps.js';
 import { findProvider, readVersions, libraryFile, type LibraryExports, type LinkedLibrary } from './libraries.js';
 import { lineAt, lineSamples, type LineSample } from './sourceLines.js';
 import { addFiles, afterWork, debugFile, fileRoles, projectPath, removeFile, type FileRole, type ProjectFile } from './projectFiles.js';
@@ -2667,7 +2667,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     if (rest.truncated) failed ??= { code: 'too-large', message: 'The output was cut, because it does not fit one reply.' };
     if (rest.invalidUtf8) failed ??= { code: 'command-failed', message: 'The output is not valid UTF-8.' };
     const lost = engine.lostMaps.filter(at => !lostMaps.includes(at));
-    const note = [lost.length && lostText(lost), !failed && !log && !advice && !script && !taken?.written.length && answerNote(engine.commandCatalog(), source, report.output)].filter(Boolean).join(' ');
+    const note = [lost.length && lostText(lost), !failed && changesRights(source) && rightsText, !failed && !log && !advice && !script && !taken?.written.length && answerNote(engine.commandCatalog(), source, report.output)].filter(Boolean).join(' ');
     // the saved project that opens next has its own.
     const seek = engine.currentContextId && address64(engine.commandResult('s', 'query').output.trim());
     return { ...failed, ...rest, log: log || undefined, advice, written: taken?.written.map(({ file }) => file.path), note: note || undefined, seek, revision_id };
