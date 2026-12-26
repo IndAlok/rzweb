@@ -9,6 +9,9 @@ console.error = (...words) => { problems.push('console: ' + words.join(' ')); re
 
 // signs that no font has, halves of a pair, bytes read in a wrong encoding, and values that a program forgot to write out.
 const broken = /[\ufffd\p{Co}\p{Cn}\p{Cs}]|[^\P{Cc}\t\n]|\u00c3[\u0080-\u00bf]|\u00e2\u20ac|\u00c2[\u00a0-\u00bf]|\[object \w+\]|^(?:undefined|null|NaN)$/u;
+// a name with nothing beside it.
+const blank = () => all('dt').filter(node => node.checkVisibility() && !node.nextElementSibling?.textContent.trim() && !node.nextElementSibling?.querySelector('input, select, svg, meter, progress'))
+  .map(node => `"${node.textContent}" has no value`);
 const plural = /(?:^|\s)1 (?!is\b|as\b|has\b|was\b|this\b)[a-z]+s\b/;
 function look() {
   const texts = [document.title];
@@ -34,7 +37,7 @@ async function whole(name, data) {
 const checkSample = (file, name, run = () => walk(file)) => check(name, run);
 async function walk(file, open = launch) {
   const wrong = [];
-  const note = where => wrong.push(...look().map(text => where + ' ' + text), ...notices().map(node => where + ' notice: ' + node.textContent));
+  const note = where => wrong.push(...[...look(), ...blank()].map(text => where + ' ' + text), ...notices().map(node => where + ' notice: ' + node.textContent));
   const engine = await open(file, await fixture(file));
   note('while it opens');
   await analyzed(engine);

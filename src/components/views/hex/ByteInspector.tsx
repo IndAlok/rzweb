@@ -25,7 +25,8 @@ export function ByteInspector({ pane, instance, revision, close }: { pane: HexPa
   if (!shown) return null;
   const { cursor, from, to, size, addresses, open } = shown;
   const place = addresses.length ? last.current : undefined;
-  const late = cn((!value || address !== addresses[0]) && 'invisible transition-[visibility] delay-200');
+  const late = addresses.length > 0 && (!value || address !== addresses[0]) && 'invisible transition-[visibility] delay-200';
+  const named = (name?: string, color?: string) => <span className={cn(name ? color : 'text-ink-3', late)}>{name ? visibleText(name) : '—'}</span>;
   return (
     <aside aria-label="Inspector" className="flex h-full min-h-0 flex-col bg-sheet">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-rule pl-3.5 pr-2 max-sm:h-11 max-sm:pr-0.5">
@@ -47,9 +48,9 @@ export function ByteInspector({ pane, instance, revision, close }: { pane: HexPa
               {addresses.length ? addresses.map(at => <button key={at} type="button" className="mr-3 hover:underline" title="Show in the listing" onClick={() => open?.(at)}>{formatAddressShort(at)}</button>)
                 : <span className="text-ink-2">Not mapped</span>}
             </Row>
-            <Row name="Section"><span className={late}>{place?.section && visibleText(place.section.name)}</span></Row>
-            <Row name="Function"><span className={cn('text-func', late)}>{place?.fn && visibleText(place.fn.name)}</span></Row>
-            <Row name="Name"><span className={late}>{place?.flag && place.flag.name !== place.fn?.name && visibleText(place.flag.name)}</span></Row>
+            <Row name="Section">{named(place?.section?.name)}</Row>
+            <Row name="Function">{named(place?.fn?.name, 'text-func')}</Row>
+            <Row name="Name">{named(place?.flag?.name === place?.fn?.name ? undefined : place?.flag?.name)}</Row>
             <Row name="File size">{countText(size)}</Row>
             {to - from > 1 && <Row name="Selection">{rangeText(from, to)}</Row>}
           </dl>
