@@ -450,8 +450,13 @@ test('annotation updates replace, verify and reopen exactly, including Unicode a
   await call('context_close', { context_id });
   assert.equal((await call('set_comment', { ...args, text: '' })).previous, 'σ雪');
   assert.equal(engine.cmd('CC. @ ' + main.address), '');
-  for (const name of ['', 'two words', 'abc@', 'bad;name']) {
+  for (const name of ['', ' main', 'a\\b', 'bad\nname']) {
     assert.equal((await call('rename_function', { ...args, name }, true)).code, 'invalid-annotation');
+  }
+  // rizin takes these. nothing in them is a command.
+  for (const name of ['two words', 'abc@', 'bad;name', 'main']) {
+    assert.equal((await call('rename_function', { ...args, name })).value, name);
+    assert.equal(JSON.parse(engine.cmd('afij @ ' + main.address))[0].name, name);
   }
   const rename = await call('rename_function', { ...args, name: 'renamed_main' });
   assert.equal(rename.previous, 'main');

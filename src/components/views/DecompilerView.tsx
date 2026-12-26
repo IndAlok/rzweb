@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { downloadBytes } from '@/lib/utils/download';
 import { formatAddressShort } from '@/lib/utils/format';
 import { tabState } from '@/lib/utils/tabState';
-import { visibleLine, visibleText } from '@/lib/visibleText';
+import { cutText, visibleLine, visibleText } from '@/lib/visibleText';
 import { useSettingsStore } from '@/stores';
 import { decompilerNames, listingEngines, type DecompilerChoice, type FunctionListing } from '../../../mcp/src/decompiler';
 import { CodeLine, type CodeLook } from './CodeLine';
@@ -67,6 +67,8 @@ const WIDE = 900;
 const ROOM = 600;
 // lines that stay visible around the target of a jump.
 const AROUND = 6;
+// a name of a megabyte would stop the page. the copy and the saved file have the whole line.
+const LONGEST = 4000;
 const NO_LINES: string[] = [];
 const itself = (line: number) => line;
 // letters of other scripts can be twice as wide.
@@ -95,7 +97,7 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
   });
   if (owner && (owner.start !== shown?.start || owner.name !== shown.name)) setShown(owner);
 
-  const lines = useMemo(() => result?.code ? result.code.split('\n').map(line => visibleLine(line.replace(/\t/g, '    '))) : NO_LINES, [result]);
+  const lines = useMemo(() => result?.code ? result.code.split('\n').map(line => cutText(visibleLine(line.replace(/\t/g, '    ')), LONGEST)) : NO_LINES, [result]);
   const words = useMemo(() => functionWords(names), [names]);
   const code = useMemo<CodeNames>(() => ({ ...words, labels: labelLines(lines), places: new Set([...own, ...names.keys()]), assembly: result?.engine === 'pseudo' }), [words, lines, own, names, result]);
   const query = useStore(store, state => state.start === shown?.start ? state.query : '');

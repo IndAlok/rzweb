@@ -1,7 +1,7 @@
 // the page while the browser translates it. run it with RZWEB_WORKBENCH=1 RZWEB_TRANSLATE=fonts (or texts)
 // RZWEB_SUITE=scripts/test-translate.mjs npm run test:offline.
 import {
-  all, button, check, choose, comment, dismiss, expect, find, functions, give, home, line, named, openSettings, page, pane, pause, rename, run, runCommand,
+  all, button, check, choose, comment, dismiss, expect, find, functions, give, home, line, listingName, named, openSettings, page, pane, pause, rename, run, runCommand,
   saved, select, settled, stroke, type, until, upload, view, workspace,
 } from '/suite/page-kit.mjs';
 
@@ -74,7 +74,7 @@ check('addresses, code, names and commands are not translated', async () => {
       if (code || /\b(first_step|entry0|sym\.|0x[0-9a-f]{5})|^words$/.test(data)) seen.add(`${where}: ${data.trim().slice(0, 40)}`);
     }
   };
-  for (const name of ['Disasm', 'Strings', 'Imports', 'Sections', 'Graph', 'Pseudo-disassembly', 'Exports', 'Flags', 'Xrefs', 'Info', 'Scripts', 'Terminal']) {
+  for (const name of ['Disasm', 'Strings', 'Imports', 'Sections', 'Graph', listingName(), 'Exports', 'Flags', 'Xrefs', 'Info', 'Scripts', 'Terminal']) {
     await view(name);
     await pause(300);
     look(name);

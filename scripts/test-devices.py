@@ -34,8 +34,8 @@ AT_ONCE = 5
 SILENCE, LIMIT = 300, 1800
 # a page for each size takes longer.
 LIMITS = {'sizes': 6000}
-# seconds for one question to the lab.
-WAIT = 20
+# seconds for one question to the lab, and between two looks at the page.
+WAIT, LOOK = 20, 60
 OLDEST = 'chrome87,firefox78,safari14'
 
 
@@ -389,11 +389,14 @@ class Runner:
             if stopping.is_set():
                 raise Stopped
             now = monotonic()
-            if now - looked > 60 or not browser:
-                looked = now
+            if now - looked > LOOK or not browser:
+                looked, before = now, browser.get('title')
                 try:
                     # this also keeps the session and the screen on.
                     browser.update(json.loads(session.script(SEEN)))
+                    if not lines and before == browser['title'] == 'lab':
+                        # safari 16.4 loses the way from the first page of the lab to the app every second time.
+                        session.script("location.replace('/');")
                 except RuntimeError as error:
                     # a page that works for long answers late. a session that is gone says so.
                     if re.match(r'4\d\d|5\d\d', str(error)) and re.search('invalid session|not started|terminated|does not exist|ended|no such window', str(error)):

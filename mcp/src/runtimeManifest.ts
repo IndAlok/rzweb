@@ -134,7 +134,7 @@ export const hasPlugin = ({ variant, plugins }: RuntimeManifest, name: string) =
   variant === name || !!plugins?.some(plugin => plugin.name === name);
 
 export const versionText = ({ version, sourceDate, variant }: RuntimeManifest) =>
-  `${version}${sourceDate ? ` dev ${sourceDate}` : ''} ${variant}`;
+  `${version}${sourceDate ? ` dev ${sourceDate}` : ''}${variant === 'full' ? '' : ' ' + variant}`;
 
 export function checkAsset(manifest: RuntimeManifest, file: RuntimeFile, bytes: number, digest: string) {
   const expected = manifest.assets[file];

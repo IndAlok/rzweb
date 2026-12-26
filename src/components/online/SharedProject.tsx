@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useWork } from '@/components/file/Work';
 import { Button, Dialog, DialogPanel } from '@/components/ui';
+import { VisibleText } from '@/components/ui/VisibleText';
 import { getArtifact } from '@/lib/rizin/contextStore';
 import { hashFile } from '@/lib/rizin/fileImport';
 import { readProject, type ProjectBundle } from '@/lib/rizin/projectBundle';
@@ -74,7 +75,7 @@ export function SharedProject({ hash, onOpen, close }: Props) {
   ];
   return (
     <Dialog open onOpenChange={close}>
-      <DialogPanel title={<>Shared project <span translate="no">{projectName(name)}</span></>}
+      <DialogPanel title={<>Shared project <span translate="no"><VisibleText text={projectName(name)} /></span></>}
         text={known ? 'The program is in your library. Nothing of the shared project is stored until you open it.'
           : 'The link does not hold the program. Choose the same file on this device. It is not sent anywhere.'}
         actions={<><Button variant="outline" onClick={close}>Cancel</Button>{known ? <Button onClick={() => void open()}>Open</Button> : <Button onClick={() => input.current?.click()}>Choose the file</Button>}</>}>

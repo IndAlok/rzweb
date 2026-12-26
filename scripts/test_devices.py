@@ -27,6 +27,7 @@ class Service(ThreadingHTTPServer):
 
     def __init__(self, says, others=0):
         super().__init__(('127.0.0.1', 0), Handler)
+        self.lost = {}
         self.says, self.others, self.open, self.most, self.fingers, self.count, self.isolated = says, others, {}, 0, [], 0, {}
         Thread(target=self.serve_forever, daemon=True).start()
 
@@ -64,7 +65,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(dict(value=dict(sessionId=name)))
         if self.path.endswith('/actions'):
             self.server.fingers.append(body['actions'][0]['actions'])
-        if self.path.endswith('/url'):
+        if self.path.endswith('/url') and self.server.loses:
+            self.server.lost[name] = body['url']
+        elif self.path.endswith('/url') or name in self.server.lost and 'location.replace' in body['script']:
+            body.setdefault('url', self.server.lost.pop(name, None))
             browser = build_opener(HTTPCookieProcessor())
             browser.open(body['url']).read()
             address = urlsplit(body['url'])
@@ -72,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
                 # the cookie is only for https outside of this computer.
                 with browser.open(f'{address.scheme}://{address.netloc}/log?{quote(text)}') as answer:
                     self.server.isolated[self.server.open[name]] = 'cross-origin-opener-policy' in answer.headers
-        seen = json.dumps(dict(agent='pretended', title='', text=getattr(self.server, 'text', '')))
+        seen = json.dumps(dict(agent='pretended', title='lab' if name in self.server.lost else '', text=getattr(self.server, 'text', '')))
         self.reply(dict(value=seen if self.path.endswith('/sync') else None))
 
 
@@ -91,9 +95,9 @@ class DeviceTests(unittest.TestCase):
         self.addCleanup(self.lab.terminate)
         self.known = dict(self.lab.stdout.readline().strip().split('=', 1) for _ in range(2))
 
-    def run_with(self, says, *words, others=0, text=''):
+    def run_with(self, says, *words, others=0, text='', loses=False):
         service = Service(says, others)
-        service.text = text
+        service.text, service.loses = text, loses
         self.addCleanup(service.server_close)
         self.addCleanup(service.shutdown)
         address = f'http://127.0.0.1:{service.server_port}'
@@ -169,6 +173,13 @@ class DeviceTests(unittest.TestCase):
         self.assertTrue(code)
         self.assertEqual(service.count, 2)
         self.assertIn('no report from:\n    edge compat', self.said.getvalue())
+
+    def test_a_page_that_stays_at_the_entry_is_sent_on(self):
+        checks = devices.script('compat', 'mobile')[1]
+        with patch.object(devices, 'LOOK', 0):
+            service, code = self.run_with(lambda name: [*(f'ok {check} (1.0 s)' for check in checks), 'PASS compat'], 'iphone-16', '--parts', 'compat', loses=True)
+        self.assertFalse(code)
+        self.assertEqual(service.count, 1)
 
     def test_a_browser_that_is_too_old_says_so(self):
         _, code = self.run_with(lambda name: [], 'edge', '--parts', 'compat', text=devices.TOO_OLD + ': open it in another one.')

@@ -13,6 +13,7 @@ import type { RizinInstance } from '@/lib/rizin';
 import { splitTypes, type TypeRow } from '@/lib/rizin/navigation';
 import { readTable } from '@/lib/rizin/records';
 import { asTyped } from '@/lib/asTyped';
+import { reasonOf } from '@/lib/reasons';
 import { cn } from '@/lib/utils';
 import { Button, Check, Dialog, DialogPanel, Field, Input, Select } from '@/components/ui';
 import { downloadBytes } from '@/lib/utils/download';
@@ -118,6 +119,8 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
   const [instruction, setInstruction] = useState<InstructionInfo>();
   const [fn, setFunction] = useState<FunctionInfo>();
   const [error, setError] = useState('');
+  // why the last edit of the function was refused.
+  const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [action, setAction] = useState<Action | ''>('');
   const [variable, setVariable] = useState('');
@@ -141,14 +144,14 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
       setFunction(fn);
       setError(error);
     };
-    const fail = (error: unknown) => show(undefined, undefined, error instanceof Error ? error.message : String(error));
+    const fail = (error: unknown) => show(undefined, undefined, reasonOf(error));
     if (tab === 'instruction') void instance.describeInstruction(address).then(info => show(info, undefined), fail);
     if (tab === 'function') {
       void instance.describeFunction(address).then(info => show(undefined, info), fail);
       void instance.executeCommandDetailed('tj').then(report => {
         const rows = readTable('tj', report, instance.currentFile?.target) as TypeRow[];
         if (current) setTypes(rows);
-      }).catch(error => { if (current) toast.error('The types here have no links. ' + (error instanceof Error ? error.message : String(error))); });
+      }).catch(error => { if (current) toast.error('The types here have no links. ' + reasonOf(error)); });
     }
     return () => { current = false; };
   }, [instance, address, tab, revision]);
@@ -200,12 +203,13 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
   async function apply(edit: FunctionEdit) {
     try {
       setBusy(true);
+      setProblem('');
       const { changed, delta, function: after } = await instance.editFunction(fn?.address ?? address, edit);
       setFunction(after);
       toast.success(changed ? withDelta('Function updated', delta) : 'No change');
       setAction('');
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Function edit failed.');
+      setProblem(reasonOf(error));
     } finally {
       setBusy(false);
     }
@@ -223,7 +227,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
           new TextEncoder().encode(JSON.stringify(info, null, 2)), tab + '-' + info.address + '.json')}>Export JSON</Button>}>
         <div className="scrollbar-hidden sticky -top-1 z-10 -mx-5 -mt-1 flex overflow-x-auto border-b border-rule bg-raised px-5 pt-1 low:static">
           {(Object.keys(parts) as InspectorPart[]).map(id => (
-            <button key={id} ref={id === part ? first : undefined} type="button" aria-pressed={tab === id} disabled={busy} onClick={() => { setTab(id); setAction(''); setError(''); }}
+            <button key={id} ref={id === part ? first : undefined} type="button" aria-pressed={tab === id} disabled={busy} onClick={() => { setTab(id); setAction(''); setError(''); setProblem(''); }}
               className={cn('h-field shrink-0 border-b-2 px-2.5 focus-visible:-outline-offset-2 disabled:text-ink-3', tab === id ? 'border-ink font-semibold' : 'border-transparent text-ink-2 hover:text-ink')}><span className="steady" data-text={parts[id]}>{parts[id]}</span></button>
           ))}
         </div>
@@ -281,6 +285,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
                 onChange={event => {
                   const change = event.target.value as Action;
                   setAction(change);
+                  setProblem('');
                   setVariable('');
                   setValue(change === 'prototype' ? fn!.record.name :
                     change === 'resize' && fn?.record.maxbound != null ? formatAddressShort(fn.record.maxbound) : '');
@@ -305,7 +310,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
                 {fn?.variables.map(item => <option key={item.name}>{item.name}</option>)}
               </Select>}
             </Field>}
-            {label && <Field label={label} className={action === 'rename-variable' || action === 'variable-type' ? all : undefined}>
+            {label && <Field label={label} problem={problem} className={action === 'rename-variable' || action === 'variable-type' ? all : undefined}>
               {props => <Input {...props} {...asTyped} className="font-mono" value={value} onChange={event => setValue(event.target.value)} disabled={busy} required maxLength={action === 'variable-type' ? 512 : 255} />}
             </Field>}
             {action === 'add-block' && <>
@@ -345,6 +350,7 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
                 <Check label="Takes more arguments (...)" checked={variadic} disabled={busy} onChange={event => setVariadic(event.target.checked)} />
               </div>
             </>}
+            {problem && !label && <p role="alert" className={cn(all, 'text-xs text-danger [overflow-wrap:anywhere]')}>{problem}</p>}
             {action && <Button type="submit" className={cn(all, 'justify-self-start')} disabled={busy}>{busy ? 'Saving…' : 'Apply edit'}</Button>}
           </form>}
         {type && type !== 'import' && <TypeWorkspace key={type.name} rizin={instance} selection={type} address={address}
@@ -357,8 +363,8 @@ export function AnalysisInspector({ instance, address, close, revision, part = '
 // the number that each operation takes.
 const amounts: Partial<Record<InstructionEdit['kind'], { label: string; hint?: string }>> = {
   size: { label: 'Instruction bytes', hint: 'Blank clears the hint.' },
-  'mark-data': { label: 'Data bytes' },
-  'mark-items': { label: 'How many numbers' },
+  'mark-data': { label: 'Data bytes', hint: 'Up to 65,536.' },
+  'mark-items': { label: 'How many numbers', hint: 'Up to 4,096.' },
   'mark-string': { label: 'Text bytes', hint: 'Blank ends at the first zero.' },
   'mark-format': { label: 'Record bytes', hint: 'Blank takes the size of the format.' },
   'clear-data': { label: 'Bytes', hint: 'Blank clears the mark that starts here.' },
@@ -378,6 +384,7 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
   const [encoding, setEncoding] = useState<TextEncoding>('utf8');
   const [format, setFormat] = useState('');
   const [error, setError] = useState('');
+  const [problem, setProblem] = useState('');
   const shown = action === 'number-base' || action === 'enum' || action === 'member';
   const submit = useRef<HTMLButtonElement>(null);
   useFocusAfter(busy, submit);
@@ -391,7 +398,7 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
     }).catch(failure => {
       if (!current) return;
       setNames([]);
-      setError('The names could not be read. ' + (failure instanceof Error ? failure.message : String(failure)));
+      setError('The names could not be read. ' + (reasonOf(failure)));
     });
     return () => { current = false; };
   }, [action, instance]);
@@ -404,7 +411,7 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
       setError(error);
     };
     void instance.describeDecodeOverrides(address).then(data => show(data),
-      failure => show(undefined, failure instanceof Error ? failure.message : String(failure)));
+      failure => show(undefined, reasonOf(failure)));
     return () => { current = false; };
   }, [instance, address, revision]);
 
@@ -429,13 +436,13 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
   async function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
-    setError('');
+    setProblem('');
     try {
       const result = await instance.editInstruction(address, chosen());
       setOverrides(result.overrides);
       toast.success(result.changed ? withDelta('Analysis override saved', result.delta) : 'No change');
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setProblem(reasonOf(failure));
     } finally {
       setBusy(false);
     }
@@ -463,7 +470,7 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
         {instance.hasApplyProject && <form className={form} onSubmit={apply}>
           <Field label="Operation">
             {props => <Select {...props} value={action} disabled={busy}
-              onChange={event => { setAction(event.target.value as InstructionEdit['kind']); setValue(''); setPlace(0); }}>
+              onChange={event => { setAction(event.target.value as InstructionEdit['kind']); setValue(''); setPlace(0); setProblem(''); }}>
               <option value="size">Set or clear instruction size</option>
               <option value="bits">Set or clear decoder bits</option>
               <option value="target">Set or clear branch target</option>
@@ -529,6 +536,7 @@ function DecodeOverrides({ instance, address, revision, busy, setBusy }: Pick<Pr
                 value={value} disabled={busy} onChange={event => setValue(event.target.value)} />}
             </Field>}
           </>}
+          {problem && <p role="alert" className={cn(all, 'text-xs text-danger [overflow-wrap:anywhere]')}>{problem}</p>}
           <Button ref={submit} type="submit" className={cn(all, 'justify-self-start')} disabled={busy}>{busy ? 'Saving…' : 'Apply override'}</Button>
         </form>}
       </> : !error && <p role="status">Reading decode overrides…</p>}

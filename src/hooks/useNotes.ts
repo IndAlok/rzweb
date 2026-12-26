@@ -35,6 +35,14 @@ async function read(id: string) {
   }
 }
 
+// after a client of the page wrote them. a text that could not be saved stays.
+export async function rereadNotes(id: string) {
+  await saves.get(id);
+  if (useAll.getState()[id]?.error) return;
+  forget(id);
+  if (fields.get(id)) await read(id);
+}
+
 // a closed file takes its text along.
 useTabStore.subscribe(({ tabs }, before) => {
   if (tabs !== before.tabs) for (const { id } of before.tabs) if (!tabs.some(tab => tab.id === id)) forget(id);

@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { asTyped } from '@/lib/asTyped';
 import { confirmed } from '@/lib/ask';
 import { toast } from '@/lib/toast';
+import { reasonOf } from '@/lib/reasons';
 import { useKept } from '@/hooks';
 import { Button, Input, Select } from '@/components/ui';
 import { DataTable, type DataColumn } from '@/components/ui/DataTable';
@@ -34,10 +35,14 @@ const initial: FlagPage = { space: '*', spaces: [], flags: [] };
 const pending: ReportState = { status: 'loading', message: 'Loading flags…' };
 type Mode = 'add' | 'alias' | 'new-space' | 'rename-space' | 'rename';
 
-function FlagForm({ flag, spaces, busy, save, cancel }: {
+// why the last change was refused.
+const Refused = ({ children }: { children: string }) => children && <p role="alert" className="mt-1 text-xs text-danger [overflow-wrap:anywhere]">{children}</p>;
+
+function FlagForm({ flag, spaces, busy, problem, save, cancel }: {
   flag: FlagRecord;
   spaces: FlagSpace[];
   busy: boolean;
+  problem: string;
   save: (edit: FlagEdit) => void;
   cancel: () => void;
 }) {
@@ -78,6 +83,7 @@ function FlagForm({ flag, spaces, busy, save, cancel }: {
         <Button size="sm" type="submit">Save</Button>
         <Button type="button" size="sm" variant="ghost" onClick={cancel}>Cancel</Button>
       </fieldset>
+      <Refused>{problem}</Refused>
     </form>
   );
 }
@@ -99,7 +105,9 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
   const busy = state.status === 'loading';
   const selected = page.spaces.find(item => item.name === page.space);
 
+  const [problem, setProblem] = useState('');
   function reset(next: Mode = 'add') {
+    setProblem('');
     setEdited(null);
     setMode(next);
     setOriginal('');
@@ -112,12 +120,13 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
   const refresh = useCallback(async (space: string, change?: FlagEdit, quiet = false) => {
     const id = Symbol();
     request.current = id;
+    if (!quiet) setProblem('');
     if (!quiet) setState(change ? { status: 'loading', message: 'Saving flag change…' } : pending);
     try {
       const result = await rizin.flags(space, change).catch(error => {
         // the terminal can rename or remove the space.
         if (change || space === initial.space || id !== request.current) throw error;
-        toast.error('Flag space ' + space + ' not read', { description: (error instanceof Error ? error.message : String(error)) + ' All spaces are shown.' });
+        toast.error('Flag space ' + space + ' not read', { description: reasonOf(error) + ' All spaces are shown.' });
         return rizin.flags(initial.space);
       });
       if (id !== request.current) return;
@@ -130,8 +139,9 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
       if (change) toast.success('Flags updated');
     } catch (error) {
       if (id !== request.current) return;
-      const message = error instanceof Error ? error.message : 'Could not read the selected flag space.';
-      setState({ status: change ? 'stale' : 'unavailable', message });
+      const message = reasonOf(error);
+      setProblem(change ? message : '');
+      setState(change ? { status: 'ready', command: 'flj' } : { status: 'unavailable', message });
     } finally {
       if (id === request.current) request.current = null;
     }
@@ -162,7 +172,7 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
   }
 
   const form = edited ? (
-    <FlagForm key={edited.name} flag={edited} spaces={page.spaces} busy={busy} cancel={() => reset()} save={edit => void refresh(page.space, edit)} />
+    <FlagForm key={edited.name} flag={edited} spaces={page.spaces} busy={busy} problem={problem} cancel={() => reset()} save={edit => void refresh(page.space, edit)} />
   ) : (
     <form onSubmit={event => { event.preventDefault(); submit(); }}>
       <fieldset className="flex flex-wrap items-center gap-x-2 gap-y-1.5" disabled={busy}>
@@ -187,6 +197,7 @@ export function FlagsView({ rizin, revision, filter: asked, onSeek, onBeside, cl
         <Button size="sm" type="submit" variant="outline">{mode.startsWith('rename') ? 'Rename' : 'Create'}</Button>
         {mode === 'rename' && <Button type="button" size="sm" variant="ghost" onClick={() => reset()}>Cancel</Button>}
       </fieldset>
+      <Refused>{problem}</Refused>
     </form>
   );
 

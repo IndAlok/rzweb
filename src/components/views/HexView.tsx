@@ -116,17 +116,25 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
   const { matches } = search;
   const found = useMemo(() => spansOf((matches?.offsets ?? []).map(offset => ({ from: offset, to: offset + matches!.length }))), [matches]);
 
-  // the cursor goes on before the answer, so the next byte can be typed before this one is written.
-  const write = async (offset: number, hex: string, next?: number) => {
-    if (next !== undefined) select(moveTo(latest.current, next), true);
+  // on screen before the answer, and taken back when it is refused.
+  const patch = async (offset: number, hex: string) => {
     const bytes = pastedHex(hex);
     if (bytes) blocks.put(offset, bytes);
     try {
       const result = await rizin.patchFile(offset, hex);
       if (!result.ok) throw new Error(result.error ?? 'Write failed');
-      return true;
     } catch (error) {
       blocks.renew(size);
+      throw error;
+    }
+  };
+  // the cursor goes on before the answer, so the next byte can be typed before this one is written.
+  const write = async (offset: number, hex: string, next?: number) => {
+    if (next !== undefined) select(moveTo(latest.current, next), true);
+    try {
+      await patch(offset, hex);
+      return true;
+    } catch (error) {
       if (next !== undefined && latest.current.cursor === next) select(moveTo(latest.current, offset), true);
       toast.error(`Byte at ${place(offset)} not changed`, { description: reasonOf(error) });
       return false;
@@ -145,10 +153,15 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
     const bytes = asText ? new TextEncoder().encode(text) : bytesFrom(text);
     if (!bytes.length) return;
     const start = from;
-    if (start + bytes.length > size) return toast.error(`${countText(bytes.length)} do not fit before the end of the file.`);
+    if (start + bytes.length > size) throw new Error(`${countText(bytes.length)} do not fit before the end of the file.`);
     select(selecting(start, start + bytes.length));
     jumped();
-    if (!await write(start, hexOf(bytes))) select(at(start));
+    try {
+      await patch(start, hexOf(bytes));
+    } catch (error) {
+      select(at(start));
+      throw error;
+    }
   };
 
   const showAgain = () => {
@@ -188,12 +201,14 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
   const range = { length: to - from, name: 'range-' + from.toString(16), read: async () => blocks.piece(from, to)?.bytes ?? rizin.readFileSlice(from, to - from), save: () => rizin.exportRange(from, to - from) };
   const copy = (format: RangeFormat) => void copyRange(range, format);
   const goToOffset = async () => {
-    const text = await askText('Go to offset', {
+    await askText('Go to offset', {
       accept: 'Go', value: place(cursor), code: true, label: 'Offset in the file', hint: `Up to ${place(size - 1)}. +0x10 and -16 step from here.`,
+      take: text => {
+        const offset = parseOffset(text, cursor, size);
+        if (offset === null) throw new Error(`Enter an offset from 0 to ${place(size - 1)}.`);
+        goTo(offset);
+      },
     });
-    if (text === null) return;
-    const offset = parseOffset(text, cursor, size);
-    if (offset === null) toast.error('Offset outside the file.'); else goTo(offset);
   };
 
   const many = to - from > 1;
@@ -211,8 +226,7 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
   const editEntries = (): MenuEntry[] => [
     { label: 'Edit byte', run: () => open(cursor, 'bytes'), keys: part === 'bytes' ? 'Enter' : 'Shift+Enter', blocked: locked },
     { label: 'Edit text', run: () => open(cursor, 'text'), keys: part === 'text' ? 'Enter' : 'Shift+Enter', blocked: locked },
-    { label: 'Paste bytes', run: () => void askText('Paste bytes at ' + place(from), { accept: 'Paste', lines: true, code: true, label: 'Bytes or text', hint: 'Hex digits become bytes, anything else is taken as UTF-8 text.' })
-      .then(text => { if (text !== null) void paste(text, false); }), blocked: locked, keys: keyText([MOD_KEY, 'V']) },
+    { label: 'Paste bytes', run: () => void askText('Paste bytes at ' + place(from), { accept: 'Paste', lines: true, code: true, label: 'Bytes or text', hint: 'Hex digits become bytes, anything else is taken as UTF-8 text.', take: text => paste(text, false) }), blocked: locked, keys: keyText([MOD_KEY, 'V']) },
     { label: 'Fill range', run: () => setForm('fill'), blocked: locked ?? (many ? undefined : 'Select more than one byte.') },
     { label: 'Insert bytes', run: () => setForm('insert'), blocked: locked, keys: 'Insert' },
     { label: many ? 'Remove bytes' : 'Remove byte', run: () => void remove(), blocked: locked, keys: 'Delete' },
@@ -312,7 +326,7 @@ export function HexView({ rizin, size, writeMode: writable = false, discard, lin
         if ((event.target as Element).closest('input, textarea')) return;
         event.preventDefault();
         const text = event.clipboardData.getData('text/plain');
-        edit(() => void paste(text, part === 'text'));
+        edit(() => void paste(text, part === 'text').catch(error => toast.error('Bytes not pasted', { description: reasonOf(error) })));
       }} onKeyDown={event => {
         // the page finds only the search of the main view.
         if (!findKey(event) || !findIn(event.currentTarget)) return;

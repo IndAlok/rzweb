@@ -9,8 +9,6 @@ import { useEngineData } from './useEngineData';
 
 // a longer function shows its first instructions before the rest is read.
 const LONG_FUNCTION = 1024;
-// listings that stand at once when a person goes back to them.
-const KEPT = 32;
 const NO_LINES: RzDisasmLine[] = [];
 
 export interface CodeSource {
@@ -31,9 +29,9 @@ export function useListing(
   const target = settled.asked === asked ? settled.target : asked;
   const unsure = needsOwner(view, target);
   const owner = useEngineData(rizin, address, revision,
-    async rz => addressValue((await rz.describeFunction(address))?.address), unsure, 'owner', KEPT);
+    async rz => addressValue((await rz.describeFunction(address))?.address), unsure, 'owner');
   if (ready) {
-    const next = listingFor(view, target, address, functions, known, unsure ? owner.value ?? (owner.loading ? undefined : null) : undefined);
+    const next = listingFor(view, target, address, functions, known, unsure && !owner.loading ? owner.value ?? null : undefined);
     if (next !== target) setSettled({ asked, target: next });
   }
 
@@ -41,9 +39,9 @@ export function useListing(
   const long = !!fn && (fn.realsz || fn.size) > LONG_FUNCTION;
   const read = (linear: boolean) => async (rz: RizinInstance) =>
     readListing(await rz.getFunctionDetails(target!.address, linear));
-  const first = useEngineData(rizin, target, revision, read(true), inListing && long, 'first rows', KEPT);
+  const first = useEngineData(rizin, target, revision, read(true), inListing && long, 'first rows');
   const whole = useEngineData(rizin, target, revision, read(!!target?.linear),
-    target?.linear !== undefined && (inListing || (inGraph && !!fn)), long ? 'long listing' : 'listing', long ? 1 : KEPT);
+    target?.linear !== undefined && (inListing || (inGraph && !!fn)), 'listing');
   const drawn = useEngineData(rizin, target, revision,
     async rz => readFlowGraph(await rz.getFunctionDetails(target!.address, false, true)), inGraph && !!fn, 'graph');
   // rows that could not be read again stay, below what went wrong.

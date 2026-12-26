@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { decodeProjectBundle, readProject } from '../dist/projectBundle.js';
+import { decodeProjectBundle, readProject, writeProject } from '../dist/projectBundle.js';
 import { FileBytes } from '../dist/fileBytes.js';
-import { decodeExtras } from '../dist/projectExtras.js';
+import { decodeExtras, encodeExtras } from '../dist/projectExtras.js';
 import { DiskContextStore } from '../dist/store.js';
 import { later, workspace } from './client.mjs';
 
@@ -153,6 +153,67 @@ test('a copy takes the notes along and then has its own', async t => {
   await call('context_update', { context_id: id, notes: '' });
   const notes = async context_id => (await call('context_get', { context_id })).notes;
   assert.deepEqual([await notes(id), await notes(copy)], ['', 'über π']);
+});
+
+const kept = {
+  notes: 'key at 0x40', tags: ['harbour', 'λιμάνι'],
+  bookmarks: [{ address: 4096, name: 'start' }, { address: '0xffff800000001000', name: 'high' }],
+  // as the page saves them.
+  searches: [
+    { name: 'mains', query: { mode: 'records', search: { domain: 'functions', query: 'main', functionAddress: 4096, caseSensitive: true, exact: false, reverse: false, whole: false } } },
+    { name: 'magic', query: { mode: 'bytes', pattern: { text: '7f 45', kind: 'hex', encoding: 'utf8', caseInsensitive: false, intWidth: 4, floatWidth: 4, bigEndian: false }, start: 0, reverse: false, alignment: 1 } },
+    { name: 'words', query: { mode: 'mapped', pattern: { text: 'l.b', kind: 'regex', encoding: 'utf8', caseInsensitive: true }, start: 4194304, reverse: true } },
+  ],
+};
+
+test('notes, tags, bookmarks and saved searches come with a project file, can be found and changed, and leave with it', { skip }, async t => {
+  const { call, client, root } = await workspace(t, true);
+  const { context_id: first } = await call('context_create', { path: at('tiny') });
+  const file = name => join(root, name + '.rzwebprj');
+  const packed = async (context_id, name) => {
+    await call('context_export_bundle', { context_id, path: file(name) });
+    return readProject(new Uint8Array(await readFile(file(name))));
+  };
+  const { name, binary, rzdb, metadata } = await packed(first, 'plain');
+  await writeFile(file('page'), await writeProject(name, binary, rzdb, metadata, encodeExtras({ ...kept, original: FileBytes.of(binary) }, FileBytes.of(binary))));
+  const { context_id } = await call('context_import', { path: file('page') });
+
+  const { notes, tags, bookmarks, searches } = await call('context_get', { context_id });
+  assert.deepEqual({ notes, tags }, { notes: kept.notes, tags: kept.tags });
+  assert.deepEqual(bookmarks, [{ address: '0x1000', name: 'start' }, { address: '0xffff800000001000', name: 'high' }]);
+  assert.deepEqual(searches, [
+    { name: 'mains', tool: 'search_records', arguments: { domain: 'functions', query: 'main', case_sensitive: true, function_address: '0x1000' } },
+    { name: 'magic', tool: 'search_file', arguments: { query: '7f 45', kind: 'hex', space: 'file', start: '0x0' } },
+    { name: 'words', tool: 'search_file', arguments: { query: 'l.b', kind: 'regex', space: 'mapped', encoding: 'utf8', fold_ascii: true, start: '0x400000', reverse: true } },
+  ]);
+  assert.equal((await call('search_file', { context_id, ...searches[1].arguments })).matches[0], 0);
+  assert.ok((await call('search_file', { context_id, ...searches[2].arguments })).count);
+  for (const query of ['harbour', '#λιμ', 'KEY AT']) assert.deepEqual((await call('context_list', { query })).items.map(row => row.id), [context_id], query);
+  const [row] = (await call('context_list', { query: 'harbour' })).items;
+  assert.deepEqual(['notes', 'bookmarks', 'searches'].filter(key => key in row), []);
+
+  // nothing changes on the way out, in a fork or in another start of the same file.
+  const mine = ({ notes, tags, bookmarks, searches }) => ({ notes, tags, bookmarks, searches });
+  const left = async (id, name) => { const project = await packed(id, name); return mine(await decodeExtras(project, FileBytes.of(project.binary))); };
+  assert.deepEqual(await left(context_id, 'back'), kept);
+  assert.deepEqual(await left((await call('context_fork', { context_id })).id, 'fork'), kept);
+  assert.deepEqual((await call('context_get', { context_id: (await call('context_start_again', { context_id })).context_id })).tags, kept.tags);
+
+  const changed = await call('context_update', {
+    context_id, tags: ['quay, pier', 'pier'], bookmarks: [{ address: '0x1000' }, { address: '0x401000', name: 'text' }],
+    searches: [{ name: 'mains', tool: null }, { name: 'words', tool: 'search_records', arguments: { domain: 'strings', query: 'libc' } }],
+  });
+  assert.deepEqual(changed.tags, ['quay', 'pier']);
+  assert.deepEqual(changed.bookmarks, [{ address: '0xffff800000001000', name: 'high' }, { address: '0x401000', name: 'text' }]);
+  assert.deepEqual(changed.searches.map(({ name, tool }) => [name, tool]), [['magic', 'search_file'], ['words', 'search_records']]);
+  assert.deepEqual(await left(context_id, 'changed'), {
+    notes: kept.notes, tags: ['quay', 'pier'], bookmarks: [kept.bookmarks[1], { address: 0x401000, name: 'text' }],
+    searches: [kept.searches[1], { name: 'words', query: { mode: 'records', search: { domain: 'strings', query: 'libc' } } }],
+  });
+  const wrong = await client.callTool({ name: 'context_update', arguments: { context_id, name: 'other', searches: [{ name: 'bad', tool: 'search_file', arguments: { query: 'x', kind: 'hex', page: 1 } }] } });
+  assert.ok(wrong.isError && /page/.test(wrong.content[0].text), wrong.content[0].text);
+  assert.equal((await call('context_update', { context_id, name: 'other', searches: [{ name: 'bad', tool: 'search_file', arguments: { query: 'x.', kind: 'regex' } }] }, true)).code, 'invalid-argument');
+  assert.equal((await call('context_get', { context_id })).name, name);
 });
 
 test('cleaning up needs edit access', async t => {

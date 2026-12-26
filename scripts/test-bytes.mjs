@@ -157,6 +157,13 @@ check('bytes are typed one after the other, text goes over several, and a lock d
   await at(data.length - 1);
   paste('90 90');
   await until(() => says('2 bytes do not fit before the end of the file.'), 'why it does not fit');
+  const { prompt } = window;
+  window.prompt = () => '90 90';
+  await byteCommand('Paste bytes');
+  const asked = await until(() => find('[data-question] textarea[aria-invalid=true]'), 'the refusal in the question');
+  window.prompt = prompt;
+  expect(asked.value === '90 90' && find('[data-question] [role=alert]').textContent === '2 bytes do not fit before the end of the file.', 'the question says ' + find('[data-question]').innerText);
+  button('Cancel', find('[data-question]')).click();
 
   await byteCommand('Changes');
   await until(() => says('10 changed bytes in 3 ranges'), 'the changes');

@@ -9,7 +9,8 @@ import { imageHash, isLarge, packImage } from './revisionImage.js';
 import type { ProjectOrigin } from './projectBundle.js';
 import type { ProjectFile } from './projectFiles.js';
 import { readWorking, type WorkingBytes } from './workingBytes.js';
-import { decodeExtras, encodeExtras, type Workspace } from './projectExtras.js';
+import { decodeExtras, encodeExtras, readMarks, type Workspace } from './projectExtras.js';
+import { changeMarks, type MarkChanges } from './savedMarks.js';
 import { readRecord } from './analysisRecord.js';
 import type { OwnWork } from './ownWork.js';
 import { extendLog, restoreChange, soundLog, summarize, type LogEntry } from './changeLog.js';
@@ -481,7 +482,7 @@ export class DiskContextStore {
     work?: OwnWork;
     attached?: AttachedFile[];
     notes?: string;
-    // bookmarks and searches of the browser. they are handed back unchanged on export.
+    tags?: string[];
     extras?: Uint8Array;
     log?: LogEntry[];
     derivedFrom?: RevisionOrigin;
@@ -507,6 +508,7 @@ export class DiskContextStore {
         files: params.rzdb?.length ? undefined : params.files,
         work: params.rzdb?.length ? undefined : params.work,
         notes: params.notes,
+        tags: params.tags,
         fileSize: artifact.fileSize,
         currentRevisionId: null,
         job: 'idle',
@@ -538,12 +540,21 @@ export class DiskContextStore {
   async updateExtras(id: string, change: (workspace: Workspace) => Workspace) {
     await serialize(this.root, async () => {
       const ctx = await this.get(id);
-      const original = ctx && await this.getArtifact(ctx.artifactHash);
-      if (!original) throw new ToolError('not-found', 'Project no longer exists.');
-      const next = encodeExtras(change(await this.readExtras(id, original.data)), original.data);
-      if (next) await this.write(this.extrasPath(id), next);
-      else await fs.rm(this.extrasPath(id), { force: true });
+      if (!ctx) throw new ToolError('not-found', 'Project no longer exists.');
+      await this.changeExtras(ctx, change);
     });
+  }
+
+  private async changeExtras({ id, artifactHash }: StoredContext, change: (workspace: Workspace) => Workspace) {
+    const original = await this.getArtifact(artifactHash);
+    if (!original) throw new ToolError('not-found', 'The original file of this project is no longer stored.');
+    const next = encodeExtras(change(await this.readExtras(id, original.data)), original.data);
+    if (next) await this.write(this.extrasPath(id), next);
+    else await fs.rm(this.extrasPath(id), { force: true });
+  }
+
+  async getMarks(id: string) {
+    return readMarks(await this.getExtras(id));
   }
 
   async readExtras(id: string, original: FileBytes): Promise<Workspace> {
@@ -594,10 +605,11 @@ export class DiskContextStore {
     }
   }
 
-  async update(id: string, patch: Partial<Pick<StoredContext, 'name' | 'notes' | 'tags' | 'pinned' | 'archived'>>): Promise<StoredContext> {
+  async update(id: string, { bookmarks, searches, ...patch }: Partial<Pick<StoredContext, 'name' | 'notes' | 'tags' | 'pinned' | 'archived'>> & MarkChanges): Promise<StoredContext> {
     return serialize(this.root, async () => {
       const ctx = await this.get(id);
       if (!ctx) throw new ToolError('not-found', 'Project no longer exists.');
+      if (bookmarks || searches) await this.changeExtras(ctx, workspace => ({ ...workspace, ...changeMarks(workspace, { bookmarks, searches }) }));
       const next = { ...ctx, ...patch, name: projectName(patch.name ?? ctx.name) };
       await this.writeContext(next);
       return next;
@@ -897,6 +909,7 @@ export class DiskContextStore {
       files: source.files,
       work: source.work,
       notes: source.notes,
+      tags: source.tags,
       extras: await this.getExtras(sourceId),
       log: revision ? (await this.getLog(sourceId)).filter(({ at }) => at <= revision.meta.createdAt) : undefined,
       analysisDepth: source.analysisDepth,

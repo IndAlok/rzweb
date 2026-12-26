@@ -72,6 +72,22 @@
         "loadBase": { "$ref": "#/$defs/address" },
         "notes": { "type": "string" },
         "tags": { "type": "array", "items": { "type": "string" } },
+        "bookmarks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["address", "name"],
+            "properties": { "address": { "$ref": "#/$defs/address" }, "name": { "type": "string" } }
+          }
+        },
+        "searches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "tool", "arguments"],
+            "properties": { "name": { "type": "string" }, "tool": { "enum": ["search_records", "search_file"] }, "arguments": { "type": "object" } }
+          }
+        },
         "pinned": { "type": "boolean" },
         "archived": { "type": "boolean" },
         "job": { "enum": ["idle", "analyzing", "failed", "interrupted"] },

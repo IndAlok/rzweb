@@ -42,7 +42,7 @@ withEngine('tells what a change would do and keeps nothing of it', async () => {
 
 withEngine('gives the answer of the tool when nothing would change', async () => {
   const { session, dry, names } = await openTab();
-  expect(await dry('rename_function', { address: main, name: 'a b' })).toMatchObject({ answer: { isError: true } });
+  expect(await dry('rename_function', { address: main, name: 'a\nb' })).toMatchObject({ answer: { isError: true } });
   expect(await dry('rename_function', { address: main, name: 'main' })).toMatchObject({ answer: { content: [{ text: expect.stringContaining('"changed": false') }] } });
   expect(await dry('rename_function', { address: main })).toMatchObject({ answer: { isError: true } });
   expect(names()).toContain('main');
@@ -53,7 +53,7 @@ withEngine('takes the changes of a question back together', async () => {
   const { session, keep, dry, names, comment, project } = await openTab();
   const offered = () => session.snapshot().undoQuestion;
   expect(offered()).toBeUndefined();
-  expect(await keep('rename_function', { address: main, name: 'a b' })).toMatchObject({ answer: { isError: true } });
+  expect(await keep('rename_function', { address: main, name: 'a\nb' })).toMatchObject({ answer: { isError: true } });
   expect(offered()).toBeUndefined();
   expect(await keep('rename_function', { address: main, name: 'begin' })).toMatchObject({ answer: { content: [{}] }, change: { before: 'main', after: 'begin' } });
   await dry('set_comment', { address: main, text: 'not this' });
