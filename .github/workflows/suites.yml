@@ -8,8 +8,8 @@ permissions:
   contents: read
 
 env:
-  RUNS: ${{ inputs.runs || '5' }}
-  ROUNDS: ${{ inputs.rounds || '1' }}
+  RUNS: ${{ inputs.runs || '20' }}
+  ROUNDS: ${{ inputs.rounds || '2' }}
   # the version of the published site, as in ci.yml.
   PUBLISHED: 0341d7f5350f1955f0dea1ce0c8c2e21f701b33a
 
@@ -73,10 +73,20 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
+        browser: [chromium, firefox, webkit, edge, safari]
+        part: [compare]
+        sizes: [1, 10, 50, 100]
         include:
-          - { browser: chromium, part: compare, sizes: 1 }
-          - { browser: firefox, part: compare, sizes: 1 }
-          - { browser: webkit, part: compare, sizes: 1 }
+          - { browser: chromium, part: page }
+          - { browser: firefox, part: page }
+          - { browser: webkit, part: page }
+          - { browser: edge, part: page }
+          - { browser: safari, part: page }
+          - { browser: chromium, part: files less leak }
+          - { browser: firefox, part: files less leak }
+          - { browser: webkit, part: files less leak }
+          - { browser: edge, part: files }
+          - { browser: safari, part: files }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -112,7 +122,7 @@ jobs:
           export RZWEB_BROWSER_BIN RZWEB_BENCH_PROGRAMS=$PWD/builds/programs
           code=0
           for part in ${{ matrix.part }}; do
-            "${start[@]}" scripts/measure.py run $kind $part --label ${{ matrix.browser }} --runs 5 --rounds 1 \
+            "${start[@]}" scripts/measure.py run $kind $part --label ${{ matrix.browser }} --runs $RUNS --rounds $ROUNDS \
               --before builds/before --before-commit $PUBLISHED --after builds/after --after-commit $GITHUB_SHA \
               ${{ matrix.sizes && format('--sizes {0}', matrix.sizes) || '' }} || code=1
           done
