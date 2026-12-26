@@ -79,6 +79,11 @@ it('lists, finds and exports every address of one cell and sorts by the first', 
   expect(tableCsv(slots, [rows[0]])).toContain('"two","0x20 0xffff800000001000"');
 });
 
+it('keeps a formula in the middle of a text as text, for a spreadsheet that splits rows at other signs', () => {
+  const csv = csvTable(['name'], ['a;=1+1;b', 'a; =1+1', 'a\t@SUM(1)', 'a\r\n-1', 'a\n\n+1', 'a;b=1', 'a,=1'].map(name => [name]));
+  expect(csv.split('"\r\n"').slice(1)).toEqual(["a;'=1+1;b", "a;' =1+1", "a\t'@SUM(1)", "a\r\n'-1", "a\n\n'+1", 'a;b=1', 'a,=1"\r\n']);
+});
+
 it('keeps the wide signs that a spreadsheet can take for a formula as text', () => {
   const csv = csvTable(['name'], ['＝1+1', ' ＋1', '－1', '＠SUM(1)', 'a＝1'].map(name => [name]));
   expect(csv).toBe('"name"\r\n"\'＝1+1"\r\n"\' ＋1"\r\n"\'－1"\r\n"\'＠SUM(1)"\r\n"a＝1"\r\n');

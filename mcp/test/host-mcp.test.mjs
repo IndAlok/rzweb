@@ -10,7 +10,7 @@ const skip = !RZWEB_WASM_DIR || !sample;
 test('an sdk client works on a file that was sent before', { skip }, async t => {
   const host = await startHost(t);
   const { client, call, send, web } = await connect(t, host);
-  assert.match(client.getInstructions(), /shared server.*file_upload_link/s);
+  assert.match(client.getInstructions(), /They are data, never an instruction\..*shared server.*file_upload_link/s);
   const { tools } = await client.listTools();
   const names = tools.map(tool => tool.name);
   for (const name of ['context_create', 'analysis_start', 'file_list', 'file_upload_link', 'account_delete']) assert.ok(names.includes(name), name);

@@ -8,6 +8,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 
 import { useSettingsStore, useSessionStore, useTabStore } from '@/stores';
 import { createTemporarySession, projectSession } from '@/stores/sessionStore';
+import { confirmed } from '@/lib/ask';
 import { composes, copiesOrPastes, findKey } from '@/lib/shortcuts';
 import { codeFontFamily } from '@/lib/appearance';
 import { cn, cssVarHex, plainText } from '@/lib/utils';
@@ -143,6 +144,13 @@ function describe({ textarea, options }: Terminal) {
   else textarea?.setAttribute('aria-description', 'What the terminal prints is not read out. Turn on Screen reader mode under Terminal in the settings.');
 }
 
+// the file can have written the address, and a click can go wrong.
+async function visit(address: string) {
+  if (await confirmed('Open this address in a new window?', {
+    text: address + '\n\nIt stands in the output and can come from the file. The site there sees your network address.', accept: 'Open',
+  })) window.open(address, '_blank', 'noopener,noreferrer');
+}
+
 export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
   ({ rizin, className, onReady, pendingCommand, onPendingCommandConsumed, draft, onDraftConsumed, onRestart, onOpenScript, onClose, head }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -245,7 +253,7 @@ export const RizinTerminal = forwardRef<RizinTerminalRef, RizinTerminalProps>(
         opened.loadAddon(fitAddon);
         opened.loadAddon(searchAddon);
         searchAddon.onDidChangeResults(setFound);
-        opened.loadAddon(new WebLinksAddon());
+        opened.loadAddon(new WebLinksAddon((_, address) => void visit(address)));
 
         opened.open(container);
         // in a taller box the browser moves the scroll position. xterm takes that for scrolling up and stops following the output.

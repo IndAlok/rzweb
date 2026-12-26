@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { errorResult, type ToolAnswer } from './reply.js';
 import { linkedTool, linkVersion, type FromTab, type LinkedTool, type ToTab, type Wire } from './tabLink.js';
 import { tabList } from './tabTable.js';
-import { version } from './tools.js';
+import { dataNote, version } from './tools.js';
 
 // where tabs come in. each link lets one tab in, once.
 export interface Door {
@@ -15,7 +15,7 @@ export interface Door {
 }
 
 const about = 'RzWeb in a browser tab. These tools work on the program that a person has open in the page. '
-  + 'Until a tab is linked, every tool answers with a link that this person has to open. Changes may wait until the person allows them.';
+  + 'Until a tab is linked, every tool answers with a link that this person has to open. Changes may wait until the person allows them. ' + dataNote.trim();
 const beat = 5000;
 
 // a page of another version may send anything after its version.

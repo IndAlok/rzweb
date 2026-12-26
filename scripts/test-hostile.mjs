@@ -138,6 +138,47 @@ check('the terminal prints the bytes of a file and does nothing that they say', 
   quiet();
 });
 
+check('an address in the output opens only after a question', async () => {
+  const engine = await opened();
+  await view('Disasm');
+  await pane('terminal');
+  const address = 'http://hostile.test/' + 'long'.repeat(12), visited = [], { open, confirm } = window;
+  await command(engine, 'echo ' + address);
+  const row = () => all('.xterm-rows > div').findLast(row => row.textContent.startsWith('http'));
+  await until(row, 'the address in the output');
+  const press = async () => {
+    const { left, top, height } = row().getBoundingClientRect();
+    for (const kind of ['mousemove', 'mousedown', 'mouseup']) {
+      find('.xterm-screen').dispatchEvent(new MouseEvent(kind, { bubbles: true, cancelable: true, view: window, clientX: left + 40, clientY: top + height / 2 }));
+      await pause(100);
+    }
+  };
+  try {
+    let answer = false, wide;
+    const words = [];
+    window.open = (...given) => { visited.push(given); return null; };
+    window.confirm = text => {
+      const box = find('[data-question]');
+      wide = box.scrollWidth > box.clientWidth;
+      words.push(text);
+      return answer;
+    };
+    await press();
+    await until(() => words.length === 1 && !find('[data-question]'), 'the question');
+    expect(words[0].includes(address), 'the question says ' + words[0]);
+    expect(!wide, 'the address is wider than the question');
+    expect(!visited.length, 'it was opened without a yes');
+    answer = true;
+    await press();
+    await until(() => visited.length, 'the opened address');
+    expect(visited.join() === [address, '_blank', 'noopener,noreferrer'].join(), 'it opened ' + visited);
+  } finally {
+    Object.assign(window, { open, confirm });
+  }
+  await pane('none');
+  quiet();
+});
+
 check('comments, notes and the history show edits as text', async () => {
   const engine = await opened();
   await unlock();

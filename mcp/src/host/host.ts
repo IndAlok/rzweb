@@ -7,6 +7,7 @@ import { createGzip } from 'node:zlib';
 import { distribution } from '../engine.js';
 import { runtimeKey } from '../stages.js';
 import { ToolError } from '../toolError.js';
+import { dataNote } from '../tools.js';
 import { readKey } from './accountKey.js';
 import { Accounts } from './accounts.js';
 import type { Config } from './config.js';
@@ -29,7 +30,7 @@ const heldLimit = 8 * jsonLimit;
 const heldByAll = 4 * heldLimit;
 const hour = 3_600_000;
 
-const instructions = 'RzWeb analyses programs with Rizin. Open or create a context, then call analysis_start and wait. Read tools take context_id. ';
+const instructions = 'RzWeb analyses programs with Rizin. Open or create a context, then call analysis_start and wait. Read tools take context_id. ' + dataNote;
 
 type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>;
 
