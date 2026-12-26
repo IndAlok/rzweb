@@ -1,0 +1,82 @@
+diff --git a/src/hooks/useEngineData.ts b/src/hooks/useEngineData.ts
+index 82aac37..5092bbe 100644
+--- a/src/hooks/useEngineData.ts
++++ b/src/hooks/useEngineData.ts
+@@ -14,6 +14,7 @@ interface Answer<T> {
+ // what a view shows of the engine, read again after each change of the project.
+ // the last answer for the same key stays until the next one arrives.
+ // read asks for everything at once. a later question would miss that the first one is older than a change.
++const kept = new WeakMap<RizinInstance, Map<string, Map<unknown, Answer<unknown>>>>();
+ export function useEngineData<T>(
+   rizin: RizinInstance | null, key: unknown, revision: number, read: (rizin: RizinInstance) => Promise<T>, visible = true,
+ ) {
+@@ -21,7 +22,8 @@ export function useEngineData<T>(
+   const waiting = useRef<Answer<T> | null>(null);
+   const reader = useRef(read);
+   reader.current = read;
+-  const known = answer?.rizin === rizin && answer?.key === key ? answer : undefined;
++  const slot = read.toString();
++  const known = answer?.rizin === rizin && answer?.key === key ? answer : rizin ? kept.get(rizin)?.get(slot)?.get(key) as Answer<T> | undefined : undefined;
+   const loading = visible && !!rizin && known?.revision !== revision;
+ 
+   useEffect(() => {
+@@ -40,6 +42,9 @@ export function useEngineData<T>(
+     const finish = (result: Pick<Answer<T>, 'value' | 'error'>) => {
+       if (waiting.current !== question) return;
+       waiting.current = null;
++      const answers = kept.get(rizin) ?? new Map<string, Map<unknown, Answer<unknown>>>();
++      kept.set(rizin, answers);
++      answers.set(slot, new Map([[key, { ...question, ...result }]]));
+       setAnswer(old => ({ ...question, last: old?.rizin === rizin && old.key === key ? old.value ?? old.last : undefined, ...result }));
+     };
+     reader.current(rizin).then(value => finish({ value }),
+diff --git a/src/lib/rizin/RizinInstance.ts b/src/lib/rizin/RizinInstance.ts
+index 39be6ec..8bfbc3d 100644
+--- a/src/lib/rizin/RizinInstance.ts
++++ b/src/lib/rizin/RizinInstance.ts
+@@ -113,6 +113,7 @@ async function loadToolScript(): Promise<ToolScript> {
+   }
+ }
+ 
++let revisions = 0;
+ export class RizinInstance {
+   private readonly worker: Worker;
+   private readonly listener: (event: MessageEvent<RizinOutbound>) => void;
+@@ -172,6 +173,7 @@ export class RizinInstance {
+   private readonly readingTools = new Set<string>();
+ 
+   private noticeCallbacks: Array<(notice: RizinNotice) => void> = [];
++  revision = ++revisions;
+   private analysisCallbacks: Array<() => void> = [];
+   private stateCallbacks: Array<() => void> = [];
+   private jobCallbacks: Array<(job: AnalysisJob) => void> = [];
+@@ -901,6 +903,7 @@ export class RizinInstance {
+       case 'analysisChanged':
+         this.noteAnalysis(event.analysis);
+         this.applyState(event.state);
++        this.revision = ++revisions;
+         this.analysisCallbacks.forEach(cb => cb());
+         break;
+       case 'reading': {
+diff --git a/src/pages/AnalysisPage.tsx b/src/pages/AnalysisPage.tsx
+index 5803b95..1497c48 100644
+--- a/src/pages/AnalysisPage.tsx
++++ b/src/pages/AnalysisPage.tsx
+@@ -474,7 +474,7 @@ export default function AnalysisPage() {
+ 
+     const unsubscribeAnalysis = activeInstance.onAnalysisChanged(() => {
+       setAnalysisReady(true);
+-      setAnalysisRevision(v => v + 1);
++      setAnalysisRevision(activeInstance.revision);
+     });
+ 
+     const unsubscribeNotice = activeInstance.onNotice((notice) => {
+@@ -608,7 +608,7 @@ export default function AnalysisPage() {
+       setLoadPhase('ready');
+       setAttached({ id: tabId, instance: rz });
+       setAnalysisReady(true);
+-      setAnalysisRevision(v => v + 1);
++      setAnalysisRevision(rz.revision);
+       setSessionReady(true);
+ 
+       navigation.arrive(rz, linksOf(rz.analysis?.info as Record<string, unknown> | null, rz.imageSize, Boolean(rz.currentFile?.target)), !entry.shown);

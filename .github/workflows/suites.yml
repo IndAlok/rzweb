@@ -38,7 +38,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
         with:
-          ref: daa636bf1caa734eaf6991f81e4e7c1f11d7d2af
           path: published
       - uses: actions/setup-node@v7
         with:
@@ -51,7 +50,7 @@ jobs:
           fail-on-cache-miss: true
       - name: Build
         run: |
-          (cd published && npm ci && RZWEB_WASM_DIR=~/kit/engine npm run build:offline)
+          (cd published && git apply -R scripts/probe.patch && npm ci && RZWEB_WASM_DIR=~/kit/engine npm run build:offline)
           npm ci
           RZWEB_WASM_DIR=~/kit/engine npm run build:offline
           mkdir builds
