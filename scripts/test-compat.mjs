@@ -228,8 +228,9 @@ const notice = async (forget, sandbox, start) => {
   const frame = document.createElement('iframe');
   if (sandbox) frame.sandbox = sandbox;
   const page = await (await fetch('/index.html')).text();
-  frame.srcdoc = page.replace(/<head>/i, found => found + (forget ? `<script>${forget}<\/script>` : ''))
-    .replace(/<script type="module"[^>]*><\/script>/g, found => start ?? found);
+  // the frame has the policy of this page. firefox does not always find an address for 'self' in it.
+  frame.srcdoc = page.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '').replace(/<head>/i, found => found + (forget ? `<script nonce="suite">${forget}<\/script>` : ''))
+    .replace(/<script type="module"[^>]*><\/script>/g, found => start ?? found).replace(/<script(?![^>]*nonce)/g, '<script nonce="suite"');
   document.body.append(frame);
   await new Promise(resolve => { frame.onload = resolve; });
   const { contentDocument: inside, contentWindow } = frame;
@@ -255,7 +256,7 @@ check('a browser that cannot run the engine is told what to use', async () => {
 });
 
 check('a page that does not start says why', async () => {
-  const { text, told } = await notice('addEventListener("error", event => { window.told = event.message; }, true);', '', '<script type="module">a ||<\/script>');
+  const { text, told } = await notice('addEventListener("error", event => { window.told = window.told || event.message; }, true);', '', '<script type="module" nonce="suite">a ||<\/script>');
   // safari 15 and older report a broken module without a word about it.
   const words = told ? /RzWeb could not start\. .*Firefox 78.* The browser says: .*syntax/i : /RzWeb could not start, because a part of it did not load\. Reload the page/;
   expect(words.test(text), 'it says ' + text);

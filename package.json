@@ -15,7 +15,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "eslint src mcp/src --max-warnings 0",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "typecheck": "tsc -b && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
     "postinstall": "node scripts/postinstall.cjs",
     "test:offline": "python3 scripts/test-offline.py",

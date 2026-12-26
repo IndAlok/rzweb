@@ -25,6 +25,17 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/**/__tests__/**'],
+    rules: {
+      // names and text of a file never become markup.
+      'no-restricted-syntax': ['error', {
+        selector: 'MemberExpression[property.name=/^(innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|setHTMLUnsafe)$/], JSXAttribute[name.name=dangerouslySetInnerHTML], MemberExpression[object.name=document][property.name=/^write(ln)?$/]',
+        message: 'Draw text as text, or build the elements.',
+      }],
+    },
+  },
+  {
     files: ['mcp/src/**/*.ts'],
     languageOptions: { globals: globals.node },
     rules: {

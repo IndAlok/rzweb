@@ -485,7 +485,7 @@ check('help finds a command by what it does and types it without running it', as
 });
 
 check('completion, help and the command finder say what the comparison with native rizin left open', async () => {
-  if (!(await (await fetch('/offline-worker.js')).text()).includes('inventory.bin')) return log('this engine has no report');
+  if (!(await (await fetch('/offline.js')).text()).includes('inventory.bin')) return log('this engine has no report');
   await workspace('alpha');
   await pane('terminal');
   await until(atPrompt, 'the prompt');
