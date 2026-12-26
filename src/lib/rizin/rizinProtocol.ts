@@ -389,7 +389,7 @@ export interface RizinResultMap {
   startAnalysis: { job: AnalysisJob | null };
   cancelAnalysis: { job: AnalysisJob | null };
   listFunctions: Paginated<FunctionSummary>;
-  listStrings: Paginated<{ addr: Address | null; string: string; length?: number }>;
+  listStrings: Paginated<{ addr: Address | null; string: string; length?: number; guess?: true }>;
   functionBriefing: { briefing: FunctionBriefing };
   forkLive: { context: RzwebContext };
   listTools: { tools: ListedTool[] };

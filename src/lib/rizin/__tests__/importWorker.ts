@@ -8,7 +8,11 @@ class ImportWorker {
   onmessage?: (event: { data: unknown }) => void;
   stopped = false;
   postMessage(job: Job) {
-    void answerJob(job, (data) => { if (!this.stopped) this.onmessage?.({ data: structuredClone(data) }); });
+    void answerJob(job, (data) => {
+      // the oldest browsers cannot send an error.
+      if (Object.values(data as object).some(value => value instanceof Error)) throw new DOMException('The object can not be cloned.', 'DataCloneError');
+      if (!this.stopped) this.onmessage?.({ data: structuredClone(data) });
+    });
   }
   terminate() {
     this.stopped = true;

@@ -151,8 +151,8 @@ export async function storePart(id: string, index: number, data: Blob) {
   try {
     await atomicWrite(() => db.transaction('artifacts', 'readwrite'), (tx) => {
       const put = tx.store.put({ hash: `part:${id}:${String(index).padStart(6, '0')}`, data });
-      // a thread that hashes has no time to end it later.
-      tx.commit();
+      // a thread that hashes has no time to end it later. safari has this since 15.
+      tx.commit?.();
       return put;
     });
   } catch (error) {

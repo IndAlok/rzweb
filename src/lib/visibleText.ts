@@ -1,6 +1,6 @@
-// characters that change the line or cannot be seen, and single halves of a pair.
+// characters that change the line or cannot be seen, that no font has, and single halves of a pair.
 // whole pairs match as well: safari before 18 goes on in the middle of a pair that did not, and finds a half there.
-const hidden = /([\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+)|[\u{10000}-\u{10ffff}]/gu;
+const hidden = /([\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Cn}\p{Co}]+)|[\u{10000}-\u{10ffff}]/gu;
 const short: Record<string, string> = { '\0': '\\0', '\t': '\\t', '\n': '\\n', '\r': '\\r' };
 
 function escape(character: string) {

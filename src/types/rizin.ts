@@ -84,6 +84,8 @@ export interface RzString {
   section: string;
   type: string;
   string: string;
+  // probably code or a table that was read as text.
+  guess?: true;
 }
 
 export interface RzImport {

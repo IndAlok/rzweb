@@ -260,6 +260,11 @@ test('strings can be read from another length and in another encoding for one ca
     [['PRICE £42', 'ebcdicuk', offset + 5]]);
   assert.equal(engine.cmd('e search.str.min_length;e str.encoding').trim(), '4\nguess');
   assert.deepEqual(await list({}), usual);
+  const texts = await call('list_strings', { context_id, limit: 1000, guesses: false });
+  assert.deepEqual([texts.items, texts.guesses_left_out], [usual.filter(row => !row.guess), usual.filter(row => row.guess).length]);
+  assert.ok(texts.guesses_left_out && usual.find(row => row.string === 'PRICE $42').guess);
+  const { hits } = await call('search_records', { context_id, domain: 'strings', query: 'price' });
+  assert.deepEqual(hits.map(hit => [hit.label, hit.guess]), [['PRICE $42', true]]);
   const refused = await client.callTool({ name: 'list_strings', arguments: { context_id, min_length: 0 } });
   assert.match(refused.content[0].text, /min_length/);
 });

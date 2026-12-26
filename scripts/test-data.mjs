@@ -273,7 +273,21 @@ check('strings can be read from another length and in another encoding', async (
   filter('crt1.o');
   await until(() => rowOf('Strings', 'crt1.o'), 'the first list');
   filter('PRICE');
+  await until(() => says('guesses hidden') && rowOf('Strings', 'prices') && !rowOf('Strings', 'PRICE $42'), 'the number of guesses that are held back');
+  find('[aria-label="Show guessed strings"]').click();
   await until(() => rowOf('Strings', 'PRICE $42'), 'the text as rizin guesses it');
+  find('[aria-label="Hide guessed strings"]').click();
+  await until(() => !rowOf('Strings', 'PRICE $42'), 'the text hidden again');
+  // the string tables of the explorer have the same switch.
+  await explorer('izzj', 'prices');
+  type(find('[aria-label="Filter records"]'), 'PRICE $42');
+  await until(() => says('guesses hidden') && says('No matches.'), 'the guesses that the explorer holds back');
+  find('[aria-label="Show guessed strings"]').click();
+  await until(() => rowOf('All strings', 'PRICE $42'), 'the guess in the explorer');
+  find('[aria-label="Hide guessed strings"]').click();
+  await explorer('isj');
+  expect(!says('guesses hidden'), 'symbols count guesses');
+  await view('Strings');
   const read = (minimum, encoding) => {
     type(find('[aria-label="Shortest string to read"]'), minimum);
     choose(find('[aria-label="Read strings as"]'), encoding);

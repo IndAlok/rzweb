@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import { readProject, writeProject } from '../dist/projectBundle.js';
+import { editSection } from '../dist/revision.js';
 import { later, workspace } from './client.mjs';
 
 const skip = !process.env.RZWEB_WASM_DIR;
@@ -29,6 +31,26 @@ async function project(t, hex) {
     read: address => call('describe_location', { context_id, address, kind: 'function' }),
   };
 }
+
+test('a name in a project stays a name while a function returns again', { skip }, async t => {
+  const { root, call } = await workspace(t, true);
+  const [path, saved] = [join(root, 'code.bin'), join(root, 'named.rzwebprj')];
+  await writeFile(path, Buffer.from(calls, 'hex'));
+  const { context_id } = await call('context_create', { path, target });
+  await call('edit_function_analysis', { context_id, address: '0x1043', change: { kind: 'create', name: 'leave' } });
+  await call('edit_type', { context_id, change: { kind: 'import', source: 'void leave(void);' } });
+  await call('edit_function_analysis', { context_id, address: '0x1043', change: { kind: 'no-return', value: true } });
+  await call('context_export_bundle', { context_id, path: saved });
+  const { binary, rzdb, metadata } = await readProject(await readFile(saved));
+  const name = 'leave;f own 1 64';
+  const named = editSection(editSection(rzdb, '/core/analysis/functions', text => text.replaceAll('"name":"leave"', `"name":"${name}"`)),
+    '/core/analysis/callables', text => text.replace(/^leave=func$/m, name + '=func').replace(/^func\.leave\./gm, `func.${name}.`) + `func.${name}.noreturn=true\n`);
+  await writeFile(saved, await writeProject('named', binary, named, metadata));
+  const other = await call('context_import', { path: saved });
+  const { function: { record } } = await call('edit_function_analysis', { ...other, address: '0x1043', change: { kind: 'no-return', value: false } });
+  assert.deepEqual([record.name, record.noreturn], [name, false]);
+  assert.doesNotMatch(JSON.stringify(await call('list_flags', other)), /"own"/);
+});
 
 test('a function is cut, grown and built again from its code', { skip }, async t => {
   const { reopen, edit, comment, references, read } = await project(t, calls);

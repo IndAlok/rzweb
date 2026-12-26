@@ -158,13 +158,18 @@ function character(bytes: Uint8Array, at: number, encoding: Wide, big: boolean):
   return code < [0, 0, 0x80, 0x800, 0x10000][size] ? null : { code, size };
 }
 
+// signs that no font has: unassigned or for private use.
+const nobodys = /[\p{Cn}\p{Co}]/u;
+
 // up to its zero, or to the first bytes that are no text.
 function textFrom(bytes: Uint8Array, encoding: Wide, big: boolean): Pick<ByteValue, 'text' | 'size' | 'start'> {
   let [text, size, count] = ['', 0, 0];
   for (; count < TEXT_SHOWN; count++) {
     const next = character(bytes, size, encoding, big);
     if (!next || next.code > 0x10ffff || (next.code >= 0xd800 && next.code < 0xe000) || next.code < 9 || (next.code > 13 && next.code < 32) || next.code === 127) break;
-    text += String.fromCodePoint(next.code);
+    const letter = String.fromCodePoint(next.code);
+    if (nobodys.test(letter)) break;
+    text += letter;
     size += next.size;
   }
   if (!size) return { text: null, size };

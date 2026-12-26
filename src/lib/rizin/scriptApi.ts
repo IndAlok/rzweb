@@ -63,7 +63,7 @@ const calls = {
     example: "return rz.listFunctions(0, 5, 'main').items",
   },
   listStrings: {
-    access: 'records', call: 'listStrings(offset?, limit?, contains?)', gives: 'A page like that. Its items have addr, string and length. addr is null for text outside memory.',
+    access: 'records', call: 'listStrings(offset?, limit?, contains?)', gives: 'A page like that. Its items have addr, string and length, and guess where it is probably code or a table read as text. addr is null for text outside memory.',
     example: 'return rz.listStrings(0, 5).items',
   },
   records: {

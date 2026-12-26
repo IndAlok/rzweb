@@ -21,7 +21,7 @@ const MARGIN = 24;
 
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 // some characters cannot stand in xml, not even as an entity.
-const escaped = (text: string) => visibleText(text).replace(/[\ufffe\uffff]/g, '').replace(/[&<>"]/g, sign => entities[sign]);
+const escaped = (text: string) => visibleText(text).replace(/[&<>"]/g, sign => entities[sign]);
 const tag = (name: string, attributes: Record<string, string | number | undefined>, inner = '') =>
   `<${name}${Object.entries(attributes).map(([key, value]) => value === undefined ? '' : ` ${key}="${escaped(String(value))}"`).join('')}>${inner}</${name}>`;
 

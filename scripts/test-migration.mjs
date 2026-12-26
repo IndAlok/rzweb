@@ -151,11 +151,20 @@ const work = {
   commands: ['afs int kept_name(int one, char *two, long three) @ main', 'ecHi red @ main', 'td "struct later_t { int first; char second; };"', 'wx 5a @ section..rodata'],
   answers: [['afs @ main', /^int kept_name\(int one.*char \*two.*long three/m], ['p8 1 @ section..rodata', /^5a$/m], ['tsc later_t', /char second/], ['ecHj', /"color"/]],
 };
+// the terminal of the current build is read from the page, which takes the renderer without webgl.
+if (build === 'current') {
+  const { getContext } = HTMLCanvasElement.prototype;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    return kind === 'webgl2' ? null : getContext.call(this, kind, ...rest);
+  };
+}
 const screen = () => [...document.querySelectorAll('.xterm-rows > div')].map(row => row.textContent.replaceAll('\u00a0', ' ').trim()).join('\n');
 async function sees(...answers) {
   for (const [command, answer] of answers) {
     await terminal('clear', command);
-    await until(() => answer.test(screen()), 'the answer to ' + command);
+    await until(() => answer.test(screen()), 'the answer to ' + command).catch(error => {
+      throw new Error(error.message + '\nthe terminal shows:\n' + screen());
+    });
   }
 }
 
@@ -339,7 +348,7 @@ const steps = [
     await openProject('tiny');
     await (await until(() => select('[title="Unlock editing"]:enabled'), 'edit lock')).click();
     await until(() => select('[title="Lock editing"]'), 'unlocked editing');
-    await edit('tiny', work.commands, 'struct.later_t', '"type":"H"');
+    await edit('tiny', work.commands, 'long,three', 'struct.later_t', '"type":"H"');
     await sees(...work.answers);
     await home('tiny');
     await section('Go back to an earlier RzWeb');

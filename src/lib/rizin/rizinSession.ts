@@ -3,7 +3,7 @@ import { allMarks } from '../../../mcp/src/dataMarks';
 import type { RecordSearch } from '../../../mcp/src/workspaceSearch';
 import { findRecords } from '../../../mcp/src/instructionSearch';
 import { searchMapped, type MappedSearch } from '../../../mcp/src/mappedSearch';
-import { baseOf, commandOf, placeRelocations, readTable, reportBytes, selectFunctions, type Table } from '../../../mcp/src/records';
+import { baseOf, commandOf, isStringTable, placeRelocations, readTable, reportBytes, selectFunctions, type Table } from '../../../mcp/src/records';
 import { captureFunctions } from '../../../mcp/src/functionComparison';
 import { captureAnalysis } from '../../../mcp/src/semanticComparison';
 import { exportedProject, type ExportedProject } from '../../../mcp/src/exportManifest';
@@ -107,7 +107,8 @@ import { placeStrings } from '../../../mcp/src/records';
 import { writeText, type TextLayout } from '../../../mcp/src/containers/hexText';
 import { describeProcessor, listProcessors, readDamage, readFacts } from '../../../mcp/src/targetFacts';
 import { proposeTargets } from '../../../mcp/src/raw/propose';
-import { automaticScanBytes, readScan, scanCommand, setScan, type StringScan } from '../../../mcp/src/stringScan';
+import { automaticScanBytes, readScan, scanCommand, setScan, standardScan, type StringScan } from '../../../mcp/src/stringScan';
+import { markGuesses, type FoundString } from '../../../mcp/src/stringGuesses';
 import { editSection, projectBase, projectKey } from '../../../mcp/src/revision';
 import {
   analysisChange, annotationChange, bytesChange, commandChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange, scriptChange,
@@ -2396,9 +2397,13 @@ export class RizinSession {
   private loadStrings(commands: string[]): DataLoadResult {
     const result = this.loadArrayIntoAnalysis('strings', commands, 'Strings');
     if (!result.loaded || !this.analysisData) return result;
-    this.analysisData.strings = placeStrings(this.analysisData.strings as object[], this.file?.target);
-    if (!this.hasNativeSession()) return result;
+    const rows = placeStrings(this.analysisData.strings as object[], this.file?.target);
+    if (!this.hasNativeSession()) {
+      this.analysisData.strings = markGuesses(rows);
+      return result;
+    }
     const scan = readScan(this.readPlain);
+    this.analysisData.strings = markGuesses(rows, scan.encoding !== standardScan.encoding);
     const settings = scanCommand(scan);
     const reports = this.analysisData.reports!;
     if (settings) reports.strings = { ...reports.strings!, command: settings + ';' + reports.strings!.command, scan };
@@ -3425,6 +3430,7 @@ export class RizinSession {
     const read = async (id: Table) => readTable(id, await this.executeCommandDetailed(commandOf(id), reportBytes(id, this.runtimeConfig.maxOutputBytes)), this.file?.target,
       id === 'omlj' ? parseNativeJson(await this.executeCommand('olj')) as OpenFile[] : undefined);
     const items = await read(table);
+    if (isStringTable(table)) return { items: markGuesses(items as FoundString[], readScan(this.readPlain).encoding !== standardScan.encoding), maps: await read('omlj') };
     return { items: table === 'irj' ? placeRelocations(items, baseOf(await read('iIj'))) : items, maps: await read('omlj') };
   }
 
@@ -4069,12 +4075,13 @@ export class RizinSession {
     return paginate(selectFunctions(mapped, query.query), query.offset, query.limit, Infinity);
   }
 
-  listStrings(query: { offset?: number; limit?: number; contains?: string } = {}): Paginated<{ addr: Address | null; string: string; length?: number }> {
-    const raw = (this.analysisData?.strings ?? []) as Array<{ vaddr?: Address; paddr?: number; string?: string; length?: number; offset?: Address }>;
+  listStrings(query: { offset?: number; limit?: number; contains?: string } = {}): Paginated<{ addr: Address | null; string: string; length?: number; guess?: true }> {
+    const raw = (this.analysisData?.strings ?? []) as Array<{ vaddr?: Address; paddr?: number; string?: string; length?: number; offset?: Address; guess?: true }>;
     const mapped = raw.map((entry) => ({
       addr: addressValue(entry.vaddr ?? entry.offset),
       string: entry.string ?? '',
       length: entry.length,
+      ...(entry.guess && { guess: entry.guess }),
     }));
     const filtered = filterByQuery(mapped, query.contains, (item) => item.string);
     return paginate(filtered, query.offset, query.limit, Infinity);

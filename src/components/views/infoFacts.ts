@@ -141,6 +141,12 @@ function columnsOf(rows: Fields[], titles: Titled[], size: number, bits: number,
     { title: wordsOf(key), value: row => missing(row[key]) ? null : formatField(key, row[key], bits) }))];
 }
 
+const pluginTitles: Titled[] = [['name', 'Name'], ['version', 'Version'], ['license', 'License'], ['commands', 'Command'], ['description', 'What it does'], ['author', 'Author']];
+export const pluginTable = (rows: unknown[]): InfoTable => {
+  const plugins = rows as Fields[];
+  return { title: 'Plugins', rows: plugins, columns: columnsOf(plugins, pluginTitles, 0, 64), table: 'Lcj', note: 'Built into this engine. A command with ? behind it lists all of its kind.' };
+};
+
 const kinds: Record<string, string> = { program: 'Entry point', init: 'Initializer', fini: 'Finalizer', preinit: 'First initializer', tls: 'Thread callback' };
 
 // what every record repeats is said once.

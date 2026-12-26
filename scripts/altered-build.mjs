@@ -16,7 +16,7 @@ export async function alteredBuild(source, folder, script, stylesheet = text => 
     await mkdir(dirname(target), { recursive: true });
     const change = name.endsWith('.css') ? stylesheet
       : name.endsWith('.html') ? text => text.replace(/<head>/i, found => `${found}<script nonce="suite">${script}</script>`)
-        : /^(assets\/rizin\.worker-.*|offline)\.js$/.test(name) ? text => script + text : undefined;
+        : /^(assets\/\w+\.worker-.*|offline)\.js$/.test(name) ? text => script + text : undefined;
     if (!change) await symlink(path, target);
     else {
       const text = change(await readFile(path, 'utf8'));

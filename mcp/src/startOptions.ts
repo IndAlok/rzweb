@@ -135,6 +135,12 @@ export function readBesideFile(line: string) {
   return options;
 }
 
+// the option of a line that runs commands, if there is one.
+export function commandOption({ before, scripts, commands, engine }: StartOptions) {
+  const setting = engine.map(line => /^e(cmd\.(?!(?:depth|hitinfo|repeat)=)[^=]*)/.exec(line)?.[1]).find(Boolean);
+  return before.length ? '-I' : scripts.length ? '-i' : commands.length ? '-c' : setting && '-e ' + setting;
+}
+
 // what runs after a file was opened and analyzed.
 export interface StartRun {
   scripts: { name: string; text: string }[];

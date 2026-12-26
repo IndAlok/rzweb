@@ -8,7 +8,8 @@ import { readFlags } from './flags.js';
 import type { MappedSearch } from './mappedSearch.js';
 import { parseNativeJson } from './nativeJson.js';
 import { hasPlace, offsetsIn, parseRecords, placeStrings } from './records.js';
-import { automaticScanBytes } from './stringScan.js';
+import { markGuesses } from './stringGuesses.js';
+import { automaticScanBytes, readScan, standardScan } from './stringScan.js';
 import type { RawTarget } from './target.js';
 
 export const recordDomains = {
@@ -59,6 +60,8 @@ export interface SearchHit {
   destination?: string;
   offset?: number;
   function?: string;
+  // probably code or a table that was read as text.
+  guess?: true;
 }
 
 export interface SearchResult {
@@ -195,9 +198,11 @@ export function searchRecords(run: Run, search: RecordSearch, context: RecordCon
   const namesAt = domain === 'references' ? locationNames(run, list) : () => [];
   const offsetIn = domain === 'symbols' ? offsetsIn(parseRecords('omlj', run('omlj')), Infinity, !!target) : undefined;
   const hits: SearchHit[] = [];
+  // listed ones are marked already.
+  const found = domain !== 'strings' || rows ? placeStrings(list, target) : markGuesses(placeStrings(list, target), readScan(run).encoding !== standardScan.encoding);
   let seen = 0;
 
-  for (const row of domain === 'comments' ? decodeComments(list) : domain === 'strings' ? placeStrings(list, target) : list) {
+  for (const row of domain === 'comments' ? decodeComments(list) : domain === 'strings' ? found : list) {
     if (++seen % 4096 === 0 && cancelled()) throw new Error('Search cancelled');
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('A native search record is malformed.');
     let label = '';
@@ -231,7 +236,7 @@ export function searchRecords(run: Run, search: RecordSearch, context: RecordCon
     if (!filter.inRange(address)) continue;
     const kind = text(row.type) || domain;
     if (domain !== 'references') texts = [label, text(row.realname), text(row.demname), text(row.signature)];
-    const hit: SearchHit = { label, kind, source: command, address, destination };
+    const hit: SearchHit = { label, kind, source: command, address, destination, ...(row.guess && { guess: true }) };
     if (!filter.matches(hit, texts) && (domain !== 'references' || !filter.equals(kind))) continue;
     const listed = placed && typeof row.paddr === 'number' && Number.isSafeInteger(row.paddr) && row.paddr >= 0 ? row.paddr : undefined;
     hits.push({ ...hit, offset: listed === undefined || !offsetIn ? listed : offsetIn('isj', address, listed) ?? undefined });

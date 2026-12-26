@@ -4,6 +4,7 @@ import { toast } from '@/lib/toast';
 import { Button, Input, Select } from '@/components/ui';
 import { DataTable, type DataColumn, type TableControls } from '@/components/ui/DataTable';
 import { useKept } from '@/hooks';
+import { onlyGuesses, useGuesses } from './Guesses';
 import type { RzString } from '@/types/rizin';
 import { fileOffset, tableAddress } from '@/lib/rizin/tableData';
 import { longestMinimum, standardScan, stringEncodings, type StringScan } from '../../../mcp/src/stringScan';
@@ -15,6 +16,8 @@ interface StringsProps extends TableControls {
   onReferences?: (address: Address) => void;
   onAsk?: (address: Address) => void;
 }
+
+const isGuess = (row: RzString) => row.guess;
 
 function ScanForm({ scan, busy, onScan }: { scan: StringScan; busy: boolean; onScan: (scan: StringScan) => void }) {
   const [minimum, setMinimum] = useState(String(scan.minimum));
@@ -53,8 +56,9 @@ export function StringsView({ strings, imageSize, onReferences, onAsk, state, on
   const encodings = useMemo(() => [...new Set(strings.map(item => item.type).filter(Boolean))].sort(), [strings]);
   // a list that was read in another encoding has none of the chosen one.
   const encoding = encodings.includes(wantedEncoding) ? wantedEncoding : '';
-  const rows = useMemo(() => strings.filter(row => (!encoding || row.type === encoding)
+  const chosen = useMemo(() => strings.filter(row => (!encoding || row.type === encoding)
     && (!minimum || row.length >= Number(minimum))), [strings, encoding, minimum]);
+  const { rows, hidden, control } = useGuesses(chosen, isGuess);
   const columns = useMemo<DataColumn<RzString>[]>(() => [
     { title: 'Virtual address', kind: 'address', value: row => row.vaddr },
     { title: 'String', main: true, tone: 'text-text', value: row => row.string },
@@ -64,13 +68,13 @@ export function StringsView({ strings, imageSize, onReferences, onAsk, state, on
     { title: 'Encoding', value: row => row.type },
     { title: 'Section', value: row => row.section },
   ], [imageSize]);
-  return <DataTable title="Strings" noun={['string', 'strings']} rows={rows} columns={columns} empty="This file has no strings of this length."
-    options={{ Encoding: encoding, 'Min length': minimum, 'Read strings of': scan.minimum + ' or more characters', 'Read strings as': scan.encoding }}
+  return <DataTable title="Strings" noun={['string', 'strings']} rows={rows} columns={columns} empty={hidden ? onlyGuesses : 'This file has no strings of this length.'}
+    options={{ Encoding: encoding, 'Min length': minimum, 'Read strings of': scan.minimum + ' or more characters', 'Read strings as': scan.encoding, 'Hidden guesses': hidden || undefined }}
     state={reading ? { ...state, status: 'loading', message: 'Reading the strings again…' } : state} onReload={onReload}
-    tools={<Select className="sm" aria-label="String encoding" value={encoding} onChange={event => setEncoding(event.target.value)}>
+    tools={<><Select className="sm" aria-label="String encoding" value={encoding} onChange={event => setEncoding(event.target.value)}>
       <option value="">All encodings</option>
       {encodings.map(value => <option key={value}>{value}</option>)}
-    </Select>}
+    </Select>{control}</>}
     form={<div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
       <label className="flex items-center gap-1.5">Min length
         <Input type="number" value={minimum} min={0} placeholder="0" className="sm w-12" onChange={event => setMinimum(event.target.value)} />

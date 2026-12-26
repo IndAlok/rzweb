@@ -18,7 +18,7 @@ import { bytePattern, PAGE_HITS, textEncodings, type ByteQuery, type TextEncodin
 
 const columns: DataColumn<SearchHit>[] = [
   { title: 'Match', main: true, value: row => row.label },
-  { title: 'Type', value: row => row.kind },
+  { title: 'Type', value: row => row.guess ? row.kind + ', guess' : row.kind },
   { title: 'Virtual address', kind: 'address', value: row => row.address },
   { title: 'Destination', kind: 'address', value: row => row.destination },
   { title: 'File offset', kind: 'file', value: row => row.offset },

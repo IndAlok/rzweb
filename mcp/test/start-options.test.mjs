@@ -1,9 +1,11 @@
 // a line as typed after rizin, from context_create to the project that keeps it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { readProject } from '../dist/projectBundle.js';
+import { readSection } from '../dist/revision.js';
 import { workspace } from './client.mjs';
 
 const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE } = process.env;
@@ -13,6 +15,7 @@ const facts = ['oml', 's', 'b', 'e asm.arch', 'e asm.bits', 'e asm.os', 'e asm.s
 const factsOf = engine => facts.map(fact => engine.readReport(fact).output).join('');
 const native = (file, words, commands) => execFileSync(RZWEB_NATIVE, ['-NN', '-e', 'scr.color=0', '-e', 'scr.utf8=false', ...words, '-qc', commands.join(';'), basename(file)],
   { encoding: 'utf8', cwd: dirname(file), stdio: ['ignore', 'pipe', 'ignore'] });
+
 const folders = async root => (await readdir(root, { recursive: true })).filter(name => /^(contexts|artifacts)\/./.test(name));
 
 test('options open a file like rizin does, now and after another project', { ...slow, skip: skip || !RZWEB_NATIVE }, async t => {
@@ -110,8 +113,41 @@ test('an option that cannot be used is named before anything is saved', slow, as
 
 test('-i, -c, -I and -w need their rights', slow, async t => {
   const { call, root } = await workspace(t);
-  for (const [options, words] of [['-c s', /-c: /], ['-i x.rz', /-i: /], ['-I x.rz', /-I: /], ['-w', /-w: /]]) {
+  for (const [options, words] of [['-c s', /-c: /], ['-i x.rz', /-i: /], ['-I x.rz', /-I: /], ['-w', /-w: /],
+    ["-e 'cmd.load=f+ own'", /-e cmd\.load: .*--allow-raw/], ['-A -e bin.strings=false -ecmd.fcn.new=s', /-e cmd\.fcn\.new: /], ["-e 'cmd.hit=s\u2028'", /-e cmd\.hit: /]]) {
     assert.match(JSON.stringify(await call('context_create', { path: join(fixtures, 'tiny'), options }, true)), words);
   }
   assert.deepEqual(await folders(root), []);
+});
+
+test('a project that runs commands by itself needs the right to run them', slow, async t => {
+  const owner = await workspace(t, true, true);
+  const guest = await workspace(t, true);
+  const path = join(fixtures, 'functions.elf');
+  const script = join(owner.root, 'early.rz');
+  await writeFile(script, 'f+ own @ 0x40\n');
+  const place = name => join(owner.root, name);
+  const refused = async (args, words) => {
+    const { code, message, detail } = await guest.call('context_import', args, true);
+    assert.equal(code, 'not-permitted', message);
+    assert.match(detail, words);
+    assert.match(detail, /--allow-raw/);
+  };
+  for (const [i, [options, words]] of [[`-I ${script}`, /\(-I\)/], ["-e 'cmd.fcn.new=f+ own @ 0x40'", /\(-e cmd\.fcn\.new\)/]].entries()) {
+    const { context_id } = await owner.call('context_create', { path, options });
+    await owner.call('context_export_bundle', { context_id, path: place(`${i}.rzwebprj`) });
+    await refused({ path: place(`${i}.rzwebprj`) }, words);
+  }
+
+  // rizin leaves the saved ones out by itself, so such a project opens without them.
+  const { context_id } = await owner.call('context_create', { path });
+  await owner.call('command', { context_id, command: "CC noted @ 0x40; e cmd.fcn.new='f+ own @ 0x40'; e cmd.load='f+ own @ 0x40'" });
+  for (const [name, format] of [['set.rzwebprj'], ['set.rzdb', 'raw']]) await owner.call('context_export_bundle', { context_id, path: place(name), format });
+  assert.match(readSection((await readProject(await readFile(place('set.rzwebprj')))).rzdb, '/core/config'), /^cmd\.fcn\.new=f\+ own/m);
+  const mine = await guest.call('context_create', { path });
+  for (const args of [{ path: place('set.rzwebprj') }, { path: place('set.rzdb'), context_id: mine.context_id }]) {
+    const { context_id } = await guest.call('context_import', args);
+    await guest.call('edit_function_analysis', { context_id, address: '0x400200', change: { kind: 'create', name: 'made' } });
+    assert.doesNotMatch(JSON.stringify(await guest.call('list_flags', { context_id })), /own/);
+  }
 });

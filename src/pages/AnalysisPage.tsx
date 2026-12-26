@@ -363,9 +363,12 @@ export default function AnalysisPage() {
   const code = useListing(source, currentView, currentAddress, asked,
     currentView === 'disasm' || (companion === 'disasm' && !pinned), currentView === 'graph' || companion === 'graph');
   const { fn, target } = code;
+  // what is only a guess stands in the lists of strings alone.
+  const texts = useMemo(() => strings.filter(row => !row.guess), [strings]);
+  const ranked = useMemo(() => [...texts, ...strings.filter(row => row.guess)], [texts, strings]);
   const functionsByStart = useMemo(() => new Map(functions.map(fn => [addressValue(fn.offset)!, fn])), [functions]);
   const functionNames = useMemo(() => new Map(functions.map(({ offset, name }) => [addressValue(offset)!, name])), [functions]);
-  const stringTexts = useMemo(() => stringsByAddress(strings), [strings]);
+  const stringTexts = useMemo(() => stringsByAddress(texts), [texts]);
   const highlights = useEngineData(activeInstance, 'highlights', analysisRevision,
     async rz => readHighlights(await rz.executeCommand('ecHj')), [currentView, companion].some(view => view === 'disasm' || view === 'graph')).value;
   const sourceLines = useSourceLines(activeInstance, activeTabId, analysisRevision, currentView === 'disasm' || companion === 'disasm');
@@ -391,7 +394,7 @@ export default function AnalysisPage() {
   const navigation = useNavigation(activeTabId, activeInstance, shown, reportFailure);
   const trail = navigation.trail();
   const { marks, setBookmark } = useBookmarks(currentFile?.id ?? null, activeInstance, analysisRevision);
-  const named = useMemo(() => ({ sections, functions, strings, bookmarks: marks, offsetOf: links.offsetOf }), [sections, functions, strings, marks, links]);
+  const named = useMemo(() => ({ sections, functions, strings: texts, bookmarks: marks, offsetOf: links.offsetOf }), [sections, functions, texts, marks, links]);
   const locateText = useCallback((text: string) => locate(activeInstance!, text, functions, links, imageSize),
     [activeInstance, functions, links, imageSize]);
   const openPlace = useCallback((place: Located) => {
@@ -1547,7 +1550,7 @@ export default function AnalysisPage() {
   const search = (
     <Omnibar tab={activeTabId} rizin={activeInstance} closed={page.closed} failed={page.failed} revision={analysisRevision} address={currentAddress} views={views}
       here={fn && target ? (functionNames.get(target.address) ?? '') + distance(target.address, currentAddress) : undefined}
-      functions={functions} strings={strings} imports={imports} exports={exports} sections={sections} marks={marks} recent={on.recent}
+      functions={functions} strings={ranked} imports={imports} exports={exports} sections={sections} marks={marks} recent={on.recent}
       commands={on.commands} help={help} locate={locateText} open={openPlace} revisit={navigation.move}
       inspect={setMappedAddress} bookmark={on.bookmark} marked={marks.some(({ address }) => address64(address) === address64(currentAddress))} onString={on.openString}
       onSelectFunction={handleFunctionSelect} onSelectView={act.view} onRunCommand={handleRunCommand} onTypeCommand={on.typeCommand}
@@ -1571,7 +1574,7 @@ export default function AnalysisPage() {
         <Bar menus={menus} narrow={!functionsBeside} home={act.home} steps={page.steps} step={navigation.step} search={search}
           tabs={<FileTabs row={fileTabs} tabs={tabs} active={activeTabId} most={maxTabs} onSelect={handleSwitchTab} onClose={on.closeTab} onAdd={handleAddBinary} />} />
       )}
-      <Band tab={currentFile?.tab ?? null} instance={activeInstance} address={here} revision={analysisRevision} bytes={activeInstance ? fileBytes : null} size={activeInstance ? imageSize : 0} sections={sections} functions={functions} strings={strings} offsetOf={links.offsetOf} addressOf={addressOf}
+      <Band tab={currentFile?.tab ?? null} instance={activeInstance} address={here} revision={analysisRevision} bytes={activeInstance ? fileBytes : null} size={activeInstance ? imageSize : 0} sections={sections} functions={functions} strings={texts} offsetOf={links.offsetOf} addressOf={addressOf}
         offset={activeInstance ? cursorOffset : null} marks={markOffsets} edited={editedOffsets} running={analyzing} theme={resolvedThemeId} onGo={on.goToByte} />
 
       {activeInstance && currentFile && !currentFile.temporary && activeInstance.currentFile === currentFile && (
@@ -1749,7 +1752,7 @@ export default function AnalysisPage() {
             <input type="checkbox" className="mt-0.5" checked={withFiles} onChange={event => setWithFiles(event.target.checked)} />
             <span>Put the attached files into the project file. <span className="text-ink-2">Without them it only names them with their SHA-256.</span></span>
           </label>}
-          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions. They save only the last parameter of a signature, and this version restores the others where it can.'} A .rzdb opens in Rizin with the binary beside it.</p>
+          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions. They leave out references to addresses outside the file and save only the last parameter of a signature. This version restores the other parameters where it can.'} A .rzdb opens in Rizin with the binary beside it.</p>
           {activeTabId && <ProjectNotes key={'notes:' + activeTabId} contextId={activeTabId} temporary={currentFile?.temporary} />}
           {activeTabId && <RevisionHistory key={activeTabId} contextId={activeTabId}
             disabled={analyzing || savingProject}

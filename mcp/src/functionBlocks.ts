@@ -1,4 +1,4 @@
-import { OutputTooLarge } from './command.js';
+import { literal, OutputTooLarge } from './command.js';
 import { address64, addressValue, requireAddress, type Address } from './location.js';
 import { parseNativeJson, reportsAt } from './nativeJson.js';
 import type { Counts } from './passes.js';
@@ -267,7 +267,7 @@ export async function markNoReturn(run: Run, project: ProjectText, at: string, v
   }
   // the type database says it of names such as exit.
   const { name } = shapeOf(run, at);
-  for (const item of rows<string>(run, 'tnj')) if (item === name || item === name.split('.').pop()) run('tn- ' + item);
+  for (const item of rows<string>(run, 'tnj')) if (item === name || item === name.split('.').pop()) run('tn- ' + literal(item));
   // a caller that ends with this call was marked by the analysis. rizin has no command that takes such a mark back.
   const quiet = quietFunctions(run);
   const leaves = (caller: string) => {

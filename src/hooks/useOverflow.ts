@@ -7,7 +7,7 @@ export function useOverflow(row: RefObject<HTMLElement | null>, content: unknown
     const element = row.current;
     if (!element) return;
     const look = () => setOver(element.scrollWidth > element.clientWidth + 1);
-    // it looks once by itself, after the layout. a look right here would make the page lay out twice.
+    look();
     const watch = new ResizeObserver(look);
     watch.observe(element);
     return () => watch.disconnect();

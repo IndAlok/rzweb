@@ -102,6 +102,8 @@ each format that Rizin lists has a small file that the page opens (suite `format
 | debug files: elf, split dwarf, dsym, pdb | tested | `shapes.debug`, `split.dwo`, `point.dsym`, `point.pdb`, suite `companions` |
 | all others that Rizin lists | partly | one small file each, suite `formats` |
 
+Rizin reads code and tables as text too. Strings and the string tables of Explorer count such guesses and hide them until **Show**, `list_strings` marks them with `guess: true`. the rule was tried on 22 programs and on texts in eleven scripts.
+
 ## processors
 
 Rizin's decoders for every processor are compared on random bytes (suite `targets` of rzwasi). functions, references and graphs are compared on compiled code for these:

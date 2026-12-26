@@ -16,9 +16,12 @@ import { SMALL } from '@/lib/screens';
 import type { RzExport } from '@/types/rizin';
 import { moveRecords, type CompanionRecords } from '../../../mcp/src/elfCompanion';
 import { debugFile } from '../../../mcp/src/projectFiles';
+import { isStringTable } from '../../../mcp/src/records';
+import type { FoundString } from '../../../mcp/src/stringGuesses';
 import { AttachedFiles } from './AttachedFiles';
 import { FindingsReport } from './FindingsReport';
 import { nameTone, symbolTone } from './functionRows';
+import { onlyGuesses, useGuesses } from './Guesses';
 import { LibraryLink } from './LibraryLink';
 import { MapRange, RangeActions, type OpenRange } from './MappedRanges';
 import { RecordDetails } from './RecordDetails';
@@ -77,7 +80,7 @@ const typeTables: readonly Table[] = ['tj', 'tsj', 'tuj', 'tej', 'ttj', 'tfj', '
 
 // what the bytes behind the name are.
 function toneOf(table: Table): DataColumn<Described>['tone'] {
-  if (table === 'izj' || table === 'izzj') return 'text-text';
+  if (isStringTable(table)) return 'text-text';
   if (table === 'iij' || table === 'ilj') return 'text-lib';
   if (table === 'tfj') return 'text-func';
   if (table === 'isj' || table === 'iEj') return ({ value }) => symbolTone(value as RzExport);
@@ -97,6 +100,7 @@ function searchText(row: Described) {
   return [text, ...addresses.flatMap(at => [at, BigInt(at)])].join('\n');
 }
 const recordOf = (row: Described) => row.value;
+const isGuess = (row: Described) => (row.value as FoundString & { guess?: true }).guess;
 
 export function ExplorerView({
   wanted, onWantedTaken, rizin, revision, projectId, currentAddress, inspect, onSeek, onBeside, onHex, onPhysical, onDebug, onFindDebug, onOpen, onLibrary, onAnalyzeAgain, state: headers, onReload,
@@ -155,6 +159,7 @@ export function ExplorerView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded]);
   const rows = useMemo(() => described?.about === about ? described.rows : [], [described, about]);
+  const { rows: listedRows, hidden, control } = useGuesses(rows, isGuess);
   const columns = useMemo(() => columnsOf(table), [table]);
   const classes = useMemo(() => new Set(table === 'icj' || table === 'aclj' ? rows.map(row => row.name) : []), [table, rows]);
   const outdated = headers?.status === 'stale' && !debugRows && fromHeaders(table);
@@ -225,6 +230,7 @@ export function ExplorerView({
     ],
   ];
   const tools = <>
+    {control}
     <Button variant={small ? 'outline' : 'ghost'} size={small ? 'sm' : 'icon-sm'} aria-label="Refresh" title="Refresh" disabled={loading} onClick={() => setRefresh(count => count + 1)}>
       {small ? 'Refresh' : <RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" />}
     </Button>
@@ -247,11 +253,11 @@ export function ExplorerView({
           </div>}
           <AttachedFiles rizin={rizin} projectId={projectId} files={files} attaching={attaching} companion={companion ?? null} companionError={companionError}
             withRecords={useCompanion} onWithRecords={setUseCompanion} onDebug={onDebug} onFindDebug={onFindDebug} onForget={() => void forgetRecords()} onSeek={onSeek} onOpen={onOpen} onAnalyzeAgain={onAnalyzeAgain} />
-          <DataTable key={table + '/' + filter} className="min-h-0 flex-1" title={tables[table]} noun={['record', 'records']} rows={rows} columns={columns} search={searchText} forExport={recordOf}
+          <DataTable key={table + '/' + filter} className="min-h-0 flex-1" title={tables[table]} noun={['record', 'records']} rows={listedRows} columns={columns} search={searchText} forExport={recordOf}
             origin={debugRows ? 'Debug companion ' + companion!.fileName : tableSources[table]} filter={filter} filterName="Filter records"
             source={async () => ({ project: await rizin.exportedProject() })} state={state} onReload={outdated ? onReload : async () => setRefresh(count => count + 1)}
             onNavigate={onSeek} onBeside={onBeside} onFile={onPhysical} tools={tools} form={table === 'omlj' && rizin.hasApplyProject ? <MapRange rizin={rizin} /> : undefined} menu={menu} details={details}
-            empty={nothing[table] ?? 'No records for this file.'} />
+            options={{ 'Hidden guesses': hidden || undefined }} empty={hidden ? onlyGuesses : nothing[table] ?? 'No records for this file.'} />
         </div>
       </div>
       {report && <FindingsReport projectId={projectId} rizin={rizin} revision={revision} seek={onSeek} close={() => setReport(false)} />}

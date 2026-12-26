@@ -15,7 +15,8 @@ function saved(data: Uint8Array, cleanup: (done: () => void) => void) {
   writeFileSync(join(dir, 'file'), data);
   return join(dir, 'file');
 }
-const listed = (session: Started) => session.analysis!.strings;
+// what rizin said, without the mark of the page.
+const listed = (session: Started) => (session.analysis!.strings as { guess?: true }[]).map(({ guess: _guess, ...row }) => row);
 
 parity('keeps the address and the reference of a string in a raw file when the list is read again', async ({ onTestFinished }) => {
   const data = new Uint8Array(0x40);
@@ -52,6 +53,10 @@ parity('reads shorter strings and strings in another encoding like native', asyn
   expect(listed(session)).toEqual(expected[0]);
   expect(text()).toContain('PRICE $42');
   expect(text()).not.toContain('abc');
+  const guesses = () => session.listStrings({ limit: 1000 }).items.filter(row => row.guess).map(row => row.string);
+  expect(guesses()).toContain('PRICE $42');
+  const marked = async () => ((await session.readRecords('izzj')).items as { string: string; guess?: true }[]).filter(row => row.guess).map(row => row.string);
+  expect(await marked()).toEqual(guesses());
 
   expect(session.reloadReport('strings', { minimum: 3, encoding: 'guess' }))
     .toEqual({ status: 'ready', command: short, scan: { minimum: 3, encoding: 'guess' } });
@@ -62,6 +67,8 @@ parity('reads shorter strings and strings in another encoding like native', asyn
   expect(session.reloadReport('strings', { minimum: 3, encoding: 'ebcdicuk' })).toEqual({ status: 'ready', command: ebcdic, scan });
   expect(listed(session)).toEqual(expected[2]);
   expect(text()).toContain('PRICE £42');
+  expect(guesses()).toEqual([]);
+  expect(await marked()).toEqual([]);
 
   for (const minimum of [0, 2048, 2.5]) {
     expect(() => session.reloadReport('strings', { minimum, encoding: 'guess' })).toThrow('from 1 to 2047 characters');

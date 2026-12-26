@@ -687,7 +687,7 @@ export class RizinInstance {
     return this.send<'listFunctions'>({ id: ++this.nextId, method: 'listFunctions', offset, limit, query });
   }
 
-  async listStrings(offset = 0, limit = 100, contains?: string): Promise<Paginated<{ addr: Address | null; string: string; length?: number }>> {
+  async listStrings(offset = 0, limit = 100, contains?: string): Promise<Paginated<{ addr: Address | null; string: string; length?: number; guess?: true }>> {
     return this.send<'listStrings'>({ id: ++this.nextId, method: 'listStrings', offset, limit, contains });
   }
 

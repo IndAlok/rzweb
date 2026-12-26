@@ -7,6 +7,7 @@ it.each([
   ['\u202eabc\u202c', String.raw`\u202eabc\u202c`],
   ['\ud800 half', String.raw`\ud800 half`],
   ['\u{e0061}', String.raw`\u{e0061}`],
+  ['a\ue000\u0378', String.raw`a\ue000\u0378`],
   ['   ', String.raw`\x20\x20\x20`],
 ])('writes what nobody would see as an escape', (text, shown) => {
   expect(visibleText(text)).toBe(shown);

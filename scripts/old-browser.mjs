@@ -28,7 +28,7 @@ function forget(names, selectors, media, scrolls) {
   ]) owner['check_' + name] = owner[name];
   const ownersLast = [...names].sort(([a], [b]) => (a === 'globalThis') - (b === 'globalThis'));
   for (const [path, gone] of ownersLast) {
-    for (const owner of owners(path)) if (owner) for (const name of gone) if (Object.prototype.hasOwnProperty.call(owner, name)) delete owner[name];
+    for (const owner of owners(path)) if (owner) for (const name of gone) Reflect.deleteProperty(owner, name);
   }
   const { abort } = AbortController.prototype;
   AbortController.prototype.abort = function () { abort.call(this); };

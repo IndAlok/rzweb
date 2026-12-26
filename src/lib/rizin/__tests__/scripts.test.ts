@@ -267,7 +267,7 @@ parity('the calls that read answer as the release does', async () => {
   expect((await read('rz.listFunctions()')).items.map(({ name, address, size, nbb }: Row) => [name, address, size, nbb]))
     .toEqual(functions.map(({ name, offset, size, nbbs }: Row) => [name, at(offset), size, nbbs]));
   // rizin gives text outside memory the highest address.
-  expect((await read('rz.listStrings()')).items)
+  expect((await read('rz.listStrings()')).items.map(({ guess: _guess, ...row }: Row) => row))
     .toEqual(strings.map(({ vaddr, string, length }: Row) => ({ addr: vaddr === 2 ** 64 ? null : vaddr, string, length })));
   for (const [table, rows] of [['isj', symbols], ['axlj', references]]) {
     expect((await read(`rz.records('${table}', 0, 1000)`)).items.map(({ record }: Row) => record), table).toEqual(rows);

@@ -1,4 +1,4 @@
-import { checkOpenedWith, formOf, keptOptions, readBesideFile, requireBeside } from './startOptions.js';
+import { checkOpenedWith, commandOption, formOf, keptOptions, readBesideFile, readStartOptions, requireBeside } from './startOptions.js';
 import { checksums } from './checksum.js';
 import { needsAnalysis, recordDomains, recordPageSize, type RecordDomain } from './workspaceSearch.js';
 import { findRecords } from './instructionSearch.js';
@@ -45,7 +45,8 @@ import { changedRanges } from './changes.js';
 import { editFlags, readFlags } from './flags.js';
 import { numberBases } from './operandHints.js';
 import { parseNativeJson } from './nativeJson.js';
-import { longestMinimum, stringEncodings, withScan } from './stringScan.js';
+import { longestMinimum, readScan, standardScan, stringEncodings, withScan } from './stringScan.js';
+import { markGuesses } from './stringGuesses.js';
 import { highlightColors, prepareAnnotation, type AnnotationEdit } from './annotation.js';
 import { errorResult, failure, jsonResult, lineSize, replyLimit, textSize, type ToolAnswer } from './reply.js';
 import { codeOf, nullIfDamaged, reasonOf, ToolError, type ErrorCode } from './toolError.js';
@@ -824,7 +825,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       if (load_base && typed?.engine.some(line => line[0] === 'B')) return errorResult('invalid-argument', '-B: Leave it out, load_base says it already.');
       if (analysis_depth && typed?.depth) return errorResult('invalid-argument', '-A: Leave it out, analysis_depth says it already.');
       const { before: early = [], scripts: late = [], commands = [], silent, quiet } = typed ?? {};
-      const wants = early.length ? '-I' : late.length ? '-i' : commands.length && '-c';
+      const wants = typed && commandOption(typed);
       if (wants && !rights.raw) return errorResult('not-permitted', `${wants}: This needs ${wording.right('raw')}. ${wording.grant('raw')}`);
       if (typed?.writable && !rights.write) return errorResult('not-permitted', `-w: This needs ${wording.right('write')}. ${wording.grant('write')}`);
       const readScripts = (option: string, names: string[]) => Promise.all(names.map(async name => {
@@ -1026,6 +1027,12 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     return (await commit(ctx.id, engine.saveRzdb(), 'restore', { depth: 0, changes: ['Rizin project loaded from a file'] })).id;
   };
 
+  // rizin leaves out the commands among the saved settings of a project, but its start options run each time it opens.
+  const refuseCommands = (line = '') => {
+    const own = rights.raw ? undefined : commandOption(readStartOptions(line));
+    if (own) throw new ToolError('not-permitted', `This project runs commands by itself (${own}). Importing it needs ${wording.right('raw')}. ${wording.grant('raw')}`);
+  };
+
   tool(
     'context_import',
     {
@@ -1053,6 +1060,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
           const known = (await store.getArtifact(hash).catch(nullIfDamaged))?.data;
           return known?.source.data ?? known;
         });
+        refuseCommands(bundle!.metadata?.options?.line);
         return jsonResult({ context_id: await importBundle(bundle!, file, extra) });
       } catch (error) {
         // the next call opens the saved head again.
@@ -1575,21 +1583,23 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   tool(
     'list_strings',
     {
-      description: 'Paginated string list. Rizin lists strings from four characters in the encodings it recognizes, unless min_length or encoding says otherwise for this call.',
+      description: 'Paginated string list. Rizin lists strings from four characters in the encodings it recognizes, unless min_length or encoding says otherwise for this call. '
+        + 'It reads code and tables as text too: such a row has guess: true, and guesses: false leaves them out and says how many.',
       inputSchema: {
         context_id: z.string(), offset: z.number().optional(), limit: z.number().optional(), contains: z.string().optional(),
-        min_length: z.number().int().min(1).max(longestMinimum).optional(), encoding: z.enum(stringEncodings).optional(),
+        min_length: z.number().int().min(1).max(longestMinimum).optional(), encoding: z.enum(stringEncodings).optional(), guesses: z.boolean().optional(),
       },
     },
-    exclusive(async ({ context_id, offset, limit, contains, min_length: minimum, encoding }) => {
+    exclusive(async ({ context_id, offset, limit, contains, min_length: minimum, encoding, guesses }) => {
       const { target } = await ensureLive(context_id);
-      const mapped = withScan(run, { minimum, encoding }, () => listed('izzj', kept => once(kept, report => (readTable('izzj', report, target) as
-        { vaddr: unknown; paddr?: number; string?: string; length?: number; type?: string; section?: string }[]
-      ).map(({ vaddr, paddr, string = '', length, type, section }) => (
-        { ...(addressValue(vaddr) === null ? { address: null } : location(vaddr)), string, length, encoding: type, section, file_offset: paddr })))));
+      const mapped = withScan(run, { minimum, encoding }, () => listed('izzj', kept => once(kept, report => markGuesses(readTable('izzj', report, target) as
+        { vaddr: unknown; paddr?: number; string?: string; length?: number; type?: string; section?: string }[], readScan(run).encoding !== standardScan.encoding
+      ).map(({ vaddr, paddr, string = '', length, type, section, guess }) => (
+        { ...(addressValue(vaddr) === null ? { address: null } : location(vaddr)), string, length, encoding: type, section, file_offset: paddr, ...(guess && { guess }) })))));
       const needle = contains?.trim().toLowerCase();
       const filtered = needle ? mapped.filter((item) => item.string.toLowerCase().includes(needle)) : mapped;
-      return jsonResult(paginate(filtered, offset, limit));
+      const texts = guesses === false ? filtered.filter(item => !item.guess) : filtered;
+      return jsonResult({ ...paginate(texts, offset, limit), ...(guesses === false && { guesses_left_out: filtered.length - texts.length }) });
     })
   );
 

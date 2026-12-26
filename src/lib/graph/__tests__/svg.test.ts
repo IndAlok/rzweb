@@ -27,7 +27,7 @@ it('draws every block and every edge once', () => {
   // the first arrow is a shape that the other two use again.
   expect(count(file, '<path')).toBe(graph.edges.length + 1);
   expect(count(file, 'stroke-dasharray')).toBe(1);
-  expect(file).toContain('>again from loop\\x01 to loop\\x01<');
+  expect(file).toContain('>again from loop\\x01\\ufffe to loop\\x01\\ufffe<');
 });
 
 it('has words in the text in the order of the listing', () => {

@@ -291,4 +291,15 @@ check('an analysis in another window counts as running until that window is gone
   await until(async () => (await read()).includes('Analysis ended unexpectedly'), 'the end of the analysis');
 });
 
+check('a file above 100 MiB is stored in parts, and opens', async () => {
+  await home();
+  const piece = new Blob([new Uint8Array(2 ** 20)]);
+  give(upload(), new Blob([page.tiny, ...Array(101).fill(piece)]), 'large');
+  (await until(() => button('Open without analysis'), 'the way without analysis')).click();
+  const words = () => document.querySelector('[role=alert]')?.innerText;
+  await until(() => find('main [data-offset]') || words(), 'the listing', 120000);
+  expect(!words(), words());
+  expect((await project('large')).fileSize > 101 * 2 ** 20, 'the library has another size');
+});
+
 await run('compat');

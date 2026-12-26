@@ -52,6 +52,8 @@ test('texts end with their zero and show what nobody would see', () => {
   expect(shown('0048 0069'.replace(/ /g, ''), true)).toMatchObject({ 'utf-16': 'Hi' });
   expect(shown('41000000 42000000 00000000'.replace(/ /g, ''))).toMatchObject({ 'utf-32': 'AB' });
   // half a character, one that is too long and a lone surrogate.
+  // unassigned, and for private use.
+  expect([shown('7803')['utf-16'], shown('48007803')['utf-16'], shown('00e0')['utf-16'], shown('ee8080')['utf-8'], shown('00000f00')['utf-32']]).toEqual([null, 'H', null, null, null]);
   expect([shown('c3')['utf-8'], shown('c080')['utf-8'], shown('00d8')['utf-16'], shown('ffffff7f')['utf-32']]).toEqual([null, null, null, null]);
   expect(shown('61'.repeat(200))['utf-8']).toBe('a'.repeat(80) + '…');
 });
