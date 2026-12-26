@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import agc from '../__fixtures__/agc-hello.json';
 import agf from '../__fixtures__/agf-hello.json';
 import aflj from '../__fixtures__/aflj-mini.json';
-import { buildCallGraphFromAgc, buildCallGraphFromFunctions, buildCfgElements, cutGraph, graphSelection, withOutsideCalls, withSwitchDefaults, withUnresolvedJumps } from '../graphs';
+import { buildCallGraphFromAgc, buildCallGraphFromFunctions, buildCfgElements, cutGraph, graphSelection, nameCallTargets, withOutsideCalls, withSwitchDefaults, withUnresolvedJumps } from '../graphs';
 import { OutputTooLarge } from '../../../../mcp/src/command';
 import { chooseGraph, graphShare } from '../graphIndex';
 
@@ -260,4 +260,22 @@ it('shows a component, the matches of a text or the path between two blocks', ()
   expect(shown({ start: 0x10 })[0]).toHaveLength(6);
   expect(chooseGraph(graph, { group: '', query: '', start: 0x10, end: 0x50 })).toMatchObject({ path: [], to: { offset: 0x50 } });
   expect(chooseGraph(graph, { group: '', query: '', start: 0x90, end: 0x10 }).from).toBeUndefined();
+});
+
+it('counts only functions, and says what the other called places are', () => {
+  const call = (from: number, to: number) => ({ from, to, type: 'CALL' });
+  const graph = buildCallGraphFromFunctions([
+    { offset: 0x1000, name: 'entry0', size: 32, callrefs: [call(0x1004, 0x3fd8), call(0x1008, 0x4100), call(0x100c, 0x1800), call(0x1010, 0x1100)] },
+    { offset: 0x1100, name: 'main', size: 16 },
+  ], 0, { mode: 'global' });
+  // the order that a project has after it was opened again.
+  const flags: Record<string, string[]> = { '0x3fd8': ['reloc.__libc_start_main', 'section..got'], '0x4100': ['section..data'], '0x1800': [] };
+  const run = (command: string) => command === 'omlj' ? JSON.stringify([{ from: 0x1000, to: 0x1fff, perm: 'r-x' }, { from: 0x3000, to: 0x4fff, perm: 'rw-' }])
+    : command.startsWith('fl.j') ? command.split('@@=')[1].trim().split(' ').map(at => JSON.stringify(flags[at].map(name => ({ name })))).join('\n') : '[]';
+  const named = nameCallTargets(graph, run);
+  expect(Object.fromEntries(named.nodes.map(({ label, kind }) => [label, kind]))).toEqual({
+    entry0: undefined, main: undefined, 'reloc.__libc_start_main': 'import', 'section..data': 'data', '0x1800': 'code',
+  });
+  expect(graphShare(named, 'call')).toBe('2 functions, 1 import, 2 other places, 4 calls');
+  expect(graphShare({ ...named, nodes: named.nodes.slice(0, 1), edges: [] }, 'call')).toBe('Showing 1 of 2 functions and 0 of 4 calls');
 });

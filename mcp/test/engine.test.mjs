@@ -10,7 +10,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { openZip } from '../dist/containers/zip.js';
 import { WasmEngine } from '../dist/engine.js';
+import { FileBytes } from '../dist/fileBytes.js';
 import { start } from './stdio.mjs';
 
 const { RZWEB_WASM_DIR, RZWEB_TEST_ELF: sample } = process.env;
@@ -196,4 +198,26 @@ test('the engine reaches no program, file or connection of the computer', { skip
   assert.throws(() => imports.env.system(1024), /the engine may not use child_process/);
   // its own input is empty, not the one of the server.
   assert.equal(FS.read(FS.open('/dev/stdin', 0), new Uint8Array(8), 0, 8), 0);
+});
+
+test('a plugin that a command loaded ends with its project', { skip: !RZWEB_WASM_DIR || !sample, timeout: 300000 }, async t => {
+  if (!JSON.parse(await readFile(join(RZWEB_WASM_DIR, 'manifest.json'), 'utf8')).kit) return t.skip('this engine loads no plugins from files');
+  const kit = await readFile(join(RZWEB_WASM_DIR, 'plugin-kit.zip'));
+  const zip = openZip({ size: kit.length, read: (at, target) => target.set(kit.subarray(at, at + target.length)) });
+  const hello = Buffer.concat([...zip.open([...zip.members()].find(({ name }) => name.split('/').pop() === 'hello.so')).unpack()].filter(Boolean));
+  const program = new FileBytes(await readFile(sample));
+  const engine = new WasmEngine();
+  t.after(() => engine.close());
+  await engine.openContext('one', program);
+  const { module } = engine;
+  await engine.openContext('two', program);
+  assert.ok(engine.module === module);
+  engine.module.FS.writeFile('/files/hello.so', hello);
+  engine.module.FS.writeFile('/files/start.rz', 'L /files/hello.so\n');
+  engine.cmd('. /files/start.rz');
+  assert.match(engine.cmd('hello you'), /^hello you, 0x/);
+  await engine.openContext('three', program);
+  assert.ok(engine.module !== module);
+  assert.equal(engine.module.linkedPlugins, undefined);
+  assert.match(engine.cmd('iI'), /^arch /m);
 });

@@ -90,6 +90,10 @@ export function codeTokens(text: string, { words, calls, labels, places, assembl
   return tokens;
 }
 
+// the names in a line that lead nowhere, each once. comments and texts hold none.
+export const wordsOf = (tokens: readonly CodeToken[]) => [...new Set(tokens.flatMap(({ text, hue, to, line }) =>
+  to !== undefined || line !== undefined || hue === 'ink-3' || hue === 'text' ? [] : (text.match(/[\w$.]+/g) ?? []).filter(word => /^[a-z_$]/i.test(word))))];
+
 // cuts the parts of a line where a match starts and ends. term is written in small letters.
 export function markFound(tokens: CodeToken[], term: string): CodeToken[] {
   const text = tokens.map(token => token.text).join('').toLowerCase();

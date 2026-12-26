@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { functionListing, listingEngines, parseJsdec } from '../../../../mcp/src/decompiler';
+import { functionListing, listingEngines, parseGhidra, parseJsdec } from '../../../../mcp/src/decompiler';
 
 it('keeps blank lines, zero, missing offsets and wide addresses distinct', () => {
   const listing = parseJsdec('{"lines":[{"str":"x","offset":0},{"str":"\\ny","offset":18446744073709551614},{"str":"z"}]}');
@@ -89,4 +89,16 @@ it('takes the next decompiler when the first cannot read a function, and says wh
   expect(functionListing(run, commands, 16)).toMatchObject({ engine: 'pdd', code: 'return 1;', notice: 'No output from Ghidra. Showing jsdec.' });
   expect(() => functionListing(run, commands, 16, 'pdg')).toThrow('No output from Ghidra.');
   expect(functionListing(() => 'int main() {}', commands, 16)).toEqual({ engine: 'pdg', pseudo: false, addresses: [null], code: 'int main() {}' });
+});
+
+it('gives the lines of ghidra the address of the first mark that touches them, counted in bytes', () => {
+  const mark = (start: number, end: number, offset: number) => ({ start, end, type: 'offset', offset });
+  // the comment has one byte more than letters.
+  const code = '\nint f(void)\n{\n    // \u00fc\n    g();\n    return;\n}\n';
+  const annotations = [{ start: 1, end: 4, type: 'syntax_highlight' }, mark(5, 6, 4096), mark(28, 29, 4100), mark(28, 31, 4104), mark(37, 43, 4110)];
+  expect(parseGhidra(JSON.stringify({ code, annotations }))).toEqual({
+    engine: 'pdg', pseudo: false, code: code.trimEnd(), addresses: [null, '0x1000', null, null, '0x1004', '0x100e', null],
+  });
+  expect(() => parseGhidra('{"errors":["Ghidra Decompiler Error: No Architecture matched"]}')).toThrow('Ghidra: No Architecture matched');
+  expect(() => parseGhidra('{"code":"\\n","annotations":[]}')).toThrow('Ghidra returned an empty listing.');
 });

@@ -11,7 +11,8 @@ import { visibleText } from '@/lib/visibleText';
 import { reasonOf } from '@/lib/rizin/library';
 import { parseLocation } from '@/lib/rizin/navigation';
 import { formatAddressShort, formatPosition } from '@/lib/utils/format';
-import { getContext, saveSearch } from '@/lib/rizin/contextStore';
+import { getContext } from '@/lib/rizin/contextStore';
+import { keepMarks } from '@/lib/rizin/saveMarks';
 import { keepSearch } from '../../../mcp/src/savedMarks';
 import { recordDomains, type RecordDomain, type SavedQuery, type SearchHit, type SearchResult, type WorkspaceQuery } from '../../../mcp/src/workspaceSearch';
 import { automaticScanBytes } from '../../../mcp/src/stringScan';
@@ -147,7 +148,7 @@ export function WorkspaceSearch({ instance, id, address, functionAddress, initia
         const next = keepSearch(saved, name, value);
         sessionQueries.set(instance, next);
         setSaved(next);
-      } else setSaved(await saveSearch(id, name, value));
+      } else setSaved((await keepMarks(id, { searches: [{ name, query: value }] })).searches ?? []);
       setError('');
       setSavedName(value ? name : '');
     } catch (error) {

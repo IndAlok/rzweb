@@ -2,7 +2,7 @@
 // run it with RZWEB_WORKBENCH=1 RZWEB_SUITE=scripts/test-code.mjs npm run test:offline
 import {
   find, all, button, says, check, expect, until, pause, type, choose, fixture, address, workspace, settled, view, named, open, line,
-  choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, functions, callChain, longFunction, openPalette, offers, offer,
+  choice, comment, heading, linkIn, listed, painted, select, go, unlock, dismiss, pane, listingName, functions, callChain, longFunction, program, openPalette, offers, offer,
   rowChoice, runCommand, mod, stroke, run, page, home, give, upload, entered,
 } from '/suite/page-kit.mjs';
 import { closeMenus } from '/suite/frame-kit.mjs';
@@ -668,6 +668,28 @@ check('the decompiled lines are searched, followed and copied', async () => {
   await until(() => lines().length, 'the addresses again');
   lines().find(({ dataset }) => Number(dataset.to) === Number(start)).click();
   await until(() => address() === start && line(start), 'the instruction in the listing');
+});
+
+check('names in a decompiled line are renamed there', async () => {
+  // push rbp; mov rbp, rsp; sub rsp, 16; mov [rbp-4], edi; mov eax, [rbp-4]; add eax, 1; mov [rbp-8], eax; call 0x40101b; leave; ret; xor eax, eax; ret
+  await workspace('variables', program(new Uint8Array([0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x10, 0x89, 0x7d, 0xfc, 0x8b, 0x45, 0xfc, 0x83, 0xc0, 1,
+    0x89, 0x45, 0xf8, 0xe8, 2, 0, 0, 0, 0xc9, 0xc3, 0x31, 0xc0, 0xc3])));
+  await select('entry0');
+  await view(listingName());
+  const row = word => [...decompiled()?.querySelectorAll('[role=row]') ?? []].filter(node => new RegExp(`\\b${word}\\b`).test(node.textContent)).pop();
+  const rename = async (word, name, question, next) => {
+    const { prompt } = window;
+    let asked;
+    window.prompt = (...words) => { asked = words.join(': '); return next; };
+    try {
+      await rowChoice(() => row(word), name);
+      await until(() => row(next) && !row(word), next + ' in every line');
+    } finally { window.prompt = prompt; }
+    expect(asked === question + ': ' + name, 'the question was ' + asked);
+  };
+  await rename('var_ch', 'var_ch', 'New name of var_ch', 'counter');
+  await rename('fcn[._]0040101b', 'fcn.0040101b', 'New function name', 'clear');
+  await until(() => named('clear'), 'the new name in the list');
 });
 
 check('retry finds the function again after the question for it failed', async () => {

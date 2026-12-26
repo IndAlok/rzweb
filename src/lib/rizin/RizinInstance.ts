@@ -22,6 +22,8 @@ import { reads } from './closing';
 import type { ErrorCode } from '../../../mcp/src/toolError';
 import type { ToolAnswer } from '../../../mcp/src/reply';
 import { pageLock } from './jobLock';
+import { keptMarks, onKeptMarks, setKeptMarks } from './keptMarks';
+import { keepMarks } from './saveMarks';
 import { atOnce, type Aside, type Changed, type ListedTool, type ToolScript } from './toolHost';
 import toolPath from './tools.worker.ts?worker&url';
 import type { SearchOptions } from './fileSearch';
@@ -158,8 +160,9 @@ export class RizinInstance {
   undoQuestion?: string;
   private _isDirty = false;
   private _changes = { bytes: false, analysis: false, download: false };
-  saveIssue: SaveIssue | null = null;
-  pendingSave = false;
+  // of the engine. the page keeps what it could not save itself.
+  private engineSave: { issue: SaveIssue | null; pending: boolean } = { issue: null, pending: false };
+  private projectId?: string;
   head: string | null = null;
   // of the file that was opened. empty for a large private one.
   fileHash = '';
@@ -189,6 +192,25 @@ export class RizinInstance {
     this.worker.addEventListener('error', this.fail);
     this.worker.addEventListener('messageerror', this.fail);
     if (this.stopFlag) this.control({ control: 'stopFlag', flag: this.stopFlag });
+    this.ended.addEventListener('abort', onKeptMarks(id => {
+      if (id !== this.projectId) return;
+      this.sendMarks();
+      this.changed();
+    }));
+  }
+
+  get saveIssue(): SaveIssue | null {
+    return this.engineSave.issue ?? keptMarks(this.projectId)?.issue ?? null;
+  }
+
+  get pendingSave(): boolean {
+    return this.engineSave.pending || !!keptMarks(this.projectId);
+  }
+
+  // the worker reads the marks of the project for copies and reports.
+  private sendMarks() {
+    const { projectId: id } = this;
+    if (id) this.control({ control: 'marks', id, kept: keptMarks(id) });
   }
 
   private control(message: RizinControl) {
@@ -317,6 +339,8 @@ export class RizinInstance {
     this.file = file;
     this.notices = [];
     this.lastStderr = '';
+    this.projectId = config?.contextId;
+    if (keptMarks(this.projectId)) this.sendMarks();
     const result = await this.send<'open'>({ id: ++this.nextId, method: 'open', file, config: config?.contextId ? { ...config, page: pageLock() } : config, restoreProjectData });
     this.noteAnalysis(result.analysis);
     this.commandCatalog = result.commandCatalog;
@@ -617,6 +641,10 @@ export class RizinInstance {
     return (await this.send<'applySignatures'>({ id: ++this.nextId, method: 'applySignatures', path })).receipt;
   }
 
+  async loadRegisters(path: string) {
+    return (await this.send<'loadRegisters'>({ id: ++this.nextId, method: 'loadRegisters', path })).receipt;
+  }
+
   formatSources() {
     return this.send<'formatSources'>({ id: ++this.nextId, method: 'formatSources' });
   }
@@ -699,6 +727,10 @@ export class RizinInstance {
   async forkLive<T extends RizinFile>(file: T, name: string) {
     if (this.file !== file) throw new Error('The selected project is no longer active.');
     const { context } = await this.send<'forkLive'>({ id: ++this.nextId, method: 'forkLive', name });
+    const { projectId } = this;
+    this.projectId = context.id;
+    // the new project has them.
+    if (projectId) setKeptMarks(projectId);
     const next = { ...file, id: context.id, name: context.name, artifactHash: context.artifactHash, projectData: undefined };
     this.file = next;
     return next;
@@ -739,12 +771,19 @@ export class RizinInstance {
 
   async flush(): Promise<boolean> {
     const result = await this.send<'flush'>({ id: ++this.nextId, method: 'flush' });
-    return result.ok;
+    return await this.saveKept() && result.ok;
   }
 
   async checkpoint(): Promise<boolean> {
     const result = await this.send<'checkpoint'>({ id: ++this.nextId, method: 'checkpoint' });
-    return result.ok;
+    return await this.saveKept() && result.ok;
+  }
+
+  // bookmarks, saved searches and notes that had no room before.
+  private async saveKept(): Promise<boolean> {
+    const { projectId: id } = this;
+    if (id && keptMarks(id)) await keepMarks(id);
+    return !keptMarks(id);
   }
 
   getCommandCatalog(): Record<string, RizinCommandHelpEntry> {
@@ -890,10 +929,9 @@ export class RizinInstance {
         if (event.message) this.workerFailed(Object.assign(new Error(event.message), { code: event.code }));
         break;
       case 'persistence':
-        if (event.issue && event.issue.kind !== this.saveIssue?.kind) noteFailure('save-' + event.issue.kind, event.issue.message);
-        this.saveIssue = event.issue;
+        if (event.issue && event.issue.kind !== this.engineSave.issue?.kind) noteFailure('save-' + event.issue.kind, event.issue.message);
+        this.engineSave = event;
         this.head = event.head;
-        this.pendingSave = event.pending;
         this.changed();
         break;
       case 'notice':
@@ -942,8 +980,7 @@ export class RizinInstance {
     const moved = !this.going && state.currentAddress !== this.currentAddress;
     this.head = state.head ?? null;
     this.fileHash = state.fileHash;
-    this.saveIssue = state.saveIssue ?? null;
-    this.pendingSave = state.pendingSave ?? false;
+    this.engineSave = { issue: state.saveIssue ?? null, pending: state.pendingSave ?? false };
     this.currentAddress = state.currentAddress;
     this.imageSize = state.imageSize;
     // what was found in other bytes may not be there any more.

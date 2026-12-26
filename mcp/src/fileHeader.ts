@@ -24,6 +24,19 @@ export function machoArch(type: number, subtype: number) {
   });
 }
 
+// the list of parts at the beginning of a universal mach-o file.
+export function fatDirectory(view: DataView) {
+  if (view.byteLength < 8) return undefined;
+  const magic = view.getUint32(0);
+  if (![0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca].includes(magic)) return undefined;
+  const little = magic === 0xbebafeca || magic === 0xbfbafeca;
+  const wide = view.getUint32(0, little) === 0xcafebabf;
+  const count = view.getUint32(4, little);
+  // java class files share the first four bytes, and none has a version below 45.
+  if (!count || count > 4096 || magic === 0xcafebabe && count >= 45) return undefined;
+  return { little, wide, count };
+}
+
 export function fileHeader(bytes: ArrayBuffer) {
   const view = new DataView(bytes);
   const size = view.byteLength;

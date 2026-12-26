@@ -21,7 +21,7 @@ export function hasUnsavedWork({ pendingSave, saveIssue, job, waiting }: Omit<Se
 export function describeChanges({ changes, pendingSave, temporary }: Pick<RizinInstance, 'changes' | 'pendingSave' | 'temporary'>) {
   return [
     'Bytes: ' + (!changes.bytes ? 'as in the original file' : changes.download ? 'edited, not downloaded yet' : 'edited and downloaded'),
-    'Analysis and notes: ' + (temporary ? 'only in memory' : changes.analysis ? 'changed since the last snapshot' : 'as in the last snapshot'),
+    'Analysis and notes: ' + (temporary ? 'only in memory' : changes.analysis || pendingSave ? 'changed since the last snapshot' : 'as in the last snapshot'),
     ...temporary ? [] : ['Project: ' + (pendingSave ? 'not saved yet' : 'saved')],
   ].join('\n');
 }
@@ -71,7 +71,7 @@ const names: Partial<Record<RizinMethod, string>> = {
   startAnalysis: 'the analysis', executeCommand: 'a command', runScript: 'a script', scriptCall: 'an extension', undoScript: 'an undo', getFunctionDetails: 'a listing',
   getDecompilation: 'a listing', getCallGraph: 'a call graph', getXrefs: 'references', searchFileBytes: 'a search',
   readRecords: 'a list', searchRecords: 'a search', searchMapped: 'a search', compareRevision: 'a comparison', reloadReport: 'a report', importProject: 'a restore',
-  editSetting: 'a setting', readTool: 'a tool', callTool: 'a tool', changeTool: 'a change', applySignatures: 'signatures',
+  editSetting: 'a setting', readTool: 'a tool', callTool: 'a tool', changeTool: 'a change', applySignatures: 'signatures', loadRegisters: 'registers',
   open: 'the file', describeInstruction: 'an instruction', describeFunction: 'a function', describeAddress: 'an address', readComment: 'a comment', inspectType: 'a type',
   listFunctions: 'functions', listStrings: 'strings', flags: 'flags', settings: 'settings', getAutocomplete: 'suggestions', functionBriefing: 'a summary', findings: 'a report',
   readMemory: 'bytes', readFileSlice: 'bytes', mappedPage: 'bytes', fileMaps: 'the memory map', dataMarks: 'data', formatSources: 'formats', readFormats: 'a format',

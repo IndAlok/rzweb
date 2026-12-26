@@ -19,6 +19,8 @@ export const containers = process.env.RZWEB_CONTAINERS;
 const described = runtime && existsSync(resolve(runtime, 'manifest.json')) ? parseManifest(readFileSync(resolve(runtime, 'manifest.json'), 'utf8')) : undefined;
 // some answers of rizin 0.10 differ from those of 0.9.
 export const later = Boolean(described && !described.version.startsWith('0.9.'));
+// the state of rizin that the written lists come from. the weekly step tries newer ones, and rizin may have added to them there.
+export const grown = Boolean(described && described.source !== '821186b09984672b78a4c1c16eda7077e670b7c9');
 
 // the first load compiles a 50 mb module.
 vi.setConfig({ testTimeout: 300_000 });

@@ -1,1 +1,1 @@
-export { checkEnding, checkOrigin, isDepth, readProject, writeProject, encodeProjectBundle, decodeProjectBundle, isProjectBundle, notProject, projectLimit, type ProjectBundle, type ProjectFormat } from '../../../mcp/src/projectBundle';
+export { checkEnding, checkOrigin, isDepth, readProject, writeProject, encodeProjectBundle, decodeProjectBundle, isProjectBundle, projectDamaged, projectLimit, takeApart, type ProjectBundle, type ProjectFormat } from '../../../mcp/src/projectBundle';

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { argumentsFrom } from './arguments.mjs';
+import { chip } from '../test/chip.mjs';
 import { start } from './client.mjs';
 import { randomFrom, texts } from './random.mjs';
 
@@ -55,6 +56,8 @@ export async function toolRuns({ seconds, seed, only = '' }) {
   await writeFile(join(files, 'a.h'), 'struct point { int x; int y; };\nint add(int a, struct point *p);\n');
   await writeFile(join(files, 'a.zrf'), 'pfn point "dd x y"\n');
   await writeFile(join(files, 'own.pat'), '4883EC084883C408C3' + '.'.repeat(46) + ' 00 0000 0009 :0000 _fini \n');
+  await writeFile(join(files, 'chip.svd'), chip);
+  await writeFile(join(files, 'cut.svd'), chip.slice(0, 200 + random.below(chip.length - 200)));
   await writeFile(join(files, 'shapes.c'), 'one\ntwo\nthree\nfour\nfive\nsix\nseven\n');
   for (const [name, path] of Object.entries(more)) await cp(path, join(files, name));
   const symbols = await symbolServer(random, more['shapes.debug']);
@@ -70,7 +73,7 @@ export async function toolRuns({ seconds, seed, only = '' }) {
   const known = {
     addresses: new Set(['0x401020']), names: new Set(['main', 'sym._init', 'entry0']), context_id: [], revision_id: [],
     baseline_id: [], project_id: [], project: {},
-    path: ['program', 'empty', 'raw.bin', 'program.gz', 'a.h', 'a.zrf', 'out.rzwebprj', 'rows.csv', 'rows.json', 'rows.md', 'own.pat', 'shapes.c', ...Object.keys(more), 'nothing', '../library', '.', '/etc/hostname'].map(name => name.startsWith('/') ? name : join(files, name)),
+    path: ['program', 'empty', 'raw.bin', 'program.gz', 'a.h', 'a.zrf', 'out.rzwebprj', 'rows.csv', 'rows.json', 'rows.md', 'own.pat', 'chip.svd', 'cut.svd', 'shapes.c', ...Object.keys(more), 'nothing', '../library', '.', '/etc/hostname'].map(name => name.startsWith('/') ? name : join(files, name)),
     command: [...commands, ...texts.slice(0, 30)],
   };
   known.file = known.out_path = known.source = known.path;
@@ -83,8 +86,9 @@ export async function toolRuns({ seconds, seed, only = '' }) {
     context_delete: ({ context_id }) => ({ name: known.project[context_id] ?? 'program' }),
     export_table: () => ({ path: join(files, random.pick(['rows.csv', 'rows.json', 'rows.md'])) }),
     apply_signatures: ({ context_id }) => ({ context_id: of('program', context_id), path: 'own.pat' }),
+    load_registers: ({ context_id }) => ({ context_id: of('raw.bin', context_id), path: random.pick(['chip.svd', 'cut.svd']) }),
     link_library: ({ context_id }) => ({ context_id: of('greeter', context_id), library: random.pick(['libc.so.6', 'libgreet.so']) }),
-    detach_file: () => ({ path: random.pick(['own.pat', '/fixture/shapes.c', 'shapes.debug', 'libc.so.6', 'libgreet.so', 'a.h']) }),
+    detach_file: () => ({ path: random.pick(['own.pat', 'chip.svd', '/fixture/shapes.c', 'shapes.debug', 'libc.so.6', 'libgreet.so', 'a.h']) }),
     debug_companion_records: ({ context_id }) => ({ context_id: of('bare', context_id), path: random.chance(0.5) ? undefined : join(files, 'shapes.debug'), offset: undefined }),
     source_lines: ({ context_id }) => ({ context_id: of('shapes', context_id), address: '0x' + (0x401106 + random.below(40)).toString(16), root: random.chance(0.5) ? undefined : files }),
     edit_type: () => ({ change: random.pick([{ kind: 'import', source: source(), confirm: true }, { kind: 'import', files: [{ name: 'a.h', text: '#include "b.h"\n' + source() }, { name: 'b.h', text: source() }] },
@@ -143,7 +147,7 @@ export async function toolRuns({ seconds, seed, only = '' }) {
       };
       const find = name => tools.find(tool => tool.name === name);
       try {
-        const added = { program: ['own.pat', 'a.zrf'], shapes: ['shapes.c'], bare: ['shapes.debug'], greeter: [] };
+        const added = { program: ['own.pat', 'a.zrf'], 'raw.bin': ['chip.svd', 'cut.svd'], shapes: ['shapes.c'], bare: ['shapes.debug'], greeter: [] };
         for (const name of ['program', 'raw.bin', ...Object.keys(more).filter(name => name in added || name === 'libgreet.so')]) {
           if (known.context_id.length > 5) break;
           const { context_id } = JSON.parse(await ask(find('context_create'), { path: join(files, name), ...name === 'raw.bin' && { target: { arch: 'x86', bits: 32, bigEndian: false, base: '0x1000' } } }));

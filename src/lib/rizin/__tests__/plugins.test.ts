@@ -30,8 +30,25 @@ withEngine('lists every plugin of the engine, and the command of each that has s
       if (table === 'Lcj') expect(row.commands && Object.keys(session.getCommandCatalog()).filter(command => command.startsWith(row.commands!)).length, row.name).toBeTruthy();
     }
   }
-  const { columns, rows } = pluginTable((await session.readRecords('Lcj')).items, linked);
+  const [core, ...others] = await Promise.all((['Lcj', 'Laj', 'Lij'] as const).map(async table => (await session.readRecords(table)).items));
+  const { columns, rows } = pluginTable(core, linked, others.flat());
   expect(columns.map(({ title }) => title).slice(0, 4)).toEqual(['Name', 'Version', 'License', 'Command']);
   expect(rows.map(row => row.name)).toEqual(expect.arrayContaining(['dex', 'java', ...linked.map(({ name }) => name)]));
-  for (const { name, commit, license } of linked) expect(rows.find(row => row.name === name)).toMatchObject({ license, version: expect.stringMatching(new RegExp(`^(${commit.slice(0, 8)}|\\d+\\.)`)) });
+  expect(rows.map(row => row.name)).not.toContain('rz-svd');
+  for (const { name, commit, license } of linked) expect(rows.find(row => row.name === name)).toMatchObject({ license, description: expect.stringMatching(/./), version: expect.stringMatching(new RegExp(`^(${commit.slice(0, 8)}|\\d+\\.)`)) });
+});
+
+withEngine('shows what ghidra writes, with the addresses of its own list', async ({ skip }) => {
+  const session = await startSession();
+  onTestFinished(() => session.close());
+  await session.open({ name: 'tiny', data: fixture('tiny') }, { enableCache: false });
+  if (!('pdgj' in session.getCommandCatalog())) skip();
+  const [{ offset }] = JSON.parse(await session.executeCommand('afij @ main')) as { offset: number }[];
+  const address = '0x' + offset.toString(16);
+  const { code, addresses, engine } = await session.getDecompilation(address, 'pdg');
+  expect(engine).toBe('pdg');
+  await session.executeCommand('e scr.color=0');
+  const listed = (await session.executeCommand('pdgo @ ' + address)).trimEnd().split('\n').map(line => /^ *(0x[0-9a-f]+)? *\|(.*)$/.exec(line)!);
+  expect(code.split('\n')).toEqual(listed.map(([, , text]) => text));
+  expect(addresses).toEqual(listed.map(([, at]) => at ? '0x' + BigInt(at).toString(16) : null));
 });

@@ -35,6 +35,7 @@ import type { ProjectFile } from '../../../mcp/src/projectFiles';
 import type { MapChanges, MapEdit, OpenMap } from '../../../mcp/src/fileMaps';
 import type { DataFile } from '../../../mcp/src/referenceData';
 import type { SignatureReceipt } from '../../../mcp/src/signatures';
+import type { RegisterReceipt } from '../../../mcp/src/svd';
 import type { FormatQuery, readFormats } from '../../../mcp/src/formatDescriptions';
 import type { Calculation } from '../../../mcp/src/calculator';
 import type { ChecksumRange, checksumAlgorithms, checksums } from '../../../mcp/src/checksum';
@@ -43,6 +44,7 @@ import type { ErrorCode } from '../../../mcp/src/toolError';
 import type { ToolAnswer } from '../../../mcp/src/reply';
 import type { Aside, AsideResult, Changed, ListedTool, ToolScript } from './toolHost';
 import type { FilePart } from '../../../mcp/src/fileBytes';
+import type { KeptMarks } from './keptMarks';
 import type { AnalysisJob, FunctionBriefing, FunctionSummary, Paginated, RzwebContext, StoredArtifact } from '../context/types';
 
 export interface RizinFile {
@@ -264,6 +266,7 @@ export type RizinRequest =
   | { id: number; method: 'projectFiles'; change?: FilesChange }
   | { id: number; method: 'projectFile'; hash: string }
   | { id: number; method: 'applySignatures'; path: string }
+  | { id: number; method: 'loadRegisters'; path: string }
   | { id: number; method: 'formatSources' }
   | { id: number; method: 'readFormats'; own: DataFile[]; query: FormatQuery; maps?: MapChanges }
   | { id: number; method: 'checksums'; range?: ChecksumRange; algorithms?: string[] }
@@ -374,6 +377,7 @@ export interface RizinResultMap {
   exportRange: { data: Blob };
   copyProject: { file: RizinFile; project: Uint8Array };
   applySignatures: { receipt: SignatureReceipt };
+  loadRegisters: { receipt: RegisterReceipt };
   formatSources: { file: RizinFile; own: DataFile[]; maps?: MapChanges };
   readFormats: { formats: ReturnType<typeof readFormats> };
   calculate: { found: Calculation };
@@ -435,7 +439,7 @@ export type RizinWorkerEvent =
 // each request has a slot in the shared flag. the page writes its id there to stop it, the worker the negative id
 // when it begins. the message reaches scripts that only wait.
 export type RizinControl = { control: 'init'; runtime?: LoadedRuntime } | { control: 'cancelSearch'; id: number }
-  | { control: 'stopFlag'; flag: Int32Array } | { control: 'stop'; id: number }
+  | { control: 'marks'; id: string; kept?: KeptMarks } | { control: 'stopFlag'; flag: Int32Array } | { control: 'stop'; id: number }
   | { control: 'aside'; id: number; result: AsideResult } | { control: 'aside'; id: number; error: string; code?: ErrorCode };
 
 export type RizinInbound = RizinRequest | RizinControl;

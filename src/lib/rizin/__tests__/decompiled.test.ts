@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { codeTokens, functionWords, labelLines, markFound, type CodeNames } from '../decompiled';
+import { codeTokens, functionWords, labelLines, markFound, wordsOf, type CodeNames } from '../decompiled';
 
 const names = new Map([[0x1139, 'sym.inc'], [0x1030, 'sym.imp.puts'], [0x3300, 'fcn.00003300'], [0x1200, 'dbg.Shape::area']]);
 const lines = ['int main () {', '  if (x > 0x10) goto label_1;', '  label_1:', '  default:', '}'];
@@ -41,6 +41,14 @@ it('reads a semicolon in assembly as a comment', () => {
   // the number of the instruction again.
   expect(shown('eax = 0x0c ; 0xc', assembly)).toBe('eax = <0x0c|data> <; 0xc|ink-3>');
   expect(shown('return;')).toBe('<return|ink-2>;');
+});
+
+it('names what a line can rename: no comments, texts, numbers and places', () => {
+  const words = (text: string, how = c) => wordsOf(codeTokens(text, how));
+  expect(words('int32_t var_ch = arg1 + var_ch; // var_10h')).toEqual(['int32_t', 'var_ch', 'arg1']);
+  expect(words('puts ("var_ch"); goto label; 0x1139')).not.toContain('var_ch');
+  expect(words('dword [var_ch] = edi ; var_10h', { ...c, assembly: true })).toEqual(['dword', 'var_ch', 'edi']);
+  expect(words('/* var_ch */')).toEqual([]);
 });
 
 it('marks what was searched, also over several parts', () => {

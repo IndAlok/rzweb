@@ -1,13 +1,13 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { createStore, useStore } from 'zustand';
-import type { LineActions } from '@/components/shell/menus';
+import { renamesEntry, type LineActions } from '@/components/shell/menus';
 import { Button, ContextMenu, type ContextMenuState, type MenuEntry, type MenuItem } from '@/components/ui';
 import { useCodeWindow, useEngineData, useMedia, useRowHeight, useWiderThan } from '@/hooks';
 import { copyText } from '@/lib/copy';
 import type { RizinInstance } from '@/lib/rizin';
 import { addressValue, requireAddress, type Address } from '@/lib/rizin/analysisModel';
-import { codeTokens, functionWords, labelLines, type CodeNames } from '@/lib/rizin/decompiled';
+import { codeTokens, functionWords, labelLines, wordsOf, type CodeNames } from '@/lib/rizin/decompiled';
 import { listingLine } from '@/lib/rizin/listing';
 import { useRowActions } from '@/lib/rowActions';
 import { SMALL } from '@/lib/screens';
@@ -46,6 +46,9 @@ interface DecompilerViewProps {
   onFollow: (address: Address) => void;
   onSeek: (address: Address) => void;
   onBeside: (address: Address) => void;
+  // asks for the new name of a function or of data.
+  onRename: (address: Address) => void;
+  onRenameVariable: (start: Address, name: string) => void;
   besideTitle?: string;
 }
 
@@ -74,7 +77,7 @@ const itself = (line: number) => line;
 // letters of other scripts can be twice as wide.
 const widthOf = (text: string) => text.replace(/[^ -\u02ff]/g, '  ').length;
 
-export function DecompilerView({ rizin, revision, address, jump, pinned = false, names, menu, onSelect, onFollow, onSeek, onBeside, besideTitle = 'Open in second pane' }: DecompilerViewProps) {
+export function DecompilerView({ rizin, revision, address, jump, pinned = false, names, menu, onSelect, onFollow, onSeek, onBeside, onRename, onRenameVariable, besideTitle = 'Open in second pane' }: DecompilerViewProps) {
   const store = useMemo(() => (pinned ? pinnedStateOf : stateOf)(rizin), [rizin, pinned]);
   const engine = useStore(store, state => state.engine);
   const [attempt, setAttempt] = useState(0);
@@ -93,7 +96,7 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
   const { value: owner, error: lost } = useEngineData(rizin, (shown && own.has(address) ? shown.start : address) + ' ' + attempt, revision, async (rz) => {
     const at = shown && own.has(address) ? shown.start : address;
     const found = await rz.describeFunction(at);
-    return { start: addressValue(found?.address) ?? at, name: found?.record.name };
+    return { start: addressValue(found?.address) ?? at, name: found?.record.name, variables: new Set(found?.variables.map(({ name }) => name)) };
   });
   if (owner && (owner.start !== shown?.start || owner.name !== shown.name)) setShown(owner);
 
@@ -180,16 +183,27 @@ export function DecompilerView({ rizin, revision, address, jump, pinned = false,
   };
   const copyLines = (start: number, end: number) => void copyText(result!.code.split('\n').slice(start, end + 1).join('\n'), start < end ? `${(end - start + 1).toLocaleString()} lines` : undefined);
   const targetsOf = (line: number) => [...new Set(codeTokens(lines[line], code).flatMap(({ to: at }) => at === undefined ? [] : [at]))];
+  const renamesOf = (line: number): MenuItem[] => {
+    const inLine = codeTokens(lines[line], code);
+    const variables = owner && owner.start === shown?.start ? wordsOf(inLine).filter(word => owner.variables.has(word)) : [];
+    // a jump inside the function leads to an instruction, which has no name here.
+    const places = new Map(inLine.flatMap(({ to: at, kind, text }) => at !== undefined && (kind === 'call' || !own.has(at)) ? [[at, names.get(at) ?? text] as const] : []));
+    return [
+      ...[...places].map(([at, name]) => ({ label: visibleText(name), code: 'all' as const, hint: formatAddressShort(at), run: () => onRename(at) })),
+      ...variables.map(name => ({ label: visibleText(name), code: 'all' as const, hint: 'variable', run: () => onRenameVariable(shown!.start, name) })),
+    ];
+  };
   const entriesFor = (line: number, before?: number): MenuEntry[] => {
     const at = addresses[line];
     const [start, end] = several && line >= from && line <= to ? [from, to] : [line, line];
     const copy: MenuItem = { label: end > start ? `Copy ${(end - start + 1).toLocaleString()} lines` : 'Copy line', run: () => copyLines(start, end) };
     const select = before === undefined ? undefined : { label: `Select from line ${before + 1} to here`, run: () => setRange({ from: before, to: line }) };
     const targets = targetsOf(line).map(to => ({ to, name: names.get(to) }));
-    if (at === null) return [...targets.map(({ to, name }) => ({ label: 'Go to ' + formatAddressShort(to), code: 'hint' as const, hint: name, run: () => follow(to) })), copy, ...select ? [select] : []];
+    const renames = renamesOf(line);
+    if (at === null) return [...targets.map(({ to, name }) => ({ label: 'Go to ' + formatAddressShort(to), code: 'hint' as const, hint: name, run: () => follow(to) })), ...renamesEntry(renames), copy, ...select ? [select] : []];
     return menu(at, {
       first: { label: 'Open instruction', keys: targets.length ? undefined : 'Enter', run: () => onSeek(at) },
-      targets, follow, beside: phone ? undefined : { label: besideTitle, open: onBeside }, copy, select,
+      targets, follow, beside: phone ? undefined : { label: besideTitle, open: onBeside }, renames, copy, select,
     });
   };
   // a menu acts on its own line, which becomes the current one.

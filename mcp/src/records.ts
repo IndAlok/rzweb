@@ -170,7 +170,7 @@ function registerRows({ alias_info: aliases, reg_info: registers }: RegisterProf
 }
 
 // what the commands of each plugin begin with. its help lists them.
-const pluginCommands: Record<string, string> = { dex: 'dex', java: 'java', jsdec: 'pdd' };
+const pluginCommands: Record<string, string> = { dex: 'dex', java: 'java', ghidra: 'pdg', jsdec: 'pdd', 'rz-svd': 'svd' };
 
 // one shape for the lists of plugins, which name the same things differently.
 function pluginRows(table: Table, rows: Record<string, unknown>[]) {

@@ -214,8 +214,7 @@ def tables(rows):
     cycled = [row for row in rows if 'cycleMemory' in row]
     if cycled:
         words = dict(files='', less=', 2 GiB for the browser', leak=', workers kept on purpose')
-        # the page has ended all of them, the suite keeps them.
-        body = [[f'{browser_name(row["browser"])}{words[row["part"]]}', str(row['cycles']), str(row['requests']), str(row['created'] if row['part'] == 'leak' else row['live']), *(cell(row[name]) for name in ('openMs', 'switchMs', 'closeMs')),
+        body = [[f'{browser_name(row["browser"])}{words[row["part"]]}', str(row['cycles']), str(row['requests']), str(row['live']), *(cell(row[name]) for name in ('openMs', 'switchMs', 'closeMs')),
                  memory(row['cycleMemory'].get('10')), memory(row['cycleMemory'].get(str(row['cycles'])))] for row in cycled]
         text.append('\n' + table(['files one after the other', 'files', 'requests', 'workers left', 'open, ms', 'switch, ms', 'close, ms', 'memory after 10', 'at the end'], body))
         text += [f'- {row["label"]} {row["part"]}: {row["day"]}, {place(row)}' for row in cycled]

@@ -11,6 +11,15 @@ test('texts of every script are no guesses', () => {
   for (const text of ['Файл не найден', '无法打开文件', 'größe', 'مرحبا بالعالم']) assert.equal(guessed(text, 'utf16le'), false, text);
 });
 
+test('texts with letters of one word, formats and several scripts are no guesses', () => {
+  for (const text of ['größe — 名前 wk', 'café, 東京', 'non è un carattere hex valido', 'Klarte ikke å avslutte', 'GRÖßE von --block-size', 'på torsdag', 'A4×3', 'ସମସ୍ତ ଫାଇଲ୍',
+    '%sக்கு மறுபெயரிட முடியவில்லை', 'n;wut;srj;štw;pja;sob;njedźela;póndźela'])
+    assert.equal(guessed(text), false, text);
+  for (const text of ['größe — 名前 wk', 'non è un carattere hex valido', 'Du må arbeide tilknyttet for å fullføre'])
+    for (const type of ['utf8', 'utf16le']) assert.equal(guessed(text, type, '.text'), false, text);
+  for (const text of ['ÊÊÊÊ\nÊÊËËËËËË\tËËËËÍ', 'õáôâãî÷æïàëå', ' )2ÂÂÂÂ;DJPVÂ\\bhntÂz']) assert.equal(guessed(text, 'utf16be'), true, text);
+});
+
 test('plain ascii, colours and a length before a name are no guesses', () => {
   for (const text of ['D$0Hc', 'name\tvalue\n', '\x1b[31mred\x1b[0m', '\x1b]8;;\x07', '\fFixture.java', '\x0bcomputeDiff']) assert.equal(guessed(text, 'ascii', '.text'), false, text);
 });

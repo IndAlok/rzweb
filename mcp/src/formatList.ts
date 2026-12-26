@@ -25,6 +25,7 @@ export const fileFormats: [id: string, name: string][] = [
   ['mach0', 'Mach-O (Mach Object)'],
   ['mach064', 'Mach-O 64-bit'],
   ['mbn', 'MBN/SBL bootloader binary'],
+  ['mc7', 'Simatic S7'],
   ['md1img', 'MediaTek md1img firmware container'],
   ['mdmp', 'Windows MiniDump'],
   ['mdt', 'Qualcomm Peripheral Image Loader (32bit only)'],
@@ -90,7 +91,9 @@ export const processors: [arch: string, name: string, bits: number[]][] = [
   ['hppa', 'HP PA-RISC', [32, 64]],
   ['i4004', 'Intel 4004', [4]],
   ['i8080', 'Intel 8080', [8]],
+  ['jaguar-gpu', 'Jaguar GPU', [32]],
   ['java', 'Java bytecode', [32]],
+  ['kvx', 'Kalray VLIW core', [32, 64]],
   ['lanai', 'Google LANAI', [32]],
   ['lh5801', 'SHARP LH5801', [8]],
   ['lm32', 'Lattice Micro 32 ISA', [32]],
@@ -99,6 +102,7 @@ export const processors: [arch: string, name: string, bits: number[]][] = [
   ['m680x', 'Motorola 680X', [8, 32]],
   ['m68k', 'Motorola 68K', [32]],
   ['malbolge', 'Malbolge Ternary VM bytecode', [32]],
+  ['mc7', 'Simatic S7', [32]],
   ['mcore', 'Motorola MCORE', [32]],
   ['mcs96', 'Intel MCS-96', [16]],
   ['milstd1750', 'MIL-STD 1750 ISA', [8]],
@@ -129,6 +133,7 @@ export const processors: [arch: string, name: string, bits: number[]][] = [
   ['xcore', 'XCore', [32]],
   ['xtensa', 'Tensilica Xtensa', [32]],
   ['z80', 'Zilog Z80', [8]],
+  ['zpu', 'ZPU', [32]],
 ];
 export const containers: [id: string, name: string, endings: string[]][] = [
   ['zip', 'Zip', ['.zip', '.apk', '.ipa', '.jar', '.aar', '.war', '.msix', '.appx', '.nupkg', '.xpi', '.whl', '.vsix', '.docx', '.xlsx', '.epub']],

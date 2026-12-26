@@ -28,6 +28,8 @@ export interface GraphNode {
   expandable?: boolean;
   // a jump target that does not belong to the function.
   external?: boolean;
+  // a called place that is no function: the entry of an import, other data, or code that belongs to none.
+  kind?: 'import' | 'data' | 'code';
   highlight?: HighlightColor;
 }
 
@@ -44,7 +46,8 @@ export interface GraphElements {
   edges: GraphEdge[];
   truncated: boolean;
   // the size of the whole graph when only a part is shown.
-  totals: { nodes: number; edges: number };
+  // functions is there when some nodes are none.
+  totals: { nodes: number; edges: number; functions?: number };
   source: CallGraphSource | 'agf';
   // jumps to a computed address that rizin did not follow, so that blocks can be missing behind them.
   unresolved?: Address[];
@@ -375,13 +378,14 @@ export function buildCallGraphFromFunctions(
     const expandable = !open(offset) && beside(offset).some(next => !shown.has(next));
     nodes.push({
       id: String(offset), label: formatFnLabel(fn, offset), offset, expandable,
-      size: toNumber(fn?.size) ?? undefined,
+      size: toNumber(fn?.size) ?? undefined, ...fn ? {} : { kind: 'code' },
     });
     for (const { target, site } of calls) {
       if (selected.has(target)) edges.push({ source: String(offset), target: String(target), type: 'call', site });
     }
   }
-  const totals = { nodes: nodes.length, edges: edges.length };
+  const known = nodes.filter(({ kind }) => !kind).length;
+  const totals = { nodes: nodes.length, edges: edges.length, ...known < nodes.length ? { functions: known } : {} };
   return limitEdges(cutGraph({ nodes, edges, truncated: false, totals, source: 'aflj' }, nodeCap), edgeCap);
 }
 
@@ -413,14 +417,27 @@ export function withOutsideCalls(
   return outside.length ? { ...graph, outside } : graph;
 }
 
+const imported = /^(?:reloc|sym\.imp|loc\.imp|imp)\./;
+
 // a call can lead to a place without a function, an import for example. rizin names it by its newest flag.
+// the flag of a section only says where the place is, and in a project that was opened again it can be the last one.
 export function nameCallTargets(graph: GraphElements, run: (command: string) => string): GraphElements {
   const nodes = [...graph.nodes];
   const unnamed = nodes.flatMap((node, i) => node.offset != null && node.label === requireAddress(node.offset) ? i : []);
   flagsAt(run, unnamed.map(i => nodes[i].label)).forEach((flags, i) => {
-    const name = flags[flags.length - 1]?.name;
-    if (name) nodes[unnamed[i]] = { ...nodes[unnamed[i]], label: String(name) };
+    const names = flags.map(({ name }) => String(name));
+    const name = names.filter(name => !/^(?:section|segment)\./.test(name)).pop() ?? names.pop();
+    if (name) nodes[unnamed[i]] = { ...nodes[unnamed[i]], label: name };
   });
+  const places = nodes.flatMap((node, i) => node.kind ? i : []);
+  if (places.length) {
+    const code = (parseNativeJson(run('omlj').trim() || '[]') as { from: Address; to: Address; perm: string }[]).filter(({ perm }) => perm.includes('x'))
+      .map(({ from, to }) => [BigInt(from), BigInt(to)]);
+    for (const i of places) {
+      const at = BigInt(nodes[i].offset!);
+      nodes[i] = { ...nodes[i], kind: imported.test(nodes[i].label) ? 'import' : code.some(([from, to]) => at >= from && at <= to) ? 'code' : 'data' };
+    }
+  }
   return { ...graph, nodes };
 }
 

@@ -192,7 +192,7 @@ export function GraphView({
     const { node, name, address, rows: own } = picture!.blocks[block];
     const ends = (direction: 'incoming' | 'outgoing') => {
       const found = [...new Set(rows.get(node.id)?.[direction].map(edge => direction === 'incoming' ? edge.source : edge.target))];
-      return found.length > 3 ? found.length + (calls ? ' functions' : ' blocks') : found.map(id => rows.get(id)!.node.label).join(' and ') || 'nothing';
+      return found.length > 3 ? found.length + (!calls ? ' blocks' : found.some(id => rows.get(id)!.node.kind) ? ' places' : ' functions') : found.map(id => rows.get(id)!.node.label).join(' and ') || 'nothing';
     };
     if (calls) return `${name}, calls ${ends('outgoing')}, called by ${ends('incoming')}`;
     return [entered && `Block ${address}, leads to ${ends('outgoing')}`, own[row] && rowText(own[row]).replace(/ +/g, ' ')].filter(Boolean).join('. ');

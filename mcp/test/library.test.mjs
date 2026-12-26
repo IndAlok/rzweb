@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import { decodeProjectBundle, readProject, writeProject } from '../dist/projectBundle.js';
 import { FileBytes } from '../dist/fileBytes.js';
 import { decodeExtras, encodeExtras } from '../dist/projectExtras.js';
@@ -127,7 +128,13 @@ test('the library is searched, organised and cleaned up through tools', async t 
   assert.equal('notes' in all.items[0], false);
   assert.equal((await call('context_get', { context_id: ids[4] })).notes, 'first\nsecond');
   assert.deepEqual((await call('context_list', { query: 'net' })).items.map(row => row.id), [ids[4]]);
-  assert.deepEqual((await call('context_list', { archived: true })).items.map(row => row.id), [ids[5]]);
+  const archive = await call('context_list', { archived: true });
+  assert.deepEqual(archive.items.map(row => row.id), [ids[5]]);
+  assert.equal(archive.elsewhere, undefined);
+  const missed = await call('context_list', { query: 'file 5' });
+  assert.equal(missed.total, 0);
+  assert.equal(missed.elsewhere, '1 archived project matches as well. archived: true lists it.');
+  assert.equal((await call('context_list', { query: 'file 2', archived: true })).elsewhere, '11 active projects match as well. archived: false lists them.');
   await call('context_update', { context_id: ids[4], name: '  ' }, true);
 
   const hash = all.items[0].artifactHash;
@@ -492,6 +499,28 @@ test('a project saved by Rizin loads into the project of its own file only', { s
   assert.match((await call('context_import', { path: saved }, true)).message, /context_id/);
   await call('context_import', { context_id, path: saved });
   assert.equal((await call('disasm', { context_id, address, count: 1 })).rows[0].comment, 'by rizin');
+
+  await native('aa', 'CCu packed @ ' + address, 'e prj.compress=true', 'Ps ' + saved);
+  const packed = await readFile(saved);
+  assert.deepEqual([...packed.subarray(0, 2)], [0x1f, 0x8b]);
+  assert.match((await call('context_import', { path: saved }, true)).message, /context_id/);
+  await call('context_import', { context_id, path: saved });
+  assert.equal((await call('disasm', { context_id, address, count: 1 })).rows[0].comment, 'packed');
+  const whole = await readFile(raw);
+  const kept = (await call('context_get', { context_id })).currentRevisionId;
+  for (const [data, reason] of [[whole.subarray(0, whole.length >> 1), /invalid content/], [packed.subarray(0, packed.length >> 1), /It ends in the middle/],
+    [Buffer.from(whole.toString('latin1').replace('/core/file\n', '$&\x9c'), 'latin1'), /UTF-8/]]) {
+    await writeFile(saved, data);
+    const { code, message, detail } = await call('context_import', { context_id, path: saved }, true);
+    assert.equal(code, 'damaged-project');
+    assert.match(detail ?? message, /^This Rizin project was cut off or changed\. Copy or download it again, or save it again in Rizin\. /);
+    assert.match(detail ?? message, reason);
+    assert.equal((await call('context_get', { context_id })).currentRevisionId, kept);
+  }
+  await writeFile(saved, whole.toString('latin1').replace(/^version=\d+$/m, 'version=9999'), 'latin1');
+  assert.match((await call('context_import', { context_id, path: saved }, true)).detail, /newer version/);
+  await writeFile(saved, gzipSync(await readFile(at('tiny'))));
+  assert.match((await call('context_import', { context_id, path: saved }, true)).message, /is no project/);
   assert.match((await call('context_import', { ...other, path: raw }, true)).detail, /another file/);
 
   const legacy = join(root, 'old.rzwebprj');

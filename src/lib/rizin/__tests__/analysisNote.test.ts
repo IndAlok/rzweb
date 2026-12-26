@@ -29,6 +29,13 @@ it('says that edits survive another run, but not in a file without results', () 
   expect(analysisNote({ ...quiet, state: 'new', stopped: true })).toMatchObject({ detail: '' });
 });
 
+it('says that a project of an earlier engine goes on', () => {
+  expect(analysisNote({ ...quiet, state: 'partial', analyzed: { depth: 0, wanted: 2, runs: { aa } } })).toEqual({
+    text: 'This project was analyzed with an earlier engine or other settings.',
+    detail: 'Everything it found is here. Continue the analysis to bring it up to date. What you named, marked or removed stays as it is.',
+  });
+});
+
 it('tells what an unfinished analysis has and what it lacks', () => {
   const job = { status: 'idle', phase: 'cancelled', message: 'Analysis was stopped. The unfinished aaa was undone.' } as const;
   expect(analysisNote({ ...quiet, state: 'partial', job, analyzed: { depth: 1, wanted: 3, runs: { aa } } })).toEqual({

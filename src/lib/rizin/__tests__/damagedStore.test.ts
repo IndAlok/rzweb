@@ -102,8 +102,8 @@ it('a damaged record of one project leaves the others as they are, and can be re
       await step('edits', false, async () => {
         await store.updateContext(broken.id, { pinned: false });
         await store.toggleBookmark(broken.id, 16, 'b');
-        await store.saveNotes(broken.id, 'new', (await store.getContext(broken.id))!.notes ?? '');
-        await store.saveSearch(broken.id, 's', null);
+        await store.saveMarks(broken.id, { notes: { text: 'new', seen: (await store.getContext(broken.id))!.notes ?? '' } });
+        await store.saveMarks(broken.id, { searches: [{ name: 's', query: null }] });
         await store.rememberSeek(broken.id, '0x2');
       });
       await step('report', false, () => store.storageReport());
