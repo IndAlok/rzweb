@@ -421,7 +421,7 @@ keep the `dist/` of an earlier release to check the upgrade. the test corrupts a
 RZWEB_OFFLINE_UPGRADE_FROM=/path/to/earlier/dist python3 scripts/test-offline-upgrade.py
 ```
 
-saved projects have a test of their own. it saves some with the published site (commit `0341d7f`), opens them in `dist/` on the same address and goes back. on the way it kills the browser in the middle of the database upgrade, of saves and of an analysis. the `upgrade` job in [ci.yml](.github/workflows/ci.yml) shows how to build the published site.
+saved projects have a test of their own. it saves some with the published site (commit `0341d7f`), opens them in `dist/` on the same address, takes the work back to the published site as v1 files and comes back with the work of both. on the way it kills the browser in the middle of the database upgrade, of saves and of an analysis. the `published` job in [suites.yml](.github/workflows/suites.yml) shows how to build the published site.
 
 ```sh
 RZWEB_RELEASED_DIST=/path/to/published/dist python3 scripts/test-migration.py

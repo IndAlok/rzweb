@@ -26,7 +26,7 @@ const MAGIC_LEN = 8;
 const VERSION = 1; // legacy layout
 const HEADER_MIN = MAGIC_LEN + 1 + 4; // magic + version + first length field
 
-export type ProjectFormat = 'bundle' | 'without-file' | 'legacy' | 'raw';
+export type ProjectFormat = 'bundle' | 'without-file' | 'legacy' | 'raw' | 'raw-0.9';
 
 export interface ProjectBundle {
   name: string;

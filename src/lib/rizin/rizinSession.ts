@@ -83,7 +83,8 @@ import type {
   XrefsResult,
 } from './rizinProtocol';
 import { packProject } from '../../../mcp/src/projectExtras';
-import { encodeProjectBundle, type ProjectFormat } from './projectBundle';
+import type { ProjectFormat } from './projectBundle';
+import { packEarlier } from '../../../mcp/src/earlierProject';
 import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
 import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, outgoingCalls, withOutsideCalls, withSwitchDefaults, withUnresolvedJumps } from './graphs';
 import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
@@ -98,7 +99,7 @@ import {
 import * as library from './contextStore';
 import type { CommitDetails, ToolHost } from './toolHost';
 import { holdJob } from './jobLock';
-import { checkProjectFile, fileLayout, savedHere } from '../../../mcp/src/foreignProject';
+import { checkProjectFile, fileLayout, forRizin, savedHere } from '../../../mcp/src/foreignProject';
 import { readBase, saveAtBase } from '../../../mcp/src/loadBase';
 import { placeStrings } from '../../../mcp/src/records';
 import { writeText, type TextLayout } from '../../../mcp/src/containers/hexText';
@@ -1042,6 +1043,34 @@ export class RizinSession {
     }
   }
 
+  private async presentProject() {
+    const data = await this.persistNativeProject();
+    if (!data?.byteLength) throw new Error(this.getNativeLastError() || 'Rizin did not produce project data for this binary.');
+    return data;
+  }
+
+  // the project for the first releases, and what they cannot hold of it.
+  async exportEarlier() {
+    const { file, original, fileImage: image, runtimeConfig: { contextId } } = this;
+    if (!this._isOpen || !file || !original || !image) throw new Error('Open a binary before saving a Rizin project.');
+    const rzdb = await this.presentProject();
+    const [context, workspace] = contextId ? await Promise.all([getContext(contextId), readWorkspace(contextId)]) : [];
+    return packEarlier({
+      name: context?.name ?? file.name, rzdb, original, image, target: file.target, loadBase: this.loadBase,
+      extras: { ...workspace, debug: currentRecords(workspace?.debug, this.record.files), edits: this.edits.snapshot() },
+    });
+  }
+
+  // the project for rizin itself, and how it opens there.
+  async exportForRizin(release?: '0.9', fromText = false) {
+    const { file, original, fileImage: image, runtimeConfig: { contextId } } = this;
+    if (!this._isOpen || !file || !original || !image) throw new Error('Open a binary before saving a Rizin project.');
+    const { origin } = (contextId && await getContext(contextId)) || {};
+    return forRizin({
+      rzdb: await this.presentProject(), name: file.name, unsaved: image !== original || origin?.kind === 'member', fromText, target: file.target, loadBase: this.loadBase,
+    }, release);
+  }
+
   // attached puts the bytes of the listed files in as well, as far as they are stored here.
   async exportProject(format: 'raw'): Promise<Uint8Array>;
   async exportProject(format?: ProjectFormat, attached?: boolean, fileHash?: string): Promise<Uint8Array | Blob>;
@@ -1051,26 +1080,17 @@ export class RizinSession {
     if (!this._isOpen || !file || !original || !image) {
       throw new Error('Open a binary before saving a Rizin project.');
     }
-    const data = await this.persistNativeProject();
-    if (format === 'legacy' && (file.target || this.loadBase)) {
-      throw new Error('The older format cannot store the address mapping of this project.');
-    }
-    if (!data || data.byteLength === 0) {
-      throw new Error(this.getNativeLastError() || 'Rizin did not produce project data for this binary.');
-    }
-    if (format === 'raw') return data;
+    if (format === 'legacy') return (await this.exportEarlier()).data;
+    if (format === 'raw' || format === 'raw-0.9') return (await this.exportForRizin(format === 'raw' ? undefined : '0.9')).rzdb;
+    const data = await this.presentProject();
     const contextId = this.runtimeConfig.contextId;
     const context = contextId ? await getContext(contextId) : undefined;
     // a project can get another name while it is open.
     const name = context?.name ?? file.name;
-    if (format === 'legacy') {
-      if (isLarge(original, image)) throw new Error('The older format can hold a file of up to 100 MiB.');
-      return encodeProjectBundle(name, image.whole(), data);
-    }
-    this._fileHash = fileHash;
-    const withFile = format !== 'without-file';
     const { files } = this.record;
     const workspace = contextId ? await readWorkspace(contextId) : {};
+    this._fileHash = fileHash;
+    const withFile = format !== 'without-file';
     return joinParts(await packProject({
       name, rzdb: data, original, image,
       metadata: {

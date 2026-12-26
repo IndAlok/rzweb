@@ -484,8 +484,12 @@ export class RizinInstance {
   }
 
   async exportProject(format: import('./projectBundle').ProjectFormat = 'bundle', attached = false, fileHash?: string): Promise<Uint8Array | Blob> {
-    const result = await this.send<'exportProject'>({ id: ++this.nextId, method: 'exportProject', format, attached, fileHash });
-    return result.data;
+    return (await this.packProject(format, attached, fileHash)).data;
+  }
+
+  // lost names what the format cannot hold. fromText: the file was Intel hex, S-records or TI-TXT.
+  packProject(format: import('./projectBundle').ProjectFormat, attached = false, fileHash?: string, fromText = false) {
+    return this.send<'exportProject'>({ id: ++this.nextId, method: 'exportProject', format, attached, fileHash, fromText });
   }
 
   // the files beside the program, after a change if there is one.

@@ -382,7 +382,11 @@ async function dispatch(active: RizinSession, request: RizinRequest): Promise<Ri
     case 'getDecompilation':
       return active.getDecompilation(request.address, request.engine);
     case 'exportProject':
-      return { data: await active.exportProject(request.format, request.attached, request.fileHash) };
+      if (request.format === 'raw' || request.format === 'raw-0.9') {
+        const { rzdb: data, lost, ...inRizin } = await active.exportForRizin(request.format === 'raw' ? undefined : '0.9', request.fromText);
+        return { data, lost, inRizin };
+      }
+      return request.format === 'legacy' ? active.exportEarlier() : { data: await active.exportProject(request.format, request.attached, request.fileHash) };
     case 'projectFiles':
       return { files: await active.projectFiles(request.change) };
     case 'fileMaps':

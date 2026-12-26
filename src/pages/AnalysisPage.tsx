@@ -70,6 +70,8 @@ import { reasonOf } from '@/lib/rizin/projectInfo';
 import { address64 } from '@/lib/rizin/mappedPage';
 import { stringsByAddress } from '@/lib/rizin/operands';
 import { fileLinks } from '../../mcp/src/fileLinks';
+import { howToOpen } from '../../mcp/src/foreignProject';
+import { asFileName, changedName } from '../../mcp/src/names';
 import type { OpenFile } from '../../mcp/src/mappedPage';
 import { savedFile, type LoadedFile } from '@/stores/fileStore';
 import { downloadBytes, openText } from '@/lib/utils/download';
@@ -814,16 +816,20 @@ export default function AnalysisPage() {
   const handleSaveProject = useCallback(async (format: ProjectFormat = 'bundle', attached = !!currentFile?.temporary) => {
     if (!activeInstance || !currentFile) return;
     const save = async (fileHash?: string) => {
-      const data = await activeInstance.exportProject(format, attached, fileHash);
-      const baseName = currentFile.name.replace(/[\\/:*?"<>|]+/g, '_') || 'rzweb-project';
-      const extension = { bundle: 'rzwebprj', 'without-file': 'without-file.rzwebprj', legacy: 'v1.rzwebprj', raw: 'rzdb' }[format];
-      downloadBytes(data, `${baseName}.${extension}`);
-      toast.success('Project download started');
+      const { data, lost, inRizin } = await activeInstance.packProject(format, attached, fileHash, !!currentFile.text);
+      const baseName = asFileName(currentFile.name) || 'rzweb-project';
+      const extension = { bundle: 'rzwebprj', 'without-file': 'without-file.rzwebprj', legacy: 'v1.rzwebprj', raw: 'rzdb', 'raw-0.9': 'rizin-0.9.rzdb' }[format];
+      const file = `${baseName}.${extension}`;
+      downloadBytes(data, file);
+      const steps = inRizin && howToOpen(file, inRizin, `Save binary gives ${inRizin.binary} with the bytes of this project.`);
+      if (lost?.length) toast.warning('Project download started. The older format leaves out', { description: [...lost, steps].filter(Boolean).join('\n'), duration: Infinity });
+      else if (steps) toast.success('Project download started', { description: steps, duration: Infinity });
+      else toast.success('Project download started');
     };
     try {
       // a large private file was not hashed when it was opened.
       const { data: file } = currentFile;
-      await during(activeInstance, 'saving', () => format === 'raw' || activeInstance.fileHash || !(file instanceof File) ? save()
+      await during(activeInstance, 'saving', () => format.startsWith('raw') || activeInstance.fileHash || !(file instanceof File) ? save()
         : readFirst('Reading ' + file.name, async (signal, report) =>
           save(await hashFile(file, { signal, onProgress: done => report(done, file.size) }))));
     } catch (error) {
@@ -846,11 +852,7 @@ export default function AnalysisPage() {
     if (!activeInstance) return;
     try {
       const { data, name } = await during(activeInstance, 'exporting', () => activeInstance.exportBinary(asText ? text : undefined));
-      const safeName = (text && !asText ? (name ?? 'binary').replace(/\.\w+$/, '') + '.bin' : name || 'binary').replace(/[\\/:*?"<>|]+/g, '_');
-      // foo.exe becomes foo.patched.exe so the extension stays valid.
-      const dot = safeName.lastIndexOf('.');
-      const downloadName = dot > 0 ? `${safeName.slice(0, dot)}.patched${safeName.slice(dot)}` : `${safeName}.patched`;
-      downloadBytes(data, downloadName);
+      downloadBytes(data, changedName(name || 'binary', !!text && !asText));
       toast.success(asText ? 'Download requested' : 'Binary download requested');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save binary');
@@ -1718,6 +1720,7 @@ export default function AnalysisPage() {
             <Button variant="outline" size="sm" disabled={!activeInstance || savingProject || !!placed}
               onClick={() => void handleSaveProject('legacy')}>Export v1</Button>
             <Button variant="outline" size="sm" disabled={!activeInstance || savingProject} onClick={() => void handleSaveProject('raw')}>Export .rzdb</Button>
+            <Button variant="outline" size="sm" disabled={!activeInstance || savingProject} onClick={() => void handleSaveProject('raw-0.9')}>Export .rzdb for 0.9</Button>
             <Button variant="outline" size="sm" title="Another processor, base or depth for the original file, as a new project"
               onClick={() => void openAnotherWay()}>Open in another way</Button>
           </div>
@@ -1725,7 +1728,7 @@ export default function AnalysisPage() {
             <input type="checkbox" className="mt-0.5" checked={withFiles} onChange={event => setWithFiles(event.target.checked)} />
             <span>Put the attached files into the project file. <span className="text-ink-2">Without them it only names them with their SHA-256.</span></span>
           </label>}
-          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions.'} A native .rzdb requires the matching binary.</p>
+          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions.'} A .rzdb opens in Rizin with the binary beside it.</p>
           {activeTabId && <ProjectNotes key={'notes:' + activeTabId} contextId={activeTabId} temporary={currentFile?.temporary} />}
           {activeTabId && <RevisionHistory key={activeTabId} contextId={activeTabId}
             disabled={analyzing || savingProject}

@@ -258,7 +258,7 @@ export type RizinRequest =
   | { id: number; method: 'getXrefs'; address: Address; scope?: XrefScope }
   | { id: number; method: 'getCallGraph'; address: Address; mode: CallGraphMode; expanded?: Address[] }
   | { id: number; method: 'getDecompilation'; address: Address; engine?: DecompilerChoice }
-  | { id: number; method: 'exportProject'; format?: import('./projectBundle').ProjectFormat; attached?: boolean; fileHash?: string }
+  | { id: number; method: 'exportProject'; format?: import('./projectBundle').ProjectFormat; attached?: boolean; fileHash?: string; fromText?: boolean }
   | { id: number; method: 'projectFiles'; change?: FilesChange }
   | { id: number; method: 'projectFile'; hash: string }
   | { id: number; method: 'applySignatures'; path: string }
@@ -348,7 +348,7 @@ export interface RizinResultMap {
   getXrefs: { xrefs: XrefsResult };
   getCallGraph: { graph: CallGraphResult };
   getDecompilation: FunctionListing;
-  exportProject: { data: Uint8Array | Blob };
+  exportProject: { data: Uint8Array | Blob; lost?: string[]; inRizin?: import('../../../mcp/src/foreignProject').OpenInRizin };
   projectFiles: { files: ListedFile[] };
   projectFile: { data: Uint8Array | Blob | null };
   fileMaps: { maps: OpenMap[] };

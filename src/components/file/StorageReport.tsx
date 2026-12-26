@@ -6,7 +6,7 @@ import { getCacheStats, readRecoverySource } from '@/lib/rizin/analysisCache';
 import {
   storageReport, pruneAutomaticRevisions, planStorageCleanup, applyStorageCleanup, removeUnusedOriginal, listContexts,
 } from '@/lib/rizin/contextStore';
-import { exportLibrary, reasonOf, skippedText } from '@/lib/rizin/library';
+import { exportLibrary, lostText, reasonOf, skippedText } from '@/lib/rizin/library';
 import { recoverLegacyContext } from '@/lib/rizin/projectImport';
 import { cn } from '@/lib/utils';
 import { downloadBytes } from '@/lib/utils/download';
@@ -46,6 +46,7 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
   const [report, setReport] = useState<Awaited<ReturnType<typeof measure>>>();
   // what is being done.
   const [busy, setBusy] = useState('Measuring…');
+  const [exported, setExported] = useState<{ count: number; missing: number }>();
   const [target, setTarget] = useState('');
   const budget = Math.floor(Number(target) * 1024 * 1024);
   const plan = report && target && Number.isSafeInteger(budget) && budget >= 0
@@ -134,10 +135,13 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
 
   async function exportForEarlier() {
     setBusy('Packing…');
+    setExported(undefined);
     try {
-      const { data, skipped } = await exportLibrary(await listContexts(), { legacy: true });
+      const { data, exported: count, skipped, reduced } = await exportLibrary(await listContexts(), { legacy: true });
       downloadBytes(data, 'rzweb-projects-v1.zip');
+      setExported({ count, missing: skipped.length });
       if (skipped.length) toast.warning(`${skipped.length} not exported`, { description: skippedText(skipped), duration: Infinity });
+      if (reduced.length) toast.warning(`${counted(reduced.length, 'project')} exported without everything`, { description: lostText(reduced), duration: Infinity });
     } catch (error) {
       toast.error(reasonOf(error));
     } finally {
@@ -274,12 +278,19 @@ export function StorageReport({ onChange }: { onChange: () => void }) {
             </fieldset>
           )}
           {report.projects.length > 0 && <Part title="Go back to an earlier RzWeb">
-            <p>Earlier versions cannot open this library. Export it as v1 project files, clear the site data
-              in your browser and open the files there one by one. Clearing it deletes everything that is saved here, and v1 files
-              hold only the current state. Projects with a chosen processor or base are left out and named. Keep them with
-              Export matches in the menu of the library.</p>
+            <p>Earlier versions cannot open this library. Export it as v1 project files and open them there one by one.
+              They hold the current state of each project. What does not fit is named after the export and in its projects.json.</p>
             <p>The last save of the earlier version stays in the history of each project until you delete it.</p>
             <Button size="sm" variant="outline" className="justify-self-start" disabled={!!busy} onClick={() => void exportForEarlier()}>Export library as v1</Button>
+            {exported && <div role="status" className="grid gap-2">
+              <p>The export was read back and holds {counted(exported.count, 'project')}.</p>
+              <p>Keep everything here for now. Open the earlier version in a private window or another browser, open each file
+                there and compare its names, comments and bytes.</p>
+              {exported.missing > 0
+                ? <p>Do not clear the site data. {counted(exported.missing, 'project')} {exported.missing === 1 ? 'is' : 'are'} only here. Keep them with
+                  Export matches in the menu of the library.</p>
+                : <p>When every file is right there, you can clear the site data in your browser. That deletes everything that is saved here.</p>}
+            </div>}
           </Part>}
         </>
       )}

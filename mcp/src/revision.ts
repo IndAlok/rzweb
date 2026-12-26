@@ -111,10 +111,14 @@ export function editSection(rzdb: Uint8Array, path: string, change: (text: strin
 
 const latin = (bytes: Uint8Array) => new TextDecoder('latin1').decode(bytes);
 
+export function projectSetting(rzdb: Uint8Array, name: string) {
+  const config = rangeOf(rzdb, '/core/config');
+  return config && latin(rzdb.subarray(config.start, config.end)).split('\n').find(line => line.startsWith(name + '='))?.slice(name.length + 1);
+}
+
 // rizin saves the base of a binary with the project but opens the file at its own one.
 export function projectBase(rzdb: Uint8Array) {
-  const config = rangeOf(rzdb, '/core/config');
-  const base = address64(config && latin(rzdb.subarray(config.start, config.end)).match(/^bin\.baddr=(.*)$/m)?.[1]);
+  const base = address64(projectSetting(rzdb, 'bin.baddr'));
   return base && base !== noBase ? base : undefined;
 }
 

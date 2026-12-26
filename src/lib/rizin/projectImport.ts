@@ -1,5 +1,5 @@
 import type { RawTarget } from '../../../mcp/src/target';
-import { decodeExtras, type ProjectExtras } from '../../../mcp/src/projectExtras';
+import { decodeExtras, type ProjectExtras, type Workspace } from '../../../mcp/src/projectExtras';
 import type { RzwebContext } from '../context/types';
 import { EditHistory } from '../../../mcp/src/editHistory';
 import { FileBytes } from '../../../mcp/src/fileBytes';
@@ -81,7 +81,7 @@ export async function storeFile<T>(file: Blob, hash: string, name: string, optio
 // the depth is for a project file that names none.
 export async function importProjectContext(
   bundle: ProjectBundle, analysisDepth: number, options: ReadOptions = {},
-  library?: Pick<RzwebContext, 'pinned' | 'archived' | 'seek' | 'origin'>,
+  library?: Pick<RzwebContext, 'pinned' | 'archived' | 'seek' | 'origin'> & Workspace,
 ) {
   const { name, binary, rzdb, metadata } = bundle;
   const { original, image, stored, edits, ...workspace } = await unpackProject(bundle);

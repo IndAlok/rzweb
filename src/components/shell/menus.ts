@@ -58,7 +58,7 @@ export interface Page {
   // the columns of the listing.
   columns: { addresses: boolean; bytes: boolean; source: boolean };
   act: {
-    open: Act; openProject: Act; openAnotherWay: Act; saveProject: (format?: 'without-file' | 'legacy' | 'raw') => void; saveBinary: Act; saveText: Act;
+    open: Act; openProject: Act; openAnotherWay: Act; saveProject: (format?: 'without-file' | 'legacy' | 'raw' | 'raw-0.9') => void; saveBinary: Act; saveText: Act;
     snapshot: Act; history: Act; closeTab: Act; home: Act;
     replay: (direction: 'undo' | 'redo') => void; lock: Act; rename: Act; comment: Act; type: Act; copyAddress: Act; copyBytes: Act; ask: Act; find: Act; references: Act; bytes: Act;
     view: (id: ActivePanel) => void; splitWith: (pane: Companion) => void; toggle: (part: 'functions' | 'inspector' | 'drawer') => void;
@@ -121,7 +121,8 @@ export function menusOf(page: Page): BarMenu[] {
       { label: 'Export', items: () => [
         item('Export without file', () => act.saveProject('without-file'), saving, { hint: 'names and notes only' }),
         item('Export v1', () => act.saveProject('legacy'), saving ?? page.placed, { hint: 'for older RzWeb' }),
-        item('Export .rzdb', () => act.saveProject('raw'), saving, { hint: 'for Rizin' }),
+        item('Export .rzdb', () => act.saveProject('raw'), saving, { hint: 'for Rizin 0.10' }),
+        item('Export .rzdb for 0.9', () => act.saveProject('raw-0.9'), saving, { hint: 'for Rizin 0.9' }),
       ] },
       ...online ? [item('Share a link', act.share, kept), item('Send to the online server', act.send, kept)] : [],
       line,

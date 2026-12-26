@@ -1,7 +1,8 @@
 // what the local library keeps, moves in and out, and cleans up.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, readdir, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
@@ -11,7 +12,7 @@ import { decodeExtras } from '../dist/projectExtras.js';
 import { DiskContextStore } from '../dist/store.js';
 import { later, workspace } from './client.mjs';
 
-const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE, RZWEB_CONTAINERS } = process.env;
+const { RZWEB_FIXTURES: fixtures, RZWEB_WASM_DIR, RZWEB_NATIVE, RZWEB_OLDER_NATIVE, RZWEB_CONTAINERS } = process.env;
 const skip = !RZWEB_WASM_DIR || !fixtures;
 const at = name => join(fixtures, name);
 const entryOf = async (call, context_id) => (await call('list_records', { context_id, table: 'iej' })).items[0].address;
@@ -423,7 +424,50 @@ test('a project saved by Rizin loads into the project of its own file only', { s
   await call('context_export_bundle', { context_id, path: legacy, format: 'legacy' });
   const old = decodeProjectBundle(new Uint8Array(await readFile(legacy)));
   assert.deepEqual(Buffer.from(old.binary), await readFile(at('tiny')));
+  assert.match(Buffer.from(old.rzdb).toString('latin1', 0, 60), /^version=25$/m);
 });
+
+for (const [format, natives] of [['raw', [RZWEB_NATIVE]], ['raw-0.9', [RZWEB_NATIVE, RZWEB_OLDER_NATIVE]]]) {
+  test(`a ${format} project opens in Rizin with the binary beside it`, { skip: skip || !RZWEB_NATIVE, timeout: 300000 }, async t => {
+    const { call, root } = await workspace(t, true, true);
+    const { context_id } = await call('context_create', { path: at('tiny') });
+    await call('analysis_start', { context_id, depth: 1 });
+    const address = await entryOf(call, context_id);
+    await call('set_comment', { context_id, address, text: 'from here' });
+    await call('rename_function', { context_id, address, name: 'kept_name' });
+    const give = async (folder, args = {}) => {
+      await mkdir(join(root, folder));
+      const path = join(root, folder, 'work.rzdb');
+      return { path, ...await call('context_export_bundle', { context_id, path, format, ...args }) };
+    };
+    const plain = await give('plain');
+    assert.match(plain.open_with, /^Put tiny into the same folder and open both with "rizin -p work\.rzdb"/);
+    await copyFile(at('tiny'), join(root, 'plain', 'tiny'));
+
+    // bytes that were changed here are only in the exported binary.
+    await call('command', { context_id, command: 'wx 9090 @ ' + address });
+    const changed = await give('changed');
+    assert.match(changed.open_with, /name it tiny\.patched\..*Put tiny\.patched into/);
+    await call('context_export_bundle', { context_id, path: join(root, 'changed', 'tiny.patched'), format: 'binary' });
+
+    const look = ['-c', 'CC. @ ' + address, '-c', 'afl~kept_name', '-c', 'p8 2 @ ' + address];
+    for (const program of natives.filter(Boolean)) {
+      const run = async (...args) => (await promisify(execFile)(program, ['-N', '-qq', '-e', 'scr.color=0', ...args], { cwd: tmpdir() })).stdout;
+      for (const [{ path }, bytes] of [[plain, /^(?!9090)[0-9a-f]{4}$/m], [changed, /^9090$/m]]) {
+        for (const answer of [await run('-p', path, ...look), await run('-c', 'Po ' + path, ...look, '--')]) {
+          assert.match(answer, /from here[^]*kept_name/);
+          assert.match(answer, bytes);
+        }
+      }
+      assert.match(await run('-c', 'Poo ' + plain.path, ...look, at('tiny')), /from here[^]*kept_name/);
+      // what rizin saves then is taken back.
+      const saved = join(root, 'saved.rzdb');
+      await run('-p', changed.path, '-c', 'CCu later @ ' + address, '-c', 'Ps ' + saved);
+      await call('context_import', { context_id, path: saved });
+      assert.equal((await call('disasm', { context_id, address, count: 1 })).rows[0].comment, 'later');
+    }
+  });
+}
 
 test('objects inside an archive or universal binary open by name', { skip: skip || !RZWEB_CONTAINERS }, async t => {
   const { call } = await workspace(t);

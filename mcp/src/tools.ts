@@ -55,6 +55,7 @@ import { countAnalysis } from './functionBlocks.js';
 import { missingText, passes as analysisPasses, passIds, planSteps, type Step } from './passes.js';
 import { analysisKey, depthAfter, reusableDepth, stages } from './stages.js';
 import { projectBase, projectKey, sameProject, type RevisionOrigin } from './revision.js';
+import { packEarlier } from './earlierProject.js';
 import {
   analysisChange, annotationChange, bytesChange, commandChange, filesChange, signaturesChange, flagChange, functionChange, instructionChange, mapChange, restoreChange,
   settingChange, typeChange, typedAddressChange, workChange,
@@ -68,9 +69,9 @@ import { checkFileSize, FileBytes, readWhole, wholeFileBytes } from './fileBytes
 import * as z from 'zod';
 import { mostRegions, placedTarget, presentTarget, type RawTarget } from './target.js';
 import {
-  encodeProjectBundle, isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin, notProject,
+  isProjectBundle, originPath, projectLimit, readProject, type ProjectBundle, type ProjectOrigin, notProject,
 } from './projectBundle.js';
-import { imageHash, isLarge, packImage } from './revisionImage.js';
+import { imageHash, packImage } from './revisionImage.js';
 import { readWorking, type HeldRevision, type WorkingBytes } from './workingBytes.js';
 import { attachedTooLarge, decodeExtras, encodeExtras, notesLimit, packProject } from './projectExtras.js';
 import type { Drive, Members } from './members.js';
@@ -83,7 +84,7 @@ import { inside } from './containers/inside.js';
 import { findFormats } from './formatSearch.js';
 import { proposeTargets } from './raw/propose.js';
 import { lookAt } from './containers/look.js';
-import { checkProjectFile, fileLayout, savedHere } from './foreignProject.js';
+import { checkProjectFile, fileLayout, forRizin, howToOpen, savedHere } from './foreignProject.js';
 import type { AttachedFile, DiskContextStore, FileContents, ImportPart, JobStatus, RevisionReason, StoredContext, StoredRevisionMeta } from './store.js';
 import type { WasmEngine } from './engine.js';
 import type { ClientFile, ClientFiles } from './fileScope.js';
@@ -1147,7 +1148,7 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
   );
 
   const formats = {
-    bundle: ['.rzwebprj', /\.rzwebprj$/i], 'without-file': ['.rzwebprj', /\.rzwebprj$/i], legacy: ['.rzwebprj', /\.rzwebprj$/i], raw: ['.rzdb', /\.rzdb$/i],
+    bundle: ['.rzwebprj', /\.rzwebprj$/i], 'without-file': ['.rzwebprj', /\.rzwebprj$/i], legacy: ['.rzwebprj', /\.rzwebprj$/i], raw: ['.rzdb', /\.rzdb$/i], 'raw-0.9': ['.rzdb', /\.rzdb$/i],
     binary: ['.patched or .patched.<extension>', /\.patched(?:\.\w+)?$/i],
     text: ['.hex, .srec, .s19, .s28, .s37, .mot or .txt', /\.(?:i?hex|srec|s19|s28|s37|mot|txt)$/i],
   } as const;
@@ -1156,10 +1157,10 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
     {
       changes: rights.write ? 'replaces' : 'adds',
       description: 'Write the project to ' + wording.target + '. bundle is a .rzwebprj file with the binary. without-file leaves the binary out, so that importing it '
-        + 'needs a context of the same file. legacy is a bundle for older RzWeb releases, without history of byte edits. raw is a .rzdb for Rizin. binary is the file itself with its changed bytes, and text writes them in the form of the Intel hex, S-record or TI-TXT file that they came from. ' + replacing
+        + 'needs a context of the same file. legacy is a bundle for older RzWeb releases, without history of byte edits, and not_kept lists what they cannot read. raw is a .rzdb for Rizin 0.10, raw-0.9 one for Rizin 0.9, and open_with says how it opens there. binary is the file itself with its changed bytes, and text writes them in the form of the Intel hex, S-record or TI-TXT file that they came from. ' + replacing
         + ' A bundle always lists the attached files. attached puts their bytes in as well, up to 100 MiB, and missing_files names the ones that are not stored here.',
       inputSchema: {
-        context_id: z.string(), path: z.string(), format: z.enum(['bundle', 'without-file', 'legacy', 'raw', 'binary', 'text']).optional(), attached: z.boolean().optional(),
+        context_id: z.string(), path: z.string(), format: z.enum(['bundle', 'without-file', 'legacy', 'raw', 'raw-0.9', 'binary', 'text']).optional(), attached: z.boolean().optional(),
       },
     },
     exclusive(async ({ context_id, path: outPath, format = 'bundle', attached }) => {
@@ -1182,17 +1183,27 @@ export function createTools(options: ToolOptions): Map<string, Tool> {
       const ctx = await ensureLive(context_id);
       const rzdb = engine.saveRzdb();
       if (!live || !rzdb?.length) return errorResult('export-failed', 'Could not export the current project.');
-      if (format === 'legacy' && (ctx.target || engine.loadBase)) {
-        return errorResult('unsupported', 'The older format cannot store the address mapping of this project.');
-      }
-      if (format === 'raw') return write(rzdb);
       const { original, image, history } = live;
-      if (format === 'legacy') {
-        if (isLarge(original, image)) return errorResult('unsupported', 'The older format can hold a file of up to 100 MiB.');
-        return write(encodeProjectBundle(ctx.name, image.whole(), rzdb));
+      if (format === 'raw' || format === 'raw-0.9') {
+        const { text } = await decodeExtras({ extras: await store.getExtras(ctx.id) ?? undefined }, original);
+        const { rzdb: data, lost, ...inRizin } = forRizin({
+          rzdb, name: ctx.name, unsaved: image !== original || ctx.origin?.kind === 'member', fromText: !!text, target: ctx.target, loadBase: engine.loadBase,
+        }, format === 'raw' ? undefined : '0.9');
+        await files.save({ [outPath]: data }, rights.write);
+        return jsonResult({
+          path: outPath, not_kept: lost, open_with: howToOpen(path.basename(outPath), inRizin, `Write the binary with format binary and name it ${inRizin.binary}.`),
+        });
       }
       const workspace = await workspaceOf(ctx.id);
       const listed = engine.record.files;
+      if (format === 'legacy') {
+        const { data, lost } = packEarlier({
+          name: ctx.name, rzdb, original, image, target: ctx.target, loadBase: engine.loadBase,
+          extras: { ...workspace, debug: currentRecords(workspace.debug, listed), notes: ctx.notes, log: await store.getLog(ctx.id), edits: history.snapshot() },
+        });
+        await files.save({ [outPath]: data }, rights.write);
+        return jsonResult({ path: outPath, not_kept: lost });
+      }
       const stored = attached ? await Promise.all([...new Set(listed.map(file => file.sha256))].map(hash => store.getArtifact(hash))) : [];
       const found = stored.filter(artifact => artifact !== null);
       const attachedSize = found.reduce((sum, { data }) => sum + data.size, 0);

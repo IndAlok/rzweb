@@ -61,6 +61,70 @@ jobs:
           path: dist/
           retention-days: 1
 
+  published:
+    name: Page that people have now
+    if: github.event_name != 'pull_request'
+    needs: engine
+    runs-on: ubuntu-latest
+    steps:
+      # the last site with version 1 of the library database, and its engine.
+      - uses: actions/checkout@v7
+        with:
+          ref: 0341d7f5350f1955f0dea1ce0c8c2e21f701b33a
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/kit
+          key: ${{ needs.engine.outputs.kit }}
+          fail-on-cache-miss: true
+      - run: npm ci && VITE_WASM_BASE_URL=/engine npm run build && cp -r ~/kit/older dist/engine
+      - uses: actions/upload-artifact@v7
+        with:
+          name: published
+          path: dist/
+          retention-days: 1
+
+  migration:
+    name: Upgrade from the published build and back, ${{ matrix.browser }}
+    needs: [page, published]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: published
+          path: published
+      - name: Install WebKitGTK
+        if: matrix.browser == 'webkit'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb scrot fonts-dejavu-core
+      - name: Run
+        env:
+          RZWEB_BROWSER: ${{ matrix.browser }}
+          RZWEB_RELEASED_DIST: published
+        run: |
+          start=()
+          case ${{ matrix.browser }} in
+            chromium) RZWEB_BROWSER_BIN=google-chrome ;;
+            firefox) RZWEB_BROWSER_BIN=firefox ;;
+            webkit) start=(xvfb-run -a) RZWEB_BROWSER_BIN=$(ls /usr/lib/*/webkit2gtk-4.1/MiniBrowser) ;;
+          esac
+          export RZWEB_BROWSER_BIN
+          "${start[@]}" python3 scripts/test-migration.py
+
   suites:
     name: ${{ matrix.old || matrix.browser }} ${{ matrix.share }}
     needs: page

@@ -1,5 +1,6 @@
 import type { RzwebContext } from '../context/types';
 import { readRecord } from '../../../mcp/src/analysisRecord';
+import { packEarlier } from '../../../mcp/src/earlierProject';
 import { checkWorkspace, packProject } from '../../../mcp/src/projectExtras';
 import { address64 } from '../../../mcp/src/location';
 import { projectName } from '../../../mcp/src/names';
@@ -11,7 +12,7 @@ import { computeFileHash } from './analysisCache';
 import { joinParts, toBlob } from './blobSource';
 import { createContext, getArtifact, getProjectData, getRevision, hasArtifact, listContextsForHash, listRevisionMeta, openOriginal, putArtifact, readWorkspace } from './contextStore';
 import { inWorker, type ReadOptions } from './fileImport';
-import { checkEnding, checkOrigin, encodeProjectBundle, isDepth, type ProjectBundle } from './projectBundle';
+import { checkEnding, checkOrigin, decodeProjectBundle, isDepth, type ProjectBundle } from './projectBundle';
 import { importProjectContext, openProject, storeFile, unpackProject } from './projectImport';
 import { placeText, reasonOf } from './projectInfo';
 import { collectBytes } from './sessionFiles';
@@ -29,6 +30,8 @@ export interface SkippedProject {
 
 export const skippedText = (rows: SkippedProject[]) => rows.map(({ name, reason }) => name + ': ' + reason).join('\n');
 
+export const lostText = (rows: { name: string; lost: string[] }[]) => rows.map(({ name, lost }) => name + ': ' + lost.join(', ')).join('\n');
+
 const inMB = (bytes: number) => Math.round(bytes / 2 ** 20) + ' MiB';
 
 async function packSaved(ctx: RzwebContext, legacy: boolean) {
@@ -41,9 +44,8 @@ async function packSaved(ctx: RzwebContext, legacy: boolean) {
   if (!rev && (ctx.files || ctx.work)) throw new Error('Its files and notes are only listed so far. Open it once, then export it.');
   if (!rev) return { file: toBlob(image), extension: '.bin', workspace };
   if (legacy) {
-    if (ctx.target || ctx.loadBase) throw new Error('The older format cannot store the address mapping of this project.');
-    if (isLarge(original, image)) throw new Error('The older format can hold a file of up to 100 MiB.');
-    return { file: joinParts([encodeProjectBundle(ctx.name, image.whole(), rev.rzdb)]), extension: '.rzwebprj', workspace };
+    const { data, lost } = packEarlier({ ...ctx, rzdb: rev.rzdb, original, image, extras: { ...workspace, edits: rev.editHistory } });
+    return { file: joinParts([data]), extension: '.rzwebprj', workspace, lost };
   }
   const attached = await collectBytes(readRecord(rev.rzdb).files, async hash => (await getArtifact(hash))?.data);
   const file = joinParts(await packProject({
@@ -76,6 +78,7 @@ export async function exportLibrary(contexts: RzwebContext[], { legacy = false, 
   const files: ZipEntry[] = [];
   const projects = [];
   const skipped: SkippedProject[] = [];
+  const reduced: { name: string; lost: string[] }[] = [];
   for (const ctx of contexts) {
     signal?.throwIfAborted();
     const { name, ending, origin, target, loadBase, analysisDepth, pinned, archived, seek, artifactHash: originalHash, currentRevisionId: revision } = ctx;
@@ -92,11 +95,25 @@ export async function exportLibrary(contexts: RzwebContext[], { legacy = false, 
     const label = projectName(name).replace(/[\\/:*?"<>|]/g, '_').replace(/^\.+/, '') || 'binary';
     const path: string = String(projects.length + 1).padStart(4, '0') + '-' + label + packed.extension;
     files.push({ name: path, data: packed.file });
-    projects.push({ path, ...entry, ...packed.workspace });
+    const lost = packed.lost?.length ? packed.lost : undefined;
+    if (lost) reduced.push({ name, lost });
+    projects.push({ path, ...entry, ...packed.workspace, not_kept: lost });
   }
   files.push({ name: 'projects.json', data: new Blob([JSON.stringify(projects, null, 2)]) });
   const total = files.reduce((sum, { data }) => sum + data.size, 0);
-  return { data: await writeZip(files, { signal, onProgress: done => onProgress?.(done, total) }), skipped };
+  const data = await writeZip(files, { signal, onProgress: done => onProgress?.(done, total) });
+  if (legacy) await readBack(data, files);
+  return { data, exported: files.length - 1, skipped, reduced };
+}
+
+// an export that is going to replace the library is opened once before anybody relies on it.
+async function readBack(zip: Blob, packed: ZipEntry[]) {
+  const files = await readZip(zip);
+  for (const { name, data } of packed) {
+    const [written, meant] = await Promise.all([files.get(name)?.(), data].map(async file => file && new Uint8Array(await (await file).arrayBuffer())));
+    const same = written && await computeFileHash(written) === await computeFileHash(meant!);
+    if (!same || name.endsWith('.rzwebprj') && !decodeProjectBundle(written)) throw new Error(`The export was damaged while it was written: ${name} cannot be read back. Nothing was downloaded. Try again.`);
+  }
 }
 
 export const isLibraryExport = async (file: Blob) => await file.slice(0, 4).text() === 'PK\x03\x04';
@@ -160,7 +177,9 @@ async function addProject(row: any, file: Blob, analysisDepth: number, options: 
       await keepAttached(bundle);
       return known(copy);
     }
-    taken.add((await importProjectContext(bundle, analysisDepth, options, place)).id);
+    // a v1 file has no place for notes and tags, the list beside it has them.
+    const workspace = bundle.metadata ? {} : checkWorkspace(row, FileBytes.of(bundle.binary!));
+    taken.add((await importProjectContext(bundle, analysisDepth, options, { ...workspace, ...place })).id);
     return true;
   }
   if (row.target) validateTarget(row.target, file.size);

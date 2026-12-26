@@ -6,7 +6,7 @@ import { emptyRecord, writeRecord } from '../../../../mcp/src/analysisRecord';
 import { FileBytes } from '../../../../mcp/src/fileBytes';
 import { computeFileHash } from '../analysisCache';
 import {
-  createContext, deleteContext, getArtifact, getContext, getRevision, listContexts, listRevisionMeta, readDebugCompanion, updateContext,
+  createContext, deleteContext, getArtifact, getContext, getRevision, listContexts, listRevisionMeta, readDebugCompanion, readWorkspace, updateContext,
 } from '../contextStore';
 import { exportLibrary, importLibrary, originText } from '../library';
 import { decodeProjectBundle } from '../projectBundle';
@@ -138,8 +138,33 @@ it('exports the library in the format of earlier releases and names what it cann
   expect(skipped).toEqual([{ name: 'raw', reason: expect.stringContaining('address mapping') }]);
   const files = await unzip(data);
   const bundle = decodeProjectBundle(files['0001-edited.rzwebprj'])!;
-  expect([bundle.name, bundle.binary[100], [...bundle.rzdb]]).toEqual(['edited', 7, [1]]);
+  expect([bundle.name, bundle.binary[100], bundle.rzdb[0]]).toEqual(['edited', 7, 1]);
   expect([...files['0002-plain.bin']]).toEqual([1, 2]);
+});
+
+it('says what a v1 export leaves out, in the answer, the list and the file, and takes it back from the list', async () => {
+  const context = await createContext({ name: 'full', data: Uint8Array.of(8, 9), rzdb: Uint8Array.of(1, 10), notes: 'look at main', tags: ['one', 'two'] });
+  const lost = ['the notes of the project', '2 tags'];
+  const { data, exported, reduced } = await exportLibrary([context], { legacy: true });
+  expect([exported, reduced]).toEqual([1, [{ name: 'full', lost }]]);
+  const files = await unzip(data);
+  expect(JSON.parse(new TextDecoder().decode(files['projects.json']))[0].not_kept).toEqual(lost);
+  const { rzdb } = decodeProjectBundle(files['0001-full.rzwebprj'])!;
+  expect(new TextDecoder().decode(rzdb)).toContain('/rzweb/earlier\nlost.1=the notes of the project\nlost.2=2 tags\n');
+  await deleteContext(context.id);
+  expect(await importLibrary(data, 1)).toMatchObject({ added: 1, skipped: [] });
+  const [again] = (await listContexts()).filter(row => row.name === 'full');
+  expect(await readWorkspace(again.id)).toMatchObject({ notes: 'look at main', tags: ['one', 'two'] });
+});
+
+it('refuses v1 for files that the earlier releases cannot open', async () => {
+  const text = (arch: string) => new TextEncoder().encode(`/core/config\nasm.arch=${arch}\n`);
+  const { skipped, exported } = await exportLibrary([
+    await createContext({ name: 'script', data: Uint8Array.of(1), rzdb: text('luac') }),
+    await createContext({ name: 'modem', data: Uint8Array.of(0x88, 0x16, 0x88, 0x58), rzdb: text('arm') }),
+  ], { legacy: true });
+  expect(exported).toBe(0);
+  expect(skipped).toEqual([{ name: 'script', reason: expect.stringContaining('Lua') }, { name: 'modem', reason: expect.stringContaining('MediaTek') }]);
 });
 
 it('refuses an export above the limit before it reads a file', async () => {

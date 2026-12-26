@@ -146,6 +146,19 @@ async function edit(name, commands, ...words) {
   }
 }
 
+// a color, a type and a changed byte.
+const work = {
+  commands: ['ecHi red @ main', 'td "struct later_t { int first; char second; };"', 'wx 5a @ section..rodata'],
+  answers: [['p8 1 @ section..rodata', /^5a$/m], ['tsc later_t', /char second/], ['ecHj', /"color"/]],
+};
+const screen = () => [...document.querySelectorAll('.xterm-rows > div')].map(row => row.textContent.replaceAll('\u00a0', ' ').trim()).join('\n');
+async function sees(...answers) {
+  for (const [command, answer] of answers) {
+    await terminal('clear', command);
+    await until(() => answer.test(screen()), 'the answer to ' + command);
+  }
+}
+
 async function openFunction(name) {
   const row = await until(() => select('[data-function-name="' + name + '"]'), 'function ' + name);
   row.querySelector('button').click();
@@ -323,8 +336,17 @@ const steps = [
     await remove('other');
     const data = await stored();
     check(brief(data) === JSON.stringify(saved), 'the interrupted project left something');
+    await openProject('tiny');
+    await (await until(() => select('[title="Unlock editing"]:enabled'), 'edit lock')).click();
+    await until(() => select('[title="Lock editing"]'), 'unlocked editing');
+    await edit('tiny', work.commands, 'struct.later_t', '"type":"H"');
+    await sees(...work.answers);
+    await home('tiny');
     await section('Go back to an earlier RzWeb');
+    check(!/clear the site data/i.test(shown()), 'the data may be cleared before anything was exported');
     await press('Export library as v1');
+    await until(() => /was read back and holds 2 projects/.test(shown()), 'the export that was read back');
+    check(/open each file\s+there and compare/.test(shown()), 'nothing asks to compare the files');
     await post('/keep?tiny.v1.rzwebprj', await member(await download('rzweb-projects-v1.zip'), '-tiny.rzwebprj'));
     await next('current&erase=rzweb-contexts');
   },
@@ -340,7 +362,19 @@ const steps = [
   async () => {
     await openFile('tiny.v1.rzwebprj');
     await until(() => shown().includes('kept_name'), 'functions in the published build');
-    await edit('tiny', ['f later.flag 1 @ main+12'], 'kept_name', 'kept note', 'kept.flag', 'checked.flag', 'last note', 'later.flag');
+    // its terminal is a canvas, so a comment tells the byte.
+    await edit('tiny', ['f later.flag 1 @ main+12', 'CC byte `p8 1 @ section..rodata` @ main+12'], 'kept_name', 'kept note', 'kept.flag', 'checked.flag',
+      'last note', 'later.flag', 'byte 5a', 'struct.later_t.second=char', '"type":"H"');
+    await next('current', await stored());
+  },
+  // the work of both comes back with the library.
+  async () => {
+    await openProject('tiny');
+    await kept('tiny');
+    const data = await stored();
+    unchanged(data);
+    for (const text of ['later.flag', 'last note', 'checked.flag', 'struct.later_t']) check(current(data, 'tiny').includes(text), text + ' did not come back');
+    await sees(...work.answers);
   },
 ];
 

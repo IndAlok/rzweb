@@ -16,6 +16,15 @@ export const projectName = (name: string) => cleanName(name) || 'unnamed';
 // the name of a file inside another one. what can't be seen or turns the direction of writing is made visible.
 export const shownName = (name: string) => name.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '\ufffd').slice(0, 4096) || '\ufffd';
 
+// for a file that is written.
+export const asFileName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, '_');
+// foo.exe becomes foo.patched.exe so the ending stays valid. a file that was read from text is saved as bytes.
+export function changedName(name: string, fromText = false) {
+  const safe = asFileName(fromText ? name.replace(/\.\w+$/, '') + '.bin' : name);
+  const dot = safe.lastIndexOf('.');
+  return dot > 0 ? `${safe.slice(0, dot)}.patched${safe.slice(dot)}` : `${safe}.patched`;
+}
+
 export const programPath = (contextId: string, hash?: string, ending = '.bin') => `/work/${hash ? hash.slice(0, 16) + '-' : ''}${contextId}${ending}`;
 // rizin knows these files by the ending of their name alone.
 export const endingOf = (name: string) => /\.(bf|mdt)$/i.exec(name)?.[0].toLowerCase();

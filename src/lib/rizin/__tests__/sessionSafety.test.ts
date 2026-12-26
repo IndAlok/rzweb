@@ -240,7 +240,7 @@ withEngine('refuses a raw project whose addresses the open file does not have', 
   expect(names(session)).toEqual(functions);
   expect(await listRevisionMeta(id)).toEqual(history);
   const unnamed = (project: Uint8Array) =>
-    new TextEncoder().encode(new TextDecoder().decode(project).replaceAll('/work/', '/elsewhere/'));
+    new TextEncoder().encode(new TextDecoder().decode(project).replace(/^rzweb=.*\n/m, ''));
   await expect(session.importProject(unnamed(foreign))).rejects.toThrow('does not have');
   const own = await session.exportProject('raw');
   await session.importProject(own);
