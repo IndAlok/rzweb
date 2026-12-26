@@ -113,6 +113,7 @@ async function loadToolScript(): Promise<ToolScript> {
   }
 }
 
+let revisions = 0;
 export class RizinInstance {
   private readonly worker: Worker;
   private readonly listener: (event: MessageEvent<RizinOutbound>) => void;
@@ -172,6 +173,7 @@ export class RizinInstance {
   private readonly readingTools = new Set<string>();
 
   private noticeCallbacks: Array<(notice: RizinNotice) => void> = [];
+  revision = ++revisions;
   private analysisCallbacks: Array<() => void> = [];
   private stateCallbacks: Array<() => void> = [];
   private jobCallbacks: Array<(job: AnalysisJob) => void> = [];
@@ -901,6 +903,7 @@ export class RizinInstance {
       case 'analysisChanged':
         this.noteAnalysis(event.analysis);
         this.applyState(event.state);
+        this.revision = ++revisions;
         this.analysisCallbacks.forEach(cb => cb());
         break;
       case 'reading': {

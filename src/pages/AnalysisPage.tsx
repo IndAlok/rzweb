@@ -474,7 +474,7 @@ export default function AnalysisPage() {
 
     const unsubscribeAnalysis = activeInstance.onAnalysisChanged(() => {
       setAnalysisReady(true);
-      setAnalysisRevision(v => v + 1);
+      setAnalysisRevision(activeInstance.revision);
     });
 
     const unsubscribeNotice = activeInstance.onNotice((notice) => {
@@ -608,7 +608,7 @@ export default function AnalysisPage() {
       setLoadPhase('ready');
       setAttached({ id: tabId, instance: rz });
       setAnalysisReady(true);
-      setAnalysisRevision(v => v + 1);
+      setAnalysisRevision(rz.revision);
       setSessionReady(true);
 
       navigation.arrive(rz, linksOf(rz.analysis?.info as Record<string, unknown> | null, rz.imageSize, Boolean(rz.currentFile?.target)), !entry.shown);
@@ -1728,7 +1728,7 @@ export default function AnalysisPage() {
             <input type="checkbox" className="mt-0.5" checked={withFiles} onChange={event => setWithFiles(event.target.checked)} />
             <span>Put the attached files into the project file. <span className="text-ink-2">Without them it only names them with their SHA-256.</span></span>
           </label>}
-          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions. They save only the last parameter of a signature, and this version restores the others where it can.'} A .rzdb opens in Rizin with the binary beside it.</p>
+          <p className="text-xs text-ink-2">Exports use the current session. Without its file a project keeps names, notes and analysis, and opens where the same file is in the library. {placed ?? 'Choose v1 for older RzWeb versions.'} A .rzdb opens in Rizin with the binary beside it.</p>
           {activeTabId && <ProjectNotes key={'notes:' + activeTabId} contextId={activeTabId} temporary={currentFile?.temporary} />}
           {activeTabId && <RevisionHistory key={activeTabId} contextId={activeTabId}
             disabled={analyzing || savingProject}

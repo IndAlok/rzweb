@@ -301,17 +301,6 @@ check('a write command on a locked file asks, and runs after the button or enter
   await byte('92');
 });
 
-check('a command that needs the emulator offers to prepare it, and runs after that', async () => {
-  const engine = await workspace('emulator');
-  await pane('terminal');
-  await until(atPrompt, 'prompt');
-  await command(engine, 'aea 4 @ entry0');
-  const offer = await until(() => find('[role=group][aria-label="Run this first"]'), 'the offer');
-  expect(prints('Enter runs aei; aeim; aeip and then this again.'), 'the terminal does not say what enter does');
-  button('Run aei; aeim; aeip first', offer).click();
-  await until(() => !find('[role=group][aria-label="Run this first"]') && atPrompt() && /all registers|rsp|esp/i.test(screen().split('aea 4 @ entry0').at(-1)), 'the answer after the button');
-});
-
 check('clear empties the terminal and leaves the prompt', async () => {
   const engine = await workspace('alpha');
   await pane('terminal');
@@ -495,20 +484,15 @@ check('help finds a command by what it does and types it without running it', as
   await view('Disasm');
 });
 
-const report = (await (await fetch('/offline.js')).text()).includes('inventory.bin');
 check('completion, help and the command finder say what the comparison with native rizin left open', async () => {
+  if (!(await (await fetch('/offline.js')).text()).includes('inventory.bin')) return log('this engine has no report');
   await workspace('alpha');
   await pane('terminal');
   await until(atPrompt, 'the prompt');
-  letters('afl');
+  letters('af');
   key('Tab');
   const offered = name => all('[aria-label="Completions"] [role=option]').find(row => row.firstElementChild.firstChild.textContent === name);
   await until(() => offered('afl')?.lastElementChild.textContent === 'partial', 'the word behind afl');
-  ctrlC();
-  await until(atPrompt, 'a line without afl');
-  letters('afn');
-  key('Tab');
-  await until(() => offered('afn'), 'afn in the list');
   expect(!/verified|partial|unsupported/.test(offered('afn').lastElementChild.textContent), 'a word behind a command that is the same: ' + offered('afn').textContent);
   ctrlC();
   await until(atPrompt, 'an empty line');
@@ -522,7 +506,7 @@ check('completion, help and the command finder say what the comparison with nati
   const visual = await until(() => offer('VV'), 'a command that cannot run');
   expect(visual.textContent.includes('Not possible here') && !visual.textContent.includes('unsupported'), 'two marks in ' + visual.textContent);
   stroke(box, 'Escape');
-}, !report && 'this engine has no report');
+});
 
 check('a setting of the engine is changed, refused, kept with the project and reset', async () => {
   await workspace('alpha');

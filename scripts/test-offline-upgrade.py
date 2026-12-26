@@ -25,8 +25,6 @@ releases = dict(earlier=earlier, candidate=app)
 versions = {name: (root / 'VERSION').read_text().strip() for name, root in releases.items()}
 scripts = {name: re.search(r'<script [^>]*src="(/assets/[^"]+)"', (root / 'index.html').read_text())[1]
            for name, root in releases.items()}
-# rizin 0.9 cannot read what 0.10 saves.
-older = [version.split('.')[:2] for version in versions.values()] == [['0', '9'], ['0', '10']]
 if versions['earlier'] == versions['candidate']:
     raise ValueError('Provide two different verified offline distributions')
 
@@ -71,7 +69,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.response('text/html', ('<!doctype html><title>Offline upgrade test</title>'
                           f'<script type="module" src="{test_path}.mjs?{query}"></script>').encode())
         elif path == test_path + '.mjs':
-            settings = dumps(dict(phase=query, transition=transition, scripts=scripts, older=older, **versions)).encode()
+            settings = dumps(dict(phase=query, transition=transition, scripts=scripts, **versions)).encode()
             self.response('text/javascript', b'globalThis.upgradeFixture = ' + settings + b';\n' + probe)
         elif path == '/.rzweb/test-upgrade-control':
             name = unquote(query)

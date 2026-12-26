@@ -84,7 +84,7 @@ import type {
 } from './rizinProtocol';
 import { packProject } from '../../../mcp/src/projectExtras';
 import type { ProjectFormat } from './projectBundle';
-import { mendSignatures, packEarlier } from '../../../mcp/src/earlierProject';
+import { packEarlier } from '../../../mcp/src/earlierProject';
 import { functionAt, addressValue, requireAddress, type Address, type FunctionLike } from './analysisModel';
 import { buildCallGraphFromAgc, buildCallGraphFromFunctions, emptyGraph, nameCallTargets, outgoingCalls, withOutsideCalls, withSwitchDefaults, withUnresolvedJumps } from './graphs';
 import { emptyXrefs, enrichXrefNames, queryXrefs, readXrefSites } from './xrefs';
@@ -969,9 +969,8 @@ export class RizinSession {
       return false;
     }
 
-    const whole = mendSignatures(projectData, () => this.persistNativeProject());
     try {
-      this.module.FS.writeFile(this.projectPath, whole);
+      this.module.FS.writeFile(this.projectPath, projectData);
     } catch {
       return false;
     }

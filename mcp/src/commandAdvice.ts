@@ -9,17 +9,9 @@ const quiet = ({ failed, said }: Asked) => !failed && !said;
 const says = (words: RegExp) => ({ said }: Asked) => words.test(said);
 const unexplained = ({ failed, said }: Asked) => failed && /^(?:Command failed|error)?$/.test(said.trim());
 const analyzed = (run: Run) => Number(run('aflc').trim()) > 0;
-const unanalyzed = 'The file is not analyzed yet, aaa does that.';
-const find = ({ run }: Asked) => analyzed(run) ? '' : ' ' + unanalyzed;
+const find = ({ run }: Asked) => analyzed(run) ? '' : ' The file is not analyzed yet, aaa does that.';
 
 const ready = 'aei; aeim; aeip prepares the emulator at the current address. Then run this again.';
-
-export interface Preparation { command: string; reason: string }
-// what has to run before the command that got this advice works.
-export function preparation(advice = ''): Preparation | undefined {
-  if (advice.includes(unanalyzed)) return { command: 'aaa', reason: 'The file is not analyzed yet.' };
-  if (advice.includes(ready)) return { command: 'aei; aeim; aeip', reason: 'The emulator is not prepared.' };
-}
 
 const committed = 'Changes reach the working copy at once, so none wait here. ';
 
@@ -104,7 +96,7 @@ const rules: Rule[] = [
   [/^om/, says(/\b(?:io )?map\b/i), 'oml lists the mapped ranges with their numbers.'],
   [/^oml/, ({ args, failed }) => !failed && Boolean(args), ({ args }) => `No range of file ${args} is mapped. ol lists the open files, oml every mapped range.`],
   [/^sf$/, ({ args, failed }) => failed && Boolean(args), ({ args, run }) =>
-    `No function is called ${args}. afl lists the names, s ${args} also goes to flags and addresses.` + (analyzed(run) ? '' : ' ' + unanalyzed)],
+    `No function is called ${args}. afl lists the names, s ${args} also goes to flags and addresses.` + (analyzed(run) ? '' : ' The file is not analyzed yet, aaa does that.')],
   [/^s(?:f\.?|b)$/, unexplained, asked => `There is no function at ${asked.at}. afl lists the known ones.` + find(asked)],
   [/^sh[ur]$/, unexplained, ({ name }) => `There is no place to go ${name === 'shu' ? 'back' : 'forward'} to. sh lists the places.`],
   [/^sp$/, says(/seek_prev \(opc\)/), 'Rizin cannot step back by instructions. so -1 does that inside a function.'],
