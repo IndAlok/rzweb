@@ -1,236 +1,274 @@
-import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
-import { toast } from 'sonner';
-import { useUIStore } from '@/stores';
+import { ArrowDownUp } from 'lucide-react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
+import { Button, ContextMenu, contextMenuAt, Input, MenuButton, OriginalName, type ContextMenuState, type MenuEntry } from '@/components/ui';
+import { HiddenNote } from '@/components/ui/HiddenNote';
+import { useLeaving, useRowHeight, useSteady } from '@/hooks';
+import { useRowWindow } from '@/hooks/useRowWindow';
+import { copyText } from '@/lib/copy';
+import { composes, latinKey } from '@/lib/shortcuts';
+import { addressValue, type Address } from '@/lib/rizin/analysisModel';
+import { namedText, reasonOf } from '@/lib/reasons';
 import { cn } from '@/lib/utils';
-import { formatAddressShort, formatSize } from '@/lib/utils/format';
+import { formatAddressShort, formatSize, isLibrary } from '@/lib/utils/format';
+import { nameTitle, visibleText } from '@/lib/visibleText';
 import type { RzFunction } from '@/types/rizin';
-import { Input, Badge } from '@/components/ui';
-import { Search, Hash, Box, ChevronUp, ChevronDown, Pencil, Binary } from 'lucide-react';
+import { columnDigits, functionOrders, functionRows, rowElements, type DrawnRow, type FunctionOrder } from './functionRows';
 
 interface FunctionsViewProps {
   functions: RzFunction[];
+  tab?: object;
+  analyzing?: boolean;
+  analyzed?: boolean;
+  problem?: string;
+  opened: boolean;
+  selected?: Address | null;
   onSelect?: (fcn: RzFunction) => void;
-  onRename?: (offset: number, name: string) => void;
-  onShowInHex?: (offset: number) => void;
+  onRename?: (offset: Address, name: string) => Promise<void>;
+  onShowInHex?: (offset: Address) => void;
+  onReferences?: (offset: Address) => void;
+  onAsk?: (offset: Address) => void;
   className?: string;
 }
 
-const ROW_HEIGHT = 52;
-const OVERSCAN = 5;
+const AROUND = 3;
+const SCROLLING = 1000;
+const places = new WeakMap<object, { filter: string; row: number; order: FunctionOrder; shown?: Address | null }>();
 
-export function FunctionsView({ functions, onSelect, onRename, onShowInHex, className }: FunctionsViewProps) {
-  const [filter, setFilter] = useState('');
-  const { selectedFunction } = useUIStore();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [containerHeight, setContainerHeight] = useState(400);
-  const [renaming, setRenaming] = useState<{ offset: number; value: string } | null>(null);
+// one element instead of the icon's four, since a whole page draws at once.
+const Dots = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.75" strokeLinecap="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+);
 
-  const submitRename = useCallback(() => {
-    if (renaming) onRename?.(renaming.offset, renaming.value);
-    setRenaming(null);
-  }, [renaming, onRename]);
+interface RowProps {
+  fn: RzFunction;
+  index: number;
+  count: number;
+  top: number;
+  height: number;
+  open: boolean;
+  stop: boolean;
+  addressWidth: string;
+  sizeWidth: string;
+  on: {
+    use: (offset: Address) => void;
+    open: (fn: RzFunction) => void;
+    key: (event: KeyboardEvent<HTMLElement>, index: number) => void;
+    menu: (event: MouseEvent<HTMLElement>, fn: RzFunction) => void;
+  };
+}
 
-  const validFunctions = useMemo(() => {
-    return functions.filter(f => f && typeof f.name === 'string');
-  }, [functions]);
+const Row = memo(function Row({ fn, index, count, top, height, open, stop, addressWidth, sizeWidth, on }: RowProps) {
+  const { offset, name, original, size } = fn;
+  const address = formatAddressShort(offset);
+  // talkback with chrome 152 says nothing for a pressed button with a label and several texts.
+  const says = `Open function ${name}${original ? `, original name ${visibleText(original)},` : ''} at ${address}`;
+  return (
+    <li aria-posinset={index + 1} aria-setsize={count} data-function-address={address} data-function-name={name} data-selected={open || undefined}
+      className={cn('absolute inset-x-0 flex items-center [contain:layout_style]', open ? 'bg-ink text-sheet' : 'hover:bg-line focus-within:bg-line')} style={{ top, height }}
+      onContextMenu={event => on.menu(event, fn)}>
+      <button type="button" data-open="" tabIndex={stop ? 0 : -1} aria-pressed={open} aria-label={says}
+        className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-3 text-left focus-visible:-outline-offset-2"
+        onFocus={() => on.use(offset)} onClick={() => on.open(fn)} onKeyDown={event => on.key(event, index)}>
+        <span className="sr-only">{says}</span>
+        <span aria-hidden="true" className={cn('shrink-0', !open && 'text-ink-3')} style={{ width: addressWidth }}>{address.slice(2)}</span>
+        <span aria-hidden="true" title={nameTitle(name, original)} className={cn('min-w-0 flex-1 truncate', !open && (isLibrary(name) ? 'text-lib' : 'text-ink'))}>{visibleText(name) || '<unnamed>'}<OriginalName name={original} title="" quiet={!open} /></span>
+      </button>
+      <span className={cn('shrink-0 pl-2 pr-2.5 text-right tabular-nums [li:focus-within>&]:hidden [li:hover>&]:hidden pointer-coarse:!hidden', !open && 'text-ink-3')} style={{ width: sizeWidth }} title={formatSize(size ?? 0)}>{size ?? 0}</span>
+      <button type="button" tabIndex={-1} aria-label={`More for ${name}`} title="More" onClick={event => on.menu(event, fn)}
+        style={{ width: sizeWidth }} className="hidden h-full shrink-0 items-center justify-end pr-2.5 [li:focus-within>&]:flex [li:hover>&]:flex pointer-coarse:!flex"><Dots /></button>
+    </li>
+  );
+});
 
-  const filteredFunctions = useMemo(() => {
-    if (!filter.trim()) return validFunctions;
-    const term = filter.toLowerCase();
-    return validFunctions.filter(
-      (f) =>
-        (f.name?.toLowerCase() || '').includes(term) ||
-        formatAddressShort(f.offset).includes(term)
-    );
-  }, [validFunctions, filter]);
+export const FunctionsView = memo(function FunctionsView({ functions, tab, analyzing, analyzed, problem, opened, selected, onSelect, onRename, onShowInHex, onReferences, onAsk, className }: FunctionsViewProps) {
+  const place = tab && places.get(tab);
+  const rowHeight = useRowHeight();
+  const [filter, setFilter] = useState(place?.filter ?? '');
+  const [order, setOrder] = useState<FunctionOrder>(place?.order ?? 'address');
+  const [renaming, setRenaming] = useState<{ offset: Address; value: string; problem?: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [used, setUsed] = useState<{ at: Address; selected?: Address | null }>();
+  const list = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLUListElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const reached = useRef(place?.shown);
+  const moved = useRef({ to: -1, at: -SCROLLING });
 
-  const totalRows = filteredFunctions.length;
-  const totalHeight = totalRows * ROW_HEIGHT;
-  
-  const startRow = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-  const endRow = Math.min(totalRows, Math.ceil((scrollTop + containerHeight) / ROW_HEIGHT) + OVERSCAN);
-  
-  const visibleRows = useMemo(() => {
-    return filteredFunctions.slice(startRow, endRow).map((f, i) => ({
-      index: startRow + i,
-      data: f
-    }));
-  }, [filteredFunctions, startRow, endRow]);
+  const rows = useMemo(() => functionRows(functions, filter, order), [functions, filter, order]);
+  const digits = useMemo(() => columnDigits(functions), [functions]);
+  const empty = !rows.length;
+  const { first, last, base, shift, height, view, onScroll, scrollTo, show, standing, position } = useRowWindow(list, body, rows.length, rowHeight);
+  const current = useMemo(() => selected == null ? -1 : rows.findIndex(({ offset }) => addressValue(offset) === selected), [rows, selected]);
+  const cursor = useMemo(() => used?.selected === selected ? rows.findIndex(({ offset }) => offset === used?.at) : -1, [rows, used, selected]);
+  // the tab stop row stays rendered when scrolled away, or focus would go with it.
+  const stop = cursor >= 0 ? cursor : current >= 0 ? current : Math.min(Math.ceil(position.current / rowHeight), rows.length - 1);
+  const drawn = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
+  if (rows[stop] && stop < first) drawn.unshift(stop);
+  else if (rows[stop] && stop >= last) drawn.push(stop);
+  const elements = useRef<DrawnRow[]>([]);
+  elements.current = rowElements(drawn.map(index => formatAddressShort(rows[index].offset) + rows[index].name), elements.current);
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
+  // a selected tab gets its functions a moment later, and only then can it scroll.
+  useLayoutEffect(() => {
+    if (!empty) scrollTo(((tab && places.get(tab)?.row) ?? 0) * rowHeight);
+  }, [empty, tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  // scroll to a newly opened function, unless filtered out or the user is scrolling.
+  useLayoutEffect(() => {
+    if (current < 0 || reached.current === selected) return;
+    reached.current = selected;
+    const { clientHeight } = list.current!;
+    const [above, below] = [current * rowHeight - position.current, (current + 1) * rowHeight - position.current - clientHeight];
+    if ((above >= 0 && below <= 0) || performance.now() - moved.current.at < SCROLLING) return;
+    const near = Math.min(AROUND * rowHeight, clientHeight / 3);
+    const by = above < -clientHeight || below > clientHeight ? (above + below) / 2 : above < 0 ? above - near : below + near;
+    scrollTo(position.current + by);
+    moved.current.to = list.current!.scrollTop;
+  }, [current, selected, rowHeight, position, scrollTo]);
+  const remember = (at: number) => {
+    if (tab) places.set(tab, { filter, order, shown: reached.current, row: empty ? places.get(tab)?.row ?? 0 : at / rowHeight });
+  };
+  useEffect(() => remember(position.current));
+  useLeaving(() => remember(standing()));
 
-    const observer = new ResizeObserver(entries => {
-      for (const entry of entries) {
-        setContainerHeight(entry.contentRect.height);
-      }
-    });
+  const rowOf = (offset: Address) => list.current?.querySelector<HTMLElement>(`[data-function-address="${formatAddressShort(offset)}"]`);
 
-    observer.observe(container);
-    setContainerHeight(container.clientHeight);
+  // return focus when the field goes, unless something else took it.
+  const endRename = (offset: Address) => {
+    flushSync(() => setRenaming(null));
+    if (document.activeElement !== document.body) return;
+    (rowOf(offset)?.querySelector<HTMLElement>('[data-open]') ?? field.current)?.focus({ preventScroll: true });
+  };
+  const submitRename = async () => {
+    if (!renaming || !onRename || saving) return;
+    setSaving(true);
+    try {
+      await onRename(renaming.offset, namedText(renaming.value));
+      endRename(renaming.offset);
+    } catch (error) {
+      setRenaming({ ...renaming, problem: reasonOf(error) });
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    return () => observer.disconnect();
-  }, []);
+  const actions = ({ offset, name }: RzFunction): MenuEntry[] => [
+    { label: 'Rename', keys: 'N', run: () => setRenaming({ offset, value: name }), blocked: onRename ? undefined : 'The project cannot be changed.' },
+    { label: 'Copy function name', run: () => void copyText(name) },
+    { label: 'Copy address', run: () => void copyText(formatAddressShort(offset)) },
+    null,
+    { label: 'References', keys: 'X', run: () => onReferences?.(offset) },
+    { label: 'Show in hex', keys: 'H', run: () => onShowInHex?.(offset) },
+    { label: 'Ask about this', keys: 'A', run: () => onAsk?.(offset) },
+  ];
+  const openMenu = (event: MouseEvent<HTMLElement>, fn: RzFunction) => setMenu(contextMenuAt(event, fn.name, actions(fn)));
 
-  const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    setScrollTop(e.currentTarget.scrollTop);
-  }, []);
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>, index: number) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || renaming) return;
+    const page = Math.max(1, Math.floor(view / rowHeight) - 1);
+    const steps: Record<string, number> = { ArrowDown: index + 1, ArrowUp: index - 1, PageDown: index + page, PageUp: index - page, Home: 0, End: rows.length - 1 };
+    const fn = rows[index];
+    const key = event.shiftKey ? '' : latinKey(event.nativeEvent);
+    if (Object.prototype.hasOwnProperty.call(steps, event.key)) {
+      const next = Math.max(0, Math.min(rows.length - 1, steps[event.key]));
+      flushSync(() => {
+        setUsed({ at: rows[next].offset, selected });
+        show(next);
+      });
+      rowOf(rows[next].offset)?.querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true });
+    } else if (key === 'n' && onRename) setRenaming({ offset: fn.offset, value: fn.name });
+    else if (key === 'x' && onReferences) onReferences(fn.offset);
+    else if (key === 'h' && onShowInHex) onShowInHex(fn.offset);
+    else if (key === 'a' && onAsk) onAsk(fn.offset);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
-  const handleFunctionClick = useCallback((fcn: RzFunction) => {
-    if (!fcn.name) return;
-    navigator.clipboard.writeText(fcn.name).then(() => {
-      toast.success(`Copied: ${fcn.name}`, { duration: 1500 });
-    }).catch(() => {
-      toast.error('Failed to copy');
-    });
-    onSelect?.(fcn);
-  }, [onSelect]);
-
-  const jumpToStart = useCallback(() => {
-    if (containerRef.current) containerRef.current.scrollTop = 0;
-  }, []);
-
-  const jumpToEnd = useCallback(() => {
-    if (containerRef.current) containerRef.current.scrollTop = totalHeight - containerHeight;
-  }, [totalHeight, containerHeight]);
+  const on = useSteady({
+    use: (at: Address) => setUsed({ at, selected }), open: (fn: RzFunction) => onSelect?.(fn), key: onKeyDown, menu: openMenu,
+  });
+  const [addressWidth, sizeWidth] = [digits.address + 'ch', `calc(${digits.size}ch + 18px)`];
 
   return (
-    <div className={cn('flex flex-col h-full bg-background border-r border-border', className)}>
-      <div className="p-3 border-b border-border space-y-3 shrink-0">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold flex items-center gap-2">
-            <Box className="h-4 w-4 text-primary" />
-            Functions
-            <Badge variant="secondary" className="ml-1 px-1.5 py-0 h-4 text-[10px]">
-              {filteredFunctions.length.toLocaleString()}{filter && ` / ${validFunctions.length.toLocaleString()}`}
-            </Badge>
-          </h3>
-          <div className="flex gap-1">
-            <button onClick={jumpToStart} className="p-1 hover:bg-accent rounded" title="Jump to start">
-              <ChevronUp className="h-3 w-3" />
-            </button>
-            <button onClick={jumpToEnd} className="p-1 hover:bg-accent rounded" title="Jump to end">
-              <ChevronDown className="h-3 w-3" />
-            </button>
-          </div>
-        </div>
-        <div className="relative">
-          <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            placeholder="Search functions..."
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            className="pl-8 h-8 text-xs"
-          />
-        </div>
+    <aside aria-label="Functions" className={cn('flex h-full min-h-0 flex-col bg-sheet', className)}>
+      <div className="flex h-8 shrink-0 items-center gap-2 pl-3 pr-1.5 pointer-coarse:h-11">
+        <h2 className="font-semibold">Functions</h2>
+        <span className="min-w-0 flex-1 truncate tabular-nums text-ink-3">{rows.length.toLocaleString('en')}{filter && ` of ${functions.length.toLocaleString('en')}`}</span>
+        <span aria-live="polite" aria-atomic="true" className="sr-only">{filter && `${rows.length.toLocaleString('en')} of ${functions.length.toLocaleString('en')} functions`}</span>
+        <MenuButton label="Order of the functions" entries={() => [
+          ...(Object.keys(functionOrders) as FunctionOrder[]).map(id => ({ label: functionOrders[id], run: () => setOrder(id), checked: order === id, choice: true })),
+          null,
+          { label: 'Jump to start', keys: 'Home', run: () => show(0), blocked: empty ? 'The list is empty.' : undefined },
+          { label: 'Jump to end', keys: 'End', run: () => show(rows.length - 1), blocked: empty ? 'The list is empty.' : undefined },
+        ]}>
+          {props => <Button variant="ghost" size="icon-sm" title="Order" {...props}><ArrowDownUp size={14} strokeWidth={1.5} aria-hidden="true" /></Button>}
+        </MenuButton>
       </div>
-
-      <div
-        ref={containerRef}
-        className="flex-1 overflow-auto p-1"
-        onScroll={handleScroll}
-      >
-        <div style={{ height: totalHeight, position: 'relative' }}>
-          {visibleRows.map(({ index, data: fcn }) => (
-            <div
-              key={`${fcn.offset ?? index}-${index}`}
-              role="button"
-              tabIndex={0}
-              onClick={() => handleFunctionClick(fcn)}
-              style={{
-                position: 'absolute',
-                top: index * ROW_HEIGHT,
-                left: 0,
-                right: 0,
-                height: ROW_HEIGHT,
-              }}
-              className={cn(
-                'w-full flex flex-col items-start gap-0.5 px-3 py-2 rounded-md transition-colors text-left group mx-0.5 cursor-pointer',
-                selectedFunction === fcn.name
-                  ? 'bg-primary text-primary-foreground'
-                  : 'hover:bg-accent hover:text-accent-foreground'
-              )}
-            >
-              <div className="flex items-center justify-between w-full gap-2">
-                {renaming?.offset === fcn.offset ? (
-                  <Input
-                    autoFocus
-                    value={renaming.value}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => setRenaming({ offset: fcn.offset, value: e.target.value })}
-                    onBlur={submitRename}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') submitRename();
-                      else if (e.key === 'Escape') setRenaming(null);
-                    }}
-                    className="h-5 flex-1 text-xs"
-                  />
-                ) : (
-                  <span className="text-sm font-medium truncate flex-1">
-                    {fcn.name || '<unnamed>'}
-                  </span>
-                )}
-                <span className="flex shrink-0 items-center gap-1 opacity-0 group-hover:opacity-100">
-                  {onRename && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); setRenaming({ offset: fcn.offset, value: fcn.name ?? '' }); }}
-                      className="rounded p-0.5 hover:bg-background/30"
-                      title="Rename"
-                    >
-                      <Pencil className="h-3 w-3" />
-                    </button>
-                  )}
-                  {onShowInHex && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); onShowInHex(fcn.offset); }}
-                      className="rounded p-0.5 hover:bg-background/30"
-                      title="Show in hex"
-                    >
-                      <Binary className="h-3 w-3" />
-                    </button>
-                  )}
-                </span>
-                <span className={cn(
-                  "text-[10px] tabular-nums",
-                  selectedFunction === fcn.name ? "text-primary-foreground/70" : "text-muted-foreground"
-                )}>
-                  {formatAddressShort(fcn.offset)}
-                </span>
-              </div>
-              <div className="flex items-center gap-3 w-full">
-                <span className={cn(
-                  "text-[10px] flex items-center gap-1",
-                  selectedFunction === fcn.name ? "text-primary-foreground/60" : "text-muted-foreground"
-                )}>
-                  <Hash className="h-3 w-3" />
-                  {formatSize(fcn.size ?? 0)}
-                </span>
-                {(fcn.nbbs ?? 0) > 0 && (
-                  <span className={cn(
-                    "text-[10px]",
-                    selectedFunction === fcn.name ? "text-primary-foreground/60" : "text-muted-foreground"
-                  )}>
-                    {fcn.nbbs} blocks
-                  </span>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+      <div className="shrink-0 border-b border-rule px-2 pb-1.5">
+        <Input ref={field} data-first="" aria-label="Search functions" placeholder="Filter by name or address" value={filter} className="h-control text-xs" autoComplete="off" spellCheck={false}
+          onChange={event => {
+            setFilter(event.target.value);
+            scrollTo(0);
+          }}
+          onKeyDown={event => {
+            if (composes(event.nativeEvent)) return;
+            if (event.key === 'Escape' && filter) { event.preventDefault(); event.stopPropagation(); setFilter(''); }
+            else if (event.key === 'ArrowDown' && rows.length) {
+              event.preventDefault();
+              rowOf(rows[stop].offset)?.querySelector<HTMLElement>('[data-open]')?.focus({ preventScroll: true });
+              show(stop);
+            } else if (event.key === 'Enter' && rows.length && filter) onSelect?.(rows[0]);
+          }} />
       </div>
-
-      {filteredFunctions.length === 0 && (
-        <div className="p-8 text-center text-sm text-muted-foreground italic">
-          {filter ? 'No functions match filter' : 'No functions found'}
-        </div>
-      )}
-
-      <footer className="flex h-5 items-center justify-between border-t border-border bg-muted/20 px-3 text-[9px] text-muted-foreground shrink-0">
-        <span>Viewing {Math.min(endRow - startRow, totalRows)} of {totalRows.toLocaleString()}</span>
-        <span>Row {Math.floor(scrollTop / ROW_HEIGHT) + 1}</span>
-      </footer>
-    </div>
+      {problem && <p role="status" className="border-b border-line px-3 py-2 text-ink-2">{problem}</p>}
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" onScroll={({ currentTarget: { scrollTop } }) => {
+        if (scrollTop !== moved.current.to) moved.current.at = performance.now();
+        moved.current.to = -1;
+        onScroll();
+        remember(position.current);
+      }}>
+        {empty ? (
+          opened && (filter || !problem) && <p className="px-3 py-3 text-ink-2">{filter ? 'No function has this in its name or address.' : analyzing ? 'Functions show here when the analysis ends.' : analyzed ? 'The analysis found no functions in this file.' : 'No functions yet. Run the analysis to find them.'}</p>
+        ) : (
+          // safari drops list semantics without bullets.
+          <ul ref={body} role="list" translate="no" aria-label="Function list" className="relative font-mono text-[length:var(--list-size)]" style={{ height }}>
+            {drawn.map((index, i) => {
+              const fn = rows[index];
+              const { element } = elements.current[i];
+              const { offset, name } = fn;
+              const top = shift + (index - base) * rowHeight;
+              const address = formatAddressShort(offset);
+              if (renaming?.offset === offset) return (
+                <li key={element} data-function-address={address} data-function-name={name} className="absolute inset-x-0 z-10 flex items-center gap-1 bg-line px-1" style={{ top, height: rowHeight }}>
+                  <input aria-label="New function name" autoFocus value={renaming.value} readOnly={saving} spellCheck={false} autoComplete="off"
+                    aria-invalid={renaming.problem ? true : undefined} aria-describedby={renaming.problem ? 'rename-problem' : undefined}
+                    className="h-full min-w-0 flex-1 border border-edge bg-sheet px-1 text-ink outline-none focus-visible:border-ink"
+                    onFocus={event => event.currentTarget.select()} onChange={event => setRenaming({ offset, value: event.target.value })}
+                    onKeyDown={event => {
+                      event.stopPropagation();
+                      if (composes(event.nativeEvent)) return;
+                      if (event.key === 'Enter') void submitRename();
+                      else if (event.key === 'Escape') endRename(offset);
+                    }} />
+                  <button type="button" disabled={saving} className="h-full px-1.5 font-sans hover:bg-press" onClick={() => void submitRename()}>Save</button>
+                  <button type="button" disabled={saving} className="h-full px-1.5 font-sans hover:bg-press" onClick={() => endRename(offset)}>Cancel</button>
+                  <div className={cn('absolute inset-x-0 z-10 border border-edge bg-raised px-2 py-1 font-sans text-xs empty:hidden', top - position.current > view / 2 ? 'bottom-full' : 'top-full')}>
+                    {renaming.problem && <p id="rename-problem" role="alert" className="text-danger [overflow-wrap:anywhere]">{visibleText(renaming.problem)}</p>}
+                    <HiddenNote text={renaming.value} className="" />
+                  </div>
+                </li>
+              );
+              return (
+                <Row key={element} fn={fn} index={index} count={rows.length} top={top} height={rowHeight} open={index === current} stop={index === stop}
+                  addressWidth={addressWidth} sizeWidth={sizeWidth} on={on} />
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
+    </aside>
   );
-}
+});

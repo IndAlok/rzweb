@@ -1,0 +1,11 @@
+[Unit]
+Description=RzWeb looks for a new engine
+
+[Timer]
+OnBootSec=5min
+OnCalendar=hourly
+RandomizedDelaySec=20min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

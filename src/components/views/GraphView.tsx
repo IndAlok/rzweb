@@ -1,261 +1,332 @@
-import { useEffect, useRef, useMemo, useCallback, useState } from 'react';
-import cytoscape from 'cytoscape';
-import dagre from 'cytoscape-dagre';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createStore } from 'zustand';
+import type { LineActions } from '@/components/shell/menus';
+import { Button, ContextMenu, OriginalName, type ContextMenuState, type MenuEntry } from '@/components/ui';
+import { useHandedFocus, useKept, useMedia, useWiderThan } from '@/hooks';
+import { blocksOf, rowText } from '@/lib/graph/blocks';
+import { addressAt, lineFrom, shapeOf, spotOf, type Spot } from '@/lib/graph/picture';
+import { graphSvg } from '@/lib/graph/svg';
+import type { Size, View } from '@/lib/graph/viewport';
+import type { RizinInstance } from '@/lib/rizin';
+import { CALL_GRAPH_NODE_CAP, type Address } from '@/lib/rizin/analysisModel';
+import type { FlowGraph } from '@/lib/rizin/flowGraph';
+import { chooseGraph, graphShare, type GraphChoice } from '@/lib/rizin/graphIndex';
+import { originalsOf, withOriginals } from '@/lib/rizin/originals';
+import { cutGraph, graphSelection, type GraphElements } from '@/lib/rizin/graphs';
+import { leadsTo } from '@/lib/rizin/listing';
+import { listingText, type RowText } from '@/lib/rizin/listingText';
+import type { Known } from '@/lib/rizin/operands';
+import { copyText } from '@/lib/copy';
+import { useRowActions } from '@/lib/rowActions';
+import { SHORT, SMALL } from '@/lib/screens';
+import { KEYS, keyText, MOD_KEY } from '@/lib/shortcuts';
+import { downloadBytes } from '@/lib/utils/download';
+import { formatAddressShort } from '@/lib/utils/format';
+import { tabState } from '@/lib/utils/tabState';
+import { nameTitle, visibleText } from '@/lib/visibleText';
 import { useTheme } from '@/providers';
-import { cn, cssVarHex } from '@/lib/utils';
-import { Share2, ZoomIn, ZoomOut, Maximize, AlertTriangle } from 'lucide-react';
-import { Button } from '@/components/ui';
-import { CFG_BLOCK_CAP, CALL_GRAPH_NODE_CAP } from '@/lib/rizin/analysisModel';
+import { useSettingsStore } from '@/stores';
+import type { RzDisasmLine, RzFunction } from '@/types/rizin';
+import { CodeProblem, NoCode } from './CodeProblem';
+import { copyEntries } from './copyEntries';
+import { GraphCanvas, type GraphScreen, type Left } from './GraphCanvas';
+import { GraphHead } from './GraphHead';
+import { GraphList, NodeLink } from './GraphList';
+import { GraphOverview } from './GraphOverview';
+import { GraphRemarks } from './GraphRemarks';
+import { GraphTool, GraphTools } from './GraphTools';
+import { highlightEntries } from './highlightEntries';
+import { useListingCursor } from './useListingCursor';
+import { useMetrics, usePicture } from './usePicture';
 
-cytoscape.use(dagre);
-
-interface GraphNode {
-  id: string;
-  label: string;
-  body?: string;
-  offset?: number;
-}
-
-interface GraphEdge {
-  source: string;
-  target: string;
-  label?: string;
-  type?: 'jump' | 'fail' | 'call';
-}
-
-interface GraphViewProps {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  currentAddress?: number;
-  onSeek?: (address: number) => void;
-  className?: string;
+export interface GraphViewProps {
+  rizin: RizinInstance;
+  graph: GraphElements & Partial<Pick<FlowGraph, 'texts'>>;
   variant?: 'cfg' | 'call';
-  truncated?: boolean;
+  owner?: Address;
+  name?: string;
+  modes?: ReactNode;
+  scope?: string;
+  currentAddress?: Address;
+  functions: ReadonlyMap<Address, RzFunction>;
+  names: ReadonlyMap<Address, string>;
+  strings: ReadonlyMap<Address, string>;
+  highlights?: ReadonlyMap<Address, string>;
+  menu: (address: Address, line?: LineActions) => MenuEntry[];
+  onHighlight: (address: Address, color: string) => void;
+  onRead: (address: Address, length: number) => Promise<Uint8Array>;
+  onSelect: (address: Address, byKey: boolean) => void;
+  onSeek: (address: Address) => void;
+  onListing: (address: Address) => void;
+  onBeside: (address: Address) => void;
+  besideTitle?: string;
+  onExpand?: (address: Address) => void;
+  onCenter?: (address: Address) => void;
+  onCollapse?: () => void;
+  problem?: string;
   emptyHint?: string;
+  loading?: boolean;
+  onRetry: () => void;
 }
 
-function readPalette() {
-  return {
-    nodeBg: cssVarHex('--card'),
-    nodeText: cssVarHex('--foreground'),
-    nodeBorder: cssVarHex('--border'),
-    edge: cssVarHex('--muted-foreground'),
-    entry: cssVarHex('--success'),
-    exit: cssVarHex('--warning'),
-    current: cssVarHex('--primary'),
-    fail: cssVarHex('--destructive'),
-    call: cssVarHex('--code-function'),
-  };
-}
+const NO_CHOICE: GraphChoice = { group: '', query: '' };
+const NO_TEXTS: FlowGraph['texts'] = new Map();
+const itself = (address: Address) => address;
+const PLACES = { placeOf: itself, addressOf: itself, lineOf: () => -1 };
+// larger graphs show only blocks around the current address.
+const MOST = { cfg: 3000, call: CALL_GRAPH_NODE_CAP };
+const ROOM = 700;
+const keptOf = tabState(() => ({ paths: new Map<Address | undefined, [Address, Address][]>(), views: new Map<string, Left>() }));
 
-function buildStylesheet(variant: 'cfg' | 'call'): cytoscape.StylesheetStyle[] {
-  const c = readPalette();
-  const isCall = variant === 'call';
-  return [
-    {
-      selector: 'node',
-      style: {
-        shape: 'round-rectangle',
-        'background-color': c.nodeBg,
-        label: 'data(label)',
-        color: c.nodeText,
-        'text-valign': 'center',
-        'text-halign': 'center',
-        'text-wrap': 'wrap',
-        'text-max-width': isCall ? '120px' : '400px',
-        width: isCall ? '140px' : '420px',
-        height: 'data(h)',
-        padding: isCall ? '8px' : '14px',
-        'border-width': 2,
-        'border-color': c.nodeBorder,
-        'font-family': 'JetBrains Mono, Consolas, monospace',
-        'font-size': isCall ? '11px' : '10px',
-        'text-justification': isCall ? 'center' : 'left',
-        'min-height': '32px',
-      },
-    },
-    {
-      selector: 'node[type="entry"]',
-      style: { 'border-color': c.entry, 'border-width': 3 },
-    },
-    {
-      selector: 'node[type="exit"]',
-      style: { 'border-color': c.exit },
-    },
-    {
-      selector: 'node.current',
-      style: { 'border-color': c.current, 'border-width': 4 },
-    },
-    {
-      selector: 'edge',
-      style: {
-        width: 2,
-        'line-color': c.edge,
-        'target-arrow-color': c.edge,
-        'target-arrow-shape': 'triangle',
-        'curve-style': 'bezier',
-      },
-    },
-    { selector: 'edge[type="jump"]', style: { 'line-color': c.entry, 'target-arrow-color': c.entry } },
-    { selector: 'edge[type="fail"]', style: { 'line-color': c.fail, 'target-arrow-color': c.fail } },
-    {
-      selector: 'edge[type="call"]',
-      style: { 'line-color': c.call, 'target-arrow-color': c.call, 'line-style': 'dashed' },
-    },
-  ];
-}
+const encoded = (text: string) => new TextEncoder().encode(text);
 
 export function GraphView({
-  nodes,
-  edges,
-  currentAddress,
-  onSeek,
-  className,
-  variant = 'cfg',
-  truncated = false,
-  emptyHint,
+  rizin, graph, variant = 'cfg', owner, name, modes, scope, currentAddress, functions, names, strings, highlights, menu: entriesAt, onHighlight, onRead,
+  onSelect, onSeek, onListing, onBeside, besideTitle = 'Open in second pane', onExpand, onCenter, onCollapse, problem, emptyHint, loading = false, onRetry,
 }: GraphViewProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const cyRef = useRef<cytoscape.Core | null>(null);
-  const onSeekRef = useRef(onSeek);
-  onSeekRef.current = onSeek;
+  const calls = variant === 'call';
+  const about = scope ?? owner;
+  const { paths, views } = useMemo(() => keptOf(rizin), [rizin]);
+  const [screen] = useState<GraphScreen>(() => createStore<View & Size>(() => ({ x: 0, y: 0, zoom: 1, width: 0, height: 0 })));
   const { resolvedThemeId } = useTheme();
-  const [ready, setReady] = useState(false);
-  const layoutBudget = variant === 'call' ? CALL_GRAPH_NODE_CAP : CFG_BLOCK_CAP;
-  const tooLarge = nodes.length > layoutBudget;
+  const addresses = useSettingsStore(state => state.showLineNumbers);
+  const metrics = useMetrics();
+  const root = useRef<HTMLDivElement>(null);
+  const diagram = useRef<HTMLDivElement>(null);
+  const covers = useRef<HTMLDivElement>(null);
+  const connections = useRef<HTMLElement>(null);
+  const low = useMedia(SHORT);
+  const corner = useWiderThan(root, ROOM) && !low;
+  const phone = useMedia(SMALL);
+  const [list, setList] = useKept(variant + '/list', false);
+  const [text, setText] = useKept(variant + '/text', true);
+  const [overview, setOverview] = useKept(variant + '/overview', false);
+  useHandedFocus(list ? connections : diagram);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [said, setSaid] = useState('');
+  const { at, moveTo, tell } = useListingCursor(currentAddress ?? 0, onSelect, PLACES);
+  const [center, setCenter] = useState(at);
+  const [choice, setChoice] = useState<GraphChoice & { about?: Address }>({ ...NO_CHOICE, about });
+  const choose = (change: Partial<GraphChoice>) => setChoice(choice => ({ ...choice, ...change }));
+  const [query, setQuery] = useState('');
 
-  const elements = useMemo<cytoscape.ElementDefinition[]>(() => {
-    if (!nodes.length) return [];
-    const withIn = new Set(edges.map((e) => e.target));
-    const withOut = new Set(edges.map((e) => e.source));
-    const cyNodes = nodes.map((n) => {
-      const label = variant === 'cfg' && n.body ? `${n.label}\n${n.body}` : n.label;
-      const lineCount = label.split('\n').length;
-      return {
-        data: {
-          id: n.id,
-          label,
-          offset: n.offset,
-          h: Math.max(32, lineCount * (variant === 'call' ? 16 : 15) + (variant === 'call' ? 16 : 28)),
-          type: !withIn.has(n.id) ? 'entry' : !withOut.has(n.id) ? 'exit' : 'default',
-        },
-      };
-    });
-    const cyEdges = edges.map((e, i) => ({
-      data: { id: `e${i}`, source: e.source, target: e.target, label: e.label, type: e.type },
-    }));
-    return [...cyNodes, ...cyEdges];
-  }, [nodes, edges, variant]);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const update = () => setReady(el.clientWidth > 0 && el.clientHeight > 0);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [nodes.length]);
-
-  useEffect(() => {
-    if (!containerRef.current || !elements.length || !ready || tooLarge) return;
-
-    const cy = cytoscape({
-      container: containerRef.current,
-      elements,
-      style: buildStylesheet(variant),
-      layout: { name: 'dagre', rankDir: 'TB', nodeSep: variant === 'call' ? 24 : 40, rankSep: variant === 'call' ? 48 : 80 } as cytoscape.LayoutOptions,
-    });
-
-    cy.on('tap', 'node', (evt) => {
-      const offset = evt.target.data('offset');
-      if (typeof offset === 'number') onSeekRef.current?.(offset);
-    });
-
-    cyRef.current = cy;
-    return () => {
-      cy.destroy();
-      cyRef.current = null;
-    };
-  }, [elements, ready, tooLarge, variant]);
-
-  useEffect(() => {
-    cyRef.current?.style(buildStylesheet(variant));
-  }, [resolvedThemeId, variant]);
-
-  useEffect(() => {
-    const cy = cyRef.current;
-    if (!cy) return;
-    cy.nodes().removeClass('current');
-    if (typeof currentAddress !== 'number') return;
-    let best: cytoscape.NodeSingular | null = null;
-    let bestOffset = -1;
-    cy.nodes().forEach((node) => {
-      const offset = node.data('offset');
-      if (typeof offset === 'number' && offset <= currentAddress && offset > bestOffset) {
-        best = node;
-        bestOffset = offset;
-      }
-    });
-    (best as cytoscape.NodeSingular | null)?.addClass('current');
-  }, [currentAddress, elements]);
-
-  const handleZoomIn = useCallback(() => cyRef.current?.zoom(cyRef.current.zoom() * 1.2), []);
-  const handleZoomOut = useCallback(() => cyRef.current?.zoom(cyRef.current.zoom() * 0.8), []);
-  const handleFit = useCallback(() => cyRef.current?.fit(undefined, 30), []);
-
-  if (!nodes.length) {
-    return (
-      <div className={cn('flex flex-col h-full w-full items-center justify-center bg-background text-muted-foreground gap-4', className)}>
-        <Share2 className="h-12 w-12 opacity-30" />
-        <div className="text-center space-y-2">
-          <p className="text-sm">No graph data available</p>
-          <p className="text-xs opacity-70">
-            {emptyHint ?? (variant === 'call' ? 'Select a function to view its call neighborhood.' : 'Select a function to view its control flow graph.')}
-          </p>
-        </div>
-      </div>
-    );
+  // a choice only holds for the graph it was made in.
+  if (choice.about !== about) {
+    setChoice({ ...NO_CHOICE, about });
+    setQuery('');
+    setCenter(at);
   }
+  // large graphs draw slowly, so wait for a pause in typing.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setChoice(choice => choice.query === query ? choice : { ...choice, query }), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const { rows, sizes, matches, from, to, path, part } = useMemo(() => chooseGraph(withOriginals(graph, functions), choice), [graph, functions, choice]);
 
+  const drawn = useMemo(() => cutGraph(part, MOST[variant], graphSelection(part.nodes, center)?.id), [part, variant, center]);
+  const current = useMemo(() => graphSelection(part.nodes, at)?.id, [part, at]);
+  if (current && drawn.truncated && !drawn.nodes.some(node => node.id === current)) setCenter(at);
+
+  const known = useMemo<Known>(() => ({ names, strings, originals: originalsOf(functions) }), [names, strings, functions]);
+  const wanted = useMemo(() => {
+    const blocks = blocksOf(drawn, graph.texts ?? NO_TEXTS, { calls, text, addresses, known });
+    const { group, query, start, end } = choice;
+    return { ...shapeOf(blocks, drawn.edges, metrics, { start: owner, calls }), drawn, part, owner, viewKey: [variant, about, group, query, start, end].join('/') };
+  }, [drawn, graph.texts, calls, text, addresses, known, metrics, owner, choice, part, about, variant]);
+  const laid = usePicture(wanted, calls);
+  const picture = wanted.blocks.length && laid.picture?.owner === owner ? laid.picture : null;
+  if (laid.failed && !list) setList(true);
+
+  const spot = useMemo(() => picture && spotOf(picture, current, at), [picture, current, at]);
+  const shown = list ? matches : picture?.drawn ?? drawn;
+  const share = graphShare(shown, variant);
+  const title = calls ? 'Call graph' : 'Control flow graph';
+
+  // the list can be ahead of the diagram, and a saved file holds what the status says.
+  const awaited = useRef<{ about: typeof about }>(null);
+  const saveSvg = () => {
+    awaited.current = picture && (!list || laid.ready) ? null : { about };
+    if (picture && !awaited.current) downloadBytes(encoded(graphSvg(picture, `${title}, ${graphShare(picture.drawn, variant)}`, highlights)), variant + '.svg');
+  };
+  useEffect(() => {
+    if (awaited.current && (awaited.current.about !== about || laid.failed)) awaited.current = null;
+    if (awaited.current && laid.ready) saveSvg();
+  });
+  const saveJson = () => {
+    const { nodes, edges, truncated, totals } = list || !picture ? part : picture.part;
+    downloadBytes(encoded(JSON.stringify({ variant, truncated, totals, unresolved: graph.unresolved, outside: graph.outside, nodes, edges }, null, 2)), variant + '.json');
+  };
+
+  const nodeAt = (address: Address) => graphSelection(graph.nodes, address);
+  const recent = (paths.get(owner) ?? []).flatMap(([start, end]) => {
+    const [a, b] = [nodeAt(start), nodeAt(end)];
+    return a && b ? [{ start, end, label: `${a.label} to ${b.label}` }] : [];
+  });
+  const startPath = (start: Address) => choose({ start, end: undefined });
+  const finishPath = (end: Address) => {
+    const start = choice.start!;
+    paths.set(owner, [[start, end] as [Address, Address],
+      ...(paths.get(owner) ?? []).filter(([a, b]) => a !== start || b !== end)].slice(0, 12));
+    choose({ end });
+  };
+
+  // data has no graph, so show it in the listing.
+  const follow = (address: Address) => (calls || nodeAt(address) || functions.has(address) ? onSeek : onListing)(address);
+  const lineAt = ({ block, row }: Spot) => picture!.blocks[block].rows[row]?.line;
+  const targetsAt = (spot: Spot): Address[] => {
+    const { node } = picture!.blocks[spot.block];
+    const line = lineAt(spot);
+    return line ? leadsTo(line) : (node.external || calls) && node.offset != null ? [node.offset] : [];
+  };
+  const describe = ({ block, row }: Spot, entered: boolean) => {
+    const { node, name, address, rows: own } = picture!.blocks[block];
+    const ends = (direction: 'incoming' | 'outgoing', jumps?: boolean) => {
+      const found = [...new Set(rows.get(node.id)?.[direction].filter(edge => jumps === undefined || (edge.type === 'jump') === jumps).map(edge => direction === 'incoming' ? edge.source : edge.target))];
+      return found.length > 3 ? found.length + (!calls ? ' blocks' : found.some(id => rows.get(id)!.node.kind) ? ' places' : ' functions') : found.map(id => rows.get(id)!.node.label).join(' and ') || 'nothing';
+    };
+    if (calls) {
+      const [to, by] = [ends('outgoing', true), ends('incoming', true)];
+      return `${name}, calls ${ends('outgoing', false)}, called by ${ends('incoming', false)}` +
+        (to === 'nothing' ? '' : `, jumps to ${to}`) + (by === 'nothing' ? '' : `, reached by a jump from ${by}`);
+    }
+    return [entered && `Block ${address}, leads to ${ends('outgoing')}`, own[row] && rowText(own[row]).replace(/ +/g, ' ')].filter(Boolean).join('. ');
+  };
+
+  const select = (next: Spot, byKey: boolean) => {
+    const address = addressAt(picture!, next);
+    if (address === undefined) return;
+    moveTo(address, byKey);
+    if (byKey) setSaid(describe(next, next.block !== spot?.block));
+  };
+  const open = (spot: Spot, beside: boolean) => {
+    const target = targetsAt(spot)[0] ?? (beside ? addressAt(picture!, spot) : undefined);
+    if (target !== undefined) (beside ? onBeside : follow)(target);
+  };
+
+  const copy = (lines: RzDisasmLine[], form: RowText) => void copyText(listingText(lines, form), lines.length > 1 ? `${lines.length.toLocaleString('en')} instructions` : undefined);
+  const copySpot = (spot: Spot) => {
+    const line = lineAt(spot);
+    const { node, address } = picture!.blocks[spot.block];
+    if (line) copy([line], 'rows');
+    else void copyText(address || visibleText(node.label));
+  };
+  const entriesOf = (spot: Spot): MenuEntry[] => {
+    const { node, rows: own } = picture!.blocks[spot.block];
+    const { offset } = node;
+    if (offset == null) return [{ label: 'Copy name', run: () => copySpot(spot) }];
+    const route: MenuEntry[] = [
+      { label: 'Path from here', run: () => startPath(offset) },
+      ...from ? [{ label: 'Path to here', run: () => finishPath(offset) }] : [],
+    ];
+    if (calls) return [
+      { label: 'Open', keys: 'Enter', run: () => onSeek(offset) },
+      ...phone ? [] : [{ label: besideTitle, keys: keyText([MOD_KEY, 'Enter']), run: () => onBeside(offset) }],
+      null,
+      ...node.expandable && onExpand ? [{ label: 'Expand neighbors', run: () => onExpand(offset) }] : [],
+      ...onCenter ? [{ label: 'Center here', run: () => onCenter(offset) }] : [],
+      ...route, null, ...entriesAt(offset),
+    ];
+    const address = addressAt(picture!, spot)!;
+    const line = lineFrom(picture!, spot);
+    const lines = own.flatMap(row => row.line ?? []);
+    return [...entriesAt(address, {
+      targets: targetsAt(spot).map(to => ({ to, name: names.get(to) })),
+      follow,
+      beside: phone ? undefined : { label: besideTitle, open: onBeside },
+      highlight: highlightEntries(highlights?.get(address), color => onHighlight(address, color)),
+      copy: { label: 'Copy instruction', ...line ? { items: () => copyEntries([line], form => copy([line], form), onRead) } : { blocked: 'No instruction is shown here.' } },
+    }), null,
+    ...lines.length > 1 ? [{ label: 'Copy block', items: () => copyEntries(lines, form => copy(lines, form), onRead) }] : [],
+    ...route,
+    { label: 'Show in listing', keys: keyText(KEYS.graph), run: () => onListing(address) }];
+  };
+  const openMenu = (spot: Spot, x: number, y: number, back: HTMLElement) => {
+    select(spot, false);
+    const address = addressAt(picture!, spot);
+    setMenu({ x, y, label: address === undefined ? visibleText(picture!.blocks[spot.block].node.label) : formatAddressShort(address), entries: entriesOf(spot), back });
+  };
+  const latest = useRef(entriesOf);
+  useEffect(() => { latest.current = entriesOf; });
+  const tapped = phone && !list ? spot : null;
+  useRowActions(useMemo(() => tapped && { label: formatAddressShort(at), entries: () => latest.current(tapped) }, [tapped, at]));
+
+  const act = (run: () => void) => {
+    run();
+    (list ? connections : diagram).current!.focus({ preventScroll: true });
+  };
+  const empty = !graph.nodes.length;
+  const original = owner === undefined ? undefined : functions.get(owner)?.original;
+  const picked = calls && !phone && spot ? picture!.blocks[spot.block].node : null;
+  const waiting = empty ? calls ? 'Loading call graph' : 'Loading graph' : picture || list ? 'updating' : 'arranging';
+  const unread = empty ? 'The graph is still loading.' : undefined;
+  const busy = loading || (!empty && !list && !picture && wanted.blocks.length > 0);
   return (
-    <div className={cn('relative h-full w-full bg-background overflow-hidden', className)}>
-      <div ref={containerRef} className="h-full w-full" />
-
-      {tooLarge && (
-        <div className="absolute inset-0 flex items-center justify-center bg-background/90 p-6 text-center text-sm text-muted-foreground">
-          <div className="max-w-sm space-y-2">
-            <AlertTriangle className="mx-auto h-8 w-8 text-amber-500" />
-            <p>This graph has {nodes.length} nodes and would freeze the browser if laid out.</p>
-            <p className="text-xs">Narrow the selection or stay in the neighborhood view.</p>
+    <div ref={root} className="flex h-full flex-col bg-sheet">
+      <GraphHead lead={modes ?? (name && <span title={nameTitle(name, original)} translate="no" className="min-w-0 truncate font-mono text-xs leading-[inherit]">{visibleText(name)}<OriginalName name={original} title="" /></span>)}
+        calls={calls} share={<>{!empty && !shown.truncated && share}{busy && <span className="late">{!empty && !shown.truncated && ', '}{waiting}</span>}</>} query={query} onQuery={setQuery}
+        sizes={sizes} group={choice.group} onGroup={group => choose({ group, start: undefined, end: undefined })}
+        list={list} bare={empty && !loading} blocked={laid.failed ? 'The diagram is unavailable.' : undefined} onList={() => setList(!list)} onCollapse={onCollapse && (() => act(onCollapse))}
+        exports={[{ label: 'JSON', run: saveJson, blocked: unread }, { label: 'SVG', run: saveSvg, blocked: unread ?? (laid.failed ? 'There is no diagram.' : undefined) }]}
+        more={[
+          ...calls ? [] : [{ label: 'Block text', checked: text, run: () => setText(!text) }],
+          ...recent.length ? [{ label: 'Recent graph paths', items: () => recent.map(({ label, start, end }) => ({ label, run: () => choose({ group: '', start, end }) })) }] : [],
+        ]} />
+      {problem && !empty && <CodeProblem text={problem} onRetry={onRetry} />}
+      {laid.failed && <p role="status" className="shrink-0 border-b border-rule px-3 py-1.5">Diagram unavailable. Showing the accessible list.</p>}
+      {!empty && shown.truncated && (
+        <p role="status" className="shrink-0 border-b border-rule px-3 py-1.5">
+          {share + (graph.truncated ? '. Paths only include these.' : (current ? ', nearest to the current address' : '') + '. The list has all of them.')}
+        </p>
+      )}
+      <GraphRemarks graph={graph} names={names} onOpen={onListing} />
+      {from && (
+        <div className="max-h-40 shrink-0 overflow-auto border-b border-rule px-3 py-1.5">
+          From <NodeLink node={from} onSeek={follow} />
+          {to
+            ? <> to <NodeLink node={to} onSeek={follow} />, {path.length ? path.length - 1 + (path.length === 2 ? ' edge' : ' edges') : 'no directed path in this graph'}</>
+            : '. Select a destination.'}
+          <Button variant="link" size="sm" className="ml-3 h-auto" onClick={() => choose({ start: undefined, end: undefined })}>Clear path</Button>
+          {list && <ol className="list-inside list-decimal">
+            {path.map(node => <li key={node.id}><NodeLink node={node} onSeek={follow} /></li>)}
+          </ol>}
+        </div>
+      )}
+      <div className="pane relative min-h-0 flex-1 overflow-hidden">
+        <div hidden={list} className="absolute inset-0">
+          <GraphCanvas box={diagram} label={title + ' diagram. List and paths has it as text.'} picture={picture} busy={loading || (!empty && !laid.ready)} screen={screen} corner={corner} covers={covers} views={views} viewKey={picture?.viewKey ?? ''} spot={spot} at={at} onRest={tell}
+            tints={highlights} theme={resolvedThemeId} onSelect={select} onOpen={open} onCopy={copySpot} onMenu={openMenu} />
+          {picture && (
+            <div ref={covers} className="pointer-events-none absolute inset-2 flex flex-wrap content-end items-end gap-2 [&>*]:pointer-events-auto">
+              {overview && <GraphOverview picture={picture} screen={screen} current={spot?.block} />}
+              {picked?.offset != null && (
+                <div role="group" aria-label="Selected function" className="flex min-w-0 items-center rounded border border-edge bg-raised pl-3">
+                  <span translate="no" className="min-w-0 truncate font-mono text-xs">{visibleText(picked.label)}<OriginalName name={picked.original} /></span>
+                  <span className="ml-3 flex shrink-0 divide-x divide-rule border-l border-rule">
+                    <GraphTool onClick={() => onSeek(picked.offset!)}>Open</GraphTool>
+                    {picked.expandable && onExpand && <GraphTool onClick={() => act(() => onExpand(picked.offset!))}>Expand neighbors</GraphTool>}
+                    {onCenter && <GraphTool onClick={() => act(() => onCenter(picked.offset!))}>Center here</GraphTool>}
+                  </span>
+                </div>
+              )}
+              <div className={corner ? 'absolute right-0 top-0' : 'ml-auto'}>
+                <GraphTools screen={screen} picture={picture} corner={corner} overview={overview} onOverview={() => setOverview(!overview)} />
+              </div>
+            </div>
+          )}
+        </div>
+        {list && <GraphList key={choice.group + '/' + choice.query} box={connections} nodes={matches.nodes} rows={rows} current={current} picking={!!from} onSeek={follow}
+          onExpand={onExpand} onCenter={onCenter} onStart={startPath} onEnd={finishPath} />}
+        {empty ? !loading && (
+          <div className="absolute inset-0 overflow-auto bg-sheet">
+            <NoCode failed={!!problem && !rizin.onlyDecoder} text={rizin.onlyDecoder ?? (problem || 'No graph data available. ' + (emptyHint ?? 'Select an analyzed function to view its control flow graph.'))}>
+              {problem && !rizin.onlyDecoder && <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>}
+              {currentAddress !== undefined && <Button size="sm" variant="outline" onClick={() => onListing(currentAddress)}>Show in listing</Button>}
+            </NoCode>
           </div>
-        </div>
-      )}
-
-      {(truncated || tooLarge) && !tooLarge && (
-        <div className="absolute top-12 left-4 right-4 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>Graph was truncated to keep the layout responsive.</span>
-        </div>
-      )}
-
-      <div className="absolute bottom-4 right-4 flex flex-col gap-2">
-        <Button variant="secondary" size="icon-sm" onClick={handleZoomIn} title="Zoom in">
-          <ZoomIn className="h-4 w-4" />
-        </Button>
-        <Button variant="secondary" size="icon-sm" onClick={handleZoomOut} title="Zoom out">
-          <ZoomOut className="h-4 w-4" />
-        </Button>
-        <Button variant="secondary" size="icon-sm" onClick={handleFit} title="Fit graph">
-          <Maximize className="h-4 w-4" />
-        </Button>
+        ) : !shown.nodes.length && <p role="status" className="absolute inset-0 bg-sheet p-3">Nothing matches this filter.</p>}
+        <p aria-live="polite" className="sr-only">{said}</p>
       </div>
-
-      <div className="absolute top-4 left-4 flex items-center gap-2 rounded-md border border-border bg-background/80 p-2 text-xs shadow-sm backdrop-blur">
-        <Share2 className="h-3 w-3 text-primary" />
-        <span className="font-semibold">{variant === 'call' ? 'Call Graph' : 'Control Flow Graph'}</span>
-        <span className="text-muted-foreground">- click a node to seek</span>
-      </div>
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );
 }

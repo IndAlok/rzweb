@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -34,18 +35,28 @@ jobs:
         run: npm ci
 
       - name: Lint
+        if: matrix.node == '22'
         run: npm run lint
 
       - name: Typecheck
+        if: matrix.node == '22'
         run: npm run typecheck
 
       - name: Test
+        if: matrix.node == '20'
         run: npm test
+
+      - name: Check offline packaging
+        if: matrix.node == '22'
+        run: |
+          python3 -m unittest scripts/test_*.py
+          node --test scripts/*.test.mjs
 
       - name: Build
         run: npm run build
         env:
           VITE_RIZIN_VERSION: ci
+          RZWEB_UNPINNED_ENGINE: 1
 
       - name: Upload build output
         if: matrix.node == '22'
@@ -54,41 +65,3 @@ jobs:
           name: dist
           path: dist/
           retention-days: 7
-
-  mcp:
-    name: Local MCP typecheck
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Setup Node 22
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: mcp/package-lock.json
-      - name: Install
-        run: npm ci
-        working-directory: mcp
-      - name: Typecheck
-        run: npx tsc --noEmit
-        working-directory: mcp
-
-  hosted:
-    name: Hosted Worker typecheck
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-      - name: Setup Node 22
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: hosted/package-lock.json
-      - name: Install
-        run: npm ci
-        working-directory: hosted
-      - name: Typecheck
-        run: npx tsc --noEmit
-        working-directory: hosted

@@ -2,6 +2,7 @@
   "name": "rzweb-mcp",
   "version": "1.0.0",
   "private": true,
+  "license": "LGPL-3.0-only",
   "type": "module",
   "description": "Local MCP server for RzWeb contexts using rizin.wasm",
   "bin": {
@@ -9,8 +10,11 @@
   },
   "scripts": {
     "build": "tsc",
+    "engine": "npm run build && node dist/fetchEngine.js",
     "start": "node dist/index.js",
-    "start:http": "node dist/index.js --http 8788"
+    "start:http": "node dist/index.js --http 8788",
+    "test": "npm run build && node --test --test-timeout=600000 test/*.test.mjs",
+    "test:commands": "npm run build && node --test --test-concurrency=1 test/suites/*.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

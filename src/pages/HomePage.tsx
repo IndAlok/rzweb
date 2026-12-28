@@ -1,421 +1,209 @@
-import { useState, useCallback, useEffect, useRef, type ChangeEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
-import { useFileStore, useSettingsStore } from '@/stores';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PrivateChoice } from '@/components/file/PrivateChoice';
+import { holdsProjects, useProjectFiles } from '@/components/file/ProjectFiles';
+import { useWork } from '@/components/file/Work';
+import { DropField } from '@/components/home/DropField';
+import { HomeBar } from '@/components/home/HomeBar';
+import { HomeFoot } from '@/components/home/HomeFoot';
+import { homeMenus, type Home } from '@/components/home/homeMenus';
+import { HomeSearch } from '@/components/home/HomeSearch';
+import { Library } from '@/components/home/Library';
+import { Reads } from '@/components/home/Reads';
+import { useHomeKeys } from '@/components/home/useHomeKeys';
+import { useLibrary } from '@/components/home/useLibrary';
+import { FirstLoad } from '@/components/shell/Opening';
 import { Button } from '@/components/ui';
-import { FileDropZone } from '@/components/file';
-import { formatSize } from '@/lib/utils/format';
-import { getRizinVersion } from '@/lib/utils/version';
-import {
-  computeFileHash,
-  createContext,
-  decodeProjectBundle,
-  deleteContext,
-  getArtifact,
-  getCurrentRzdb,
-  listContexts,
-  listContextsForHash,
-  type RzwebContext,
-} from '@/lib/rizin';
-import { Github, Moon, Sun, Terminal, Cpu, Lock, Code2, FolderOpen, Trash2 } from 'lucide-react';
-import { useTheme } from '@/providers';
+import { NoticePlace } from '@/components/ui/Notices';
+import { lazyView } from '@/components/ui/lazyView';
+import { useHandedFile } from '@/hooks/useHandedFile';
+import { useShareLink } from '@/hooks/useShareLink';
+import { noteShown } from '@/lib/failures';
+import { answered, useInvite, watchInvites } from '@/lib/link/invite';
+import type { RzwebContext } from '@/lib/context/types';
+import { whenIdle } from '@/lib/idle';
+import { takeFocus } from '@/lib/panes';
+import { getContext, hasArtifact, storageRefused } from '@/lib/rizin/contextList';
+import { reasonOf } from '@/lib/rizin/projectInfo';
+import { arrived, navigate, useWay } from '@/lib/router';
+import { toast } from '@/lib/toast';
+import { downloadBytes } from '@/lib/utils/download';
+import { useFileStore, useSettingsStore, useUIStore } from '@/stores';
+import { savedFile, type LoadedFile } from '@/stores/fileStore';
 
-interface PendingLaunch {
-  name: string;
-  data: Uint8Array;
-  size: number;
-  hash: string;
-  existing: RzwebContext[];
-}
+const OpenOptions = lazyView(() => import('@/components/file/OpenOptions').then(m => m.OpenOptions));
+const OpenDialog = lazyView(() => import('@/components/file/OpenDialog').then(m => m.OpenDialog));
+const FormatsDialog = lazyView(() => import('@/components/file/FormatsDialog').then(m => m.FormatsDialog));
+const SharedProject = lazyView(() => import('@/components/online/SharedProject').then(m => m.SharedProject));
+const SettingsDialog = lazyView(() => import('@/components/ui/SettingsDialog').then(m => m.SettingsDialog));
+const ShortcutsDialog = lazyView(() => import('@/components/ui/ShortcutsDialog').then(m => m.ShortcutsDialog));
+const ProblemDialog = lazyView(() => import('@/components/ui/ProblemReport').then(m => m.ProblemDialog));
 
 export default function HomePage() {
-  const navigate = useNavigate();
-  const { setCurrentFile, recentFiles } = useFileStore();
-  const { cacheVersions, setCacheVersions, analysisDepth } = useSettingsStore();
-  const { setTheme, resolvedTheme } = useTheme();
+  const { next } = useWay();
+  const { currentFile, setCurrentFile } = useFileStore();
+  const { theme, density, noAnalysis, analysisDepth, setTheme, setDensity } = useSettingsStore();
+  const settingsOpen = useUIStore(state => state.settingsDialogOpen);
+  const shortcutsOpen = useUIStore(state => state.shortcutsDialogOpen);
+  const { setSettingsDialogOpen, setShortcutsDialogOpen } = useUIStore.getState();
+  const [problemOpen, setProblemOpen] = useState(false);
+  const [formatsOpen, setFormatsOpen] = useState(false);
 
+  const [temporary, setTemporary] = useState(false);
   const [file, setFile] = useState<File | null>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [openingContextId, setOpeningContextId] = useState<string | null>(null);
-  const [rizinVersion, setRizinVersion] = useState('...');
-  const [contexts, setContexts] = useState<RzwebContext[]>([]);
-  const [pendingLaunch, setPendingLaunch] = useState<PendingLaunch | null>(null);
-  const projectInputRef = useRef<HTMLInputElement>(null);
+  const [again, setAgain] = useState<{ file: File; source: RzwebContext } | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const exporting = useWork('Exporting projects');
+  const [sampling, setSampling] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const chooser = useRef<HTMLButtonElement>(null);
+  const storage = useRef<HTMLDetailsElement>(null);
+  const { projects, cards, problem, refused, refresh } = useLibrary();
 
-  const refreshLibrary = useCallback(() => {
-    void listContexts().then(setContexts);
-  }, []);
+  const [found, setFound] = useState<{ file: File; what: string }>();
+  const onFound = useCallback((what: string) => { if (file) setFound({ file, what }); }, [file]);
+  const launch = useCallback((next: LoadedFile) => {
+    setCurrentFile(next);
+    navigate('/analyze');
+  }, [setCurrentFile]);
+  const files = useProjectFiles({ onOpen: launch, onAdded: refresh });
 
+  const given = useRef<File>(undefined);
+  const take = async (next: File) => {
+    given.current = next;
+    try {
+      const known = holdsProjects(next);
+      // switch at once, so the next click is not for the previous file.
+      const projects = typeof known === 'boolean' ? known : await known;
+      if (given.current !== next) return;
+      if (!projects) setFile(next);
+      else if (page.current.closed) toast.error(page.current.closed);
+      else void files.read(next);
+    } catch (error) {
+      toast.error(reasonOf(error));
+    }
+  };
+  useHandedFile(file => void take(file));
+
+  const [sharedHash, closeShared] = useShareLink();
+  const { invite } = useInvite();
+  useEffect(watchInvites, []);
+
+  const resume = async (project: RzwebContext) => {
+    if (opening) return;
+    setOpening(project.id);
+    try {
+      const saved = await getContext(project.id);
+      if (!saved) throw new Error('It was deleted in another window.');
+      if (!await hasArtifact(saved.artifactHash)) throw new Error('The original file of this project is no longer stored.');
+      launch(savedFile(saved));
+    } catch (error) {
+      toast.error('Unable to reopen that project. ' + reasonOf(error));
+      refresh();
+    } finally {
+      setOpening(null);
+    }
+  };
+
+  const pack = (chosen: RzwebContext[]) => exporting.run('Packing ' + (chosen.length === 1 ? chosen[0].name : chosen.length + ' projects'), async (signal, onProgress) => {
+    const { exportLibrary, skippedText } = await import('@/lib/rizin/library');
+    const { data, skipped } = await exportLibrary(chosen, { signal, onProgress });
+    downloadBytes(data, 'rzweb-projects.zip');
+    if (skipped.length) {
+      noteShown('library-export', skippedText(skipped));
+      toast.warning(`${skipped.length} not exported`, { description: skippedText(skipped), duration: Infinity });
+    }
+  }).catch(error => void toast.error(reasonOf(error)));
+
+  // the sample is a site file, analyzed once, then a normal project.
+  const trySample = async () => {
+    setSampling(true);
+    try {
+      const { openSample } = await import('@/lib/sample');
+      launch(await openSample(temporary || await storageRefused(), noAnalysis ? 0 : analysisDepth));
+    } catch (error) {
+      toast.error('The sample could not be opened. ' + reasonOf(error));
+    } finally {
+      setSampling(false);
+    }
+  };
+
+  const closed = temporary ? 'A project file cannot be opened privately.' : files.busy ? 'A project file is being read.' : undefined;
+  const page = useRef<Home>(null!);
+  page.current = {
+    closed, refused, projects: projects?.length ?? 0, exporting: exporting.busy, appearance: { theme, density },
+    act: {
+      open: () => picker.current?.click(), openProject: files.choose, exportAll: () => void pack(projects ?? []),
+      appearance: change => { if (change.theme) setTheme(change.theme); if (change.density) setDensity(change.density); },
+      storage: () => { storage.current!.open = true; storage.current!.scrollIntoView({ block: 'nearest' }); storage.current!.querySelector('summary')!.focus(); },
+      settings: section => setSettingsDialogOpen(true, section), shortcuts: () => setShortcutsDialogOpen(true),
+      formats: () => setFormatsOpen(true), problem: () => setProblemOpen(true), visit: address => window.open(address, '_blank', 'noopener'),
+    },
+  };
+  useHomeKeys(command => {
+    if (next) return;
+    const { commandPaletteOpen, openPalette, closePalette } = useUIStore.getState();
+    if (command !== 'search') page.current.act[command]();
+    else if (commandPaletteOpen) closePalette();
+    else openPalette();
+  });
+  const menus = useMemo(() => homeMenus(page.current).map(({ label }, i) => ({ label, entries: () => homeMenus(page.current)[i].entries() })), []);
   useEffect(() => {
-    getRizinVersion().then(setRizinVersion);
-    refreshLibrary();
-  }, [refreshLibrary]);
+    const load = () => void Promise.all([OpenOptions.load(), import('@/pages/AnalysisPage')])
+      .then(() => import('@/lib/rizin/RizinLoader')).then(({ warmEngine }) => warmEngine()).catch(() => undefined);
+    return file ? load() : whenIdle(load, 5000);
+  }, [file]);
+  useEffect(() => () => { setSettingsDialogOpen(false); setShortcutsDialogOpen(false); }, [setSettingsDialogOpen, setShortcutsDialogOpen]);
 
-  const handleFileSelect = useCallback((nextFile: File) => {
-    setFile(nextFile);
-    setPendingLaunch(null);
-  }, []);
-
-  const launchContext = useCallback((params: {
-    id: string;
-    name: string;
-    data: Uint8Array;
-    size: number;
-    projectData?: Uint8Array;
-    artifactHash?: string;
-  }) => {
-    setCurrentFile({
-      id: params.id,
-      name: params.name,
-      data: params.data,
-      size: params.size,
-      loadedAt: Date.now(),
-      projectData: params.projectData,
-      artifactHash: params.artifactHash,
-    });
-    navigate(`/analyze?cache=${cacheVersions}`);
-  }, [navigate, setCurrentFile, cacheVersions]);
-
-  const resumeContext = useCallback(async (ctx: RzwebContext, data?: Uint8Array) => {
-    setOpeningContextId(ctx.id);
-    try {
-      const artifact = data ? { data, fileSize: data.byteLength } : await getArtifact(ctx.artifactHash);
-      if (!artifact) {
-        toast.error('The binary for this context is no longer stored.');
-        refreshLibrary();
-        return;
-      }
-      const rzdb = await getCurrentRzdb(ctx.id);
-      launchContext({
-        id: ctx.id,
-        name: ctx.name,
-        data: artifact.data,
-        size: artifact.fileSize,
-        projectData: rzdb,
-        artifactHash: ctx.artifactHash,
-      });
-    } catch {
-      toast.error('Unable to reopen that context.');
-    } finally {
-      setOpeningContextId(null);
-    }
-  }, [launchContext, refreshLibrary]);
-
-  const handleOpenProjectClick = useCallback(() => {
-    projectInputRef.current?.click();
-  }, []);
-
-  const handleProjectFileSelected = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
-    const projectFile = event.target.files?.[0];
-    event.target.value = '';
-    if (!projectFile) return;
-
-    try {
-      const bytes = new Uint8Array(await projectFile.arrayBuffer());
-      const bundle = decodeProjectBundle(bytes);
-      if (!bundle) {
-        toast.error('A raw Rizin project needs its binary. Open the binary first, then load the project from the workspace.');
-        return;
-      }
-      const ctx = await createContext({
-        name: bundle.name,
-        data: bundle.binary,
-        analysisDepth,
-        rzdb: bundle.rzdb,
-      });
-      launchContext({
-        id: ctx.id,
-        name: ctx.name,
-        data: bundle.binary,
-        size: bundle.binary.byteLength,
-        projectData: bundle.rzdb,
-        artifactHash: ctx.artifactHash,
-      });
-    } catch {
-      toast.error('Unable to open the selected project file.');
-    }
-  }, [analysisDepth, launchContext]);
-
-  const handleOpenRizin = useCallback(async () => {
-    if (!file) return;
-
-    setIsProcessing(true);
-    try {
-      const data = new Uint8Array(await file.arrayBuffer());
-      const hash = await computeFileHash(data);
-      const existing = await listContextsForHash(hash);
-      if (existing.length > 0) {
-        setPendingLaunch({ name: file.name, data, size: file.size, hash, existing });
-        return;
-      }
-      const ctx = await createContext({ name: file.name, data, analysisDepth });
-      launchContext({
-        id: ctx.id,
-        name: ctx.name,
-        data,
-        size: file.size,
-        artifactHash: ctx.artifactHash,
-      });
-    } catch {
-      toast.error('Unable to open the selected binary.');
-    } finally {
-      setIsProcessing(false);
-    }
-  }, [analysisDepth, file, launchContext]);
-
-  const handleResumeLatest = useCallback(() => {
-    if (!pendingLaunch) return;
-    void resumeContext(pendingLaunch.existing[0], pendingLaunch.data);
-  }, [pendingLaunch, resumeContext]);
-
-  const handleCreateNewContext = useCallback(async () => {
-    if (!pendingLaunch) return;
-    setIsProcessing(true);
-    try {
-      const ctx = await createContext({
-        name: pendingLaunch.name,
-        data: pendingLaunch.data,
-        analysisDepth,
-      });
-      launchContext({
-        id: ctx.id,
-        name: ctx.name,
-        data: pendingLaunch.data,
-        size: pendingLaunch.size,
-        artifactHash: ctx.artifactHash,
-      });
-    } catch {
-      toast.error('Unable to create a new context.');
-    } finally {
-      setIsProcessing(false);
-    }
-  }, [analysisDepth, launchContext, pendingLaunch]);
-
-  const handleDeleteContext = useCallback(async (id: string) => {
-    if (!window.confirm('Delete this context and its snapshots? The binary stays if another context still uses it.')) {
-      return;
-    }
-    try {
-      await deleteContext(id);
-      refreshLibrary();
-    } catch {
-      toast.error('Unable to delete that context.');
-    }
-  }, [refreshLibrary]);
-
-  const formatHash = useCallback((hash: string) => `${hash.slice(0, 12)}...${hash.slice(-6)}`, []);
-
+  if (next) return <FirstLoad name={currentFile?.name} size={currentFile?.size} phase="idle" cancel={() => { setCurrentFile(null); navigate('/'); refresh(); }} />;
   return (
-    <div className="flex min-h-screen flex-col bg-background">
-      <header className="flex h-12 items-center justify-between border-b border-border bg-card px-4 sm:px-6">
-        <div className="flex items-center gap-3">
-          <Terminal className="h-5 w-5 text-primary" />
-          <span className="font-mono font-bold text-primary">RzWeb</span>
-          <span className="text-[10px] font-mono text-muted-foreground">v{rizinVersion}</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setTheme(resolvedTheme === 'dark' ? 'rizin-light' : 'rizin-dark')}
-            title="Toggle light / dark"
-          >
-            {resolvedTheme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </Button>
-          <Button variant="ghost" size="icon" asChild>
-            <a href="https://github.com/IndAlok/rzweb" target="_blank" rel="noopener noreferrer">
-              <Github className="h-4 w-4" />
-            </a>
-          </Button>
-        </div>
-      </header>
-
-      <main className="flex flex-1 items-center justify-center p-3 sm:p-6">
-        <div className="w-full max-w-2xl">
-          <div className="mb-6 text-center sm:mb-8">
-            <div className="overflow-x-auto">
-              <pre
-                aria-label="RzWeb"
-                className="inline-block min-w-max text-[9px] leading-none text-primary sm:text-sm font-mono"
-              >
-{` ____         __        __         _     
-|  _ \\   ____ \\ \\      / /   ___  | |__  
-| |_) | |_  /  \\ \\ /\\ / /   / _ \\ | '_ \\ 
-|  _ <   / /    \\ V  V /   |  __/ | |_) |
-|_| \\_\\ /___|    \\_/\\_/     \\___| |_.__/`}
-              </pre>
+    <div className="app-height flex flex-col bg-sheet text-ink">
+      <HomeBar menus={menus}><HomeSearch projects={projects ?? []} menus={menus} onOpen={project => void resume(project)} /></HomeBar>
+      <div className="relative flex min-h-0 flex-1 flex-col max-md:overflow-y-auto">
+        <main className="max-md:flex-[1_0_auto] md:grid md:min-h-0 md:flex-1 md:grid-cols-[minmax(420px,476px)_minmax(0,1fr)]">
+          <section aria-labelledby="open-title" data-pane="" className="relative flex flex-col gap-4 border-rule bg-chrome p-7 pb-5 max-md:border-b md:overflow-y-auto md:border-r md:pr-[18px] md:[scrollbar-gutter:stable] sm:max-md:grid sm:max-md:grid-cols-2 sm:max-md:content-start sm:max-md:gap-x-7 max-sm:p-4">
+            <div className="grid grid-cols-1 content-start gap-4">
+              <div>
+                <h1 ref={arrived() ? takeFocus : undefined} id="open-title" tabIndex={-1} className="text-2xl font-semibold outline-none">Open a binary</h1>
+                <p className="mt-1 max-w-[46ch] text-ink-2">RzWeb runs the Rizin engine inside this browser. Your files stay on this device.</p>
+              </div>
+              {invite && <div role="status" className="grid justify-items-start gap-2 border border-edge bg-sheet p-3">
+                <p><span className="font-semibold">An AI client wants to work on a file.</span> Open the file here, and the page asks whether to link it. If it is open in another tab already, choose “Link an AI client” in the Tools menu there and paste the link.</p>
+                <Button variant="outline" size="sm" onClick={() => { answered(); chooser.current?.focus(); }}>Refuse</Button>
+              </div>}
+              <DropField input={picker} file={file} found={found?.file === file ? found?.what : undefined} onFile={next => void take(next)} onClear={() => { given.current = undefined; setFile(null); setTimeout(() => chooser.current?.focus()); }} />
             </div>
-            <p className="mt-4 text-sm font-mono text-foreground/80">
-              Browser-Based Reverse Engineering
-            </p>
-            <p className="mx-auto mt-2 max-w-md text-xs font-mono text-muted-foreground">
-              Analyze binaries in your browser. Files stay on this device unless you use hosted MCP.
-            </p>
-          </div>
-
-          <div className="rounded-lg border border-border bg-card p-4 sm:p-6">
-            <FileDropZone
-              onFileSelect={handleFileSelect}
-              selectedFile={file}
-              onClear={() => { setFile(null); setPendingLaunch(null); }}
-            />
-
-            {pendingLaunch && (
-              <div className="mt-4 rounded border border-amber-500/40 bg-amber-500/10 p-3">
-                <p className="text-xs font-medium text-foreground">
-                  This binary already has {pendingLaunch.existing.length === 1 ? 'a context' : `${pendingLaunch.existing.length} contexts`}.
-                </p>
-                <p className="mt-1 text-[10px] font-mono text-muted-foreground">
-                  Resume keeps names, comments, and analysis. New context starts a separate history.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button size="sm" onClick={handleResumeLatest} loading={openingContextId === pendingLaunch.existing[0]?.id}>
-                    Resume {pendingLaunch.existing[0]?.name}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void handleCreateNewContext()} loading={isProcessing}>
-                    New context
-                  </Button>
+            <div className="grid grid-cols-1 content-start gap-4">
+              {file ? (
+                <Suspense fallback={<Button className="justify-self-start" disabled>Analyze</Button>}>
+                  <OpenOptions direct file={file} temporary={temporary} onTemporary={setTemporary} onOpen={launch} onLeft={refresh} onFound={onFound} />
+                </Suspense>
+              ) : <>
+                <div className="flex flex-wrap gap-2">
+                  <Button ref={chooser} onClick={() => picker.current?.click()}>Choose file</Button>
+                  <Button variant="outline" disabled={!!closed} title={closed ?? 'Open a saved RzWeb project'} onClick={files.choose}>Open project</Button>
+                  <Button variant="outline" loading={sampling} onClick={() => void trySample()}>Try a sample</Button>
                 </div>
-              </div>
-            )}
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-mono text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={cacheVersions}
-                  onChange={(event) => setCacheVersions(event.target.checked)}
-                  className="h-3 w-3 rounded border-border"
-                />
-                Cache offline
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  ref={projectInputRef}
-                  type="file"
-                  accept=".rzdb,.rzwebprj,application/octet-stream"
-                  className="hidden"
-                  onChange={handleProjectFileSelected}
-                />
-                <Button variant="outline" onClick={handleOpenProjectClick} title="Open a saved RzWeb project">
-                  <FolderOpen className="mr-1.5 h-4 w-4" />
-                  Open Project
-                </Button>
-                <Button
-                  onClick={handleOpenRizin}
-                  disabled={!file || isProcessing}
-                  loading={isProcessing && !pendingLaunch}
-                >
-                  Analyze
-                </Button>
-              </div>
+                <PrivateChoice checked={temporary} onChange={setTemporary} />
+              </>}
+              {files.view}
+              {exporting.view}
             </div>
-          </div>
-
-          <div className="mt-4 grid grid-cols-1 gap-2 sm:mt-6 sm:grid-cols-3 sm:gap-4">
-            <div className="flex items-center justify-center gap-2 rounded border border-border/50 bg-card/40 px-3 py-2 text-xs font-mono text-muted-foreground sm:justify-start sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
-              <Cpu className="h-4 w-4 text-primary" />
-              <span>WASM Powered</span>
-            </div>
-            <div className="flex items-center justify-center gap-2 rounded border border-border/50 bg-card/40 px-3 py-2 text-xs font-mono text-muted-foreground sm:justify-start sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
-              <Lock className="h-4 w-4 text-primary" />
-              <span>Local by default</span>
-            </div>
-            <div className="flex items-center justify-center gap-2 rounded border border-border/50 bg-card/40 px-3 py-2 text-xs font-mono text-muted-foreground sm:justify-start sm:border-0 sm:bg-transparent sm:px-0 sm:py-0">
-              <Code2 className="h-4 w-4 text-primary" />
-              <span>Full CLI Access</span>
-            </div>
-          </div>
-
-          {contexts.length > 0 && (
-            <div className="mt-6 rounded border border-border bg-card/50 p-3">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <p className="text-[10px] font-mono text-muted-foreground">CONTEXTS:</p>
-                <p className="text-[10px] font-mono text-muted-foreground">
-                  Click a name to resume
-                </p>
-              </div>
-              <div className="space-y-2">
-                {contexts.slice(0, 8).map((ctx) => {
-                  const isOpening = openingContextId === ctx.id;
-                  return (
-                    <div
-                      key={ctx.id}
-                      className="flex w-full items-center gap-2 rounded border border-border/60 bg-background/40 px-3 py-2"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => void resumeContext(ctx)}
-                        disabled={isOpening}
-                        className="min-w-0 flex-1 text-left transition hover:text-primary disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <div className="truncate text-xs font-mono text-foreground">{ctx.name}</div>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-mono text-muted-foreground">
-                          <span>{formatSize(ctx.fileSize)}</span>
-                          <span>{formatHash(ctx.artifactHash)}</span>
-                          <span>{ctx.job}</span>
-                          <span>{new Date(ctx.updatedAt).toLocaleDateString()}</span>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteContext(ctx.id)}
-                        className="shrink-0 rounded p-1 text-muted-foreground hover:text-destructive"
-                        title="Delete context"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {recentFiles.length > 0 && (
-            <div className="mt-4 rounded border border-border bg-card/50 p-3">
-              <p className="mb-2 text-[10px] font-mono text-muted-foreground">RECENT:</p>
-              <div className="space-y-1">
-                {recentFiles.slice(0, 3).map((recentFile) => (
-                  <div key={`${recentFile.name}-${recentFile.loadedAt}`} className="flex justify-between text-xs font-mono">
-                    <span className="max-w-[200px] truncate text-foreground">{recentFile.name}</span>
-                    <span className="text-muted-foreground">{formatSize(recentFile.size)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </main>
-
-      <footer className="border-t border-border bg-card px-4 py-3 sm:px-6">
-        <div className="flex items-center justify-center gap-4 text-[10px] font-mono text-muted-foreground">
-          <span>
-            by{' '}
-            <a href="https://github.com/IndAlok" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
-              IndAlok
-            </a>
-          </span>
-          <span className="text-border">|</span>
-          <span>
-            powered by{' '}
-            <a href="https://rizin.re" target="_blank" rel="noopener noreferrer" className="hover:text-primary">
-              Rizin
-            </a>
-          </span>
-          <span className="text-border">|</span>
-          <span>
-            <a href="https://snyk.io" target="_blank" rel="noopener noreferrer" className="hover:text-primary">
-              Secured with Snyk
-            </a>
-          </span>
-        </div>
-        <p className="mt-1.5 text-center text-[10px] font-mono text-muted-foreground">
-          <a href="https://www.simafri.com/en/" target="_blank" rel="noopener noreferrer" className="hover:text-primary">
-            Hosting sponsored by Simafri (managed VPS)
-          </a>
-        </p>
-      </footer>
+            {!file && <Reads showAll={() => setFormatsOpen(true)} />}
+          </section>
+          <Library projects={projects} cards={cards} problem={problem} refused={refused} refresh={refresh} opening={opening} exporting={exporting.busy} storage={storage}
+            onOpen={project => void resume(project)} onExport={chosen => void pack(chosen)} onAgain={setAgain} onSample={() => void trySample()} />
+        </main>
+        <NoticePlace className="max-md:sticky max-md:bottom-0 max-md:z-30" />
+        <HomeFoot showOffline={() => setSettingsDialogOpen(true, 'io')} />
+      </div>
+      <Suspense fallback={null}>
+        {again && <OpenDialog {...again} onOpen={launch} onLeft={refresh} close={() => setAgain(null)} />}
+        {sharedHash && <SharedProject key={sharedHash} hash={sharedHash} onOpen={(bundle, from) => void files.open(bundle, from)} close={closeShared} />}
+        {settingsOpen && <SettingsDialog project={null} close={() => setSettingsDialogOpen(false)} />}
+        {shortcutsOpen && <ShortcutsDialog close={() => setShortcutsDialogOpen(false)} />}
+        {formatsOpen && <FormatsDialog close={() => setFormatsOpen(false)} />}
+        {problemOpen && <ProblemDialog close={() => setProblemOpen(false)} />}
+      </Suspense>
     </div>
   );
 }

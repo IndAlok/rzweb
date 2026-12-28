@@ -1,643 +1,355 @@
-import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
-import { toast } from 'sonner';
-import { useSettingsStore, useUIStore } from '@/stores';
-import { cn } from '@/lib/utils';
-import { formatAddress } from '@/lib/utils/format';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react';
+import { Button, ContextMenu, contextMenuAt, type ContextMenuState, type MenuEntry } from '@/components/ui';
+import { useKept, useMedia, useSteady, useWiderThan } from '@/hooks';
+import { askText } from '@/lib/ask';
+import { copyRange, rangeFormats, type RangeFormat } from '@/lib/copyRange';
+import { ByteBlocks } from '@/lib/hex/blocks';
+import { byteNames, type ByteNames, type NamedParts } from '@/lib/hex/names';
+import { at, inside, moveTo, rangeOf, selecting, type ByteSelection } from '@/lib/hex/selection';
+import { columnChoices, type HexPart } from '@/lib/hex/shape';
+import { spansOf } from '@/lib/hex/spans';
+import { bytesFrom, countText, hexOf, parseOffset, pastedHex, rangeText } from '@/lib/hex/text';
+import { DECODED_BYTES } from '@/lib/hex/decoded';
+import { VALUE_BYTES } from '@/lib/hex/values';
+import { runInTurns } from '@/lib/idle';
+import { findIn } from '@/lib/panes';
 import type { RizinInstance } from '@/lib/rizin';
-import { Input } from '@/components/ui';
-import { Search, ArrowUp, ArrowDown, ChevronDown, ChevronUp, Pencil, Binary } from 'lucide-react';
+import { PAGE_HITS } from '@/lib/rizin/fileSearch';
+import { reasonOf } from '@/lib/rizin/library';
+import { useRowActions } from '@/lib/rowActions';
+import { SMALL } from '@/lib/screens';
+import { codeCommand, composes, findKey, keyText, MOD_KEY } from '@/lib/shortcuts';
+import { useShowBytes } from '@/lib/shownBytes';
+import { toast } from '@/lib/toast';
+import { useSettingsStore, useUIStore } from '@/stores';
+import { ByteChanges } from './ByteChanges';
+import { Checksums } from './Checksums';
+import { ByteField } from './hex/ByteField';
+import { ByteValues } from './hex/ByteValues';
+import { PatternForm, ResizeForm } from './hex/EditForms';
+import { removeBytes } from './hex/edits';
+import { HexGrid, type HexGridHandle, type Picked } from './hex/HexGrid';
+import { HexTools } from './hex/HexTools';
+import { searchEntries } from './hex/searchEntries';
+import { useByteMarks } from './hex/useByteMarks';
+import { useByteSearch } from './hex/useByteSearch';
+import { useNews } from './hex/useNews';
+import { useToldRange } from './hex/useToldRange';
+import { useTyping } from './hex/useTyping';
 
 interface HexViewProps {
   rizin: RizinInstance;
-  baseAddress: number;
-  totalSize: number;
-  className?: string;
+  size: number;
   writeMode?: boolean;
-  onAfterWrite?: () => void;
+  discard?: () => Promise<void>;
+  linkedOffset?: number;
+  onCursor?: (offset: number, byKey: boolean) => void;
+  addressesOf: (offset: number) => string[];
+  onCode?: (address: string) => void;
+  named: NamedParts;
+  bigEndian?: boolean;
+  valuesBeside?: () => void;
 }
 
-interface MemWindow {
-  start: number;
-  length: number;
-  bytes: Uint8Array;
-}
+const place = (offset: number) => '0x' + offset.toString(16);
 
-const ROW_HEIGHT = 22;
-const OVERSCAN = 10;
-const MAX_HITS = 1000;
-const EMPTY = new Uint8Array(0);
-const EMPTY_WINDOW: MemWindow = { start: 0, length: 0, bytes: EMPTY };
+export function HexView({ rizin, size, writeMode: writable = false, discard, linkedOffset, onCursor, addressesOf, onCode, named, bigEndian = false, valuesBeside }: HexViewProps) {
+  const pane = linkedOffset == null ? 'main' : 'second';
+  const kept = (name: string) => pane === 'main' ? 'hex:' + name : null;
+  const { hexColumns, setHexColumns, hexText, setHexText } = useSettingsStore();
+  const small = useMedia(SMALL);
+  const root = useRef<HTMLDivElement>(null);
+  const grid = useRef<HexGridHandle>(null);
+  const wide = useWiderThan(root, 640);
 
-type SearchType = 'hex' | 'string' | 'int' | 'float';
-type StringEncoding = 'ascii' | 'utf8' | 'utf16le';
+  const [wanted, setSelection] = useState(() => at(linkedOffset ?? rizin.hexCursor));
+  const selection = inside(wanted, size);
+  const { cursor, anchor } = selection;
+  const { from, to } = rangeOf(selection);
+  const latest = useRef(selection);
+  latest.current = selection;
+  useLayoutEffect(() => { rizin[pane === 'main' ? 'hexCursor' : 'paneCursor'] = cursor; }, [cursor, rizin, pane]);
+  useToldRange(rizin, from, to);
+  const news = useNews(onCursor);
+  const select = (next: ByteSelection, passing = false) => {
+    latest.current = next;
+    setSelection(next);
+    news.say(next.cursor, passing);
+  };
 
-export function HexView({ rizin, baseAddress, totalSize, className, writeMode = false, onAfterWrite }: HexViewProps) {
-  const { hexBytesPerRow } = useSettingsStore();
-  const hexTarget = useUIStore((s) => s.hexTarget);
-  // The hex view addresses the raw file (physical offsets), so the cursor is
-  // local rather than the shared virtual-address seek.
-  const [cursor, setCursor] = useState(0);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const editInputRef = useRef<HTMLInputElement>(null);
-  const cancelEditRef = useRef(false);
-  const scrollTopRef = useRef(0);
-  const fetchSeqRef = useRef(0);
-  const searchSeqRef = useRef(0);
-  const [editing, setEditing] = useState<{ addr: number; value: string } | null>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [containerHeight, setContainerHeight] = useState(600);
-  const [memWindow, setMemWindow] = useState<MemWindow>(EMPTY_WINDOW);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchType, setSearchType] = useState<SearchType>('string');
-  const [caseInsensitive, setCaseInsensitive] = useState(false);
-  const [encoding, setEncoding] = useState<StringEncoding>('ascii');
-  const [intWidth, setIntWidth] = useState<1 | 2 | 4 | 8>(4);
-  const [floatWidth, setFloatWidth] = useState<32 | 64>(32);
-  const [bigEndian, setBigEndian] = useState(false);
-  const [searchResults, setSearchResults] = useState<number[]>([]);
-  const [searchHitLen, setSearchHitLen] = useState(1);
-  const [currentSearchIndex, setCurrentSearchIndex] = useState(0);
-  const [searching, setSearching] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [showInspector, setShowInspector] = useState(false);
-  const [inspectorBE, setInspectorBE] = useState(false);
-
-  const bpr = hexBytesPerRow;
-  const windowBytes = Math.min(Math.max(bpr * 256, 8192), 65536);
-  const totalRows = Math.ceil(totalSize / bpr);
-  const totalHeight = totalRows * ROW_HEIGHT;
-  const addrBits = baseAddress + totalSize > 0xffffffff ? 64 : 32;
-  const addrColClass = addrBits === 64 ? 'w-36' : 'w-20';
-
-  const startRow = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-  const endRow = Math.min(totalRows, Math.ceil((scrollTop + containerHeight) / ROW_HEIGHT) + OVERSCAN);
-  const visibleRowCount = endRow - startRow;
-
-  // Drop any stale window when the binary or its mapped span changes.
+  // bytes can change from the terminal, a script or another view.
+  const [revision, changed] = useReducer((count: number) => count + 1, 0);
+  const [, arrived] = useReducer((count: number) => count + 1, 0);
+  const [blocks] = useState(() => new ByteBlocks((offset, length) => rizin.readCompared(offset, length), size, arrived));
+  const known = useRef({ size, revision });
+  useEffect(() => rizin.onAnalysisChanged(changed), [rizin]);
   useEffect(() => {
-    setMemWindow(EMPTY_WINDOW);
-  }, [rizin, baseAddress, totalSize]);
-
+    if (known.current.size !== size || known.current.revision !== revision) blocks.renew(size);
+    known.current = { size, revision };
+  }, [blocks, size, revision]);
   useEffect(() => {
-    if (totalSize <= 0) return;
+    blocks.retry();
+    return () => blocks.stop();
+  }, [blocks]);
 
-    const viewStartByte = startRow * bpr;
-    const viewEndByte = Math.min(endRow * bpr, totalSize);
-    const viewStartAddr = baseAddress + viewStartByte;
-    const viewEndAddr = baseAddress + viewEndByte;
-
-    const covered =
-      memWindow.length > 0 &&
-      memWindow.start <= viewStartAddr &&
-      viewEndAddr <= memWindow.start + memWindow.length;
-    if (covered) return;
-
-    const center = (viewStartByte + viewEndByte) / 2;
-    let startByte = Math.floor(center - windowBytes / 2);
-    startByte = Math.max(0, Math.min(startByte, Math.max(0, totalSize - windowBytes)));
-    startByte = Math.floor(startByte / bpr) * bpr;
-    const length = Math.min(windowBytes, totalSize - startByte);
-    const startAddr = baseAddress + startByte;
-
-    const seq = ++fetchSeqRef.current;
-    rizin
-      .readFileSlice(startAddr, length)
-      .then((bytes) => {
-        if (seq !== fetchSeqRef.current) return;
-        setMemWindow({ start: startAddr, length, bytes });
-      })
-      .catch(() => {
-        // Keep the prior window
-      });
-  }, [rizin, baseAddress, totalSize, bpr, windowBytes, startRow, endRow, memWindow]);
-
-  const visibleRows = useMemo(() => {
-    const rows: Array<{ index: number; offset: number; bytes: (number | null)[] }> = [];
-    for (let row = startRow; row < endRow; row++) {
-      const rowStartByte = row * bpr;
-      const addr = baseAddress + rowStartByte;
-      const count = Math.min(bpr, totalSize - rowStartByte);
-      const bytes: (number | null)[] = [];
-      for (let i = 0; i < count; i++) {
-        const idx = addr + i - memWindow.start;
-        bytes.push(idx >= 0 && idx < memWindow.bytes.length ? memWindow.bytes[idx] : null);
-      }
-      rows.push({ index: row, offset: addr, bytes });
-    }
-    return rows;
-  }, [startRow, endRow, bpr, baseAddress, totalSize, memWindow]);
-
-  const highlightSet = useMemo(() => {
-    const set = new Set<number>();
-    const span = Math.max(1, searchHitLen);
-    if (searchResults.length * span <= 20000) {
-      for (const r of searchResults) for (let i = 0; i < span; i++) set.add(r + i);
-    } else {
-      for (const r of searchResults) set.add(r);
-    }
-    return set;
-  }, [searchResults, searchHitLen]);
-
-  // Interpret the bytes at the cursor as the common scalar types.
-  const inspector = useMemo(() => {
-    const offset = cursor - memWindow.start;
-    if (!showInspector || offset < 0 || offset >= memWindow.bytes.length) return null;
-    const slice = memWindow.bytes.subarray(offset, offset + 8);
-    const n = slice.length;
-    const buf = new Uint8Array(8);
-    buf.set(slice);
-    const dv = new DataView(buf.buffer);
-    const le = !inspectorBE;
-    const fmtFloat = (v: number) => (Number.isFinite(v) ? (Object.is(v, -0) ? '0' : Number(v.toPrecision(7)).toString()) : String(v));
-    const rows: Array<{ label: string; value: string }> = [
-      { label: 'int8', value: n >= 1 ? String(dv.getInt8(0)) : '—' },
-      { label: 'uint8', value: n >= 1 ? String(dv.getUint8(0)) : '—' },
-      { label: 'int16', value: n >= 2 ? String(dv.getInt16(0, le)) : '—' },
-      { label: 'uint16', value: n >= 2 ? String(dv.getUint16(0, le)) : '—' },
-      { label: 'int32', value: n >= 4 ? String(dv.getInt32(0, le)) : '—' },
-      { label: 'uint32', value: n >= 4 ? String(dv.getUint32(0, le)) : '—' },
-      { label: 'int64', value: n >= 8 ? dv.getBigInt64(0, le).toString() : '—' },
-      { label: 'uint64', value: n >= 8 ? dv.getBigUint64(0, le).toString() : '—' },
-      { label: 'float32', value: n >= 4 ? fmtFloat(dv.getFloat32(0, le)) : '—' },
-      { label: 'float64', value: n >= 8 ? fmtFloat(dv.getFloat64(0, le)) : '—' },
-      { label: 'char', value: n >= 1 && slice[0] >= 0x20 && slice[0] <= 0x7e ? `'${String.fromCharCode(slice[0])}'` : '—' },
-      { label: 'binary', value: n >= 1 ? slice[0].toString(2).padStart(8, '0') : '—' },
-    ];
-    return rows;
-  }, [showInspector, inspectorBE, cursor, memWindow]);
-
+  const hexJumps = useUIStore(state => state.hexJumps);
+  const asked = pane === 'main' ? hexJumps : 0;
+  const [jump, jumped] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
+    news.forget();
+    setSelection(last => moveTo(last, linkedOffset ?? rizin.hexCursor));
+    jumped();
+  }, [asked, linkedOffset, rizin, news]);
 
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        setContainerHeight(entry.contentRect.height);
-      }
-    });
+  const [names, setNames] = useState<ByteNames>(() => new Map());
+  useEffect(() => runInTurns(byteNames(named), setNames, true), [named]);
 
-    observer.observe(container);
-    setContainerHeight(container.clientHeight);
+  const goTo = (offset: number) => {
+    select(moveTo(latest.current, offset));
+    jumped();
+  };
+  const search = useByteSearch(rizin, kept('search'), goTo);
+  const { matches } = search;
+  const found = useMemo(() => spansOf((matches?.offsets ?? []).map(offset => ({ from: offset, to: offset + matches!.length }))), [matches]);
 
-    return () => observer.disconnect();
-  }, []);
-
-  const handleScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    scrollTopRef.current = e.currentTarget.scrollTop;
-    setScrollTop(e.currentTarget.scrollTop);
-  }, []);
-
-  const scrollToRow = useCallback((row: number) => {
-    if (containerRef.current) {
-      containerRef.current.scrollTop = Math.max(0, row * ROW_HEIGHT - containerHeight / 2 + ROW_HEIGHT);
-    }
-  }, [containerHeight]);
-
-  const goToAddress = useCallback((addr: number) => {
-    const row = Math.floor((addr - baseAddress) / bpr);
-    scrollToRow(row);
-    setCursor(addr);
-  }, [baseAddress, bpr, scrollToRow, setCursor]);
-
-  // Jump to a physical offset requested from another view ("show in hex").
-  useEffect(() => {
-    if (hexTarget) goToAddress(hexTarget.offset);
-    // Re-run on each new request, even for the same offset.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hexTarget?.nonce]);
-
-  useEffect(() => {
-    if (cursor < baseAddress || cursor >= baseAddress + totalSize) return;
-    const rowTop = Math.floor((cursor - baseAddress) / bpr) * ROW_HEIGHT;
-    const viewTop = scrollTopRef.current;
-    if (rowTop < viewTop || rowTop + ROW_HEIGHT > viewTop + containerHeight) {
-      scrollToRow(Math.floor((cursor - baseAddress) / bpr));
-    }
-  }, [cursor, baseAddress, totalSize, bpr, containerHeight, scrollToRow]);
-
-  // Builds the byte pattern to search for over the raw file. Returns the needle
-  // plus a case-insensitive flag (ASCII only). null when the query is incomplete.
-  const buildNeedle = useCallback((): { needle: Uint8Array; caseInsensitive: boolean } | null => {
-    const q = searchQuery;
-    if (searchType === 'hex') {
-      const hex = q.replace(/[^0-9a-fA-F]/g, '');
-      if (hex.length < 2) return null;
-      const even = hex.length % 2 === 0 ? hex : hex.slice(0, -1);
-      const bytes = new Uint8Array(even.length / 2);
-      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(even.slice(i * 2, i * 2 + 2), 16);
-      return { needle: bytes, caseInsensitive: false };
-    }
-    if (searchType === 'string') {
-      if (!q) return null;
-      let bytes: Uint8Array;
-      if (encoding === 'utf16le') {
-        bytes = new Uint8Array(q.length * 2);
-        for (let i = 0; i < q.length; i++) {
-          const c = q.charCodeAt(i);
-          bytes[i * 2] = c & 0xff;
-          bytes[i * 2 + 1] = (c >> 8) & 0xff;
-        }
-      } else if (encoding === 'utf8') {
-        bytes = new TextEncoder().encode(q);
-      } else {
-        bytes = new Uint8Array(q.length);
-        for (let i = 0; i < q.length; i++) bytes[i] = q.charCodeAt(i) & 0xff;
-      }
-      return { needle: bytes, caseInsensitive };
-    }
-    if (searchType === 'int') {
-      const trimmed = q.trim();
-      if (!/^-?(0x[0-9a-fA-F]+|\d+)$/.test(trimmed)) return null;
-      const mask = (1n << BigInt(intWidth * 8)) - 1n;
-      const u = BigInt(trimmed) & mask;
-      const bytes = new Uint8Array(intWidth);
-      const dv = new DataView(bytes.buffer);
-      if (intWidth === 1) dv.setUint8(0, Number(u));
-      else if (intWidth === 2) dv.setUint16(0, Number(u), !bigEndian);
-      else if (intWidth === 4) dv.setUint32(0, Number(u), !bigEndian);
-      else dv.setBigUint64(0, u, !bigEndian);
-      return { needle: bytes, caseInsensitive: false };
-    }
-    const num = Number(q);
-    if (!Number.isFinite(num) || q.trim() === '') return null;
-    const bytes = new Uint8Array(floatWidth / 8);
-    const dv = new DataView(bytes.buffer);
-    if (floatWidth === 32) dv.setFloat32(0, num, !bigEndian);
-    else dv.setFloat64(0, num, !bigEndian);
-    return { needle: bytes, caseInsensitive: false };
-  }, [searchQuery, searchType, caseInsensitive, encoding, intWidth, floatWidth, bigEndian]);
-
-  const handleSearch = useCallback(async () => {
-    const built = buildNeedle();
-    setHasSearched(true);
-    if (!built) {
-      setSearchResults([]);
-      return;
-    }
-    const seq = ++searchSeqRef.current;
-    setSearching(true);
+  // shown optimistically, reverted if refused.
+  const patch = async (offset: number, hex: string) => {
+    const bytes = pastedHex(hex);
+    if (bytes) blocks.put(offset, bytes);
     try {
-      const matches = await rizin.searchFileBytes(built.needle, built.caseInsensitive);
-      if (seq !== searchSeqRef.current) return;
-      setSearchResults(matches.slice(0, MAX_HITS));
-      setSearchHitLen(Math.max(1, built.needle.length));
-      setCurrentSearchIndex(0);
-      if (matches.length > 0) goToAddress(matches[0]);
-    } catch {
-      if (seq === searchSeqRef.current) setSearchResults([]);
-    } finally {
-      if (seq === searchSeqRef.current) setSearching(false);
+      const result = await rizin.patchFile(offset, hex);
+      if (!result.ok) throw new Error(result.error ?? 'Write failed');
+    } catch (error) {
+      blocks.renew(size);
+      throw error;
     }
-  }, [buildNeedle, rizin, goToAddress]);
-
-  const navigateResult = useCallback((direction: 1 | -1) => {
-    if (searchResults.length === 0) return;
-    const next = (currentSearchIndex + direction + searchResults.length) % searchResults.length;
-    setCurrentSearchIndex(next);
-    goToAddress(searchResults[next]);
-  }, [searchResults, currentSearchIndex, goToAddress]);
-
-  const resetSearch = useCallback(() => {
-    setSearchResults([]);
-    setHasSearched(false);
-  }, []);
-
-  // Locking editing discards any in-progress byte edit.
-  useEffect(() => {
-    if (!writeMode) setEditing(null);
-  }, [writeMode]);
-
-  useEffect(() => {
-    if (editing) editInputRef.current?.focus();
-  }, [editing]);
-
-  const beginEdit = useCallback((addr: number, current: number | null) => {
-    if (!writeMode || current === null) return;
-    cancelEditRef.current = false;
-    setEditing({ addr, value: '' });
-  }, [writeMode]);
-
-  const cancelEdit = useCallback(() => {
-    cancelEditRef.current = true;
-    setEditing(null);
-  }, []);
-
-  const commitEdit = useCallback(async () => {
-    // Escape sets this before the unmount blur fires, so skip the commit.
-    if (cancelEditRef.current) {
-      cancelEditRef.current = false;
-      return;
+  };
+  // the cursor advances before the write returns, so typing does not wait.
+  const write = async (offset: number, hex: string, next?: number) => {
+    if (next !== undefined) select(moveTo(latest.current, next), true);
+    try {
+      await patch(offset, hex);
+      return true;
+    } catch (error) {
+      if (next !== undefined && latest.current.cursor === next) select(moveTo(latest.current, offset), true);
+      toast.error(`Byte at ${place(offset)} not changed`, { description: reasonOf(error) });
+      return false;
     }
-    if (!editing) return;
-    const value = editing.value;
-    const addr = editing.addr;
-    setEditing(null);
-    if (value.length === 0) return;
+  };
+  const { typing, ...typed } = useTyping({ writable, size, write });
+  const [part, setPart] = useState<HexPart>('bytes');
+  const locked = writable ? undefined : 'Unlock editing first.';
+  const edit = (run: () => void) => { if (locked) toast.info(locked); else run(); };
+  const open = (offset: number, where: HexPart, text = '') => edit(() => {
+    if (blocks.piece(offset, offset + 1)) typed.open(offset, where, text);
+  });
 
-    const result = await rizin.patchFile(addr, value);
-    if (!result.ok) {
-      toast.error(result.error ?? 'Write failed');
-      return;
+  const paste = async (text: string, asText: boolean) => {
+    const bytes = asText ? new TextEncoder().encode(text) : bytesFrom(text);
+    if (!bytes.length) return;
+    const start = from;
+    if (start + bytes.length > size) throw new Error(`${countText(bytes.length)} do not fit before the end of the file.`);
+    select(selecting(start, start + bytes.length));
+    jumped();
+    try {
+      await patch(start, hexOf(bytes));
+    } catch (error) {
+      select(at(start));
+      throw error;
     }
-    // Refetch the window so the patched byte shows immediately.
-    fetchSeqRef.current++;
-    setMemWindow(EMPTY_WINDOW);
-    onAfterWrite?.();
-  }, [editing, rizin, onAfterWrite]);
+  };
 
-  const jumpToStart = useCallback(() => {
-    if (containerRef.current) containerRef.current.scrollTop = 0;
-  }, []);
+  const showAgain = () => {
+    typed.cancel();
+    select(at(Math.min(latest.current.cursor, rizin.imageSize - 1)));
+    jumped();
+  };
+  const replay = async (direction: 'undo' | 'redo') => {
+    try {
+      const { offset } = await rizin.replayEdit(direction);
+      select(at(Math.min(offset, rizin.imageSize - 1)));
+      jumped();
+    } catch (error) { toast.error(reasonOf(error)); }
+  };
+  const remove = async () => {
+    if (!await removeBytes(rizin, size, from, to)) return;
+    select(at(Math.min(from, rizin.imageSize - 1)));
+    jumped();
+  };
 
-  const jumpToEnd = useCallback(() => {
-    if (containerRef.current) containerRef.current.scrollTop = totalHeight - containerHeight;
-  }, [totalHeight, containerHeight]);
+  const [form, setForm] = useState<'resize' | 'fill' | 'insert' | null>(null);
+  const [sums, setSums] = useState(false);
+  const closeForm = () => {
+    setForm(null);
+    grid.current?.focus();
+  };
+  const [showChanges, setShowChanges] = useKept(kept('changes'), false);
+  const [showValues, setShowValues] = useKept(kept('values'), false);
+  const toggleValues = () => {
+    valuesBeside?.();
+    setShowValues(!valuesBeside && !showValues);
+  };
 
-  if (totalSize <= 0) {
-    return (
-      <div className={cn('flex h-full items-center justify-center bg-background text-muted-foreground', className)}>
-        No mapped data to display
-      </div>
-    );
-  }
+  const addresses = useMemo(() => addressesOf(cursor), [addressesOf, cursor]);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const range = { length: to - from, name: 'range-' + from.toString(16), read: async () => blocks.piece(from, to)?.bytes ?? rizin.readFileSlice(from, to - from), save: () => rizin.exportRange(from, to - from) };
+  const copy = (format: RangeFormat) => void copyRange(range, format);
+  const goToOffset = async () => {
+    await askText('Go to offset', {
+      accept: 'Go', value: place(cursor), code: true, label: 'Offset in the file', hint: `Up to ${place(size - 1)}. +0x10 and -16 step from here.`,
+      take: text => {
+        const offset = parseOffset(text, cursor, size);
+        if (offset === null) throw new Error(`Enter an offset from 0 to ${place(size - 1)}.`);
+        goTo(offset);
+      },
+    });
+  };
 
+  const many = to - from > 1;
+  const goToCode: MenuEntry[] = !onCode ? [] : addresses.length > 1
+    ? [{ label: 'Code at', items: () => addresses.map(address => ({ label: address, run: () => onCode(address) })) }]
+    : [{ label: addresses.length ? 'Code at ' + addresses[0] : 'Go to code', run: () => onCode(addresses[0]), blocked: addresses.length ? undefined : 'Not mapped' }];
+  const copyHex = { label: 'Copy hex', run: () => copy('hex'), keys: keyText([MOD_KEY, 'C']), hint: countText(to - from) };
+  const mark = { label: anchor === null ? 'Start selection' : 'Clear selection', run: () => select({ cursor, anchor: anchor === null ? cursor : null, held: anchor === null }, true) };
+  const selectionEntries = (): MenuEntry[] => [
+    { label: 'Copy or save range', items: () => rangeFormats.map(([format, label]) => ({ label, run: () => copy(format) })) },
+    mark,
+    { label: 'Checksums', run: () => setSums(true) },
+    { label: 'Select all', run: () => select({ cursor: size - 1, anchor: 0, held: false }, true), keys: keyText([MOD_KEY, 'A']) },
+  ];
+  const editEntries = (): MenuEntry[] => [
+    { label: 'Edit byte', run: () => open(cursor, 'bytes'), keys: part === 'bytes' ? 'Enter' : 'Shift+Enter', blocked: locked },
+    { label: 'Edit text', run: () => open(cursor, 'text'), keys: part === 'text' ? 'Enter' : 'Shift+Enter', blocked: locked },
+    { label: 'Paste bytes', run: () => void askText('Paste bytes at ' + place(from), { accept: 'Paste', lines: true, code: true, label: 'Bytes or text', hint: 'Hex digits become bytes, anything else is taken as UTF-8 text.', take: text => paste(text, false) }), blocked: locked, keys: keyText([MOD_KEY, 'V']) },
+    { label: 'Fill range', run: () => setForm('fill'), blocked: locked ?? (many ? undefined : 'Select more than one byte.') },
+    { label: 'Insert bytes', run: () => setForm('insert'), blocked: locked, keys: 'Insert' },
+    { label: many ? 'Remove bytes' : 'Remove byte', run: () => void remove(), blocked: locked, keys: 'Delete' },
+    { label: 'Undo', run: () => void replay('undo'), blocked: locked ?? (rizin.edits.undo ? undefined : 'There is no byte edit to undo.'), keys: keyText([MOD_KEY, 'Z']) },
+    { label: 'Redo', run: () => void replay('redo'), blocked: locked ?? (rizin.edits.redo ? undefined : 'There is no byte edit to redo.'), keys: keyText(['Shift', MOD_KEY, 'Z']) },
+  ];
+  const shownText = hexText ?? !small;
+  const entries = (): MenuEntry[] => [
+    ...wide ? [] : searchEntries(search),
+    ...[
+      { label: 'Go to offset', run: () => void goToOffset(), keys: keyText([MOD_KEY, 'G']) },
+      { label: 'Jump to start', run: () => goTo(0), keys: keyText([MOD_KEY, 'Home']) },
+      { label: 'Jump to end', run: () => goTo(size - 1), keys: keyText([MOD_KEY, 'End']) },
+      null,
+      ...selectionEntries(),
+      null,
+      ...editEntries(),
+    ].map(entry => entry?.run ? { ...entry, run: () => { grid.current?.focus(); entry.run!(); } } : entry),
+    { label: 'Resize', hint: countText(size), run: () => setForm(form === 'resize' ? null : 'resize'), checked: form === 'resize' && writable, blocked: locked },
+    { label: 'Changes', run: () => setShowChanges(!showChanges), checked: showChanges },
+    null,
+    { label: 'Search alignment', hint: String(search.query.alignment), items: () => [1, 2, 4, 8, 16].map(alignment =>
+      ({ label: 'Align ' + alignment, run: () => search.act.change({ alignment }), checked: alignment === search.query.alignment, choice: true })) },
+    { label: 'Reverse', run: () => search.act.change({ reverse: !search.query.reverse }), checked: search.query.reverse },
+    ...matches?.offsets.length ? [
+      ...matches.count > PAGE_HITS ? [
+        { label: 'Prev page', run: () => void search.act.find(matches.page - 1), blocked: matches.page ? undefined : 'This is the first page.' },
+        { label: 'Next page', run: () => void search.act.find(matches.page + 1), blocked: (matches.page + 1) * PAGE_HITS < matches.count ? undefined : 'This is the last page.' },
+      ] : [],
+      { label: 'Export page', run: search.act.save },
+    ] : [],
+    null,
+    { label: 'Columns', hint: hexColumns ? String(hexColumns) : 'by width', items: () => ([0, ...columnChoices] as const).map(columns =>
+      ({ label: columns ? String(columns) : 'By the width', run: () => setHexColumns(columns), checked: columns === hexColumns, choice: true })) },
+    { label: 'Text column', run: () => setHexText(!shownText), checked: shownText },
+    { label: 'Data inspector', run: toggleValues, checked: showValues || !!valuesBeside },
+  ];
+
+  const on = useSteady({
+    pick: (offset: number, { extend, passing, part: chosen }: Picked) => {
+      select(moveTo(latest.current, offset, extend), passing);
+      if (chosen) setPart(chosen);
+    },
+    range: (next: ByteSelection, { passing, part: chosen }: Picked) => {
+      select(next, passing);
+      if (chosen) setPart(chosen);
+    },
+    open: (offset: number, where: HexPart) => open(offset, where),
+    menu: (event: MouseEvent<HTMLDivElement>, cell: Element | null) => {
+      const box = cell?.getBoundingClientRect();
+      setMenu({ ...contextMenuAt(event, rangeText(from, to), [...goToCode, copyHex, ...selectionEntries(), null, ...editEntries()]), ...box && { x: box.left, y: box.bottom } });
+    },
+    row: (): MenuEntry[] => [
+      { ...copyHex, label: many ? 'Copy ' + countText(to - from) : 'Copy byte' },
+      ...!onCode ? [] : [{ label: 'Go to code', run: () => onCode(addresses[0]), blocked: addresses.length ? undefined : 'Not mapped' }],
+      mark, null, ...addresses.length > 1 ? goToCode : [], ...selectionEntries().filter(entry => entry !== mark), null, ...editEntries(),
+    ],
+    write: (offset: number, bytes: Uint8Array) => write(offset, hexOf(bytes)),
+    entries, goTo, values: toggleValues, again: showAgain,
+    key: (event: KeyboardEvent<HTMLDivElement>) => {
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      if (event.ctrlKey || event.metaKey) {
+        if (key === 'a') select({ cursor: size - 1, anchor: 0, held: false }, true);
+        else if (key === 'c') copy(part === 'text' ? 'utf8' : 'hex');
+        else if (key === 'g') void goToOffset();
+        else if (writable && key === 'z') void replay(event.shiftKey ? 'redo' : 'undo');
+        else if (writable && key === 'y') void replay('redo');
+        else return;
+      } else if (key === 'Enter') open(cursor, event.shiftKey === (part === 'bytes') ? 'text' : 'bytes');
+      else if (key === 'Escape' && anchor !== null) select(at(cursor), true);
+      else if (key === 'Insert') edit(() => setForm('insert'));
+      else if (key === 'Delete') edit(() => void remove());
+      else if (writable && !composes(event.nativeEvent) && (part === 'text' ? event.key.length === 1 : /^[0-9a-f]$/.test(key))) open(cursor, part, event.key);
+      else if (locked && (part === 'text' ? event.key.length === 1 : /^[0-9a-f]$/.test(key)) && !codeCommand(event.nativeEvent, 'hex')) toast.info(locked);
+      else return;
+      event.preventDefault();
+    },
+  });
+  useRowActions(useMemo(() => small && pane === 'main' ? { label: rangeText(from, to), entries: on.row, anchored: anchor !== null, addresses, writable } : null,
+    [small, pane, from, to, anchor, addresses, writable, on]));
+
+  useEffect(() => blocks.hold(cursor, cursor + VALUE_BYTES - 1, from, Math.min(to, from + DECODED_BYTES) - 1), [blocks, cursor, from, to]);
+  const ahead = blocks.piece(cursor, Math.min(cursor + VALUE_BYTES, size))?.bytes ?? null;
+  const marks = useByteMarks(rizin, revision, named, ahead !== null);
+  // unchanged bytes keep the same array, so nothing around rerenders.
+  const values = useMemo(() => ahead && ahead.slice(), [cursor, ahead && hexOf(ahead)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = many ? blocks.piece(from, Math.min(to, from + DECODED_BYTES))?.bytes : undefined;
+  const selected = useMemo(() => chosen ? chosen.slice() : null, [from, chosen && hexOf(chosen)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useShowBytes(pane, useMemo(() => ({ cursor, from, to, size, bytes: values, selection: selected, big: bigEndian, addresses, open: onCode, write: writable ? on.write : null }),
+    [cursor, from, to, size, values, selected, bigEndian, addresses, onCode, writable, on]));
+
+  // same element as below, as its width is observed. a closing engine has no bytes either.
+  if (size <= 0) return <div ref={root} className="h-full bg-sheet p-3 text-ink-2">This file has no bytes.</div>;
   return (
-    <div className={cn('flex flex-col h-full bg-background font-mono overflow-hidden', className)}>
-      <header className="flex h-9 items-center border-b border-border bg-muted/30 px-3 gap-3 shrink-0">
-        <span className="hidden whitespace-nowrap text-[10px] font-medium text-muted-foreground sm:inline">
-          {totalSize.toLocaleString()} bytes • {totalRows.toLocaleString()} rows
-        </span>
-        <span className="hidden text-[10px] text-muted-foreground lg:inline">
-          Row {Math.floor(scrollTop / ROW_HEIGHT) + 1}
-        </span>
-        {writeMode && (
-          <span
-            className="inline-flex items-center gap-1 rounded-sm bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-500"
-            title="Double-click a byte to edit"
-          >
-            <Pencil className="h-2.5 w-2.5" />
-            Edit
-          </span>
-        )}
-        <div className="hidden gap-1 md:flex">
-          <button onClick={jumpToStart} className="p-1 hover:bg-accent rounded" title="Jump to start">
-            <ChevronUp className="h-3 w-3" />
-          </button>
-          <button onClick={jumpToEnd} className="p-1 hover:bg-accent rounded" title="Jump to end">
-            <ChevronDown className="h-3 w-3" />
-          </button>
-        </div>
-        <button
-          onClick={() => setShowInspector((v) => !v)}
-          className={cn('rounded p-1 hover:bg-accent', showInspector && 'text-primary')}
-          title="Data inspector"
-        >
-          <Binary className="h-3.5 w-3.5" />
-        </button>
-        <div className="flex-1" />
-        <div className="flex items-center gap-1">
-          <select
-            value={searchType}
-            onChange={(e) => { setSearchType(e.target.value as SearchType); resetSearch(); }}
-            className="h-6 rounded border border-border bg-background px-1 text-[11px]"
-            title="Search type"
-          >
-            <option value="hex">Hex</option>
-            <option value="string">Text</option>
-            <option value="int">Int</option>
-            <option value="float">Float</option>
-          </select>
-
-          {searchType === 'string' && (
-            <>
-              <button
-                onClick={() => { setCaseInsensitive((v) => !v); resetSearch(); }}
-                title={caseInsensitive ? 'Case-insensitive (click for case-sensitive)' : 'Case-sensitive (click to ignore case)'}
-                className={cn('h-6 rounded border px-1.5 text-[11px] font-medium', caseInsensitive ? 'border-border text-muted-foreground' : 'border-primary text-primary')}
-              >
-                Aa
-              </button>
-              <select
-                value={encoding}
-                onChange={(e) => { setEncoding(e.target.value as StringEncoding); resetSearch(); }}
-                className="h-6 rounded border border-border bg-background px-1 text-[11px]"
-                title="Encoding"
-              >
-                <option value="ascii">ASCII</option>
-                <option value="utf8">UTF-8</option>
-                <option value="utf16le">UTF-16</option>
-              </select>
-            </>
-          )}
-          {(searchType === 'int' || searchType === 'float') && (
-            <>
-              <select
-                value={searchType === 'int' ? intWidth : floatWidth}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  if (searchType === 'int') setIntWidth(n as 1 | 2 | 4 | 8);
-                  else setFloatWidth(n as 32 | 64);
-                  resetSearch();
-                }}
-                className="h-6 rounded border border-border bg-background px-1 text-[11px]"
-                title="Width"
-              >
-                {searchType === 'int'
-                  ? [1, 2, 4, 8].map((w) => <option key={w} value={w}>{w}B</option>)
-                  : [32, 64].map((w) => <option key={w} value={w}>{w}b</option>)}
-              </select>
-              <button
-                onClick={() => { setBigEndian((v) => !v); resetSearch(); }}
-                title={bigEndian ? 'Big-endian (click for little-endian)' : 'Little-endian (click for big-endian)'}
-                className="h-6 rounded border border-border px-1.5 text-[11px] font-medium text-muted-foreground"
-              >
-                {bigEndian ? 'BE' : 'LE'}
-              </button>
-            </>
-          )}
-
-          <div className="relative flex items-center">
-            <Search className="absolute left-2 h-3 w-3 text-muted-foreground" />
-            <Input
-              placeholder={searchType === 'hex' ? 'deadbeef' : searchType === 'string' ? 'text…' : searchType === 'int' ? '0x1000' : '3.14'}
-              value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); resetSearch(); }}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter') return;
-                if (searchResults.length > 0) navigateResult(e.shiftKey ? -1 : 1);
-                else handleSearch();
-              }}
-              className="pl-7 h-6 text-[11px] w-32"
-            />
-          </div>
-
-          <button onClick={handleSearch} className="rounded p-1 hover:bg-accent" title="Search (Enter)">
-            <Search className="h-3 w-3" />
-          </button>
-
-          {searching && <span className="text-[10px] text-muted-foreground">…</span>}
-          {!searching && searchResults.length > 0 && (
-            <>
-              <span className="whitespace-nowrap text-[10px] tabular-nums text-muted-foreground">
-                {currentSearchIndex + 1}/{searchResults.length}
-              </span>
-              <button onClick={() => navigateResult(-1)} className="rounded p-0.5 hover:bg-accent" title="Previous (Shift+Enter)">
-                <ArrowUp className="h-3 w-3" />
-              </button>
-              <button onClick={() => navigateResult(1)} className="rounded p-0.5 hover:bg-accent" title="Next (Enter)">
-                <ArrowDown className="h-3 w-3" />
-              </button>
-            </>
-          )}
-          {!searching && hasSearched && searchResults.length === 0 && (
-            <span className="whitespace-nowrap text-[10px] text-muted-foreground">No matches</span>
-          )}
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-6 items-center border-b border-border bg-muted/20 px-3 text-[9px] font-medium text-muted-foreground uppercase tracking-wider shrink-0">
-        <div className={cn(addrColClass, 'shrink-0')}>Offset</div>
-        <div className="flex-1 text-center">Hex</div>
-        <div className="w-36 text-center border-l border-border pl-2">ASCII</div>
-      </header>
-
-      <div ref={containerRef} className="flex-1 overflow-auto" onScroll={handleScroll}>
-        <div style={{ height: totalHeight, position: 'relative' }}>
-          {visibleRows.map((line) => {
-            const isCurrentRow = line.offset <= cursor && cursor < line.offset + bpr;
-            return (
-              <div
-                key={line.offset}
-                style={{
-                  position: 'absolute',
-                  top: line.index * ROW_HEIGHT,
-                  left: 0,
-                  right: 0,
-                  height: ROW_HEIGHT,
-                }}
-                className={cn(
-                  'flex items-center px-3 text-xs hover:bg-accent/20',
-                  isCurrentRow && 'bg-primary/10'
-                )}
-              >
-                <div
-                  className={cn(addrColClass, 'shrink-0 text-code-address opacity-70 cursor-pointer hover:opacity-100')}
-                  onClick={() => setCursor(line.offset)}
-                >
-                  {formatAddress(line.offset, addrBits)}
-                </div>
-
-                <div className="flex-1 flex gap-0.5 justify-center">
-                  {line.bytes.map((byte, i) => {
-                    const byteAddr = line.offset + i;
-                    const isCurrent = byteAddr === cursor;
-                    const isSearchHit = highlightSet.has(byteAddr);
-                    if (editing && editing.addr === byteAddr) {
-                      return (
-                        <input
-                          key={i}
-                          ref={editInputRef}
-                          value={editing.value}
-                          onChange={(e) =>
-                            setEditing({ addr: byteAddr, value: e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 2) })
-                          }
-                          onBlur={commitEdit}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') commitEdit();
-                            else if (e.key === 'Escape') cancelEdit();
-                          }}
-                          className="w-5 text-center text-[11px] tabular-nums rounded-sm bg-primary text-primary-foreground outline-none ring-1 ring-primary-foreground/60 lowercase"
-                        />
-                      );
-                    }
-                    return (
-                      <span
-                        key={i}
-                        onClick={() => setCursor(byteAddr)}
-                        onDoubleClick={() => beginEdit(byteAddr, byte)}
-                        title={writeMode && byte !== null ? 'Double-click to edit' : undefined}
-                        className={cn(
-                          'w-5 text-center text-[11px] tabular-nums cursor-pointer rounded-sm',
-                          byte === null
-                            ? 'text-muted-foreground/30'
-                            : byte === 0
-                              ? 'text-muted-foreground/25'
-                              : 'text-foreground',
-                          isCurrent && 'bg-primary text-primary-foreground font-semibold',
-                          isSearchHit && !isCurrent && 'bg-yellow-400/80 text-black',
-                          writeMode && byte !== null && !isCurrent && 'hover:bg-primary/30'
-                        )}
-                      >
-                        {byte === null ? '··' : byte.toString(16).padStart(2, '0')}
-                      </span>
-                    );
-                  })}
-                  {line.bytes.length < bpr && Array(bpr - line.bytes.length).fill(0).map((_, i) => (
-                    <span key={`pad-${i}`} className="w-5" />
-                  ))}
-                </div>
-
-                <div className="w-36 shrink-0 whitespace-pre border-l border-border/40 pl-2 text-[11px] tabular-nums tracking-tight text-muted-foreground">
-                  {line.bytes.map((byte, i) => {
-                    const byteAddr = line.offset + i;
-                    const isCurrent = byteAddr === cursor;
-                    const isSearchHit = highlightSet.has(byteAddr);
-                    const printable = byte !== null && byte >= 0x20 && byte <= 0x7e;
-                    return (
-                      <span
-                        key={i}
-                        onClick={() => setCursor(byteAddr)}
-                        className={cn(
-                          'cursor-pointer',
-                          !printable && 'text-muted-foreground/40',
-                          isCurrent && 'bg-primary text-primary-foreground',
-                          isSearchHit && !isCurrent && 'bg-yellow-400/80 text-black'
-                        )}
-                      >
-                        {printable ? String.fromCharCode(byte as number) : '·'}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-        </div>
-
-        {showInspector && inspector && (
-          <aside className="w-44 shrink-0 overflow-auto border-l border-border bg-muted/20 p-2">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Inspector</span>
-              <button
-                onClick={() => setInspectorBE((v) => !v)}
-                className="rounded border border-border px-1 text-[10px] font-medium text-muted-foreground hover:text-foreground"
-                title={inspectorBE ? 'Big-endian (click for little-endian)' : 'Little-endian (click for big-endian)'}
-              >
-                {inspectorBE ? 'BE' : 'LE'}
-              </button>
+    <div ref={root} className="flex h-full min-w-0 flex-col bg-sheet"
+      onBlur={news.flush} onPaste={(event: ClipboardEvent) => {
+        if ((event.target as Element).closest('input, textarea')) return;
+        event.preventDefault();
+        const text = event.clipboardData.getData('text/plain');
+        edit(() => void paste(text, part === 'text').catch(error => toast.error('Bytes not pasted', { description: reasonOf(error) })));
+      }} onKeyDown={event => {
+        // the page only finds the main view's search.
+        if (!findKey(event) || !findIn(event.currentTarget)) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}>
+      <HexTools search={search} size={size} wide={wide} more={on.entries} values={showValues || !!valuesBeside} onValues={on.values} />
+      {writable && form === 'resize' && <ResizeForm rizin={rizin} size={size} close={closeForm} done={showAgain} />}
+      {writable && (form === 'fill' || form === 'insert') && <PatternForm key={form} kind={form} rizin={rizin} size={size} from={from} to={to} close={closeForm} done={(start, end) => {
+        select(selecting(start, end));
+        jumped();
+      }} />}
+      {showChanges && <ByteChanges rizin={rizin} seek={on.goTo} revision={revision} editable={writable} onReset={on.again} discard={discard} />}
+      <div className={wide ? 'flex min-h-0 flex-1' : 'flex min-h-0 flex-1 flex-col'}>
+        <div className="relative min-h-0 min-w-0 flex-1">
+          <HexGrid ref={grid} size={size} columns={hexColumns} text={hexText ?? (small ? 'spare' : true)} selection={selection} jump={jump} blocks={blocks}
+            names={names} found={found} marks={marks} writable={writable} onPick={on.pick} onRange={on.range} onOpen={on.open} onKey={on.key} onMenu={on.menu}
+            field={typing && { at: typing.at, part: typing.part, content: <ByteField typing={typing} {...typed} leave={() => grid.current?.focus()} /> }} />
+          {blocks.failure !== null && !rizin.closed && (
+            <div role="alert" className="absolute inset-x-0 top-[var(--row)] flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule bg-sheet px-3 py-2">
+              <span className="font-semibold">Bytes not loaded</span><span className="text-ink-2">{blocks.failure}</span>
+              <Button variant="outline" size="sm" onClick={() => blocks.retry()}>Try again</Button>
             </div>
-            <table className="w-full text-[11px]">
-              <tbody>
-                {inspector.map((row) => (
-                  <tr key={row.label} className="border-b border-border/40 last:border-0">
-                    <td className="py-0.5 pr-2 text-muted-foreground">{row.label}</td>
-                    <td className="break-all py-0.5 text-right font-mono tabular-nums text-foreground">{row.value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </aside>
-        )}
+          )}
+        </div>
+        {showValues && !valuesBeside && <ByteValues pane={pane} below={!wide} />}
       </div>
-
-      <footer className="flex h-5 items-center justify-between border-t border-border bg-muted/20 px-3 text-[9px] text-muted-foreground shrink-0">
-        <span>Viewing {visibleRowCount} of {totalRows.toLocaleString()} rows</span>
-        <span>Current: {formatAddress(cursor, addrBits)}</span>
-      </footer>
+      {sums && <Checksums rizin={rizin} revision={revision} from={from} to={to} size={size} close={() => setSums(false)} />}
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );
 }

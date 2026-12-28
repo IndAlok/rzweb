@@ -3,8 +3,7 @@ set -e
 
 echo "=== RzWeb Build Script ==="
 
-# Vite 7 needs Node 20.19+ (crypto.hash). Cloudflare Pages v2 still injects
-# Node 18 via NODE_VERSION even when .nvmrc pins 22.12.0.
+# vite 7 needs node 20.19 or newer. cloudflare pages can still bring node 18, whatever .nvmrc says.
 node_ok() {
     node -e 'const [maj,min]=process.versions.node.split(".").map(Number); process.exit((maj===20&&min>=19)||maj>=22?0:1)'
 }
@@ -33,20 +32,14 @@ if ! node_ok; then
     echo "Now using $(command -v node) $(node -v)"
 fi
 
-echo "Downloading rizin.js..."
-curl -fL "https://indalok.github.io/rzwasi/rizin.js" -o public/rizin.js
-echo "Downloaded rizin.js to public/"
-
-echo "Fetching Rizin version..."
-RIZIN_VERSION=$(curl -fsSL "https://indalok.github.io/rzwasi/VERSION" 2>/dev/null | tr -d '\r\n' || echo "unknown")
-echo "Rizin version: $RIZIN_VERSION"
-echo "$RIZIN_VERSION" > public/VERSION
-
 echo "Installing dependencies..."
 npm ci
 
+# a preview of a branch takes the engine that is published, whatever it is.
+if [ -n "$CF_PAGES_BRANCH" ] && [ "$CF_PAGES_BRANCH" != main ]; then export RZWEB_UNPINNED_ENGINE=1; fi
+
 echo "Building..."
-VITE_RIZIN_VERSION="$RIZIN_VERSION" npm run build
+npm run build
 
 echo "=== Build Complete ==="
 ls -la dist/

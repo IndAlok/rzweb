@@ -1,0 +1,5 @@
+# made here
+=PC	pc
+=SP	sp
+gpr	pc	.64	0	0
+gpr	sp	.64	8	0

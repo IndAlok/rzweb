@@ -1,49 +1,51 @@
+import './lib/compat';
 import { createRoot } from 'react-dom/client';
-import { RouterProvider, createBrowserRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ErrorBoundary } from 'react-error-boundary';
 
 import { ThemeProvider, ToastProvider } from '@/providers';
-import { TooltipProvider } from '@/components/ui';
-import { HomePage, AnalysisPage } from '@/pages';
+import HomePage from '@/pages/HomePage';
+import { CurrentPage } from '@/components/CurrentPage';
 import { ErrorFallback } from '@/components/ErrorFallback';
+import { noteFailure } from '@/lib/failures';
+import { watchFieldNames } from '@/lib/fieldNames';
+import { watchFileFields } from '@/lib/filePicker';
+import { watchInstall, watchUpdate } from '@/lib/installed';
+import { watchKeys } from '@/lib/keys';
+import { watchMemory } from '@/lib/memory';
+import { startRouter } from '@/lib/router';
+import { watchHeight } from '@/lib/screens';
+import { watchStorage } from '@/lib/standstill';
+import { watchTranslation } from '@/lib/translation';
 
+// bundled here, as a view would silently open unstyled if its sheet failed.
+import '@xterm/xterm/css/xterm.css';
 import './index.css';
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 60 * 5,
-      gcTime: 1000 * 60 * 30,
-      retry: 1,
-    },
-  },
+startRouter({
+  '/': { Page: HomePage },
+  '/analyze': { load: async () => (await import('@/pages/AnalysisPage')).default },
 });
-
-const router = createBrowserRouter([
-  {
-    path: '/',
-    element: <HomePage />,
-  },
-  {
-    path: '/analyze',
-    element: <AnalysisPage />,
-  },
-]);
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Root element not found');
 
+watchKeys();
+watchTranslation();
+watchInstall();
+watchUpdate();
+watchHeight();
+watchFileFields();
+watchFieldNames();
+// safari 14 to 18 refuse fonts requested after the offline worker takes over.
+document.fonts.forEach(face => void face.load().catch(() => undefined));
+watchMemory();
+watchStorage();
 createRoot(container).render(
-  <ErrorBoundary FallbackComponent={ErrorFallback}>
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider defaultTheme="rizin-dark">
-        <TooltipProvider>
-          <ToastProvider>
-            <RouterProvider router={router} />
-          </ToastProvider>
-        </TooltipProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
+  <ErrorBoundary FallbackComponent={ErrorFallback} onError={error => noteFailure('page', error)}>
+    <ThemeProvider>
+      <ToastProvider>
+        <CurrentPage />
+      </ToastProvider>
+    </ThemeProvider>
   </ErrorBoundary>
 );

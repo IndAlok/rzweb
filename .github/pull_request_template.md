@@ -1,29 +1,13 @@
-<!-- Thanks for contributing to RzWeb! Please fill out the sections below. -->
+## What changes, and why
 
-## Summary
+<!-- Closes #123 -->
 
-<!-- What does this PR do, and why? -->
+## Checks
 
-## Related issues
+- [ ] `npm run lint`, `npm run typecheck` and `npm test` pass
+- [ ] `RZWEB_UNPINNED_ENGINE=1 npm run build` works
+- [ ] I tried the change in the running app
 
-<!-- e.g. Closes #123 -->
+## Screenshots
 
-## Type of change
-
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Refactor / cleanup
-- [ ] Documentation
-- [ ] CI / tooling
-
-## Checklist
-
-- [ ] `npm run lint` passes (0 warnings)
-- [ ] `npm run typecheck` passes
-- [ ] `npm run build` succeeds
-- [ ] I manually verified the change in the running app where applicable
-- [ ] No new dead code, leaked listeners/observers, or `any` types introduced
-
-## Screenshots / notes
-
-<!-- For UI changes, attach before/after screenshots. -->
+<!-- For changes you can see, before and after. -->

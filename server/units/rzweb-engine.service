@@ -1,0 +1,20 @@
+[Unit]
+Description=RzWeb takes the engine of the published page
+Documentation=https://github.com/IndAlok/rzweb/blob/main/docs/server.md
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/rzweb/current/server/follow.sh
+# it waits up to an hour for a quiet moment.
+TimeoutStartSec=2h
+MemoryMax=600M
+CPUWeight=20
+
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ReadWritePaths=/opt/rzweb /run
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes

@@ -3,9 +3,9 @@ import type { Paginated } from './types';
 export const DEFAULT_PAGE_LIMIT = 100;
 export const MAX_PAGE_LIMIT = 1000;
 
-export function paginate<T>(items: T[], offset = 0, limit = DEFAULT_PAGE_LIMIT): Paginated<T> {
+export function paginate<T>(items: T[], offset = 0, limit = DEFAULT_PAGE_LIMIT, most = MAX_PAGE_LIMIT): Paginated<T> {
   const safeOffset = Math.max(0, Math.floor(offset) || 0);
-  const safeLimit = Math.min(MAX_PAGE_LIMIT, Math.max(1, Math.floor(limit) || DEFAULT_PAGE_LIMIT));
+  const safeLimit = Math.min(most, Math.max(1, Math.floor(limit) || DEFAULT_PAGE_LIMIT));
   return {
     items: items.slice(safeOffset, safeOffset + safeLimit),
     total: items.length,

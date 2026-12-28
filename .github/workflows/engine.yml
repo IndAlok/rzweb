@@ -1,0 +1,96 @@
+name: Engine
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: commit of IndAlok/rzwasi
+        type: string
+        required: true
+      manifest:
+        description: digest that the manifest of the package has to have
+        type: string
+        default: ''
+    outputs:
+      commit:
+        value: ${{ inputs.commit }}
+      kit:
+        description: key of the cache of ~/kit with engine, older and native
+        value: kit-${{ inputs.commit }}
+
+permissions:
+  contents: read
+
+# the package stays outside the checkout: beside a package.json of type module node would read rizin.js as a module.
+jobs:
+  kit:
+    name: package
+    runs-on: ubuntu-latest
+    # a cold retdec build takes 90 minutes, later runs use the cache.
+    timeout-minutes: 180
+    steps:
+      - name: Look for the package
+        id: kit
+        uses: actions/cache@v6
+        with:
+          path: ~/kit
+          key: kit-${{ inputs.commit }}
+      - name: Checkout rzwasi
+        if: steps.kit.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: IndAlok/rzwasi
+          ref: ${{ inputs.commit }}
+          path: rzwasi
+      - name: Checkout the older engine
+        if: steps.kit.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: IndAlok/rzwasi
+          ref: 5dac77ae29eec163a7f8ce77718721d5ea9f839a
+          path: older
+      - name: Setup Emscripten
+        if: steps.kit.outputs.cache-hit != 'true'
+        uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
+        with:
+          version: '3.1.50'
+          actions-cache-folder: emsdk-cache
+      - name: Get the programs of earlier builds
+        if: steps.kit.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: rzwasi/.plugins-src/made
+          key: programs-${{ inputs.commit }}
+          restore-keys: programs-
+      - name: Build
+        if: steps.kit.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pip ninja-build autoconf automake libtool
+          pip3 install meson==1.7.0
+          cd rzwasi
+          mkdir ~/kit
+          ./build.sh -o ~/kit/engine
+          rm -rf ../older/.git
+          mv ../older ~/kit/older
+      - name: Get the native rizin
+        if: steps.kit.outputs.cache-hit != 'true'
+        run: |
+          if [ -f rzwasi/COMMIT ]; then
+            sudo apt-get install -y musl-tools zlib1g-dev
+            rzwasi/build.sh --native -o ~/kit/native
+            # bin/ has the same plugins as the engine, plain/ what rizin itself builds.
+            if [ -d ~/kit/native/full ]; then mv ~/kit/native/bin ~/kit/native/plain && cp -r ~/kit/native/full/bin ~/kit/native/bin; fi
+            exit
+          fi
+          curl --fail --location --retry 3 -o native.tar.xz https://github.com/rizinorg/rizin/releases/download/v0.9.1/rizin-v0.9.1-static-x86_64.tar.xz
+          echo '9102249a9f0b6319c5334a2e5cf8d9cc3f2035e1d3def027c41f6a90f647e8cf  native.tar.xz' | sha256sum -c -
+          mkdir ~/kit/native
+          tar -xf native.tar.xz -C ~/kit/native
+      - name: Name it
+        run: echo "engine $(sha256sum ~/kit/engine/manifest.json | cut -d' ' -f1) from rzwasi ${{ inputs.commit }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare it with the published one
+        if: inputs.manifest
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+        run: echo "$MANIFEST  $HOME/kit/engine/manifest.json" | sha256sum -c -
