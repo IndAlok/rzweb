@@ -247,8 +247,8 @@ it('signs in at openrouter without a pasted key', async () => {
   const query = new URL(begun.url).searchParams;
   expect(query.get('code_challenge')).toBe(createHash('sha256').update(begun.verifier).digest('base64url'));
   expect([query.get('callback_url'), query.get('code_challenge_method'), query.get('limit')]).toEqual(['https://rzweb.example/signed-in', 'S256', '5']);
-  fetched.mockResolvedValueOnce(json({ key: 'sk-or-1' }));
-  expect(await finishSignIn(begun, 'code-1', signal)).toBe('sk-or-1');
+  fetched.mockResolvedValueOnce(json({ key: 'given-key' }));
+  expect(await finishSignIn(begun, 'code-1', signal)).toBe('given-key');
   expect(JSON.parse(fetched.mock.calls[0][1].body)).toEqual({ code: 'code-1', code_verifier: begun.verifier, code_challenge_method: 'S256' });
   await expect(finishSignIn(begun, null, signal)).rejects.toThrow(/did not finish/);
   fetched.mockResolvedValueOnce(json({ error: 'used' }, 403));

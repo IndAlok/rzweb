@@ -28,7 +28,7 @@ jobs:
       manifest: ${{ steps.read.outputs.manifest }}
       present: ${{ steps.read.outputs.present }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: read
         env:
           ENGINE: ${{ inputs.engine }}
@@ -59,9 +59,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Node 22
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
@@ -71,7 +71,7 @@ jobs:
         working-directory: mcp
       - name: Test the lab and the mirror
         run: npm --prefix mcp run build && node --test server/test/*.test.mjs
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
@@ -84,12 +84,12 @@ jobs:
     needs: [engine, present]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
@@ -99,7 +99,7 @@ jobs:
       - run: |
           node scripts/test-report.mjs ~/kit/engine ../report.json
           RZWEB_INVENTORY=../report.json RZWEB_WASM_DIR=~/kit/engine npm run build:offline
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: page
           path: dist/
@@ -107,7 +107,7 @@ jobs:
       - name: Clear the place of the other engine
         if: needs.present.outputs.kit != needs.engine.outputs.kit
         run: rm -r ~/kit
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.present.outputs.kit != needs.engine.outputs.kit
         with:
           path: ~/kit
@@ -122,7 +122,7 @@ jobs:
             fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), source: "0".repeat(40) }));
           '
           RZWEB_WASM_DIR=../earlier npm run build:offline
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: earlier
           path: dist/
@@ -135,20 +135,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # the last site with version 1 of the library database, and its engine.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: 0341d7f5350f1955f0dea1ce0c8c2e21f701b33a
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
           fail-on-cache-miss: true
       - run: npm ci && VITE_WASM_BASE_URL=/engine npm run build && cp -r ~/kit/older dist/engine
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published
           path: dist/
@@ -164,12 +164,12 @@ jobs:
       matrix:
         browser: [chromium, firefox, webkit]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: page
           path: dist
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: published
           path: published
@@ -205,8 +205,8 @@ jobs:
         # without everything that the oldest versions lack.
         include: ${{ fromJSON(github.event_name == 'pull_request' && '[]' || '[{"browser":"Chromium","old":"chrome87","share":"1/1"},{"browser":"Firefox","old":"firefox78","share":"1/1"},{"browser":"WebKit","old":"safari14","share":"1/1"}]') }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: page
           path: dist
@@ -248,7 +248,7 @@ jobs:
           printf '%s\n' "RZWEB_BROWSER=$kind" "RZWEB_BROWSER_BIN=$RZWEB_BROWSER_BIN" >> "$GITHUB_ENV"
           # safari has one window for its driver.
           "${start[@]}" scripts/run-suites.py $kind ${{ matrix.old && 'compat workbench code data library console recovery' }} --share ${{ matrix.share }} --at-once $([ $kind = safari ] && echo 1 || echo 2) --limit 300
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ !cancelled() && matrix.share == '1/6' }}
         with:
           name: earlier
@@ -266,13 +266,13 @@ jobs:
           if [ "$RZWEB_BROWSER" = safari ]; then while pkill -x Safari; do sleep 1; done; fi
           "${start[@]}" "$([ "$RUNNER_OS" = Windows ] && echo python || echo python3)" scripts/test-offline-upgrade.py
       # the inventory names the tests of each view, passed ones too.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && github.event_name != 'pull_request' && matrix.browser == 'Chromium' && !matrix.old }}
         with:
           name: chromium-${{ strategy.job-index }}
           path: suite-logs/*.log
           retention-days: 1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: logs-${{ strategy.job-index }}
@@ -303,8 +303,8 @@ jobs:
       RZWEB_LIMIT: 900
       RZWEB_READER_LOG: reader.log
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: page
           path: dist
@@ -346,7 +346,7 @@ jobs:
             edge) export RZWEB_BROWSER_BIN='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ;;
           esac
           python scripts/test-readers.py nvda
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: logs-${{ matrix.reader }}-${{ matrix.browser }}-${{ matrix.system }}
@@ -362,9 +362,9 @@ jobs:
     env:
       PERCY_TOKEN: ${{ secrets.PERCY_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.PERCY_TOKEN
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: env.PERCY_TOKEN
         with:
           name: page
@@ -388,18 +388,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
           fail-on-cache-miss: true
       - run: npm ci
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: page
           path: dist
@@ -416,7 +416,7 @@ jobs:
           RZWEB_DIST=again node scripts/build-offline.mjs --base=/tools/rzweb/
           diff -r dist again
           python3 scripts/run-suites.py chromium offline recovery --at-once 2 --limit 300
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: logs-elsewhere
@@ -436,20 +436,20 @@ jobs:
       matrix:
         browser: [chromium, firefox, webkit]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: IndAlok/rzwasi
           ref: ${{ needs.engine.outputs.commit }}
           path: rzwasi
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: |
             package-lock.json
             mcp/package-lock.json
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
@@ -500,7 +500,7 @@ jobs:
           esac
           export RZWEB_BROWSER_BIN RZWEB_WASM_DIR=~/kit/engine RZWEB_TEST_ELF=$PWD/suite-samples/files/tiny RZWEB_FIXTURES=$PWD/suite-samples/files
           "${start[@]}" node --test mcp/test/host-pages.test.mjs
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: logs-online-${{ matrix.browser }}
@@ -519,12 +519,12 @@ jobs:
       matrix:
         share: ['1/4', '2/4', '3/4', '4/4']
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
@@ -553,13 +553,13 @@ jobs:
         shell: bash
         working-directory: mcp
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
           cache-dependency-path: mcp/package-lock.json
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
@@ -598,13 +598,13 @@ jobs:
         shell: bash
         working-directory: mcp
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: mcp/package-lock.json
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
@@ -625,16 +625,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: IndAlok/rzwasi
           ref: ${{ needs.engine.outputs.commit }}
           path: rzwasi
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
@@ -648,12 +648,12 @@ jobs:
           CC=musl-gcc rzwasi/build-native-session.sh ~/kit/native
           export RZWASI_DIR=rzwasi RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine
           TMPDIR=$RUNNER_TEMP bash scripts/test-native.sh engine
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reference
           path: ${{ runner.temp }}/rzweb-reports.*/inventory.json
           retention-days: 1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: native-reports
@@ -672,8 +672,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # an older node ends when a blob has more than four gibibytes.
           node-version: '^26.14'
@@ -681,7 +681,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             mcp/package-lock.json
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: ${{ needs.engine.outputs.kit }}
@@ -691,12 +691,12 @@ jobs:
         run: |
           export RZWEB_NATIVE=~/kit/native/bin/rizin RZWEB_WASM_DIR=~/kit/engine RZWEB_OLDER_WASM_DIR=~/kit/older
           TMPDIR=$RUNNER_TEMP RZWEB_BROWSER_BIN=google-chrome bash scripts/test-native.sh clients
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clients
           path: ${{ runner.temp }}/rzweb-reports.*/mcp.txt
           retention-days: 1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: client-reports
@@ -711,25 +711,25 @@ jobs:
     needs: [suites, reference, native]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: clients
           path: clients
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: reference
           path: reference
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: chromium-*
           path: page
           merge-multiple: true
       - run: node scripts/inventory.mjs reference/*/inventory.json clients/*/mcp.txt page/*.log
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: inventory

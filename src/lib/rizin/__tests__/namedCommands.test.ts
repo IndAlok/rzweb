@@ -5,7 +5,7 @@ import { namedCommands } from './namedCommands';
 const values: Record<string, string> = {
   address: 'main', function: 'main', instruction: 'nop', hex: '90', text: 'some', size: '4', format: 'x', name: 'main', type: 'int', number: '3', fd: '3', end: 'main+4',
   file: 'file', offset: '0', cmd: 'pi 1', class: 'A', register: 'rax', command: 'pi 1', signature: 'int main(void)', word: 'main', expression: '0x400201,rip,-,!',
-  id: '0', algorithm: 'aes-cbc', key: '00112233445566778899aabbccddeeff', iv: '00112233445566778899aabbccddeeff', theme: 'ayu',
+  id: '0', algorithm: 'aes-cbc', key: '01'.repeat(16), iv: '01'.repeat(16), theme: 'ayu',
 };
 const fresh = 'wx 554889e54883ec20 @ main; aei; aeim; aeip';
 const first: Record<string, string> = {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ChildProcess, execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -137,7 +137,7 @@ test('what a killed engine held is free again, also when another process has its
   const [account] = await readdir(join(host.store, 'accounts'));
   const lock = join(host.store, 'accounts', account, 'library/.write-lock');
   await mkdir(lock);
-  await writeFile(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, host: hostname(), token: '00000000-0000-4000-8000-000000000000' }));
+  await writeFile(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, host: hostname(), token: randomUUID() }));
   await call('set_comment', { context_id, address: '0x1000', text: 'saved' });
 });
 
