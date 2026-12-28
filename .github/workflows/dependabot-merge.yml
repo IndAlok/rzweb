@@ -4,6 +4,9 @@ on:
   workflow_run:
     workflows: [CI, Suites, CodeQL]
     types: [completed]
+  check_suite:
+    types: [completed]
+  status:
   workflow_dispatch:
 
 permissions:
@@ -18,7 +21,9 @@ concurrency:
 
 jobs:
   merge:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request'
+    if: >-
+      github.event_name == 'workflow_dispatch' || github.event_name == 'check_suite' ||
+      github.event.state == 'success' || github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -30,20 +35,22 @@ jobs:
             gh api "repos/$GH_REPO/actions/runs?head_sha=$1&event=pull_request&per_page=100" -q '
               [.workflow_runs[] | if .status != "completed" then "running" else .conclusion end] | unique | join(" ")'
           }
+          # deploy builds and other apps count too.
           checks() {
             gh pr view "$1" --json statusCheckRollup -q '
-              [.statusCheckRollup[] | select(.workflowName // "" != "") |
-                if .status != "COMPLETED" then "running" else .conclusion | ascii_downcase end] | unique | join(" ")'
+              [.statusCheckRollup[] | .state // (if .status != "COMPLETED" then "running" else .conclusion end) |
+                ascii_downcase] | unique | join(" ")'
           }
           passed() { [[ " $1 " == *" success "* ]] && [ -z "$(tr ' ' '\n' <<< "$1" | grep -vxE 'success|skipped|neutral')" ]; }
           gh pr list --author app/dependabot --json number,headRefOid -q '.[] | "\(.number) \(.headRefOid)"' |
           while read -r number head; do
             # the list of runs can lag behind the event that started this job.
             for _ in 1 2 3 4; do
-              runs=$(runs "$head" < /dev/null) checks=$(checks "$number" < /dev/null)
-              [ -z "$runs" ] || [ -z "$checks" ] || break
+              runs=$(runs "$head" < /dev/null)
+              [ -z "$runs" ] || break
               sleep 10
             done
+            checks=$(checks "$number" < /dev/null)
             echo "#$number runs: ${runs:-none}, checks: ${checks:-none}"
             passed "$runs" && passed "$checks" || continue
             gh pr merge "$number" --squash --match-head-commit "$head" < /dev/null || echo "::warning::#$number could not be merged"
