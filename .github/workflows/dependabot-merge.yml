@@ -8,8 +8,10 @@ on:
 
 permissions:
   actions: read
+  checks: read
   contents: write
   pull-requests: write
+  statuses: read
 
 concurrency:
   group: dependabot-merge
@@ -24,13 +26,25 @@ jobs:
     steps:
       # merges every dependabot pull request whose workflows all passed on its latest commit.
       - run: |
+          runs() {
+            gh api "repos/$GH_REPO/actions/runs?head_sha=$1&event=pull_request&per_page=100" -q '
+              [.workflow_runs[] | if .status != "completed" then "running" else .conclusion end] | unique | join(" ")'
+          }
+          checks() {
+            gh pr view "$1" --json statusCheckRollup -q '
+              [.statusCheckRollup[] | select(.workflowName // "" != "") |
+                if .status != "COMPLETED" then "running" else .conclusion | ascii_downcase end] | unique | join(" ")'
+          }
+          passed() { [[ " $1 " == *" success "* ]] && [ -z "$(tr ' ' '\n' <<< "$1" | grep -vxE 'success|skipped|neutral')" ]; }
           gh pr list --author app/dependabot --json number,headRefOid -q '.[] | "\(.number) \(.headRefOid)"' |
           while read -r number head; do
-            state=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$head&event=pull_request&per_page=100" -q '
-              .workflow_runs | if length == 0 then "no checks"
-              elif all(.status == "completed" and (.conclusion == "success" or .conclusion == "skipped")) and any(.conclusion == "success") then "passed"
-              else "not passed" end')
-            echo "#$number $state"
-            [ "$state" = passed ] || continue
+            # the list of runs can lag behind the event that started this job.
+            for _ in 1 2 3 4; do
+              runs=$(runs "$head" < /dev/null) checks=$(checks "$number" < /dev/null)
+              [ -z "$runs" ] || [ -z "$checks" ] || break
+              sleep 10
+            done
+            echo "#$number runs: ${runs:-none}, checks: ${checks:-none}"
+            passed "$runs" && passed "$checks" || continue
             gh pr merge "$number" --squash --match-head-commit "$head" < /dev/null || echo "::warning::#$number could not be merged"
           done
