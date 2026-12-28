@@ -1,24 +1,10 @@
 # Contributing
 
-Telegram chat is [here](https://telegram.dog/rizinweb). Bugs and ideas go on [GitHub issues](https://github.com/IndAlok/rzweb/issues/new/choose). The wasm build lives in [rzwasi](https://github.com/IndAlok/rzwasi).
+Report bugs and ideas as [GitHub issues](https://github.com/IndAlok/rzweb/issues/new/choose), or talk to us on [Telegram](https://telegram.dog/rizinweb). For a vulnerability, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
-## Layout
+## Set up
 
-This repo is the React frontend. Rizin is compiled to WebAssembly in rzwasi and loaded at runtime. There is no native code here.
-
-```
-src/
-  components/   disassembly, graph, hex views
-  lib/rizin/    worker, RPC, session, project bundles
-  stores/       Zustand stores
-  pages/        Home and Analysis
-```
-
-The wasm module runs in `src/lib/rizin/rizin.worker.ts`. The main thread talks to it through a typed RPC facade so the UI does not block.
-
-## Node
-
-20.19 or newer. The repo pins 22.12 in `.nvmrc` and `.node-version`. Ubuntu apt Node 18 will not start Vite. See the root README.
+You need Node 20.19+ or 22.12+.
 
 ```bash
 git clone https://github.com/IndAlok/rzweb
@@ -27,28 +13,45 @@ npm install
 npm run dev
 ```
 
-http://localhost:3000
+Open http://localhost:3000.
 
-## Before a PR
+| Folder | What is in it |
+| --- | --- |
+| `src/components/`, `src/pages/` | The React interface |
+| `src/lib/rizin/` | The worker that runs Rizin, and sessions and projects |
+| `src/stores/` | Zustand stores |
+| `mcp/` | The local MCP server, and code that the page shares with it |
+| `server/` | Installs and updates the online server |
+| `scripts/` | Page suites and the offline build |
 
-CI wants zero warnings.
+Rizin itself is compiled in [rzwasi](https://github.com/IndAlok/rzwasi). Report problems of the engine there.
+
+## Before a pull request
 
 ```bash
 npm run lint
 npm run typecheck
-npm run build
+npm test
+RZWEB_UNPINNED_ENGINE=1 npm run build
 ```
 
-Click through UI changes in the running app. Keep the diff to the thing you came to change. No dead code, no leaked listeners, no `any`. Match the surrounding style.
+- Try your change in the running app.
+- Keep the diff to one thing and match the code around it. No dead code, no `any`.
+- Write subjects like `Fix hex view scroll sync`, and close issues with `Closes #123`.
+- If you change how a command works, run `node scripts/command-list.mjs` to update [docs/commands.md](docs/commands.md).
 
-## Commits and PRs
+[docs/development.md](docs/development.md) shows how to build the engine, run the page suites and add a view.
 
-Imperative subjects. `Fix hex view scroll sync` is the shape. Close issues with `Closes #123`. Fill the PR template.
+## What GitHub runs
 
-## Security
+| Workflow | When | What |
+| --- | --- | --- |
+| [ci.yml](.github/workflows/ci.yml) | Pull requests and `main` | Lint, types, tests without an engine, the build |
+| [suites.yml](.github/workflows/suites.yml) | Pull requests and `main` | Tests with the engine, every command, page suites in Chromium. On `main` also other browsers and systems |
+| [newest-engine.yml](.github/workflows/newest-engine.yml) | Weekly | Everything with the newest engine, which `engine.json` takes when all pass |
 
-Do not file public issues for vulnerabilities. See [SECURITY.md](SECURITY.md).
+If a suite fails, the artifact `logs-<n>` of the run has its log and pictures. `gh workflow run suites.yml --ref <branch>` starts the long list for a branch.
 
 ## License
 
-Patches use the same license as the repo. See [COPYING.LESSER](COPYING.LESSER).
+Your contribution gets the license of the code it changes. See [License](README.md#license).
