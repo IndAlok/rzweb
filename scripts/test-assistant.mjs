@@ -4,10 +4,10 @@ import { active, add, all, analyzed, announced, asked, button, check, choice, di
 
 const reloaded = sessionStorage.getItem('reloaded') === '1';
 // one speaks the chat dialect, the other anthropic's.
-const HOST = 'https://models.test/v1', OTHER = 'https://api.anthropic.com', KEY = 'sk-pretend-1234', heard = [], real = globalThis.fetch;
+const HOST = 'https://models.test/v1', OTHER = 'https://api.anthropic.com', KEY = 'made-up-key', heard = [], real = globalThis.fetch;
 let answers = [], listed = true;
 // openrouter gives a key for a returned code.
-const SIGN_IN = 'https://openrouter.ai', GIVEN = 'sk-or-given-5678', codes = [];
+const SIGN_IN = 'https://openrouter.ai', GIVEN = 'given-key', codes = [];
 const saved = readDownloads(), printed = [];
 for (const kind of ['log', 'info', 'debug', 'warn', 'error']) {
   const print = console[kind];

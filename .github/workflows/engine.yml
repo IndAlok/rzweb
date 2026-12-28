@@ -31,21 +31,23 @@ jobs:
     steps:
       - name: Look for the package
         id: kit
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/kit
           key: kit-${{ inputs.commit }}
       - name: Checkout rzwasi
         if: steps.kit.outputs.cache-hit != 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: IndAlok/rzwasi
           ref: ${{ inputs.commit }}
           path: rzwasi
       - name: Checkout the older engine
         if: steps.kit.outputs.cache-hit != 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: IndAlok/rzwasi
           ref: 5dac77ae29eec163a7f8ce77718721d5ea9f839a
           path: older
@@ -57,7 +59,7 @@ jobs:
           actions-cache-folder: emsdk-cache
       - name: Get the programs of earlier builds
         if: steps.kit.outputs.cache-hit != 'true'
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: rzwasi/.plugins-src/made
           key: programs-${{ inputs.commit }}

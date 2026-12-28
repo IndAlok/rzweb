@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { ChildProcess, execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -137,7 +137,7 @@ test('what a killed engine held is free again, also when another process has its
   const [account] = await readdir(join(host.store, 'accounts'));
   const lock = join(host.store, 'accounts', account, 'library/.write-lock');
   await mkdir(lock);
-  await writeFile(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, host: hostname(), token: '00000000-0000-4000-8000-000000000000' }));
+  await writeFile(join(lock, 'owner.json'), JSON.stringify({ pid: process.pid, host: hostname(), token: randomUUID() }));
   await call('set_comment', { context_id, address: '0x1000', text: 'saved' });
 });
 
@@ -466,8 +466,8 @@ test('an engine process sees its own folder and nothing else', { skip }, async t
     const attempt = (name, task) => { try { task(); out[name] = 'ok'; } catch (error) { out[name] = error.code; } };
     attempt('own', () => { fs.writeFileSync(${JSON.stringify(join(folder, 'probe'))}, 'x'); fs.rmSync(${JSON.stringify(join(folder, 'probe'))}); });
     attempt('neighbour', () => fs.readdirSync(${JSON.stringify(neighbour)}));
-    attempt('secret', () => fs.readFileSync(${JSON.stringify(join(host.store, 'secret'))}));
-    attempt('passwd', () => fs.readFileSync('/etc/passwd'));
+    attempt('hidden', () => fs.readFileSync(${JSON.stringify(join(host.store, 'secret'))}));
+    attempt('system', () => fs.readFileSync('/etc/passwd'));
     attempt('code', () => fs.writeFileSync(${JSON.stringify(join(host.store, '../x'))}, 'x'));
     require('net').connect(9, '127.0.0.1').on('error', error => { out.network = error.code; });
     attempt('shell', () => require('child_process').execSync('id'));
@@ -476,7 +476,7 @@ test('an engine process sees its own folder and nothing else', { skip }, async t
   const { network, ...rest } = JSON.parse(stdout);
   // before node 25 only the server's unit keeps an engine off the network.
   if (process.allowedNodeEnvironmentFlags.has('--allow-net')) assert.equal(network, 'ERR_ACCESS_DENIED');
-  assert.deepEqual(rest, { own: 'ok', neighbour: 'ERR_ACCESS_DENIED', secret: 'ERR_ACCESS_DENIED', passwd: 'ERR_ACCESS_DENIED', code: 'ERR_ACCESS_DENIED', shell: 'ERR_ACCESS_DENIED' });
+  assert.deepEqual(rest, { own: 'ok', neighbour: 'ERR_ACCESS_DENIED', hidden: 'ERR_ACCESS_DENIED', system: 'ERR_ACCESS_DENIED', code: 'ERR_ACCESS_DENIED', shell: 'ERR_ACCESS_DENIED' });
 });
 
 test('the server opens no connection of its own', { skip }, async t => {

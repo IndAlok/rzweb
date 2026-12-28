@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { hostname, tmpdir, uptime } from 'node:os';
 import { join, win32 } from 'node:path';
 import { mock, test } from 'node:test';
@@ -72,7 +73,7 @@ test('a lock and a job from before the computer was started again belong to nobo
   const owner = { pid: process.ppid, host: hostname(), uptime: uptime() + 1000 };
   const lock = join(directory, '.write-lock');
   await fs.mkdir(lock);
-  await fs.writeFile(join(lock, 'owner.json'), JSON.stringify({ ...owner, token: '00000000-0000-4000-8000-000000000000' }));
+  await fs.writeFile(join(lock, 'owner.json'), JSON.stringify({ ...owner, token: randomUUID() }));
   assert.equal(await withLibraryLock(directory, async () => 'written', 2000), 'written');
 
   const store = new DiskContextStore(directory);

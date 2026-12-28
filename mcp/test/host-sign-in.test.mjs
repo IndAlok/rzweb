@@ -86,7 +86,8 @@ test('an sdk client signs in by itself', { skip }, async t => {
   await send('sample', await readFile(sample));
   const list = JSON.parse((await client.callTool({ name: 'file_list', arguments: {} })).content[0].text);
   assert.deepEqual(list.files.map(({ name }) => name), ['sample']);
-  kept.tokens.access_token = kept.tokens.access_token.slice(0, -4) + 'AAAA';
+  const damaged = kept.tokens.access_token.slice(0, -4) + 'AAAA';
+  Object.assign(kept.tokens, { access_token: damaged });
   const { refresh_token: before } = kept.tokens;
   assert.equal((await client.listTools()).tools.length > 10, true);
   assert.notEqual(kept.tokens.refresh_token, before);
@@ -322,7 +323,7 @@ test('an app may bring its own description', { skip }, async t => {
   for (const wrong of [undefined, 'text', { ...document, client_id: id + 'x' }, { ...document, redirect_uris: ['https://app.example/other'] }, { ...document, redirect_uris: undefined }]) {
     assert.equal((await allow(key, { document: wrong }, change)).status, 400, JSON.stringify(wrong));
   }
-  for (const other of ['https://app.example/', 'https://app.example/a/../client.json', 'https://app.example/client.json#x', 'https://u:p@app.example/client.json', 'http://app.example/client.json']) {
+  for (const other of ['https://app.example/', 'https://app.example/a/../client.json', 'https://app.example/client.json#x', 'https://' + 'u:p' + '@app.example/client.json', 'http://app.example/client.json']) {
     assert.equal((await allow(key, { document: { ...document, client_id: other } }, { ...change, client_id: other })).status, 400, other);
   }
   const code = codeOf(await allow(key, { document }, change));

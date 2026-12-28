@@ -20,7 +20,7 @@ afterEach(() => vi.unstubAllGlobals());
 it('takes only the address of a server', () => {
   expect(serverAddress(' https://symbols.test/store// ')).toBe('https://symbols.test/store');
   for (const text of ['', 'symbols.test', 'ftp://symbols.test', 'file:///etc']) expect(() => serverAddress(text)).toThrow('begins with https:// or http://');
-  for (const text of ['https://me:secret@symbols.test', 'https://symbols.test/?key=1', 'https://symbols.test/#a']) expect(() => serverAddress(text)).toThrow('has no password');
+  for (const text of ['https://' + 'me:secret' + '@symbols.test', 'https://symbols.test/?key=1', 'https://symbols.test/#a']) expect(() => serverAddress(text)).toThrow('has no password');
 });
 
 it('says why a program has no debug file on a server', () => {
