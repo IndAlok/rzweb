@@ -25,6 +25,8 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Look for a newer engine
         id: look
@@ -57,7 +59,9 @@ jobs:
         env:
           MANIFEST: ${{ steps.look.outputs.manifest }}
           COMMIT: ${{ steps.look.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh auth setup-git
           node scripts/take-engine.mjs take "$MANIFEST" "$COMMIT"
           git config user.name "$GITHUB_REPOSITORY_OWNER"
           git config user.email "$GITHUB_REPOSITORY_OWNER@users.noreply.github.com"

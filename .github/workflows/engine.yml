@@ -39,6 +39,7 @@ jobs:
         if: steps.kit.outputs.cache-hit != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: IndAlok/rzwasi
           ref: ${{ inputs.commit }}
           path: rzwasi
@@ -46,6 +47,7 @@ jobs:
         if: steps.kit.outputs.cache-hit != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           repository: IndAlok/rzwasi
           ref: 5dac77ae29eec163a7f8ce77718721d5ea9f839a
           path: older
