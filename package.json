@@ -76,7 +76,7 @@
     "js-yaml": "4.3.2",
     "brace-expansion@1": "1.1.21",
     "brace-expansion@5": "5.0.12",
-    "postcss-selector-parser": "7.1.6"
+    "postcss-selector-parser": "7.1.8"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
