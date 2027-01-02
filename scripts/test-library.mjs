@@ -536,7 +536,7 @@ check('without room every change stays in the tab, goes into its copy and is par
     window.prompt = () => 'pushes';
     await pressed('Save search', dialog());
     // the question for the name lies above the search, and escape closes only the upper one.
-    await until(savedSearch, 'the saved search');
+    await until(() => savedSearch() && all('[role=dialog], [role=alertdialog]').length === 1, 'the saved search alone');
     await dismiss();
     await shown();
     file = await download('crowded.rzwebprj', () => button('Export this copy').click());
