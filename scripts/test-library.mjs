@@ -505,12 +505,13 @@ check('without room every change stays in the tab, goes into its copy and is par
       return area && !area.disabled && area;
     }, 'the notes');
   };
+  const savedSearch = () => [...dialog()?.querySelectorAll('option') ?? []].some(({ value }) => value === 'pushes');
   const shown = async () => {
     await until(() => named('leaked') && says('kept without room') && find('[title="Remove bookmark"]'), 'the name, the comment and the bookmark');
     expect((await notes()).value === 'look at main', 'the notes read ' + dialog().querySelector('textarea').value);
     await dismiss();
     await runCommand('Search workspace');
-    await until(() => [...dialog()?.querySelectorAll('option') ?? []].some(({ value }) => value === 'pushes'), 'the saved search');
+    await until(savedSearch, 'the saved search');
     await dismiss();
   };
   const { prompt } = window;
@@ -534,6 +535,8 @@ check('without room every change stays in the tab, goes into its copy and is par
     await pressed('Find', dialog());
     window.prompt = () => 'pushes';
     await pressed('Save search', dialog());
+    // the question for the name lies above the search, and escape closes only the upper one.
+    await until(savedSearch, 'the saved search');
     await dismiss();
     await shown();
     file = await download('crowded.rzwebprj', () => button('Export this copy').click());
