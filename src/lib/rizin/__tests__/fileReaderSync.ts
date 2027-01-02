@@ -19,7 +19,11 @@ export class FileReaderSync {
     Atomics.store(answered, 0, 0);
     port.postMessage(blob);
     Atomics.wait(answered, 0, 0);
-    return receiveMessageOnPort(port)!.message;
+    // the answer can come a moment after the sign.
+    for (;;) {
+      const answer = receiveMessageOnPort(port);
+      if (answer) return answer.message;
+    }
   }
 }
 
